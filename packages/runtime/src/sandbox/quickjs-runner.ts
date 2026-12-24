@@ -55,6 +55,15 @@ import type {
   ScriptRunOptions,
   ScriptRunner,
 } from './script-runner.js';
+import {
+  BODY_FILENAME,
+  bodyErrorPositionOf,
+  compileFrame,
+  framesInBody,
+  placeBody,
+  rememberBodyErrorPosition,
+  type BodyErrorPosition,
+} from './body-error-position.js';
 import { installSandboxIntl } from './sandbox-intl.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { createRequire } from 'node:module';
@@ -148,8 +157,48 @@ export interface QuickJSScriptRunnerOptions {
   memoryMb?: number;
 }
 
+/**
+ * The host calls of one run: every deferred promise the VM was handed, kept so
+ * the teardown can free the ones still pending, and what the pump loop sleeps on
+ * while it waits for them.
+ */
+class HostCalls extends Set<QuickJSDeferredPromise> {
+  /** Ends the sleep in progress; `undefined` while the loop is not asleep. */
+  private endSleep: (() => void) | undefined;
+
+  override add(deferred: QuickJSDeferredPromise): this {
+    void deferred.settled.then(() => this.endSleep?.());
+    return super.add(deferred);
+  }
+
+  /**
+   * [#44391] Resolves when a host call settles, or after `ms`, whichever is first.
+   *
+   * A call that settled before the sleep began needs no memory here: settling
+   * queues its VM job, and the loop runs the queued jobs and goes to sleep in
+   * one synchronous stretch, so no call can settle between the two unseen.
+   */
+  sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const wake = (): void => {
+        clearTimeout(timer);
+        this.endSleep = undefined;
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      this.endSleep = wake;
+    });
+  }
+}
+
 export class QuickJSScriptRunner implements ScriptRunner {
   private opts: Required<QuickJSScriptRunnerOptions>;
+  /**
+   * The bodies already told that their `ctx.api.transaction` opened none: once
+   * each, since a hook may run for every record of a large write. A job on its
+   * worker thread has a runner of its own, so it is told once per run.
+   */
+  private readonly toldNoTransaction = new Set<string>();
 
   constructor(opts: QuickJSScriptRunnerOptions = {}) {
     // Precedence for the per-invocation timeout default: an explicit constructor
@@ -352,7 +401,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // context is torn down while a deferred is still pending (a timed-out
     // never-settling host call). We track them and dispose any survivors in the
     // finally, before `vm.dispose()`.
-    const deferreds = new Set<QuickJSDeferredPromise>();
+    const deferreds = new HostCalls();
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
     // pump loop reads its rejection reason to ask whether the body let an
     // engine refusal leave unchanged ({@link relayedEngineRefusal}). Held, so
@@ -476,6 +525,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
                   ? true
                   : undefined;
               } catch (_) { globalThis.__errorFromHost = undefined; }
+              try { globalThis.__errorStack = e.stack; } catch (_) { globalThis.__errorStack = undefined; }
             }`;
       // A job body takes the hook's `(ctx)` wrapper (#21489): it has no input to
       // hand in as a first parameter, and `JobSchema.body` documents `ctx` as
@@ -508,8 +558,18 @@ export class QuickJSScriptRunner implements ScriptRunner {
               ${REJECT_HANDLER}
             );`;
 
+      // Where the body failed is remembered beside the error for the log, never
+      // put on it (`body-error-position.ts`). A body stopped at its budget has no
+      // place: the engine names the start of the function, not the running line.
+      const located = <E>(err: E, stack: unknown, framesOf = framesInBody): E => {
+        const { kind, name } = args.origin;
+        const placement = placeBody(wrapped, kind === 'action' ? actionBodyFunctionExpression : hookBodyFunctionExpression, args.source);
+        rememberBodyErrorPosition(err, { kind, name, frames: framesOf(stack, placement) });
+        return err;
+      };
+
       sliceStart = Date.now();
-      const evalRes = vm.evalCode(wrapped);
+      const evalRes = vm.evalCode(wrapped, BODY_FILENAME);
       cpuMs += Date.now() - sliceStart;
       if (evalRes.error) {
         const budget = budgetError(0);
@@ -520,12 +580,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const err = vm.dump(evalRes.error);
         evalRes.error.dispose();
         if (isCompileFailure(err)) {
-          throw bodyCompileFailure(args.origin, formatErr(err));
+          throw located(bodyCompileFailure(args.origin, formatErr(err)), err.stack, compileFrame);
         }
-        throw new SandboxError(
+        throw located(new SandboxError(
           `${args.origin.kind} '${args.origin.name}' threw: ${formatErr(err)}`,
           userFacingMessage(formatErr(err)),
-        );
+        ), err?.stack);
       }
       bodyPromise = evalRes.value;
 
@@ -549,6 +609,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // continuation) resets the fast path, so sequential host calls and
       // multi-turn work keep their low latency; only a genuinely idle wait backs
       // off, and by at most IDLE_BACKOFF_CAP_MS.
+      //
+      // [#44391] The host call that settles ends the sleep ({@link HostCalls.sleep}),
+      // so its answer does not wait for the timer: a database call of 2 to 5 ms
+      // used to cost the body the rest of the current sleep as well. The timer
+      // stays: it is what brings a call that never settles back to `budgetError`.
       const FAST_PUMPS = 4;
       const IDLE_BACKOFF_CAP_MS = 8;
       let pumps = 0;
@@ -559,7 +624,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           await new Promise<void>((resolve) => setImmediate(resolve));
         } else {
           const backoffMs = Math.min(IDLE_BACKOFF_CAP_MS, 1 << Math.min(idle - FAST_PUMPS, 3));
-          await new Promise<void>((resolve) => setTimeout(resolve, backoffMs));
+          await deferreds.sleep(backoffMs);
         }
 
         sliceStart = Date.now();
@@ -576,10 +641,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
           }
           const err = vm.dump(pending.error);
           pending.error.dispose();
-          throw new SandboxError(
+          throw located(new SandboxError(
             `${args.origin.kind} '${args.origin.name}' threw: ${formatErr(err)}`,
             userFacingMessage(formatErr(err)),
-          );
+          ), err?.stack);
         }
 
         const errH = vm.getProp(vm.global, '__error');
@@ -592,6 +657,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // "InternalError: interrupted".
           const budget = budgetError(pumps);
           if (budget) throw budget;
+          const stack = readErrorStack(vm);
           const info = readErrorInfo(vm);
           // [#4431] A SANDBOX fault that crossed `__error` — an unavailable
           // `ctx.api`, a marshalling failure, any other host-side fault thrown
@@ -609,7 +675,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // (`throwCapabilityDenial`) and takes the relay below like a body's
           // own coded throw.
           if (info?.sandboxFault) {
-            throw new SandboxError(withoutSandboxErrorPrefix(String(errStr)));
+            throw located(new SandboxError(withoutSandboxErrorPrefix(String(errStr))), stack);
           }
           // [#23702] The body let an ENGINE refusal leave unchanged — the very
           // error a host call rejected with, nothing that crosses the VM
@@ -619,7 +685,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // spelling; a body that threw its own error carrying the code is
           // never matched here and keeps the relay below.
           const engineRefusal = relayedEngineRefusal(vm, bodyPromise);
-          if (engineRefusal !== undefined) throw engineRefusal;
+          if (engineRefusal !== undefined) throw located(engineRefusal, stack);
           // [#17265] The `.message` wrapper keeps the WHOLE flattened chain for
           // the log — `action 'x' threw: SandboxError: hook 'g' threw: <msg>`
           // names every frame that refused. The client-facing sentence drops the
@@ -649,7 +715,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // code (`reason`, `params`), for a hook's refusal catalogue.
           const address = readRefusalAddress(vm);
           if (address !== undefined) refusalAddresses.set(thrown, address);
-          throw thrown;
+          throw located(thrown, stack);
         }
 
         const resH = vm.getProp(vm.global, '__result');
@@ -753,7 +819,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     caps: Set<HookBodyCapability>,
     origin: ScriptOrigin,
     txState: TxState,
-    deferreds: Set<QuickJSDeferredPromise>,
+    deferreds: HostCalls,
     crossing: QueryArgumentCrossing,
   ): void {
     setGlobalJson(vm, '__input', ctx.input);
@@ -778,6 +844,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       const idH = vm.newString(ctx.recordId);
       vm.setProp(ctxObj, 'recordId', idH);
       idH.dispose();
+    }
+    if (typeof ctx.timezone === 'string') {
+      const tzH = vm.newString(ctx.timezone);
+      vm.setProp(ctxObj, 'timezone', tzH);
+      tzH.dispose();
     }
     if (ctx.record !== undefined) {
       setObjectJson(vm, ctxObj, 'record', ctx.record);
@@ -887,6 +958,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
       let inTransaction = false;
       if (typeof begin === 'function') {
         const r = (await (begin as () => Promise<{ ctx: unknown; handle: unknown; owned?: boolean } | null>).call(apiTx)) ?? null;
+        // [#44521] The run ended while this waited for a connection, so its
+        // teardown found nothing open: give the connection back here.
+        if (r && !vm.alive) {
+          const rollback = apiTx?.rollbackTransaction;
+          if (r.owned !== false && typeof rollback === 'function') {
+            await (rollback as (h: unknown) => Promise<void>).call(apiTx, r.handle);
+          }
+          return;
+        }
         if (r) {
           inTransaction = true;
           txState.api = r.ctx as Record<string, unknown>;
@@ -906,7 +986,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // it asked, so the error names it by role.
       if (require && !inTransaction) throw new TransactionUnsupportedError('<default datasource>');
       // Without `require`: driver without tx support → degrade to
-      // non-transactional execution, same as ScopedContext.transaction().
+      // non-transactional execution, same as ScopedContext.transaction(), and
+      // said in the log as that one says it (#44521).
+      const body = `${origin.kind} '${origin.name}'`;
+      if (!inTransaction && !this.toldNoTransaction.has(body)) {
+        this.toldNoTransaction.add(body);
+        ctx.log?.warn(
+          'ctx.api.transaction opened no transaction: the default datasource has none to give. Each write in the ' +
+            'callback is stored as it runs, and a later throw does not take it back. Pass { require: true } to refuse instead.',
+        );
+      }
       txState.open = true;
       // The `owned` the sugar hands its callback: `true` only when this call
       // opened a transaction. NOT `txState.owned`, which stays `true` on the
@@ -1589,7 +1678,7 @@ function installApiMethod(
   required: HookBodyCapability,
   origin: ScriptOrigin,
   txState: TxState,
-  deferreds: Set<QuickJSDeferredPromise>,
+  deferreds: HostCalls,
   crossing: QueryArgumentCrossing,
 ): void {
   const queryAt = QUERY_ARGUMENT_INDEX.get(method);
@@ -3002,6 +3091,7 @@ export interface SandboxErrorMarks {
   hostRelayed?: true;
   runnerOwnFault?: true;
   refusalAddress?: SandboxRefusalAddress;
+  position?: BodyErrorPosition;
 }
 
 export function readSandboxErrorMarks(err: unknown): SandboxErrorMarks {
@@ -3010,6 +3100,7 @@ export function readSandboxErrorMarks(err: unknown): SandboxErrorMarks {
     hostRelayed: isHostRelayedSandboxError(err) || undefined,
     runnerOwnFault: isRunnerOwnFault(err) || undefined,
     refusalAddress: sandboxRefusalAddressOf(err),
+    position: bodyErrorPositionOf(err),
   };
 }
 
@@ -3018,6 +3109,7 @@ export function restoreSandboxErrorMarks(err: object, marks: SandboxErrorMarks):
   if (marks.hostRelayed) hostRelayedErrors.add(err);
   if (marks.runnerOwnFault) runnerOwnFaults.add(err);
   if (marks.refusalAddress) refusalAddresses.set(err, marks.refusalAddress);
+  rememberBodyErrorPosition(err, marks.position);
 }
 
 /** [#33214] Read the `reason` / `params` the wrapper's reject handler wrote onto `__errorInfo`. */
@@ -3055,6 +3147,16 @@ function readErrorFromHost(vm: QuickJSContext): boolean {
     return raw === true;
   } catch {
     return false;
+  }
+}
+
+/** The engine's stack of the body's rejection, as the wrapper's reject handler left it. */
+function readErrorStack(vm: QuickJSContext): unknown {
+  const h = vm.getProp(vm.global, '__errorStack');
+  try {
+    return vm.typeof(h) === 'string' ? vm.getString(h) : undefined;
+  } finally {
+    h.dispose();
   }
 }
 

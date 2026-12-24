@@ -575,8 +575,10 @@ export interface ScreenSpec {
  * party that holds the graph — so a client ⛔ never walks the flow itself.
  *
  * "Another screen" means another `screen` node this run can still pause on
- * and serve before it ends. A screen that never pauses (no fields and no
- * `waitForInput`) does not count. A pause that serves no screen (an approval,
+ * and serve before it ends. A screen that does not pause on this run does
+ * not count: a flat screen with `waitForInput: false`, or one with no fields,
+ * `waitForInput` unset and either no title or text or no person behind the run
+ * (an object form always counts). A pause that serves no screen (an approval,
  * a wait) may end the stretch of screens a runner draws, so a screen that can
  * only be reached past one counts as possible, never as certain.
  */
@@ -696,6 +698,9 @@ export interface AutomationResult {
      *    names the item run and the remedy, which is cancelling the parent run
      *    to end the batch, or retrying once the store is readable. A cancelled
      *    item is not refused: the map records it and goes on.
+     *    And it answers a run parked on a `subflow` node whose called run
+     *    completed with a result that is not kept for it. Nothing moves; the
+     *    remedy is cancelling the parked run.
      *  - `'INVALID_SCREEN_INPUT'` — the run is parked on a `screen` node and
      *    the submitted bag violates that screen's declared field contract: a
      *    `required` field the caller WAS asked for is missing, or a key the
@@ -1365,6 +1370,25 @@ export interface RunListResult {
     hasMore: boolean;
 }
 
+/** A pull that started: every check ahead of the first read passed, and it now runs in the background. */
+export interface SyncRunStarted {
+    /** The pull's `sys_sync_run` row: its status, its counts and, when it failed, why. */
+    runId: string;
+}
+
+/** Whether this deployment runs package-authored work on a schedule. */
+export interface ScheduledWorkState {
+    enabled: boolean;
+    /** Why not, in one sentence for the operator; absent when it does. Consumers render it and never parse it. */
+    reason?: string;
+    /**
+     * `true` when the HOST turned scheduled work off for this kernel, for a
+     * reason of its own (a plan, say), and not the deployment's own switch.
+     * Then nobody starts a pull job by hand either; `reason` is the host's.
+     */
+    hostDisabled?: true;
+}
+
 /**
  * [ADR-0153 D4] What {@link IAutomationService.purgeSyncedRows} is asked to
  * remove: the rows one mapping wrote into one `synced` object, in one
@@ -1924,9 +1948,9 @@ export interface FlowDryRunReadStep extends FlowDryRunStepBase {
  *    named user. `'allowed'` says that check admits the write, never that the
  *    write would succeed.
  *  - `'not_judged'`: every delete (the check has no delete arm), and every
- *    write when no object-level check is installed. `canWriteObject` is a
- *    method of `@objectstack/plugin-security`'s service, not of
- *    `ISecurityService`, so a kernel without that plugin has none. ⛔
+ *    write when no object-level check is installed. `canWriteObject` is an
+ *    optional member of `ISecurityService`, so a kernel with no `security`
+ *    service has none, and neither has one whose service omits it. ⛔
  *    `'not_judged'` never means allowed.
  *
  * Never reported, for any operation, whatever the answer: the refusals that
@@ -2143,8 +2167,9 @@ export interface IAutomationService {
      *  - A definition {@link registerFlow} would refuse under the definition's
      *    own `name`: throws what {@link registerFlow} throws for it. Nothing is
      *    registered.
-     *  - A `tenantId` naming an organization the named user is not a member
-     *    of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
+     *  - The named user's grants, needed but not readable (Admission, below),
+     *    then a `tenantId` naming an organization the named user is not a
+     *    member of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
      *    `refusal`, and no steps.
      *  - Then the start condition. A start node whose `condition` does not hold
      *    for the supplied `record` / `previous` answers
@@ -2217,8 +2242,16 @@ export interface IAutomationService {
      *    run starts with no action in hand, so no AI opt-in stands.
      *  - A named user missing any capability the definition's
      *    `requiredPermissions` names is refused.
-     *  - Each refusal is `code: 'PERMISSION_DENIED'` with the message the
+     *  - Each refusal above is `code: 'PERMISSION_DENIED'` with the message the
      *    by-name start answers for the same rule.
+     *  - When the call needs the named user's grants (`options.tenantId`, a
+     *    definition declaring `runAs: 'system'`, or one naming
+     *    `requiredPermissions`) and they could not be read, none of those
+     *    questions can be judged, so the dry run is refused under the same
+     *    `PERMISSION_DENIED` code with one message in all three cases, "The
+     *    named user's grants could not be read, so the dry run did not
+     *    start.", and never with a missing capability or membership as the
+     *    reason.
      *
      * **Writes: simulated, never made.**
      *  - `create_record`, `update_record` and `delete_record` write nothing, and
@@ -2431,6 +2464,36 @@ export interface IAutomationService {
     getRun?(runId: string): Promise<ExecutionLog | null>;
 
     /**
+     * {@link listRunsPage} and {@link getRun} for a reader who is served the
+     * runs of exactly `organizations`. A `null` in the list stands for the runs
+     * that name no organization; without it, those are not served.
+     *
+     * Who reads a flow's runs is a member of their organization (ADR-0093
+     * D8.1), and where the organization wall stands on the active organization
+     * (`isolated`), of that one. A door that serves runs to a person reads them
+     * here, with the organizations the caller is served. The organization of a
+     * run is the one it is stored under, as {@link suspendedRunOrganization}
+     * answers it.
+     *
+     * An implementation keeps three things:
+     *  - The window is taken after the narrowing: a page holds `limit` runs
+     *    where the reader has that many, and `hasMore` speaks of the runs this
+     *    reader may be served and of no others.
+     *  - `getRun` answers `null` for a run outside `organizations`, as for an
+     *    unknown id, and for a run whose organization it cannot tell.
+     *  - An empty list serves nothing.
+     *
+     * **Optional, and its absence refuses.** A door cannot hand its caller's
+     * organizations to a service that omits this member, so with such a service
+     * the run reads are served to the system and a platform administrator
+     * alone. In-process callers that act for no reader use {@link listRunsPage}
+     * and {@link getRun}, which are not narrowed.
+     */
+    runReadsWithin?(
+        organizations: ReadonlyArray<string | null>,
+    ): Required<Pick<IAutomationService, 'listRunsPage' | 'getRun'>>;
+
+    /**
      * Get the action descriptors published by registered node executors
      * (ADR-0018). Backs flow validation and the designer palette. Plugins
      * that register an executor with a descriptor extend this set, so the
@@ -2494,6 +2557,29 @@ export interface IAutomationService {
      * pull, rather than calling.
      */
     pullConnectorSource?(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult>;
+
+    /**
+     * Start {@link pullConnectorSource} and answer once nothing ahead of the
+     * first read of the source can refuse it; the pull goes on in the
+     * background and its `sys_sync_run` row says how it ends. Rejects as
+     * `pullConnectorSource` does, `409 RESOURCE_CONFLICT` included when a pull
+     * or a purge of the mapping is running, and with `503 SERVICE_UNAVAILABLE`
+     * where no run record is served, or while the server stops: there would be
+     * no run to answer with. `requestedBy` is who asked, for the record; it
+     * grants nothing.
+     *
+     * Optional: absent on an implementation that serves no pull.
+     */
+    startConnectorSourcePull?(request: ConnectorSourcePullRequest & { requestedBy?: string }): Promise<SyncRunStarted>;
+
+    /**
+     * Whether this deployment runs package-authored scheduled work, read now
+     * from the policy the engine binds time-triggered flows by. A surface that
+     * creates scheduled work says it before the person saves.
+     *
+     * Optional: absent on an implementation that cannot say.
+     */
+    getScheduledWorkState?(): ScheduledWorkState;
 
     /**
      * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced` object,
@@ -2735,7 +2821,10 @@ export interface IAutomationService {
      *
      * **Optional, and its absence refuses.** A door cannot judge a run whose
      * organization it cannot read, so with a service that omits this member
-     * only the system and a platform administrator are admitted there.
+     * it admits only a caller the rule does not bound: the system, a platform
+     * administrator, or a context built in process that carries no membership
+     * set. Every person a door authenticates carries one, so every other
+     * person is refused, and the server log names the missing member.
      */
     suspendedRunOrganization?(runId: string): Promise<{ organizationId: string | null } | null>;
 
@@ -2815,7 +2904,10 @@ export interface IAutomationService {
      *    screen — and nothing else; ⚠️ the resume signal is NOT replayed (the
      *    continuation must be re-issued through {@link resume}, through the
      *    same authority gate as any other), and ⚠️ the failed attempt is NOT
-     *    undone — this re-arms a pause, it does not roll a transaction back;
+     *    undone — this re-arms a pause, it does not roll a transaction back. A
+     *    pause that waited for a called run or a batch item goes back with the
+     *    result that run handed over: resume it with nothing, and the run goes
+     *    on with that result, not with what the resume carries;
      *  - it does not resume: it re-arms the pause and stops;
      *  - it is idempotent by construction: a suspension is keyed by run id,
      *    so a second restore finds one live and is refused (`RUN_SUSPENDED`),

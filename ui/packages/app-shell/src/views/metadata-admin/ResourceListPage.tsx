@@ -65,6 +65,7 @@ import { servedListColumns, valueAtPath, withExtraColumns, type ListColumns } fr
 import { useProjectPackages } from './package-scope.js';
 import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { CustomizationMark, usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import {
@@ -146,6 +147,7 @@ import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePl
 // [cloud ADR-0118 D5] Each app's ask skill text against the cap, on the Skills list.
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
+import { FlowOffMark } from '../studio-design/FlowOffMark.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
 import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
 import {
@@ -590,9 +592,19 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     return () => controller.abort();
   }, [activation, type, refreshKey]);
 
-  const recordSwitched = React.useCallback((itemName: string, now: boolean, holding?: PermissionSetHolding) => {
-    setLedger((prev) => (!prev || prev === 'error' ? prev : ledgerAfterSwitch(prev, itemName, now, holding)));
-  }, []);
+  // objectstack#44482 — the type now on screen, read when a switch answers: an
+  // answer for another type opens nothing, and writes no state, in its list.
+  const typeRef = React.useRef(type);
+  React.useLayoutEffect(() => {
+    typeRef.current = type;
+  }, [type]);
+  const recordSwitched = React.useCallback(
+    (itemName: string, now: boolean, holding?: PermissionSetHolding) => {
+      if (typeRef.current !== type) return;
+      setLedger((prev) => (!prev || prev === 'error' ? prev : ledgerAfterSwitch(prev, itemName, now, holding)));
+    },
+    [type],
+  );
 
   // The item's label for the confirm and the toast, read through a ref so the
   // callbacks below do not re-key on every list load. objectstack#32774 — the
@@ -609,8 +621,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     return typeof label === 'string' && label ? label : itemName;
   }, []);
 
+  // The switch last sent: only its own answer ends the busy state.
+  const switchSentRef = React.useRef(0);
   const writeActive = React.useCallback(
     async (itemName: string, enabled: boolean, holding?: PermissionSetHolding) => {
+      const sent = ++switchSentRef.current;
+      // Read before the answer: by then the rows can be another type's.
+      const label = labelOf(itemName, holding);
       setSwitching(switchKeyOf(itemName, holding));
       setSwitchError(null);
       try {
@@ -620,18 +637,22 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         if (countsCatalogHolders(type)) {
           toast.success(
             tFormat(now ? 'engine.catalog.active.switchedOn' : 'engine.catalog.active.switchedOff', locale, {
-              name: labelOf(itemName, holding),
+              name: label,
             }),
           );
         }
       } catch (err: any) {
-        if (err instanceof PermissionSetHolderConflict) {
-          setPendingPick({ name: itemName, label: labelOf(itemName, holding), conflict: err, enabled });
+        const message = err?.message ?? String(err);
+        if (typeRef.current !== type) {
+          // Its list is gone, so the refusal is said in a toast, naming the item.
+          toast.error(tFormat('engine.catalog.active.failed', locale, { message }), { description: label });
+        } else if (err instanceof PermissionSetHolderConflict) {
+          setPendingPick({ name: itemName, label, conflict: err, enabled });
         } else {
-          setSwitchError(err?.message ?? String(err));
+          setSwitchError(message);
         }
       } finally {
-        setSwitching(null);
+        if (switchSentRef.current === sent) setSwitching(null);
       }
     },
     [type, recordSwitched, locale, labelOf],
@@ -677,6 +698,26 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     setPendingOff(null);
   }, []);
 
+  // objectstack#44482 — one instance draws every type's list. When another list
+  // is asked for, the former one leaves in the same render, before the new
+  // read: its rows, its error, and the switch it was asking about, which would
+  // otherwise be written to the new type. A re-read of the same list keeps all.
+  const listKey = `${type}?${listInclude ?? ''}`;
+  const [shownListKey, setShownListKey] = React.useState(listKey);
+  if (shownListKey !== listKey) {
+    setShownListKey(listKey);
+    setItems([]);
+    setLoading(true);
+    setError(null);
+    setSwitching(null);
+    setSwitchError(null);
+    setPendingOff(null);
+    setPendingPick(null);
+  }
+  React.useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
   React.useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -698,7 +739,6 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             diagnostics,
           };
         });
-        itemsRef.current = rows;
         setItems(rows);
         setLoading(false);
       } catch (err: any) {
@@ -712,6 +752,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       cancelled = true;
     };
   }, [client, type, refreshKey, listInclude]);
+  // objectstack#44285 — a list whose read failed reads again on the
+  // metadata-refresh pulse (`ConnectionBanner`'s Retry sends it).
+  React.useEffect(
+    () => (error === null ? undefined : subscribeMetadataRefresh(() => setRefreshKey((k) => k + 1))),
+    [error],
+  );
   // objectstack#36898 — each item's change time and its pending-draft mark.
   const changedAt = useListChangedAt(client, type, listInclude ? { include: listInclude } : undefined, refreshKey);
   const draftMarkOf = useListDraftMarks(client, type, refreshKey);
@@ -1337,7 +1383,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       const ownIcon = typeof row.item.icon === 'string' && row.item.icon ? row.item.icon : undefined;
       const itemIcon = ownIcon ?? config.iconName;
       return (
-        <span className={cn('inline-flex min-w-0 items-center gap-3', cellClass)} data-testid={`metadata-row-${info.name}`}>
+        <span className={cn('inline-flex min-w-0 max-w-full items-center gap-3', cellClass)} data-testid={`metadata-row-${info.name}`}>
           {type === 'object' ? (
             <ObjectIconTile icon={itemIcon} color={row.item.color as string | undefined} size="lg" />
           ) : (
@@ -1352,6 +1398,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
                     : defaultCell(labelValue)
                   : cell}
               </Link>
+              {type === 'flow' && <FlowOffMark item={row.item} writable={writablePackages} locale={locale} />}
               {info.invalid && (
                 <span
                   className="inline-flex"

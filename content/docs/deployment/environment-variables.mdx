@@ -272,11 +272,11 @@ Cursor, a local model, …). See the [AI Capabilities guide](/docs/ai).
 
 | Variable | Type | Default | Description |
 |:---|:---|:---|:---|
-| `AI_GATEWAY_MODEL` | string | — | Vercel AI Gateway model id (for example `openai/gpt-4.1-mini` or `anthropic/claude-sonnet-4-5`). When set, the AI service boots with the gateway adapter before trying direct providers. |
+| `AI_GATEWAY_MODEL` | string | — | Vercel AI Gateway model id (for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-4.6`). When set, the AI service boots with the gateway adapter before trying direct providers. |
 | `AI_GATEWAY_API_KEY` | string | — | Vercel AI Gateway API key. Required by the gateway SDK for real gateway calls; by itself it does not select the gateway adapter. Pair it with `AI_GATEWAY_MODEL`. |
-| `OPENAI_API_KEY` | string | — | Selects the direct OpenAI adapter when no gateway model is configured. Default model: `gpt-4o`. |
-| `ANTHROPIC_API_KEY` | string | — | Selects the direct Anthropic adapter when gateway and OpenAI are not configured. Default model: `claude-sonnet-4-20250514`. |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | string | — | Selects the direct Google Gemini adapter when gateway, OpenAI, and Anthropic are not configured. Default model: `gemini-2.0-flash`. |
+| `OPENAI_API_KEY` | string | — | Selects the direct OpenAI adapter when no gateway model is configured. Default model: `gpt-6-luna`. |
+| `ANTHROPIC_API_KEY` | string | — | Selects the direct Anthropic adapter when gateway and OpenAI are not configured. Default model: `claude-sonnet-4-6`. |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | string | — | Selects the direct Google Gemini adapter when gateway, OpenAI, and Anthropic are not configured. Default model: `gemini-3.6-flash`. |
 | `OS_AI_MODEL` | string | provider default | Overrides the model id for direct OpenAI / Anthropic / Google provider detection. Does not override `AI_GATEWAY_MODEL`; gateway model ids already include the provider prefix. |
 | `OS_AI_ACTION_API_BASE_URL` | url | — | Base URL prepended to relative `type: 'api'` action targets exposed as AI tools. Without this or a plugin `apiActionBaseUrl`, relative API actions are skipped for AI exposure. |
 | `OS_AI_PROVIDER` | enum | — | Settings override for the AI provider. Supported values include `gateway`, `openai`, `anthropic`, `google`, `deepseek`, `dashscope`, `cloudflare`, `siliconflow`, and `openrouter`. When set, it locks the Settings UI value. |
@@ -284,7 +284,7 @@ Cursor, a local model, …). See the [AI Capabilities guide](/docs/ai).
 | `OS_AI_GATEWAY_API_KEY` | string | — | Settings override for the Vercel AI Gateway API key. Use with `OS_AI_PROVIDER=gateway`. |
 | `OS_AI_OPENAI_BASE_URL` | url | — | Settings override for the OpenAI-compatible chat base URL. Use with `OS_AI_PROVIDER=openai` for Azure, local gateways, or third-party OpenAI-shaped APIs. |
 | `OS_AI_OPENAI_API_KEY` | string | — | Settings override for the OpenAI-compatible API key. Stored only in env; the Settings UI cannot overwrite it while present. |
-| `OS_AI_OPENAI_MODEL` | string | `gpt-4o` | Settings override for the OpenAI-compatible chat model id. |
+| `OS_AI_OPENAI_MODEL` | string | `gpt-6-luna` | Settings override for the OpenAI-compatible chat model id. |
 | `OS_AI_ANTHROPIC_API_KEY` | string | — | Settings override for the Anthropic API key. Use with `OS_AI_PROVIDER=anthropic`. |
 | `OS_AI_ANTHROPIC_MODEL` | string | `claude-sonnet-4-6` | Settings override for the Anthropic model id. |
 | `OS_AI_GOOGLE_API_KEY` | string | — | Settings override for the Google Generative AI API key. Use with `OS_AI_PROVIDER=google`. |

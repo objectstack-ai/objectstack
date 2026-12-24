@@ -44,7 +44,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   days, never shorter (D7).
  * - **A run left `running` by a stopped server** is closed `failed` with
  *   `failure_reason: 'interrupted'` at the next boot of the automation plugin.
- *   Its committed position stands.
+ *   Its committed position stands. A run another server of a cluster still
+ *   runs is left (`./interrupted-sync-runs.ts`).
  *
  * - **The job run that drove the pull.** `job_run_id` is the run-history id
  *   the job service handed the job's handler (`JobHandler`'s `runId`: on the
@@ -147,7 +148,7 @@ export const SysSyncRun = ObjectSchema.create({
       description: "'pull': the rows were copied from the source; 'purge': the rows of one mapping were removed for good; 'purge_without_package': the rows of a mapping's name that say no app, written before the platform recorded which app the mapping comes from, were removed for good; 'purge_without_source': the rows that name no mapping were removed for good.",
     }),
 
-    // [ADR-0153 D4] Who asked for a purge. Text, not a lookup: the record of
+    // [ADR-0153 D4, D7] Who asked for a purge, or started a pull. Text, not a lookup: the record of
     // the act must not change when the user does.
     requested_by: Field.text({
       label: 'Requested By',
@@ -155,7 +156,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 255,
       group: 'Identity',
-      description: 'The user who asked for the purge. Empty for a pull.',
+      description: 'The user who asked for the purge or started the pull. Empty for a pull that ran on its schedule.',
     }),
 
     // [ADR-0153 D7, ADR-0150 D3] The package that holds the mapping `mapping`
@@ -230,7 +231,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 255,
       group: 'Identity',
-      description: 'The background job run that started this pull, as the job run history names it. Empty when no job started the pull, and when the job service that ran it keeps no run history (it wrote no run row to name).',
+      description: 'The background job run that started this pull, as the job run history names it. Empty when no job run started the pull (also when a person started the job by hand), and when the job service that ran it keeps no run history (it wrote no run row to name).',
     }),
 
     // [ADR-0153 D7] Why the job run that drove the pull started.
@@ -239,7 +240,7 @@ export const SysSyncRun = ObjectSchema.create({
       required: false,
       readonly: true,
       group: 'Identity',
-      description: "Why the job run started: 'schedule', on its schedule; 'manual', when someone ran the job now. Empty when no job started the pull, or the job service sent no trigger.",
+      description: "Why the pull started: 'schedule', on its job's schedule; 'manual', when someone started it now. Empty when no job started the pull, or the job service sent no trigger.",
     }),
 
     status: Field.select([
@@ -326,7 +327,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared' or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted: ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when `cleared_deleted_count` is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes.",
+      description: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared' or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted (a full pull that is unjudged for one of the reasons above records that reason instead): ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when `cleared_deleted_count` is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes.",
     }),
 
     // [ADR-0153 D2 invariant 11, D3] Read with the delete judgment.

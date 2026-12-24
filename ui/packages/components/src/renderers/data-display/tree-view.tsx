@@ -42,10 +42,10 @@ const TreeNodeComponent = ({
     <>
       {node.icon === 'folder' || hasChildren ? (
         isOpen ?
-          <FolderOpen className="h-4 w-4 mr-2 text-primary" /> :
-          <Folder className="h-4 w-4 mr-2 text-muted-foreground group-hover:text-primary transition-colors" />
+          <FolderOpen className="h-4 w-4 me-2 text-primary" /> :
+          <Folder className="h-4 w-4 me-2 text-muted-foreground group-hover:text-primary transition-colors" />
       ) : (
-        <File className="h-4 w-4 mr-2 text-muted-foreground group-hover:text-primary transition-colors" />
+        <File className="h-4 w-4 me-2 text-muted-foreground group-hover:text-primary transition-colors" />
       )}
 
       <span className={cn(
@@ -75,7 +75,7 @@ const TreeNodeComponent = ({
             onClick={handleToggle}
             aria-expanded={isOpen}
             aria-label={isOpen ? t('common.collapse') : t('common.expand')}
-            className="mr-2 p-0.5 h-5 w-5 flex items-center justify-center rounded-sm hover:bg-muted text-muted-foreground transition-colors"
+            className="me-2 p-0.5 h-5 w-5 flex items-center justify-center rounded-sm hover:bg-muted text-muted-foreground transition-colors"
           >
             {isOpen ? (
               <ChevronDown className="h-4 w-4" />
@@ -84,7 +84,7 @@ const TreeNodeComponent = ({
             )}
           </button>
         ) : (
-          <span className="mr-2 w-5 flex justify-center">
+          <span className="me-2 w-5 flex justify-center">
              <div className="w-1 h-1 rounded-full bg-muted-foreground/50" />
           </span>
         )}
@@ -103,7 +103,7 @@ const TreeNodeComponent = ({
       </div>
 
       {hasChildren && isOpen && (
-        <div className="relative ml-[11px] pl-3 border-l border-border animate-in slide-in-from-left-2 fade-in duration-200">
+        <div className="relative ms-[11px] ps-3 border-s border-border animate-in slide-in-from-left-2 fade-in duration-200">
           {node.children!.map((child) => (
             <TreeNodeComponent
               key={child.id}

@@ -132,9 +132,15 @@ own / my reports / my unit / my unit and below / the whole org" axis:
 |------------|-------------|
 | `own` | the caller (baseline; unset = this) |
 | `own_and_reports` | the caller + their `sys_user.manager_id` report chain |
-| `unit` | owners who belong to the caller's business unit |
-| `unit_and_below` | owners who belong to the caller's BU or a descendant BU |
+| `unit` | owners who belong to the caller's business unit today |
+| `unit_and_below` | owners who belong to the caller's BU or a descendant BU today |
 | `org` | the whole tenant (≈ `viewAllRecords` / `modifyAllRecords`) |
+
+Who belongs to a unit goes by the dates of the membership, and a unit that is
+switched off gives its own people nothing
+([the rule](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates)).
+The enterprise edition's hierarchy resolver answers the `unit` depths and applies
+both.
 
 It resolves to an `owner_id IN (…)` set at request time (ADR-0055 — no
 subqueries, no recursion) and composes with the object's
@@ -470,11 +476,12 @@ or uninstall, and every other `/packages` write verb refuse any other caller
 `403` before anything changes, whatever the package carries.
 
 **The organization customization package (ADR-0146 D3).** A deployment has one
-package for the permission sets and positions its administrators create:
+package for the permission sets and positions its administrators create, and for the
+shared views they make on the platform's own objects:
 `com.objectstack.organization-customization`, named `Organization customization`,
 created by `POST /api/v1/packages/ensure-organization-customization`
-(`client.packages.ensureOrganizationCustomization()`). It takes permission sets and
-positions and no other type, and it is never disabled or uninstalled, so the sets in
+(`client.packages.ensureOrganizationCustomization()`). It takes permission sets,
+positions and views and no other type, and it is never disabled or uninstalled, so the sets in
 it stay in force while the deployment runs; its package row says so
 (`admittedTypes`, `disableable: false`, `uninstallable: false`). In Setup, a new
 permission set is saved into it without asking for a package while it is installed
@@ -522,7 +529,8 @@ posture, the platform operator. This has three author-visible consequences:
   one namespace, a package with no namespace, a platform package (`base`,
   `system`, `sys`), the environment and the platform-requested `guest_portal`
   keep one holder.
-  Positions and capabilities keep one name per deployment. Every other set
+  Positions and capabilities keep one name per deployment
+  ([a position's name has one definition](/docs/permissions/positions#a-positions-name-has-one-definition)). Every other set
   (one authored in this system, a clone, or one saved into a writable runtime package) is edited in place: the edit
   lands on its one stored definition.
 - **The API name is immutable after creation.** It is the definition's metadata

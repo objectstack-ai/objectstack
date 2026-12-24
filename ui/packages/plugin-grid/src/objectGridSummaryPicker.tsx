@@ -94,13 +94,13 @@ export function SummaryCellPicker({ field, figure, current, offered, temporal, a
             data-testid={`summary-option-${summary}`}
             onSelect={() => onPick(field, summary)}
           >
-            <Check className={cn('mr-2 h-3.5 w-3.5', summary === active ? 'opacity-100' : 'opacity-0')} />
+            <Check className={cn('me-2 h-3.5 w-3.5', summary === active ? 'opacity-100' : 'opacity-0')} />
             {summaryMenuLabel(summary, temporal, t)}
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem data-testid="summary-option-none" onSelect={() => onPick(field, null)}>
-          <Check className={cn('mr-2 h-3.5 w-3.5', active ? 'opacity-0' : 'opacity-100')} />
+          <Check className={cn('me-2 h-3.5 w-3.5', active ? 'opacity-0' : 'opacity-100')} />
           {t('grid.summary.none')}
         </DropdownMenuItem>
       </DropdownMenuContent>

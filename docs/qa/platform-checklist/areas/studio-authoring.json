@@ -739,7 +739,7 @@
       "title": "The metadata type registry gates runtime writes: allowEnvironmentOverlay=false kinds refuse overlay (403 NOT_OVERRIDABLE), allowRuntimeCreate=false kinds refuse creation (403 NOT_CREATABLE) — both sides",
       "since": "v16",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin"],
@@ -758,7 +758,7 @@
         "read the authority first: DEFAULT_METADATA_TYPE_REGISTRY in packages/spec/src/kernel/metadata-plugin.zod.ts declares per-kind allowEnvironmentOverlay and allowRuntimeCreate — if the flags have changed, revise this item's variants before running",
         "positive override: POST /api/v1/packages/com.example.showcase/ensure-customization (201 on a fresh DB, 200 after); then PUT /api/v1/meta/view/<a packaged showcase view name>?package=com.example.showcase.custom with a modified label and overrides: { package: 'com.example.showcase', basedOn: '0.1.0' } (view is an overridable type; the registry flag no longer opens the write, the declaration does — ADR-0146 D2) → expect acceptance; GET the name with no package and confirm the override wins at read. The same PUT naming no package answers 403 NOT_OVERRIDABLE naming the pair — the closed door, recorded here, scored by cli.packageless-overlay-ceremony-and-close",
         "negative overlay: PUT /api/v1/meta/object/showcase_task (artifact-backed; object: allowEnvironmentOverlay false) with any modified body → capture the refusal",
-        "negative create: PUT /api/v1/meta/job/qa_probe_job (job: allowRuntimeCreate false — a runtime-authored job could never be scheduled, #4509) → capture the refusal",
+        "negative create: PUT /api/v1/meta/queue/qa_probe_queue with { name, label } (queue: allowRuntimeCreate false) → capture the refusal",
         "positive create: PUT /api/v1/meta/object/qa_org_probe as a brand-NEW object (object: allowRuntimeCreate true) whose body declares sharingModel (e.g. 'private') → expect acceptance — the two flags gate different doors. Without sharingModel the save answers 422 security-owd-unset, an error-tier authoring rule (packages/lint/src/validate-security-posture.ts), before the create gate is visible: that refusal is the body's, not this gate's (QA run #27438 met it, then saved 200 with sharingModel private)",
         "cleanup + reset semantics: DELETE /api/v1/meta/view/<overridden name>?package=com.example.showcase.custom and confirm reset:true, then GET (no package) returns the artifact default again",
         "run every probe against the LIVE server os dev runs — never a simulated dispatch"
@@ -779,7 +779,7 @@
         {
           "clause": "a kind with allowRuntimeCreate=false refuses creation with 403 NOT_CREATABLE — declared-but-inert metadata is refused at the door, not stored to never run",
           "oracle": "api",
-          "verify": "PUT /api/v1/meta/job/qa_probe_job answers 403 with code NOT_CREATABLE (job's flags exist precisely because a runtime job's handler could never resolve — ADR-0049)",
+          "verify": "PUT /api/v1/meta/queue/qa_probe_queue answers 403 with code NOT_CREATABLE",
           "evidence": "the 403 response"
         },
         {
@@ -801,14 +801,14 @@
       "variants": [
         "object (override locked, create open)",
         "field (override locked, create LOCKED — the standalone runtime-create door was retired by the 2026-08-12 ruling, #7893: field declares allowRuntimeCreate:false, so PUT /api/v1/meta/field/OBJECT.NAME for a new name answers 403 NOT_CREATABLE; fields are authored inside the object)",
-        "job (create locked — 403 NOT_CREATABLE)",
+        "queue (create locked — 403 NOT_CREATABLE)",
         "view (override open — declared, from the base's .custom pair)",
         "dashboard (override open — declared, from the base's .custom pair)"
       ],
       "traps": ["dispatcher-vs-hono-route"],
       "automated": { "kind": "unit", "ref": "packages/objectql/src/overlay-precedence.test.ts — a unit test of the overlay whitelist (describe 'overlay whitelist enforcement (shared-DB invariant)') that stops above the HTTP door. It corroborates acceptance[0], [2] and [3] and negative[0] and scores none of them, since every clause here is api-oracle; no pin touches acceptance[4]'s DELETE reset. The whole item is the run's live leg" },
       "source": [
-        "packages/spec/src/kernel/metadata-plugin.zod.ts#DEFAULT_METADATA_TYPE_REGISTRY (DEFAULT_METADATA_TYPE_REGISTRY per-kind flags; allowEnvironmentOverlay doc: 'runtime returns HTTP 403 not_overridable', whose served message is now the sealed-sentence regime's, acceptance[0]; the object/field lock rationale; job's #4509 create lock)",
+        "packages/spec/src/kernel/metadata-plugin.zod.ts#DEFAULT_METADATA_TYPE_REGISTRY (DEFAULT_METADATA_TYPE_REGISTRY per-kind flags; allowEnvironmentOverlay doc: 'runtime returns HTTP 403 not_overridable', whose served message is now the sealed-sentence regime's, acceptance[0]; the object/field lock rationale; job's create flag, open for the `pull` run form alone)",
         "packages/objectql/src/overlay-precedence.test.ts#not_overridable ('denied — must throw 403 (not_overridable or not_creatable)')",
         "packages/metadata-protocol/src/protocol.ts#isRuntimeCreateAllowed (isRuntimeCreateAllowed — the write-gate authority)",
         "ADR-0005 (metadata customization opt-in), ADR-0049 (enforce-or-remove — the job rationale)",
@@ -841,7 +841,8 @@
           "date": "2026-11-04",
           "change": "acceptance[0].verify and source[0] annotated from QA run #29893 (W5-STUDIO, at 589049b0): the 403 NOT_OVERRIDABLE on object/showcase_task carries the managed-item sealed sentence, not the registry-flag text. The clause scores the code, so the verdict stands. Read at base f68b47ca",
           "ref": "#29906"
-        }
+        },
+        { "revision": 11, "date": "2026-12-22", "change": "steps[3], acceptance[2].verify and variants[2] move from job to queue as the create-locked kind: ADR-0153 D11 opened job to a runtime create whose only run form is pull, so PUT /meta/job no longer answers NOT_CREATABLE. The clause is unchanged", "ref": "#32063" }
       ]
     },
     {
@@ -1192,10 +1193,10 @@
     },
     {
       "id": "studio-authoring.custom-page-render-and-blocks",
-      "title": "Declarative custom pages render their real block COMPOSITION (not just 'no error'): each declared block resolves its renderer and binds its data source, data-bound blocks show seeded rows (API cross-check), and a block that cannot bind degrades with a NAMED error, never a blank region",
+      "title": "Declarative custom pages render their real block COMPOSITION (not just 'no error'): each declared block resolves its renderer and binds its data source, data-bound blocks show seeded rows (API cross-check), and a block that cannot bind degrades VISIBLY, never to a blank region",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin (seeded admin@objectos.ai) driving the published showcase app as an end user"],
@@ -1220,14 +1221,14 @@
         "My Work: open /_console/apps/showcase_app/page/showcase_my_work — the personal object-grid is filtered `owner_id = {current_user_id}`; cross-check its rows against GET /api/v1/data/showcase_task filtered to the signed-in user's id, and confirm the page:card 'Leadership View' (visible: user.email == 'admin@objectos.ai') renders for admin",
         "Project Workspace: open /_console/apps/showcase_app/page/showcase_project_workspace — the object-master-detail-form renders the showcase_project parent form AND the inline Tasks child (the block composes parent + children, not a bare error)",
         "Active Projects (type:'list', interfaceConfig): open /_console/apps/showcase_app/page/showcase_active_projects — the always-on base filterBy (status != completed) hides completed rows, the default sort (budget desc) orders them, and the grid/kanban visualization switch (since objectui#12423 the Layout row, Grid / Kanban, inside the list toolbar's Display popover, not a toolbar control) + health/status userFilters render",
-        "degradation probe (scratch page, no shipped file touched): PUT /api/v1/meta/page/qa_page_probe?mode=draft&package=com.example.showcase.custom a type:'app' page with (a) an object-grid whose objectName is a NONEXISTENT object and (b) a component whose `type` is a bogus string; publish it (POST /api/v1/meta/page/qa_page_probe/publish, 200); open /_console/apps/showcase_app/page/qa_page_probe and screenshot — each bad block must surface a NAMED error (SchemaRenderer 'Unknown component type: <t>' red panel / the SchemaErrorBoundary 'Component … failed to render' panel / the block's own empty-or-error state), never a silently blank region",
+        "degradation probe (scratch page, no shipped file touched): PUT /api/v1/meta/page/qa_page_probe?mode=draft&package=com.example.showcase.custom a type:'app' page with (a) an object-grid whose objectName is a NONEXISTENT object and (b) a component whose `type` is a bogus string; publish it (POST /api/v1/meta/page/qa_page_probe/publish, 200); open /_console/apps/showcase_app/page/qa_page_probe and screenshot — neither bad block may leave a silently blank region: in the app the bogus-`type` block shows one sentence for the page's users, 'This part of the page can’t be shown.' in the reader's language (`data-testid` `component-unavailable`, with no type and no JSON), and the missing-object grid shows the SchemaErrorBoundary 'Component … failed to render' panel or its own empty-or-error state. Then open the same page on Studio's design canvas (/_console/studio/com.example.showcase.custom/metadata/page/qa_page_probe) and screenshot: there the bogus-`type` block shows the builder's panel, 'Unknown component type: <t>' with the block's JSON",
         "capture the server log across the whole sweep (the render-clean and no-restart baseline)"
       ],
       "acceptance": [
         {
-          "clause": "every block TYPE declared on the shipped declarative pages resolves to a real renderer — no region renders the OBJUI-001 'Unknown component type' panel or the SchemaErrorBoundary failure panel on command-center / my-work / project-workspace / active-projects; the composition the page authored is the composition on screen",
+          "clause": "every block TYPE declared on the shipped declarative pages resolves to a real renderer — no region renders the unknown-block notice (`data-testid` `component-unavailable`), the OBJUI-001 'Unknown component type' panel (what a development build of the console shows in its place) or the SchemaErrorBoundary failure panel on command-center / my-work / project-workspace / active-projects; the composition the page authored is the composition on screen",
           "oracle": "dom",
-          "verify": "after a screenshot confirms each page rendered, the region DOM contains each declared block's rendered output (a chart SVG, a grid table, a metric tile, the master-detail form) and NOT a role=alert error/'Unknown component type' panel",
+          "verify": "after a screenshot confirms each page rendered, the region DOM contains each declared block's rendered output (a chart SVG, a grid table, a metric tile, the master-detail form) and NOT an element with `data-testid` `component-unavailable` (the notice has no role=alert, so look for it by its test id), a role=alert error or an 'Unknown component type' panel",
           "evidence": "per-page screenshot + region DOM read"
         },
         {
@@ -1261,14 +1262,14 @@
           "evidence": "screenshot + the master-detail DOM read"
         },
         {
-          "clause": "a page block that cannot bind degrades with a NAMED error, never a blank — the scratch page's bogus-`type` block renders 'Unknown component type', and the missing-object object-grid renders an attributable error/empty-state (the SchemaErrorBoundary or the block's own message), so a broken binding is SEEN, not swallowed",
+          "clause": "a page block that cannot bind degrades VISIBLY, never to a blank — in the app the scratch page's bogus-`type` block renders the notice (`data-testid` `component-unavailable`, one sentence, no type and no JSON), on Studio's design canvas the same block renders the panel that names it ('Unknown component type: <t>'), and the missing-object object-grid renders an attributable error/empty-state (the SchemaErrorBoundary or the block's own message), so a broken binding is SEEN, not swallowed",
           "oracle": "screenshot",
-          "verify": "the qa_page_probe render shows the named error for each bad block; a silently blank region for either would be the failure this clause exists for",
-          "evidence": "the scratch-page screenshot"
+          "verify": "the qa_page_probe render in the app shows the notice for the bogus-`type` block and the attributable error/empty-state for the grid, and the Studio canvas shows the 'Unknown component type: <t>' panel; a silently blank region for either block, or the type or JSON on the app page of a production console build, would be the failure this clause exists for",
+          "evidence": "the scratch-page screenshot in the app + the one on the Studio canvas"
         }
       ],
       "negative": [
-        "a data-bound region rendering EMPTY over seeded data with no error and no empty-state (silently swallowed) is a FAIL — the OBJUI-001 'Unknown component type' panel is the CORRECT behaviour for a bad block; a blank is the bug",
+        "a data-bound region rendering EMPTY over seeded data with no error and no empty-state (silently swallowed) is a FAIL — for a block of an unknown type the `component-unavailable` notice in the app and the OBJUI-001 'Unknown component type' panel on Studio's canvas are the CORRECT behaviour; a blank is the bug",
         "a declared block silently ABSENT (dropped) while the page still 'renders clean' is a FAIL — render-clean (the smoke's bar) is necessary but not sufficient; the block must actually be composed",
         "an object-chart 'rendering' as a zero-height or single-bucket smear over a multi-bucket seed is a FAIL (single-datapoint trap)"
       ],
@@ -1283,7 +1284,7 @@
         "packages/spec/src/ui/page.zod.ts#PageComponentType (PageComponentType enum — namespaced page:/record:/element: block types; PageComponentSchema.dataSource per-element binding; PageComponentSchema.type = union(enum, string) so objectui-registered custom blocks like object-metric/object-chart/object-grid/object-form/object-master-detail-form/flex/grid are valid)",
         "examples/app-showcase/src/ui/pages/command-center.page.ts#chart (object-metric bare KPIs + object-chart bar/donut/area on datasets + object-grid work queue), my-work.page.ts ({current_user_id} object-grid + page:card visible-gate), project-workspace.page.ts (object-master-detail-form), active-projects.page.ts (interfaceConfig list: filterBy/sort/appearance/userFilters/addRecord)",
         "objectui: packages/components/src/renderers/layout/page.tsx (PageRenderer — region/template dispatch, full-bleed for width:'full' main)",
-        "objectui: packages/react/src/SchemaRenderer.tsx (the OBJUI-001 'Unknown component type' red panel + the SchemaErrorBoundary 'Component failed to render' panel — the NAMED-degradation contract; page.<var>/data/user expression scope)",
+        "objectui: packages/react/src/UnknownComponentPanel.tsx (what a block of an unknown type draws: the `component-unavailable` notice for the page's users, the OBJUI-001 'Unknown component type' panel in Studio and in a development build) and packages/react/src/SchemaRenderer.tsx (the SchemaErrorBoundary 'Component failed to render' panel; page.<var>/data/user expression scope)",
         "examples/app-showcase/e2e/showcase-smoke.spec.ts (the nightly render-clean sweep for my-work/project-workspace/active-projects/command-center — this item deepens it with block-composition + data-binding assertions)",
         "examples/app-showcase/src/ui/datasets/chart-gallery.dataset.ts#showcase_task_metrics (showcase_task_metrics / showcase_project_metrics — the chart bindings)"
       ],
@@ -1291,7 +1292,8 @@
         { "revision": 1, "date": "2026-08-08", "change": "new item: declarative custom pages render their real block composition and bind data (API cross-check, not pixels), with a scratch-page probe proving a bad binding degrades to a NAMED error not a blank — grounded in the four showcase declarative page sources, the PageComponentType enum, objectui PageRenderer + SchemaRenderer, and deepening the shallow showcase-smoke render-clean pin", "ref": "claude/platform-test-checklist-ocwugl" },
         { "revision": 2, "date": "2026-10-28", "change": "knownGaps/source re-pointed from ui/e2e/live/showcase-smoke.spec.ts, deleted by the triage of the live specs that ran in no CI lane (ruling Q3 B) as a duplicate: every surface it swept and each of its four assertions are in examples/app-showcase/e2e/showcase-smoke.spec.ts, which Nightly Tiers runs, with a wider surface list and stricter waits. That sweep includes showcase_command_center, which the old note said it did not. Still not marked automated: the sweep is render-clean only. No clause changed", "ref": "#25914" },
         { "revision": 3, "date": "2026-11-04", "change": "fixtures.requires (a planted foreign-owned task), steps[4], [7] and [8], acceptance[1].clause and acceptance[4].clause corrected from QA run #29893 (W5-STUDIO, at 589049b0): the work queue is filtered status = in_review; acceptance[3] needs a task the admin does not own, which the stock seed lacks; the grid/kanban switch is Display › Layout since objectui#12423; the probe page publishes through POST /api/v1/meta/page/NAME/publish. Read at base f68b47ca", "ref": "#29906" },
-        { "revision": 4, "date": "2026-12-22", "change": "fixtures.requires[1] and steps[8]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run", "ref": "#42853" }
+        { "revision": 4, "date": "2026-12-22", "change": "fixtures.requires[1] and steps[8]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run", "ref": "#42853" },
+        { "revision": 5, "date": "2026-12-23", "change": "title, steps[8], acceptance[0], acceptance[6], negative[0] and source[3]: a block of an unknown type has two renderings (ui/packages/react/src/UnknownComponentPanel.tsx). The published app shows its users one sentence, data-testid component-unavailable, with no type, no JSON and no role=alert; the 'Unknown component type' panel stays on Studio's canvas and previews and in a development build. As written, a correct build failed acceptance[6], and acceptance[0] passed over a shipped page whose block shows the new notice. The probe also opens the page on Studio's canvas. Not re-run", "ref": "#43572" }
       ]
     },
     {
@@ -3917,7 +3919,7 @@
       "title": "A package dashboard renders every widget type the spec declares — those Studio offers and those written through the API — and every global-filter type renders its control and re-scopes the widgets bound to it; Studio's two widget-type entries offer the same set",
       "since": "v18",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -3933,11 +3935,12 @@
       },
       "steps": [
         "open the dashboard in the running app's design mode (DashboardInPageEditor; Studio's Interfaces pillar, where this was read before, retired with #36502); read the Add-widget menu's type list and, on one widget, the Type picker's list. Re-measure on the first run whether the in-app editor offers the same lists, and record the difference if not",
-        "add one widget of every type the Add menu offers, bound to the dataset (a dimension and a measure each); the menu offers every ChartTypeSchema member since #26967, so for any type it does not list, record the missing type and write that widget into the same dashboard draft with PUT /api/v1/meta/dashboard/NAME?mode=draft&package=PKG (keep the Studio-authored widgets in the body)",
+        "add one widget of every type the Add menu offers, bound to the dataset (a dimension and a measure each); the menu offers every ChartTypeSchema member except three left out on purpose: gauge (Gauge), solid-gauge (Solid gauge) and bullet (Bullet chart), which draw a plain number today (ui/packages/app-shell/src/views/metadata-admin/previews/widget-types.ts, the rows with offered: false). Write one widget of each of the three into the same dashboard draft with PUT /api/v1/meta/dashboard/NAME?mode=draft&package=PKG (keep the Studio-authored widgets in the body). Any other type the menu does not list is a finding: record it, and write it the same way",
         "global filters: add one filter of each type — text, select (with options or optionsFrom), date, number, lookup (with optionsFrom {object, valueField, labelField}: a lookup filter draws the same select control and, with no options or optionsFrom, offers no choices — ui/packages/plugin-dashboard/src/DashboardFilterBar.tsx) — and bind each to at least one widget through that widget's filter mapping; leave one widget unbound, which means filterBindings { NAME: false } for EVERY filter on it. A widget with no filterBindings entry is not unbound: it inherits each filter on that filter's own field (ui/packages/core/src/utils/dashboard-filters.ts resolveBoundField: an explicit binding, then targetWidgets, then the filter's field; read from source, not driven live)",
         "publish; open the board in the app; screenshot it settled",
         "change each filter on the rendered board in turn (a text or number filter commits only on Enter or when the input loses focus, ui/packages/plugin-dashboard/src/DashboardFilterBar.tsx TextFilter, so press Enter before reading the network); record which widgets re-query (network) and how their values change; reset",
-        "in Studio add a global filter with Add item and leave it incomplete: once with its Field empty, and once with the Field filled and Options From begun (an object chosen, its value and label fields not yet; the wave-4 shape, #29006, held since #29300); press Save, read the refusal and reload"
+        "in Studio add a global filter with Add item and leave it incomplete: once with its Field empty, and once with the Field filled and Options From begun (an object chosen, its value and label fields not yet; the wave-4 shape, #29006, held since #29300); press Save, read the refusal and reload",
+        "open the published board in design mode again: it now stores a gauge, a solid-gauge and a bullet widget. Note the number each one shows, select each and read its Type picker, change the title of one of them, Save, then reload the board and read the three stored types with GET /api/v1/meta/dashboard/NAME"
       ],
       "acceptance": [
         {
@@ -3947,9 +3950,9 @@
           "evidence": "one line per type"
         },
         {
-          "clause": "Studio's Add-widget menu and the Type picker offer the same set of widget types",
+          "clause": "Studio's Add-widget menu and the Type picker offer the same set of widget types: every ChartTypeSchema member except gauge, solid-gauge and bullet",
           "oracle": "dom",
-          "verify": "after a screenshot confirms both rendered, the two lists compared",
+          "verify": "after a screenshot confirms both rendered, the two lists compared with each other and with ChartTypeSchema; the Type picker is read on a widget of an offered type",
           "evidence": "the two lists"
         },
         {
@@ -3969,13 +3972,19 @@
           "oracle": "network",
           "verify": "no dashboard PUT carries the incomplete filter. Four cases, each judged: (a) nothing is written before Save, so the edits made BEFORE Add item stay on the page with the held item and reach the server with the Save that completes it; (b) an edit made while the item is held is carried by the PUT that completes the item, answered 200 (its jsdom pin, InterfacesPillar.heldListItem-27459.test.tsx, retired with the Interfaces pillar in #36502: the held-item judgement itself stays pinned in metadataError.heldListItem-27459.test.ts); (c) a reload while the item is held raises the browser's leave-site prompt, and Leave then discards the held item and the edits kept with it, by design (studio-authoring.held-edit-leave-guard) — a reload with no prompt that loses an edit is a FAIL; (d) the wave-4 shape, a Field filled with Options From begun, is held like any incomplete item: no PUT carries it and a later edit still saves (#29006, fixed by #29300)",
           "evidence": "the trace + the post-reload read"
+        },
+        {
+          "clause": "a dashboard that already stores a gauge, solid-gauge or bullet widget still works: the widget shows its value, its Type picker shows its own type selected and offers neither of the other two, and saving another change of the board publishes it with the three stored types unchanged",
+          "oracle": "network",
+          "verify": "the Save's requests are answered 200; after the reload the three widgets show the numbers noted before, the new title reads, and the dashboard the server answers carries type gauge, solid-gauge and bullet as before",
+          "evidence": "the three Type lists, the numbers before and after, and the stored types read back"
         }
       ],
       "negative": [
         "a type that renders an empty or zero-height frame over multi-bucket data is a FAIL (single-datapoint)"
       ],
       "variants": [
-        "widget types (ChartTypeSchema, 20): bar, horizontal-bar, column, line, area, pie, donut, funnel, scatter, treemap, sankey, combo, gauge, solid-gauge, metric, kpi, bullet, radar, table, pivot — the Studio-less nine at 3fcafcd3: column, treemap, sankey, combo, gauge, solid-gauge, kpi, bullet, radar",
+        "widget types (ChartTypeSchema, 20): bar, horizontal-bar, column, line, area, pie, donut, funnel, scatter, treemap, sankey, combo, gauge, solid-gauge, metric, kpi, bullet, radar, table, pivot — Studio offers all but gauge, solid-gauge and bullet, which are written through the API",
         "global-filter types (GlobalFilterSchema.type, inline enum — not pinnable): text, select, date, number, lookup"
       ],
       "enumSource": {
@@ -4039,7 +4048,8 @@
           "ref": "#30129"
         },
         { "revision":  8, "date":  "2026-11-24", "change":  "steps[0] reads the widget lists in the running app's design mode, since Studio's Interfaces pillar retired with #36502 (marked for re-measure); acceptance[4](b)'s jsdom ref names the pin that retired with the pillar and the helper pin that stays. No clause changed", "ref":  "#36502" },
-        { "revision": 9, "date": "2026-12-22", "change": "steps[5], acceptance[4]: a dashboard is edited in design mode, where nothing is written before Save, so an incomplete filter blocks the Save and is never autosaved. QA record #42827 read all four cases. Not re-run", "ref": "#42853" }
+        { "revision": 9, "date": "2026-12-22", "change": "steps[5], acceptance[4]: a dashboard is edited in design mode, where nothing is written before Save, so an incomplete filter blocks the Save and is never autosaved. QA record #42827 read all four cases. Not re-run", "ref": "#42853" },
+        { "revision": 10, "date": "2026-12-24", "change": "steps[1], acceptance[1] and the variants row name the three types Studio leaves out on purpose since PR #44050 (#43810): gauge, solid-gauge and bullet. steps[6] and acceptance[5] are new: a dashboard that already stores one of them shows its value, saves and publishes with the type unchanged. Read from source (widget-types.ts widgetTypeChoices, read by both pickers), not re-run", "ref": "#39768" }
       ]
     },
     {

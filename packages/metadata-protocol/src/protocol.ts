@@ -1661,7 +1661,7 @@ export class ObjectStackProtocolImplementation implements
      *    here. A version restored after another owner took the name — its set
      *    deleted, then a package declaring the name installed — is refused
      *    rather than made a second holder;
-     *  - a hook with no `body` ({@link runtimeHookWithoutBodyRefusal});
+     *  - a hook with no `body` ({@link runtimeHookWithoutBodyRefusal}), a job that cannot run (`runtimeJobRefusal`);
      *  - a second default record page of an object
      *    ({@link defaultRecordPageSaveRefusal});
      *  - an `external` object binding on a datasource this environment holds as
@@ -1745,7 +1745,7 @@ export class ObjectStackProtocolImplementation implements
             unknownPicklistBindingSaveRefusal: (...a) => this.unknownPicklistBindingSaveRefusal(...a),
             seedExternalIdSaveRefusal: (...a) => this.seedExternalIdSaveRefusal(...a),
         };
-        return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source);
+        return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source, this.mutationProjectors.has('job'));
     }
 
     /**
@@ -3512,9 +3512,9 @@ export class ObjectStackProtocolImplementation implements
      * override served over that package's own item, and [#29871] with a
      * DISABLED package's items kept: a disable hides them from every served
      * and executed read and leaves them stored (they come back on enable), so
-     * the package's own address still holds them. The same sources, the same
-     * merges, the same envelope; three steps of the effective read are not
-     * taken, and nothing else differs.
+     * the package's own address still holds them. Three effective-read steps are
+     * not taken; [#43916] `form` with no `packageId` also lists the stored rows
+     * that close a name (`declinedFormWithdrawals`). Nothing else differs.
      *
      * The list {@link getMetaItems} served before ADR-0146 D8, kept for its
      * two readers and no other:
@@ -9604,7 +9604,7 @@ export class ObjectStackProtocolImplementation implements
      *   'active'`. That branch is gone; the skip is what always kept this
      *   pass away from it.)
      *
-     *   Today those are the code-only types, `job` and `api` among them (see
+     *   Today those are the code-only types, `queue` and `api` among them (see
      *   their entries in `metadata-plugin.zod.ts`). `agent` took this branch
      *   until ADR-0164 D1 opened it to customer authoring (#40903): its rows
      *   now have the ordinary write path and migrate like any

@@ -68,6 +68,7 @@ import {
     permissionSetOwnerBindingRefusal,
     protectionBlockRefusal,
     runtimeHookWithoutBodyRefusal,
+    runtimeJobRefusal,
     withoutProtectionBlock,
 } from './protocol-authoring-refusals.js';
 import { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
@@ -363,7 +364,7 @@ export class ProtocolSaveFacet {
     }
 
     /** [#28355] The body of {@link saveMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView'>, request: SaveMetaItemRequest) {
+    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors'>, request: SaveMetaItemRequest) {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it
         // entered: later steps may copy the request.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
@@ -598,8 +599,8 @@ export class ProtocolSaveFacet {
             const unbound = host.uninstalledNamedBaseRefusal(request);
             if (unbound) throw unbound;
             // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
-            // organization customization package takes positions and
-            // permission sets only. Registry reads only, before any store
+            // organization customization package takes positions,
+            // permission sets and views only. Registry reads only, before any store
             // read. See {@link organizationCustomizationTypeRefusal}.
             const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
             if (wrongType) throw wrongType;
@@ -1661,12 +1662,14 @@ export class ProtocolSaveFacet {
             // [#35157] …and a `capability` the same way: one name, one
             // holder, and never a platform capability's name — the same
             // predicate, judged against the same landing binding.
+            // [ADR-0150 D7] …and a `position`: its name has one definition per
+            // environment, whichever package or the environment holds it.
             // [cloud ADR-0118 D5] …and a `skill` the same landing binding is
             // judged against: a save that would put the app (package) it lands
             // in over the skill text cap is refused `422 INVALID_METADATA`,
             // naming the app's total and the cap. See
             // {@link packageSkillTextCapRefusal}.
-            if (singularType === 'permission' || singularType === 'capability' || singularType === 'skill') {
+            if (singularType === 'permission' || singularType === 'capability' || singularType === 'position' || singularType === 'skill') {
                 let landsIn: string | null = null;
                 if (typeof request.packageId === 'string' && request.packageId !== '') {
                     landsIn = request.packageId;
@@ -2021,6 +2024,14 @@ export class ProtocolSaveFacet {
         {
             const hookRefusal = runtimeHookWithoutBodyRefusal(singularType, request.item, request.name);
             if (hookRefusal) throw hookRefusal;
+        }
+
+        // [ADR-0153 D11, #32063] …and a job that runs code, or any job where no
+        // bridge schedules a stored one. Same place, same reason: what is stored
+        // here must be able to run. See {@link runtimeJobRefusal}.
+        {
+            const jobRefusal = runtimeJobRefusal(singularType, request.item, request.name, host.mutationProjectors.has('job'));
+            if (jobRefusal) throw jobRefusal;
         }
 
         // One default record page per object per deployment (maintainer ruling
@@ -2735,8 +2746,8 @@ export class ProtocolSaveFacet {
                 state: mode === 'draft' ? 'draft' : 'active',
                 organizationId: null,
                 body: request.item,
-                // [#31698] The row a set's save landed in (ADR-0150 D4).
-                ...projectorEventPackage(singularType, permissionLandsIn),
+                // [#31698] The row a set's save landed in (ADR-0150 D4); a job's is the binding `put` wrote under.
+                ...projectorEventPackage(singularType, singularType === 'job' ? request.packageId ?? null : permissionLandsIn),
             });
             host.emitMetadataMutation({
                 type: singularTypeForRepo,
@@ -2774,11 +2785,21 @@ export class ProtocolSaveFacet {
             // whole package is the door's to make, never this per-item save's.
             // Their write face is server-stated, never a caller's. The signal
             // never rides the cluster channel, so only the origin node announces.
+            //
+            // ⛔ Nor does the package move-in's save (`carriesDefinitionOver`),
+            // which runs inside the move's one transaction. The signal is
+            // awaited, and `ObjectQLPlugin` answers it with a schema sync on a
+            // connection of its own: on a store with one connection (SQLite)
+            // the sync waits for the transaction and the transaction for the
+            // sync, and no later request gets a connection either. It would
+            // also announce a write that can still roll back. The move's route
+            // announces once, after the move has committed.
             if (
                 mode === 'publish'
                 && singularTypeForRepo === 'position'
                 && request.writeFace !== 'package-duplicate'
                 && request.writeFace !== 'package-unmanaged-import'
+                && request.carriesDefinitionOver !== true
             ) {
                 await host.emitMetaItemPublished({
                     type: singularTypeForRepo,

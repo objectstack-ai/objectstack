@@ -47,7 +47,7 @@ import { PLATFORM_OWNER_EMAIL_ENV, resolveTenancyPosture } from '@objectstack/ty
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { CoreServiceName } from '@objectstack/spec/system';
-import type { AutomationResult, ConnectorConnectionRequest, IAutomationService, ISecurityService } from '@objectstack/spec/contracts';
+import type { AutomationResult, ConnectorConnectionRequest, IAutomationService, ISecurityService, ScreenSpec } from '@objectstack/spec/contracts';
 // [#23501] The served list read's contract — the facts a package refusal names.
 import type { MetadataProtocol } from '@objectstack/spec/api';
 import { isServiceServeable } from '../service-serveable.js';
@@ -63,6 +63,7 @@ import { recordNotFoundError } from '@objectstack/metadata-protocol';
 import type { ResumeFailureDetails } from '@objectstack/spec/api';
 import { parseEnumParam, parseIntegerParam, parseStringParam } from '../query-param.js';
 import { capabilityUnavailable } from './unavailable.js';
+import { isSyncRunDoor, refuseUngrantedSyncRun, respondToSyncRun } from './automation-sync-run.js';
 import { isSyncPurgeDoor, refuseUngrantedSyncPurge, respondToSyncPurge } from './automation-sync-purge.js';
 // [#9446] The ONE #9378 status table, now shared with the `/actions` door.
 import {
@@ -76,10 +77,11 @@ import {
 } from '../flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal, systemStartMark } from '../flow-start-admission.js';
+import { flowStartRefusal, membershipStartRefusal, systemStartMark } from '../flow-start-admission.js';
 import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-principal.js';
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { grantReachesPausedRun, runReadsFor } from '../run-read-organization-scope.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
 // caller, read the way the api-action forward table reads it.
 //
@@ -94,6 +96,8 @@ import {
     refuseUnreadableFlowStartRecords,
     type FlowStartRecordKeys,
 } from '../action-execution.js';
+// [#43185] The records a screen's answer names, read as the caller at resume.
+import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 // [#12156] ADR-0126 §7.1 clone — the whole-definition copy, the keys it must
 // not carry forward, the same-name refusal and the references notice.
 import {
@@ -308,18 +312,23 @@ function recordIdAlias(objectName: unknown): string | undefined {
  * `inputs` is the whole built `params` bag, row slots included: every value
  * the run's input variables are bound from, each judged against the object
  * the flow's own definition reads it from, where it declares one.
+ *
+ * [#43185] `screenAnswers` is the context's own `callerParamKeys`: the keys that
+ * can answer a screen ahead of its pause, row slots left out.
  */
 export function flowStartRecordKeys(automationContext: Record<string, unknown>): {
     objectName: unknown;
     recordKeys: FlowStartRecordKeys;
     inputs: FlowStartRecordKeys;
+    screenAnswers: readonly string[];
 } {
     const params = (automationContext.params ?? {}) as Record<string, unknown>;
     const objectName = automationContext.object;
     const alias = recordIdAlias(objectName);
     const recordKeys: Array<readonly [string, unknown]> = [['recordId', params.recordId]];
     if (alias !== undefined) recordKeys.push([alias, params[alias]]);
-    return { objectName, recordKeys, inputs: Object.entries(params) };
+    const screenAnswers = (automationContext.callerParamKeys ?? []) as readonly string[];
+    return { objectName, recordKeys, inputs: Object.entries(params), screenAnswers };
 }
 
 export function createAutomationDomain(deps: DomainHandlerDeps): DomainRoute {
@@ -1361,6 +1370,18 @@ function isRunLifecycleWrite(parts: string[], method: string): boolean {
     return parts[3] === RUN_CANCEL_SEGMENT || parts[3] === RUN_RESTORE_SEGMENT;
 }
 
+/**
+ * The two routes that start a flow by name, matched as the route arms match
+ * them: `POST /:name/trigger`, at any depth, and the legacy `POST
+ * /trigger/:name`, exactly two parts (a deeper `trigger/…` `POST` is no route).
+ * Read by the flow-start gate, which answers before the name is judged.
+ */
+function isFlowStartDoor(parts: string[], method: string): boolean {
+    if (method !== 'POST') return false;
+    if (parts[0] === 'trigger') return parts.length === 2;
+    return parts[1] === 'trigger';
+}
+
 /** [#13953] Refusal vocabulary for the run-lifecycle operator gate (ADR-0112: code AND status). */
 const RUN_LIFECYCLE_DENY_STATUS = 403;
 const RUN_LIFECYCLE_DENY_CODE = 'PERMISSION_DENIED';
@@ -1747,6 +1768,7 @@ const RESTORE_REFUSAL_UNKNOWN_STATUS = 500;
  */
 const RUN_CANCEL_UNSUPPORTED_KEY = 'automation_run_cancel_unsupported';
 const RUNS_LIST_UNSUPPORTED_KEY = 'automation_runs_list_unsupported';
+const RUN_READS_WITHIN_UNSUPPORTED_KEY = 'automation_run_reads_within_unsupported';
 const RUN_RESTORE_UNSUPPORTED_KEY = 'automation_run_restore_unsupported';
 
 /**
@@ -1860,6 +1882,11 @@ function restoreRefusalStatus(refusal: unknown): number {
  * grant, is no membership. A caller who is not one gets each door's own refusal
  * and the pause stays parked.
  *
+ * The override half asks one thing more ({@link grantReachesPausedRun}): the
+ * grant is resolved for the active organization, so where the organization wall
+ * stands it reaches that organization's runs alone, as the object read does.
+ * The starter needs the membership and nothing else.
+ *
  * ## The non-denials
  *
  * Everything {@link mayReadRunState} decides: a system context passes, a
@@ -1884,7 +1911,7 @@ async function isRunStarterOrRunStateReader(
     if (ec?.isSystem === true) return true;
 
     // ── First, for both halves: a member of the run's organization ───────────
-    if (!(await admitsPausedRunOrganization(automationService, runId, ec))) return false;
+    if (!(await admitsPausedRunOrganization(automationService, runId, ec, deps.logger))) return false;
 
     // ── Half 1: the run's own trigger identity ───────────────────────────────
     // Best-effort: `getRun` is optional on `IAutomationService`, and a service
@@ -1899,7 +1926,8 @@ async function isRunStarterOrRunStateReader(
     }
 
     // ── Half 2: the operator override, asked as ONE question with #7900 ──────
-    return mayReadRunState(deps, context);
+    // The grant and the run speak of one organization (ADR-0093 D8.1).
+    return (await mayReadRunState(deps, context)) && grantReachesPausedRun(deps, context, automationService, runId);
 }
 
 /**
@@ -2080,6 +2108,15 @@ async function runIsOutsideFlow(
  * not there (ADR-0112 ledger: `@objectstack/runtime`).
  */
 const RUN_NOT_FOUND_CODE = 'RUN_NOT_FOUND';
+
+/**
+ * [#43185] `getSuspendedScreen` as the resume door asks it. `strict` is the
+ * engine's own option, as `getRun`'s is, and not on the service contract: a
+ * service that does not know it answers its ordinary reading.
+ */
+interface StrictScreenRead {
+    getSuspendedScreen(runId: string, options: { strict: true }): Promise<ScreenSpec | null>;
+}
 
 /**
  * [#25820] The engine's answer to `resume()` of a run it holds no suspension
@@ -4034,9 +4071,12 @@ async function respondToRecordUpdateStarts(
  *                                  `listRunsPage` → 501, ⛔ never a 200. An
  *                                  unknown flow → 404 `RESOURCE_NOT_FOUND`,
  *                                  the trigger door's answer, ⛔ never `[]`
- *                                  ⚑ run-state read — `sys_automation_run` grant (#7900)
- *   GET    /:name/runs/:runId    → getRun
- *                                  ⚑ run-state read — `sys_automation_run` grant (#7900)
+ *                                  ⚑ run-state read — `sys_automation_run` grant (#7900),
+ *                                    then the runs of the caller's organizations
+ *                                    (ADR-0093 D8.1, `run-read-organization-scope.ts`)
+ *   GET    /:name/runs/:runId    → getRun; a run the caller is not served → 404
+ *                                  `RUN_NOT_FOUND`, the answer for an unknown id
+ *                                  ⚑ run-state read — the same two
  *   POST   /:name/runs/:runId/resume → resume a paused run (screen input / ADR-0019;
  *                                  a run that resumed and then failed → 400
  *                                  `FLOW_FAILED` whose details carry the engine's
@@ -4223,6 +4263,11 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         const refusal = refuseUngrantedSyncPurge(deps, context, connectorConnectionDelegatedCaller(context));
         if (refusal) return refusal;
     }
+    // [ADR-0153 D7] The same gate for a pull job started now.
+    if (isSyncRunDoor(parts, m)) {
+        const refusal = refuseUngrantedSyncRun(deps, context, connectorConnectionDelegatedCaller(context));
+        if (refusal) return refusal;
+    }
 
     // [ADR-0126 §5] ACTIVATION-WRITE GATE — the install-wide enable/disable
     // switch needs the platform operator in a walled posture. Placed directly
@@ -4252,6 +4297,18 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     if (isRunLifecycleWrite(parts, m)) {
         const refusal = refuseUngrantedRunLifecycleWrite(deps, context);
         if (refusal) return refusal;
+    }
+
+    // [Maintainer ruling, 2026-12-23] FLOW-START GATE: who starts a flow by name is
+    // a member of an organization. Ahead of the service probe and of the address
+    // judgement below, so a refused caller gets this one answer for every name:
+    // one that exists, one that does not, a disabled one, and one two packages
+    // hold.
+    if (isFlowStartDoor(parts, m)) {
+        const refusal = membershipStartRefusal(context?.executionContext);
+        if (refusal) {
+            return { handled: true, response: deps.error(refusal.message, refusal.status, { code: refusal.code }) };
+        }
     }
 
     let automationService = await deps.getService(context, CoreServiceName.enum.automation);
@@ -4324,8 +4381,12 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
             // [#33386] Else a bare flow name and no slot entries: the bare
             // service, whose bare entries judge the served holders themselves.
         } else if (admission) {
+            const holders = admission.status === 409 ? admission.refusal.candidates.flatMap((c) => (c.kind === 'package' ? [c.packageId] : [])) : [];
+            // [ADR-0093 D8.1] The run read finds the slot by a run its caller
+            // is served, so any other run keeps the answer of an unknown one.
+            const reads = isRunStateRead(parts, m) ? (await runReadsFor(deps, context, automationService)) ?? {} : undefined;
             const byRun = !address.qualifier && admission.status === 409 && parts[1] === 'runs' && parts[2]
-                ? await runSlotView(automationService, parts[0], parts[2], admission.refusal.candidates.flatMap((c) => (c.kind === 'package' ? [c.packageId] : [])))
+                ? await runSlotView(automationService, parts[0], parts[2], holders, reads)
                 : undefined;
             if (!byRun) return { handled: true, response: automationAddressRefusalResponse(deps, admission) };
             automationService = byRun;
@@ -4522,10 +4583,13 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // omitted `status` / `triggerType` / `object`, the three fields the
         // Studio badge needs to say WHY a flow is unbound. Reads the contract
         // now, so there is one shape.
-        const svc = automationService as Pick<IAutomationService, 'getFlowRuntimeStates'>;
+        const svc = automationService as Pick<IAutomationService, 'getFlowRuntimeStates' | 'getScheduledWorkState'>;
         if (typeof svc.getFlowRuntimeStates === 'function') {
             const flows = svc.getFlowRuntimeStates();
-            return { handled: true, response: deps.success({ flows, total: flows.length }) };
+            // Whether anything runs on a schedule here at all: no row says it
+            // where no time-triggered flow is registered.
+            const scheduledWork = svc.getScheduledWorkState?.();
+            return { handled: true, response: deps.success({ flows, total: flows.length, ...(scheduledWork ? { scheduledWork } : {}) }) };
         }
         // Service present but older / does not implement the method.
         return { handled: true, response: deps.success({ flows: [], total: 0 }) };
@@ -4540,6 +4604,19 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
 
     // [ADR-0153 D4] POST /_sync-purge → remove one mapping's synced rows.
     if (isSyncPurgeDoor(parts, m)) return respondToSyncPurge(deps, automationService, body, query, context);
+
+    // [ADR-0153 D7] POST /_sync-run → start one pull job now.
+    if (isSyncRunDoor(parts, m)) {
+        return respondToSyncRun(deps, automationService, body, query, context, {
+            listJobs: async () => {
+                const protocol = await deps.resolveService(context, 'protocol', context.environmentId);
+                const read = await protocol?.getMetaItemsForExecution?.({ type: 'job' });
+                return (Array.isArray(read) ? read : read?.items) ?? [];
+            },
+            ql: await deps.getObjectQL?.(context),
+            logger: deps.logger ?? console,
+        });
+    }
 
     // Routes with :name
     if (parts.length >= 1) {
@@ -5132,6 +5209,26 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                     const notFound = await classifyResumeResult(deps, automationService, parts[2], unknownSuspendedRun(parts[2]));
                     return { handled: true, response: deps.error(notFound!.message, notFound!.status, notFound!.details) };
                 }
+                // [#43185] The record ids the submission answers the paused
+                // screen with, read in the caller's own scope, as the start
+                // doors read an action's: one the caller cannot read is their
+                // `404 RECORD_NOT_FOUND`. Last before the engine, so the run
+                // stays parked. A service that serves no screen declares none;
+                // a store that cannot answer which screen it is refuses `503`,
+                // to a caller the gate's membership question does not bound, or
+                // admitted before the store failed; anyone else has its `403`.
+                if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
+                    try {
+                        await refuseUnreadableScreenInput(
+                            await (automationService as StrictScreenRead).getSuspendedScreen(parts[2], { strict: true }),
+                            signal.variables,
+                            context?.executionContext,
+                            (object, id) => callData(deps, context, 'get', { object, id }, context?.dataDriver, context?.environmentId, context?.executionContext),
+                        );
+                    } catch (err) {
+                        return { handled: true, response: deps.errorFromThrown(err, 500) };
+                    }
+                }
                 const result = await automationService.resume(parts[2], signal);
                 // [#15705] The engine's answer is classified by
                 // `classifyResumeResult`, the one table this door shares with
@@ -5344,7 +5441,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // GET /:name/runs/:runId → getRun
         if (parts[1] === 'runs' && parts[2] && !parts[3] && m === 'GET') {
             if (typeof automationService.getRun === 'function') {
-                const run = await automationService.getRun(parts[2]);
+                // [ADR-0093 D8.1] Who reads a run is a member of its
+                // organization; anyone else is answered as for an unknown id.
+                const run = await (await runReadsFor(deps, context, automationService))?.getRun?.(parts[2]);
                 // [#25820] A run of another flow is not found under this one —
                 // the same owner rule as `runIsOutsideFlow`, read off the run
                 // already in hand: a run naming no flow proves no mismatch.
@@ -5484,7 +5583,15 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                         status: parseEnumParam('status', query.status, ExecutionStatus.options),
                     }
                     : undefined;
-                const { runs, hasMore } = await automationService.listRunsPage(name, options);
+                // [ADR-0093 D8.1] Who reads a flow's runs is a member of their
+                // organization: the caller's own runs fill the window, and
+                // `hasMore` speaks of those. A service that cannot narrow its
+                // reads is told so, as one without `listRunsPage` is below.
+                const reads = await runReadsFor(deps, context, automationService);
+                if (typeof reads?.listRunsPage !== 'function') {
+                    return catalogNotImplemented(deps, context, RUN_READS_WITHIN_UNSUPPORTED_KEY);
+                }
+                const { runs, hasMore } = await reads.listRunsPage(name, options);
                 return { handled: true, response: deps.success({ runs, hasMore }) };
             }
             // [#19543] A service that does not implement `listRunsPage` is told

@@ -113,13 +113,20 @@ import {
 // path applies (#29888), shared, never copied. This face compiles every hosted
 // environment's reads, and a flat chain of one parent-record gate branch per
 // registered object passed the hosted libSQL server's depth limit of 100.
-import { joinBalancedGroup, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
+import { joinBalancedGroup, quoteSqliteIdentifier, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
 import { nanoid } from 'nanoid';
 import { asSingleStatementError } from './remote-batch-error.js';
 // Server-Timing `db`: every statement this transport sends is one round trip
 // knex never sees, so it is counted here, into the same ambient collector and
 // under the same mark `SqlDriver.installQueryTiming()` feeds on the local face.
 import { currentPerfTiming, perfNow } from '@objectstack/observability';
+
+/**
+ * [#43735] The key the engine hands each sorted option field's codes down on,
+ * in the order they are declared. A read sorted by such a field ranks by them,
+ * as `SqlDriver`'s does (`sql-driver-option-order.ts`, which says why).
+ */
+const OPTION_ORDER_DIRECTIVE: unique symbol = Symbol.for('objectstack.driver.find.optionOrder');
 
 /**
  * Default ID length for auto-generated IDs.
@@ -1861,6 +1868,60 @@ export class RemoteTransport {
   }
 
   /**
+   * [#44246] Change number columns of one row by an amount, with the bounds in
+   * the statement's own WHERE: the remote half of `IDataDriver.incrementById`.
+   * `sums` carries each column's `column + by` as `sqliteIncrementSumSql`
+   * writes it, used in SET and in both bounds, so the number judged is the
+   * number stored. `null` when the statement matched no row.
+   *
+   * The read-back travels in the same batch and goes by `id` alone: whether the
+   * row was written is the statement's own count, and a `set` that moves the
+   * row to another organization takes it out of `scope`.
+   */
+  async incrementById(
+    object: string,
+    id: string | number,
+    sums: ReadonlyArray<{ column: string; sql: string; args: number[]; min?: number; max?: number }>,
+    set: Record<string, unknown>,
+    where: unknown,
+    table: string = object,
+    scope?: RemoteTenantScope,
+  ): Promise<Record<string, unknown> | null> {
+    await this.ensureConnected();
+    const setColumns = Object.keys(set);
+    const assignments = [
+      ...setColumns.map((column) => `${quoteSqliteIdentifier(column)} = ?`),
+      ...sums.map(({ column, sql }) => `${quoteSqliteIdentifier(column)} = ${sql}`),
+    ];
+    const args: any[] = [...setColumns.map((column) => this.serializeValue(set[column])), ...sums.flatMap((sum) => sum.args)];
+    const byId = this.byIdWhereSQL(id, scope);
+    const conditions = [byId.sql];
+    args.push(...byId.args);
+    for (const { column, sql, args: sumArgs, min, max } of sums) {
+      // Without this, SQL writes NULL + 3 as NULL and counts the row as written.
+      conditions.push(`${quoteSqliteIdentifier(column)} IS NOT NULL`);
+      if (min !== undefined) { conditions.push(`${sql} >= ?`); args.push(...sumArgs, min); }
+      if (max !== undefined) { conditions.push(`${sql} <= ?`); args.push(...sumArgs, max); }
+    }
+    const extra = this.buildWhereSQL(object, where);
+    if (extra.whereClauses) { conditions.push(`(${extra.whereClauses})`); args.push(...extra.args); }
+    const target = this.tableSql(table);
+    let answers: ResultSet[];
+    try {
+      answers = await this.sendBatch([
+        { sql: `UPDATE ${target} SET ${assignments.join(', ')} WHERE ${conditions.join(' AND ')}`, args },
+        { sql: `SELECT * FROM ${target} WHERE "id" = ?`, args: [id] },
+      ], 'write');
+    } catch (error) {
+      throw asSingleStatementError(error);
+    }
+    if (answers[0]!.rowsAffected === 0) return null;
+    const row = this.mapRows(answers[1]!)[0];
+    if (!row) throw new Error(`incrementById('${object}'): the row was written but could not be read back. Do not read this as refused.`);
+    return row;
+  }
+
+  /**
    * [#21226] `"id" = ?`, AND the tenant scope on a scoped call. Unscoped, the
    * clause is the one the by-id doors always sent.
    */
@@ -3205,9 +3266,21 @@ export class RemoteTransport {
 
     // ORDER BY
     if (query.orderBy && Array.isArray(query.orderBy)) {
+      const optionOrder = (query as Record<symbol, unknown>)[OPTION_ORDER_DIRECTIVE] as ReadonlyMap<string, readonly string[]> | undefined;
       const orderParts = query.orderBy
         .filter((item: any) => item.field)
-        .map((item: any) => `"${this.mapSortField(item.field)}" ${(item.order || 'asc').toUpperCase()}`);
+        .map((item: any) => {
+          const column = `"${this.mapSortField(item.field)}"`;
+          const direction = (item.order || 'asc').toUpperCase();
+          const codes = optionOrder?.get(item.field);
+          if (codes === undefined) return `${column} ${direction}`;
+          // Always ascending: `desc` reverses the listed positions, so an
+          // unlisted value, then NULL, stay last. The column is the next key.
+          const last = codes.length - 1;
+          const arms = codes.map((_, i) => `WHEN ? THEN ${direction === 'DESC' ? last - i : i}`).join(' ');
+          allArgs.push(...codes);
+          return `CASE ${column} ${arms} ELSE CASE WHEN ${column} IS NULL THEN ${last + 2} ELSE ${last + 1} END END, ${column} ${direction}`;
+        });
       if (orderParts.length > 0) {
         sql += ` ORDER BY ${orderParts.join(', ')}`;
       }

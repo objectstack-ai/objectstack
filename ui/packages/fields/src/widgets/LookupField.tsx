@@ -11,8 +11,8 @@ import { cn,
   PopoverContent,
   Drawer,
   DrawerTrigger,
-  DrawerContent,
   DrawerTitle,
+  FocusedDrawerContent,
   ObjectIconTile,
   useIsMobile, EmptyValue } from '@object-ui/components';
 import { Search, X, Loader2, AlertCircle, Plus, TableProperties, Check, Lock } from 'lucide-react';
@@ -2129,7 +2129,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         // it past the card edge; bounding it lets the inner `truncate` span
         // clip instead (objectui#3466). flex-1/min-w-0 keep handling the
         // flex-parent (form row) case.
-        'min-w-0 max-w-full flex-1 justify-start text-left font-normal',
+        'min-w-0 max-w-full flex-1 justify-start text-start font-normal',
         PHONE_TOUCH_HEIGHT,
         compact && 'h-8 rounded-none border-0 bg-transparent px-2 shadow-none focus-visible:ring-1 focus-visible:ring-ring/60',
       )}
@@ -2146,25 +2146,25 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     >
       {hydrating ? (
         <Loader2
-          className={cn('size-4 shrink-0 animate-spin text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')}
+          className={cn('size-4 shrink-0 animate-spin text-muted-foreground', compact ? 'me-1.5' : 'me-2')}
           data-testid="lookup-hydrating"
         />
       ) : showsUnavailable && !dependenciesMissing ? (
         <HeldUnavailableIcon
           option={selectedOptions[0]}
-          className={cn('size-4 text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')}
+          className={cn('size-4 text-muted-foreground', compact ? 'me-1.5' : 'me-2')}
         />
       ) : pickerVariant === 'search' && showsSingleValue && !dependenciesMissing ? (
         // The avatar the single-select chip used to draw (objectui#10433's
         // read gate, via `chipAvatarUrl`). Decorative: the name follows.
-        <Avatar className={cn('size-5 shrink-0', compact ? 'mr-1.5' : 'mr-2')}>
+        <Avatar className={cn('size-5 shrink-0', compact ? 'me-1.5' : 'me-2')}>
           {singleAvatarUrl && <AvatarImage src={singleAvatarUrl} alt="" />}
           <AvatarFallback className="text-[9px]">
             {getPersonInitials(String(singleSelectedLabel || ''))}
           </AvatarFallback>
         </Avatar>
       ) : (
-        <Search className={cn('size-4 shrink-0 text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')} />
+        <Search className={cn('size-4 shrink-0 text-muted-foreground', compact ? 'me-1.5' : 'me-2')} />
       )}
       <span
         className={cn('truncate', selectedOptions.length === 0 && !hydrating && 'text-muted-foreground')}
@@ -2266,7 +2266,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   const createButton = canCreate ? (
     <button
       type="button"
-      className={cn('w-full min-w-0 flex-1 text-left px-3 py-2 rounded-md text-sm hover:bg-accent flex items-center gap-1.5 text-muted-foreground', PHONE_TOUCH_HEIGHT)}
+      className={cn('w-full min-w-0 flex-1 text-start px-3 py-2 rounded-md text-sm hover:bg-accent flex items-center gap-1.5 text-muted-foreground', PHONE_TOUCH_HEIGHT)}
       disabled={creating}
       onClick={() => handleCreateNew(searchQuery)}
       data-testid="lookup-create-new"
@@ -2334,13 +2334,13 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           {searchOffered && (
             <div className="shrink-0 p-2">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                 <Input
                   placeholder={t('table.search')}
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
-                  className={cn('w-full pl-9 h-8 text-sm', PHONE_TOUCH_HEIGHT)}
+                  className={cn('w-full ps-9 h-8 text-sm', PHONE_TOUCH_HEIGHT)}
                   role="combobox"
                   aria-autocomplete="list"
                   aria-controls={listboxId}
@@ -2349,7 +2349,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                 />
                 {loading && (
                   <Loader2
-                    className="absolute right-3 top-1/2 -translate-y-1/2 size-4 animate-spin text-muted-foreground"
+                    className="absolute end-3 top-1/2 -translate-y-1/2 size-4 animate-spin text-muted-foreground"
                     data-testid="lookup-loading"
                   />
                 )}
@@ -2469,7 +2469,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                           // list's row measures (objectstack#40007): picture,
                           // name · one or two read values, the check on the right.
                           className={cn(
-                            'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent',
+                            'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-start text-sm hover:bg-accent',
                             PHONE_TOUCH_HEIGHT,
                             isActive && 'bg-accent text-accent-foreground',
                           )}
@@ -2481,7 +2481,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                               so every row's text ends at the same edge. */}
                           <Check
                             data-testid="lookup-option-check"
-                            className={cn('ml-auto size-4 shrink-0 text-muted-foreground', !isSelected && 'invisible')}
+                            className={cn('ms-auto size-4 shrink-0 text-muted-foreground', !isSelected && 'invisible')}
                             aria-hidden="true"
                           />
                         </button>
@@ -2561,7 +2561,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     const clear = holdsValue ? (
       <button
         type="button"
-        className="flex w-full shrink-0 items-center gap-1.5 border-t px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent"
+        className="flex w-full shrink-0 items-center gap-1.5 border-t px-3 py-2 text-start text-sm text-muted-foreground hover:bg-accent"
         // The search box keeps the caret until the click lands.
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => {
@@ -2579,7 +2579,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     const browseAll = hasDataSource && pickerVariant !== 'search' ? (
       <button
         type="button"
-        className="flex w-full shrink-0 items-center gap-1.5 border-t px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+        className="flex w-full shrink-0 items-center gap-1.5 border-t px-3 py-2 text-start text-sm text-muted-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
         onPointerDown={(e) => e.preventDefault()}
         disabled={dependenciesMissing}
         onClick={() => setIsPickerOpen(true)}
@@ -2672,7 +2672,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                 <span
                   key={idx}
                   data-testid="people-field-chip"
-                  className="inline-flex items-center gap-1.5 rounded-md border bg-background py-0.5 pl-0.5 pr-1.5 text-sm"
+                  className="inline-flex items-center gap-1.5 rounded-md border bg-background py-0.5 ps-0.5 pe-1.5 text-sm"
                 >
                   <Avatar className="size-6 shrink-0">
                     {avatarUrl && <AvatarImage src={avatarUrl} alt={String(chipLabel || '')} />}
@@ -2701,7 +2701,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                 {chipsRemovable && (
                   <button
                     onClick={() => handleRemove(opt?.value)}
-                    className="ml-1 hover:text-destructive"
+                    className="ms-1 hover:text-destructive"
                     type="button"
                     aria-label={t('lookup.remove', { label: chipLabel })}
                   >
@@ -2755,9 +2755,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         // layer, so the list scrolls by touch even when the field sits in a
         // modal form. The search row stays at the top, the list takes the
         // height between it and the pinned footer, and the drawer follows the
-        // on-screen keyboard (vaul's `repositionInputs`). The search box is not
-        // focused on open, so the keyboard does not cover the list until the
-        // user asks to type.
+        // on-screen keyboard (vaul's `repositionInputs`). The drawer takes the
+        // focus itself, not its search box, so the keyboard does not cover the
+        // list until the user asks to type.
         <Drawer
           open={isOpen}
           onOpenChange={(o) => {
@@ -2768,8 +2768,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           <DrawerTrigger asChild>
             {triggerButton}
           </DrawerTrigger>
-          <DrawerContent
-            className="h-[85dvh] max-h-[85dvh] outline-none"
+          <FocusedDrawerContent
+            className="h-[85dvh] max-h-[85dvh]"
             aria-describedby={undefined}
             data-testid="lookup-drawer"
           >
@@ -2779,7 +2779,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
             <div className="flex min-h-0 flex-1 flex-col">
               {lookupPanelBody}
             </div>
-          </DrawerContent>
+          </FocusedDrawerContent>
         </Drawer>
       ) : (
       // `modal`: the popover is its own scroll-lock layer. Portalled out of

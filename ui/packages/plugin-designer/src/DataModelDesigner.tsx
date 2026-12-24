@@ -80,7 +80,7 @@ function FieldTypePicker({
       <SelectTrigger
         data-testid={testId}
         onClick={keepClickInPicker}
-        className="ml-auto h-auto w-auto cursor-pointer gap-0.5 rounded border-none bg-transparent p-0 text-xs text-muted-foreground focus:ring-1 focus:ring-primary focus:ring-offset-0"
+        className="ms-auto h-auto w-auto cursor-pointer gap-0.5 rounded border-none bg-transparent p-0 text-xs text-muted-foreground focus:ring-1 focus:ring-primary focus:ring-offset-0"
       >
         <SelectValue />
       </SelectTrigger>
@@ -694,7 +694,7 @@ export function DataModelDesigner({
           <span className="font-medium text-sm">Data Model Designer</span>
 
           {/* Undo/Redo */}
-          <div className="flex items-center gap-1 ml-2 border-l pl-2">
+          <div className="flex items-center gap-1 ms-2 border-s ps-2">
             <button type="button"
               onClick={() => undoRedo.undo()}
               disabled={!undoRedo.canUndo}
@@ -946,7 +946,7 @@ export function DataModelDesigner({
                         void handleDeleteEntity(entity.id);
                       }}
                       aria-label={`Delete ${entity.label}`}
-                      className="ml-auto p-0.5 rounded hover:bg-destructive/20"
+                      className="ms-auto p-0.5 rounded hover:bg-destructive/20"
                     >
                       <Trash2 className="h-3 w-3 text-destructive" />
                     </button>
@@ -990,11 +990,11 @@ export function DataModelDesigner({
                           title="Click to edit field name"
                         >
                           {field.primaryKey && (
-                            <span className="text-[0.65rem] font-semibold text-primary mr-0.5">PK</span>
+                            <span className="text-[0.65rem] font-semibold text-primary me-0.5 [unicode-bidi:isolate]">PK</span>
                           )}
                           {field.unique && (
                             <span
-                              className="text-[0.65rem] font-semibold text-muted-foreground mr-0.5"
+                              className="text-[0.65rem] font-semibold text-muted-foreground me-0.5 [unicode-bidi:isolate]"
                               title="Unique"
                               data-testid={`field-unique-${entity.id}-${fieldIndex}`}
                             >
@@ -1019,7 +1019,7 @@ export function DataModelDesigner({
                           testId={`field-type-${entity.id}-${fieldIndex}`}
                         />
                       ) : (
-                        <span className="text-muted-foreground ml-auto">{field.type}</span>
+                        <span className="text-muted-foreground ms-auto">{field.type}</span>
                       )}
                       {field.defaultValue !== undefined && (
                         <span

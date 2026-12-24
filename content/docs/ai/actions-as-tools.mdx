@@ -37,8 +37,11 @@ the caller's identity forwarded.
 **ObjectOS** layers an in-product chat *runtime*
 on top of these same actions: it generates one tool per exposed action
 and hands a gated call to the same pending-confirmation service the MCP doors
-use. Both the open MCP path and the ObjectOS runtime gate on the same
-`ai.exposed` opt-in. Those pieces are called out below.
+use. Both the open MCP path and the tools ObjectOS generates from actions gate
+on the same `ai.exposed` opt-in. In ObjectOS there is a second opt-in, and the
+recommended one: a [tool record](/docs/ai/tools) bound to an action or a flow
+offers it to the in-product assistant, and never over MCP. Those pieces are
+called out below.
 The open path — the same Action reachable as an MCP tool by your own AI — is the
 default.
 
@@ -108,10 +111,13 @@ export const triageCaseAction = {
 ```
 
 <Callout type="info">
-The `ai.exposed` flag is a governance gate for the **whole AI surface**. Both
-the open MCP path (`list_actions` / `run_action`) and the ObjectOS in-product
-chat runtime register an action as an AI tool **only** when `ai.exposed === true`
-(and then `ai.description` is required, ≥ 40 chars). An action left un-exposed is
+The `ai.exposed` flag is the author's opt-in for the action itself. The open MCP
+path (`list_actions` / `run_action`) serves an action, and the ObjectOS
+in-product chat runtime generates a tool from it, **only** when
+`ai.exposed === true` (and then `ai.description` is required, ≥ 40 chars). In the
+ObjectOS assistant, and only there, a [tool record](/docs/ai/tools) bound to the
+action is an opt-in too, and it needs no flag, unless the action is on a system
+object (`sys_*`). An action with neither is
 invisible to agents and fail-closed at invocation, even for a caller who holds
 every required capability — because the body runs trusted, author opt-in, not a
 data-layer backstop, is the boundary (#2849).
@@ -225,7 +231,9 @@ the form it is waiting for:
 ```
 
 `resume_run` submits the screen's values, keyed by the names in `screen.fields`,
-and the run continues from that screen:
+and the run continues from that screen. A screen with no fields (a title or a
+text the flow shows for confirmation) comes back with `fields: []`, and
+`values: {}` continues it:
 
 ```jsonc
 // tools/call → resume_run

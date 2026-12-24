@@ -26,6 +26,8 @@ import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 import { platformReservedMarkerRefusal, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 import { answerNotReady } from './not-ready-route-answer.js';
+import { manifestKeepingWithheld } from './package-answer.js';
+import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 
 /**
  * [#7033 / #7023] The authorization gate for the REST package transport.
@@ -435,6 +437,34 @@ export interface PackageRoutesOptions {
    * CLOSED (503), as it does when the reader rejects.
    */
   resolveTenancyPosture?: () => Promise<TenancyPosture | undefined>;
+  /**
+   * What this request's caller is served of a package (`createPackageAnswer`).
+   * Wired by the composition to the `RestServer`'s own. A publish over a
+   * version already stored asks it, to keep what the answer withheld. Absent ⇒
+   * the half every answer has, the withheld credentials.
+   */
+  resolvePackageAnswer?: (req: any) => Promise<(body: Record<string, unknown>) => Promise<Record<string, unknown>>>;
+}
+
+/**
+ * The manifest a publish stores: the one sent, keeping the stored value of the
+ * SAME id and version wherever the caller sent a place back as it was served
+ * to them ({@link manifestKeepingWithheld}).
+ */
+async function publishedManifest(
+  options: PackageRoutesOptions,
+  packageService: PackageService,
+  req: any,
+  manifest: any,
+): Promise<any> {
+  // A service that reads nothing back served no manifest to save back.
+  if (typeof packageService.get !== 'function') return manifest;
+  const stored = (await packageService.get(manifest.id, manifest.version))?.manifest;
+  if (!stored) return manifest;
+  const answer = options.resolvePackageAnswer
+    ? await options.resolvePackageAnswer(req)
+    : async (body: Record<string, unknown>) => getMetadataTypeRedactor('package')?.(body).item ?? body;
+  return manifestKeepingWithheld(manifest, stored, answer);
 }
 
 /**
@@ -615,7 +645,10 @@ export function registerPackageRoutes(
         return;
       }
 
-      const result = await packageService.publish({ manifest, metadata });
+      const result = await packageService.publish({
+        manifest: await publishedManifest(options, packageService, req, manifest),
+        metadata,
+      });
 
       if (result.success) {
         sendOk(res, {

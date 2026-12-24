@@ -43,8 +43,13 @@ import {
   toFilterNodeSafely,
   convertSortToQueryParams,
   resolveAffordance,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  omitFilterFieldsNamed,
+  withheldNamesLeftOut,
   type SchemaLike,
 } from '@object-ui/core';
+import { WithheldFieldsNotice } from '@object-ui/components';
 
 // The panel's own chrome. A provider-less host — a standalone embed, this
 // package's own tests — must read English rather than the raw key, which is
@@ -336,9 +341,18 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // summary columns the server rejects as unknown fields. The grid's untyped
   // columns are hydrated from it too (`gridField` below, objectui#12854).
   const [childSchema, setChildSchema] = useState<{ fields?: Record<string, any> } | null>(null);
+  // objectstack#44330 — the child object whose schema read has settled
+  // (resolved, failed, or had no `getObjectSchema` to call). The row load
+  // waits until this equals the CURRENT child object, so a withheld
+  // relationship field or filter clause is known before the first read and is
+  // never named on the wire. Tracked by CONTENT (the object name), not a
+  // boolean: a boolean toggled from a sibling effect is read stale on the
+  // same render that changed the child object, and the load would fire once
+  // over the OLD schema before waiting (AGENTS.md §5 #10's family of race).
+  const [schemaLoadedFor, setSchemaLoadedFor] = useState<string | undefined>(undefined);
   useEffect(() => {
     const ds: any = dataSource;
-    if (!ds || typeof ds.getObjectSchema !== 'function') return;
+    if (!ds || typeof ds.getObjectSchema !== 'function') { setSchemaLoadedFor(schema.childObject); return; }
     // Decline to fetch when the child object never resolved (objectui#6188).
     // `childObject` is typed `string` above, but the spec row and this block's
     // registry entry both leave it optional, because the node's `dataSource`
@@ -355,17 +369,36 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     // below already produces, so the sanitize path needs no new case.
     if (!schema.childObject) {
       setChildSchema(null);
+      setSchemaLoadedFor(schema.childObject);
       console.warn(
         `[LineItemsPanel] a line-items panel has no childObject — refusing to fetch its child schema. Set childObject to the child object the panel lists.`,
       );
       return;
     }
     let cancelled = false;
-    ds.getObjectSchema(schema.childObject)
-      .then((s: any) => { if (!cancelled) setChildSchema(s ?? null); })
-      .catch(() => { if (!cancelled) setChildSchema(null); });
+    const loadedFor = schema.childObject;
+    ds.getObjectSchema(loadedFor)
+      .then((s: any) => { if (!cancelled) { setChildSchema(s ?? null); setSchemaLoadedFor(loadedFor); } })
+      .catch(() => { if (!cancelled) { setChildSchema(null); setSchemaLoadedFor(loadedFor); } });
     return () => { cancelled = true; };
   }, [dataSource, schema.childObject]);
+
+  // objectstack#44330 — the fields a DISABLED package withholds from the child
+  // object, from the schema loaded above. The master-detail relationship this
+  // panel is BUILT AROUND (`relationshipField`) is a field of that object, and
+  // so are its columns. Memoised on the settled schema so its identity stays
+  // stable across renders (AGENTS.md §5 #10).
+  const withheld = useMemo(() => readWithheldFieldNames(childSchema), [childSchema]);
+  const withheldKey = useMemo(() => [...withheld].join('\u0000'), [withheld]);
+  const relationshipFieldWithheld = refersToWithheldField(schema.relationshipField, withheld);
+  // Non-essential columns on a withheld field are left out of the grid; the
+  // notice below names them.
+  const visibleColumns = useMemo(
+    () => (Array.isArray(schema.columns) ? schema.columns : []).filter(
+      (c) => !refersToWithheldField((c as { name?: unknown } | null)?.name, withheld),
+    ),
+    [schema.columns, withheld],
+  );
 
   // [objectui#9925] The loud half of the row-cap refusal, on the channel this
   // component already uses for "you declared it, the renderer dropped it" (the
@@ -410,6 +443,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   );
   const filterRefusal = listFilterResult.ok ? undefined : listFilterResult.refusal;
   const listFilterNode = listFilterResult.ok ? listFilterResult.node : undefined;
+  // objectstack#44330 — the withheld names this panel left out of its read:
+  // the panel filter's clauses and the non-essential columns it would paint.
+  const withheldLeftOut = useMemo(
+    () => withheldNamesLeftOut(withheld, {
+      filter: scopeFilter,
+      refs: (Array.isArray(schema.columns) ? schema.columns : [])
+        .map((c) => (c as { name?: unknown } | null)?.name)
+        .filter((n): n is string => typeof n === 'string'),
+    }),
+    [withheld, scopeFilter, schema.columns],
+  );
   const orderBy = useMemo(
     () => convertSortToQueryParams(schema.sort),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on CONTENT, see above
@@ -514,6 +558,26 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       setLoading(false);
       return;
     }
+    // objectstack#44330 — wait until the child schema for the CURRENT child
+    // object has settled, so a withheld relationship field or filter clause is
+    // known before the read. Stay in the loading state meanwhile (not the
+    // empty grid), and re-run when it settles.
+    if (schema.childObject && schemaLoadedFor !== schema.childObject) {
+      // This wait issued no read, so it is NOT a run: restore the last run's
+      // shape, or the next load (once the schema settles) would read a child
+      // object change as "same rows as the last run" and HOLD a dirty reload
+      // that must go to the wire (objectstack#44330 × objectui#10712 R3).
+      lastRunRef.current = prev;
+      if (!rereadsRowsOnScreen) setLoading(true);
+      return;
+    }
+    // objectstack#44330 — the master-detail relationship is withheld by a
+    // disabled package, so the parent-scope read would 400 on it. Decline the
+    // fetch; the render below shows the notice sentence in the grid's place.
+    if (relationshipFieldWithheld) {
+      setLoading(false);
+      return;
+    }
     // Decline to fetch when the child object never resolved (objectui#6194) —
     // the SIBLING site of the child-schema decline above (objectui#6188), and
     // the second of this component's two reads of `schema.childObject`. Same
@@ -550,11 +614,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       // to every caller pinning the wire). Composed through the repo's single
       // filter sink, the same way `record:related_list` composes its own.
       const parentScope = { [schema.relationshipField]: parentId } as Record<string, any>;
+      // objectstack#44330 — a withheld field named only in the panel's own
+      // filter is left out, so the read does not 400 while the package is off;
+      // the notice above the grid says so.
+      const prunedListFilter = withheld.size > 0
+        ? omitFilterFieldsNamed(listFilterNode, withheld, new Set<string>())
+        : listFilterNode;
       const res = await dataSource.find(schema.childObject, {
         $filter:
-          listFilterNode === undefined
+          prunedListFilter === undefined
             ? parentScope
-            : mergeFilterNodes(parentScope, listFilterNode),
+            : mergeFilterNodes(parentScope, prunedListFilter),
         ...(orderBy ? { $orderby: orderBy } : {}),
         ...(printing ? { $top: top + 1, $count: true } : { $top: top }),
       });
@@ -620,6 +690,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     schema.relationshipField,
     schema.limit,
     filterRefusal,
+    schemaLoadedFor,
+    relationshipFieldWithheld,
+    withheldKey,
     listFilterNode,
     orderBy,
     filterKey,
@@ -722,7 +795,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       // With no parent object / rollup to write, the batch carries no parent
       // operation at all.
       const parentPatch = canRollup
-        ? { [schema.totalField!]: sumRows(rows, schema.amountField!) }
+        ? { [schema.totalField!]: sumRows(rows, schema.amountField!, schema.relationshipField) }
         : null;
       const ops = buildMasterDetailEditBatch(parentObject ?? '', parentId, parentPatch, [
         {
@@ -864,8 +937,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // no mark yet and is locked too (the hand lock fails closed).
         columns: applyColumnPermissions(
           parentHandLocked
-            ? lockColumnsByParentHandLock(hydrateColumns(schema.columns, childSchema ?? undefined, { booleanLabel }))
-            : hydrateColumns(schema.columns, childSchema ?? undefined, { booleanLabel }),
+            ? lockColumnsByParentHandLock(hydrateColumns(visibleColumns, childSchema ?? undefined, { booleanLabel }))
+            : hydrateColumns(visibleColumns, childSchema ?? undefined, { booleanLabel }),
           { perms, objectName: schema.childObject },
         ),
         // The grid's `totalField` is the CHILD column summed (this block's
@@ -887,7 +960,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         // spellings, fails to compile here.
       } satisfies Partial<GridFieldMetadata>) as GridFieldMetadata,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `booleanLabel` keyed on its WORDS, see above
-    [schema, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, booleanTrueWord, booleanFalseWord],
+    [schema, visibleColumns, childSchema, perms, lineAddGranted, lineRemoveGranted, parentHandLocked, booleanTrueWord, booleanFalseWord],
   );
 
   // The config hint names the property to set as code, and the property name
@@ -966,6 +1039,11 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
             </p>
             <p className="mt-1 text-xs opacity-80">{filterRefusal.message}</p>
           </div>
+        ) : relationshipFieldWithheld ? (
+          /* objectstack#44330 — the master-detail relationship this panel is
+             built around is withheld by a disabled package, so there is no
+             list to draw: the notice sentence stands in for the grid. */
+          <WithheldFieldsNotice fields={[schema.relationshipField.split('.')[0]]} />
         ) : !schema.childObject ? (
           <p
             className="py-6 text-center text-sm text-muted-foreground"
@@ -995,6 +1073,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           </p>
         ) : (
           <>
+            {/* objectstack#44330 — withheld names left out of this panel's
+                read (filter clauses and non-essential columns). */}
+            <WithheldFieldsNotice fields={withheldLeftOut} />
             <LineItemsField
               value={rows}
               onChange={onChange}

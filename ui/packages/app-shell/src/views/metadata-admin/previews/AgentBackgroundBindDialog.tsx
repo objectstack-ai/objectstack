@@ -343,7 +343,7 @@ export function AgentBackgroundBindDialog({
                   disabled={a.suspended}
                   onClick={() => setPicked(a.id)}
                   className={cn(
-                    'flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors',
+                    'flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors',
                     checked ? 'bg-primary/5' : 'hover:bg-muted/50',
                     a.suspended && 'cursor-not-allowed opacity-60',
                   )}
@@ -414,7 +414,7 @@ export function AgentBackgroundBindDialog({
             {tr('engine.agentBackground.bind.cancel', locale)}
           </Button>
           <Button type="button" onClick={bind} disabled={!choosable || binding} data-testid="agent-background-bind-confirm">
-            {binding && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {binding && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
             {tr('engine.agentBackground.bind.confirm', locale)}
           </Button>
         </DialogFooter>

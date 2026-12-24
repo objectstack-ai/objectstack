@@ -105,6 +105,29 @@ export async function readPackageItems(client: Client, type: string, packageId: 
   return [...byName.values()];
 }
 
+/**
+ * A page's own read of one listed item follows the list: when the list's word
+ * on the item (`listedKey`) is not the one the page last read at, `readAgain`
+ * runs. ⛔ Not while the page holds an unsaved edit (objectstack#44285): what a
+ * read lands replaces the edit, and the list moves on its own (a publish, or a
+ * list that was never answered and is read again after the connection notice's
+ * Retry). It runs once the edit is saved or discarded; a save made meanwhile
+ * still carries the version the page read.
+ *
+ * Returns what the page's read calls when it starts.
+ */
+export function useReadWithList(listedKey: string, dirty: boolean, readAgain: () => void): () => void {
+  const listedKeyRef = React.useRef(listedKey);
+  listedKeyRef.current = listedKey;
+  const readAtRef = React.useRef(listedKey);
+  React.useEffect(() => {
+    if (!dirty && readAtRef.current !== listedKey) readAgain();
+  }, [dirty, listedKey, readAgain]);
+  return React.useCallback(() => {
+    readAtRef.current = listedKeyRef.current;
+  }, []);
+}
+
 export function useStudioAccessSets(packageId: string, refreshKey: unknown = 0): StudioAccessSetsData {
   const client = useMetadataClient();
   const [state, setState] = React.useState<Omit<StudioAccessSetsData, 'refresh' | 'declaredCapabilities'>>({

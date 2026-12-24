@@ -45,7 +45,9 @@
  * before its first write (`source_column_missing`, `./source-drift.ts`): judged
  * against the response an `openapi` operation declares, else against the
  * records of a full pull, whose pages are held unwritten until every mapped
- * field has been seen on one of them.
+ * field has been seen on one of them. At most {@link HELD_RECORDS_MAX} records
+ * are held: past them the pull reads on without keeping any, and reads the
+ * source again from its start once every field has been seen.
  *
  * With no `paging` a pull reads one response, as before: a paged endpoint then
  * yields its first page only, and an incremental pull over a newest-first one
@@ -127,7 +129,7 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { pullDatasourceSource, type DatasourcePullResult } from './datasource-pull.js';
 import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
-import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
+import { externalPullTargetRefusal, incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
 import { syncSourceOf, syncSourceRowsOf, type OwnSyncRuns } from './sync-source-identity.js';
 import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
@@ -228,8 +230,8 @@ export interface ConnectorPullDeps {
     leases?: SyncLeases;
 }
 
-/** How many records a pull holds back for a source field no record has carried before it says so. */
-const HELD_RECORDS_WARNED = 100_000;
+/** The most records a pull holds back, unwritten, for a source field no record has carried. */
+const HELD_RECORDS_MAX = 10_000;
 
 /** [ADR-0153 D7, ADR-0150 D3] What a pull resolved its mapping to: the key, beside the name, its read position is kept by. */
 export interface SyncRunMappingIdentity {
@@ -310,6 +312,14 @@ export interface ConnectorPullOptions {
      */
     jobRunId?: string;
     trigger?: SyncRunOrigin['trigger'];
+    /** [ADR-0153 D7] Who asked for a pull no schedule drove: kept on the run record, and grants nothing. */
+    requestedBy?: string;
+    /**
+     * [ADR-0153 D7] Called once, with the run's id, when nothing ahead of the
+     * first read of the source can refuse the pull any more
+     * (`./sync-pull-start.ts`).
+     */
+    onReading?: (runId: string | undefined) => void;
     /** Automation context handed to the connector action, as a flow node would hand it. */
     automation?: AutomationContext;
 }
@@ -671,22 +681,25 @@ function servedHolderPackage(answer: Record<string, unknown> | undefined): strin
     return id;
 }
 
-/** The longest `job_run_id` the run record holds (its `maxLength`). */
-const JOB_RUN_ID_MAX = 255;
+/** The longest `job_run_id` and `requested_by` the run record holds (their `maxLength`). */
+const ORIGIN_TEXT_MAX = 255;
 
 /**
- * The job run that drove the pull, as the request carries it: only what it
+ * What drove the pull, a job run or a person, as the request carries it: only what it
  * says, and only what the run record can hold. A `trigger` outside the
- * record's two values, or a `jobRunId` longer than its column, is left out
+ * record's two values, or a `jobRunId` or `requestedBy` longer than its column, is left out
  * rather than failing the run record's open (and so the pull) on the store's
- * validation: the record then reads as a pull no job named.
+ * validation: the record then reads as a pull no job, or nobody, named.
  */
 function originOf(opts: ConnectorPullOptions): SyncRunOrigin {
-    const jobRunId = typeof opts.jobRunId === 'string' && opts.jobRunId.length > 0 && opts.jobRunId.length <= JOB_RUN_ID_MAX
-        ? opts.jobRunId : undefined;
+    const kept = (value: unknown): string | undefined =>
+        typeof value === 'string' && value.length > 0 && value.length <= ORIGIN_TEXT_MAX ? value : undefined;
+    const jobRunId = kept(opts.jobRunId);
+    const requestedBy = kept(opts.requestedBy);
     const trigger = opts.trigger === 'schedule' || opts.trigger === 'manual' ? opts.trigger : undefined;
     return {
         ...(jobRunId ? { jobRunId } : {}),
+        ...(requestedBy ? { requestedBy } : {}),
         ...(trigger ? { trigger } : {}),
     };
 }
@@ -1086,7 +1099,7 @@ async function pullOnce(
     }
     if (writeMode === 'insert' && (source.watermark !== undefined || pagedBy !== undefined)) {
         return refuse(
-            'VALIDATION_ERROR', 400, 'upsert_key_empty',
+            'VALIDATION_ERROR', 400, 'write_mode_unhonourable',
             `Mapping "${mappingName}" writes in mode "insert", but its connectorSource declares `
             + `${source.watermark !== undefined ? 'a watermark' : 'paging'}: such a pull reads the same records again, and insert `
             + "would add a second copy of each. Write mode: 'upsert' and name the upsertKey field the source key is copied onto.",
@@ -1178,6 +1191,8 @@ async function pullOnce(
         return refuse('VALIDATION_ERROR', 400, 'mapping_target_refused',
             `Mapping "${mappingName}": ${targetNotSynced(objectName, schema.managedBy)}`);
     }
+    const external = externalPullTargetRefusal(objectName, schema);
+    if (external) return refuse('VALIDATION_ERROR', 400, 'mapping_target_refused', `Mapping "${mappingName}": ${external}`);
     // A `synced` target carries the provenance columns (the plan injects them)
     // and gets them stamped. One that withholds every injected column
     // (`systemFields: false`) is written unstamped, and cannot carry a delete
@@ -1248,6 +1263,8 @@ async function pullOnce(
         ));
     }
 
+    opts.onReading?.(run.id);
+
     // 7. Read each page, project it and write it — the import door's pipeline
     //    and runner, with the door's defaults for every knob `connectorSource`
     //    does not declare.
@@ -1277,6 +1294,9 @@ async function pullOnce(
     // records: a mapped field none of them carries is gone. That is known only
     // at the end of the read, so the pages are held, unwritten, until every
     // mapped field has been seen: on a healthy source, usually none at all.
+    // Past HELD_RECORDS_MAX nothing is kept: the read goes on for the fields
+    // alone, and once it has seen them all the source is read again from its
+    // start and written page by page. One page is held whatever its size.
     // A field that fills the match key is left to #31810's row error, which a
     // blank match key stays whatever the pull: each such row is refused.
     const judgesRecords = declared === undefined && watermark?.from === undefined;
@@ -1284,7 +1304,8 @@ async function pullOnce(
         ? [...mapped].filter(([, targets]) => !targets.some((t) => matchFields.includes(t))).map(([field]) => field)
         : []);
     const held: ConnectorPage[] = [];
-    let heldWarned = false;
+    let heldRecords = 0;
+    let keepsPages = true;
     const land = async (page: ConnectorPage): Promise<void> => {
         const rows = stampsProvenance
             ? stampSyncProvenance(page.rows, matchFields, {
@@ -1336,7 +1357,7 @@ async function pullOnce(
             }
         });
     };
-    for await (const page of readConnectorPages({
+    const readPages = () => readConnectorPages({
         mapping: mappingName,
         at: `${connector}.${action}`,
         input: isPlainObject(source.input) ? source.input : {},
@@ -1346,7 +1367,7 @@ async function pullOnce(
         inputSchema,
         matchFields,
         refuse,
-        unwritten: () => held.length > 0,
+        unwritten: () => held.length > 0 || !keepsPages,
         call: (input) => handler(input, { variables: new Map(), automation: opts.automation ?? {}, logger }),
         project: (records, number) => {
             // [ADR-0153 D6] A record with no watermark value: the source
@@ -1357,33 +1378,48 @@ async function pullOnce(
                 return refuse(
                     'INTEGRATION_ERROR', 502, 'source_watermark_missing',
                     `Mapping "${mappingName}": record ${unmarked} of page ${number} from ${connector}.${action} has no value at `
-                    + `watermark.field "${watermark?.field}", so where the next pull starts cannot be told. ${leftBehind(number, held.length > 0)} Check that `
+                    + `watermark.field "${watermark?.field}", so where the next pull starts cannot be told. ${leftBehind(number, held.length > 0 || !keepsPages)} Check that `
                     + 'the source still sends the field on every record, or name the field that holds its last-modified value.',
                 );
             }
             const applied = applyMappingToRows(records, artifact, { objectSchema: schema, trimWhitespace });
             return applied.ok ? applied.rows : refuseWith(applied, 'mapping_apply_refused');
         },
-    })) {
-        pages = page.number;
-        run.progress.read += page.records.length;
-        if (!unseen.see(page.records)) {
-            held.push(page);
-            if (!heldWarned && run.progress.read > HELD_RECORDS_WARNED) {
-                heldWarned = true;
-                logger.warn(
-                    `[Automation] connector pull: mapping "${mappingName}" holds more than ${HELD_RECORDS_WARNED} records in memory, unwritten: `
-                    + `none of them carries ${unseen.names.map((f) => `'${f}'`).join(', ')}, which fieldMapping reads, and `
-                    + 'whether the source dropped it is known only at the end of the read. If the source leaves the field out of '
-                    + 'records that hold no value, have it send null, or remove the fieldMapping entry.',
-                );
+    });
+    for (let reading = true; reading;) {
+        reading = false;
+        run.progress.read = 0;
+        for await (const page of readPages()) {
+            pages = page.number;
+            run.progress.read += page.records.length;
+            if (unseen.see(page.records)) {
+                if (!keepsPages) {
+                    // Every field is there, and the pages before this one were let go: read them again.
+                    keepsPages = reading = true;
+                    break;
+                }
+                for (let next = held.shift(); next; next = held.shift()) await land(next);
+                await land(page);
+                continue;
             }
-            continue;
+            if (!keepsPages) continue;
+            if (held.length > 0 && heldRecords + page.records.length > HELD_RECORDS_MAX) {
+                keepsPages = false;
+                held.length = 0;
+                logger.warn(
+                    `[Automation] connector pull: mapping "${mappingName}" read ${run.progress.read} records and none of them carries `
+                    + `${unseen.names.map((f) => `'${f}'`).join(', ')}, which fieldMapping reads. The pull holds at most ${HELD_RECORDS_MAX} `
+                    + 'records unwritten, so it now reads on without keeping them, and reads the source a second time if a later record '
+                    + 'carries the field. If the source leaves the field out of records that hold no value, have it send null, or remove '
+                    + 'the fieldMapping entry.',
+                );
+                continue;
+            }
+            held.push(page);
+            heldRecords += page.records.length;
         }
-        for (let next = held.shift(); next; next = held.shift()) await land(next);
-        await land(page);
     }
-    if (held.length > 0) {
+    if (held.length > 0 || !keepsPages) {
         return refuse('INTEGRATION_ERROR', 502, 'source_column_missing', connectorColumnMissing(
             mappingName, unseen.names, mapped,
             `none of the ${run.progress.read} record(s) this full pull read from ${connector}.${action} carries`,

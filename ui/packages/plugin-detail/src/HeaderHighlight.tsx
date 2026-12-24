@@ -18,7 +18,7 @@ import {
   isPlaceholderEmail,
 } from '@object-ui/components';
 import type { HighlightField } from '@object-ui/types';
-import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled } from '@object-ui/core';
+import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { getCellRenderer, resolveCellRendererType, useBooleanValueLabel } from '@object-ui/fields';
 import { useSafeFieldLabel, useInlineEdit, usePredicateScope } from '@object-ui/react';
@@ -183,6 +183,9 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
               { name: field.name, label: field.label, type: resolvedType || 'text' },
               objectDefField,
             );
+            // The field as its object makes it: a text field a quantity points at
+            // reads by its unit's name and edits in the unit picker, as in the form.
+            const unitCodeField = withObjectUnitCode(enrichedField, field.name, objectSchema?.fields);
 
             // Live value = the field's entry in the STAGED record (objectui#2407
             // P2): the draft's own key when the session has one — even an
@@ -399,7 +402,7 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                 {editorActive ? (
                   <>
                     <InlineFieldInput
-                      field={enrichedField}
+                      field={unitCodeField}
                       value={value}
                       onChange={(v) => inline!.setField(field.name, v)}
                       dataSource={dataSource}
@@ -497,7 +500,7 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                         >
                           <CellRenderer
                             value={value}
-                            field={enrichedField as any}
+                            field={unitCodeField as any}
                             // The record, as a grid cell gets its row: a face
                             // whose value means something only beside a
                             // sibling (`recipient-picker` reads

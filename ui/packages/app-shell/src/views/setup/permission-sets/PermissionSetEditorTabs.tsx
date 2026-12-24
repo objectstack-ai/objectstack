@@ -205,7 +205,7 @@ function FieldRows({
       <table className="w-full max-w-lg text-xs">
         <thead>
           <tr className="text-muted-foreground">
-            <th className="py-1 text-left font-normal">{c('obj.field')}</th>
+            <th className="py-1 text-start font-normal">{c('obj.field')}</th>
             <th className="py-1 font-normal">{c('obj.fieldReadable')}</th>
             <th className="py-1 font-normal">{c('obj.fieldEditable')}</th>
             {onChange && <th />}
@@ -257,7 +257,7 @@ function FieldRows({
                   </MarkedCell>
                 </td>
                 {onChange && (
-                  <td className="text-right">
+                  <td className="text-end">
                     {/* A field entry the app's set names is restored, never taken out (the door refuses it). */}
                     {!(app && appCarriesField(app, object, field)) && (
                       <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
@@ -844,9 +844,9 @@ export function RecordRulesTab({ definition, onChange, adjust }: EditorTabProps)
                       {!simple && onChange && <div className="text-xs text-muted-foreground">{c('rules.notSimple')}</div>}
                     </TableCell>
                     {onChange && (
-                      <TableCell className="whitespace-nowrap text-right">
+                      <TableCell className="whitespace-nowrap text-end">
                         {simple && (
-                          <Button type="button" size="sm" variant="outline" className="mr-1 h-7 text-xs" onClick={() => setEditing(r)}>
+                          <Button type="button" size="sm" variant="outline" className="me-1 h-7 text-xs" onClick={() => setEditing(r)}>
                             {c('rules.change')}
                           </Button>
                         )}

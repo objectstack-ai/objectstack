@@ -52,7 +52,7 @@ const en = {
       manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
-      setup_write: 'Save changes to tenant/Setup settings pages.',
+      setup_write: 'Save changes to tenant/Setup settings pages, and remove the rows a data sync wrote.',
       studio_access: 'Enter the App Studio metadata-design surfaces.',
       manage_sharing: 'Administer record sharing: author and evaluate sharing rules, and manage per-record shares beyond one’s own records.',
       view_all_audit_log: 'Read every compliance-ledger (sys_audit_log) row the holder’s ledger grant and row scope reach, past the parent-record read gate: rows about deleted records, ended sessions and records the holder cannot open. Under an organization wall an organization reader’s row scope is the rows about its organization (tenant_id); a platform administrator reads every row, deployment-level rows included. Under the single tenancy posture too, where no wall is enforced, deployment-level rows (no tenant_id) are served only to the platform administrator. Field-level security still narrows each row’s before/after snapshots.',
@@ -231,6 +231,9 @@ const en = {
     // handler for an undoable success toast.
     failed: 'Action failed',
     parallelFailed: 'One or more parallel actions failed',
+    // A link action whose address reads a field of the page's record, pressed
+    // while that record is still being read: nothing opens (objectstack#44417).
+    recordStillLoading: 'This record is still loading. Try again in a moment.',
     // A `type: 'api'` action whose backing service this deployment does not
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
@@ -1004,7 +1007,7 @@ const en = {
       viewOff: 'Editing in the list is turned off for this view.',
       objectReadOnly: 'These records can\'t be edited here.',
       noPermission: 'You don\'t have permission to edit these records.',
-      closedLocked: 'This record is closed, so it can\'t be changed.',
+      closedLocked: 'This record can\'t be changed or deleted in its current status.',
       approvalLocked: 'This record is locked while it\'s in approval.',
       checking: 'Checking whether this record can be edited…',
       noRecordPermission: 'You don\'t have permission to edit this record.',
@@ -1702,8 +1705,8 @@ const en = {
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
-    lockedClosed: 'Closed',
-    lockedClosedTooltip: 'This record is closed, so it can\'t be changed.',
+    lockedClosed: 'Locked',
+    lockedClosedTooltip: 'This record can\'t be changed or deleted in its current status.',
     bodyTableRow: 'Row {{row}}',
     bodyTablesReadOnlyBulk: 'These line tables stay read-only while you edit: saving them together with the record needs bulk writes enabled on their objects. The record\'s own fields can still be edited and saved.',
     discardInlineEditsMessage: 'You have unsaved changes to this record\'s fields. Discard them to edit the whole record, or keep editing and save them first.',
@@ -2315,6 +2318,7 @@ const en = {
         placeholder: 'Choose a field',
         addLayer: 'Add another layer',
         removeLayer: 'Remove this layer',
+        hideZeroRows: 'Hide rows where every number is 0',
       },
       chart: {
         label: 'Chart',
@@ -3407,7 +3411,7 @@ const en = {
       connectionStalled: 'Still working…',
       connectionOffline: 'Connection lost — reconnecting…',
       unavailableTitle: 'AI assistant unavailable',
-      unavailableDescription: "This deployment doesn't have an AI assistant enabled. Everything else works as usual.",
+      unavailableDescription: "This account can't use the AI assistant: an administrator hasn't given it access, or AI isn't enabled on this system. Everything else works as usual.",
       unavailableError: "Couldn't reach the AI service. It may be temporarily offline — try again, or head back home.",
       unavailableErrorDesktop: "Couldn't reach the AI service. It may be temporarily offline — try again, or go back to the app start page.",
       unavailableRetry: 'Try again',
@@ -5242,6 +5246,9 @@ const en = {
         translation: '{{count}} translations',
         translation_one: '{{count}} translation',
         translation_other: '{{count}} translations',
+        job: '{{count}} background jobs',
+        job_one: '{{count}} background job',
+        job_other: '{{count}} background jobs',
         mapping: '{{count}} field mappings',
         mapping_one: '{{count}} field mapping',
         mapping_other: '{{count}} field mappings',
@@ -6060,6 +6067,10 @@ const en = {
       label: 'Stopped',
       note: 'Changes already made are not undone.',
     },
+    // The line above the first message the assistant sees directly.
+    conversationWindow: {
+      start: 'The assistant sees the conversation from here on, and looks up earlier parts when needed',
+    },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
       aiAsks: 'AI asks:',
@@ -6083,6 +6094,7 @@ const en = {
       query_dataset: 'Query by a metric',
       query_records: 'Look up the records',
       read_package_doc: 'Read the app guide',
+      search_conversation: 'Look back in this conversation',
       search_knowledge: 'Search the knowledge base',
       search_package_docs: 'Search the app guides',
       visualize_data: 'Chart the data',
@@ -6827,6 +6839,9 @@ const en = {
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',
     // ...or the run waits on no screen any more, so Submit is withdrawn.
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
+    // An `object-form` step's record was saved, and the person cannot read it
+    // (objectstack#43185): the run stays on this step, and Save is withdrawn.
+    savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",
     // The engine refused this step's values (objectstack#37526): the banner,
     // beside a message under each field it names. The engine's own sentence
     // names API field names and is never shown.
@@ -7153,6 +7168,9 @@ const en = {
       // or read and failed.
       apiRefused: 'This component’s API data source is refused',
       apiUnreadable: 'This component’s API data source could not be read',
+      // objectstack#43572 — what the user of a published page reads where a
+      // block of an unknown type stands.
+      unavailable: 'This part of the page can’t be shown.',
     },
     // objectui#12910 — `element:metadata_viewer` (the ```metadata doc fence).
     // A `{{name}}`-style slot that the renderer draws as a `<code>` chip is

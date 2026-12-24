@@ -73,8 +73,11 @@ function servicesPlugin(): Plugin {
                 // row-scoped invocation whose caller-scope load did not deliver,
                 // and this file's subject is the AUTH gate on the mounted route —
                 // an unrelated 404 would hide exactly the 200 it has to prove.
-                find: async (_object: string, options?: any) =>
-                    (options?.where?.id ? [{ id: options.where.id }] : []),
+                // The session's person is a member of an organization, as who
+                // starts a flow by name is.
+                find: async (object: string, options?: any) => object === 'sys_member' && options?.where?.user_id
+                    ? [{ id: 'm_1', user_id: options.where.user_id, organization_id: 'org_1', role: 'member' }]
+                    : (options?.where?.id ? [{ id: options.where.id }] : []),
                 insert: async () => ({}), update: async () => ({}), delete: async () => ({}),
             });
             ctx.registerService('automation', {

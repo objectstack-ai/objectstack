@@ -86,6 +86,18 @@ Three similarly-named things, three different jobs — don't mix them up:
 | **Team** (`sys_team`) | Flat collaboration group. Teams *receive* sharing; they never carry capability |
 | **Organization** (`sys_organization`) | The tenant itself — your company's account, not a node inside it |
 
+**Switching a unit off.** A unit with **Active** off gives its own people
+nothing: neither its records nor those of a unit below it, whether they are in it
+by a membership or by a position held there. People above it whose visibility
+depth reaches down still see the records of its members and of the units below it.
+As everywhere, that depth is answered by the enterprise edition's hierarchy
+resolver; on the open edition it stays owner-only. A delegated administrator gives
+nothing in it or through it to the units below, and can still remove what was
+given there
+([details](/docs/permissions/delegated-administration#a-unit-that-is-switched-off)).
+The unit's own **Effective From** and **Effective To** say when it existed and
+decide nothing.
+
 Keep the tree shallow and honest to your real structure; you'll revisit it
 only on reorgs. Why the tree matters:
 [access depth](/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1).
@@ -114,6 +126,37 @@ Placing a person in the org tree is a separate record: a **Business Unit
 Member** row (`sys_business_unit_member` — user + business unit, one marked
 *primary*). Depth-based visibility and `unit_and_subordinates` sharing resolve
 through this membership, so don't skip it.
+
+#### A membership counts within its dates
+
+A membership counts from its **Effective From** until its **Effective To**, an
+empty date being open. Outside its dates it counts nowhere, as if the row were
+removed: not for depth-based visibility, a sharing rule or a queue that names the
+unit or one above it, the approvers of a `department` step, the people a
+delegated administrator may give a position or a permission set to, or the
+person's primary unit.
+
+| When a date passes | What follows |
+|:--|:--|
+| Depth-based visibility (answered by the enterprise edition's hierarchy resolver), queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| The records a sharing rule gave through the unit, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
+
+Changing a date yourself, for example to one in the past, does not wait for that
+pass: access it ends is taken away before the save returns, as when you remove
+the row. A sharing rule that starts to apply gives its records shortly after the
+save. The pass needs the job service; a server without one says so in its log
+once, and follows the dates at each start only.
+
+The same pass follows **Valid From** and **Valid Until** on a position
+assignment, for the records a sharing rule gave through the position.
+
+What a membership decided while it counted stays. An approval request that was
+opened with the person among its approvers stays with them: reassign it if
+somebody else should decide.
+
+It holds in both directions: a person's records count in the units they belong to
+today and in no other. So [hand the records over](#handing-over-a-banned-users-work)
+first, then end or remove the membership.
 
 Endpoint-level detail (payloads, password policies, phone-only accounts):
 [Authentication → Admin User Management](/docs/permissions/authentication#admin-user-management).
@@ -189,6 +232,17 @@ holders on its **Members** tab. Holders added there carry no business-unit ancho
 anchor an assignment to a unit, open the user's record page, go to its
 **Positions** tab and choose **New**: the assignment form there takes the
 position and the business unit.
+
+An app's own positions start with no holders, so after an install some of its
+features stay closed, for you too. Open the app: while one of its positions has
+no holder, a line at the top says how many, and **Assign** lists them there.
+**Assign to me** gives you a position, and **Choose people** gives it to
+colleagues. After you assign one to yourself, the page reloads when you close the
+window, so that it shows what the position allows; with a form open on the page,
+the window offers **Reload** instead. Only a person who may assign the positions sees the
+line. **Don't show again** puts it away for you, in this browser; it returns
+when an upgrade adds a position that nobody holds.
+
 These writes are governed: tenant-level admins pass; a
 [delegated admin](/docs/permissions/delegated-administration) can only assign
 allowlisted sets inside their own subtree — self-escalation is structurally
@@ -419,10 +473,10 @@ the notification settings page lists no Slack channel.
 | I need to… | Do this |
 |:--|:--|
 | Onboard a new employee | Invite/Create the user → Business Unit Member row → assign their position ([2](#step-2--add-people-users)→[3](#step-3--assign-positions)) |
-| Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)) and remove assignments at leisure. **Remove Member** also ends their API keys, calendar links and authorized AI clients of the organization for good; **Ban User** ends none of them, so they work again when the ban is lifted. Neither removes their positions: for someone who has left for good, remove the positions too, or they apply again when the person is back ([details](/docs/permissions/authentication#removing-a-member-and-adding-them-back)) |
+| Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)), and after that end or remove their business unit memberships and remove assignments. **Remove Member** also ends their API keys, calendar links and authorized AI clients of the organization for good; **Ban User** ends none of them, so they work again when the ban is lifted. Neither removes their positions: for someone who has left for good, remove the positions too, or they apply again when the person is back ([details](/docs/permissions/authentication#removing-a-member-and-adding-them-back)) |
 | "I can't sign in" | User record → is it banned? locked? **Unlock Account** or **Set Password** (temporary, must-change) |
 | "Why can't I see X?" | Studio → a permission set → **Explain access** for that user + object |
-| Someone changed departments | Update their Business Unit Member row; re-anchor their User Position rows |
+| Someone changed departments | Hand over the records that stay with the old department, then end or remove that Business Unit Member row and add the new one; re-anchor their User Position rows. The records they keep count in the new department |
 | Let a subsidiary manage its own staff | Grant a set carrying a [delegated admin scope](/docs/permissions/delegated-administration) |
 | Give one user one extra capability | Permission set record → **Assigned Users** → add (direct grant) |
 | Make an installed app's object private, or more open, by default | Setup → Access & Sharing → Access Overview → **Change** on the object's row ([above](#change-who-sees-an-apps-records-by-default)) |
@@ -436,6 +490,9 @@ for the **Explain** panel.
 
 **A new user sees almost nothing — broken?** No: that's the baseline working.
 Access arrives when you assign a position (Step 3).
+
+**I just installed an app and its actions are refused?** Nobody holds its
+positions yet. Open the app and use **Assign** in the line at the top (Step 3).
 
 **Department vs. team?** Department = business unit (hierarchy, visibility).
 Team = flat sharing group. If it should affect *what records people see* by

@@ -105,7 +105,7 @@ import {
 import { markSyncPullWrite, needsExternalDriverFloor, resolveExternalRowCap } from '@objectstack/objectql';
 import { EXTERNAL_SCOPE_REMEDY, externalOrganizationScopeOf } from '@objectstack/core';
 import { postureEnforcesWall } from '@objectstack/spec/security';
-import { incrementalSourceDeleteRefusal, NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
+import { externalPullTargetRefusal, incrementalSourceDeleteRefusal, NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
 import { resolveQueryReadLimits, resolveTenancyPosture } from '@objectstack/types';
 import type { ConnectorPullDeps, ConnectorPullOptions, SyncRunHandle } from './connector-pull.js';
 import {
@@ -247,7 +247,7 @@ export async function pullDatasourceSource(
         ? artifact.upsertKey.filter((f): f is string => typeof f === 'string' && f.length > 0)
         : [];
     if (artifact.mode !== 'upsert' || matchFields.length === 0) {
-        return invalid('upsert_key_empty',
+        return invalid(artifact.mode === 'upsert' ? 'upsert_key_empty' : 'write_mode_unhonourable',
             "a sourced mapping writes in mode 'upsert' with an upsertKey; a pull reads the same rows again on every run, "
             + 'so any other mode duplicates or drops them. Write mode: \'upsert\' and name the upsertKey.');
     }
@@ -268,6 +268,8 @@ export async function pullDatasourceSource(
     if (target.managedBy !== 'synced') {
         return invalid('mapping_target_refused', targetNotSynced(targetObject, target.managedBy));
     }
+    const externalTarget = externalPullTargetRefusal(targetObject, target);
+    if (externalTarget) return invalid('mapping_target_refused', externalTarget);
     // [ADR-0153 D4] The provenance columns are the pull's to stamp, never a
     // mapping's to write. (A target that withholds them, `systemFields: false`,
     // is written unstamped, as before: refusing it is a narrowing this slice
@@ -385,6 +387,7 @@ export async function pullDatasourceSource(
     await run.describe({
         sourceKind: 'datasource', source: sourceObject, datasource, readPath, watermarkField: wmName, from: spellCanon(kind, from),
     });
+    opts.onReading?.(run.id);
     const limits = resolveQueryReadLimits();
     const pageSize = Math.min(BUILTIN_PAGE_SIZE, limits.maxPageSize ?? Infinity, limits.rowBudget ?? Infinity);
     const windowLimit = resolveExternalRowCap(isPlainObject(datasourceDef.external) ? datasourceDef.external.rowCap : undefined);

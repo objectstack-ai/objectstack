@@ -138,12 +138,12 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Search className="absolute start-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={tr('engine.externalDatasource.browser.filter', locale)}
-            className="w-full rounded border bg-background pl-7 pr-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+            className="w-full rounded border bg-background ps-7 pe-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={state === 'loading'}>
@@ -152,7 +152,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
           ) : (
             <RefreshCw className="h-3.5 w-3.5" />
           )}
-          <span className="ml-1.5">{tr('engine.externalDatasource.browser.refresh', locale)}</span>
+          <span className="ms-1.5">{tr('engine.externalDatasource.browser.refresh', locale)}</span>
         </Button>
       </div>
 
@@ -168,9 +168,9 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
               {tr('engine.externalDatasource.import.writable', locale)}
             </label>
           )}
-          <Button size="sm" className="ml-auto" onClick={() => void importSelected()} disabled={running}>
+          <Button size="sm" className="ms-auto" onClick={() => void importSelected()} disabled={running}>
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-            <span className="ml-1.5">
+            <span className="ms-1.5">
               {batch.phase === 'running'
                 ? tFormat('engine.externalDatasource.browser.importingSelected', locale, {
                     done: batch.done,
@@ -217,7 +217,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
                     aria-label={tr('engine.externalDatasource.browser.selectAll', locale)}
                   />
                 </th>
-                <th className="px-2.5 py-1.5 text-left font-medium">
+                <th className="px-2.5 py-1.5 text-start font-medium">
                   {tr('engine.externalDatasource.browser.colTable', locale)}
                 </th>
                 <th className="px-2.5 py-1.5 text-right font-medium">
@@ -263,7 +263,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
                     <td className="px-2.5 py-1.5">
                       <Button variant="ghost" size="sm" onClick={() => openImport(t)}>
                         <Download className="h-3.5 w-3.5" />
-                        <span className="ml-1.5">{tr('engine.externalDatasource.browser.import', locale)}</span>
+                        <span className="ms-1.5">{tr('engine.externalDatasource.browser.import', locale)}</span>
                       </Button>
                     </td>
                   </tr>

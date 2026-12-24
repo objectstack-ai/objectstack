@@ -73,6 +73,7 @@ import {
   pivotBucketId,
   pivotDimensionValue,
   pivotCellKey,
+  datasetBucketRows,
   // Which chart families ignore `compareTo` — ONE declaration, read by the
   // inline chart path too (objectui#7495). See `compareTo` below.
   chartTypeIgnoresCompareTo,
@@ -127,7 +128,7 @@ type Row = Record<string, unknown>;
 // `@objectstack/spec/api`'s `DatasetTotals`, which since 17.5.0 is the REQUEST side
 // (`{ groupings }`, what to compute) — objectui#11073.
 interface DatasetResultTotals { dimensions: string[]; rows: Row[] }
-interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
+interface DatasetResult { rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Row[]; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: Record<string, unknown> }
 interface DatasetCapableSource {
   queryDataset?: (dataset: string, selection: unknown, options?: { callerPackage?: string }) => Promise<DatasetResult>;
 }
@@ -169,9 +170,15 @@ export { pivotRowId, pivotCellKey };
  * `locale` is the display-locale tag the header LABELS are formatted in
  * (objectui#4566) — this is a plain exported function, not a component, so it
  * cannot read `useDisplayLocale()` itself. It affects `rowHeaders`/`colHeaders`
- * only; the `id`s are opaque keys built by `pivotBucketId` from the RAW values
+ * only; the `id`s are opaque keys built by `pivotBucketId` from `bucketRows`
  * and are deliberately untouched by it, so a locale change can never re-key a
  * cell (which would break the `cellIndex` lookup and drill-through with it).
+ *
+ * `bucketRows` are the rows to key buckets by, aligned to `rows`
+ * (`datasetBucketRows`): the stored values where the answer states them, so two
+ * records of one name keep a row or column each. Without it the ids are built
+ * from `rows` itself. A caller that looks totals up by these ids builds them
+ * from the same `datasetBucketRows` answer.
  *
  * `positionFor` puts both axes in the order their fields declare their options
  * in (`pivotAxisOrder`). Without it the headers keep the order the rows arrived in.
@@ -182,6 +189,7 @@ export function buildPivot(
   colDim: string,
   locale?: string,
   positionFor?: (dim: string) => AxisPosition,
+  bucketRows: Array<Record<string, unknown>> = rows,
 ): {
   rowHeaders: Array<{ id: string; labels: string[] }>;
   colHeaders: Array<{ id: string; label: string }>;
@@ -191,6 +199,8 @@ export function buildPivot(
   const colHeaders: Array<{ id: string; label: string }> = [];
   const rowValues: unknown[][] = [];
   const colValues: unknown[][] = [];
+  const rowBuckets: unknown[][] = [];
+  const colBuckets: unknown[][] = [];
   const rowSeen = new Set<string>();
   const colSeen = new Set<string>();
   const cellIndex = new Map<string, number>();
@@ -203,16 +213,17 @@ export function buildPivot(
     // encoder does, and it left the across axis on its own encoding — which then
     // carried the null-placeholder collision independently (objectui#4056). A
     // one-element tuple costs nothing and keeps one encoding for one kind of id.
-    const rid = pivotBucketId(rowDims.map((d) => pivotDimensionValue(row[d])));
-    const cid = pivotBucketId([pivotDimensionValue(row[colDim])]);
-    if (!rowSeen.has(rid)) { rowSeen.add(rid); rowValues.push(rowDims.map((d) => row[d])); rowHeaders.push({ id: rid, labels: rowDims.map((d) => formatDimensionValue(row[d], locale)) }); }
-    if (!colSeen.has(cid)) { colSeen.add(cid); colValues.push([row[colDim]]); colHeaders.push({ id: cid, label: formatDimensionValue(row[colDim], locale) }); }
+    const bucket = bucketRows[index];
+    const rid = pivotBucketId(rowDims.map((d) => pivotDimensionValue(bucket[d])));
+    const cid = pivotBucketId([pivotDimensionValue(bucket[colDim])]);
+    if (!rowSeen.has(rid)) { rowSeen.add(rid); rowBuckets.push(rowDims.map((d) => bucket[d])); rowValues.push(rowDims.map((d) => row[d])); rowHeaders.push({ id: rid, labels: rowDims.map((d) => formatDimensionValue(row[d], locale)) }); }
+    if (!colSeen.has(cid)) { colSeen.add(cid); colBuckets.push([bucket[colDim]]); colValues.push([row[colDim]]); colHeaders.push({ id: cid, label: formatDimensionValue(row[colDim], locale) }); }
     cellIndex.set(pivotCellKey(rid, cid), index);
   });
   if (!positionFor) return { rowHeaders, colHeaders, cellIndex };
   return {
-    rowHeaders: pivotAxisOrder(rowValues, rowDims.map(positionFor)).map((i) => rowHeaders[i]),
-    colHeaders: pivotAxisOrder(colValues, [positionFor(colDim)]).map((i) => colHeaders[i]),
+    rowHeaders: pivotAxisOrder(rowValues, rowDims.map(positionFor), rowBuckets).map((i) => rowHeaders[i]),
+    colHeaders: pivotAxisOrder(colValues, [positionFor(colDim)], colBuckets).map((i) => colHeaders[i]),
     cellIndex,
   };
 }
@@ -1094,7 +1105,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
 
   // `signature` is the query an `ok` answer was read for, and `refreshing` marks
   // a re-read of that same query in flight (objectui#10815, see the effect).
-  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
+  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; rows: Row[]; fields?: DatasetResultField[]; object?: string; dimensionFields?: Record<string, string>; drillRawRows?: Array<Record<string, unknown>>; drillRawTotals?: Row[][]; drillRanges?: Array<Record<string, DatasetDrillRange>>; totals?: DatasetResultTotals[]; drillScopes?: unknown; error?: string; forbidden?: boolean; signature?: string; refreshing?: boolean }>({ status: 'idle', rows: [] });
   // The dataset's display label, which the empty state names it by. Read only
   // once an answer came back empty: no other branch draws it.
   const datasetLabel = useDatasetLabel(
@@ -1189,7 +1200,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     }, ...(packageId ? [{ callerPackage: packageId }] : []))
       .then((res) => {
         if (cancelled) return;
-        setState({ status: 'ok', rows: Array.isArray(res?.rows) ? res.rows : [], fields: Array.isArray(res?.fields) ? res.fields : [], object: res?.object, dimensionFields: res?.dimensionFields, drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined, drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined, totals: Array.isArray(res?.totals) ? res.totals : undefined, drillScopes: res?.drillScopes, signature });
+        setState({ status: 'ok', rows: Array.isArray(res?.rows) ? res.rows : [], fields: Array.isArray(res?.fields) ? res.fields : [], object: res?.object, dimensionFields: res?.dimensionFields, drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined, drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined, drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined, totals: Array.isArray(res?.totals) ? res.totals : undefined, drillScopes: res?.drillScopes, signature });
         if (typeof res?.object === 'string' && res.object) setDatasetObject(res.object);
       })
       .catch((e) => {
@@ -1833,7 +1844,19 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // (an avg/min/max can't be recombined). With <2 dimensions a cross-tab is
     // meaningless, so it degrades to the flat grouped table.
     if (isMatrix) {
-      const pivot = buildPivot(displayRows, rowDims, colDim, displayLocale, pivotPositionFor);
+      // Marginal totals arrive labelled like the rows, so they take the SAME
+      // relabel (objectui#4263), and the ids of both come from one
+      // `datasetBucketRows` answer: the stored values where the server states
+      // them, so two records of one name keep a row or column each, and every
+      // total is looked up under the id its header was given.
+      const displayTotals = state.totals?.map((t) => ({ ...t, rows: relabelDimensions(t.rows, dimensionLabels) }));
+      const buckets = datasetBucketRows({
+        rows: displayRows,
+        drillRawRows,
+        totals: displayTotals,
+        drillRawTotals: state.drillRawTotals,
+      });
+      const pivot = buildPivot(displayRows, rowDims, colDim, displayLocale, pivotPositionFor, buckets.rows);
       // Single measure → one column per across-bucket; multiple → bucket × measure.
       const cellCols = pivot.colHeaders.flatMap((col) =>
         values.map((m) => ({ col, measure: m, header: values.length === 1 ? col.label : `${col.label} · ${headerLabel(m)}` })),
@@ -1911,22 +1934,14 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
       // Server-supplied marginal totals (ADR-0021): match each grouping by its
       // dimension array, then its rows to the pivot headers via the same bucket
       // ids. Absent (older server) → maps stay empty and no totals UI renders.
-      const findTotals = (dims: string[]) => {
-        const totalRows = state.totals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.join(',') === dims.join(','))?.rows;
-        // Marginal totals arrive keyed by the RAW dimension value, and their
-        // bucket ids are re-derived below from those values to meet the
-        // pivot's headers. Both sides must speak the same vocabulary, so the
-        // totals take the SAME relabel the display rows took (objectui#4263) —
-        // otherwise a dotted pivot's headers read `Education` while the
-        // row-total lookup still asked for `education` and every total cell
-        // silently fell back to `—`.
-        return totalRows ? relabelDimensions(totalRows, dimensionLabels) : totalRows;
+      const totalsById = (dims: string[]): Map<string, Row> => {
+        const at = displayTotals?.findIndex((t) => Array.isArray(t.dimensions) && t.dimensions.join(',') === dims.join(',')) ?? -1;
+        return new Map((displayTotals?.[at]?.rows ?? []).map((row, j) =>
+          [pivotBucketId(dims.map((d) => pivotDimensionValue(buckets.totals[at][j][d]))), row]));
       };
-      const rowTotalById = new Map<string, Row>();
-      for (const r of findTotals(rowDims) ?? []) rowTotalById.set(pivotBucketId(rowDims.map((d) => pivotDimensionValue(r[d]))), r);
-      const colTotalById = new Map<string, Row>();
-      for (const r of findTotals([colDim]) ?? []) colTotalById.set(pivotBucketId([pivotDimensionValue(r[colDim])]), r);
-      const grandTotal = findTotals([])?.[0];
+      const rowTotalById = totalsById(rowDims);
+      const colTotalById = totalsById([colDim]);
+      const grandTotal = displayTotals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.length === 0)?.rows[0];
       const showTotalCol = rowTotalById.size > 0;
       const showTotalRow = colTotalById.size > 0;
       const totalLabel = tt('dashboard.total', 'Total');
@@ -2303,6 +2318,11 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // axis with its count intact (cloud#667). `chartRows` stays index-aligned with
   // `state.rows`/`drillRawRows`, so drill-through still maps to the raw value.
   const chartRows = relabelDimensions(state.rows, dimensionLabels);
+  // The rows the chart keys its groups by, aligned with `chartRows`: the stored
+  // values where the answer states them, so two records of one name are two
+  // groups that read alike. The build below and the drill lookup key by the same
+  // rows, or a click opens another group's records.
+  const { rows: chartBucketRows } = datasetBucketRows({ rows: chartRows, drillRawRows });
   // objectui#4500 — the null-category bucket's LABEL. `@object-ui/core` is
   // React-free and cannot read the locale bundle, so it falls back to the
   // English `NULL_CATEGORY_LABEL`; the resolved label has to come from here
@@ -2362,18 +2382,17 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // own option order is the domain order (the Kanban lanes are drawn in it),
   // so the rows are put in it before they are
   // charted: declared options first, undeclared values next, the empty bucket
-  // last. Only the copy that is CHARTED is reordered; `chartRows` keeps its
-  // index alignment with `drillRawRows`, which the drill lookup below relies
-  // on. An explicit `options.sortBy` is the author's order and is kept as the
-  // dataset answered it.
+  // last. Only the copy that is CHARTED is reordered, its bucket rows with it;
+  // `chartRows` keeps its index alignment with `drillRawRows`, which the drill
+  // lookup below relies on. An explicit `options.sortBy` is the author's order
+  // and is kept as the dataset answered it.
   const categoryRank = measuresOnAxis || sortable ? null : buildCategoryRank(categoryOrder);
-  const plotRows = categoryRank
-    ? [...chartRows].sort(
-        (a, b) =>
-          declaredOptionPosition(a[dimensions[0]], categoryRank) -
-          declaredOptionPosition(b[dimensions[0]], categoryRank),
-      )
-    : chartRows;
+  const plotOrder = chartRows.map((_, i) => i);
+  if (categoryRank) {
+    const position = (i: number) => declaredOptionPosition(chartRows[i][dimensions[0]], categoryRank);
+    plotOrder.sort((a, b) => position(a) - position(b));
+  }
+  const plotRows = plotOrder.map((i) => chartRows[i]);
   const { data: chartData, xAxisKey, series: derivedSeries } = measuresOnAxis
     ? {
         data: values.map((m) => ({
@@ -2391,6 +2410,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     : buildChartSeries(plotRows, dimensions, values, state.fields, {
         nullCategoryLabel,
         builtinAggregateLabels: builtinAggregateLabels(tt),
+        bucketRows: plotOrder.map((i) => chartBucketRows[i]),
       });
   // The pivoted series — a second select dimension's values, which the legend
   // lists — in that dimension's declared order too (objectui#11809).
@@ -2533,11 +2553,13 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   const handleChartDrill = (ev: ChartSegmentClickEvent) => {
     // `categoryId` is the clicked bucket's IDENTITY (objectui#4508) and is
     // forwarded whenever the renderer could read one: it is what separates two
-    // bars painting the same axis text — a stored `'(None)'` beside the null
-    // bucket — so each drills to the rows its own bar was drawn from. Absent,
-    // the category text identified the bucket on its own and the lookup says so.
+    // bars painting the same axis text — two customers of one name, or a stored
+    // `'(None)'` beside the null bucket — so each drills to the rows its own bar
+    // was drawn from. Absent, the category text identified the bucket on its own
+    // and the lookup says so.
     const idx = findChartSeriesRow(chartRows, dimensions, values, ev?.category, ev?.series, {
       nullCategoryLabel,
+      bucketRows: chartBucketRows,
       bucketId: ev?.categoryId,
     });
     if (idx < 0) return;

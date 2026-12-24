@@ -467,8 +467,10 @@ function MarketplacePageBody() {
   const [orgDeploy, setOrgDeploy] = useState<OrgDeployState | null>(null);
   // objectstack#43811 — what the control plane's install answer says the app
   // opens to callers who are not signed in, for the install `orgDeploy` shows;
-  // `openAddresses` is `null` when they were not read.
-  const [orgOpen, setOrgOpen] = useState<{ packageId: string; openAddresses?: OpenAddress[] | null } | null>(null);
+  // `openAddresses` is `null` when they were not read, and `readOnceServed`
+  // marks the read made after the environment served the app, as on the package
+  // page (objectstack#44070).
+  const [orgOpen, setOrgOpen] = useState<{ packageId: string; openAddresses?: OpenAddress[] | null; readOnceServed?: boolean } | null>(null);
   // objectstack#39183 — an org card install the door stopped for a
   // confirmation: the package, the refusal's findings and what confirms them
   // (`pending`), the confirmations the stopped request already carried
@@ -650,7 +652,7 @@ function MarketplacePageBody() {
     if (orgUnreadPackage === null || !orgServed) return;
     let cancelled = false;
     void getCloudInstallationInfo(orgUnreadPackage, getRuntimeConfig().defaultEnvironmentId ?? '').then((info) => {
-      if (!cancelled && info) setOrgOpen({ packageId: orgUnreadPackage, openAddresses: info.openAddresses });
+      if (!cancelled) setOrgOpen({ packageId: orgUnreadPackage, openAddresses: info ? info.openAddresses : null, readOnceServed: true });
     });
     return () => { cancelled = true; };
   }, [orgUnreadPackage, orgServed]);
@@ -807,7 +809,7 @@ function MarketplacePageBody() {
                 ? t('marketplace.install.deployed')
                 : t('marketplace.install.deployTimeout')}
           </div>
-          <OpenAddressesNote source={orgOpen} />
+          <OpenAddressesNote source={orgOpen} pending={!orgOpen?.readOnceServed} />
         </div>
         {orgDeployApp && appRouteSegment(orgDeployApp) ? (
           <Button size="sm" onClick={() => navigate(`/apps/${appRouteSegment(orgDeployApp)}`)}>
@@ -855,7 +857,7 @@ function MarketplacePageBody() {
             size="sm"
             onClick={() => navigate(packagesHref(basePath || '/apps/setup', 'marketplace'))}
           >
-            <Settings className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            <Settings className="h-4 w-4 me-1.5" aria-hidden="true" />
             {installed.length > 0
               ? t('marketplace.installedCount', { count: installed.length })
               : t('marketplace.installed')}
@@ -958,18 +960,18 @@ function MarketplacePageBody() {
                     <div className="flex items-center gap-2 mt-auto pt-2 flex-wrap">
                       {pkg.latest_version && (
                         <Badge variant="outline" className="text-xs">
-                          <Package className="h-3 w-3 mr-1" aria-hidden="true" />
+                          <Package className="h-3 w-3 me-1" aria-hidden="true" />
                           {t('marketplace.versionBadge', { version: pkg.latest_version })}
                         </Badge>
                       )}
-                      <div className="ml-auto">
+                      <div className="ms-auto">
                         {notLoaded ? (
                           <Badge variant="destructive" className="text-xs">
                             {t('marketplace.notLoaded.badge')}
                           </Badge>
                         ) : isInstalled ? (
                           <Badge variant="default" className="text-xs bg-green-600 hover:bg-green-600">
-                            <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                            <CheckCircle2 className="h-3 w-3 me-1" aria-hidden="true" />
                             {t('marketplace.org.installedBadge', { defaultValue: 'Installed' })}
                           </Badge>
                         ) : (
@@ -1119,7 +1121,7 @@ function MarketplacePageBody() {
                         className="text-xs bg-green-600 hover:bg-green-600"
                         data-testid="marketplace-card-installed"
                       >
-                        <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                        <CheckCircle2 className="h-3 w-3 me-1" aria-hidden="true" />
                         {t('marketplace.installedBadge', { version: installEntry.version })}
                       </Badge>
                     ))}
@@ -1132,7 +1134,7 @@ function MarketplacePageBody() {
                     )}
                     {pkg.latest_version?.version && (
                       <Badge variant="outline" className="text-xs">
-                        <Package className="h-3 w-3 mr-1" aria-hidden="true" />
+                        <Package className="h-3 w-3 me-1" aria-hidden="true" />
                         {t('marketplace.versionBadge', { version: pkg.latest_version.version })}
                       </Badge>
                     )}
@@ -1149,7 +1151,7 @@ function MarketplacePageBody() {
                       </Badge>
                     )}
                     {pkg.latest_version?.published_at && (
-                      <span className="text-xs text-muted-foreground ml-auto">
+                      <span className="text-xs text-muted-foreground ms-auto">
                         {formatRelative(pkg.latest_version.published_at)}
                       </span>
                     )}

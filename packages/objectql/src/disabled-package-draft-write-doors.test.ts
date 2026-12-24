@@ -126,7 +126,8 @@ const BODIES: Record<string, (label: string) => Row> = {
     position: (label) => ({ name: NAME, label }),
     doc: (label) => ({ name: NAME, label, content: label }),
     skill: (label) => ({ name: NAME, label, description: label, instructions: label, tools: [] }),
-    package: (label) => ({ name: NAME, label }),
+    // A package's answer carries its declared keys only; `label` is none of them, `description` is.
+    package: (label) => ({ name: NAME, label, description: label }),
     dashboard: (label) => ({ name: NAME, label, widgets: [] }),
     flow: (label) => ({ name: NAME, label, type: 'autolaunched', nodes: [], edges: [] }),
     permission: (label) => ({ name: NAME, label, objects: {} }),
@@ -327,7 +328,7 @@ describe('[#42826] beside another holder or row, a draft address that is still a
         ['the environment\'s own published row', [['live', 'active', null]]],
     ])('CONTROL: package, %s: a disable hides no `package` item, so its draft is read, saved, discarded and published as before', async (_cell, beside) => {
         const d = await arrange('package', [...beside, HIDDEN]);
-        expect((await d.readDraft()).item).toMatchObject({ label: 'hidden' });
+        expect((await d.readDraft()).item).toMatchObject({ description: 'hidden' });
         const live = beside.map(([label, state]) => `${state}:${label}@null`);
         await d.save();
         expect(d.stored()).toEqual([...live, `draft:new@${OFF}`]);
@@ -528,9 +529,11 @@ describe('[#42953] the publish-mode save naming no package never writes a publis
             await expectSaveRefusal(d, 'Enable the package');
             // The remedy it states: the same save is no longer refused as hidden.
             d.engine.registry.enablePackage(OFF);
-            // This fixture's `view`, `action` and `flow` then fail their own content check, as in the publish above.
+            // This fixture's `view`, `action` and `flow` then fail their own content check, as in the publish above,
+            // and its two positions of one name are two definitions of it (ADR-0150 D7).
             const again = await d.put().then(() => 'saved', (error: any) => error.code);
-            expect(again).toBe(['view', 'action', 'flow'].includes(type) ? 'INVALID_METADATA' : 'saved');
+            expect(again).toBe(['view', 'action', 'flow'].includes(type) ? 'INVALID_METADATA'
+                : type === 'position' ? 'NAMESPACE_CONFLICT' : 'saved');
         }
     });
 
@@ -556,10 +559,20 @@ describe('[#42953] the publish-mode save naming no package never writes a publis
         }
     });
 
-    it.each(['skill', 'position', 'doc'])('CONTROL: %s, an enabled package\'s row beside it takes the save, the hidden one stays', async (type) => {
+    it.each(['skill', 'doc'])('CONTROL: %s, an enabled package\'s row beside it takes the save, the hidden one stays', async (type) => {
         const d = await arrange(type, [live, ['liveOn', 'active', ON]]);
         await d.put();
         expect(d.stored()).toEqual([`active:liveOff@${OFF}`, `active:new@${ON}`]);
+    });
+
+    // [ADR-0150 D7] A position's name has one definition, and a disabled package still holds its own.
+    it('position, an enabled package\'s row beside it: the save is refused naming the holder, both rows unchanged', async () => {
+        const d = await arrange('position', [live, ['liveOn', 'active', ON]]);
+        const before = d.stored();
+        const error = await refused(() => d.put());
+        expect(error).toMatchObject({ status: 422, code: 'NAMESPACE_CONFLICT' });
+        expect(error.message).toContain(OFF);
+        expect(d.stored()).toEqual(before);
     });
 
     it.each(['skill', 'position', 'doc', 'capability'])('CONTROL: %s, the environment\'s own row alone, or the package enabled again: written as before', async (type) => {
@@ -583,10 +596,10 @@ describe('[#44182] the rollback naming no package never writes a published row a
     const live: Seed = ['liveOff', 'active', OFF];
     const own: Seed = ['live', 'active', null];
     const VERSION = 7;
-    /** The rollback door takes `?package=` for these two… */
-    const BY_PACKAGE = ['action', 'doc'];
+    /** The rollback door takes `?package=` for these (the last four since #43742)… */
+    const BY_PACKAGE = ['action', 'doc', 'view', 'position', 'translation', 'form'];
     /** …and answers it `400` for these. */
-    const BY_NAME = ['object', 'view', 'position', 'translation', 'form', 'capability'];
+    const BY_NAME = ['object', 'capability'];
 
     /** {@link arrange}, plus one stored version, `old`, which `holder` wrote and could write again. */
     async function arrangeVersion(type: string, holder: string | null, ...args: [readonly Seed[], string?, string?]) {
@@ -648,33 +661,46 @@ describe('[#44182] the rollback naming no package never writes a published row a
         expect(d.stored()).toEqual([`active:old@${OFF}`]);
     });
 
-    // Rows of two packages leave the row of no package as the address.
-    it.each(['view', 'position', 'translation', 'form'])('%s, a row of no package beside the rows of two disabled packages: 409 with the enable as the remedy, which works', async (type) => {
-        const d = await arrangeVersion(type, null, [own, live, ['liveOn', 'active', ON]]);
-        d.engine.registry.disablePackage(ON);
-        // The save of the same address answers the same.
-        await expect(d.put()).rejects.toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
-        expect(await expectRollbackRefusal(d)).toContain('Enable the package');
-        d.engine.registry.enablePackage(OFF);
-        d.engine.registry.enablePackage(ON);
-        await d.rollback(VERSION);
-        expect(d.stored()).toEqual([`active:liveOff@${OFF}`, `active:liveOn@${ON}`, 'active:old@null']);
-    });
-
-    it.each(['object', 'view', 'position', 'translation', 'form'])('CONTROL: %s, an enabled package\'s row beside it takes the rollback, whichever row was stored first', async (type) => {
+    // [#43742] With more than one holder's row stored, none of them is the address, disabled or not.
+    it.each(BY_PACKAGE)('%s, a disabled package\'s row beside an enabled one\'s: refused naming both, whichever was stored first; a version the disabled package wrote never lands in the enabled one\'s row', async (type) => {
         const on: Seed = ['liveOn', 'active', ON];
-        for (const seeds of [[live, on], [on, live]]) {
-            const d = await arrangeVersion(type, ON, seeds);
-            await d.rollback(VERSION);
-            expect(d.stored()).toEqual([`active:liveOff@${OFF}`, `active:old@${ON}`]);
+        for (const holder of [OFF, ON]) {
+            for (const seeds of [[live, on], [on, live]]) {
+                const d = await arrangeVersion(type, holder, seeds);
+                const before = d.stored();
+                const other = holder === OFF ? ON : OFF;
+                expect(await refused(() => d.rollback(VERSION))).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT', refusal: { reason: 'ambiguous-in-environment' } });
+                expect(await refused(() => d.rollback(VERSION, other))).toMatchObject({ status: 404, code: 'VERSION_NOT_FOUND' });
+                expect(d.stored()).toEqual(before);
+                // A position's name has one definition: while the other row holds it, naming the holder restores nothing.
+                if (type === 'position') {
+                    expect(await refused(() => d.rollback(VERSION, holder))).toMatchObject({ status: 422, code: 'NAMESPACE_CONFLICT' });
+                    expect(d.stored()).toEqual(before);
+                    continue;
+                }
+                await d.rollback(VERSION, holder);
+                expect(d.stored()).toEqual(before.map((row) => (row.endsWith(`@${holder}`) ? `active:old@${holder}` : row)).sort());
+            }
         }
     });
 
-    it.each(['view', 'translation'])('CONTROL: %s, a row of no package while an enabled package holds the name: the rollback writes the row the read serves', async (type) => {
-        const d = await arrangeVersion(type, null, [live, own], undefined, ON);
-        await d.rollback(VERSION);
-        expect(d.stored()).toEqual([`active:liveOff@${OFF}`, 'active:old@null']);
-        expect((await d.read())?.item).toMatchObject({ label: 'old' });
+    it.each(BY_PACKAGE)('%s, a row of no package beside the rows of two disabled packages, or beside one while an enabled package holds the name: refused naming the holders, nothing written', async (type) => {
+        const three = await arrangeVersion(type, null, [own, live, ['liveOn', 'active', ON]]);
+        three.engine.registry.disablePackage(ON);
+        for (const d of [three, await arrangeVersion(type, null, [live, own], undefined, ON), await arrangeVersion(type, null, [own, live], undefined, ON)]) {
+            const before = d.stored();
+            expect(await refused(() => d.rollback(VERSION))).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT', refusal: { reason: 'ambiguous-in-environment' } });
+            expect(d.stored()).toEqual(before);
+        }
+    });
+
+    it('CONTROL: object, an enabled package\'s row beside it takes the rollback, whichever row was stored first', async () => {
+        const on: Seed = ['liveOn', 'active', ON];
+        for (const seeds of [[live, on], [on, live]]) {
+            const d = await arrangeVersion('object', ON, seeds);
+            await d.rollback(VERSION);
+            expect(d.stored()).toEqual([`active:liveOff@${OFF}`, `active:old@${ON}`]);
+        }
     });
 
     it.each([...BY_PACKAGE, ...BY_NAME])('CONTROL: %s, the environment\'s own row alone, or the package enabled again: restored as before', async (type) => {
@@ -717,7 +743,9 @@ describe('[#44182] the rollback naming no package never writes a published row a
         }
         // A security catalog name another package holds, a body its own check refuses, and no such version.
         await answers(await arrangeVersion('capability', OFF, [live], ON), { status: 422, code: 'NAMESPACE_CONFLICT' });
-        await answers(await arrangeVersion('view', ON, [live]), { status: 422, code: 'INVALID_METADATA' });
+        const misfit = await arrangeVersion('view', OFF, [live]);
+        misfit.stores.get('sys_metadata_history')!.get('v')!.metadata = JSON.stringify(BODIES.view('old'));
+        await answers(misfit, { status: 422, code: 'INVALID_METADATA' });
         for (const type of [...BY_PACKAGE, ...BY_NAME]) await answers(await arrangeVersion(type, OFF, [live]), { status: 404, code: 'VERSION_NOT_FOUND' }, 99);
     }, 20_000);
 });

@@ -372,7 +372,7 @@ interface FieldDef {
  * `1.23e+21` → 0. Callers guard `Number.isFinite` first; a non-numeric string
  * (which `String` would render as `NaN`) falls out of the regex and counts 0.
  */
-function decimalPlacesOf(n: number): number {
+export function decimalPlacesOf(n: number): number {
   const m = /^-?\d+(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(String(n));
   if (!m) return 0;
   const fractionDigits = m[1] ? m[1].length : 0;

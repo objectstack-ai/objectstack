@@ -9,6 +9,7 @@
 
 import { parentPort } from 'node:worker_threads';
 
+import { bodyErrorPositionOf } from './body-error-position.js';
 import { configureJobWorkerEntry, decodeError, encodeError } from './quickjs-job-worker-host.js';
 import type { JobHostAnswer, JobHostCall, JobHostMessage, JobRunRequest, JobWorkerMessage } from './quickjs-job-worker-host.js';
 import { EncodedJson, QuickJSScriptRunner, adoptSandboxWasm, markEngineRefusal, safeJsonStringify } from './quickjs-runner.js';
@@ -110,7 +111,7 @@ if (port) {
         (result): JobWorkerMessage => ({ type: 'done', result }),
         (err: unknown): JobWorkerMessage => {
           const ref = typeof err === 'object' && err !== null ? refs.get(err) : undefined;
-          return ref === undefined ? { type: 'threw', error: encodeError(err) } : { type: 'threw', ref };
+          return ref === undefined ? { type: 'threw', error: encodeError(err) } : { type: 'threw', ref, position: bodyErrorPositionOf(err) };
         },
       )
       .then(async (outcome) => {

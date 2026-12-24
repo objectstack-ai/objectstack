@@ -811,16 +811,16 @@ describe('#14282 — the measured exclusions: positions read CLIENT-SIDE', () =>
     expect(findings).toEqual([]);
   });
 
-  it('⛔ renderer bindings reach no door this card measured, so they stay unjudged', () => {
+  it('⛔ a binding that places, colours or groups a record stays unjudged', () => {
     // Very likely still wrong (the gantt scalars read `record[field]` flat),
-    // but "likely wrong" is not a verdict a gate may invent — and the failure
-    // would be the SILENT class, not this loud one. Recorded as a follow-up.
+    // but "likely wrong" is not a verdict a gate may invent. The bindings that
+    // SHOW a field (card lists, titles, the cover) were measured since and warn:
+    // `validate-list-view-field-refs.related-column-43828.test.ts`.
     const findings = validateListViewFieldRefs(
       stackWith(
         mutate({
           kanban: { groupByField: 'owner.name' },
-          calendar: { titleField: 'owner.name', allDayField: 'owner.name' },
-          gallery: { coverField: 'owner.name' },
+          calendar: { allDayField: 'owner.name' },
           // [#18835] The four positions this card adds are in POSITIONS and
           // deliberately NOT in DOTTED_AXIS, which is what "a position added to
           // the surface map does not silently acquire a dotted verdict nobody

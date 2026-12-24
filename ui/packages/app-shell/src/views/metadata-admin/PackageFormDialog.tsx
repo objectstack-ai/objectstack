@@ -926,7 +926,7 @@ export function PackageFormDialog({
                 data-testid="package-form-advanced"
               >
                 <CollapsibleTrigger
-                  className="group flex w-full items-center justify-between gap-2 p-4 text-left"
+                  className="group flex w-full items-center justify-between gap-2 p-4 text-start"
                   data-testid="package-form-advanced-toggle"
                 >
                   <span>
@@ -956,7 +956,7 @@ export function PackageFormDialog({
                   >
                     <Label htmlFor={idInputId} className="text-sm font-medium">
                       {t('engine.packages.create.id', locale)}
-                      <span className="ml-0.5 text-destructive" aria-hidden="true">
+                      <span className="ms-0.5 text-destructive" aria-hidden="true">
                         *
                       </span>
                     </Label>

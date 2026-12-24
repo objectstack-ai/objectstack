@@ -666,8 +666,8 @@ export class SequenceSemanticsFacet {
     // reaches here. The remedy is therefore `create()`'s, verbatim: re-seed and
     // re-issue, but only when the collision is provably this counter's
     // ({@link collidingAutoNumberReservations}), and only outside a caller
-    // transaction (inside one the sequence UPDATE rolls back with the refused
-    // INSERT, so nothing is burned and there is nothing to repair — measured).
+    // transaction (inside one `fillAutoNumberFields` has already looked for a
+    // stale counter before the write, #44558).
     const mayRetry = options?.transaction === undefined;
     // The row the last attempt SENT, in storage form: the read-back below
     // looks the landed row up by its conflict-key values.

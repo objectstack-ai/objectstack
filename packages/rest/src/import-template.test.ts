@@ -13,7 +13,15 @@ import { describe, it, expect } from 'vitest';
 import {
   IMPORT_BOOLEAN_FALSE_TOKENS,
   IMPORT_BOOLEAN_TRUE_TOKENS,
+  AddressValueSchema,
+  STANDARD_UNITS,
+  UNIT_DIMENSIONS,
+  indexImportMappingTargets,
+  judgeImportMappingTarget,
+  standardUnitOf,
 } from '@objectstack/spec/data';
+import { isValueDomainMember } from '@objectstack/spec/shared';
+import { SETUP_NAV_CONTRIBUTIONS, en, zhCN } from '@objectstack/platform-objects/apps';
 import {
   TEMPLATE_COLUMN_EXCLUSIONS,
   TEMPLATE_INAPPLICABLE_PARAMS,
@@ -27,9 +35,12 @@ import {
   isTemplateRequired,
   readTemplateMode,
   resolveTemplateProjection,
+  templateCodeColumns,
   templateColumns,
   templateInsertDefault,
   templateText,
+  templateUnitCodes,
+  templateUnitExample,
 } from './import-template.js';
 import {
   coerceFieldValue,
@@ -318,6 +329,55 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
     }
   });
 
+  it('currency codes: the accepted ones are members of the domain the write door asks, the refused ones are not', () => {
+    const { accepted, refused } = TEMPLATE_READER_CLAIMS.currency;
+    for (const code of accepted) expect(isValueDomainMember('iso_4217_currency', code), code).toBe(true);
+    for (const cell of refused) expect(isValueDomainMember('iso_4217_currency', cell), cell).toBe(false);
+    for (const locale of ['en', 'zh-CN']) {
+      for (const cell of [...accepted, ...refused]) expect(templateText(locale).currencyCode).toContain(cell);
+    }
+  });
+
+  it('address: no one-cell form is a value, and every named part is a mapping target whose example is a value', async () => {
+    const { parts } = TEMPLATE_READER_CLAIMS.address;
+    const meta = buildFieldMetaMap(objectWith({ home: { type: 'address' } })).get('home');
+    for (const cell of ['1 Main Street, Springfield', JSON.stringify(Object.fromEntries(parts))]) {
+      const read = await coerceFieldValue(cell, meta, {});
+      expect(AddressValueSchema.safeParse('value' in read ? read.value : undefined).success, cell).toBe(false);
+    }
+    expect(AddressValueSchema.safeParse(Object.fromEntries(parts)).success).toBe(true);
+    const index = indexImportMappingTargets(objectWith({ home: { type: 'address' } }))!;
+    for (const locale of ['en', 'zh-CN']) {
+      const sentence = templateText(locale).address('home');
+      for (const [part, cell] of parts) {
+        expect(judgeImportMappingTarget(index, `home.${part}`).kind, part).toBe('part');
+        expect(sentence).toContain(`home.${part}`);
+        expect(sentence).toContain(cell);
+      }
+    }
+  });
+
+  it('units: each example is a standard code of its dimension, with the name handed in beside it', () => {
+    for (const dimension of [undefined, ...UNIT_DIMENSIONS]) {
+      const code = templateUnitExample(dimension);
+      expect(standardUnitOf(code)?.dimension).toBe(dimension ?? 'count');
+      expect(templateText('en').unit(code, 'the name')).toContain(`${code} or the name`);
+      expect(templateText('zh-CN').unit(code, '名称')).toContain(`${code} 或 名称`);
+    }
+    // The listed codes are the whole table, each under its own dimension.
+    expect(UNIT_DIMENSIONS.flatMap(templateUnitCodes).sort()).toEqual(Object.keys(STANDARD_UNITS).sort());
+  });
+
+  it('units: the place the text sends a reader to is the Setup entry that lists sys_unit, under its label', () => {
+    const entry = SETUP_NAV_CONTRIBUTIONS.flatMap((c) => c.items).find((i) => (i as { objectName?: string }).objectName === 'sys_unit');
+    for (const [locale, bundle] of [['en', en], ['zh-CN', zhCN]] as const) {
+      const setup = bundle.apps!.setup!;
+      const sentence = templateText(locale).unit('H87', 'piece');
+      expect(sentence).toContain(setup.label);
+      expect(sentence).toContain(setup.navigation![entry!.id!]!.label);
+    }
+  });
+
   it('the number and boolean sentences are BUILT from those claims — no spelling is typed twice', () => {
     for (const locale of ['en', 'zh-CN']) {
       const text = templateText(locale);
@@ -359,6 +419,74 @@ const KITCHEN_SINK = {
     watchers: { name: 'watchers', type: 'lookup', label: 'Watchers', reference: 'sys_user', multiple: true },
   },
 };
+
+describe('describeTemplateColumns: unit, currency and address columns', () => {
+  const PART = objectWith({
+    base_unit: { type: 'text', label: 'Base unit', unitConfig: { unitMode: 'code' } },
+    weight: { type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit', unitDimension: 'mass' } },
+    weight_unit: { type: 'text', label: 'Weight unit' },
+    pack: { type: 'text', label: 'Pack', unitConfig: { unitMode: 'code', unitDimension: 'package' } },
+    price: { type: 'currency', label: 'Price', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
+    currency_code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' },
+    home: { type: 'address', label: 'Address' },
+  });
+  const describeIn = (locale: string, schema: { fields: Record<string, unknown> } = PART, fields = templateColumns(schema)) =>
+    new Map(describeTemplateColumns(schema, fields, { locale }).map((c) => [c.field, c]));
+
+  it('no such column is described as plain text, in either language', () => {
+    for (const locale of ['en', 'zh-CN']) {
+      const cols = describeIn(locale);
+      expect(cols.get('title')?.howToFill).toBe(templateText(locale).text);
+      for (const f of ['base_unit', 'weight_unit', 'pack', 'currency_code', 'home']) {
+        expect(cols.get(f)?.howToFill, f).not.toContain(templateText(locale).text);
+      }
+    }
+  });
+
+  it('a unit column shows a code of its own dimension, and lists that dimension\'s codes only', () => {
+    const cols = describeIn('en');
+    expect([cols.get('base_unit')?.example, cols.get('weight_unit')?.example, cols.get('pack')?.example]).toEqual(['H87', 'KGM', 'XBX']);
+    expect(cols.get('weight_unit')?.howToFill).toContain('Only units of mass are accepted; the standard codes are KGM, GRM, MGM, TNE, LBR, ONZ.');
+    expect(cols.get('base_unit')?.howToFill).not.toContain('Only units of');
+    expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain('只接受「质量」类的单位');
+  });
+
+  it('a unit column names its unit as the caller\'s import reads it, and asks for a code when that import reads no names', () => {
+    expect(describeIn('en').get('weight_unit')?.howToFill).toContain("A unit code in capital letters, not the unit's name: KGM (kilogram)");
+    expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain('计量单位代码,用大写字母填写,不要填单位名称。例如 KGM。');
+    for (const locale of ['en', 'zh-CN']) expect(describeIn(locale).get('base_unit')?.howToFill).not.toMatch(/symbol|符号|names of|和名称/);
+    const [column] = describeTemplateColumns(PART, ['weight_unit'], { locale: 'zh-Hant', unitName: (code) => (code === 'KGM' ? '公斤' : undefined) });
+    expect(column.howToFill).toContain('KGM 或 公斤');
+  });
+
+  it('an address has no example cell, and its instructions name its own parts', () => {
+    const home = describeIn('en').get('home');
+    expect(home?.example).toBeUndefined();
+    expect(home?.howToFill).toContain('home.street');
+  });
+
+  it('a code column names the value columns that need it, unless a default fills it or the column is not in the template', () => {
+    const cols = describeIn('en');
+    expect(cols.get('weight_unit')?.howToFill).toContain('Fill it on every row that fills Weight');
+    expect(cols.get('currency_code')?.howToFill).toContain('Fill it on every row that fills Price');
+    expect(cols.get('base_unit')?.howToFill).not.toContain('Fill it on every row');
+    expect(describeIn('zh-CN').get('currency_code')?.howToFill).toContain('填写了「Price」的行必须同时填写此列');
+    expect(describeIn('en', PART, ['weight_unit']).get('weight_unit')?.howToFill).not.toContain('Weight');
+    const defaulted = { fields: { ...PART.fields, currency_code: { ...(PART.fields.currency_code as object), defaultValue: 'EUR' } } };
+    expect(describeIn('en', defaulted).get('currency_code')?.howToFill).not.toContain('Fill it on every row');
+  });
+
+  it('only a text field is a code column', () => {
+    expect([...templateCodeColumns({
+      fields: {
+        qty: { type: 'number', unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
+        n: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'nope' } },
+        total: { type: 'currency', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'EUR' } },
+        zone: { type: 'text', valueDomain: 'iana_time_zone' },
+      },
+    }).keys()]).toEqual([]);
+  });
+});
 
 describe('describeTemplateColumns', () => {
   const fields = templateColumns(KITCHEN_SINK);

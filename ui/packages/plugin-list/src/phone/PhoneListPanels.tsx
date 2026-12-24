@@ -36,7 +36,6 @@ import {
   cn,
   Button,
   Drawer,
-  DrawerContent,
   DrawerDescription,
   DrawerTitle,
   DropdownMenu,
@@ -44,6 +43,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  FocusedDrawerContent,
   type FilterBuilderRowGroup,
   type SortItem,
 } from '@object-ui/components';
@@ -174,7 +174,7 @@ export function PhoneListToolbar({
       )}
       {trailing}
       {end ? (
-        <div className="ml-auto flex shrink-0 items-center gap-1 pl-1" data-testid="phone-list-toolbar-end">{end}</div>
+        <div className="ms-auto flex shrink-0 items-center gap-1 ps-1" data-testid="phone-list-toolbar-end">{end}</div>
       ) : null}
     </div>
   );
@@ -245,9 +245,9 @@ export function PhonePanelSheet({ open, onOpenChange, title, onApply, onBack, ch
     // The sheet follows the keyboard itself (`useKeyboardInset`), so vaul's
     // own input repositioning, which would also write its height, is off.
     <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground={false} repositionInputs={false}>
-      <DrawerContent
+      <FocusedDrawerContent
         // Nearly the whole screen: a strip of the page stays in view above it.
-        className="mt-0 h-[calc(100dvh-2.5rem)] max-h-[calc(100dvh-2.5rem)] outline-none"
+        className="mt-0 h-[calc(100dvh-2.5rem)] max-h-[calc(100dvh-2.5rem)]"
         style={keyboard ? { bottom: keyboard.bottom, height: keyboardHeight, maxHeight: keyboardHeight } : undefined}
         data-keyboard-inset={keyboard ? keyboard.bottom : undefined}
         data-testid={testId}
@@ -289,7 +289,7 @@ export function PhonePanelSheet({ open, onOpenChange, title, onApply, onBack, ch
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid={`${testId}-body`}>
           {children}
         </div>
-      </DrawerContent>
+      </FocusedDrawerContent>
     </Drawer>
   );
 }
@@ -629,8 +629,8 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
             const field = fields.find((f) => f.value === row.field);
             const label = field?.label ?? row.field;
             return (
-              <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 pl-3 pr-1" data-testid="phone-filter-item" data-field={row.field}>
-                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setStep({ kind: 'edit', id: row.id })} data-testid="phone-filter-item-open" {...FILTER_STOP}>
+              <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 ps-3 pe-1" data-testid="phone-filter-item" data-field={row.field}>
+                <button type="button" className="min-w-0 flex-1 text-start" onClick={() => setStep({ kind: 'edit', id: row.id })} data-testid="phone-filter-item-open" {...FILTER_STOP}>
                   <div className="truncate text-sm font-medium">{label}</div>
                   <div className="truncate text-xs text-muted-foreground" data-testid="phone-filter-item-condition">
                     {describeConditionValue(field, row.operator, row.value, t, nameOf, locale)}

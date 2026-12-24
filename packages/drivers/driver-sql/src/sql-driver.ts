@@ -397,12 +397,12 @@ export class SqlDriver implements IDataDriver {
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
       // `find()` honours `DriverOptions.lockRows` inside a transaction
-      // (`lockRowsIfAsked`): measured on PostgreSQL, MySQL and SQLite only, not
-      // on SQL Server or Oracle (the bit's TSDoc in `data/driver.zod.ts`). A
-      // subclass whose transport takes no transaction handle (TursoDriver's
-      // remote mode, `transactionsUnsupported`) is never sent the key: the
-      // engine sends it only inside a transaction.
+      // (`lockRowsIfAsked`), and `incrementById()` is one atomic change: measured
+      // on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. A subclass
+      // whose transport takes no transaction handle (TursoDriver's remote mode) is
+      // never sent the key: the engine sends it only inside a transaction.
       lockRows: true,
+      atomicIncrement: this.isPostgres || this.isMysql || this.isSqlite,
       // [#33697] ADR-0053 Phase 2 D2 as amended: PostgreSQL buckets a
       // non-UTC reference zone in the database (`AT TIME ZONE` over the
       // server's tz database, `buildDateBucketExpr`). SQLite has no tz
@@ -687,7 +687,7 @@ export class SqlDriver implements IDataDriver {
    */
   protected autoNumberFields: Record<
     string,
-    Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null }>
+    Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null; unique: boolean }>
   > = {};
 
   /** Whether the sequences table has been ensured this process. */
@@ -2445,12 +2445,11 @@ export class SqlDriver implements IDataDriver {
    * the full rendered prefix bootstraps the counter from existing data, and the
    * tenant scopes it for isolation.
    *
-   * Returns one {@link AutoNumberReservation} per field it actually generated —
-   * the collision path in `create()` needs to know which values on the row are
-   * this driver's own and which the caller supplied, and under what scan
-   * coordinates a stale counter would be re-seeded (#5495). A field the caller
-   * filled is not reported, because a duplicate on it is the caller's 409 to
-   * receive, not a sequence to re-seed.
+   * Returns one {@link AutoNumberReservation} per field it generated: what the
+   * collision path in `create()` may re-seed (#5495). A field the caller filled
+   * is not reported; a duplicate on it is the caller's 409 to receive.
+   * Inside a caller's transaction, which no retry can follow a refusal in, a
+   * unique number is looked up first and a stale counter re-seeded (#44558).
    */
   protected fillAutoNumberFields(
     object: string,
@@ -2462,8 +2461,10 @@ export class SqlDriver implements IDataDriver {
     const readPhysicalTableByObject = () => this.physicalTableByObject;
     const host: ThisParameterType<typeof fillAutoNumberFields> = {
       get autoNumberFields() { return readAutoNumberFields(); },
+      autoNumberValueExists: (...a) => this.autoNumberValueExists(...a),
       getNextSequenceValue: (...a) => this.getNextSequenceValue(...a),
       get physicalTableByObject() { return readPhysicalTableByObject(); },
+      resyncSequenceToDataMax: (...a) => this.resyncSequenceToDataMax(...a),
     };
     return fillAutoNumberFields.call(host, object, row, options);
   }
@@ -2544,8 +2545,8 @@ export class SqlDriver implements IDataDriver {
    * card required and the reason a blanket "retry any unique violation" is
    * wrong.
    *
-   * Costs one indexed lookup, on the failure path only. The happy path is
-   * unchanged.
+   * Costs one indexed lookup: on the failure path, and once per unique number
+   * inside a caller's transaction (#44558).
    *
    * The partition matches {@link scanMaxNumericTail} exactly — same tenant
    * column, same tenant value — so "exists here" and "would be re-seeded from
@@ -2608,12 +2609,11 @@ export class SqlDriver implements IDataDriver {
    * engine's seeding path is that a read failure must be type-discriminated
    * (`isMissingTableError`) and never folded into `0` or a stale value — the
    * #5979 family. Here the stronger form is available: there is nothing to
-   * discriminate, because a scan failure simply propagates. Note also that the
-   * benign case that rule exists for cannot arise on this path — we are here
-   * *because* an INSERT into this very table was refused by a constraint, so
-   * the table demonstrably exists.
+   * discriminate, because a scan failure simply propagates. The benign case
+   * that rule exists for cannot arise here: the number was found stored, or
+   * refused, in this very table. `parentTrx`: the caller's transaction (#44558).
    */
-  protected resyncSequenceToDataMax(reservation: AutoNumberReservation): Promise<void> {
+  protected resyncSequenceToDataMax(reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
     // [#25521 cut 11] The body moved to `sql-driver-autonumber.ts` (see `AutonumberHost`).
     const readKnex = () => this.knex;
     const readSequencesHasKeyHash = () => this.sequencesHasKeyHash;
@@ -2625,7 +2625,7 @@ export class SqlDriver implements IDataDriver {
       sequenceKeyHash: (...a) => this.sequenceKeyHash(...a),
       get sequencesHasKeyHash() { return readSequencesHasKeyHash(); },
     };
-    return resyncSequenceToDataMax.call(host, reservation);
+    return resyncSequenceToDataMax.call(host, reservation, parentTrx);
   }
 
   /**

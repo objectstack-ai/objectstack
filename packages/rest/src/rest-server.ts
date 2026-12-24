@@ -36,6 +36,7 @@ import {
     judgeEnvironmentMembership, type EnvironmentMembershipRefusal,
     // [#42072] The locales a host's read advisor answers the layered read in.
     userTextLocalesOf,
+    importUnitName, readImportOrganizationUnits,
     // `isAudienceBindingSuggestionStatus` and `unknownAudienceBindingSuggestionStatusMessage`,
     // the suggested-binding `?status=` vocabulary (#7678), moved with `registerSecurityEndpoints`'
     // body to `security-routes.ts` (#23050 slice 6).
@@ -426,6 +427,7 @@ import {
     buildImportTemplateWorkbook,
     describeTemplateColumns,
     resolveTemplateProjection,
+    templateCodeColumns,
     templateColumns,
     templateText,
     type TemplateProjectionSource,
@@ -3171,6 +3173,18 @@ export class RestServer {
     resolvePackageRouteExecutionContext(req: any): Promise<any | undefined> {
         const environmentId = req?.params?.environmentId ?? undefined;
         return this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);
+    }
+
+    /**
+     * The package answer of a package route's request (`createPackageAnswer`,
+     * `./meta-item-read-gate.ts`), over the sources this server's `/meta` reads
+     * hand the same function: what this caller is served of a package, which is
+     * what the publish route compares a manifest saved back with.
+     */
+    async resolvePackageRouteAnswer(req: any): Promise<ReturnType<typeof metaReadGate.createPackageAnswer>> {
+        const environmentId = req?.params?.environmentId ?? undefined;
+        const p = await this.resolveProtocol(environmentId, req);
+        return metaReadGate.createPackageAnswer(this.metaItemReadGateSources(environmentId, req, p));
     }
 
     /**
@@ -6238,7 +6252,8 @@ export class RestServer {
      * [#18386] `GET {basePath}/data/:object/export?template=true` — the IMPORT
      * template: an xlsx workbook with a header row of the columns an import can
      * write, one example row, dropdowns for the closed value domains, and an
-     * instructions sheet. No data is read.
+     * instructions sheet. No record of the object is read; a unit column asks
+     * whether this caller's import reads the organization's units.
      *
      * It runs behind the IMPORT door's gates, not the export's
      * ({@link enforceImportTemplateGates}, [#20896] ruling A) — the object's
@@ -6332,7 +6347,17 @@ export class RestServer {
 
         const i18n = await this.resolveI18nService(environmentId, req).catch(() => undefined);
         const locale = this.extractLocale(req, i18n);
-        const columns = describeTemplateColumns(schema, fields, { locale, referenceLabels });
+        // [#44370] The sheet offers a unit's name only where this caller's import
+        // reads names, and as that import reads it: by the same translator, in
+        // the execution context's locale.
+        const codeColumns = templateCodeColumns(schema);
+        const readsUnitNames = fields.some((f) => codeColumns.get(f)?.kind === 'unit')
+            && await readImportOrganizationUnits(p, { context, environmentId }).catch(() => undefined) !== undefined;
+        const translate = readsUnitNames
+            ? await this.resolveMessageTranslator(environmentId, req).catch(() => undefined)
+            : undefined;
+        const unitName = readsUnitNames ? (code: string) => importUnitName(code, context?.locale, translate) : undefined;
+        const columns = describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName });
         const workbook = await buildImportTemplateWorkbook(columns, { locale, projection });
         const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
 
