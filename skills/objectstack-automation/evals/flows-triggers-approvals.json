@@ -621,6 +621,25 @@
         ],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 32,
+      "prompt": "Every hour, find the `product` records whose `needs_reorder` flag is set and send each one's buyer (`buyer`, a lookup to the user) an inbox notification. A product stays flagged until it is restocked, so the buyer must be told once per restock, not once an hour; `restocked_on` holds the date of the last restock.",
+      "expected_output": "A `type: 'schedule'` flow with the hourly cadence on the START node's `config.schedule`; a `get_record` over `product` with `filter: { needs_reorder: true }`, a `limit` above 1 (so it reads a list) and an `outputVariable`; a `loop` over that list whose `config.body` holds a `notify` node with `recipients: { dialect: 'cel', source: 'item.buyer' }`, an inline `title`, `channels: ['inbox']` and `dedupKey: 'low-stock-{{ item.id }}-{{ item.restocked_on }}'`. `dedupKey` is a text slot like `title`, and the step sends one notification per key: the next hour's run finds the same product, renders the same key and sends nothing, whoever the recipients are by then; a restock changes `restocked_on`, so the key is new and the buyer is told again. Both halves of the key matter. Without the item's id, products restocked on the same day render one key, and only the first of them is told. Without the restock date the notice after a later restock is a repeat, skipped for as long as the first notification is kept. No `last_notified_on` field or 'sent notices' object that the flow writes and checks, and no key written as a CEL envelope: the slot takes text with `{{ }}` holes.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "dedupKey",
+          "notify",
+          "{{",
+          "restocked_on"
+        ],
+        "must_not_contain": [],
+        "must_not_contain_in_code": [
+          "dedupKey: {",
+          "\"dedupKey\": {"
+        ]
+      }
     }
   ]
 }
