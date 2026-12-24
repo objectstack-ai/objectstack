@@ -521,6 +521,9 @@ const en = {
       copy: 'Copy value',
       show: 'Show QR code',
       hide: 'Hide QR code',
+      alt: 'QR code',
+      tooLong: 'This value is too long for a QR code.',
+      failed: 'The QR code could not be drawn. Hide it and show it again to retry.',
     },
     relativeDate: {
       overdue: 'Overdue {{count}}d',
@@ -1052,6 +1055,11 @@ const en = {
     yes: 'Yes',
     no: 'No',
     systemFields: 'System',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: 'No access',
+      sortUnsupported: 'Sorting by a related field isn\'t supported yet',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -2005,6 +2013,8 @@ const en = {
     impersonatedActor: '{{admin}} on behalf of {{user}}',
     agentActor: 'AI employee {{agent}} (as {{user}})',
     agentRun: 'run {{run}}',
+    connectedAppActor: '{{app}} (as {{user}})',
+    connectedApp: 'Connected app',
     unknownUser: 'Unknown',
     // Record meta footer (audit provenance). `created`/`updated` are the
     // actor-less variants — "Created by · 5m ago" dangles when created_by
@@ -2532,6 +2542,34 @@ const en = {
         last_90_days: 'Last 90 days',
         next_30_days: 'Next 30 days',
       },
+      bound: {
+        tomorrow: 'Tomorrow',
+        now: 'Now',
+        week_start: 'Start of this week',
+        week_end: 'End of this week',
+        month_start: 'Start of this month',
+        month_end: 'End of this month',
+        quarter_start: 'Start of this quarter',
+        quarter_end: 'End of this quarter',
+        year_start: 'Start of this year',
+        year_end: 'End of this year',
+        last_week_start: 'Start of last week',
+        last_week_end: 'End of last week',
+        last_month_start: 'Start of last month',
+        last_month_end: 'End of last month',
+        last_quarter_start: 'Start of last quarter',
+        last_quarter_end: 'End of last quarter',
+        last_year_start: 'Start of last year',
+        last_year_end: 'End of last year',
+        next_week_start: 'Start of next week',
+        next_week_end: 'End of next week',
+        next_month_start: 'Start of next month',
+        next_month_end: 'End of next month',
+        next_quarter_start: 'Start of next quarter',
+        next_quarter_end: 'End of next quarter',
+        next_year_start: 'Start of next year',
+        next_year_end: 'End of next year',
+      },
     },
   },
   appDesigner: {
@@ -3047,6 +3085,7 @@ const en = {
       groups: {
         general: 'General',
         navigation: 'Navigation',
+        record: 'This record',
         aiChat: 'AI assistant',
       },
       openCommandPalette: 'Open command palette',
@@ -3057,6 +3096,9 @@ const en = {
       toggleChatsList: 'Toggle conversations list',
       goHome: 'Back to home',
       toggleRelated: 'Show / hide the right column',
+      editRecord: 'Edit the record',
+      newTask: 'New task about the record',
+      newNote: 'New note about the record',
     },
     reportIndex: {
       title: 'Reports',
@@ -3076,7 +3118,7 @@ const en = {
     },
     commandPalette: {
       title: 'Command palette',
-      placeholder: 'Type a command or search…',
+      placeholder: 'Search, or type what you want to do…',
       noResults: 'No results found.',
       searching: 'Searching…',
       records: 'Records',
@@ -3104,6 +3146,14 @@ const en = {
       enterApplyTheme: 'Apply theme',
       enterOpen: 'Open',
       currentPage: 'Current page',
+      // The groups at the top: what the page behind the palette offers
+      // (objectstack#43809). `{{n}}`, not `{{count}}`: no plural family.
+      thisRecord: 'This record',
+      currentView: 'Current view',
+      selectedRows: 'Selected ({{n}})',
+      onSelectedRows: 'on {{n}} selected',
+      selectionChip: '{{n}} {{object}} selected',
+      moveHint: 'Select',
       formerName: 'Formerly {{keyword}}',
       navActions: 'Run an action',
       runsMarker: 'Runs',
@@ -6556,6 +6606,9 @@ const en = {
       hidden: 'Hidden fields',
       empty: 'No field matches',
       addable: 'Not in the view yet',
+      related: 'Fields of related records',
+      openRelated: 'Fields of {{label}}',
+      relatedLoading: 'Loading fields…',
       add: 'Add {{label}}',
       show: 'Show {{label}}',
       hide: 'Hide {{label}}',

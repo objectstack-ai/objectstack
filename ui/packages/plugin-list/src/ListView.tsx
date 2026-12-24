@@ -29,6 +29,7 @@ import {
   PHONE_TOUCH_TARGET,
   useBelowSm,
 } from './components/ViewSettingsPopover';
+import type { RelatedFieldGroup } from './conditions/FieldList';
 import {
   ListPhonePanelsContext,
   PhoneFilterSheet,
@@ -43,6 +44,7 @@ import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMem
 import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
+import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
 import {
   TOOLBAR_ROW,
   TOOLBAR_ROW_LEADING_PHONE,
@@ -97,7 +99,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
 
 /**
@@ -3526,6 +3528,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     [onHiddenFieldsChange]
   );
   const [showHideFields, setShowHideFields] = React.useState(false);
+  // The object whose related fields the reader asked to see, by opening the
+  // Fields level of 视图设置 once.
+  const [relatedFieldsAskedOf, setRelatedFieldsAskedOf] = React.useState<string | undefined>(undefined);
 
 
   // Export State
@@ -3859,6 +3864,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     onRefresh: handlePullRefresh,
     enabled: !!dataSource && !!schema.objectName,
   });
+  // objectstack#44064 — the empty list's clear buttons go with what they clear: focus goes to the toolbar.
+  const leaveForToolbar = useFocusAfterRemoval(pullRef);
 
   const storageKey = React.useMemo(() => {
     return schema.id 
@@ -4235,7 +4242,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const listFetchesForItself =
     !Array.isArray(schema.data) && (schema.data as any)?.provider !== 'value';
   // objectstack#35685 — nor a cell save the grid holds in `ownWrites` (above).
-  const invalidationNonce = useDataInvalidation(listFetchesForItself ? schema.objectName || undefined : undefined, undefined, ownWrites);
+  // A column that shows a field of the related record changes when that record
+  // is saved, so the objects such columns read from are listened to as well.
+  const { relatedColumn, targets: relatedTargets } = useRelatedColumns({
+    dataSource, objectName: schema.objectName, fields: objectDef?.fields, columns: Array.isArray(schema.columns) ? schema.columns : undefined,
+  });
+  const invalidationNonce = useDataInvalidation(
+    listFetchesForItself && schema.objectName ? [schema.objectName, ...relatedTargets] : undefined, undefined, ownWrites);
 
   /**
    * objectstack#36871 — a board this component hands its window to (the lanes
@@ -5580,6 +5593,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // lists it disabled, so its row can be removed but no other row and no "Add
   // sort" can choose it; a user-filter chip whose field a held selection names
   // stays, so that selection can be cleared.
+  //
+  // A column that shows a field of the related record is dropped with the
+  // right to read that field; `relatedColumn` answers it from both objects.
   const effectiveFields = React.useMemo(() => {
     // Defensive: `columns` is `string[] | ListColumn[]`, but metadata is
     // user-authored — anything non-array degrades to "no declared columns".
@@ -5588,7 +5604,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // FLS: drop columns the current user cannot read.
     if (perms?.isLoaded && schema.objectName) {
       fields = fields.filter((f: any) => {
-        // A column of the related record is readable only when its lookup is.
+        const related = relatedColumn(f);
+        if (related) return related.readable;
         const fieldName = columnRequestField(f, objectDef?.fields) ?? columnIdentity(f);
         if (!fieldName) return true;
         return perms.checkField(schema.objectName!, fieldName, 'read');
@@ -5621,7 +5638,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     
     return fields;
-  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef]);
+  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef, relatedColumn]);
 
   /**
    * Did the AUTHOR declare a column projection at all? (objectui#6598)
@@ -7028,7 +7045,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         ...(def?.multiple === true ? { multiple: true } : {}),
       };
     };
-    return (Array.isArray(schema.columns) ? (schema.columns as any[]) : []).flatMap((f: any) => {
+    return (Array.isArray(schema.columns) ? (schema.columns as any[]) : []).flatMap((f: any): ViewSettingsField[] => {
+      const related = relatedColumn(f);
+      if (related) {
+        if (!related.readable) return [];
+        const own = f && typeof f === 'object' ? resolveInlineI18nLabel(f.label, displayLocale) : undefined;
+        return [{ name: columnIdentity(f)!, label: own || related.label, groupable: false, colorable: false }];
+      }
       if (typeof f === 'string') {
         if (!canReadField(perms, schema.objectName, f)) return [];
         return [{ name: f, label: tFieldLabel(f, definitionLabel(f) || f), ...groupability(f) }];
@@ -7042,7 +7065,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       if (!name || !canReadField(perms, schema.objectName, name)) return [];
       return [{ name, label: tFieldLabel(name, f.label || definitionLabel(name) || name), ...groupability(name) }];
     });
-  }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef]);
+  }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef, relatedColumn, displayLocale]);
 
   // The order the reader's grid columns are drawn in (the column state the
   // header drag keeps), handed to the View settings menu's Fields level and,
@@ -7116,7 +7139,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // withheld (full read, or no answer loaded yet) both are exactly
   // `hiddenFields` and `updateHiddenFields`. Plain per-render values, not
   // memos (AGENTS.md #10).
-  const withheldHiddenFields = [...hiddenFields].filter((name) => !canReadField(perms, schema.objectName, name));
+  const withheldHiddenFields = [...hiddenFields].filter((name) =>
+    !(relatedColumn(name)?.readable ?? canReadField(perms, schema.objectName, name)));
   const offeredHiddenFields = withheldHiddenFields.length === 0
     ? hiddenFields
     : new Set([...hiddenFields].filter((name) => !withheldHiddenFields.includes(name)));
@@ -7146,6 +7170,22 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       }
     }
   }
+  // And the fields of the records its lookups point at, which 视图设置 offers
+  // under each lookup, less the ones that are columns already. The related
+  // objects' definitions are read once the reader opens that level.
+  const relatedFieldChoices = useRelatedFieldChoices({
+    dataSource,
+    objectName: schema.objectName,
+    fields: objectDef?.fields as Record<string, unknown> | undefined,
+    enabled: relatedFieldsAskedOf !== undefined && relatedFieldsAskedOf === schema.objectName && !!onAddedFieldsChange,
+  });
+  const offeredRelatedFields: RelatedFieldGroup[] = relatedFieldChoices.map(({ lookup, status, fields }) => ({
+    lookup,
+    pending: status === 'pending',
+    fields: fields
+      .filter((f) => !allFields.some((column) => column.name === f.name))
+      .map(({ name, ...face }) => ({ value: name, ...face })),
+  }));
   // What both hide-fields lists write through. Unticking a column the reader
   // added takes it off their list (`onAddedFieldsChange` without it) rather
   // than hiding it; every other change is a hide or a show, as before.
@@ -8055,6 +8095,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       allFields={allFields as any}
       kanban={kanbanSettings}
       fieldType={(name) => {
+        const related = relatedColumn(name);
+        if (related) return related.declared ? (related.def.type as string | undefined) : undefined;
         const type = (objectDef?.fields as Record<string, { type?: unknown } | undefined> | undefined)?.[name]?.type;
         return typeof type === 'string' ? type : undefined;
       }}
@@ -8092,6 +8134,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       updateHiddenFields={updateListedFields}
       addableFields={addableFields}
       onAddField={addListedField}
+      relatedFields={offeredRelatedFields}
+      onFieldsOpen={() => setRelatedFieldsAskedOf(schema.objectName)}
       changedCount={displayChangedCount}
       // objectstack#35551 — the view's name and its rename head the
       // menu; the field order is the grid's column order, the state
@@ -8553,7 +8597,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     value={offeredRowColorConfig?.field || ''}
                     options={[
                       { value: '', label: t('list.none') },
-                      ...allFields.map((field: any) => ({ value: field.name, label: field.label })),
+                      ...allFields.filter((field) => field.colorable !== false).map((field) => ({ value: field.name, label: field.label ?? field.name })),
                     ]}
                     onPick={(field) => {
                       if (!field) {
@@ -9161,7 +9205,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // objectstack#27520 row 7 — the search persists across
             // navigation, so a user can come back to a list their own search
             // emptied: the empty state offers the way out.
-            onClearSearch={searchTerm && searchTerm.trim() ? () => handleSearchChange('') : undefined}
+            onClearSearch={searchTerm && searchTerm.trim() ? () => {
+              leaveForToolbar(0, document.activeElement);
+              handleSearchChange('');
+            } : undefined}
             // objectstack#28908 — a filter the reader applied (the panel's
             // finished conditions, the user-filter chips, the queue toggle) is
             // part of the empty query: the one clear action removes it, the
@@ -9170,7 +9217,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               userFilterChipsClearable ||
               appliedQueueSittingConditions.length > 0 ||
               (Array.isArray(appliedFilters?.conditions) && appliedFilterGroup(appliedFilters).conditions.length > 0)
-                ? handleClearReaderQuery
+                ? () => {
+                    leaveForToolbar(0, document.activeElement);
+                    handleClearReaderQuery();
+                  }
                 : undefined
             }
             t={t}
@@ -9184,6 +9234,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             fields={effectiveFields}
             objectName={schema.objectName}
             objectDef={objectDef}
+            relatedColumn={relatedColumn}
             onRowClick={navigation.handleClick}
           />
         ) : cappedPosture ? (
@@ -9194,6 +9245,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             fields={cappedFields}
             objectName={schema.objectName}
             objectDef={objectDef}
+            relatedColumn={relatedColumn}
             total={settledTotal}
             onRowClick={navigation.handleClick}
           />

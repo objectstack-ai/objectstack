@@ -224,7 +224,7 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * (`runtime/src/domains/packages.ts`) builds the key set DYNAMICALLY from the
  * metadata type registry — one plural key per type present
  * (`manifest[plural] = items.map(clean)`), partitioning `views` per #5320 —
- * plus the seven fixed keys below. Only the fixed keys are pinnable;
+ * plus the eight fixed keys below. Only the fixed keys are pinnable;
  * enumerating the registry here would freeze this contract against future
  * metadata types, so everything else deliberately falls to the open
  * catch-all. Freezes nothing.
@@ -246,6 +246,13 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * the package and name each incomplete map in their answer. Its `door` row in
  * `UNMANAGED_INSTALL_KEY_DISPOSITIONS` keeps the unmanaged import from
  * refusing an export that carries the key.
+ *
+ * `leftOut` (#43792) names what the package holds and the export does not
+ * carry, one entry per metadata type and reason: every item of a package is
+ * either in the export or named here. Seeds travel as `data` and translations
+ * as `translations`, the keys a built package uses. An entry never carries a
+ * value of what it names: no connection setting, credential or record. The
+ * install door sets the key aside in both modes (its own `door` row).
  */
 export const PackageExportManifestSchema = lazySchema(() => z.object({
   id: z.string().describe('The exported package\'s id.'),
@@ -278,6 +285,34 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
     + 'to re-enter. Positions only: no header or '
     + 'variable name is listed. Absence says nothing about what was withheld when the exporter predates '
     + 'this key; from an exporter that writes it, absence means nothing was withheld.',
+  ),
+  leftOut: z.array(z.object({
+    type: z.string().min(1).describe('Metadata type of the items left out, singular (e.g. `datasource`).'),
+    count: z.number().int().positive().describe('How many items of the type were left out for this reason.'),
+    names: z.array(z.string()).optional().describe(
+      'The names of those items. Absent when the reader may not read items of the type, and when no item has a '
+      + 'name; an item with no name is counted and not listed. `count` always says how many.',
+    ),
+    reason: z.enum([
+      'connection_details',
+      'database_snapshot',
+      'customization_package',
+      'no_language',
+      'not_supported',
+    ]).describe(
+      'Why they were left out. `connection_details`: a datasource holds the connection details of this '
+      + 'environment, so it is set up again in the target environment. `database_snapshot`: a catalog read from a '
+      + 'connected database, read again from the database in the target environment. `customization_package`: an '
+      + 'install of a customization package does not accept items of this type, so they are made again in the '
+      + 'target environment. `no_language`: a translation that does not say which language it is for. '
+      + '`not_supported`: this version of the export cannot carry the type.',
+    ),
+  }).strict()).optional().describe(
+    'What the package holds and this export does not carry, one entry per metadata type and reason. Every other '
+    + 'item of the package is in the export. An entry never holds a connection setting, a credential or a record. '
+    + 'Business records, users and position assignments are not part of a package and are not listed. An install '
+    + 'accepts the key and does not act on it. Absence says nothing about what was left out when the exporter '
+    + 'predates this key; from an exporter that writes it, absence means no item was left out.',
   ),
 }).catchall(z.unknown().describe(
   'One key per metadata type present in the package (plural spelling, e.g. '
@@ -519,10 +554,14 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     label: I18nLabelSchema.optional().describe(
       'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
     ),
-    code: z.enum(['form_public_link_removed']).describe(
-      'What the copy does not carry over. `form_public_link_removed`: the source form names a public address, '
+    code: z.enum(['form_public_link_removed', 'webhook_switched_off']).describe(
+      'What the copy changed. `form_public_link_removed`: the source form names a public address, '
       + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
-      + 'author gives it one. The source form keeps its address.',
+      + 'author gives it one. The source form keeps its address. `webhook_switched_off`: the stored source webhook '
+      + 'does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with '
+      + '`isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a '
+      + 'webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook '
+      + 'is unchanged.',
     ),
     publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
   })).optional().describe(

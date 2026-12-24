@@ -46,6 +46,8 @@ const WALLED_BOOT_ENV = [
 const TASK = 'eow_task';
 const NOTE = 'eow_note';
 const PING = 'eow_ping';
+const PARENT = 'eow_parent';
+const CHILD = 'eow_child';
 
 const BODY_READ =
   "const rows = await ctx.api.object('eow_task').find({});" +
@@ -187,6 +189,16 @@ const APP = {
         touched: { type: 'text', label: 'Touched' },
       },
     },
+    { name: PARENT, label: 'Parent', sharingModel: 'public_read_write', fields: { name: { type: 'text', label: 'Name' } } },
+    {
+      name: CHILD,
+      label: 'Child',
+      sharingModel: 'public_read_write',
+      fields: {
+        name: { type: 'text', label: 'Name' },
+        parent: { type: 'lookup', reference: PARENT, deleteBehavior: 'cascade', label: 'Parent' },
+      },
+    },
     {
       // Outside tenancy, so a decided segment's write lands whatever the
       // decider's organization.
@@ -243,6 +255,10 @@ const APP = {
     { name: 'eow_flow_write', label: 'Flow write', objectName: TASK, type: 'flow', target: 'eow_sys_write' },
     { name: 'eow_remove', label: 'Remove', objectName: TASK, type: 'script', target: 'eowRemove' },
     { name: 'eow_flow_delete', label: 'Flow delete', objectName: TASK, type: 'flow', target: 'eow_sys_delete' },
+    { name: 'eow_flow_held_read', label: 'Flow held read', objectName: TASK, type: 'flow', target: 'eow_sys_held_read' },
+    { name: 'eow_delete_parents', label: 'Delete parents', objectName: TASK, type: 'script', target: 'eowDeleteParents' },
+    { name: 'eow_hook_bag_read', label: 'Hook bag read', objectName: TASK, type: 'script', target: 'eowHookBagRead' },
+    { name: 'eow_hook_bag_write', label: 'Hook bag write', objectName: TASK, type: 'script', target: 'eowHookBagWrite' },
   ],
   hooks: [
     {
@@ -357,6 +373,79 @@ const APP = {
         { id: 'e3', source: 'read', target: 'report' },
         { id: 'e4', source: 'report', target: 'write' },
         { id: 'e5', source: 'write', target: 'end' },
+      ],
+    },
+    {
+      // Begins for its caller, pauses on a signal, and is resumed naming a
+      // different user as the decider.
+      name: 'eow_sys_held_read',
+      label: 'System held read',
+      type: 'screen',
+      status: 'active',
+      runAs: 'system',
+      variables: [{ name: 'found', type: 'record_collection', isInput: false, isOutput: false }],
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'eow.decided.held' } },
+        { id: 'read', type: 'get_record', label: 'Read', config: { objectName: TASK, limit: 100, outputVariable: 'found' } },
+        {
+          id: 'report',
+          type: 'create_record',
+          label: 'Report',
+          config: { objectName: NOTE, fields: { name: 'seen-held', seen: { dialect: 'cel', source: 'string(size(found))' } } },
+        },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'hold' },
+        { id: 'e2', source: 'hold', target: 'read' },
+        { id: 'e3', source: 'read', target: 'report' },
+        { id: 'e4', source: 'report', target: 'end' },
+      ],
+    },
+    {
+      // A child run: counts every row it reads.
+      name: 'eow_sys_child_count',
+      label: 'System child count',
+      type: 'autolaunched',
+      status: 'active',
+      runAs: 'system',
+      variables: [{ name: 'found', type: 'record_collection', isInput: false, isOutput: false }],
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'read', type: 'get_record', label: 'Read', config: { objectName: TASK, limit: 100, outputVariable: 'found' } },
+        {
+          id: 'report',
+          type: 'create_record',
+          label: 'Report',
+          config: { objectName: NOTE, fields: { name: 'seen-child', seen: { dialect: 'cel', source: 'string(size(found))' } } },
+        },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'read' },
+        { id: 'e2', source: 'read', target: 'report' },
+        { id: 'e3', source: 'report', target: 'end' },
+      ],
+    },
+    {
+      // Begins for no caller, pauses on a signal; after the decision, starts
+      // a child run.
+      name: 'eow_sys_sub_after_decision',
+      label: 'System subflow after decision',
+      type: 'autolaunched',
+      status: 'active',
+      runAs: 'system',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'eow.decided.sub' } },
+        { id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'eow_sys_child_count' } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'hold' },
+        { id: 'e2', source: 'hold', target: 'call' },
+        { id: 'e3', source: 'call', target: 'end' },
       ],
     },
     {
@@ -491,6 +580,43 @@ describe('an app-authored elevation is judged by its caller’s organization wal
     ql.registerAction(NOTE, 'eowNoteAdd', async (ctx: any) => {
       await ctx.engine.insert(NOTE, { name: ctx.params?.name, target: ctx.params?.target ?? null });
       return { added: true };
+    });
+    ql.registerAction(TASK, 'eowDeleteParents', async (ctx: any) => {
+      await ctx.api.object(PARENT).delete({ where: { name: String(ctx.params?.name) }, multi: true });
+      return { removed: 1 };
+    });
+    // Before-hooks that leave the option bag of a read or a write carrying the
+    // tenant keys the next handler names.
+    let hookBag: Record<string, unknown> | undefined;
+    for (const event of ['beforeFind', 'beforeInsert', 'beforeUpdate', 'beforeDelete']) {
+      ql.registerHook(
+        event,
+        async (ctx: any) => {
+          if (hookBag !== undefined) ctx.input.options = { ...(ctx.input.options ?? {}), ...hookBag };
+        },
+        { object: TASK },
+      );
+    }
+    ql.registerAction(TASK, 'eowHookBagRead', async (ctx: any) => {
+      hookBag = ctx.params?.bag;
+      try {
+        const rows = await ctx.api.object(TASK).find({ where: {} });
+        return { seen: rows.map((r: any) => r.name).sort() };
+      } finally {
+        hookBag = undefined;
+      }
+    });
+    ql.registerAction(TASK, 'eowHookBagWrite', async (ctx: any) => {
+      const { verb, names, name, bag } = ctx.params ?? {};
+      hookBag = bag;
+      try {
+        if (verb === 'insert') await ctx.engine.insert(TASK, { name });
+        else if (verb === 'update') await ctx.api.object(TASK).update({ touched: 'hook-bag' }, { where: { name: { $in: names } }, multi: true });
+        else await ctx.api.object(TASK).delete({ where: { name: { $in: names } }, multi: true });
+        return { done: verb };
+      } finally {
+        hookBag = undefined;
+      }
     });
 
     alice = await stack.signUp('eow-alice@verify.test');
@@ -701,6 +827,65 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       expect((await run(NOTE, 'eow_note_add', { name: 'hook-write', target: await idOf('A2') })).status).toBe(200);
       expect(await touched()).toEqual({ ...UNTOUCHED, A1: 'body', A2: 'hook' });
     });
+
+    it('after a decision by another user, a run is still judged by the member it began for', async () => {
+      await reseed();
+      // Three rows here, two in the decider's organization: the counts tell the two walls apart.
+      await ql.insert(TASK, { name: 'A3', status: 'open' }, { context: { isSystem: true, tenantId: orgA } });
+      const r = await run(TASK, 'eow_flow_held_read');
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      const automation: any = await stack.kernel.getServiceAsync('automation');
+      const [held] = await automation.listRuns('eow_sys_held_read', { status: 'paused' });
+      expect(held, 'the run is paused on its signal').toBeDefined();
+      const decider = await ql.findOne('sys_user', { where: { email: 'eow-bob@verify.test' }, ...SYS });
+      const resumed = await automation.resume(held.id, { [RESUME_AUTHORITY_SERVICE]: true, resumedBy: decider.id });
+      expect(resumed.success, JSON.stringify(resumed)).toBe(true);
+      expect(await noteSeen('seen-held')).toBe('3');
+    });
+
+    // `elevated-organization-wall.writes.wall.test.ts` holds the same rule for `tenantId`.
+    it('a read whose before-hook leaves tenant keys naming another organization returns none of its rows', async () => {
+      await reseed();
+      for (const [bag, seen] of [
+        [{ tenantIds: [orgB] }, []],
+        [{ tenantIds: [orgA, orgB] }, ['A1', 'A2']],
+        [{ tenantIds: [orgA] }, ['A1', 'A2']],
+      ] as const) {
+        const r = await run(TASK, 'eow_hook_bag_read', { bag });
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(r.body.data).toEqual({ seen });
+      }
+    });
+
+    it('an insert whose before-hook leaves tenant keys naming another organization is refused 403', async () => {
+      await reseed();
+      const r = await run(TASK, 'eow_hook_bag_write', { verb: 'insert', name: 'INS-B', bag: { tenantIds: [orgB] } });
+      expect(r.status, JSON.stringify(r.body)).toBe(403);
+      expect(r.body.error.code).toBe('PERMISSION_DENIED');
+      expect(Object.keys(await tasks()).sort()).toEqual(['A1', 'A2', 'B1', 'B2']);
+    });
+
+    it('a predicate write whose before-hook leaves tenant keys naming another organization never reaches its rows', async () => {
+      for (const verb of ['update', 'delete']) {
+        await reseed();
+        const r = await run(TASK, 'eow_hook_bag_write', { verb, names: ['A1', 'B1'], bag: { tenantIds: [orgB] } });
+        // Refused, or kept in the caller's own organization: either way B1 stands as it was.
+        expect([200, 403], `${verb}: ${JSON.stringify(r.body)}`).toContain(r.status);
+        const after = await tasks();
+        expect(after.B1, verb).toBeDefined();
+        expect(after.B1.touched ?? null, verb).toBeNull();
+      }
+    });
+
+    it('a predicate delete on an object a cascade lookup points at succeeds, its children with it', async () => {
+      const own = { context: { isSystem: true, tenantId: orgA } };
+      const parent = await ql.insert(PARENT, { name: 'P-A' }, own);
+      await ql.insert(CHILD, { name: 'K-A', parent: parent.id }, own);
+      const r = await run(TASK, 'eow_delete_parents', { name: 'P-A' });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(await ql.find(PARENT, { where: { name: 'P-A' } }, SYS)).toEqual([]);
+      expect(await ql.find(CHILD, { where: { name: 'K-A' } }, SYS)).toEqual([]);
+    });
   });
 
   describe('a caller with an active organization, on a federated object the engine projects no scope for', () => {
@@ -782,6 +967,17 @@ describe('an app-authored elevation is judged by its caller’s organization wal
         if (seen === undefined) await new Promise((done) => setTimeout(done, 100));
       }
       expect(seen).toBe('4');
+    });
+
+    it('a child run a caller-less run’s decided segment starts takes nothing of the decider', async () => {
+      await reseed();
+      const automation: any = await stack.kernel.getServiceAsync('automation');
+      const decider = await ql.findOne('sys_user', { where: { email: 'eow-bob@verify.test' }, ...SYS });
+      const paused = await automation.execute('eow_sys_sub_after_decision', {});
+      expect(paused.status, JSON.stringify(paused)).toBe('paused');
+      const resumed = await automation.resume(paused.runId, { [RESUME_AUTHORITY_SERVICE]: true, resumedBy: decider.id });
+      expect(resumed.success, JSON.stringify(resumed)).toBe(true);
+      expect(await noteSeen('seen-child')).toBe('4');
     });
 
     it('a platform system context and a caller-less run read every organization’s rows', async () => {

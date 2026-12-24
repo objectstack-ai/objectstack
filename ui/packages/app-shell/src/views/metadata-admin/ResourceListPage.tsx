@@ -147,6 +147,7 @@ import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePl
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
+import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
 import {
   STUDIO_SOURCE_KEY,
   isWritablePackageItem,
@@ -912,8 +913,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // organization customization package) offers no create of another type:
   // its type gate would refuse the save.
   const typeAdmitted = !host?.admittedTypes || host.admittedTypes.includes(type);
-  const canCreateHere =
+  const writesHere =
     typeWritable && !walled && (!authorAsked || canAuthor) && !authoredObject && (!host?.readOnly || createInPair) && typeAdmitted;
+  // objectstack#43585 — an extension is made on the page of the item it
+  // extends: whoever New would be offered to reads where, in its place.
+  const madeOnExtendedItem = isMadeOnExtendedItem(type);
+  const extensionDoor = writesHere && madeOnExtendedItem ? <ExtensionDoorHint type={type} locale={locale} /> : null;
+  const canCreateHere = writesHere && !madeOnExtendedItem;
   // objectstack#36907 — in the Studio area a dashboard's New opens an app's
   // design mode (its 「Add menu item」 picker, so the dashboard hangs in a
   // menu): offered only where an app opens, never on a phone, and with no app
@@ -1008,9 +1014,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // list whose New is withheld never falls through to the read-only hint: the
   // package is writable. While its apps are read it says nothing yet; on a
   // phone it says where a dashboard is made; with no app, why there is no New.
-  const emptyHint: string | null = planWithheld
+  const emptyHint: React.ReactNode = planWithheld
     ? agentPlanListSentence(locale)
-    : (config.emptyStateHint ??
+    : (extensionDoor ?? config.emptyStateHint ??
       (canCreate
         ? tFormat('engine.list.createHint', locale, { type: typeLabel })
         : dashboardNew === 'no-app'
@@ -1752,6 +1758,17 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         {customizations.status === 'failed' && (
           <div className="text-xs text-muted-foreground" data-testid="metadata-customizations-failed">
             {tFormat('engine.customizationMark.readFailed', locale, { message: customizations.message })}
+          </div>
+        )}
+
+        {/* objectstack#43585 — over a list with rows; an empty one says it in its empty state. */}
+        {extensionDoor && !loading && scopedItems.length > 0 && (
+          <div
+            role="note"
+            data-testid="metadata-list-extension-hint"
+            className="rounded-md border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground"
+          >
+            {extensionDoor}
           </div>
         )}
 

@@ -22,6 +22,12 @@
 import * as React from 'react';
 import { RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES, RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE } from '@objectstack/spec/browser-safe';
 import type { FeedItem } from '@object-ui/types';
+import {
+  activityConnectedApp,
+  composeConnectedAppActor,
+  type ConnectedAppActorTemplates,
+  type PerformerActorFacts,
+} from './renderers/connectedAppActor';
 
 /**
  * The record's field changes as feed items, from the host's audit read —
@@ -101,6 +107,12 @@ export interface AuditEntryLike {
   /** Who wrote the entry, as `sys_audit_log.user_id`: the same id `sys_activity.actor_id` holds. */
   user_id?: string | number | null;
   changes?: Array<{ field: string; label?: string; from?: unknown; to?: unknown }>;
+  /**
+   * `sys_audit_log.metadata` as served, the JSON text: it names the connected
+   * application that made the change for the person (objectstack#42850), in the
+   * keys the activity row of the same change carries.
+   */
+  metadata?: unknown;
   /** The ledger served the entry without its recorded values (`auditRowDetailsWithheld`, `@object-ui/core`). */
   detailsWithheld?: boolean;
 }
@@ -141,10 +153,17 @@ const displayOf = (value: unknown): string | undefined =>
  * record was created with) pairs onto that row ({@link mergeTimelineStream}),
  * and where it stands alone (the 变更 chip, or no activity row to pair with)
  * it is one row of its own, never one more edit ({@link isRecordCreationEntry}).
+ *
+ * A change a connected application made reads the line its activity row reads
+ * (objectstack#42850), by the same two functions: the application beside
+ * `user_name`, which already names the administrator of an impersonation
+ * session. `labels.app` / `labels.unnamedApp` are its translated texts. An AI
+ * employee's entry keeps the person alone: the ledger holds the agent's
+ * machine name and no label.
  */
 export function auditEntriesToFeedItems(
   entries: readonly AuditEntryLike[] | null | undefined,
-  labels: { unknownUser: string },
+  labels: { unknownUser: string } & ConnectedAppActorTemplates,
 ): FeedItem[] {
   const out: FeedItem[] = [];
   for (const entry of entries ?? []) {
@@ -152,10 +171,13 @@ export function auditEntriesToFeedItems(
     const withheld = entry?.detailsWithheld === true;
     if (changes.length === 0 && !withheld) continue;
     const at = entry.created_at instanceof Date ? entry.created_at.toISOString() : entry.created_at;
+    const recordedAs = entry.user_name || labels.unknownUser;
+    const app = activityConnectedApp({ metadata: entry.metadata });
     out.push({
       id: `audit:${entry.id ?? out.length}`,
       type: 'field_change',
-      actor: entry.user_name || labels.unknownUser,
+      actor: app ? composeConnectedAppActor(labels, app, recordedAs) : recordedAs,
+      ...(app ? { actorNamesPerformer: true } : {}),
       ...(entry.user_avatar ? { actorAvatarUrl: entry.user_avatar } : {}),
       body: entry.summary ?? '',
       createdAt: at == null ? '' : String(at),
@@ -171,7 +193,7 @@ export function auditEntriesToFeedItems(
       ...(withheld && changes.length === 0 ? { detailsWithheld: true } : {}),
       ...(entry.action ? { auditAction: entry.action } : {}),
       auditUserId: entry.user_id ?? null,
-    } as FeedItem & AuditFeedFacts);
+    } as FeedItem & AuditFeedFacts & PerformerActorFacts);
   }
   return out;
 }

@@ -240,8 +240,13 @@ submit:
 ## Approving across organizations (ADR-0105 D9) [#cross-org-approvers]
 
 <Callout type="info">
-Requires the `group` tenancy posture. Under `single` or `isolated` the runtime
-**refuses** an approver that declares `organization`, rather than ignoring it.
+No longer available. This needed the `group` tenancy posture, which
+[a deployment can no longer request](/docs/deployment/tenancy-modes#moving-a-group-deployment).
+Under `single` and `isolated` the runtime **refuses** an approver that declares
+`organization`, rather than ignoring it. To have one company's request signed off
+by someone at the group, model the companies as business units of one organization
+and name the group's position as the approver. The rest of this section describes
+the keys for flows that still carry them.
 </Callout>
 
 A group-shaped deployment routinely needs a plant's document signed off by
@@ -960,14 +965,27 @@ recorded** by registering a decision admission on the approvals service
 `@objectstack/spec/contracts`). Every approve, reject and send-back on a step of
 that flow is asked first (a send-back past its revision budget is asked as the
 `reject` it records); a refusal answers 403 (`FORBIDDEN`) with the check's
-`userMessage`, and nothing is recorded — the request stays pending and the run
-stays parked. A recall is asked too, as `recall`, whoever recalls: the
-submitter, a system context or an admin override on a pending request, and the
-submitter on a returned one. The flow's owner decides whether a request may be
-withdrawn, and by whom. A refused recall leaves the request as it was. A check
-written only for decisions admits a `recall` by reading `decision`. The
-platform's own endings of a request, such as cancelling it when its record is
-deleted, call no door and ask no check.
+`userMessage`, and the door that was asked records nothing and notifies no one —
+the request stays pending and the run stays parked. A recall is asked too, as
+`recall`, whoever recalls: the submitter, a system context or an admin override
+on a pending request, and the submitter on a returned one. The flow's owner
+decides whether a request may be withdrawn, and by whom. A refused recall leaves
+the request as it was. A check written only for decisions admits a `recall` by
+reading `decision`. The platform's own endings of a request, such as cancelling
+it when its record is deleted, call no door and ask no check.
+
+Some routes to the door leave a trace of their own around a refused decision:
+
+- **An action link** uses up its single-use token before it asks. When the
+  decision is refused, or the check throws, and the request still waits on that
+  approver, the link gets its token back and can be used again.
+- **The SLA sweep** writes its `escalate` row before it asks. When its automatic
+  decision is refused, or the check throws, it writes a `comment` row that says
+  the decision was not applied and why, then tells the pending approvers, any
+  `escalateTo` holders and, unless the step sets `notifySubmitter: false`, the
+  submitter that the SLA lapsed.
+- **An action call** (REST or MCP) is recorded as one `action_invocation` row where
+  the host runs the audit plugin, as any call that ran and failed.
 
 A decision may carry **file attachments** — `attachments: string[]` of `sys_file`
 ids — recorded on its audit row (e.g. a signed contract on the approve):

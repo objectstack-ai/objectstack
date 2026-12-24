@@ -75,8 +75,18 @@ export function makeLibsqlSqliteStub(filename = ':memory:'): LibsqlSqliteStub {
     async execute(stmt) {
       return run(stmt);
     },
+    // A batch is one transaction, as in the client this stands in for: a
+    // statement that fails takes the ones before it with it.
     async batch(stmts) {
-      return stmts.map(run);
+      run('BEGIN IMMEDIATE');
+      try {
+        const results = stmts.map(run);
+        run('COMMIT');
+        return results;
+      } catch (error) {
+        run('ROLLBACK');
+        throw error;
+      }
     },
     close() {
       db.close();

@@ -151,6 +151,13 @@ export interface SyncDeleteMarkerInit {
     writeContext: unknown;
     /** ISO 8601, taken before the run's first write: every row the run writes is stamped at or after it. */
     runStartedAt: string;
+    /**
+     * [ADR-0153 D2] Do one page's find and writes with no other sync run
+     * writing the target (`./sync-lease.ts`): the absence mark runs outside a
+     * batch, and a row another mapping writes between its find and its mark
+     * would be marked although that mapping's source holds it.
+     */
+    exclusively: <T>(work: () => Promise<T>) => Promise<T>;
 }
 
 /** The absence mark's range on a datasource source: rows whose copied watermark is non-NULL and at or above `start`. */
@@ -245,7 +252,7 @@ export class SyncDeleteMarker {
         const scoped = range
             ? { $and: [where, { [range.field]: { $null: false } }, { [range.field]: { $gte: range.start } }] }
             : where;
-        await this.stamp(scoped, new Date().toISOString());
+        await this.stamp(scoped, new Date().toISOString(), this.init.exclusively);
     }
 
     /** Is any row of this mapping marked? Read once; a mark this run makes keeps it true. */
@@ -260,29 +267,35 @@ export class SyncDeleteMarker {
      * Set `_sync_deleted_at` to `value` on every row of this mapping `where`
      * matches, counting each row in {@link marked} or {@link cleared} as it is
      * written, so a run that fails part-way is closed with the rows it changed.
-     * A row with no package yet takes it in the same write.
+     * A row with no package yet takes it in the same write. `eachPage` wraps
+     * one page's find and writes; within a batch the batch already holds the lease.
      */
-    private async stamp(where: Rec, value: string | null): Promise<void> {
+    private async stamp(
+        where: Rec, value: string | null, eachPage: SyncDeleteMarkerInit['exclusively'] = (work) => work(),
+    ): Promise<void> {
         let after: unknown;
         for (;;) {
-            const page = await this.find(where, after, MARK_PAGE_SIZE);
-            for (const row of await this.init.rows.own(page)) {
-                await this.init.protocol.updateData({
-                    object: this.init.targetObject,
-                    id: String(row.id),
-                    data: {
-                        [SYNC_DELETED_AT]: value,
-                        ...(this.init.rows.lacksPackage(row) ? syncSourceColumns(this.init.rows.source) : {}),
-                    },
-                    context: this.init.writeContext,
-                    ...(this.init.environmentId ? { environmentId: this.init.environmentId } : {}),
-                } as never);
-                if (value === null) this.cleared++;
-                else {
-                    this.marked++;
-                    this.mayCarryMark = true;
+            const page = await eachPage(async () => {
+                const found = await this.find(where, after, MARK_PAGE_SIZE);
+                for (const row of await this.init.rows.own(found)) {
+                    await this.init.protocol.updateData({
+                        object: this.init.targetObject,
+                        id: String(row.id),
+                        data: {
+                            [SYNC_DELETED_AT]: value,
+                            ...(this.init.rows.lacksPackage(row) ? syncSourceColumns(this.init.rows.source) : {}),
+                        },
+                        context: this.init.writeContext,
+                        ...(this.init.environmentId ? { environmentId: this.init.environmentId } : {}),
+                    } as never);
+                    if (value === null) this.cleared++;
+                    else {
+                        this.marked++;
+                        this.mayCarryMark = true;
+                    }
                 }
-            }
+                return found;
+            });
             if (page.length < MARK_PAGE_SIZE) break;
             after = page[page.length - 1].id;
         }

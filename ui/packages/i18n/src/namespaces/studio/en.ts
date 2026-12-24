@@ -878,6 +878,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': 'Remove',
   'engine.inspector.pageBlock.list.removeItem': 'Remove item',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case object',
+  'engine.inspector.pageBlock.fieldsCleared': 'The new object does not have these fields, so they were removed from this block: {fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': 'field name',
   // Page block inspector — curated property labels (#3913) and the prose
   // placeholders (#3979).
@@ -4318,7 +4319,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '“{name}” was created, but these items were not copied ({count}):',
   'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
-  'engine.studio.packageMenu.duplicateFormSeparator': ', ',
+  'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
   'engine.studio.packageMenu.revertTitle': 'Revert “{name}” to its last publish?',
@@ -4941,6 +4943,11 @@ const STUDIO_EN: Record<string, string> = {
     'A new dashboard is made in an app\'s design mode, so that it hangs in a menu. This package has no app to make it in.',
   'engine.list.dashboardNewWiderScreen':
     'A new dashboard is made in an app\'s design mode, on a wider screen.',
+  // objectstack#43585 — an extension is made on the page of the item it extends; its list says so where New would be.
+  'engine.list.extensionDoor.object': 'To extend an object from an installed package, open the object and use “{action}”, or change it there.',
+  'engine.list.extensionDoor.objectLink': 'View objects',
+  'engine.list.extensionDoor.picklist': 'To extend a shared picklist, open the picklist and use “{action}”.',
+  'engine.list.extensionDoor.picklistLink': 'View picklists',
   'engine.list.readOnlyHint':
     'This type is read-only — instances are defined by code artifacts in packages.',
   // objectui#7611 — the environment scope (Setup catalog). See `catalog-scope.ts`.

@@ -748,6 +748,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': '删除',
   'engine.inspector.pageBlock.list.removeItem': '删除项',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case 对象名',
+  'engine.inspector.pageBlock.fieldsCleared': '新对象没有这些字段，已从这个区块中移除：{fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': '字段名',
   // 页面区块检查器 —— curated 属性 label(#3913)。
   // 键形状与 en 侧一一对应,由 `previews/__tests__/block-config-i18n.test.ts`
@@ -3845,7 +3846,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '「{name}」已创建，但有 {count} 项没有复制：',
   'engine.studio.packageMenu.duplicateEmpty': '「{name}」已创建，但里面是空的，没有复制任何内容。',
   'engine.studio.packageMenu.duplicateLinksRemoved': '以下表单已复制，但公开链接仍留在原软件包：{forms}。如需让访客填写，请在副本中为表单设置新地址。',
-  'engine.studio.packageMenu.duplicateFormSeparator': '、',
+  'engine.studio.packageMenu.duplicateWebhooksOff': '以下 Webhook 在副本中保存为关闭状态：{webhooks}。如需从副本发送，请在副本的「{place}」中打开该 Webhook 并启用。',
+  'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',
   'engine.studio.packageMenu.duplicateClose': '关闭',
   'engine.studio.packageMenu.revertTitle': '将「{name}」还原到上次发布？',
@@ -4410,6 +4412,11 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#36907 — a Studio dashboard list's New opens an app's design mode.
   'engine.list.dashboardNewNoApp': '新仪表盘在应用的设计模式中创建，这样它会挂在菜单上。这个包没有可以创建它的应用。',
   'engine.list.dashboardNewWiderScreen': '新仪表盘在应用的设计模式中创建，请在更宽的屏幕上操作。',
+  // objectstack#43585 — 见英文条目。
+  'engine.list.extensionDoor.object': '要扩展已安装软件包中的对象，请打开该对象，点「{action}」或直接修改它。',
+  'engine.list.extensionDoor.objectLink': '查看对象',
+  'engine.list.extensionDoor.picklist': '要扩展共享的选项列表，请打开该选项列表，点「{action}」。',
+  'engine.list.extensionDoor.picklistLink': '查看选项列表',
   'engine.list.readOnlyHint': '此类型为只读 — 实例由包内的代码工件定义。',
   'engine.catalog.col.active': '启用',
   'engine.catalog.status.all': '全部',

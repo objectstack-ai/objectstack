@@ -7,7 +7,8 @@
  */
 
 /**
- * When a list read is too long for an address, and what it sends instead.
+ * When a list read is too long for an address, and what it sends instead. An
+ * export of that list follows the same length rule ({@link tooLongForAddress}).
  *
  * `find()` is a `GET /data/:object` whose filter travels in the query string,
  * and a filter can carry a list as long as the data makes it: "none of these
@@ -29,6 +30,11 @@ import type { QueryParams } from '@object-ui/types';
  * for the host's path prefix.
  */
 export const MAX_LIST_READ_QUERY_LENGTH = 6000;
+
+/** Whether a request's query is too long to put in an address. */
+export function tooLongForAddress(query: URLSearchParams): boolean {
+  return query.toString().length > MAX_LIST_READ_QUERY_LENGTH;
+}
 
 /** A read's filter and sort, as `find()` puts them in the GET's query string. */
 export interface LoweredListRead {
@@ -84,7 +90,7 @@ export function longListReadBody(
   for (const [key, value] of Object.entries(body)) {
     query.set(key, key === 'filter' ? JSON.stringify(value) : String(value));
   }
-  if (query.toString().length <= MAX_LIST_READ_QUERY_LENGTH) return undefined;
+  if (!tooLongForAddress(query)) return undefined;
 
   if (sort) body.sort = sortNodes(sort);
   return body;

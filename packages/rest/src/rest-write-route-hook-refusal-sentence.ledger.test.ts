@@ -227,7 +227,8 @@ function boot(error: () => Error, protocol: Record<string, Fn> = {}): Booted {
         undefined,                          // i18n
         service('analytics'),
         undefined, undefined,               // settings, serviceExists
-        service('security'),
+        // [#44103] The export door asks this first; a yes lets it reach the read.
+        async () => rejecting('security', calls, error, { canExport: async () => true }),
     );
     (rest as any).resolveExecCtx = async () => caller;
     rest.registerRoutes();
@@ -377,6 +378,12 @@ const ANSWERS_THE_SENTENCE: Record<string, Driver> = {
     'POST /api/v1/data/:object': { called: 'protocol.createData', body: { name: 'x' } },
     // A read on a write verb: a `beforeFind` hook on the object refuses it.
     'POST /api/v1/data/:object/query': {
+        called: 'protocol.findData', body: {},
+        protocol: (error) => ({ findData: async () => { throw error(); } }),
+    },
+    // [#44103] A read on a write verb too: the export's first page is the read
+    // a `beforeFind` hook refuses, before any row is written.
+    'POST /api/v1/data/:object/export': {
         called: 'protocol.findData', body: {},
         protocol: (error) => ({ findData: async () => { throw error(); } }),
     },
