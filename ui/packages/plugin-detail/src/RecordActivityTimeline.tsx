@@ -43,6 +43,7 @@ import { AgentRunLinkContext, useRecordContext } from '@object-ui/react';
 import { useDetailTranslation } from './useDetailTranslation';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { FieldChangeItem } from './FieldChangeItem';
+import { PerformerPeekRow, PerformerStreamRow } from './PerformerRow';
 import { useFieldChangeWording } from './fieldChangeText';
 import {
   foldFeedItems,
@@ -50,6 +51,7 @@ import {
   withReaderRecordName,
   type ActivityTimelineEntry,
 } from './renderers/recordActivityFeed';
+import { actorNamesPerformer } from './renderers/connectedAppActor';
 import {
   RecordFieldHistoryContext,
   TIMELINE_STREAM_FILTERS,
@@ -763,32 +765,23 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // what, and the time at the right, on ONE 30 px line. The what truncates
   // (its whole text is the row's title) and the time never breaks
   // (objectstack#34614), so a narrow drawer keeps one line per entry.
-  // Who acted, capped at 40% of the line. An AI employee's run is drawn after
-  // it as its own piece (objectstack#41776) that does not give way to the
-  // actor: on a narrow line the actor shortens first, so the run stays
-  // readable, and it is a link where the host offers one.
-  const actorCell = (item: FeedItem, className: string, marker: string): React.ReactNode => {
-    const run = item.agentRun;
-    if (!run) {
-      return (
-        <span className={cn('max-w-[40%] shrink-0 truncate', className)} {...{ [marker]: '' }}>
-          {item.actor}
-        </span>
-      );
-    }
-    const linked = agentRunLink?.(run, run.runText) ?? null;
-    return (
-      <>
-        <span className={cn('min-w-0 max-w-[40%] shrink truncate', className)} {...{ [marker]: '' }}>
-          {run.actorLead}
-        </span>
-        <span className={cn('max-w-[50%] shrink-0 truncate whitespace-nowrap', className)} data-stream-agent-run="">
-          {'· '}
-          {linked ?? run.runText}
-        </span>
-      </>
-    );
-  };
+  // Who acted, capped at 40% of the line. A line that names a performer beside
+  // the person (a connected application, an AI employee) is not cut: its row is
+  // `./PerformerRow`'s, which gives the actor a line of its own past that cap.
+  const actorCell = (item: FeedItem, className: string, marker: string): React.ReactNode => (
+    <span className={cn('max-w-[40%] shrink-0 truncate', className)} {...{ [marker]: '' }}>
+      {item.actor}
+    </span>
+  );
+  // An AI employee's run, drawn after the actor as its own piece
+  // (objectstack#41776), a link where the host offers one.
+  const runCell = (item: FeedItem, className: string): React.ReactNode =>
+    item.agentRun ? (
+      <span className={cn('max-w-[80%] shrink-0 truncate whitespace-nowrap', className)} data-stream-agent-run="">
+        {'· '}
+        {agentRunLink?.(item.agentRun, item.agentRun.runText) ?? item.agentRun.runText}
+      </span>
+    ) : null;
   const streamRow = (
     item: FeedItem,
     Icon: React.ElementType,
@@ -799,15 +792,13 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     below?: React.ReactNode,
   ): React.ReactNode => {
     const when = formatTimestamp(item.createdAt, t, displayLocale);
-    const line = (
-      <div
-        key={item.id}
-        className="flex min-h-[30px] items-center gap-2 text-sm leading-[18px]"
-        title={`${item.actor} · ${whatTitle} · ${when}`}
-        {...(below ? { 'data-stream-line': '' } : { 'data-stream-row': '', ...rowProps })}
-      >
-        <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        {actorCell(item, 'font-medium text-foreground', 'data-stream-actor')}
+    const lineProps = {
+      title: `${item.actor} · ${whatTitle} · ${when}`,
+      ...(below ? { 'data-stream-line': '' } : { 'data-stream-row': '', ...rowProps }),
+    };
+    const icon = <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />;
+    const rest = (
+      <>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{what}</span>
         {/* Reactions a non-comment row carries stay readable, as chips that
             cannot be toggled: only a comment can store one (objectui#11035). */}
@@ -818,6 +809,23 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
         <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums" data-stream-when="">
           {when}
         </span>
+      </>
+    );
+    const line = actorNamesPerformer(item) ? (
+      <PerformerStreamRow
+        key={item.id}
+        icon={icon}
+        item={item}
+        run={runCell(item, 'font-medium text-foreground')}
+        rowProps={lineProps}
+      >
+        {rest}
+      </PerformerStreamRow>
+    ) : (
+      <div key={item.id} className="flex min-h-[30px] items-center gap-2 text-sm leading-[18px]" {...lineProps}>
+        {icon}
+        {actorCell(item, 'font-medium text-foreground', 'data-stream-actor')}
+        {rest}
       </div>
     );
     if (!below) return line;
@@ -1229,14 +1237,29 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
       const body = item.type === 'comment' ? commentLine(item.body ?? '') : (item.body ?? '').replace(/\s+/g, ' ').trim();
       const what = isSystemStreamEntry(item) ? systemLineText(item) : body || item.actor;
       const when = formatTimestamp(item.createdAt, t, displayLocale);
+      const title = `${what} · ${item.actor} · ${when}`;
+      const icon = <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />;
+      if (actorNamesPerformer(item)) {
+        return (
+          <PerformerPeekRow
+            key={item.id}
+            icon={icon}
+            item={item}
+            run={runCell(item, 'text-xs text-muted-foreground')}
+            what={what}
+            when={when}
+            title={title}
+          />
+        );
+      }
       return (
         <div
           key={item.id}
           className="flex h-8 items-center gap-2 border-t border-border px-3 text-sm"
-          title={`${what} · ${item.actor} · ${when}`}
+          title={title}
           data-record-timeline-peek-row=""
         >
-          <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          {icon}
           <span className="min-w-0 flex-1 truncate">{what}</span>
           {/* Every row says who (objectstack#30122). */}
           {actorCell(item, 'text-xs text-muted-foreground', 'data-record-timeline-peek-actor')}

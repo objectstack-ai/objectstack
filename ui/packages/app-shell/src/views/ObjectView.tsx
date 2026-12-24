@@ -112,7 +112,7 @@ import {
 } from './objectViewPageHeader.js';
 import { ObjectViewRecordOverlay } from './objectViewRecordOverlay.js';
 import { useObjectViewListRenderer } from './objectViewListRenderer.js';
-import { ListDraftActions } from './ListDraftActions.js';
+import { ListDraftActions, useToolbarFocusAfterReset } from './ListDraftActions.js';
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { listDraftPreference, listDraftScope, useListDraft } from './listDraftStore.js';
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
@@ -870,7 +870,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         writeListUrlState: writeUrlState,
         handleListPersonalizationChange,
         listDraftParts,
-        handleResetView,
+        handleResetView: resetListToView,
         clearSourceListState,
         readPanelFilters: readReportedPanelFilters,
         listPage,
@@ -886,6 +886,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         searchParams,
         setSearchParams,
     });
+    // objectstack#44064 — a reset builds the list anew: the new toolbar takes the focus it took.
+    const { handleResetView, toolbarFocus } = useToolbarFocusAfterReset(resetListToView);
     // objectstack#43728 — the toolbar's quick filters and a removed grouping,
     // which the address does not say, and the panel of THIS opening of the list.
     const {
@@ -1078,7 +1080,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             stagesToView={!canUpdatePersonalView && sharedViewStaging.stageable}
             onSaveAsMyView={canCreatePersonalView ? () => setPersonalViewDialog({ mode: 'saveAs' }) : undefined}
         />
-    ) : null;
+    ) : toolbarFocus;
 
     // objectstack#29635 — creating one of the reader's own views, and Rename
     // and Delete on them. Creating is offered to any reader the server lets

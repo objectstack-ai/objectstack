@@ -8488,7 +8488,7 @@ describe('ApprovalRuns — the service\'s one runs module', () => {
       expect(cancels).toEqual(['run_1', 'rec_run']);
       // The batch above the top of the chain is woken by the module's own resume.
       expect(woke).toHaveBeenCalledTimes(1);
-      expect(woke).toHaveBeenCalledWith('batch_1', {});
+      expect(woke).toHaveBeenCalledWith('batch_1', { correlation: 'map:rec_run' });
       expect(errors).toHaveLength(1);
     });
   });

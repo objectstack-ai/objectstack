@@ -878,6 +878,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': 'Remove',
   'engine.inspector.pageBlock.list.removeItem': 'Remove item',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case object',
+  'engine.inspector.pageBlock.fieldsCleared': 'The new object does not have these fields, so they were removed from this block: {fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': 'field name',
   // Page block inspector — curated property labels (#3913) and the prose
   // placeholders (#3979).
@@ -1819,6 +1820,7 @@ const STUDIO_EN: Record<string, string> = {
     'The change would break existing references. Review the issues and confirm to force-save.',
   'engine.edit.forceSave': 'Force save',
   'engine.form.selectEllipsis': 'Select…',
+  'engine.form.enumDefault': '{value} (default)',
   'engine.form.add': 'Add',
   'engine.form.addItem': 'Add item',
   'engine.form.addRow': 'Add row',
@@ -3040,6 +3042,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.publicForms.deleted': 'Deleted “{name}”.',
   'engine.studio.publicForms.draftChip': 'Draft saved',
   'engine.studio.publicForms.discard': 'Discard',
+  // objectstack#43645 — Discard's question where a draft was already saved.
+  'engine.studio.publicForms.discardDraft': 'The saved draft, not published yet, will be lost, and the form goes back to its published version.',
+  'engine.studio.publicForms.discardDraftUnpublished': 'This form was never published, so it will be deleted together with its saved draft.',
   'engine.studio.publicForms.saveDraft': 'Save draft',
   'engine.studio.publicForms.publish': 'Publish',
   'engine.studio.publicForms.publishNeedsSave': 'Save the draft first.',
@@ -4080,6 +4085,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.save.cancel': 'Cancel',
   'engine.studio.save.title': 'Save the changes on this page. They take effect at once.',
   'engine.studio.save.cancelTitle': 'Discard the changes on this page that are not saved',
+  // objectstack#43645 — what Cancel's question says is lost.
+  'engine.studio.save.cancelLoses': 'The changes on this page that are not saved will be lost.',
   'engine.studio.save.done': 'Saved, live now: {items}',
   'engine.studio.save.refused': 'Not saved: {items}',
   'engine.studio.save.refusedLine': '{item}: {reason}',
@@ -4312,7 +4319,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '“{name}” was created, but these items were not copied ({count}):',
   'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
-  'engine.studio.packageMenu.duplicateFormSeparator': ', ',
+  'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
   'engine.studio.packageMenu.revertTitle': 'Revert “{name}” to its last publish?',
@@ -4935,6 +4943,11 @@ const STUDIO_EN: Record<string, string> = {
     'A new dashboard is made in an app\'s design mode, so that it hangs in a menu. This package has no app to make it in.',
   'engine.list.dashboardNewWiderScreen':
     'A new dashboard is made in an app\'s design mode, on a wider screen.',
+  // objectstack#43585 — an extension is made on the page of the item it extends; its list says so where New would be.
+  'engine.list.extensionDoor.object': 'To extend an object from an installed package, open the object and use “{action}”, or change it there.',
+  'engine.list.extensionDoor.objectLink': 'View objects',
+  'engine.list.extensionDoor.picklist': 'To extend a shared picklist, open the picklist and use “{action}”.',
+  'engine.list.extensionDoor.picklistLink': 'View picklists',
   'engine.list.readOnlyHint':
     'This type is read-only — instances are defined by code artifacts in packages.',
   // objectui#7611 — the environment scope (Setup catalog). See `catalog-scope.ts`.
@@ -5122,6 +5135,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowPreview.vars.defaultList': 'The default of a list variable must be a JSON list, such as ["a", "b"].',
   'engine.flowPreview.vars.typeHeld': 'The default value does not fit {type}. Clear or rewrite it first, then change the type.',
   'engine.flowPreview.vars.inputRecord': 'This input is a record of {object}, so it stays an input.',
+  'engine.flowVariableName.hint': 'Letters, digits and _ only, not starting with a digit. Example: total_amount',
+  'engine.flowVariableName.hintDotted': 'Letters, digits, _ and dots only, not starting with a digit. Example: total_amount or order.total',
+  'engine.flowVariableName.unreadable': 'A text cannot read the name “{name}”. Use letters, digits and _, for example {example}.',
   'engine.flowPreview.runsTitle': 'Run history from the automation engine',
   'engine.flowPreview.runs': 'Runs',
   'engine.flowPreview.problemsTitle': 'Validation problems',

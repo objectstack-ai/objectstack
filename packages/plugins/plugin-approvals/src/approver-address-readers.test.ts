@@ -235,6 +235,11 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     role: 'display',
     why: 'resolves the step-taker\'s display name and avatar for the activity entry, no comparison',
   },
+  'approval-service.ts · decidersOf · r.actor_id': {
+    count: 1,
+    role: 'attribution',
+    why: 'the people who decided an approval, for the notice that its outcome was not written on the record',
+  },
   'approval-service.ts · deciderOf · rows[0]?.actor_id': {
     count: 1,
     role: 'attribution',

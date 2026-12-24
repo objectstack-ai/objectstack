@@ -287,6 +287,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/flow-variable-name-in-use.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/flow-variable-name-in-use.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/flow-variable-name-in-use.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/meta-compile-cache.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -413,6 +428,11 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol-meta-diagnostics.extension-types-42003.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-meta-diagnostics.live-types-44060.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -1564,6 +1584,21 @@
     {
       "file": "packages/metadata-protocol/src/protocol.lock-org-axis-agree.test.ts",
       "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.lookup-filter-empty-field-refusal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.lookup-filter-empty-field-refusal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.lookup-filter-empty-field-refusal.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -3088,6 +3123,21 @@
     },
     {
       "file": "packages/metadata-protocol/src/seed-loader-null-organization-holder.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-owner.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-owner.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-owner.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -6253,6 +6303,11 @@
     },
     {
       "file": "packages/runtime/src/action-package-addressing.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/action-param-check-as-caller-40212.test.ts",
       "verb": "update",
       "pinned": 1
     },

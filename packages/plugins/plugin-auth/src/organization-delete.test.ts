@@ -200,6 +200,18 @@ describe('[#24948] organizationNotEmptyBody: the 409 body', () => {
     ]);
     expect(body.message).toContain('crm_account (3)');
     expect(body.message).toContain('Delete or move those records first');
+    expect(body.message).not.toContain('purge');
+  });
+
+  it('names the purge when a pull wrote the rows, which no delete by hand reaches', () => {
+    const body = organizationNotEmptyBody([{ object: 'crm_account', count: 3 }, { object: 'erp_order_copy', count: 2, synced: ['mapping', 'withoutSource'] }]);
+    expect(body.message).toContain('Rows synced from an external source (erp_order_copy) cannot be deleted by hand: a purge of that sync removes them.');
+    expect(body.message).toContain('Synced rows that name no mapping (erp_order_copy) cannot be deleted by hand: a purge of the rows with no source removes them.');
+    expect(body.message).not.toContain('no package');
+    expect(organizationNotEmptyBody([{ object: 'erp_order_copy', count: 1, synced: ['withoutPackage'] }]).message)
+      .toMatch(/then delete the organization\. Synced rows that name a mapping but no package \(erp_order_copy\) cannot be deleted by hand: a purge of that mapping's rows with no package removes them\.$/);
+    expect(body.message).not.toContain('/api/');
+    expect(body.dependents).toEqual([{ object: 'crm_account', count: 3 }, { object: 'erp_order_copy', count: 2 }]);
   });
 });
 

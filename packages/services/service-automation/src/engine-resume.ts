@@ -661,7 +661,8 @@ export interface SubflowParentStrand {
  *  - `'RUN_SUSPENDED'` — a live suspension already exists. The run is already
  *    resumable, so there is nothing to restore; this is also what a second
  *    restore of an already-restored run answers, in this process or after a
- *    restart.
+ *    restart, or by a restore in another process at the same moment, over a
+ *    store that parks only-if-absent.
  *  - `'STORE_UNAVAILABLE'` — the durable store could not be read, so whether a
  *    suspension is live is UNKNOWN. Refused rather than guessed: reading an
  *    outage as "no suspension" is the one mistake that mints a second pause.

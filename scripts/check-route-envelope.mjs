@@ -1137,6 +1137,11 @@ const DISPATCHER_DOMAINS = {
   // makes itself goes through `deps.error`: the sanitised 500s directly, the
   // two 501s through `own-door-bridge.ts`'s `catalogNotImplemented` (#37737).
   'automation-hooks.ts': { handBuilt: 0 },
+  // [ADR-0153 D4] The synced-row purge door (`POST /automation/_sync-purge`).
+  'automation-sync-purge.ts': {
+    handBuilt: 1,
+    note: 'a status the helper cannot express: the `deps.success` answer, its envelope untouched, sent as 202 because the rows go in the background',
+  },
   // The `/security` domain's catalog activation door (ADR-0126 §3 regime C,
   // ADR-0131 D6), split out of `security.ts` beside the gate it calls. Every
   // answer it gives goes through `deps.success` / `deps.error`.

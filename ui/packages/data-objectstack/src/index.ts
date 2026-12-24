@@ -108,6 +108,13 @@ const loadSpecApiSchemas = (): Promise<SpecApiSchemas> => import('./specApiSchem
 import { authoredPublished, type AuthoredLayers } from './authored-layers';
 import { formatMetadataError } from './metadata-error';
 import { getSharedDiscovery } from './sharedDiscovery';
+import {
+  ENVIRONMENT_START_BUDGET_MS,
+  isResendableRead,
+  startingAnswerOf,
+  waitFor,
+  type StartingAnswer,
+} from './startingEnvironment';
 import { authoredBuffer } from './authored-layers';
 import {
   ObjectStackError,
@@ -126,7 +133,7 @@ import {
 import { readErrorEnvelope } from './error-envelope';
 import { createObjectStackUploadAdapter } from './upload-adapter';
 import { recordPageNamedObjects, writeStalesRecordPage } from './recordPageStaleness';
-import { longListReadBody } from './find-request';
+import { longListReadBody, tooLongForAddress } from './find-request';
 
 /**
  * Map human-readable filter operator names produced by SDUI view configs
@@ -1029,6 +1036,9 @@ export {
   // `clearSharedDiscoveryCache` is test-only and stays off the barrel
   // (#25921); tests import it from `sharedDiscovery` directly.
 } from './sharedDiscovery';
+
+// objectstack#43217 — the console's boot waits for its environment as long.
+export { ENVIRONMENT_START_BUDGET_MS } from './startingEnvironment';
 
 /**
  * Read the cross-object atomic-batch capability from a `discovery` document
@@ -2332,6 +2342,16 @@ export interface BatchProgressEvent {
  * Event listener type for connection state changes
  */
 export type ConnectionStateListener = (event: ConnectionStateEvent) => void;
+
+/**
+ * Why the connection state is `error` when the environment did not start in
+ * time (objectstack#43217): it answered every try of a read "still starting"
+ * until the read's budget was spent.
+ */
+export interface EnvironmentStartFailure {
+  /** The error code of the last answer, when the server named one. */
+  code?: string;
+}
 
 /**
  * Event listener type for batch operation progress
@@ -3718,6 +3738,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private maxReconnectAttempts: number;
   private reconnectDelay: number;
   private reconnectAttempts: number = 0;
+  /** Reads waiting to be sent again while the environment starts ({@link sendRequest}). */
+  private readsWaitingForStart = 0;
+  /** Set once a read's wait for the environment ran out ({@link getEnvironmentStartFailure}). */
+  private environmentStartFailure: EnvironmentStartFailure | undefined;
   private baseUrl: string;
   private token?: string;
   /** One "analytics capability is missing" console line per adapter, not per widget. */
@@ -3864,11 +3888,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     // server answered" (a Response, whatever its status) can be told apart
     // from "no HTTP answer at all" (the fetch rejected), so the connection
     // state follows the requests the host already makes; see
-    // `observeServerAnswer`.
+    // `observeServerAnswer`. It is also where a read is sent again while the
+    // environment starts; see `sendRequest`.
     const transport = config.fetch || globalThis.fetch.bind(globalThis);
     this.uploadTransport = transport;
-    this.fetchImpl = (input, init) =>
-      this.observeServerAnswer(() => transport(input, init), init);
+    this.fetchImpl = (input, init) => this.sendRequest(transport, input, init);
     // objectstack-ai/objectstack#27774 — one origin for the client and for every
     // raw read below; the client joins `/api/v1/...` onto its base as given.
     const baseUrl = serverOriginOf(config.baseUrl);
@@ -4093,6 +4117,101 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * Send one request, and send a READ again while the environment starts
+   * (objectstack#43217). An environment that is still starting answers a
+   * declared 503 (`./startingEnvironment.ts`): nothing was executed, ask again
+   * after so many seconds. The adapter does that for the caller, who sees one
+   * request that took longer, and the connection state reads `waking`
+   * meanwhile. No try starts past {@link ENVIRONMENT_START_BUDGET_MS}; the last
+   * answer then reaches the caller and the state moves to `error`, with
+   * {@link getEnvironmentStartFailure} naming it.
+   *
+   * A read is a `GET`, or one of the listed `POST` routes that only read
+   * ({@link isResendableRead}). A write is never sent again: its 503 goes to the
+   * caller, whose form says the save was not executed. With
+   * `autoReconnect: false` nothing is resent, and before the first successful
+   * {@link connect} its discovery read has its own retries.
+   */
+  private async sendRequest(
+    transport: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> {
+    const send = () => this.observeServerAnswer(() => transport(input, init), init);
+    if (!this.connected || !this.autoReconnect || !isResendableRead(input, init)) return (await send()).response;
+
+    const startedAt = Date.now();
+    let waiting = false;
+    try {
+      for (;;) {
+        const { response, starting } = await send();
+        if (!starting) return response;
+        if (Date.now() - startedAt + starting.retryAfterMs >= ENVIRONMENT_START_BUDGET_MS) {
+          this.noteEnvironmentStartFailed(starting.code);
+          return response;
+        }
+        if (!waiting) {
+          waiting = true;
+          this.readsWaitingForStart++;
+        }
+        // A spent budget stands until something else is answered or the host
+        // asks again (`retryEnvironment`): the console's polling reads would
+        // otherwise take the failure away every few seconds.
+        if (!this.environmentStartFailure && this.connectionState !== 'waking') {
+          this.setConnectionState('waking');
+        }
+        await waitFor(starting.retryAfterMs, init?.signal);
+      }
+    } finally {
+      if (waiting) {
+        this.readsWaitingForStart--;
+        if (this.readsWaitingForStart === 0 && this.connectionState === 'waking') {
+          this.setConnectionState('connected');
+        }
+      }
+    }
+  }
+
+  /** A read's wait for the environment ran out. */
+  private noteEnvironmentStartFailed(code: string | undefined): void {
+    if (this.environmentStartFailure) return;
+    this.environmentStartFailure = code ? { code } : {};
+    this.setConnectionState(
+      'error',
+      new ConnectionError('the environment is still starting', undefined, code ? { code } : undefined, 503),
+    );
+  }
+
+  /**
+   * Why the state is `error`, when it is because the environment did not start
+   * within a read's budget; `undefined` for every other state and error.
+   */
+  getEnvironmentStartFailure(): EnvironmentStartFailure | undefined {
+    return this.connectionState === 'error' ? this.environmentStartFailure : undefined;
+  }
+
+  /**
+   * Ask the environment again after {@link getEnvironmentStartFailure}: one
+   * discovery read with a fresh budget. Resolves `true` once the server
+   * answers it with anything but "still starting", and `false` when that budget
+   * is spent too or nothing answers. The caller then reads its data again.
+   */
+  async retryEnvironment(): Promise<boolean> {
+    this.environmentStartFailure = undefined;
+    this.setConnectionState('waking');
+    try {
+      const response = await this.fetchImpl(`${this.baseUrl}/api/v1/discovery`, {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      });
+      return (await startingAnswerOf(response)) === undefined;
+    } catch {
+      // Unanswered: `noteServerUnanswered` has moved the state.
+      return false;
+    }
+  }
+
+  /**
    * Run one request through the adapter's fetch and let its outcome move the
    * connection state (objectui#12295). Before the first successful
    * {@link connect} this records nothing: `connect()` owns the state until
@@ -4100,7 +4219,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    *
    * - **Answered** — the fetch resolved with a Response, whatever its status.
    *   A 4xx or 5xx is an answer: the server is reachable, so it counts the
-   *   same as a 200 and ends any outage.
+   *   same as a 200 and ends any outage. The one exception is the declared
+   *   "still starting" answer (`starting` in the result): with `autoReconnect`
+   *   it leaves the state to {@link sendRequest}.
    * - **Not answered** — the fetch rejected: no HTTP answer at all (refused,
    *   reset, DNS, an offline browser). A rejection the caller asked for by
    *   aborting is not evidence about the server and records nothing.
@@ -4110,7 +4231,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private async observeServerAnswer(
     send: () => Promise<Response>,
     init?: RequestInit,
-  ): Promise<Response> {
+  ): Promise<{ response: Response; starting?: StartingAnswer }> {
     let response: Response;
     try {
       response = await send();
@@ -4118,14 +4239,19 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       if (!isCallerAbort(error, init)) this.noteServerUnanswered(error);
       throw error;
     }
-    this.noteServerAnswered();
-    return response;
+    const starting = response.status === 503 ? await startingAnswerOf(response) : undefined;
+    if (!starting || !this.autoReconnect) this.noteServerAnswered();
+    return { response, starting };
   }
 
   /** An answered request after the first connect: the server is reachable. */
   private noteServerAnswered(): void {
     if (!this.connected) return;
     this.reconnectAttempts = 0;
+    this.environmentStartFailure = undefined;
+    // While reads still wait for the environment the state says so: a route
+    // that answers without it (a sign-in read) does not end their wait.
+    if (this.readsWaitingForStart > 0 && this.connectionState === 'waking') return;
     if (this.connectionState !== 'connected') this.setConnectionState('connected');
   }
 
@@ -4339,6 +4465,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       };
       err.status = res.status;
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       throw err;
     }
 
@@ -5914,6 +6041,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       // (objectui#4408). Same precedence as the client's wrapper: the top-level
       // `code` first, then the nested envelope's.
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       err.httpStatus = res.status;
       // …and the answer's structured members, on `details`, where the client's
       // wrapper puts them (its `details` falls back to the WHOLE body when the
@@ -5955,6 +6083,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * filter / sort are translated the same way as `rawFindWithPopulate` so the
    * exported file mirrors the active list view. Returns the file as a Blob;
    * the caller triggers the browser download.
+   *
+   * A filter too long for an address goes to the same route's `POST`, which
+   * takes the same parameters in its body (objectstack#44103).
    */
   async exportDownload(resource: string, request: ExportDownloadRequest = {}): Promise<Blob> {
     const queryParams = new URLSearchParams();
@@ -6029,8 +6160,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
-   * GET `/api/v1/data/:object/export` with the given query and answer the body
-   * as a Blob. A failure throws an `Error` that carries the server's `status`
+   * GET `/api/v1/data/:object/export` with the given query, or POST that query
+   * as a JSON body when it is too long for an address, and answer the body as a
+   * Blob. A failure throws an `Error` that carries the server's `status`
    * and its ADR-0112 `code`. The one request path {@link exportDownload} and
    * {@link downloadImportTemplate} share.
    */
@@ -6039,18 +6171,26 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     queryParams: URLSearchParams,
     extraHeaders?: Record<string, string>,
   ): Promise<Blob> {
-    const url = `${this.baseUrl}/api/v1/data/${encodeURIComponent(resource)}/export?${queryParams.toString()}`;
-
+    const door = `${this.baseUrl}/api/v1/data/${encodeURIComponent(resource)}/export`;
     const headers: Record<string, string> = { ...this.getAuthHeaders(), ...extraHeaders };
+    // Every export parameter is set once, so the entries are the whole query.
+    const [url, request]: [string, RequestInit] = tooLongForAddress(queryParams)
+      ? [door, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(queryParams)),
+        }]
+      : [`${door}?${queryParams.toString()}`, { method: 'GET', headers }];
     // `credentials: 'include'` carries the session cookie for the browser
     // console (which authenticates by cookie, not a bearer token).
-    const res = await this.fetchImpl(url, { method: 'GET', headers, credentials: 'include' });
+    const res = await this.fetchImpl(url, { ...request, credentials: 'include' });
     if (!res.ok) {
       const errorBody = await res.json().catch(() => ({ message: res.statusText }));
       const envelope = readErrorEnvelope(errorBody);
       const err = new Error(envelope.message ?? res.statusText) as any;
       err.status = res.status;
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       throw err;
     }
     return await res.blob();
@@ -6279,6 +6419,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const err: any = new Error(envelope.message ?? res.statusText);
       err.status = res.status;
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       throw err;
     }
     return res.json();
@@ -6888,6 +7029,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       err.status = res.status;
       err.httpStatus = res.status;
       err.code = envelope.code;
+      Object.assign(err, envelope.retry);
       throw err;
     }
     const body = await res.json();

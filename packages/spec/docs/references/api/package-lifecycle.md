@@ -102,7 +102,7 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 | **targetPackageId** | `string` | ✅ | The new package the base was cloned into. |
 | **copied** | `{ type: string; name: string }[]` | ✅ | Every item that was copied. |
 | **failed** | `{ type: string; name: string; error: string }[]` | ✅ | Every item the clone could not copy. |
-| **notes** | `{ type: string; name: string; label?: string \| Record<string, string>; code: Enum<'form_public_link_removed'>; … }[]` | optional | What the copy changed in an item it did copy, one entry per item and change, in the order the items were written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there is nothing to say. |
+| **notes** | `{ type: string; name: string; label?: string \| Record<string, string>; code: Enum<'form_public_link_removed' \| 'webhook_switched_off'>; … }[]` | optional | What the copy changed in an item it did copy, one entry per item and change, in the order the items were written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there is nothing to say. |
 
 ### Nested Shape: `DuplicatePackageResponse.copied[number]`
 
@@ -126,7 +126,7 @@ const result = DiscardPackageDraftsResponseSchema.parse(data);
 | **type** | `string` | ✅ | Metadata type of the copied item. |
 | **name** | `string` | ✅ | Name of the copied item, as `copied` lists it. |
 | **label** | `string \| Record<string, string>` | optional | The item's own title as authored, to show in place of its name. Absent when it has none. |
-| **code** | `Enum<'form_public_link_removed'>` | ✅ | What the copy does not carry over. `form_public_link_removed`: the source form names a public address, which one form of a deployment holds, so the copied form has none and is open to no visitor until its author gives it one. The source form keeps its address. |
+| **code** | `Enum<'form_public_link_removed' \| 'webhook_switched_off'>` | ✅ | What the copy changed. `form_public_link_removed`: the source form names a public address, which one form of a deployment holds, so the copied form has none and is open to no visitor until its author gives it one. The source form keeps its address. `webhook_switched_off`: the stored source webhook does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with `isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook is unchanged. |
 | **publicLink** | `string` | optional | For `form_public_link_removed`: the link the source form keeps. |
 
 
@@ -501,6 +501,7 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **dependencies** | `Record<string, string>` | optional | The packages this package depends on, each id mapped to its version range, as its registry row's manifest declares them; absent when the row declares none. An install of the export orders it after each of them (ADR-0141 D5), and a `.custom` pair keeps the edge to its base that admits its overrides (ADR-0146 D2). |
 | **label** | `string` | optional | Display label, when the package declares one. |
 | **withheldMaps** | `{ type: 'connector'; name: string; path: Enum<'providerConfig.headers' \| 'providerConfig.defaultHeaders' \| …> }[]` | optional | Every map the export withheld WHOLE because a served read never carries it: a connector's header and environment-variable maps. The item is written with that map absent, so an import reads this list to tell an incomplete map from one the package never had, and names each one for an operator to re-enter. Positions only: no header or variable name is listed. Absence says nothing about what was withheld when the exporter predates this key; from an exporter that writes it, absence means nothing was withheld. |
+| **leftOut** | `{ type: string; count: integer; names?: string[]; reason: Enum<'connection_details' \| 'database_snapshot' \| 'customization_package' \| …> }[]` | optional | What the package holds and this export does not carry, one entry per metadata type and reason. Every other item of the package is in the export. An entry never holds a connection setting, a credential or a record. Business records, users and position assignments are not part of a package and are not listed. An install accepts the key and does not act on it. Absence says nothing about what was left out when the exporter predates this key; from an exporter that writes it, absence means no item was left out. |
 
 
 ---
@@ -518,6 +519,7 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **dependencies** | `Record<string, string>` | optional | The packages this package depends on, each id mapped to its version range, as its registry row's manifest declares them; absent when the row declares none. An install of the export orders it after each of them (ADR-0141 D5), and a `.custom` pair keeps the edge to its base that admits its overrides (ADR-0146 D2). |
 | **label** | `string` | optional | Display label, when the package declares one. |
 | **withheldMaps** | `{ type: 'connector'; name: string; path: Enum<'providerConfig.headers' \| 'providerConfig.defaultHeaders' \| …> }[]` | optional | Every map the export withheld WHOLE because a served read never carries it: a connector's header and environment-variable maps. The item is written with that map absent, so an import reads this list to tell an incomplete map from one the package never had, and names each one for an operator to re-enter. Positions only: no header or variable name is listed. Absence says nothing about what was withheld when the exporter predates this key; from an exporter that writes it, absence means nothing was withheld. |
+| **leftOut** | `{ type: string; count: integer; names?: string[]; reason: Enum<'connection_details' \| 'database_snapshot' \| 'customization_package' \| …> }[]` | optional | What the package holds and this export does not carry, one entry per metadata type and reason. Every other item of the package is in the export. An entry never holds a connection setting, a credential or a record. Business records, users and position assignments are not part of a package and are not listed. An install accepts the key and does not act on it. Absence says nothing about what was left out when the exporter predates this key; from an exporter that writes it, absence means no item was left out. |
 
 ### Nested Shape: `PackageExportManifest.withheldMaps[number]`
 
@@ -526,6 +528,15 @@ Whole-deployment export, the answer of `GET /packages/export` (`os package expor
 | **type** | `'connector'` | ✅ | Metadata type of the item whose map was withheld. |
 | **name** | `string` | ✅ | Name of the item whose map was withheld. |
 | **path** | `Enum<'providerConfig.headers' \| 'providerConfig.defaultHeaders' \| …>` | ✅ | Dot path of the withheld map inside the item. |
+
+### Nested Shape: `PackageExportManifest.leftOut[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type of the items left out, singular (e.g. `datasource`). |
+| **count** | `integer` | ✅ | How many items of the type were left out for this reason. |
+| **names** | `string[]` | optional | The names of those items. Absent when the reader may not read items of the type, and when no item has a name; an item with no name is counted and not listed. `count` always says how many. |
+| **reason** | `Enum<'connection_details' \| 'database_snapshot' \| 'customization_package' \| …>` | ✅ | Why they were left out. `connection_details`: a datasource holds the connection details of this environment, so it is set up again in the target environment. `database_snapshot`: a catalog read from a connected database, read again from the database in the target environment. `customization_package`: an install of a customization package does not accept items of this type, so they are made again in the target environment. `no_language`: a translation that does not say which language it is for. `not_supported`: this version of the export cannot carry the type. |
 
 
 ---
