@@ -28,7 +28,9 @@
  * protocol's engine at call time (the overlay cache keys its bucket on it); a
  * method is handed over as a closure that calls it on the protocol at call
  * time, so a test double or spy set on the instance is still the one the body
- * reaches. `namesWithOwnStoredRow` reads no member at all, so its method calls
+ * reaches. [#44842] The two cached reads and `primeItemActiveRows` are handed the
+ * shared host instead (`protocol-host.ts`), which is built the same way.
+ * `namesWithOwnStoredRow` reads no member at all, so its method calls
  * it directly, as `orderByFieldNames` does (cut 3). Every other reader of
  * these four methods, `protocol-save-door-refusals.ts` among them, keeps
  * calling the class method.
@@ -52,6 +54,7 @@ import {
 } from './meta-overlay-cache.js';
 import type { ObjectStackProtocolImplementation, StoredOverlayEntry } from './protocol.js';
 import { addressPackages, withRowBinding } from './protocol.js';
+import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { isPairAdjustmentType, markUnreadablePairRowItem, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
 
 /**
@@ -331,17 +334,19 @@ export async function readItemActiveRows(
  * It fills nothing, and each item reads for itself as before, when the cache is
  * off or this engine cannot license it, when the read fails (the item's own read
  * then reports the failure), and when a write retired the cache while the read
- * was in flight. `type` is the canonical spelling, as the by-name read's is.
+ * was in flight. A type is folded as every `/meta` verb folds it, and a
+ * misspelled one is refused the same way.
  */
 export async function primeItemActiveRows(
-    this: Pick<StoredOverlayReadHost, 'engine' | 'findEnvironmentRows'>,
+    host: Pick<StoredOverlayReadHost, 'engine' | 'findEnvironmentRows'>,
     request: { items: ReadonlyArray<{ type: string; name: string }> },
 ): Promise<void> {
     const ttlMs = metaOverlayCacheTtlMs();
-    const epoch = ttlMs > 0 ? readOverlayCacheGeneration(this.engine) : undefined;
+    const epoch = ttlMs > 0 ? readOverlayCacheGeneration(host.engine) : undefined;
     if (epoch === undefined) return;
     const now = Date.now();
-    const missing = request.items.filter(({ type, name }) => !hasMetaOverlayCacheEntry(this.engine, { type, name }, epoch, ttlMs, now));
+    const items = request.items.map((request) => canonicalizeMetaRequestType(request));
+    const missing = items.filter(({ type, name }) => !hasMetaOverlayCacheEntry(host.engine, { type, name }, epoch, ttlMs, now));
     // One item's read is what the item itself would send.
     if (missing.length < 2) return;
 
@@ -352,9 +357,9 @@ export async function primeItemActiveRows(
         state: 'active',
     };
     try {
-        await shareOverlayRead(this.engine, where, epoch, async () => {
-            const rows = await this.findEnvironmentRows('sys_metadata', { where, context: { isSystem: true } });
-            if (readOverlayCacheGeneration(this.engine) !== epoch) return [];
+        await shareOverlayRead(host.engine, where, epoch, async () => {
+            const rows = await host.findEnvironmentRows('sys_metadata', { where, context: { isSystem: true } });
+            if (readOverlayCacheGeneration(host.engine) !== epoch) return [];
             const byName = new Map<string, any[]>();
             for (const row of rows) {
                 const name = String(row?.name);
@@ -364,7 +369,7 @@ export async function primeItemActiveRows(
             }
             for (const { type, name } of missing) {
                 const own = (byName.get(name) ?? []).filter((row) => spellings(type).includes(String(row?.type)));
-                writeMetaOverlayCache(this.engine, { type, name }, epoch, own, ttlMs, now);
+                writeMetaOverlayCache(host.engine, { type, name }, epoch, own, ttlMs, now);
             }
             return [];
         });

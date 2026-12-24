@@ -4042,7 +4042,7 @@ export class ObjectStackProtocolImplementation implements
      * reads, ahead of {@link getMetaItem} for each: no answer changes. See {@link primeItemActiveRows}.
      */
     async primeItemRows(request: { items: ReadonlyArray<{ type: string; name: string }> }): Promise<void> {
-        return primeItemActiveRows.call(protocolHost(this), request);
+        return primeItemActiveRows(protocolHost(this), request);
     }
 
     /**

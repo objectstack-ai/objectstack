@@ -195,6 +195,16 @@ describe('[#44842] one statement for the rows of many items', () => {
         expect(await alone.protocol.readItemActiveRows('dashboard', 'home', true)).toEqual([]);
     });
 
+    it('a plural type fills the entry the item read looks up; a misspelled one is refused', async () => {
+        const h = harness(STORED);
+        await h.protocol.primeItemRows({ items: [{ type: 'pages', name: 'home' }, { type: 'dashboards', name: 'board' }] });
+        expect(h.sent).toHaveLength(1);
+        expect(await h.protocol.readItemActiveRows('page', 'home', true)).toHaveLength(3);
+        expect(h.sent).toHaveLength(1);
+        await expect(h.protocol.primeItemRows({ items: [{ type: 'objectes', name: 'board' }, { type: 'page', name: 'home' }] }))
+            .rejects.toMatchObject({ code: 'INVALID_REQUEST', status: 400 });
+    });
+
     it('two callers at the same time send it once; a repeat sends nothing', async () => {
         const h = harness(STORED, { held: true });
         const both = Promise.all([h.protocol.primeItemRows({ items: ITEMS }), h.protocol.primeItemRows({ items: [...ITEMS].reverse() })]);
