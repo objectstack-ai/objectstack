@@ -37,7 +37,6 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     'views/metadata-admin/inspectors/InspectorComboField.tsx',
     'views/metadata-admin/inspectors/ObjectFieldInspector.tsx',
     'views/metadata-admin/previews/AgentBackgroundBindDialog.tsx',
-    'views/metadata-admin/previews/AgentBatchPanel.tsx',
     'views/metadata-admin/widgets.tsx',
     'views/studio-design/DataPillar.tsx',
     'views/studio-design/FlowItemMoreMenu.tsx',

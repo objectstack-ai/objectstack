@@ -797,7 +797,7 @@ function CurrentBatch({
   );
 }
 
-const TH = 'px-4 py-2 sm:px-5 text-start text-xs font-medium text-muted-foreground';
+const TH = 'px-4 py-2 sm:px-5 text-left text-xs font-medium text-muted-foreground';
 const TD = 'px-4 py-2.5 align-top sm:px-5';
 
 function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSummary[]; locale?: string }) {
@@ -814,7 +814,7 @@ function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSumma
             <th scope="col" className={TH}>{tr('engine.agentBatch.col.startedAt', locale)}</th>
             <th scope="col" className={cn(TH, wide)}>{tr('engine.agentBatch.col.startedBy', locale)}</th>
             <th scope="col" className={TH}>{tr('engine.agentBatch.col.status', locale)}</th>
-            <th scope="col" className={cn(TH, wide, 'text-end')}>{tr('engine.agentBatch.col.records', locale)}</th>
+            <th scope="col" className={cn(TH, wide, 'text-right')}>{tr('engine.agentBatch.col.records', locale)}</th>
             <th scope="col" className={TH}>{tr('engine.agentBatch.col.outcome', locale)}</th>
           </tr>
         </thead>
@@ -829,7 +829,7 @@ function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSumma
               <td className={TD}>
                 <Pill tone={STATUS_TONE[b.status]}>{tr(STATUS_KEY[b.status], locale)}</Pill>
               </td>
-              <td className={cn(TD, wide, 'text-end tabular-nums')}>{b.total.toLocaleString(displayLocale)}</td>
+              <td className={cn(TD, wide, 'text-right tabular-nums')}>{b.total.toLocaleString(displayLocale)}</td>
               <td className={cn(TD, 'text-muted-foreground')}>
                 {tFormat(batchNotStarted(b) > 0 ? 'engine.agentBatch.outcomeNeverRun' : 'engine.agentBatch.outcome', locale, {
                   done: b.done,
