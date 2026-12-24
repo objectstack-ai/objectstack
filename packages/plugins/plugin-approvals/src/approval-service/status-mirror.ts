@@ -30,7 +30,15 @@ export interface MirrorRequestRef {
   readonly step?: string | null;
   readonly opening?: boolean;
   /** The write lands only while the field still reads this value; where it reads another, the answer says `moved`. */
-  readonly held?: { readonly value: unknown };
+  readonly held?: {
+    readonly value: unknown;
+    /**
+     * Asked where the write lost although the field reads this value, as where
+     * a read hook of the app serves another value than the one stored. `true`
+     * (the write is still the caller's to make) writes without the condition.
+     */
+    readonly stillOwn?: () => Promise<boolean>;
+  };
 }
 
 /** A write of the status mirror refused on a field the object closes on. */
