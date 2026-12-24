@@ -15,6 +15,7 @@ import {
 import { indexUnprovisionedAnchors } from './system-fields.js';
 import { validateReferenceIntegrity } from './reference-integrity-suite.js';
 import { explainRule } from './rule-explanations.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
 
 // [#22161] Slice 19: every finding of the two ids whose `fix:` line this file
 // shortened is recorded, and the hint block at the foot of the file holds each
@@ -362,6 +363,21 @@ describe('validatePageFieldBindings — the field a section heading counts (#230
     expect(findings.filter((f) => f.rule === PAGE_SECTION_COUNT_NOT_MULTI_VALUE).map((f) => f.severity))
       .toEqual(['error']);
   });
+
+  // [#44030] The section still draws, so a page save is not refused over its count.
+  it('comes back from a page save as advice, with the names its sentence needs', () => {
+    for (const [field, rule] of [['ghost', PAGE_FIELD_UNKNOWN], ['status', PAGE_SECTION_COUNT_NOT_MULTI_VALUE]] as const) {
+      const page = pageWith([{
+        type: 'record:details',
+        properties: { sections: [{ label: '{{ count }} items', fields: ['tags'], count: { field } }] },
+      }]);
+      const door = runRuntimeAuthoringRules({ type: 'page', item: page, context: { objects: countStack().objects } });
+      expect(door.errors, field).toEqual([]);
+      expect(door.advisories.map((f) => [f.rule, f.severity, f.path, f.userTextParams]), field).toEqual([
+        [rule, 'warning', COUNT_PATH, { page: 'lead_detail', block: 'record:details', object: 'crm_lead', field }],
+      ]);
+    }
+  });
 });
 
 describe('validatePageFieldBindings — related lists bind the related object', () => {
@@ -429,7 +445,7 @@ describe('validatePageFieldBindings — a related list splits its child and pare
       properties: { relationshipField: 'region', relationshipValueField: 'amount', columns: ['name', 'status'] },
     })).toEqual([[
       PAGE_FIELD_UNKNOWN,
-      'warning',
+      'error',
       `${LIST}.columns[1]`,
       expect.stringContaining('field "status" is not a field on object "crm_account"'),
     ]]);
@@ -483,7 +499,7 @@ describe('validatePageFieldBindings — a related list splits its child and pare
       properties: { objectName: 'crm_account', relationshipField: 'region', relationshipValueField: 'amount', columns: ['status'] },
     })).toEqual([[
       PAGE_FIELD_UNKNOWN,
-      'warning',
+      'error',
       `${LIST}.columns[0]`,
       expect.stringContaining('field "status" is not a field on object "crm_account"'),
     ]]);
@@ -659,17 +675,287 @@ describe('validatePageFieldBindings — binding precedence and traversal', () =>
   });
 });
 
+// [#44030] The page's object-bound blocks, one row per property: what a name the
+// object lacks does there, as measured in the running Console. `error` = the
+// block's read is answered `400 INVALID_FIELD`; `warning` = the block draws.
+describe('validatePageFieldBindings — a page block naming a field its object lacks (#44030)', () => {
+  const G = 'ghost';
+  const RULES = [{ field: G, operator: 'equals', value: 'x' }];
+  const lead = (extra: Record<string, unknown>) => ({ objectName: 'crm_lead', ...extra });
+  const bound = { object: 'crm_lead' };
+  const list = (extra: Record<string, unknown>) => ({ data: { provider: 'object', object: 'crm_lead' }, columns: ['name'], ...extra });
+  const line = (extra: Record<string, unknown>) => ({ childObject: 'crm_lead', relationshipField: 'account', columns: [{ name: 'name' }], ...extra });
+  const detail = (extra: Record<string, unknown>) =>
+    ({ objectName: 'crm_account', details: [{ childObject: 'crm_lead', relationshipField: 'account', ...extra }] });
+  const byStatus = { grouping: { fields: [{ field: 'status' }] } };
+  /** `[type, properties, the path under properties]`. */
+  type Row = [type: string, properties: Record<string, unknown>, at: string, node?: Record<string, unknown>];
+  const run = ([type, properties, , node]: Row) => validatePageFieldBindings({
+    ...baseStack(), pages: [pageWith([{ type, properties, ...node }], { object: 'crm_account' })],
+  });
+  const at = (path: string) => `pages[0].regions[0].components[0].${path}`;
+  const named = (rows: Row[]) => rows.map((row) => [`${row[0]} ${row[2]}${row[1].type ? ` (${row[1].type as string})` : ''}`, row] as const);
+
+  const REFUSED: Row[] = [
+    ['object-grid', lead({ columns: ['name', G] }), 'columns[1]'],
+    ['object-grid', lead({ columns: [{ field: G }] }), 'columns[0].field'],
+    ['object-grid', lead({ fields: [G] }), 'fields[0]'],
+    ['object-grid', lead({ filter: RULES }), 'filter[0].field'],
+    ['object-grid', lead({ filter: [{ or: [{ field: 'status', operator: 'equals', value: 'x' }, ...RULES] }] }), 'filter[0].or[1].field'],
+    ['object-grid', lead({ filter: [G, '=', 'x'] }), 'filter[0]'],
+    ['object-grid', lead({ searchableFields: [G] }), 'searchableFields[0]'],
+    ['object-grid', lead({ grouping: { fields: [{ field: G }] } }), 'grouping.fields[0].field'],
+    ['object-grid', lead({ grouping: { fields: [{ field: 'status', orderBy: G }] } }), 'grouping.fields[0].orderBy'],
+    ['object-grid', lead({ ...byStatus, aggregations: [{ field: G, type: 'sum' }] }), 'aggregations[0].field'],
+    ['object-grid', lead({ columns: [{ field: 'name', summary: { type: 'count_unique', field: G } }] }), 'columns[0].summary.field'],
+    ['object-grid', { data: { provider: 'object', object: 'crm_lead' }, columns: [G] }, 'columns[0]'],
+    ['object-metric', lead({ aggregate: { function: 'sum', field: G } }), 'aggregate.field'],
+    ['object-metric', lead({ aggregate: { function: 'count', groupBy: G } }), 'aggregate.groupBy'],
+    ['object-metric', lead({ aggregate: { function: 'count', groupBy: { field: G, dateGranularity: 'month' } } }), 'aggregate.groupBy.field'],
+    ['object-metric', lead({ filter: RULES }), 'filter[0].field'],
+    ['object-metric', lead({ drillDown: { enabled: true, columns: [G] } }), 'drillDown.columns[0]'],
+    ...['object-kanban', 'object-calendar', 'object-gantt', 'object-map', 'object-tree', 'object-timeline']
+      .map((type): Row => [type, lead({ filter: RULES }), 'filter[0].field']),
+    ['list-view', list({ columns: [{ field: G }] }), 'columns[0].field'],
+    ['list-view', list({ filter: RULES }), 'filter[0].field'],
+    ['list-view', list({ grouping: { fields: [{ field: G }] } }), 'grouping.fields[0].field'],
+    ['list-view', list({ type: 'grid', grouping: { fields: [{ field: 'status', orderBy: G }] } }), 'grouping.fields[0].orderBy'],
+    ['list-view', list({ type: 'kanban', kanban: { groupByField: G } }), 'kanban.groupByField'],
+    ['list-view', list({ type: 'calendar', calendar: { startDateField: G } }), 'calendar.startDateField'],
+    ['list-view', list({ type: 'calendar', calendar: { endDateField: G } }), 'calendar.endDateField'],
+    ['list-view', list({ type: 'timesheet', timesheet: { dateField: G } }), 'timesheet.dateField'],
+    ['list-view', list({ type: 'gallery', searchableFields: [G] }), 'searchableFields[0]'],
+    ['list-view', list({ type: 'map', userFilters: { element: 'tabs', tabs: [{ filter: RULES }] } }), 'userFilters.tabs[0].filter[0].field'],
+    ['element:number', { aggregate: 'sum', field: G }, 'field', { dataSource: bound }],
+    ['record:related_list', lead({ columns: [G] }), 'columns[0]'],
+    ['record:related_list', lead({ filter: RULES }), 'filter[0].field'],
+    ['record:related_list', lead({ relationshipField: G }), 'relationshipField'],
+    ['record:related_list', lead({ add: { picker: { object: 'crm_account', filter: RULES } } }), 'add.picker.filter[0].field'],
+    ['record:related_list', lead({ parentDataSource: { object: 'crm_account', filter: RULES } }), 'parentDataSource.filter[0].field'],
+    ['record:line_items', line({ relationshipField: G }), 'relationshipField'],
+    ['record:line_items', line({ filter: RULES }), 'filter[0].field'],
+    ['record:reference_rail', { entries: [{ objectName: 'crm_lead', relationshipField: G }] }, 'entries[0].relationshipField'],
+  ];
+
+  it.each(named(REFUSED))('refuses %s', (_label, row) => {
+    const findings = run(row);
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([[PAGE_FIELD_UNKNOWN, 'error', at(`properties.${row[2]}`)]]);
+    // The block, the property and the field, in one sentence an author can act on.
+    expect(findings[0].where).toBe(`page "lead_detail" · ${row[0]}`);
+    expect(findings[0].message).toMatch(/^`[A-Za-z_.]+`: field "ghost" is not a field on object "crm_(lead|account)" — the server refuses/);
+    expect(findings[0].userTextParams).toBeUndefined();
+  });
+
+  it.each([
+    'object-grid', 'object-metric', 'object-kanban', 'object-calendar', 'object-gantt', 'object-map', 'object-timeline',
+    'list-view', 'element:number', 'element:repeater', 'element:record_picker', 'record:related_list', 'record:line_items',
+  ])('refuses the node\'s dataSource.filter on %s', (type) => {
+    const findings = run([type, {}, '', { dataSource: { object: 'crm_lead', filter: RULES } }]);
+    expect(findings.map((f) => [f.severity, f.path])).toEqual([['error', at('dataSource.filter[0].field')]]);
+  });
+
+  // These read nothing by it: the block answers the same with and without.
+  it.each(['object-tree', 'object-form', 'object-master-detail-form'])('leaves dataSource.filter alone on %s, which ignores it', (type) => {
+    expect(run([type, {}, '', { dataSource: { object: 'crm_lead', filter: RULES } }])).toEqual([]);
+  });
+
+  const layout = (key: string, names: string): Row[] => names.split(' ')
+    .flatMap((name): Row[] => [[`object-${key}`, lead({ [key]: { [name]: G } }), `${key}.${name}`], ['list-view', list({ type: key, [key]: { [name]: G } }), `${key}.${name}`]]);
+  const WARNED: Row[] = [
+    ['object-grid', lead({ columns: [{ field: 'name', prefix: { field: G } }] }), 'columns[0].prefix.field'],
+    ['object-grid', lead({ rowColor: { field: G } }), 'rowColor.field'],
+    ['object-grid', lead({ aggregations: [{ field: G, type: 'sum' }] }), 'aggregations[0].field'],
+    ['object-grid', lead({ ...byStatus, aggregations: [{ field: G, type: 'count' }] }), 'aggregations[0].field'],
+    ['object-metric', lead({ aggregate: { function: 'count', field: G } }), 'aggregate.field'],
+    ...['groupBy', 'cardTitle', 'titleField', 'swimlaneField', 'coverImageField'].map((key): Row => ['object-kanban', lead({ [key]: G }), key]),
+    ['object-kanban', lead({ cardFields: [G] }), 'cardFields[0]'],
+    ['object-kanban', lead({ grouping: { fields: [{ field: G }] } }), 'grouping.fields[0].field'],
+    ...layout('gantt', 'startDateField endDateField titleField progressField dependenciesField colorField parentField typeField '
+      + 'baselineStartField baselineEndField groupByField assigneeField effortField borderColorField lockField objectField'),
+    ['object-gantt', lead({ gantt: { tooltipFields: [G] } }), 'gantt.tooltipFields[0]'],
+    ['object-gantt', lead({ gantt: { quickFilters: [{ field: G }] } }), 'gantt.quickFilters[0].field'],
+    ...layout('timeline', 'startDateField endDateField titleField groupByField colorField'),
+    ...layout('map', 'latitudeField longitudeField locationField titleField descriptionField'),
+    ...layout('tree', 'parentField labelField'),
+    ['object-tree', lead({ tree: { fields: [G] } }), 'tree.fields[0]'],
+    ...layout('calendar', 'titleField colorField allDayField'),
+    ['object-calendar', lead({ calendar: { startDateField: G } }), 'calendar.startDateField'],
+    ['object-calendar', lead({ calendar: { endDateField: G } }), 'calendar.endDateField'],
+    ['object-timeline', lead({ descriptionField: G }), 'descriptionField'],
+    ...['title', 'date', 'description', 'variant'].map((key): Row => ['object-timeline', lead({ mapping: { [key]: G } }), `mapping.${key}`]),
+    ['object-form', lead({ fields: [G] }), 'fields[0]'],
+    ['object-form', lead({ sections: [{ fields: ['name', { field: G }] }] }), 'sections[0].fields[1].field'],
+    ['object-form', lead({ initialValues: { [G]: 1 } }), 'initialValues.ghost'],
+    ['object-master-detail-form', lead({ fields: [G] }), 'fields[0]'],
+    ['object-master-detail-form', lead({ sections: [{ fields: [G] }] }), 'sections[0].fields[0]'],
+    ['object-master-detail-form', detail({ columns: [{ name: G }] }), 'details[0].columns[0].name'],
+    ['object-master-detail-form', detail({ formFields: [G] }), 'details[0].formFields[0]'],
+    ['object-master-detail-form', detail({ amountField: G }), 'details[0].amountField'],
+    ['object-master-detail-form', detail({ relationshipField: G }), 'details[0].relationshipField'],
+    ['object-master-detail-form', detail({ totalField: G }), 'details[0].totalField'],
+    ['list-view', list({ userFilters: { element: 'dropdown', fields: [{ field: G }] } }), 'userFilters.fields[0].field'],
+    ['list-view', list({ rowColor: { field: G } }), 'rowColor.field'],
+    ['list-view', list({ hiddenFields: [G] }), 'hiddenFields[0]'],
+    ['list-view', list({ fieldOrder: [G] }), 'fieldOrder[0]'],
+    ['list-view', list({ columns: [{ field: 'name', summary: { type: 'sum', field: G } }] }), 'columns[0].summary.field'],
+    // The grid layout draws no search box and no tabs, and the others group nothing.
+    ['list-view', list({ searchableFields: [G] }), 'searchableFields[0]'],
+    ['list-view', list({ userFilters: { element: 'tabs', tabs: [{ filter: RULES }] } }), 'userFilters.tabs[0].filter[0].field'],
+    ['list-view', list({ type: 'gallery', grouping: { fields: [{ field: G }] } }), 'grouping.fields[0].field'],
+    // A layout the view does not draw reads nothing.
+    ['list-view', list({ type: 'grid', calendar: { startDateField: G } }), 'calendar.startDateField'],
+    ['list-view', list({ type: 'kanban', kanban: { groupByField: 'status', columns: [G] } }), 'kanban.columns[0]'],
+    ['list-view', list({ type: 'kanban', kanban: { groupByField: 'status', summary: { type: 'sum', field: G } } }), 'kanban.summary.field'],
+    ['list-view', list({ type: 'gallery', gallery: { visibleFields: [G] } }), 'gallery.visibleFields[0]'],
+    ['list-view', list({ type: 'timesheet', timesheet: { rowFields: [G] } }), 'timesheet.rowFields[0]'],
+    ['element:number', { aggregate: 'count', field: G }, 'field', { dataSource: bound }],
+    ['element:repeater', { titleField: G }, 'titleField', { dataSource: bound }],
+    ['element:repeater', { fields: ['name', { field: G }] }, 'fields[1].field', { dataSource: bound }],
+    ['element:record_picker', { labelField: G }, 'labelField', { dataSource: bound }],
+    ['element:record_picker', { valueField: G }, 'valueField', { dataSource: bound }],
+    ['record:related_list', lead({ relationshipValueField: G }), 'relationshipValueField'],
+    ['record:related_list', lead({ add: { linkField: G, picker: { object: 'crm_account' } } }), 'add.linkField'],
+    ['record:related_list', lead({ add: { picker: { object: 'crm_account', valueField: G } } }), 'add.picker.valueField'],
+    ['record:related_list', lead({ redactFields: [G] }), 'redactFields[0]'],
+    ['record:highlights', { fields: ['name'], redactFields: [G] }, 'redactFields[0]'],
+    ['record:line_items', line({ columns: [{ name: G }] }), 'columns[0].name'],
+    ['record:line_items', line({ amountField: G }), 'amountField'],
+    ['record:line_items', line({ totalField: G }), 'totalField'],
+    ['record:reference_rail', { entries: [{ objectName: 'crm_lead', relationshipField: 'account', displayField: G }] }, 'entries[0].displayField'],
+  ];
+
+  it.each(named(WARNED))('warns on %s, which still draws', (_label, row) => {
+    const findings = run(row);
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([[PAGE_FIELD_UNKNOWN, 'warning', at(`properties.${row[2]}`)]]);
+    expect(findings[0].message).toContain('the block still ');
+    expect(findings[0].userTextParams).toMatchObject({ page: 'lead_detail', block: row[0], field: G });
+  });
+
+  it('names the nearest field in the fix', () => {
+    const [finding] = run(['object-grid', lead({ columns: ['statsu'] }), '']);
+    expect(finding.hint).toBe('Fix the field name, or add "statsu" to crm_lead. Did you mean "status"?');
+  });
+
+  it('judges the page\'s own reads: interfaceConfig and the bound record', () => {
+    const findings = validatePageFieldBindings({
+      ...baseStack(),
+      pages: [
+        { name: 'p', interfaceConfig: { source: 'crm_lead', columns: [G], filterBy: RULES, userFilters: { fields: [{ field: G }], tabs: [{ filter: RULES }] } } },
+        { name: 'q', type: 'app', record: { object: 'crm_lead', filter: RULES } },
+      ],
+    });
+    expect(findings.map((f) => [f.severity, f.path])).toEqual([
+      ['error', 'pages[0].interfaceConfig.columns[0]'],
+      ['error', 'pages[0].interfaceConfig.filterBy[0].field'],
+      ['error', 'pages[0].interfaceConfig.userFilters.tabs[0].filter[0].field'],
+      ['warning', 'pages[0].interfaceConfig.userFilters.fields[0].field'],
+      ['error', 'pages[1].record.filter[0].field'],
+    ]);
+  });
+
+  // No author can write this value any more: `ViewDataSchema` retired it. A page
+  // stored before that still carries it, and its rows have no object to judge.
+  const RETIRED_API = 'api';
+
+  // Names that are not the block's object's fields, or that this pass cannot see.
+  it.each<[string, Row]>([
+    ['every slot naming a real field', ['object-grid', lead({ columns: ['name', { field: 'status' }], filter: [{ field: 'amount', operator: 'gt', value: 1 }], ...byStatus }), '']],
+    ['a system field', ['object-grid', lead({ columns: ['created_at', 'id'], filter: [{ field: 'owner_id', operator: 'equals', value: '{current_user_id}' }] }), '']],
+    ['a relationship path', ['object-grid', lead({ columns: ['account.ghost'] }), '']],
+    ['a filter value and a placeholder', ['object-grid', lead({ filter: [{ field: 'status', operator: 'equals', value: '{ghost}' }] }), '']],
+    ['rows written into the page', ['object-grid', { columns: [G], data: { provider: 'value', items: [{ [G]: 1 }] } }, '']],
+    ['rows an API answers', ['object-grid', { columns: [G], data: { provider: RETIRED_API, read: { url: '/x' } } }, '']],
+    ['a board fed inline', ['object-kanban', lead({ groupBy: G, data: [{ [G]: 1 }] }), '']],
+    ['static rows', ['object-map', lead({ map: { locationField: G }, staticData: [{ [G]: 1 }] }), '']],
+    ['timeline entries written inline', ['object-timeline', lead({ timeline: { titleField: G }, items: [{ title: 'a' }] }), '']],
+    ['an object outside this stack', ['object-grid', { objectName: 'other_pkg_thing', columns: [G], filter: RULES }, '']],
+    ['a control the form defines inline', ['object-form', lead({ fields: ['name', G], customFields: [{ name: G, type: 'input' }], initialValues: { [G]: 1 } }), '']],
+    ['a control a section defines inline', ['object-form', lead({ sections: [{ fields: [{ name: G, type: 'input' }] }] }), '']],
+    ['a computed line column', ['record:line_items', line({ columns: [{ name: G, computed: true, expr: 'record.amount * 2' }] }), '']],
+    ['the page sort, which the sort rule judges', ['object-grid', lead({ sort: [{ field: G, order: 'asc' }] }), '']],
+  ])('is silent on %s', (_label, row) => {
+    expect(run(row)).toEqual([]);
+  });
+
+  it('is silent on an object that declares no field map, whose columns resolve at runtime', () => {
+    expect(validatePageFieldBindings({
+      objects: [{ name: 'remote_thing' }],
+      pages: [pageWith([{ type: 'object-grid', properties: { objectName: 'remote_thing', columns: [G], filter: RULES } }])],
+    })).toEqual([]);
+  });
+
+  // One row per way two bindings can disagree. `region` is on crm_account only,
+  // so a row is silent exactly when crm_account is the object that is judged.
+  const RIGHT = 'crm_account';
+  const WRONG = 'crm_lead';
+  const byRegion = [{ field: 'region', operator: 'equals', value: 'x' }];
+  const provider = (object: string) => ({ provider: 'object', object });
+  it.each<[string, Row]>([
+    ...['object-grid', 'object-gantt', 'object-map'].flatMap((type): [string, Row][] => [
+      [`${type}: data.object before dataSource`, [type, { objectName: WRONG, data: provider(RIGHT), filter: byRegion }, '', { dataSource: { object: WRONG } }]],
+      [`${type}: dataSource before objectName`, [type, { objectName: WRONG, filter: byRegion }, '', { dataSource: { object: RIGHT } }]],
+      [`${type}: its own objectName`, [type, { objectName: RIGHT, filter: byRegion }, '']],
+    ]),
+    ['object-tree: data.object before objectName', ['object-tree', { objectName: WRONG, data: provider(RIGHT), filter: byRegion }, '']],
+    // The tree never reads the node's binding.
+    ['object-tree: objectName, whatever dataSource says', ['object-tree', { objectName: RIGHT, filter: byRegion }, '', { dataSource: { object: WRONG } }]],
+    // The binding is written onto the key a list view's data only fills when empty.
+    ['list-view: dataSource before data.object', ['list-view', { data: provider(WRONG), columns: ['region'], filter: byRegion }, '', { dataSource: { object: RIGHT } }]],
+    ['list-view: data.object alone', ['list-view', { data: provider(RIGHT), columns: ['region'] }, '']],
+    ...['object-metric', 'object-kanban', 'object-calendar', 'object-timeline', 'record:related_list'].map((type): [string, Row] =>
+      [`${type}: dataSource before objectName`, [type, { objectName: WRONG, filter: byRegion }, '', { dataSource: { object: RIGHT } }]]),
+    ['object-form: dataSource before objectName', ['object-form', { objectName: WRONG, fields: ['region'] }, '', { dataSource: { object: RIGHT } }]],
+    ['record:line_items: dataSource before childObject', ['record:line_items', { childObject: WRONG, filter: byRegion }, '', { dataSource: { object: RIGHT } }]],
+  ])('takes the object the block really reads, %s', (_label, row) => {
+    expect(run(row)).toEqual([]);
+    // Control: with the two objects swapped the same row is judged, and refused or warned.
+    const swap = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null)
+      .replace(/crm_account|crm_lead/g, (name) => (name === RIGHT ? WRONG : RIGHT))) as unknown;
+    expect(run([row[0], swap(row[1]) as Row[1], '', (swap(row[3]) ?? undefined) as Row[3]]).map((f) => f.rule))
+      .toContain(PAGE_FIELD_UNKNOWN);
+  });
+
+  it('judges no page object for a block that names none', () => {
+    // The page's object is not a grid's: it names its own or reads nothing.
+    expect(run(['object-grid', { columns: [G] }, ''])).toEqual([]);
+  });
+
+  it('keeps an element with no object of its own at the advisory grade, against the page\'s object', () => {
+    expect(run(['element:number', { aggregate: 'sum', field: G }, '']).map((f) => f.severity)).toEqual(['warning']);
+  });
+
+  it('warns, never refuses, on a column an external object does not store', () => {
+    const findings = validatePageFieldBindings({
+      objects: [{ name: 'ext_customer', external: { remoteName: 'customers' }, fields: { email: { type: 'text' } } }],
+      pages: [pageWith([{ type: 'object-grid', properties: { objectName: 'ext_customer', columns: ['owner_id'], filter: [{ field: 'owner_id', operator: 'equals', value: 'x' }] } }])],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[PAGE_FIELD_UNPROVISIONED, 'warning'], [PAGE_FIELD_UNPROVISIONED, 'warning']]);
+  });
+
+  // The two doors: `os validate` runs the whole suite, a page save the members
+  // that declare `page`.
+  it('reaches `os validate` and the page save alike', () => {
+    const page = pageWith([
+      { type: 'object-grid', properties: lead({ columns: [G] }) },
+      { type: 'object-kanban', properties: lead({ groupBy: G }) },
+    ]);
+    const mine = (findings: readonly { rule: string; severity: string }[]) =>
+      findings.filter((f) => f.rule === PAGE_FIELD_UNKNOWN).map((f) => f.severity);
+    expect(mine(validateReferenceIntegrity({ ...baseStack(), pages: [page] }))).toEqual(['error', 'warning']);
+    const door = runRuntimeAuthoringRules({ type: 'page', item: page, context: { objects: baseStack().objects } });
+    expect([mine(door.errors), mine(door.advisories)]).toEqual([['error'], ['warning']]);
+  });
+});
+
 describe('validatePageFieldBindings — false-positive floor', () => {
-  // `record:line_items` has a `ComponentPropsMap` row since #21142, but this
-  // rule's own descriptor table (`COMPONENT_FIELD_SPECS`) does not carry it, so
-  // the rule skips it — which is what this pins. Its props are the props
-  // gate's to judge.
-  it('skips a component type its descriptor table does not carry', () => {
+  // The type universe is open: a type no table carries is skipped, whatever its
+  // props are called.
+  it('skips a component type its descriptor tables do not carry', () => {
     const findings = validatePageFieldBindings({
       ...baseStack(),
       pages: [pageWith([
         {
-          type: 'record:line_items',
+          type: 'acme:line_items',
           properties: { childObject: 'crm_account', amountField: 'whatever', columns: [{ field: 'nope' }] },
         },
       ])],
