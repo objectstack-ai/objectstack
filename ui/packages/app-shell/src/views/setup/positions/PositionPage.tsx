@@ -63,6 +63,7 @@ import { MEMBER_OBJECT, MEMBER_PAGE_SIZE, MEMBER_POSITION_FIELD, memberRowsOf, t
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
+import { HeaderAssistantGroup } from '../HeaderAssistantGroup.js';
 import { UpgradeNoticeBanner } from '../upgradeNotices/UpgradeNoticeBanner.js';
 
 function introOf(
@@ -221,6 +222,7 @@ export function PositionPage(): React.ReactElement {
             </Link>
             <span className="text-muted-foreground"> /</span>
           </nav>
+          <HeaderAssistantGroup className="ms-auto shrink-0" />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-semibold" data-testid="position-page-title">

@@ -239,6 +239,60 @@ through. An analytics answer carries no `hasMore`, so one that names no `limit`
 and would answer more rows than the default page runs one row past the default
 and is refused with `MAX_RECORDS_EXCEEDED` rather than cut.
 
+#### An export may carry a field of the related record
+
+`GET /data/:object/export` and `POST /data/:object/export` write the records of a
+list to a `csv`, `xlsx` or `json` file. Their `fields` parameter names the
+columns, and a name may be `<lookup>.<field>`, one field of the related record:
+
+```http
+GET /api/v1/data/opportunity/export?format=csv&fields=name,account,account.industry
+```
+
+```http
+POST /api/v1/data/opportunity/export
+{ "format": "csv", "fields": ["name", "account", "account.industry"] }
+```
+
+Both answer alike:
+
+- The lookup holds one record (`lookup` or `master_detail`, not `multiple`) and
+  does not point at a user. The field is declared on the related object and is
+  not itself a reference.
+- `csv` and `xlsx` write the value as the related object's own field is written
+  (an option by its label, for example) and head it with both labels, such as
+  `Account › Industry`. `json` carries it under the dotted name.
+- With no value to write, the cell is empty in `csv` and `xlsx` and `null` in
+  `json`. A related record the caller may not read gives the same.
+- A related column needs the export permission of its own object, beside that of
+  the exported object. A caller who may read the related object but not export it
+  gets `403 EXPORT_NOT_PERMITTED` before any row is written, and no file. The
+  answer names the related object in `object` and the column in `column`. Leave
+  the column out and the export runs. The lookup itself (`account`) needs no
+  second permission: it writes the related record's name.
+- The same holds for a related object whose own API settings switch its export
+  off: the export answers what a direct export of that object does
+  (`404 OBJECT_API_DISABLED` for `enable.apiEnabled: false`,
+  `405 OBJECT_API_METHOD_NOT_ALLOWED` for `enable.apiMethods` without the
+  export) and names the column in `column`.
+- Any other dotted name answers `400 INVALID_FIELD`, before any row is written,
+  and names it in `error.details.column`. That includes `account.id`, unless
+  the related object declares an `id` field of its own.
+- A name the caller may not see is answered like a name that is not there: with
+  an empty column. In `csv` and `xlsx` it is headed by the lookup's label, or its
+  name in words where the caller may not read the lookup, then by the field's name
+  in words: `account.tax_no` gives `Account › Tax no`. `json` carries the name as
+  written. The `400` for a name that is not declared goes only to a caller who may
+  read every field of the object it is looked up on, the related object for a
+  field and the exported one for a lookup.
+- When the security service gives no answer on what the caller may read, the name
+  counts as one the caller may not see. When the service raises a fault instead,
+  the request fails with `503 SERVICE_UNAVAILABLE` before any row is written, and
+  there is no file. A fault that the service itself answers as a no cannot be told
+  from a no: it gives the empty column.
+
+The export's `filter` and `orderby` do not take the dotted form.
+
 ### `GET /data/:object/:id`
 
 Get a single record by ID. Only `select` and `expand` query parameters are allowed; any other parameter is refused `400 VALIDATION_ERROR`, and the message names it and lists the two accepted ones.
@@ -672,7 +726,7 @@ permission, see [permission sets](/docs/permissions/permission-sets).
 | `filter` | The filter as JSON, in the shapes the list endpoint takes |
 | `search`, `searchFields` | A full-text term, and the comma list of fields it scans |
 | `orderby` | `field:asc,other:desc`, or that sort as JSON |
-| `fields` | A comma list of columns, in order. Default: the visible fields the caller may read |
+| `fields` | A comma list of columns, in order; one may be [a field of the related record](#an-export-may-carry-a-field-of-the-related-record). Default: the visible fields the caller may read |
 | `limit` | The most rows to write. Default 10,000, at most 50,000 |
 | `page` | How many rows the server reads at a time. It never changes the file |
 | `header` | `false` leaves out the header row (`csv` and `xlsx`) |
