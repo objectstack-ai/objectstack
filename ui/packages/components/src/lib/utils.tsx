@@ -9,7 +9,7 @@
 import { clsx, type ClassValue } from "clsx"
 import { extendTailwindMerge } from "tailwind-merge"
 import { SchemaRenderer } from "@object-ui/react"
-import type { BaseSchema } from "@object-ui/types"
+import type { DeclaredNode } from "@object-ui/types"
 import React from "react"
 import { OverlayTriggerNode } from "./overlay-trigger-node"
 
@@ -181,7 +181,7 @@ export function renderTriggerSlot(
   return renderNodeSlot(only, (present) =>
     typeof present === 'object' && !Array.isArray(present) ? (
       <Trigger asChild>
-        <OverlayTriggerNode schema={present as BaseSchema} />
+        <OverlayTriggerNode schema={present as DeclaredNode} />
       </Trigger>
     ) : (
       <Trigger asChild={false}>{renderChildren(present)}</Trigger>

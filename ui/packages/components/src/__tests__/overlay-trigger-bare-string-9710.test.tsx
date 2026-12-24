@@ -82,8 +82,8 @@
  *    never once been observed failing.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import { SchemaRenderer } from '@object-ui/react';
@@ -457,3 +457,140 @@ describe('overlay triggers: every block declaring a `trigger` slot (objectui#971
     expect(named(rows, (row) => row.erroredOut)).toEqual([NINTH_CANONICAL]);
   });
 });
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * The element behind an authored trigger (objectstack#44397)
+ * ───────────────────────────────────────────────────────────────────────── */
+
+const LATE_TYPE = 'late-trigger';
+const POPPER = '[data-radix-popper-content-wrapper]';
+/** Where Radix keeps a popper that has no anchor: above the page. */
+const NOT_PLACED = 'translate(0, -200%)';
+
+const button = { type: 'button', label: ELEMENT_LABEL };
+/** `flex` hands no ref on; `button` does. */
+const box = { type: 'flex', children: [button] };
+/** `badge` spreads every prop it is given; `button` lets a short list through. */
+const badge = { type: 'badge', label: ELEMENT_LABEL };
+
+function OpenBlock({ type, trigger, open }: { type: string; trigger: unknown; open?: boolean }) {
+  const content = type.endsWith('tooltip') ? 'Inside' : [{ type: 'text', content: 'Inside' }];
+  const schema = {
+    type,
+    trigger,
+    content,
+    items: [{ label: 'Inside' }],
+    delayDurationMs: 0,
+    openDelayMs: 0,
+    ...(open ? { defaultOpen: true } : {}),
+  };
+  return <SchemaRenderer schema={schema as never} />;
+}
+
+const drawn = (type: string) => document.querySelector(`[data-obj-type="${type}"]`)!;
+const popper = () => document.querySelector<HTMLElement>(POPPER);
+
+describe('an authored trigger hands its element to the primitive (objectstack#44397)', () => {
+  /** Every element that was measured. A popper measures its anchor to place itself. */
+  let measured: { mock: { contexts: unknown[] } };
+  beforeEach(() => {
+    measured = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    ComponentRegistry.unregister(LATE_TYPE, NINTH_NAMESPACE);
+  });
+
+  it.each([
+    ['button', button],
+    ['flex', box],
+  ])('places the content of every anchored block by the element of a `%s` trigger', async (name, trigger) => {
+    const anchored: string[] = [];
+    const lost: string[] = [];
+    for (const { type } of triggerBlocks()) {
+      cleanup();
+      measured.mock.contexts.length = 0;
+      render(<OpenBlock type={type} trigger={trigger} open />);
+      if (!popper()) continue; // A dialog, or a menu that opens at the pointer.
+      anchored.push(type);
+      await act(async () => {});
+      const placed = popper()!.style.transform !== NOT_PLACED;
+      if (!placed || !measured.mock.contexts.includes(drawn(name))) lost.push(type);
+    }
+
+    expect(anchored).toEqual(expect.arrayContaining(['ui:dropdown-menu', 'ui:hover-card', 'ui:popover', 'ui:tooltip']));
+    expect(lost).toEqual([]);
+  });
+
+  it.each([
+    ['dropdown-menu', 'button', button, 'pointerDown'],
+    ['dropdown-menu', 'badge', badge, 'pointerDown'],
+    ['tooltip', 'button', button, 'pointerMove'],
+    ['tooltip', 'badge', badge, 'pointerMove'],
+    ['hover-card', 'button', button, 'pointerEnter'],
+    ['hover-card', 'badge', badge, 'pointerEnter'],
+    ['popover', 'button', button, 'click'],
+  ] as const)('a `%s` opens from its `%s` trigger', async (type, name, trigger, gesture) => {
+    render(<OpenBlock type={type} trigger={trigger} />);
+    expect(popper()).toBeNull();
+
+    // `pointerenter` does not bubble, so testing-library sends `pointerover`,
+    // which only React turns into it.
+    if (gesture === 'pointerEnter') act(() => void drawn(name).dispatchEvent(new Event('pointerenter')));
+    else fireEvent[gesture](drawn(name), { button: 0 });
+
+    await waitFor(() => expect(popper()).not.toBeNull());
+  });
+
+  it('a second press closes the menu: each handler runs once', () => {
+    render(<OpenBlock type="dropdown-menu" trigger={button} />);
+    fireEvent.pointerDown(drawn('button'), { button: 0 });
+    expect(drawn('button').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.pointerDown(drawn('button'), { button: 0 });
+    expect(drawn('button').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('follows a trigger whose renderer arrives late, and one that draws another element', async () => {
+    let arrive = () => {};
+    ComponentRegistry.registerLazy(
+      LATE_TYPE,
+      () =>
+        new Promise<void>((resolve) => {
+          arrive = () => {
+            ComponentRegistry.register(LATE_TYPE, LateTrigger, { namespace: NINTH_NAMESPACE, label: 'Late' });
+            resolve();
+          };
+        }),
+      { namespace: NINTH_NAMESPACE },
+    );
+    render(<OpenBlock type="popover" trigger={{ type: LATE_TYPE }} open />);
+    expect(popper()!.style.transform).toBe(NOT_PLACED);
+
+    await act(async () => arrive());
+    await waitFor(() => expect(popper()!.style.transform).not.toBe(NOT_PLACED));
+    expect(measured.mock.contexts).toContain(screen.getByTestId('first'));
+
+    fireEvent.doubleClick(screen.getByTestId('first'));
+    await waitFor(() => expect(measured.mock.contexts).toContain(screen.getByTestId('second')));
+  });
+
+  it('settles on a renderer that makes a new element on every drawing', () => {
+    const { container } = render(<OpenBlock type="popover" trigger={{ type: 'calendar' }} open />);
+    expect(container.textContent).not.toContain(ERROR_BOUNDARY_MARKER);
+  });
+
+  it('a list of one text is that text, on an element of the primitive', () => {
+    render(<OpenBlock type="dropdown-menu" trigger={[BARE_STRING]} />);
+    expect(screen.getByText(BARE_STRING).getAttribute('aria-haspopup')).toBe('menu');
+  });
+});
+
+/** Swaps its element from inside, so nothing above it draws again. */
+function LateTrigger({ schema: _schema, ...props }: { schema: unknown } & Record<string, unknown>) {
+  const [second, setSecond] = React.useState(false);
+  return second ? (
+    <a {...props} data-testid="second">Late</a>
+  ) : (
+    <button {...props} data-testid="first" onDoubleClick={() => setSecond(true)}>Late</button>
+  );
+}
