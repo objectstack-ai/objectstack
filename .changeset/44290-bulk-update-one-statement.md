@@ -1,5 +1,5 @@
 ---
-'@objectstack/driver-sql': minor
+'@objectstack/driver-sql': patch
 ---
 
 perf(driver-sql): `bulkUpdate` writes a batch in one statement on PostgreSQL
@@ -14,3 +14,5 @@ What it stores, answers and refuses is unchanged: values are converted by the sa
 A batch goes entry by entry as before on every other database, on an external or a rotated object, and when an id is named twice, is a number, or is changed by its own entry.
 
 One batch may now be accepted that was refused: an entry that takes a unique value another entry of the same batch gives up later in the list. The unique index still holds for what is stored.
+
+Inside an open transaction, the rows of a batch are now locked in the order the database reads them, where one by one they were locked in the order of the batch. Two transactions that change the same rows can no longer rely on naming them in the same order to avoid a deadlock; read the rows with `lockRows` in a fixed order first.

@@ -32,11 +32,17 @@
  *   back whole and the loop runs instead ({@link isRefusalOfOneRow}), so the
  *   refusal is the one `update` words for the entry it refuses.
  *
- * One difference is left, and only for a unique column: the loop refuses a
- * batch that is in conflict halfway through (`a` takes `b`'s old value before
- * `b` has given it up), and one statement may accept it, when it happens to
- * reach `b` first. What is then stored is what the batch asked for, and the
- * unique index holds.
+ * Two differences are left:
+ *
+ * - A unique column: the loop refuses a batch that is in conflict halfway
+ *   through (`a` takes `b`'s old value before `b` has given it up), and one
+ *   statement may accept it, when it happens to reach `b` first. What is then
+ *   stored is what the batch asked for, and the unique index holds.
+ * - The order of the row locks: the loop locks the rows in the order of the
+ *   batch, and one statement locks them in the order its plan reads them. So
+ *   two transactions that name the same rows in the same order can still
+ *   deadlock. A caller that needs an order locks the rows first, with a
+ *   `lockRows` read ordered by id.
  */
 
 import type { DriverOptions } from '@objectstack/spec/data';
