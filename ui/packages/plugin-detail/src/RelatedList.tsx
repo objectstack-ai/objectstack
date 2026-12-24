@@ -76,6 +76,7 @@ import {
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
   declaresQuantityUnit,
+  withObjectUnitCode,
   recordDisplayValueAt,
   resolveNameField,
   composeParentScopeFilter,
@@ -1991,7 +1992,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       // field and the row's organization, which the number cell reads off the
       // row. The code field passes the same declared and FLS gates;
       // `organization_id` is a platform column every object carries.
-      const drawnDefs = Object.fromEntries(drawnKeys.map((key) => [key, parentRelationshipFieldDef(fields, key)]));
+      // Each column as its object makes it: a unit code field may be one only by
+      // a quantity's pointer, and that quantity need not be a drawn column.
+      const drawnDefs = Object.fromEntries(
+        drawnKeys.map((key) => [key, withObjectUnitCode(parentRelationshipFieldDef(fields, key), key, fields)]),
+      );
       for (const field of shownQuantityUnitReads(drawnKeys, drawnDefs)) {
         const declared = parentRelationshipFieldDef(fields, field) !== undefined;
         if (!declared && !PLATFORM_RECORD_COLUMNS.has(field)) continue;
@@ -3116,7 +3121,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     // values, etc. Shared by BOTH the explicit-columns path and the
     // auto-derived path so a `status` column reads "Planned" (badge), never the
     // raw `planned`, regardless of how the columns were supplied.
-    const makeCell = (key: string, def: any): ((value: any, row?: Record<string, unknown>) => any) | undefined => {
+    const makeCell = (key: string, declaredDef: any): ((value: any, row?: Record<string, unknown>) => any) | undefined => {
+      // A field a quantity points at is a unit code field (ADR-0158).
+      const def = withObjectUnitCode(declaredDef, key, objectSchema?.fields);
       // ⛔ A column whose field carries no `type` gets NO cell — and therefore
       // none of the objectui#8459 placeholder below. That boundary is
       // DELIBERATE, and objectui#8477 is the card that measured it and chose to
