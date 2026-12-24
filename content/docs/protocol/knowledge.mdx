@@ -111,7 +111,7 @@ any AI consumer.**
 A knowledge source says *which records* to index, *which of their fields*
 become searchable text, and, when it is not the deployment's store, *which
 adapter* holds the index. It is a governed
-metadata type, `knowledge_source` (ADR-0161 K4): a package ships it as a
+metadata type, `knowledge_source`: a package ships it as a
 `*.knowledge-source.ts` (or `.yml`) file under the stack's `knowledgeSources`
 collection, and an administrator creates or changes one at run time in Studio
 or through MCP. It takes no environment overlay.
@@ -164,7 +164,7 @@ write instead, and `os migrate meta --from 18` converts the mechanical ones:
 
 A source binds to an **adapter id** (e.g. `'pgvector'`, `'turso'`,
 `'memory'`), resolved at run time to the plugin that registered itself under
-that name (ADR-0161 K4):
+that name:
 
 - **Named** — that adapter. One that is not mounted is refused at its save
   (the `/meta` and MCP save doors), `VALIDATION_ERROR` (400), naming the
@@ -181,8 +181,7 @@ that name (ADR-0161 K4):
   `VALIDATION_ERROR` (400), naming them. The adapter is placed where it is
   used, so a source registered before its store started finds it.
 
-**How a source is searched: `source.retrieval.mode`** (ADR-0161, the dated
-note of 2026-11-30 under K8). `'vector'` ranks by meaning alone, `'keyword'` by
+**How a source is searched: `source.retrieval.mode`.** `'vector'` ranks by meaning alone, `'keyword'` by
 the question's words alone (the embedder is never called), `'hybrid'` runs
 both and merges them; omitted (or `retrieval: {}`), the adapter's default
 (`capabilities.retrieval.default`, `'hybrid'` on `turso` and `pgvector`).
@@ -216,7 +215,7 @@ contract) and indexes the child object with `split: { strategy: 'whole' }`
 field that links each of those records to its parent record, and that parent
 is the source's document unit: the unit a record-level search counts and, with
 no `groupBy`, groups by ([Records, not passages](#records-not-passages)). The
-index does not change. It stays one record = one document (ADR-0161 K1): a
+index does not change. It stays one record = one document: a
 hit names the child record, and the permission re-check and the record sync
 read that record. The key enters neither the index fingerprint nor the recipe
 hash, so setting it rebuilds nothing; listing the parent field in
@@ -240,7 +239,7 @@ the knowledge service and the deployment's store, exactly as
 in `PLATFORM_CAPABILITY_PROVIDERS`). A host that mounts
 `KnowledgeServicePlugin` itself keeps its own, and the runtime adds no store.
 
-**Mounted is not enabled** (ADR-0161 K8, the dated note on item 12). A service
+**Mounted is not enabled**. A service
 the runtime mounted (`runtimeComposed` on the plugin) reads once, at
 `kernel:bootstrapped`, whether an embedder is available and whether the
 deployment's store is mounted. Without both, every source is held, whichever
@@ -335,8 +334,7 @@ one), restart again, then save the source. The engine's own writes (a package
 install, a seed, a migration) are not refused, and a knowledge service a host
 mounts itself answers for its own sources.
 
-**A duplicate there copies the source unserved** (ADR-0161 K8, the dated note
-of 2026-12-03). A package that holds a knowledge source still duplicates on a
+**A duplicate there copies the source unserved**. A package that holds a knowledge source still duplicates on a
 deployment with no knowledge service: the copy carries the source, and nothing
 loads, builds, embeds or searches it, as nothing does for the source it was
 copied from. The caller needs `manage_knowledge_sources` beside
@@ -351,8 +349,7 @@ that are not served, with the fix. A knowledge service that is registered and
 serves no instance for the request's environment, or cannot be resolved, still
 refuses the duplicate `503`.
 
-**A service that is not enabled saves no source either** (ADR-0161 K8, the
-dated note on item 12). While a runtime-mounted service is held, its own
+**A service that is not enabled saves no source either**. While a runtime-mounted service is held, its own
 verdict (`admitAuthoredSource`) refuses an author's save `503
 SERVICE_UNAVAILABLE` at every door that saves one — the doors above and
 `POST /packages/:id/move-in` of a package-less source — ahead of every gate,
@@ -367,8 +364,8 @@ is held.
 
 #### One name, one source
 
-A source is identified by the package that ships it and its `name`
-(ADR-0150): two packages may each ship a source of one name, and each has its
+A source is identified by the package that ships it and its `name`:
+two packages may each ship a source of one name, and each has its
 own index. Where the name crosses the AI face — the `sources` list
 `search_knowledge` answers, its `sourceIds` argument, and the `sourceId` of a
 hit — a package's source is spelled `NAMESPACE-NAME` and a source no package
@@ -492,8 +489,8 @@ the same query), so a caller's hit carries the record's `title` as it reads
 now; the system identity is not re-checked, so its hits carry the indexed
 title (the same whenever the hash matched).
 
-A hit's `title` is the value of the object's display field (ADR-0079
-`resolveDisplayField`: `nameField`, else the derived title field), set
+A hit's `title` is the value of the object's display field
+(`resolveDisplayField`: `nameField`, else the derived title field), set
 when the document is built. It is empty when that field is a
 credential-class or `internal` field, when the value is empty, and when
 the object resolves no display field. A source over an object with no
@@ -603,7 +600,7 @@ interface IKnowledgeAdapter {
 The adapter contract carries what an adapter **reports**, never how it
 is configured: no embedding configuration, no rerank toggles. Those are the
 adapter's private concerns; adapters that need extra knobs expose them in
-their plugin options. The split is the service's (ADR-0161 K1): an adapter
+their plugin options. The split is the service's: an adapter
 that declares `capabilities.chunks` receives every document with the
 service's passages and indexes them as given; one that does not receives
 whole documents, without `chunks`, and splits them itself, as before.
@@ -613,8 +610,7 @@ reads it each time it splits, never once at boot, because the embedder may
 register later — an adapter that resolves its embedder late serves it from a
 getter.
 
-Every member past `upsert` / `search` / `delete` is optional (ADR-0161
-K8): an adapter that lacks one keeps working, and the service does what it
+Every member past `upsert` / `search` / `delete` is optional: an adapter that lacks one keeps working, and the service does what it
 did before that member existed. `AdapterSearchOptions.organizationIds` is the
 caller's organizations; an adapter that reads it ranks only those
 organizations' documents, filtering before it ranks — see
@@ -628,8 +624,7 @@ adapter lists.
 `embedQuery` embeds a question exactly as the adapter's `search` embeds it,
 through its embedder and with its query prefix; it takes no source, so an
 adapter whose query embedding differs from source to source does not
-implement it. Its presence is the signal (ADR-0161, the dated note of
-2026-12-01 under K8): the service then hands every `search` call it makes to
+implement it. Its presence is the signal: the service then hands every `search` call it makes to
 that adapter instance in one search the same function,
 `AdapterSearchOptions.queryVector: () => Promise<readonly number[]>`. Its first
 call asks the instance's `embedQuery` for the query; every later call in that
@@ -645,8 +640,7 @@ each adapter instance in a search, by the adapter. An adapter without
 `embedQuery` is handed nothing and embeds the question on every call, as
 before.
 `AdapterSearchOptions.keywordTerms` is the question already cut into the
-words a keyword or hybrid search matches (ADR-0161, the dated note of
-2026-12-05 under K8). The service cuts the question once per source face with
+words a keyword or hybrid search matches. The service cuts the question once per source face with
 the platform segmenter, the Chinese dictionary plus the search words and stop
 words an administrator keeps under Setup → Apps & AI → Search Terms, and hands the same
 words to every adapter. An adapter that receives the member matches those
@@ -662,7 +656,7 @@ how one question is cut: the terms a search would match, the words dropped as
 stop words, and, for a named knowledge source whose adapter implements the
 optional `countKeywordMatches`, the passages of its active generation each
 term matches with the operator the keyword search uses, beside the source's
-passage total (ADR-0161, the second dated note of 2026-12-05 under K8). It
+passage total. It
 counts only what the adapter holds and reads no passage text; an adapter
 without the member answers the terms uncounted. The cut comes from the
 segmenter's optional `cut`, the same call the search's terms come from.
@@ -678,8 +672,7 @@ from it — the safe direction, since a missing entry is never purged.
 `indexStatus`, `beginBuild` and `completeBuild` carry the index fingerprint —
 see [§3.6](#36-the-index-fingerprint).
 
-`dropSource` removes everything the adapter holds for a source (ADR-0161 K8,
-item 4): every document, passage and vector of every generation, the one
+`dropSource` removes everything the adapter holds for a source: every document, passage and vector of every generation, the one
 under construction included, and what it recorded about the index. The
 service calls it when a source stops being served — its metadata item was
 removed, or a package now holds its name. After it `indexStatus` answers as
@@ -808,7 +801,7 @@ rebuilds it.
 
 Vectors from two embedding models — or from two splits of the same text —
 are not comparable, and ranking one against the other answers with noise
-that looks like an answer (ADR-0161 K7). So every index is built under one
+that looks like an answer. So every index is built under one
 **fingerprint**, which the knowledge service computes and hands to the
 adapter on every call (`AdapterContext.index`, `AdapterSearchOptions.index`):
 
@@ -1095,7 +1088,7 @@ sees a chunk extracted from a record they can't read.
 ### Organization scope
 
 In a deployment with more than one organization, the adapter ranks only the
-caller's organizations' documents (ADR-0161 K8, item 9). Without that, the
+caller's organizations' documents. Without that, the
 best-ranked passages could all belong to another organization, and the
 re-read above would empty those places. The filter decides what is ranked;
 the re-read still decides what is returned.
@@ -1130,7 +1123,7 @@ hashes as before, and the reindex skips it as before.
 
 ### Record scope
 
-A search can be held to chosen records (ADR-0161 K8, item 17): "only inside
+A search can be held to chosen records: "only inside
 this policy". `KnowledgeSearchOptions.scope` is a list of `{ object, ids }`
 entries.
 
@@ -1187,7 +1180,7 @@ empty result a source withheld from the caller gives.
 ### Ordering for the asker
 
 A source may declare how its hits are ordered for the person asking
-(`source.affinity`, ADR-0161's dated note of 2026-11-29 under K1): "the
+(`source.affinity`): "the
 policies of my own unit first". Each entry compares a field the source lists
 in `metadataFields` with a fact the platform resolves about the caller.
 
@@ -1269,7 +1262,7 @@ source: {
 ### Neighbouring passages
 
 A source may declare that each hit brings the passages beside its own
-(`source.expand.window`, ADR-0161's dated note of 2026-11-29 under K1), so an
+(`source.expand.window`), so an
 answer is not cut off mid-passage.
 
 ```ts
@@ -1322,8 +1315,7 @@ source: {
 ### Related records
 
 A source may declare that each hit brings the record each of its lookups
-points at (`source.expand.follow`, ADR-0161's dated note of 2026-11-29 under
-K1, "◆ `expand.follow`"), so a hit names its account or its policy without a
+points at (`source.expand.follow`), so a hit names its account or its policy without a
 second call.
 
 ```ts
@@ -1472,7 +1464,7 @@ leaves the index agreeing with the database.
 Where the kernel composes a durable `queue` service — the platform's
 `QueueServicePlugin` over a data engine, whose database adapter keeps messages
 in `sys_job_queue` — and a data engine is bound, the sync runs through that
-queue (ADR-0161 K1). The standard runtime mounts `queue` on every preset but `minimal`.
+queue. The standard runtime mounts `queue` on every preset but `minimal`.
 
 - **A save publishes; it does not sync.** For each source that indexes the
   written object on record change, either trigger (the realtime subscription,
@@ -1565,7 +1557,7 @@ published after the restore's own unit has committed.
   `multi: true` update/delete reaches `updateMany` / `deleteMany`, which report
   only an affected row count, so it publishes the aggregate
   `data.records.updated` / `data.records.deleted`
-  ([#4639](https://github.com/objectstack-ai/objectstack/issues/4639)) rather
+  rather
   than per-record events. A knowledge index is a per-record projection and
   `matched: 40` names no record, so there is no upsert or delete to derive.
   Instead the event asks for a [reconcile](#reconcile-keeping-the-index-correct)
@@ -1610,8 +1602,7 @@ later for a new object gets its hooks when it arrives.
   hook ceiling (10,000 matched rows, `MAX_BULK_PER_ROW_HOOK_ROWS`), as it is on
   every object that already carries a per-row hook (the audit plugin's, for
   one): over it the write is refused and nothing is written.
-- **A recycle-bin restore** runs no hooks (a restore is not a create, ADR-0148
-  D2), so the plugin also registers one engine middleware that hears the
+- **A recycle-bin restore** runs no hooks (a restore is not a create), so the plugin also registers one engine middleware that hears the
   `restore` operation: once a restore has answered, each row it wrote back is
   synced, the master first, through the same seams (the queue, or the deferral
   above, so a restore inside a unit that rolls back indexes nothing). A restore
@@ -1669,10 +1660,9 @@ sync leaves the document in place and logs a warning, rather than deleting it.
 
 The platform's own predicate delete — `LifecycleService` reaping rows past
 their retention window — is the one bulk path that *is* handled, and it is
-handled at the source rather than after the fact
-([#4672](https://github.com/objectstack-ai/objectstack/issues/4672)).
+handled at the source rather than after the fact.
 
-For every object a source projects, the plugin registers an ADR-0057
+For every object a source projects, the plugin registers a
 **reap guard** with the lifecycle service. The sweep hands the guard the
 candidate rows before deleting them; the guard deletes each row's document and
 returns the ids it confirms. Rows it does not confirm stay put. A service the runtime mounted registers
@@ -1704,7 +1694,7 @@ adapter that implements `listDocuments`.
 
 ### Reconcile: keeping the index correct
 
-Events keep an index fresh; the reconcile keeps it correct (ADR-0161 K1).
+Events keep an index fresh; the reconcile keeps it correct.
 `KnowledgeService.reconcileSources()` walks every source it covers with a
 complete build — the same walk as the first build and `os knowledge rebuild`,
 under the same cluster lease and fence, with the same [skip and
@@ -1766,7 +1756,7 @@ followed (§4.1, §4.2) are the adapters to run in production.
 
 | Component | In Phase 1 | Notes |
 |-----------|-----------:|-------|
-| `KnowledgeSourceSchema` | ✅ | The schema of the `knowledge_source` metadata type; one kind, `object` (the `file` and `http` kinds were retired, ADR-0161 K4) |
+| `KnowledgeSourceSchema` | ✅ | The schema of the `knowledge_source` metadata type; one kind, `object` (the `file` and `http` kinds were retired) |
 | `KnowledgeDocument` / `Chunk` / `Hit` | ✅ | Canonical shapes |
 | `IKnowledgeService` contract | ✅ | search / reindex / register (the push door, `indexDocument` / `deleteDocument`, was retired) |
 | `IKnowledgeAdapter` contract | ✅ | upsert / search / delete / healthCheck; optional `listDocuments`, the index-fingerprint members and `dropSource`, with a contract test suite (`@objectstack/service-knowledge/testing`) |
@@ -1801,7 +1791,7 @@ A knowledge source names neither a model nor a store. The embedder is
 configured once for the deployment and every source is embedded by it; the
 store is the adapter the deployment installs, which a source names with
 `adapter`. The `embedding` and `vectorStore` keys a source once declared were
-never read by a service or an adapter and are retired (ADR-0161 K6), and the
+never read by a service or an adapter and are retired, and the
 `EmbeddingModelSchema` / `VectorStoreSchema` primitives they composed left the
 spec with them. What an adapter's embedder is — model, dimensions, input
 limit — is something the adapter **reports** (`IKnowledgeAdapter.embedding`,

@@ -14,7 +14,7 @@ import React from 'react';
 const INPUT_HANDLER = /^on(?:Pointer|Mouse|Touch|Key)[A-Z][a-z]+$/;
 
 /** Marks the drawn element. The `data-` family passes every renderer's list of DOM props. */
-const MARK = 'data-overlay-trigger';
+export const OVERLAY_TRIGGER_MARK = 'data-overlay-trigger';
 
 interface OverlayTriggerNodeProps {
   schema: DeclaredNode;
@@ -91,8 +91,8 @@ DrawnNode.displayName = 'DrawnNode';
  * `onFocus`, `onBlur`), so a menu's `onPointerDown` or a tooltip's
  * `onPointerMove` never arrives. Once the element is known, those handlers
  * listen on it directly and are no longer passed as props, so that each runs
- * once. A renderer that draws none of what it is given (`element:button`, a
- * `text` node) has no element to find and stays without a working trigger.
+ * once. A renderer that draws none of what it is given (`element:image`,
+ * `statistic`) has no element to find and stays without a working trigger.
  */
 export function OverlayTriggerNode(props: OverlayTriggerNodeProps) {
   const { schema, ref } = props;
@@ -114,7 +114,7 @@ export function OverlayTriggerNode(props: OverlayTriggerNodeProps) {
   // After every render, and it settles: the same element again is no new state.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useLayoutEffect(() => {
-    if (!attached.current) setElement(document.querySelector(`[${MARK}="${mark}"]`));
+    if (!attached.current) setElement(document.querySelector(`[${OVERLAY_TRIGGER_MARK}="${mark}"]`));
   });
   React.useImperativeHandle<Element | null, Element | null>(ref, () => element, [element]);
   // After every render too: the primitive's handlers are new functions each time.
@@ -130,7 +130,7 @@ export function OverlayTriggerNode(props: OverlayTriggerNodeProps) {
   });
 
   const listens = element !== null;
-  const passed: Record<string, unknown> = { [MARK]: mark };
+  const passed: Record<string, unknown> = { [OVERLAY_TRIGGER_MARK]: mark };
   for (const entry of Object.entries(props)) {
     const [key, value] = entry;
     if (key === 'schema' || key === 'ref' || (listens && isInputHandler(entry))) continue;

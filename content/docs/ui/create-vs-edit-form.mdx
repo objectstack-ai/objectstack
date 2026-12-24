@@ -29,7 +29,7 @@ The create form is the edit form minus the fields a create should not ask for, a
 
 ### 2. Sections come from `field.group`, as authorized by `fieldGroups`
 
-`field.group` on its own does not create a section. The **authorization source is the object's `fieldGroups` declaration**: `deriveFieldGroupLayout` (ADR-0085 §5) — the single derivation every renderer and the i18n walker consume — sections only those fields whose `group` matches a declared `fieldGroups[].key`.
+`field.group` on its own does not create a section. The **authorization source is the object's `fieldGroups` declaration**: `deriveFieldGroupLayout` — the single derivation every renderer and the i18n walker consume — sections only those fields whose `group` matches a declared `fieldGroups[].key`.
 
 - An **undeclared** `group` renders **exactly like no `group` at all**: the field drops into the trailing bucket of ungrouped fields, which the form and the record page draw under their own **Other** heading (translated per locale) after the declared groups.
 - Declare **no** `fieldGroups` at all and grouping does not apply — the derivation yields nothing and you get a flat form.
@@ -152,6 +152,5 @@ Duplicate shows where New does, to a person who may create records of the object
 
 ## See also
 
-- Decision record: **ADR-0047** (object UI run modes).
 - [Field grouping & order](/docs/ui/field-grouping-and-order) — the three different meanings of "group".
 - Reference: [View / FormView schema](/docs/references/ui/view), [Field schema](/docs/references/data/field).
