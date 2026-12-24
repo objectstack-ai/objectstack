@@ -12,7 +12,9 @@
  *  - No machine name, chart-type token or old term is anywhere in the panel's
  *    text: `total_amount`, `stage`, `bar`, `opportunity_metrics`, `RLS`,
  *    「维度」「度量」「受治理」. A machine name lives in a `title` only.
- *  - The chart-type options are Chinese names, each with its icon.
+ *  - The chart-type options are Chinese names, each with its icon. `column`
+ *    draws the chart `bar` draws, so only a report that stores it lists it
+ *    (objectstack#44965).
  *  - In English the panel reads English labels, still with no machine name.
  *  - A filter binding names the filter: 「时间」 for the date range, the
  *    dimension label for a filter with no label of its own.
@@ -130,7 +132,7 @@ function visibleText(el: HTMLElement): string {
   return clone.textContent ?? '';
 }
 
-function mountReport(locale: Locale, onPatch = vi.fn()) {
+function mountReport(locale: Locale, onPatch = vi.fn(), chart: Record<string, unknown> = REPORT.chart) {
   semantics.locale = locale;
   return render(
     <ServedReportTextContext.Provider value={{ label: { authored: SOURCE, served: SERVED } }}>
@@ -138,7 +140,7 @@ function mountReport(locale: Locale, onPatch = vi.fn()) {
         type="report"
         name={REPORT.name}
         locale={locale}
-        draft={{ ...REPORT }}
+        draft={{ ...REPORT, chart }}
         onPatch={onPatch}
         readOnly={false}
         datasetCatalogOverride={catalogIn(locale)}
@@ -171,14 +173,42 @@ describe('the report panel speaks business wording (objectstack#36373)', () => {
     expect(titles).toEqual(expect.arrayContaining(['stage', 'total_amount', 'avg_probability']));
   });
 
+  const chartTypeSelect = () => screen.getByRole('combobox', { name: t('engine.inspector.report.chartType', 'zh-CN') });
+  async function openChartTypes() {
+    await userEvent.click(chartTypeSelect());
+    const options = await screen.findAllByRole('option');
+    return { options, names: options.map((o) => (o.textContent ?? '').trim()) };
+  }
+
   it('zh-CN: the chart types are Chinese names, each with its icon', async () => {
     mountReport('zh-CN');
-    await userEvent.click(screen.getByRole('combobox', { name: t('engine.inspector.report.chartType', 'zh-CN') }));
-    const options = await screen.findAllByRole('option');
-    const names = options.map((o) => (o.textContent ?? '').trim());
-    expect(names).toEqual(['不显示图表（只看表格）', '柱状图', '柱形图', '折线图', '面积图', '饼图', '环形图']);
+    const { options, names } = await openChartTypes();
+    expect(names).toEqual(['不显示图表（只看表格）', '柱状图', '折线图', '面积图', '饼图', '环形图']);
     // Every chart (not the "none" row) carries its icon.
     for (const o of options.slice(1)) expect(o.querySelector('svg'), o.textContent ?? '').not.toBeNull();
+  });
+
+  it('a report that stores no chart is offered 柱状图 and not 柱形图', async () => {
+    mountReport('zh-CN', vi.fn(), {});
+    const { names } = await openChartTypes();
+    expect(names).toContain('柱状图');
+    expect(names).not.toContain('柱形图');
+  });
+
+  it('a report that stores `column` reads its name, lists it, and keeps it through another edit (objectstack#44965)', async () => {
+    const onPatch = vi.fn();
+    const stored = { ...REPORT.chart, type: 'column', title: '商机金额' };
+    mountReport('zh-CN', onPatch, stored);
+    expect(chartTypeSelect()).toHaveTextContent('柱形图');
+    const { options, names } = await openChartTypes();
+    expect(names).toEqual(['不显示图表（只看表格）', '柱状图', '柱形图', '折线图', '面积图', '饼图', '环形图']);
+    expect(options[2]).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Escape}');
+    // Opening the panel and its list writes nothing.
+    expect(onPatch).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByDisplayValue('商机金额'), { target: { value: '各阶段金额' } });
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    expect(onPatch.mock.calls[0][0].chart).toMatchObject({ type: 'column', xAxis: 'stage', yAxis: 'total_amount' });
   });
 
   it('en-US: English labels, and still no machine name', () => {
