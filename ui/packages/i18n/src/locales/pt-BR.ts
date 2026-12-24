@@ -5135,6 +5135,9 @@ const pt = {
       label: 'Interrompido',
       note: 'As alterações já feitas não são desfeitas.',
     },
+    conversationWindow: {
+      start: "O assistente vê a conversa a partir daqui e consulta as partes anteriores quando necessário",
+    },
     questionCard: {
       aiAsks: 'A IA pergunta:',
       progress: 'Pergunta {{current}} de {{total}}',
@@ -5157,6 +5160,7 @@ const pt = {
       query_dataset: "Consultar por métrica",
       query_records: "Buscar os registros",
       read_package_doc: "Ler o guia do aplicativo",
+      search_conversation: "Rever o que já foi dito nesta conversa",
       search_knowledge: "Consultar a base de conhecimento",
       search_package_docs: "Pesquisar nos guias do aplicativo",
       visualize_data: "Mostrar os dados em um gráfico",

@@ -183,9 +183,9 @@ export function FieldStub(props: FieldStubProps) {
 function PlainInput({ placeholder, icon }: FieldStubProps & { icon?: React.ReactNode }) {
   return (
     <div className="relative">
-      <Input disabled placeholder={placeholder ?? ''} className={'h-8 text-sm ' + (icon ? 'pl-8' : '')} />
+      <Input disabled placeholder={placeholder ?? ''} className={'h-8 text-sm ' + (icon ? 'ps-8' : '')} />
       {icon && (
-        <div className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground">{icon}</div>
+        <div className="absolute start-2 top-1/2 -translate-y-1/2 text-muted-foreground">{icon}</div>
       )}
     </div>
   );

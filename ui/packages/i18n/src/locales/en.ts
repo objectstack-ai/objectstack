@@ -6071,6 +6071,10 @@ const en = {
       label: 'Stopped',
       note: 'Changes already made are not undone.',
     },
+    // The line above the first message the assistant sees directly.
+    conversationWindow: {
+      start: 'The assistant sees the conversation from here on, and looks up earlier parts when needed',
+    },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
       aiAsks: 'AI asks:',
@@ -6094,6 +6098,7 @@ const en = {
       query_dataset: 'Query by a metric',
       query_records: 'Look up the records',
       read_package_doc: 'Read the app guide',
+      search_conversation: 'Look back in this conversation',
       search_knowledge: 'Search the knowledge base',
       search_package_docs: 'Search the app guides',
       visualize_data: 'Chart the data',
