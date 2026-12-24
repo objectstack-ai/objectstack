@@ -12,6 +12,8 @@
  *   node packages/qa/dogfood/bench/sql-perf/bench.mjs --dialect sqlite --scale 100000
  *   node packages/qa/dogfood/bench/sql-perf/bench.mjs --dialect pg --scale 100000 \
  *     --pg-url postgres://postgres@127.0.0.1:5432/postgres
+ *   node packages/qa/dogfood/bench/sql-perf/bench.mjs --dialect mysql --scale 100000 \
+ *     --mysql-url mysql://root:root@127.0.0.1:3306
  *
  * Prerequisite: the CLI closure is built (`pnpm --filter '@objectstack/cli...' build`).
  * Every phase has a deadline (`--boot-timeout-ms`, `--request-timeout-ms`,
@@ -28,12 +30,13 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect, createServer } from 'node:net';
+import { runUnitRules } from './unit-rules.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP_DIR = resolve(HERE, 'app');
 const PKG_DIR = resolve(HERE, '../..');
 const OS_BIN = resolve(PKG_DIR, 'node_modules/.bin/os');
-// knex and the two database clients are driver-sql's own dependencies; resolve
+// knex and the database clients are driver-sql's own dependencies; resolve
 // them from there so this fixture adds no dependency to the package.
 // (Its `exports` map does not expose `package.json`, so the workspace link is read directly.)
 const driverRequire = createRequire(realpathSync(join(PKG_DIR, 'node_modules/@objectstack/driver-sql/package.json')));
@@ -46,9 +49,10 @@ function parseArgs(argv) {
     iterations: 20,
     warmup: 3,
     pgUrl: process.env.OS_BENCH_PG_URL ?? 'postgres://postgres@127.0.0.1:5432/postgres',
+    mysqlUrl: process.env.OS_BENCH_MYSQL_URL ?? 'mysql://root@127.0.0.1:3306',
     workDir: resolve(process.env.TMPDIR ?? '/tmp', 'os-sql-perf-bench'),
     out: undefined,
-    bootTimeoutMs: 240_000,
+    bootTimeoutMs: undefined,
     requestTimeoutMs: 120_000,
     seedTimeoutMs: 1_800_000,
     cascadeDeletes: 5,
@@ -57,6 +61,8 @@ function parseArgs(argv) {
     dbLatencyMs: 0,
     grantsCacheTtlMs: undefined,
     sqlLog: false,
+    unitRules: false,
+    unitRecords: 1_000_000,
   };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split('=');
@@ -67,6 +73,7 @@ function parseArgs(argv) {
       case '--iterations': out.iterations = Number(val()); break;
       case '--warmup': out.warmup = Number(val()); break;
       case '--pg-url': out.pgUrl = val(); break;
+      case '--mysql-url': out.mysqlUrl = val(); break;
       case '--work-dir': out.workDir = resolve(val()); break;
       case '--out': out.out = resolve(val()); break;
       case '--boot-timeout-ms': out.bootTimeoutMs = Number(val()); break;
@@ -78,19 +85,25 @@ function parseArgs(argv) {
       case '--db-latency-ms': out.dbLatencyMs = Number(val()); break;
       case '--grants-cache-ttl-ms': out.grantsCacheTtlMs = Number(val()); break;
       case '--sql-log': out.sqlLog = true; break;
+      case '--unit-rules': out.unitRules = true; break;
+      case '--unit-records': out.unitRecords = Number(val()); break;
       case '--help': case '-h':
-        console.log('usage: bench.mjs --dialect sqlite|pg --scale N [--iterations 20] [--warmup 3] [--pg-url URL] [--work-dir DIR] [--out DIR] [--only scenario,...] [--shares N] [--db-latency-ms N] [--grants-cache-ttl-ms N] [--sql-log]');
+        console.log('usage: bench.mjs --dialect sqlite|pg|mysql --scale N [--iterations 20] [--warmup 3] [--pg-url URL] [--mysql-url URL] [--work-dir DIR] [--out DIR] [--only scenario,...] [--shares N] [--db-latency-ms N] [--grants-cache-ttl-ms N] [--sql-log] [--unit-rules [--unit-records N]]');
         process.exit(0);
         break;
       default: throw new Error(`unknown argument: ${argv[i]}`);
     }
   }
-  if (!['sqlite', 'pg'].includes(out.dialect)) throw new Error(`--dialect must be sqlite or pg, got ${out.dialect}`);
+  if (!['sqlite', 'pg', 'mysql'].includes(out.dialect)) throw new Error(`--dialect must be sqlite, pg or mysql, got ${out.dialect}`);
   if (!Number.isInteger(out.scale) || out.scale < 1000) throw new Error('--scale must be an integer >= 1000');
   if (!Number.isInteger(out.shares) || out.shares < 0) throw new Error('--shares must be an integer >= 0');
   if (!Number.isFinite(out.dbLatencyMs) || out.dbLatencyMs < 0) throw new Error('--db-latency-ms must be >= 0');
-  if (out.dbLatencyMs > 0 && out.dialect !== 'pg') throw new Error('--db-latency-ms needs --dialect pg (SQLite is in-process: there is no connection to delay)');
+  if (out.dbLatencyMs > 0 && out.dialect !== 'pg') throw new Error('--db-latency-ms needs --dialect pg (SQLite has no connection to delay, and the proxy leg is written for PostgreSQL)');
   if (out.grantsCacheTtlMs !== undefined && (!Number.isInteger(out.grantsCacheTtlMs) || out.grantsCacheTtlMs < 0)) throw new Error('--grants-cache-ttl-ms must be an integer >= 0');
+  if (!Number.isInteger(out.unitRecords) || out.unitRecords < 20_000) throw new Error('--unit-records must be an integer >= 20000');
+  if (out.unitRules && (out.shares || out.dbLatencyMs || out.only)) throw new Error('--unit-rules is a run of its own: it takes no --shares, --db-latency-ms or --only');
+  // A start reads every grant a rule made, and the unit-rule leg seeds millions.
+  out.bootTimeoutMs ??= out.unitRules ? 900_000 : 240_000;
   // A run with a non-default leg writes its own result files, never over the baseline's.
   out.suffix = [
     out.shares ? `shares${out.shares}` : '',
@@ -317,12 +330,12 @@ const ADMIN = { email: 'admin@objectos.ai', password: 'admin123' };
 const MEMBER = { email: 'bench-member@bench.test', first: 'bench-member-pass-1', password: 'bench-member-pass-2' };
 
 /** First boot: the admin exists (dev seed); mint the member through the admin route. */
-async function provisionMember(server, adminToken) {
+async function provisionMember(server, adminToken, email = MEMBER.email) {
   const created = await call(server, adminToken, 'POST', '/auth/admin/create-user', {
-    email: MEMBER.email, password: MEMBER.first, name: 'Bench Member', role: 'user',
+    email, password: MEMBER.first, name: 'Bench Member', role: 'user',
   });
   if (created.status !== 200) throw new Error(`create member failed: ${created.status} ${created.text.slice(0, 300)}`);
-  const first = await signIn(server, MEMBER.email, MEMBER.first);
+  const first = await signIn(server, email, MEMBER.first);
   const changed = await call(server, first.token, 'POST', '/auth/change-password', {
     currentPassword: MEMBER.first, newPassword: MEMBER.password, revokeOtherSessions: false,
   });
@@ -351,42 +364,39 @@ function knexFor(databaseUrl) {
   if (args.dialect === 'sqlite') {
     return knex({ client: 'better-sqlite3', connection: { filename: databaseUrl.replace(/^file:/, '') }, useNullAsDefault: true });
   }
+  if (args.dialect === 'mysql') {
+    // Date-times travel as text both ways, so a row read here and written back keeps its value.
+    const u = new URL(databaseUrl);
+    return knex({
+      client: 'mysql2', pool: { min: 0, max: 2 },
+      connection: { host: u.hostname, port: Number(u.port || 3306), user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), database: u.pathname.slice(1), dateStrings: true },
+    });
+  }
   return knex({ client: 'pg', connection: databaseUrl, pool: { min: 0, max: 2 } });
 }
 
-async function bulkLoad(databaseUrl, t) {
-  const db = knexFor(databaseUrl);
-  const orgId = t.memberAccount.organization_id;
-  const adminId = t.adminAccount.owner_id;
-  const memberId = t.memberAccount.owner_id;
-  if (t.adminAccount.organization_id !== orgId) {
-    log(`WARNING: admin rows land in organization ${t.adminAccount.organization_id}, member rows in ${orgId}; seeding everything into the member's`);
-  }
-  const t0Ms = Date.UTC(2025, 0, 1);
-  const spanMs = 730 * 86_400_000;
-  const iso = (ms) => new Date(ms).toISOString();
-  const sys = (i, ownerIsMember) => {
-    const created = iso(t0Ms + Math.floor((i * 7919) % spanMs));
-    const who = ownerIsMember ? memberId : adminId;
-    return { created_at: created, updated_at: created, organization_id: orgId, created_by: who, updated_by: who, owner_id: who };
-  };
-  const tables = [
-    'bench_line_item', 'bench_opportunity', 'bench_account', 'bench_product', 'bench_region',
-    ...ROLLUPS.flatMap((n) => [`bench_roll${n}_item`, `bench_roll${n}`]),
-  ];
-  for (const table of tables) await db(table).del();
-  await db('sys_record_share').where({ object_name: 'bench_account' }).del();
+/** A UTC instant as the dialect's date-time columns take it: MySQL refuses the `T` and the `Z` of ISO text. */
+function dbTime(ms) {
+  const iso = new Date(ms).toISOString();
+  return args.dialect === 'mysql' ? iso.slice(0, 23).replace('T', ' ') : iso;
+}
 
-  // SQLite: one prepared statement per table inside a transaction (knex's
-  // multi-row insert compiles to a compound SELECT, which SQLite caps at 500
-  // terms). PostgreSQL: knex multi-row VALUES, 1000 rows (13k binds) a batch.
+/**
+ * The bulk loader. SQLite: one prepared statement per table inside a
+ * transaction (knex's multi-row insert compiles to a compound SELECT, which
+ * SQLite caps at 500 terms). PostgreSQL and MySQL: knex multi-row VALUES, 1000
+ * rows (13k binds) a batch.
+ */
+function loaderFor(databaseUrl, db) {
   const sqlite = args.dialect === 'sqlite' ? new (driverRequire('better-sqlite3'))(databaseUrl.replace(/^file:/, '')) : undefined;
+  const bind = (v) => (typeof v === 'boolean' ? Number(v) : v); // SQLite binds no boolean
   async function load(table, count, row) {
+    if (count === 0) return;
     const started = Date.now();
     if (sqlite) {
       const cols = Object.keys(row(0));
       const stmt = sqlite.prepare(`insert into "${table}" (${cols.map((c) => `"${c}"`).join(', ')}) values (${cols.map(() => '?').join(', ')})`);
-      sqlite.transaction(() => { for (let i = 0; i < count; i++) { const o = row(i); stmt.run(cols.map((c) => o[c])); } })();
+      sqlite.transaction(() => { for (let i = 0; i < count; i++) { const o = row(i); stmt.run(cols.map((c) => bind(o[c]))); } })();
     } else {
       const batch = 1000;
       await db.transaction(async (trx) => {
@@ -400,6 +410,40 @@ async function bulkLoad(databaseUrl, t) {
     }
     log(`  ${table}: ${count} rows in ${Date.now() - started} ms`);
   }
+  return { load, close: () => sqlite?.close() };
+}
+
+/** Refresh the planner's statistics. MySQL has no whole-database form, so it is told the tables. */
+async function analyze(db, tables) {
+  if (args.dialect === 'mysql') await db.raw(`ANALYZE TABLE ${tables.map(() => '??').join(', ')}`, tables);
+  else await db.raw('ANALYZE');
+}
+
+async function bulkLoad(databaseUrl, t) {
+  const db = knexFor(databaseUrl);
+  const orgId = t.memberAccount.organization_id;
+  const adminId = t.adminAccount.owner_id;
+  const memberId = t.memberAccount.owner_id;
+  if (t.adminAccount.organization_id !== orgId) {
+    log(`WARNING: admin rows land in organization ${t.adminAccount.organization_id}, member rows in ${orgId}; seeding everything into the member's`);
+  }
+  const t0Ms = Date.UTC(2025, 0, 1);
+  const spanMs = 730 * 86_400_000;
+  const iso = dbTime;
+  const sys = (i, ownerIsMember) => {
+    const created = iso(t0Ms + Math.floor((i * 7919) % spanMs));
+    const who = ownerIsMember ? memberId : adminId;
+    return { created_at: created, updated_at: created, organization_id: orgId, created_by: who, updated_by: who, owner_id: who };
+  };
+  const tables = [
+    'bench_line_item', 'bench_opportunity', 'bench_account', 'bench_product', 'bench_region',
+    ...ROLLUPS.flatMap((n) => [`bench_roll${n}_item`, `bench_roll${n}`]),
+  ];
+  for (const table of tables) await db(table).del();
+  await db('sys_record_share').where({ object_name: 'bench_account' }).del();
+
+  const loader = loaderFor(databaseUrl, db);
+  const { load } = loader;
   const r = rng(42);
   await load('bench_region', SHAPE.regions, (i) => ({ id: id.region(i), ...sys(i, false), name: `Region ${i}`, code: `R${i}` }));
   await load('bench_product', SHAPE.products, (i) => ({ id: id.product(i), ...sys(i, false), name: `Product ${i}`, family: FAMILIES[i % FAMILIES.length] }));
@@ -469,10 +513,9 @@ async function bulkLoad(databaseUrl, t) {
     await load('sys_record_share', args.shares, shareRow);
   }
 
-  if (sqlite) { sqlite.exec('ANALYZE'); sqlite.close(); } else await db.raw('ANALYZE');
-  const indexes = args.dialect === 'sqlite'
-    ? await db.raw("select tbl_name as table_name, name as index_name, sql as definition from sqlite_master where type = 'index' and (tbl_name like 'bench_%' or tbl_name = 'sys_record_share') order by tbl_name, name")
-    : (await db.raw("select tablename as table_name, indexname as index_name, indexdef as definition from pg_indexes where (tablename like 'bench_%' or tablename = 'sys_record_share') order by tablename, indexname")).rows;
+  loader.close();
+  await analyze(db, [...tables, 'sys_record_share']);
+  const indexes = await fixtureIndexes(db);
   await db.destroy();
   const memberOwned = Array.from({ length: SHAPE.accounts }, (_, i) => i).filter(memberOwnsAccount).length;
   return {
@@ -485,9 +528,29 @@ async function bulkLoad(databaseUrl, t) {
   };
 }
 
+/** The indexes schema sync left on the fixture tables and on the grant table, with their definitions. */
+async function fixtureIndexes(db) {
+  if (args.dialect === 'sqlite') return db.raw("select tbl_name as table_name, name as index_name, sql as definition from sqlite_master where type = 'index' and (tbl_name like 'bench_%' or tbl_name = 'sys_record_share') order by tbl_name, name");
+  if (args.dialect === 'pg') return (await db.raw("select tablename as table_name, indexname as index_name, indexdef as definition from pg_indexes where (tablename like 'bench_%' or tablename = 'sys_record_share') order by tablename, indexname")).rows;
+  return (await db.raw("select table_name as table_name, index_name as index_name, concat(if(min(non_unique) = 0, 'UNIQUE ', ''), '(', group_concat(coalesce(column_name, expression) order by seq_in_index separator ', '), ')') as definition from information_schema.statistics where table_schema = database() and (table_name like 'bench\\_%' or table_name = 'sys_record_share') group by table_name, index_name order by table_name, index_name"))[0];
+}
+
+async function prepareMysqlDatabase() {
+  const mysql = driverRequire('mysql2/promise');
+  const dbName = `os_sqlperf_${args.unitRules ? 'units' : args.scale}`;
+  const admin = await mysql.createConnection(args.mysqlUrl);
+  try {
+    await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);
+    await admin.query(`CREATE DATABASE ${dbName} CHARACTER SET utf8mb4`);
+  } finally { await admin.end(); }
+  const url = new URL(args.mysqlUrl);
+  url.pathname = `/${dbName}`;
+  return url.toString();
+}
+
 async function preparePgDatabase() {
   const { Client } = driverRequire('pg');
-  const dbName = `os_sqlperf_${args.scale}`;
+  const dbName = `os_sqlperf_${args.unitRules ? 'units' : args.scale}`;
   const admin = new Client({ connectionString: args.pgUrl });
   await admin.connect();
   await admin.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
@@ -496,6 +559,15 @@ async function preparePgDatabase() {
   const url = new URL(args.pgUrl);
   url.pathname = `/${dbName}`;
   return url.toString();
+}
+
+/** An empty database for this run, and its URL. */
+async function prepareDatabase() {
+  if (args.dialect === 'pg') return withDeadline(preparePgDatabase(), 60_000, 'creating the PostgreSQL database');
+  if (args.dialect === 'mysql') return withDeadline(prepareMysqlDatabase(), 60_000, 'creating the MySQL database');
+  const file = join(args.workDir, `bench-${args.unitRules ? 'units' : args.scale}.sqlite`);
+  for (const f of [file, `${file}-wal`, `${file}-shm`]) rmSync(f, { force: true });
+  return `file:${file}`;
 }
 
 // ── scenarios ─────────────────────────────────────────────────────────────
@@ -731,14 +803,20 @@ async function main() {
   let commit = 'unknown';
   try { commit = execSync('git rev-parse --short HEAD', { cwd: HERE }).toString().trim(); } catch { /* not a checkout */ }
 
-  let databaseUrl;
-  if (args.dialect === 'sqlite') {
-    const file = join(args.workDir, `bench-${args.scale}.sqlite`);
-    for (const f of [file, `${file}-wal`, `${file}-shm`]) rmSync(f, { force: true });
-    databaseUrl = `file:${file}`;
-  } else {
-    databaseUrl = await withDeadline(preparePgDatabase(), 60_000, 'creating the PostgreSQL database');
+  const measureEnv = {};
+  if (args.grantsCacheTtlMs !== undefined) measureEnv.OS_AUTHZ_GRANTS_CACHE_TTL_MS = String(args.grantsCacheTtlMs);
+  if (args.sqlLog) { measureEnv.DEBUG = 'knex:query'; measureEnv.DEBUG_COLORS = 'no'; }
+
+  if (args.unitRules) {
+    log(`dialect=${args.dialect} unit rules, ${args.unitRecords} records, work=${args.workDir}`);
+    await runUnitRules({
+      args, log, commit, measureEnv, label: `${args.dialect}-units${args.suffix}`, ADMIN, MEMBER_PASSWORD: MEMBER.password,
+      withDeadline, rng, dbTime, analyze, loaderFor, connect: knexFor, prepareDatabase, bootServer, stopServer, call, signIn, provisionMember, runScenario,
+    });
+    return;
   }
+
+  const databaseUrl = await prepareDatabase();
   log(`dialect=${args.dialect} scale=${args.scale} work=${args.workDir}`);
 
   // Boot 1: schema sync, dev admin, member, one template row per object.
@@ -761,9 +839,6 @@ async function main() {
 
   // Boot 2: measure — through the latency proxy (R8) and with the grants
   // cache TTL (R8) when the run asks for them.
-  const measureEnv = {};
-  if (args.grantsCacheTtlMs !== undefined) measureEnv.OS_AUTHZ_GRANTS_CACHE_TTL_MS = String(args.grantsCacheTtlMs);
-  if (args.sqlLog) { measureEnv.DEBUG = 'knex:query'; measureEnv.DEBUG_COLORS = 'no'; }
   let proxy;
   let network;
   if (args.dbLatencyMs > 0) {
