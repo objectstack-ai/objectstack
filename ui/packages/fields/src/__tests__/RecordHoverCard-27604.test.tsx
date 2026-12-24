@@ -402,8 +402,13 @@ describe('a hover card draws a unit by its name (objectstack#44599)', () => {
       getObjectSchema: vi.fn(async () => LINE),
     });
     renderRefs([{ objectName: 'delivery_line', id, name: String(LINES[id].name) }], source);
-    await settled();
+    await waitFor(() => expect(linkOf(id)).toBeInTheDocument());
     await openCardOver(id);
+    // The units are in, so a code that stays a code was decided, not still loading.
+    await waitFor(() => expect(source.find).toHaveBeenCalledWith('sys_unit', expect.anything()));
+    await act(async () => {
+      await Promise.all(vi.mocked(source.find).mock.results.map((read) => read.value));
+    });
     await waitFor(() =>
       expect(
         ['unit', 'weight', 'weight_unit'].map((field) =>

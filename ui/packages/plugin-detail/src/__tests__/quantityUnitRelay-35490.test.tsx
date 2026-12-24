@@ -234,7 +234,7 @@ describe('a summary chip draws a unit by its name (objectstack#44599)', () => {
       find: vi.fn(async (object: string) => ({ data: object === 'sys_unit' ? UNITS : [] })),
       findOne: vi.fn(async () => record),
     };
-    return render(
+    const { container } = render(
       <SchemaRendererProvider dataSource={ds as never}>
         <DetailView
           dataSource={ds as never}
@@ -247,7 +247,8 @@ describe('a summary chip draws a unit by its name (objectstack#44599)', () => {
           } as never}
         />
       </SchemaRendererProvider>,
-    ).container;
+    );
+    return { container, find: ds.find };
   };
   const chip = (c: HTMLElement, name: string) => flat(c.querySelector(`[data-summary-chip="${name}"]`)?.textContent);
 
@@ -261,7 +262,12 @@ describe('a summary chip draws a unit by its name (objectstack#44599)', () => {
     ],
     ['a retired unit and an unknown code', DELIVERY_ROWS[3], ['Unit: OLD', 'Weight: 1 NOPE', 'Weight unit: NOPE']],
   ])('%s', async (_case, record, expected) => {
-    const c = page(record);
+    const { container: c, find } = page(record);
+    // The units are in, so a code that stays a code was decided, not still loading.
+    await waitFor(() => expect(find.mock.calls.map(([object]) => object)).toContain('sys_unit'));
+    await act(async () => {
+      await Promise.all(find.mock.results.map((read) => read.value));
+    });
     await waitFor(() => expect(['unit', 'weight', 'weight_unit'].map((name) => chip(c, name))).toEqual(expected));
   });
 });
