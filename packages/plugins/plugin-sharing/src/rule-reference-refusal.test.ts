@@ -126,8 +126,12 @@ async function boot(posture: 'single' | 'isolated' | 'group' = 'isolated') {
       refusalOf(ql.insert('sys_sharing_rule', row({ ...GOOD, ...rule }), { context } as never)),
     update: (id: string, patch: Record<string, unknown>, context = ADMIN_A) =>
       refusalOf(ql.update('sys_sharing_rule', { id, ...patch }, { context } as never)),
+    /** A predicate write: one patch over every rule `where` matches. */
+    updateAll: (where: Record<string, unknown>, patch: Record<string, unknown>) =>
+      refusalOf(ql.update('sys_sharing_rule', patch, { where, multi: true, context: ADMIN_A } as never)),
     /** A rule stored before the check, written straight to the driver. */
-    seed: (id: string, rule: Partial<Rule>) => driver.create('sys_sharing_rule', row({ ...GOOD, ...rule }, id) as never),
+    seed: (id: string, rule: Partial<Rule>, columns: Record<string, unknown> = {}) =>
+      driver.create('sys_sharing_rule', { ...row({ ...GOOD, ...rule }, id), ...columns } as never),
     stored: async () => (await driver.find('sys_sharing_rule', {} as never)) as unknown as Array<Record<string, unknown>>,
   };
 }
@@ -238,6 +242,20 @@ describe('[#42847] an update is judged on what it changes', () => {
     expect(await h.update('srule_gone', { active: false })).toBeNull();
   });
 
+  it('a rule stored with no organization is not moved by the organization of the administrator who edits it', async () => {
+    const h = await boot('single');
+    // The column is NOT NULL on a table created today, so the empty value stands for a row stored before that.
+    await h.seed('srule_no_org', STALE, { organization_id: '' });
+    expect(await h.update('srule_no_org', { active: false })).toBeNull();
+    const [row] = await h.stored();
+    expect(row!.organization_id).toBe('');
+    expect(await h.update('srule_no_org', { ...row, label: 'Renamed' })).toBeNull();
+    // A new recipient is judged in the administrator's organization, and an organization the write names is a move.
+    expect((await h.update('srule_no_org', { recipient_id: 'team_b' }))?.message).toContain('does not name a team');
+    expect((await h.update('srule_no_org', { organization_id: ORG_A }))?.message).toContain('does not name a team');
+    expect(await h.update('srule_no_org', { recipient_id: 'team_a' })).toBeNull();
+  });
+
   it('a new recipient or criteria is judged, and the row keeps the stored one', async () => {
     const h = await boot();
     await h.seed('srule_live', {});
@@ -248,6 +266,29 @@ describe('[#42847] an update is judged on what it changes', () => {
     expect((await h.update('srule_live', { criteria_json: '{"no_such":1}' }))?.message).toContain('"no_such"');
     expect((await h.define({ recipientId: 'no_such' }, ADMIN_A, 'srule_live'))?.message).toContain('does not name a position');
     expect(await h.stored()).toEqual(before);
+  });
+
+  it('a multi-row update is judged on each stored rule it matches, and a refusal writes none of them', async () => {
+    const h = await boot();
+    await h.seed('srule_1', {});
+    await h.seed('srule_2', { recipientType: 'team', recipientId: 'team_a' });
+    const before = await h.stored();
+    // The patch names no recipient type and no object: each row's own is read.
+    expect((await h.updateAll({ id: 'srule_1' }, { recipient_id: 'no_such' }))?.message).toContain('does not name a position');
+    expect((await h.updateAll({ id: 'srule_2' }, { recipient_id: 'no_such' }))?.message).toContain('does not name a team');
+    expect((await h.updateAll({ object_name: DEAL }, { recipient_id: 'sales_rep' }))?.message).toContain('does not name a team');
+    expect((await h.updateAll({ object_name: DEAL }, { criteria_json: '{"no_such":1}' }))?.message).toContain('"no_such"');
+    expect(await h.stored()).toEqual(before);
+    expect(await h.updateAll({ object_name: DEAL }, { criteria_json: '{"stage":"lost"}' })).toBeNull();
+    expect((await h.stored()).map((r) => r.criteria_json)).toEqual(['{"stage":"lost"}', '{"stage":"lost"}']);
+  });
+
+  it('a multi-row update still switches off rules whose references have gone', async () => {
+    const h = await boot();
+    await h.seed('srule_stale', STALE);
+    await h.seed('srule_gone', { object: 'gone_object' });
+    expect(await h.updateAll({ organization_id: ORG_A }, { active: false })).toBeNull();
+    expect((await h.stored()).map((r) => Boolean(r.active))).toEqual([false, false]);
   });
 
   it('a move to another object judges the stored criteria and recipient field there', async () => {

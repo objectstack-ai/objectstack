@@ -643,7 +643,8 @@ export function bindRuleRecipientGuard(
  * Judged on the row the write leaves: a column the write does not send, or
  * sends as `undefined`, keeps its stored value, and the organization is the
  * write's, else the stored row's, else the caller's active one, as the
- * recipient guard reads it. System writes pass, as with the object and
+ * recipient guard reads it. As there, only an organization the write supplies
+ * moves the rule to another one. System writes pass, as with the object and
  * recipient guards.
  */
 export function bindRuleReferenceGuard(
@@ -662,17 +663,15 @@ export function bindRuleReferenceGuard(
       ? ctx.previous as Record<string, unknown>
       : undefined;
     const sent = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
-    const next = storedRuleReferences({ ...previous, ...sent });
-    const callerOrganization = ctx?.session?.organizationId;
+    const present = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+    const supplied = present(sent.organization_id);
+    const organizationId = supplied ?? present(previous?.organization_id) ?? present(ctx?.session?.organizationId);
     const refusal = await ruleReferenceRefusal(
       { engine, walled: sharing.organizationScopeRequired() },
-      {
-        ...next,
-        organizationId: next.organizationId
-          ?? (typeof previous?.organization_id === 'string' && previous.organization_id !== '' ? previous.organization_id : null)
-          ?? (typeof callerOrganization === 'string' && callerOrganization !== '' ? callerOrganization : null),
-      },
-      previous && storedRuleReferences(previous),
+      { ...storedRuleReferences({ ...previous, ...sent }), organizationId },
+      // Only an organization the write supplies moves the rule: one read off the caller, for a stored row that
+      // carries none, is where the rule is judged and not a change.
+      previous && { ...storedRuleReferences(previous), ...(supplied === null ? { organizationId } : {}) },
     );
     if (refusal) {
       throw validationFailure(refusal.message, [{ field: refusal.field, code: 'invalid_value', message: refusal.message }]);
