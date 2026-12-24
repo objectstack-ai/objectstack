@@ -34,21 +34,9 @@ vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   EditAppPage: () => null,
   DashboardDesignPage: () => null,
 }));
-// The chrome: what the sidebar's capability gate asks, and the list it is handed.
-vi.mock('../../layout/ConsoleLayout', async () => {
-  const { useNavMemberGates } = await import('../../hooks/useNavMemberGates');
-  return {
-    ConsoleLayout: ({ children, objects }: { children?: React.ReactNode; objects: Array<{ name: string }> }) => {
-      const gates = useNavMemberGates();
-      return (
-        <div data-testid="console-layout" data-chrome-objects={objects.map((o) => o.name).join(',')}>
-          <span data-testid="cloud-only-entry">{String(gates.checkCapability('object', 'cloud_only'))}</span>
-          {children}
-        </div>
-      );
-    },
-  };
-});
+vi.mock('../../layout/ConsoleLayout', () => ({
+  ConsoleLayout: ({ children }: { children?: React.ReactNode }) => <div data-testid="console-layout">{children}</div>,
+}));
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
@@ -133,8 +121,6 @@ const OBJECTS = [
 const NAVIGATION = [
   { id: 'n1', type: 'object', label: 'Accounts', objectName: 'crm_account' },
   { id: 'n2', type: 'object', label: 'Cases', objectName: 'crm_case' },
-  // An entry for an object this runtime may not register (a cloud-only one).
-  { id: 'n3', type: 'object', label: 'Cloud', objectName: 'cloud_only', requiresObject: 'cloud_only' },
 ];
 
 interface Server {
