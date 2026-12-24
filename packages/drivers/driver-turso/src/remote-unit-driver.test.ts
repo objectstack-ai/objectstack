@@ -218,7 +218,7 @@ describe('[#44244] rows of a short transaction', () => {
     expect(await titles('plain')).toEqual(['a']);
   });
 
-  it.each(['bulkCreate', 'bulkUpdate'] as const)('%s keeps no row in it when a later row is refused, and keeps the ones before outside it', async (member) => {
+  it.each(['bulkCreate', 'bulkUpdate'] as const)('%s keeps no row in it when a later row is refused', async (member) => {
     await driver.bulkCreate('plain', [{ id: 'taken', title: 'taken' }, { id: 'u1', title: 'u1' }, { id: 'u2', title: 'u2' }], OUTSIDE);
     const call = (options: DriverOptions) => (member === 'bulkCreate'
       ? driver.bulkCreate('plain', [{ id: 'n1', title: 'n1' }, { id: 'n2', title: 'taken' }], options)
@@ -229,7 +229,8 @@ describe('[#44244] rows of a short transaction', () => {
     await driver.commit(unit);
     expect(await titles('plain')).toEqual(['after', 'taken', 'u1', 'u2']);
     await expect(call(OUTSIDE)).rejects.toThrow(/UNIQUE/);
-    expect(await titles('plain')).toContain('n1');
+    // Outside one, `bulkCreate` is one request (#44245) and `bulkUpdate` still one per row.
+    expect((await titles('plain')).includes('n1')).toBe(member === 'bulkUpdate');
   });
 
   it('a part that throws is undone, and the rest is stored', async () => {
@@ -328,6 +329,29 @@ describe('[#44244] what the driver remembers after a rollback', () => {
     expect(outside).toEqual([]);
     await driver.commit(unit);
     expect(await driver.create('doc', { id: 'c' }, OUTSIDE)).toMatchObject({ code: 'D-4' });
+  });
+
+  it('a batch that brings some of its numbers: every row gets its own, and the transaction goes on', async () => {
+    const unit = await driver.beginShortTransaction();
+    const codes = async (rows: Array<{ id: string; code?: string }>) => (await driver.bulkCreate('doc', rows, inUnit(unit))).map((row) => row.code);
+    expect(await codes([{ id: 'a' }, { id: 'b', code: 'D-2' }, { id: 'c' }, { id: 'd' }])).toEqual(['D-1', 'D-2', 'D-3', 'D-4']);
+    // Settled before the write, not by a refused one.
+    expect(inside.flat().filter((sql) => sql.startsWith('ROLLBACK TO'))).toEqual([]);
+    // A later row that brings it can only be found by the refusal: that one is undone, and the batch is sent again.
+    expect(await codes([{ id: 'e' }, { id: 'f', code: 'D-5' }])).toEqual(['D-6', 'D-5']);
+    await driver.commit(unit);
+    expect((await bench.execute('SELECT code FROM doc ORDER BY id')).rows.map((row) => row.code)).toEqual(['D-1', 'D-2', 'D-3', 'D-4', 'D-6', 'D-5']);
+  });
+
+  it('a batch past what one request may carry is undone whole when a later request is refused', async () => {
+    await driver.create('plain', { id: 'taken', title: 'taken' }, OUTSIDE);
+    const rows = Array.from({ length: 501 }, (_, n) => ({ id: `r${n}`, title: n === 500 ? 'taken' : `r${n}` }));
+    const unit = await driver.beginShortTransaction();
+    await expect(driver.bulkCreate('plain', rows, inUnit(unit))).rejects.toThrow(/UNIQUE/);
+    expect(inside).toHaveLength(2);
+    await driver.create('plain', { id: 'after', title: 'after' }, inUnit(unit));
+    await driver.commit(unit);
+    expect(await titles('plain')).toEqual(['after', 'taken']);
   });
 
   it('a key column type read in it is right after it, and is not read again', async () => {

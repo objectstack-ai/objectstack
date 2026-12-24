@@ -59,8 +59,9 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import type { DriverIncrementChange, DriverQuery } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Client } from '@libsql/client';
-import { RemoteTransport, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
+import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
 import { withExactIntegers } from './remote-exact-integers.js';
 import { runsInUnit } from './remote-statement-kind.js';
 import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
@@ -3164,6 +3165,9 @@ export class TursoDriver extends SqlDriver {
    * column when the counter is tenant-scoped — spelled with an explicit
    * `ESCAPE '\'`, because SQLite's `LIKE` has no escape character unless one is
    * declared, and the shared escaping writes backslashes.
+   *
+   * [#44245] The numbers the rows being written carry themselves count as
+   * stored ({@link rowsBeingNumbered}).
    */
   private async scanRemoteMaxCounter(
     transport: RemoteTransport,
@@ -3182,7 +3186,24 @@ export class TursoDriver extends SqlDriver {
       args.push(tenantId);
     }
     const rows = await this.remoteSequenceRows(transport, sql, args);
-    return this.maxAutonumberCounter(rows.map((r) => r[field]), prefix, suffix);
+    return this.maxAutonumberCounter([...rows, ...this.ownRows(tenantField, tenantId)].map((r) => r[field]), prefix, suffix);
+  }
+
+  /**
+   * [#44245] The rows whose record numbers are being issued now, in
+   * {@link writeRemoteRowsWithAutoNumbers}. They land together, so a number the
+   * caller put on one of them (an import that brings some of its numbers and
+   * leaves others empty) is in no table yet, and the two reads of stored
+   * numbers count it here: for the row at `index` while numbers are issued, the
+   * rows before it; after a refusal, all of them.
+   */
+  private readonly rowsBeingNumbered = new AsyncLocalStorage<{ rows: readonly Record<string, any>[]; index: number }>();
+
+  /** {@link rowsBeingNumbered}, those of one counter's organization. */
+  private ownRows(tenantField: string | null | undefined, tenantId: string | null): readonly Record<string, any>[] {
+    const own = this.rowsBeingNumbered.getStore();
+    if (!own || own.rows.length < 2) return [];
+    return own.rows.slice(0, own.index).filter((row) => !tenantField || tenantId === null || String(row[tenantField]) === tenantId);
   }
 
   /**
@@ -3198,6 +3219,11 @@ export class TursoDriver extends SqlDriver {
     reservation: Parameters<SqlDriver['autoNumberValueExists']>[1],
   ): Promise<boolean> {
     if (!this.isRemote) return super.autoNumberValueExists(queryRunner, reservation);
+    // A row of the batch that holds the number collides with it. Once all of them
+    // are numbered (after a refusal), one of those is the row it was issued to.
+    const own = this.rowsBeingNumbered.getStore();
+    const holders = this.ownRows(reservation.tenantField, reservation.tenantId).filter((row) => row[reservation.field] === reservation.value).length;
+    if (own && holders > (own.index < own.rows.length ? 0 : 1)) return true;
     const transport = this.transportFor({ transaction: queryRunner === this.knex ? undefined : queryRunner });
     const col = quoteSequenceName(reservation.field);
     let sql = `SELECT ${col} FROM ${quoteSequenceName(reservation.tableName)} WHERE ${col} = ?`;
@@ -3250,37 +3276,51 @@ export class TursoDriver extends SqlDriver {
   }
 
   /**
-   * One remote row write with its record numbers issued first and the #5495
-   * collision re-seed around it — the shape `SqlDriver.create` and
-   * `SqlDriver.upsert` give the local faces, with the statement itself handed
-   * in: `fillAutoNumberFields` fills the empty slots on `row` (a caller-supplied
-   * value is kept), `send` writes the filled row, and a unique violation that
-   * `collidingAutoNumberReservations` proves to be THIS counter's (a seed
-   * replay or import landed rows above it) re-seeds the counter from the data
-   * table, clears only the colliding fields and retries, up to the inherited
-   * retry budget. Any other error — including a duplicate on a value the caller
+   * One remote write of `rows` with their record numbers issued first and the
+   * #5495 collision re-seed around it — the shape `SqlDriver.create`,
+   * `SqlDriver.bulkCreate` and `SqlDriver.upsert` give the local faces, with the
+   * request itself handed in: `fillAutoNumberFields` fills the empty slots on
+   * each row (a caller-supplied value is kept), `send` writes the filled rows,
+   * and a unique violation that `collidingAutoNumberReservations` proves to be
+   * THIS counter's (a seed replay or import landed rows above it) re-seeds the
+   * counter from the data table, clears every number drawn from it and retries,
+   * up to the inherited retry budget. Every number of a stale counter and not
+   * only the ones that collided: the re-seeded counter may pass the ones kept
+   * (#6943). Any other error — including a duplicate on a value the caller
    * typed — is rethrown untouched: that 409 is the caller's to receive.
    *
-   * `row` is this method's own copy of the caller's data, so the caller's
-   * object is never mutated by a number it did not ask to see on it.
+   * `send` stores all of `rows` or none, or a retry would store some twice.
+   * `rows` are this driver's own copies of the caller's data, so the caller's
+   * objects are never mutated by a number it did not ask to see on them.
    */
-  private async writeRemoteRowWithAutoNumbers<T>(
+  private async writeRemoteRowsWithAutoNumbers<T>(
     object: string,
-    row: Record<string, any>,
+    rows: Record<string, any>[],
     options: DriverOptions | undefined,
-    send: (filled: Record<string, any>) => Promise<T>,
+    send: () => Promise<T>,
   ): Promise<T> {
+    // What each row holds now, across attempts: a retry issues only what it cleared.
+    const drawn = rows.map((): Awaited<ReturnType<SqlDriver['fillAutoNumberFields']>> => []);
+    const all = { rows, index: rows.length };
     for (let attempt = 0; ; attempt++) {
-      const reservations = await this.fillAutoNumberFields(object, row, options);
+      for (const [index, row] of rows.entries()) {
+        drawn[index]!.push(...await this.rowsBeingNumbered.run({ rows, index }, () => this.fillAutoNumberFields(object, row, options)));
+      }
       try {
-        return await send(row);
+        return await send();
       } catch (error) {
         if (attempt >= this.autoNumberCollisionRetries) throw error;
-        const colliding = await this.collidingAutoNumberReservations(error, reservations, options);
+        const colliding = await this.rowsBeingNumbered.run(all, () => this.collidingAutoNumberReservations(error, drawn.flat(), options));
         if (colliding.length === 0) throw error;
-        for (const reservation of colliding) {
-          await this.resyncSequenceToDataMax(reservation, options?.transaction as Parameters<SqlDriver['resyncSequenceToDataMax']>[1]);
-          delete row[reservation.field];
+        const stale = new Map(colliding.map((reservation) => [this.autoNumberCounterKey(reservation), reservation]));
+        const handle = options?.transaction as Parameters<SqlDriver['resyncSequenceToDataMax']>[1];
+        for (const reservation of stale.values()) await this.rowsBeingNumbered.run(all, () => this.resyncSequenceToDataMax(reservation, handle));
+        for (const [i, row] of rows.entries()) {
+          drawn[i] = drawn[i]!.filter((reservation) => {
+            if (!stale.has(this.autoNumberCounterKey(reservation))) return true;
+            delete row[reservation.field];
+            return false;
+          });
         }
       }
     }
@@ -3306,8 +3346,8 @@ export class TursoDriver extends SqlDriver {
       // schema, before the transport builds its INSERT — see "Autonumber on
       // the remote face" at the top of this file. A row that already carries
       // its number (seed replay, import) is written through unchanged.
-      const written = await this.writeRemoteRowWithAutoNumbers(object, row, options, (filled) =>
-        transport.create(object, this.toRemoteWriteForms(object, filled), table),
+      const written = await this.writeRemoteRowsWithAutoNumbers(object, [row], options, () =>
+        transport.create(object, this.toRemoteWriteForms(object, row), table),
       );
       return this.formatRemoteRow(object, written);
     }
@@ -3408,10 +3448,10 @@ export class TursoDriver extends SqlDriver {
       this.injectTenantOnInsert(object, row, options);
       const fence = this.upsertTenantGuard(object, row, options);
       const insertOnly = [...this.insertOnlyUpsertColumns(object)];
-      const written = await this.writeRemoteRowWithAutoNumbers(object, row, options, (filled) =>
+      const written = await this.writeRemoteRowsWithAutoNumbers(object, [row], options, () =>
         transport.upsert(
           object,
-          this.toRemoteWriteForms(object, filled),
+          this.toRemoteWriteForms(object, row),
           conflictKeys,
           table,
           insertOnly,
@@ -4181,28 +4221,36 @@ export class TursoDriver extends SqlDriver {
   override async bulkCreate(object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     if (this.isRemote) {
       const transport = this.transportFor(options, 'bulkCreate');
-      // The column-map refusal runs once, before any row, as it did when the
-      // batch was handed down whole.
-      this.remoteTableFor(object, 'bulkCreate');
+      const table = this.remoteTableFor(object, 'bulkCreate');
       // Every row's storage form is checked before the first row is written,
       // so a row `formatInput` refuses (a boolean field written as a value that
       // spells no boolean) refuses the batch with nothing written, as the local
-      // face's single INSERT does. Each `create` below forms its row again.
-      for (const row of data) this.toRemoteWriteForms(object, row);
-      await this.assertRemoteKeys(transport, object, data.map((row) => row?.id ?? row?._id));
-      // The batch is written one row at a time through this class's own
-      // `create`, so each row's record number is issued on the layer that holds
-      // the schema and each row's #5495 collision re-seed is its own.
-      // `RemoteTransport.bulkCreate` was never one statement: it loops the
-      // transport's own `create` (one INSERT and one read-back per row), so a
-      // batch on this transport was never all-or-nothing, and routing it
-      // through the driver's `create` changes neither the statements sent nor
-      // what a mid-batch failure leaves behind — it adds only the numbers.
-      return this.wholeInShortTransaction(options, async (inside) => {
-        const results: Record<string, unknown>[] = [];
-        for (const row of data) results.push(await this.create(object, row, inside));
-        return results;
+      // face's single INSERT does. The rows are formed again when they are sent,
+      // with their record numbers in.
+      const formed = data.map((row) => this.toRemoteWriteForms(object, row));
+      await this.assertRemoteKeys(transport, object, data.map((row) => row.id ?? row._id));
+      // [#21226] The caller's organization, stamped as `create` stamps it, on a
+      // copy, so the caller's rows stay as they were given.
+      const rows = data.map((row) => {
+        const copy: Record<string, any> = { ...row };
+        this.injectTenantOnInsert(object, copy, options);
+        return copy;
       });
+      // [#44245] One request for the batch, stored whole or not at all. Only a
+      // batch past what one request may carry takes more (`insertRequests`), and
+      // then each of them is numbered, sent and, on a stale counter, repeated on
+      // its own: the ones before it are stored, so they are never sent again. In a
+      // short transaction they are a part of it, kept or undone together.
+      return this.formatRemoteRows(object, await this.wholeInShortTransaction(options, async (inside) => {
+        const results: Record<string, unknown>[] = [];
+        for (const request of insertRequests(formed)) {
+          const batch = rows.slice(results.length, results.length + request.length);
+          results.push(...await this.writeRemoteRowsWithAutoNumbers(object, batch, inside, () =>
+            this.transportFor(inside).bulkCreate(object, batch.map((row) => this.toRemoteWriteForms(object, row)), table),
+          ));
+        }
+        return results;
+      }));
     }
     return super.bulkCreate(object, data, options);
   }

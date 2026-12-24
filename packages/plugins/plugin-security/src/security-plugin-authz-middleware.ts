@@ -309,7 +309,7 @@ function denialLocaleOf(
  * The catalog keys this middleware renders. The first three are the `message`
  * of the gates #7414 / #7451 localized; the rest are the `userMessage` of the
  * owner-anchor, queue, field-write and master-detail write refusals, the
- * unreadable-query-field refusal and the delegated-administration scope
+ * unreadable-field refusals and the delegated-administration scope
  * refusal ({@link withUserMessage}); the last two are the list rules `field_edit_denied`'s `{{fields}}` is spelled by
  * ({@link labelList}).
  */
@@ -330,6 +330,7 @@ type UserFacingDenialKey =
   | 'master_record_read_denied_opaque'
   | 'query_field_not_readable'
   | 'aggregate_field_not_readable'
+  | 'increment_field_not_readable'
   | 'delegation_scope_violation'
   | 'field_label_quoted'
   | 'field_label_list_separator';
@@ -2105,7 +2106,7 @@ export function registerAuthzMiddleware(
               'needs read access to it as well as edit access.',
             { operation: opCtx.operation, object: opCtx.object, positions, permissionSets: explicitPermissionSets, forbiddenFields: unreadable },
           ),
-          userFacingDenialMessage(ctx, 'field_edit_denied_opaque', denialLocalesOf(opCtx.context)),
+          userFacingDenialMessage(ctx, 'increment_field_not_readable', denialLocalesOf(opCtx.context)),
         );
       }
     }

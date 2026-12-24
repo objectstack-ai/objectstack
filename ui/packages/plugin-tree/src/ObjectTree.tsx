@@ -88,6 +88,8 @@ import {
   refersToWithheldField,
   withoutWithheldFilterFields,
   withheldNamesLeftOut,
+  declaresQuantityUnit,
+  withObjectUnitCode,
   type NonGridCeilingResult,
 } from '@object-ui/core';
 import { ChevronRight, ChevronDown } from 'lucide-react';
@@ -604,6 +606,11 @@ interface CellFormatContext {
   translateOptions: TranslateOptions;
   /** The host's `isDeadlineSettled` verdict for this cell's row (objectui#11815). */
   deadlineSettled?: boolean;
+  /**
+   * The cell's row. A quantity reads its unit's code off it, and a unit its
+   * organization, which says whose unit it is (ADR-0158).
+   */
+  row?: Record<string, unknown>;
 }
 
 /**
@@ -661,7 +668,18 @@ function renderTreeCell(value: unknown, ctx: CellFormatContext, empty = ''): Rea
     label: ctx.columnLabel,
     ...(options ? { options } : {}),
   };
-  return <Face value={value} field={field} deadlineSettled={ctx.deadlineSettled} />;
+  const drawsUnit = declaresQuantityUnit(field);
+  const face = (
+    <Face
+      value={value}
+      field={field}
+      deadlineSettled={ctx.deadlineSettled}
+      {...(drawsUnit ? { dependentValues: ctx.row } : {})}
+    />
+  );
+  // On a phone the columns are narrow and a unit's name in Chinese would break
+  // after every character; the tree scrolls sideways instead.
+  return drawsUnit ? <span className="whitespace-nowrap">{face}</span> : face;
 }
 
 /**
@@ -1204,12 +1222,15 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
    * cannot be labelled from the schema and then formatted without it.
    */
   const cellContext = (field: string, row?: Record<string, unknown>): CellFormatContext => ({
-    fieldDef: objectSchema?.fields?.[field],
+    // A unit code field when a quantity of this object points at it, so the
+    // unit reads by its name (`withObjectUnitCode`).
+    fieldDef: withObjectUnitCode(objectSchema?.fields?.[field], field, objectSchema?.fields),
     fieldName: field,
     columnLabel: fieldLabel(field),
     objectName: headerObjectName,
     translateOptions: i18n.translateOptions,
     deadlineSettled: isDeadlineSettled(objectSchema?.fields?.[field], row, { scope: predicateScope, fields: objectSchema?.fields }),
+    row,
   });
 
   const navigation = useNavigationOverlay({

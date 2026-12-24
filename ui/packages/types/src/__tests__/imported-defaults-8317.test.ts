@@ -147,6 +147,7 @@ import {
   checkDashboardWidgetStageOrder,
   checkDashboardWidgetMetricMeasureArity,
   checkDashboardWidgetChartMeasureArity,
+  checkDashboardWidgetEmptyState,
   checkDashboardReservedDateRangeGlobalFilters,
   checkPageRequiresKind,
   checkPageRegionPlacement,
@@ -740,6 +741,8 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       // (objectui#11334 / objectui#11417) and the page `requires` ⇄ `kind` check on
       // `PageNodeSchema` and `PageKindNodeSchema`.
       ['checkDashboardWidgetChartMeasureArity', checkDashboardWidgetChartMeasureArity],
+      // objectstack#44680: the widget's `emptyState` is refused where it always draws a number.
+      ['checkDashboardWidgetEmptyState', checkDashboardWidgetEmptyState],
       ['checkPageRequiresKind', checkPageRequiresKind],
       // objectstack#29213: the spec's reserved-`dateRange` dashboard check, re-attached on
       // `DashboardComponentSchema` under the same ruling.

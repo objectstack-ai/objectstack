@@ -71,13 +71,15 @@
  */
 
 import {
+  extensionDefaultVaries,
   judgeExtensionSignUp,
+  readsOfExpression,
+  readsOfValidationRule,
   SIGN_UP_ROWS,
   type ExtensionSignUpFinding,
 } from '@objectstack/metadata-protocol';
-import { parseCelToAst } from '@objectstack/formula';
 import {
-  BASE_FIELD_DISPLAY_WHITELIST, isCurrentUserDefaultToken, isExpressionEnvelopeDefault, isNowDefaultToken,
+  BASE_FIELD_DISPLAY_WHITELIST, isCurrentUserDefaultToken, isExpressionEnvelopeDefault,
 } from '@objectstack/spec/data';
 import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
 import { hookMatchesObject, hookNamesObject, type HookEntry } from './engine-top-level.js';
@@ -109,7 +111,7 @@ const keyOf = (drop: Drop): string => JSON.stringify(drop);
 /** What is said about one setting. */
 interface Finding {
   message: string;
-  rule: ExtensionSignUpFinding['rule'] | 'validation';
+  rule: ExtensionSignUpFinding['rule'];
   field: string | undefined;
 }
 
@@ -172,63 +174,6 @@ const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const reads = (body: unknown, field: string): boolean =>
   new RegExp(`(?<![A-Za-z0-9_])${field.replace(/[^A-Za-z0-9_]/g, '\\$&')}(?![A-Za-z0-9_])`).test(JSON.stringify(body) ?? '');
 
-/**
- * The functions whose answer depends on their arguments alone. Any other call,
- * `now()` for one, may answer differently for the next person.
- */
-const PURE_CALLS: ReadonlySet<string> = new Set([
-  'has', 'size', 'string', 'int', 'double', 'bool', 'timestamp', 'duration', 'date', 'datetime', 'isoDate', 'isoDatetime',
-  'daysBetween', 'addDays', 'addMonths', 'abs', 'round', 'floor', 'ceil', 'min', 'max', 'upper', 'lower', 'trim', 'contains',
-  'startsWith', 'endsWith', 'matches', 'joinNonEmpty', 'isBlank', 'isEmpty', 'coalesce', 'len',
-]);
-
-/** What a CEL condition or default reads: fields of `record`, and anything else that is not the same for every new row. */
-interface ExpressionReads {
-  fields: Set<string>;
-  others: Set<string>;
-}
-
-function readsOfExpression(expression: unknown): ExpressionReads {
-  const out: ExpressionReads = { fields: new Set(), others: new Set() };
-  const source = typeof expression === 'string' ? expression : isRecord(expression) ? expression.source : undefined;
-  const dialect = isRecord(expression) ? expression.dialect ?? 'cel' : 'cel';
-  const ast = typeof source === 'string' && dialect === 'cel' ? parseCelToAst(source) : null;
-  if (ast === null) {
-    out.others.add('an expression that cannot be read');
-    return out;
-  }
-  const walk = (node: unknown): void => {
-    if (Array.isArray(node)) { node.forEach(walk); return; }
-    if (!isRecord(node) || typeof node.op !== 'string') return;
-    const { op, args } = node as { op: string; args: unknown };
-    if (op === 'id') {
-      // `previous` is null on every new row. A bare `record` hands over every column.
-      if (args !== 'previous') out.others.add(args === 'record' ? 'the whole record' : `'${String(args)}'`);
-      return;
-    }
-    if ((op === '.' || op === '.?' || op === '[]' || op === '[?]') && Array.isArray(args)) {
-      const [from, key] = args as [unknown, unknown];
-      const name = isRecord(key) && key.op === 'value' ? key.args : key;
-      if (isRecord(from) && from.op === 'id' && from.args === 'record' && typeof name === 'string') {
-        out.fields.add(name);
-        return;
-      }
-      walk(from);
-      walk(key);
-      // The field may be the same for everyone, and what it points to can change any time.
-      const inner = isRecord(from) && Array.isArray(from.args) ? from.args as unknown[] : [];
-      if (isRecord(inner[0]) && inner[0].op === 'id' && inner[0].args === 'record' && typeof inner[1] === 'string') {
-        out.others.add(`what '${inner[1]}' points to`);
-      }
-      return;
-    }
-    if (op === 'call' && Array.isArray(args) && !PURE_CALLS.has(String(args[0]))) out.others.add(`\`${String(args[0])}()\``);
-    walk(args);
-  };
-  walk(ast);
-  return out;
-}
-
 /** The columns the engine stamps on an insert, whoever declares them. */
 const STAMPED: ReadonlySet<string> = new Set(Object.values(SystemFieldName));
 
@@ -240,26 +185,6 @@ const STAMPED: ReadonlySet<string> = new Set(Object.values(SystemFieldName));
  */
 const isPlatformHook = (id: string | undefined): boolean =>
   id !== undefined && /^(com\.objectstack\.|(sys|objectql|(plugin|service)-[a-z-]+):)/.test(id);
-
-/** What a validation rule reads, its nested rules included. */
-function readsOfRule(rule: unknown): ExpressionReads {
-  if (!isRecord(rule)) return { fields: new Set(), others: new Set() };
-  switch (rule.type) {
-    case 'script':
-    case 'cross_field':
-      return readsOfExpression(rule.condition);
-    case 'state_machine':
-    case 'format':
-    case 'json_schema':
-      return { fields: new Set([String(rule.field)]), others: new Set() };
-    case 'conditional': {
-      const parts = [readsOfExpression(rule.when), readsOfRule(rule.then), readsOfRule(rule.otherwise)];
-      return { fields: new Set(parts.flatMap((p) => [...p.fields])), others: new Set(parts.flatMap((p) => [...p.others])) };
-    }
-    default:
-      return { fields: new Set(), others: new Set([`a rule of type '${String(rule.type)}'`]) };
-  }
-}
 
 /** The refusals that hold for every value of the kind a column carries, or for no value at all: not for one sample. */
 const WHOLE_KIND: ReadonlySet<string> = new Set([
@@ -447,6 +372,8 @@ export class ExtensionSignUpBoot {
         hooks,
         ownerOf: () => ({ packageId: this.ql.registry.getObjectOwner(entry.object)?.packageId, definition: owner }),
         checkValues: validateInsertValues,
+        // The rules are tried on the merged object instead, by the engine's own write preview: {@link tryRow}.
+        checkRules: undefined,
       });
       entry.warnings = verdict.warnings.filter((finding) => !DEMANDS.has(finding.rule));
       for (const finding of verdict.warnings) if (DEMANDS.has(finding.rule)) setAside(finding);
@@ -755,7 +682,7 @@ export class ExtensionSignUpBoot {
   private variesWith(entries: readonly Entry[], entry: Entry, drop: Drop, code: string): string[] {
     const { object } = entry;
     if (drop.kind === 'rule') {
-      const { fields, others } = readsOfRule(listOf(entry.original.validations)[drop.at]);
+      const { fields, others } = readsOfValidationRule(listOf(entry.original.validations)[drop.at]);
       return [...[...fields].filter((name) => !this.sameOnEveryRow(object, name, entries)).map((name) => `'${name}'`), ...others];
     }
     if (drop.kind !== 'setting') return [];
@@ -788,14 +715,7 @@ export class ExtensionSignUpBoot {
 
   /** What the value of a field nobody writes varies with. Empty: it is the same on every new row. */
   private defaultReads(object: string, field: string, body: Body, entries: readonly Entry[] = [], seen: ReadonlySet<string> = new Set()): string[] {
-    const itself = [`'${field}'`];
-    if (seen.has(field) || body.expression !== undefined || ['autonumber', 'summary', 'formula'].includes(String(body.type))) return itself;
-    const { defaultValue } = body;
-    if (isCurrentUserDefaultToken(defaultValue) || isNowDefaultToken(defaultValue)) return itself;
-    if (!isExpressionEnvelopeDefault(defaultValue)) return [];
-    const { fields, others } = readsOfExpression(defaultValue);
-    const visited = new Set([...seen, field]);
-    return others.size > 0 || [...fields].some((name) => !this.sameOnEveryRow(object, name, entries, visited)) ? itself : [];
+    return extensionDefaultVaries(field, body, (name, visited) => this.sameOnEveryRow(object, name, entries, visited), seen) ? [`'${field}'`] : [];
   }
 
   /** What is said about a setting or rule that refuses the tried row and is kept. */

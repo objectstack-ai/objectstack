@@ -186,6 +186,11 @@
  *    (`multiple: true`) heads, file heads and heads it cannot read. This rule
  *    therefore asks that SAME classifier — imported, never re-listed — so the
  *    linter cannot refuse at author time what the door serves at run time.
+ *    [#43834] One dotted form never reaches that door: at the view's own
+ *    `filter` the console writes `<lookup>.<field>` as a condition on the
+ *    related record, so it is judged as a related column is
+ *    ({@link relatedCondition}), and refused as before wherever another
+ *    reader sends the stored filter itself ({@link storedFilterReaders}).
  *
  * Positions deliberately NOT in this class, each for a measured reason:
  *
@@ -609,11 +614,13 @@ import {
   FieldType,
   REFERENCE_VALUE_TYPES,
   STRUCTURED_JSON_TYPES,
+  canServeApiOperation,
   classifyDottedFilterHead,
   isAggregateCompatibleWithFieldType,
   isMultiValueField,
   isVirtualSearchField,
   virtualFieldAggregateRemedy,
+  type EnableLike,
 } from '@objectstack/spec/data';
 import {
   COLUMN_SUMMARY_AGGREGATION,
@@ -646,6 +653,7 @@ import {
   type GraphField,
   type ObjectGraph,
 } from './object-graph.js';
+import { isSourceAuthoredPage, walkPageComponents } from './page-walk.js';
 
 /** A list-view field reference that resolves to no field on the bound object. */
 export const LIST_VIEW_FIELD_UNKNOWN = 'list-view-field-unknown';
@@ -1394,6 +1402,9 @@ const RELATED_COLUMN_HEAD_TYPES: ReadonlySet<string> = new Set(['lookup', 'maste
 /** The object holding user accounts: a lookup at it is refused like a `user` field. */
 const USER_OBJECT = 'sys_user';
 
+/** The audit log's object: its page reads the object's list views itself. */
+const AUDIT_LOG_OBJECT = 'sys_audit_log';
+
 /**
  * [#43828] Why a dotted column is not a RELATED COLUMN, or `undefined` when it
  * is one, or when this stack cannot tell. See the section "A related column"
@@ -1406,7 +1417,9 @@ export function relatedColumnRefusal(
   written: string,
   meta: GraphField | undefined,
   subject: string,
+  position: 'column' | 'filter' = 'column',
 ): { message: string; hint: string } | undefined {
+  const inFilter = position === 'filter';
   // Two packages define the head and neither wins here: its type is not known.
   if (meta === undefined) return undefined;
   const [head, tail, ...rest] = written.split('.');
@@ -1441,14 +1454,14 @@ export function relatedColumnRefusal(
   }
   if (rest.length > 0) {
     return {
-      message: `${subject} "${written}" crosses more than one relationship: a list column follows one`,
+      message: `${subject} "${written}" crosses more than one relationship: a list ${position} follows one`,
       hint: `Name a field of "${meta.reference}" itself, or ${denormalise}`,
     };
   }
   if (!tail) {
     return {
       message: `${subject} "${written}" names no field after "${head}."`,
-      hint: `Name a field of "${meta.reference}", or show the whole column "${head}"`,
+      hint: `Name a field of "${meta.reference}", or ${inFilter ? 'filter on' : 'show the whole column'} "${head}"`,
     };
   }
 
@@ -1458,13 +1471,13 @@ export function relatedColumnRefusal(
   if (verdict.kind !== 'ok') {
     return {
       message: `${subject} "${written}" names no field of "${meta.reference}".${suggestName(tail, graph.get(meta.reference)?.names ?? [])}`,
-      hint: `Name a field that exists on "${meta.reference}", or drop the column`,
+      hint: `Name a field that exists on "${meta.reference}", or drop the ${inFilter ? 'condition' : 'column'}`,
     };
   }
   const tailType = verdict.meta?.type;
   if (tailType && REFERENCE_VALUE_TYPES.has(tailType)) {
     return {
-      message: `${subject} "${written}" ends at a \`${tailType}\` field of "${meta.reference}", which holds a record's id, not a value to show`,
+      message: `${subject} "${written}" ends at a \`${tailType}\` field of "${meta.reference}", which holds a record's id, not a value to ${inFilter ? 'filter by' : 'show'}`,
       hint: `Name a field of "${meta.reference}" that is not a reference, or ${denormalise}`,
     };
   }
@@ -1546,6 +1559,126 @@ function describeDottedRefusal(
   };
 }
 
+/** What the server asks of a related object before it runs a condition on its records (`refuseUnservedRelationTarget`). */
+const RELATED_CONDITION_OPERATION = 'list';
+
+/**
+ * [#43834] A key of a list view's own `filter` may be `<lookup>.<field>` where
+ * a related column may: the list asks the server for the records whose related
+ * record matches (the nested-relation form), never for the dotted name.
+ *
+ * Answers `'served'`, or what the author is told; `undefined` where the head is
+ * no single-valued relationship, which stays the filter door's own verdict
+ * ({@link describeDottedRefusal}). Refused beyond a related column: a tail
+ * computed on read, which has no stored column on the related side either;
+ * a related object whose records the data API does not list (`enableOf`), since
+ * the server refuses the condition and with it the whole list; and every key of
+ * a view whose filter `sentRawBy` sends as it is stored
+ * ({@link storedFilterReaders}).
+ */
+function relatedCondition(
+  graph: ObjectGraph,
+  object: string,
+  raw: unknown,
+  sentRawBy: string | undefined,
+  enableOf: ReadonlyMap<string, EnableLike | undefined>,
+): 'served' | { message: string; hint: string } | undefined {
+  const written = strName(raw);
+  const [head, tail] = written?.split('.') ?? [];
+  if (!written || !head || tail === undefined) return undefined;
+  const from = resolveFieldPath(graph, object, head);
+  const meta = from?.kind === 'ok' ? from.meta : undefined;
+  if (!meta?.type || !RELATED_COLUMN_HEAD_TYPES.has(meta.type) || !meta.reference || meta.reference === USER_OBJECT) return undefined;
+  if (isMultiValueField({ type: meta.type, multiple: meta.multiple === true } as never)) return undefined;
+
+  const denormalise = `denormalise the value onto "${object}" and name that`;
+  if (sentRawBy !== undefined) {
+    return {
+      message:
+        `filter key "${written}" names a field of a related record, but ${sentRawBy} sends the view's filter as it is ` +
+        'stored, and the server refuses a dotted name (400 INVALID_FIELD)',
+      hint: `Filter on a column of "${object}" itself, or ${denormalise}`,
+    };
+  }
+  const enable = enableOf.get(meta.reference);
+  if (!canServeApiOperation(enable, RELATED_CONDITION_OPERATION)) {
+    const switchedOff = enable?.apiEnabled === false;
+    return {
+      message:
+        `filter key "${written}" reads "${meta.reference}", which the data API does not list ` +
+        `(\`enable.${switchedOff ? 'apiEnabled` is false' : 'apiMethods` lacks `list`'}), so the server refuses the ` +
+        `condition and the whole list with it (${switchedOff ? '404 OBJECT_API_DISABLED' : '405 OBJECT_API_METHOD_NOT_ALLOWED'})`,
+      hint:
+        `Filter on a column of "${object}" itself, or make "${meta.reference}" listable ` +
+        `(${switchedOff ? '`enable.apiEnabled: true`' : '`list` in `enable.apiMethods`'}) unless it is closed on purpose`,
+    };
+  }
+  const refusal = relatedColumnRefusal(graph, object, written, meta, 'filter key', 'filter');
+  if (refusal !== undefined) return refusal;
+  const end = resolveFieldPath(graph, meta.reference, tail);
+  if (end?.kind === 'ok' && isVirtualSearchField(end.meta as never)) {
+    return {
+      message:
+        `filter key "${written}" ends at a \`${end.meta?.type ?? 'formula'}\` field of "${meta.reference}": it has no ` +
+        'stored column, so the server cannot filter by it',
+      hint: `Filter on a stored field of "${meta.reference}" that it reads, or ${denormalise}`,
+    };
+  }
+  return 'served';
+}
+
+/** The page blocks that hand a named view's filter to the list, which writes a related condition out. */
+const LIST_BLOCK_TYPES: ReadonlySet<unknown> = new Set(['list-view', 'list']);
+
+/** The opening tags of {@link LIST_BLOCK_TYPES} in a page written as source. */
+const LIST_BLOCK_TAG = /<(?:list-view|ListView|list|List)\b[^>]*>/g;
+
+/**
+ * [#43834] Who reads a list view's stored `filter` outside the list, and sends
+ * its keys to the server as they are written, in the words of a finding:
+ *
+ *  - a `calendar` view's subscription feed, which queries it on the server;
+ *  - the audit log page, which reads the views of `sys_audit_log`;
+ *  - a page whose blocks take the view by name: each block but `list-view`
+ *    lays the view's filter on its own query. So do a related list's
+ *    `parentDataSource` and an app page's `record`. In a page written as
+ *    source every object and view named is paired, since its blocks are not
+ *    read one by one.
+ *
+ * A page is known only where it is in the same stack: a view written on its own
+ * (the runtime save door) is judged without the pages that name it.
+ */
+function storedFilterReaders(stack: AnyRec): (listView: AnyRec, object: string, name: string | undefined) => string | undefined {
+  const bare = (object: string, name: string): string => (name.startsWith(`${object}.`) ? name.slice(object.length + 1) : name);
+  const named = new Map<string, string>();
+  asArray(stack.pages).forEach((page, i) => {
+    if (!isRec(page)) return;
+    const claim = (object: string | undefined, view: string | undefined): void => {
+      if (object && view) named.set(`${object}\n${bare(object, view)}`, `page "${strName(page.name) ?? `#${i}`}"`);
+    };
+    const claimBinding = (binding: unknown): void => {
+      if (isRec(binding)) claim(strName(binding.object), strName(binding.view));
+    };
+    if (isSourceAuthoredPage(page)) {
+      const source = (strName(page.source) ?? '').replace(LIST_BLOCK_TAG, '');
+      const literals = (key: string): string[] =>
+        [...source.matchAll(new RegExp(`\\b${key}["']?\\s*:\\s*["'\`]([\\w.]+)["'\`]`, 'g'))].map((match) => match[1]!);
+      for (const object of literals('object')) for (const view of literals('view')) claim(object, view);
+      return;
+    }
+    claimBinding(page.record);
+    for (const { component } of walkPageComponents(page, `pages[${i}]`)) {
+      if (!LIST_BLOCK_TYPES.has(component.type)) claimBinding(component.dataSource);
+      if (isRec(component.properties)) claimBinding(component.properties.parentDataSource);
+    }
+  });
+  return (listView, object, name) => {
+    if (listView.type === 'calendar') return "a calendar view's subscription feed";
+    if (object === AUDIT_LOG_OBJECT) return 'the audit log page';
+    return name === undefined ? undefined : named.get(`${object}\n${bare(object, name)}`);
+  };
+}
+
 /**
  * Validate every list view's field references against the object graph.
  * Returns findings (empty = clean). Pure `(stack) => Finding[]`; no I/O, and
@@ -1586,6 +1719,9 @@ export function validateListViewFieldRefs(
   // The retired-key finding below does not depend on any field map, so an
   // empty graph only switches the field positions off.
   const noUniverse = graph.size === 0 && !scope;
+  const filterSentRawBy = storedFilterReaders(stack);
+  // [#43834] The `enable` of each object of this stack; any other object is not judged.
+  const enableOf = new Map(recordsOf(stack.objects).map((obj) => [strName(obj.name) ?? '', obj.enable as EnableLike | undefined]));
 
   // [#26719] Each declared dataset's base object, by dataset name — what a
   // list view's `chart.dataset` is judged against. A dataset that declares no
@@ -2097,7 +2233,8 @@ export function validateListViewFieldRefs(
 
   /**
    * Every position on ONE list view record. `bindingPath` is the key the
-   * binding `object` was read from, where an unresolvable binding is reported.
+   * binding `object` was read from, where an unresolvable binding is reported;
+   * `viewName` is the name the view is served under.
    */
   const checkListView = (
     listView: AnyRec,
@@ -2105,6 +2242,7 @@ export function validateListViewFieldRefs(
     where: string,
     path: string,
     bindingPath: string,
+    viewName: string | undefined,
   ): void => {
     if (!isRec(listView)) return;
 
@@ -2273,15 +2411,29 @@ export function validateListViewFieldRefs(
       });
     };
 
-    const checkFilter = (filter: unknown, filterWhere: string, filterPath: string): void => {
+    // [#43834] `related` judges a key on a field of a related record; only the
+    // view's own filter has one, since a preset is sent as it is written.
+    const checkFilter = (
+      filter: unknown,
+      filterWhere: string,
+      filterPath: string,
+      related?: (field: unknown) => ReturnType<typeof relatedCondition>,
+    ): void => {
       if (filter === undefined || filter === null) return;
       walkFilterFieldKeys(filter, filterPath, ({ field, path: at }) => {
+        const verdict = related?.(field);
+        if (verdict === 'served') return;
+        if (verdict !== undefined) {
+          findings.push({ severity: 'error', rule: LIST_VIEW_FIELD_DOTTED, where: filterWhere, path: at, ...verdict });
+          return;
+        }
         check(field, bound, 'error', filterWhere, at, 'filter key', 'filter');
         checkFilterVirtual(field, bound, filterWhere, at);
       });
     };
 
-    checkFilter(listView.filter, `${where} › filter`, `${path}.filter`);
+    const sentRawBy = filterSentRawBy(listView, bound, viewName);
+    checkFilter(listView.filter, `${where} › filter`, `${path}.filter`, (field) => relatedCondition(graph, bound, field, sentRawBy, enableOf));
 
     const checkTabs = (tabs: unknown, tabsWhere: string, tabsPath: string): void => {
       if (!Array.isArray(tabs)) return;
@@ -2336,6 +2488,7 @@ export function validateListViewFieldRefs(
         `${label} › listViews.${key}`,
         `objects[${oi}].listViews.${key}`,
         bindingPathOf(lv, `objects[${oi}].listViews.${key}`, `objects[${oi}].name`),
+        key,
       );
     }
   }
@@ -2364,6 +2517,7 @@ export function validateListViewFieldRefs(
         `view "${viewLabel}" (flattened list overlay)`,
         `views[${vi}]`,
         bindingPathOf(view, `views[${vi}]`, viewObjectPath),
+        strName(view.name),
       );
     }
 
@@ -2374,6 +2528,7 @@ export function validateListViewFieldRefs(
         `view "${viewLabel}" (ViewItem record)`,
         `views[${vi}].config`,
         bindingPathOf(view.config, `views[${vi}].config`, viewObjectPath),
+        strName(view.name),
       );
     }
 
@@ -2384,6 +2539,7 @@ export function validateListViewFieldRefs(
         `view "${viewLabel}" › list`,
         `views[${vi}].list`,
         bindingPathOf(view.list, `views[${vi}].list`, viewObjectPath),
+        strName(view.list.name) ?? 'default',
       );
     }
 
@@ -2396,6 +2552,7 @@ export function validateListViewFieldRefs(
           `view "${viewLabel}" › listViews.${key}`,
           `views[${vi}].listViews.${key}`,
           bindingPathOf(lv, `views[${vi}].listViews.${key}`, viewObjectPath),
+          key,
         );
       }
     }

@@ -125,6 +125,15 @@ row as one libSQL `write` batch: one round trip and one transaction. A `client`
 you pass in therefore has to serve `batch()` as well as `execute()`, which every
 `@libsql/client` client does.
 
+`bulkCreate()` sends all its rows that way, in one batch: the rows are stored
+together or not at all, and come back in the order given. A batch of more than
+500 rows, or of more than 4 MB of row data, is sent as several, because a libSQL
+server refuses an answer above 10 MB by default and the stored rows are the
+answer. Each of those is still stored whole or not at all, but the batch as a
+whole is not: when a later one is refused, the rows of the ones before it stay.
+Send at most 500 rows and 4 MB per call where that matters. Each record number
+the driver issues is a round trip of its own, before the batch.
+
 #### What remote mode refuses
 
 Each call below is refused in remote mode with `code: 'NOT_IMPLEMENTED'` and
@@ -240,6 +249,11 @@ already in the row. A `_objectstack_sequences` table in the legacy shape
 (created by a local-mode driver older than the `key_hash` column) is refused
 with `code: 'DATABASE_ERROR'` / `status: 500` and the remedy in the message;
 remote mode does not migrate it.
+
+When the counter is behind the numbers in the table (rows were imported with
+numbers of their own), the insert is refused, the counter is set from the table,
+and the row is sent again with a new number. `bulkCreate()` does the same for
+the whole batch. The refused batch stored nothing, so no row is stored twice.
 
 Answered in remote mode, differently from local mode:
 
