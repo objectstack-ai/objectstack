@@ -1133,6 +1133,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * {@link reportRefusedMirror}. On every other field the write keeps its
    * best-effort `warn`, as before.
    *
+   * **The write is its own copy.** A list the field declares as its default is
+   * copied for each record it is written to.
+   *
    * **The write carries the run's agent chain (ADR-0165 D6).** `agentChain`
    * is the chain of the run the request belongs to, as each caller reads it
    * (`requestAgentChain`), or `undefined` where the run had none or a
@@ -1178,7 +1181,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
       // An `expect` compares scalars: a multi-value field is written as before.
       const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
-      await this.engine.update(object, { id: recordId, [field]: value }, { ...held, context });
+      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, { ...held, context });
       return undefined;
     } catch (err: any) {
       if (about?.held && err?.code === 'CONCURRENT_UPDATE') {

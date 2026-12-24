@@ -34,7 +34,16 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { appAutomationElevationOf, markAppAutomationElevation } from '@objectstack/core';
+import {
+  appAutomationElevationOf,
+  appAutomationOwnerOf,
+  markAppAutomationElevation,
+  shippedByPackage,
+  storedInEnvironment,
+  withAppAutomationOwner,
+  type AppAutomationOwner,
+} from '@objectstack/core';
+import { apiOfBodyOwner } from './body-owner-api.js';
 import { platformSystemApi } from './platform-system-api.js';
 import { ObjectQL, ScopedContext } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
@@ -479,7 +488,11 @@ describe('#14010 Hook.runAs — the identity a hook\'s ctx.api presents', () => 
       // exported, only the reader `platformSystemApi` is.
       expect('PLATFORM_SYSTEM_API' in entry).toBe(false);
       expect(typeof (entry as Record<string, unknown>).platformSystemApi).toBe('function');
-      expect(Object.getOwnPropertySymbols(ScopedContext.prototype)).toHaveLength(4);
+      // An action body's own api (`body-owner-api.ts`) is the fifth: its key is not exported,
+      // only `apiOfBodyOwner`, which the runtime's body runner calls, is.
+      expect('BODY_OWNER_API' in entry).toBe(false);
+      expect(typeof (entry as Record<string, unknown>).apiOfBodyOwner).toBe('function');
+      expect(Object.getOwnPropertySymbols(ScopedContext.prototype)).toHaveLength(5);
     });
 
     it('a resolver failure keeps the UNSEEDED pin — narrower, never elevated — and says so once at warn', async () => {
@@ -789,5 +802,70 @@ describe("the platform's own system api carries no app-automation provenance", (
   it('answers nothing for an api this engine did not build', () => {
     expect(platformSystemApi({ sudo: () => ({}) })).toBeUndefined();
     expect(platformSystemApi(undefined)).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// [Ruling record 8013726162] Whose body writes: a hook's api and an action
+// body's carry their OWN owner, whatever the context that set them off carried.
+// ---------------------------------------------------------------------------
+
+describe("an app-authored body's api carries the body's own owner", () => {
+  const A = shippedByPackage('com.example.a')!;
+  const B = shippedByPackage('com.example.b')!;
+  /** The write that fires the hook: an action body of package B. */
+  const BY_B = withAppAutomationOwner(markAppAutomationElevation({ ...OPERATOR, isSystem: true }, 'action'), B) as ExecutionContext;
+  const insertedAs = async (api: any, engine: any): Promise<AppAutomationOwner | undefined> => {
+    await api.object('ledger').insert({ id: 'l1' });
+    return appAutomationOwnerOf(engine.seen.at(-1)!.context);
+  };
+
+  /** Bind `hook` as the binder does, under `handlerOwner`, fire it by B's write, and answer the owners its writes carried. */
+  async function firedByB(hook: Hook, handlerOwner: string | undefined): Promise<Array<AppAutomationOwner | undefined>> {
+    const engine = recordingEngine();
+    const bound: Array<(c: HookContext) => Promise<void>> = [];
+    engine.registerHook = (_event: string, handler: (c: HookContext) => Promise<void>) => { bound.push(handler); };
+    const owners: Array<AppAutomationOwner | undefined> = [];
+    const handler = async (c: HookContext) => {
+      const api = c.api as any;
+      owners.push(await insertedAs(api, engine), await insertedAs(api.sudo(), engine));
+    };
+    bindHooksToEngine(engine, [withAppAutomationOwner({ ...hook, handler } as unknown as Hook, appAutomationOwnerOf(hook))], {
+      packageId: handlerOwner, logger: silentLogger,
+    } as never);
+    expect(bound).toHaveLength(1);
+    await bound[0]!(makeCtx(BY_B, engine));
+    return owners;
+  }
+
+  it.each(['system', 'inherit', undefined])("runAs %s: a package's hook is that package's, on its api and its sudo()", async (runAs) => {
+    expect(await firedByB(hookOf(runAs), 'app:com.example.a')).toEqual([A, A]);
+  });
+
+  it("a stored hook is what its row says, and a package's binding outranks a stamp on the definition", async () => {
+    const stored = storedInEnvironment('com.example.a');
+    expect(await firedByB(withAppAutomationOwner(hookOf('system'), stored), 'metadata-service')).toEqual([stored, stored]);
+    expect(await firedByB(withAppAutomationOwner(hookOf('system'), B), 'app:com.example.a')).toEqual([A, A]);
+  });
+
+  it("a hook whose package is not established carries no owner, not its caller's", async () => {
+    for (const handlerOwner of ['metadata-service', undefined]) {
+      expect(await firedByB(hookOf('system'), handlerOwner)).toEqual([undefined, undefined]);
+    }
+  });
+
+  it("an action body's api is re-stamped with the body's owner, or with none", async () => {
+    const engine = recordingEngine();
+    const { api } = makeCtx(BY_B, engine);
+    expect(await insertedAs(apiOfBodyOwner(api, A), engine)).toBe(A);
+    expect(await insertedAs((apiOfBodyOwner(api, A) as any).sudo(), engine)).toBe(A);
+    expect(await insertedAs(apiOfBodyOwner(api, undefined), engine)).toBeUndefined();
+    expect(appAutomationElevationOf(engine.seen.at(-1)!.context)).toBe('action');
+    // The api the door built is left as it was.
+    expect(await insertedAs(api, engine)).toBe(B);
+
+    const foreign = { object: () => ({}) };
+    expect(apiOfBodyOwner(foreign, A)).toBe(foreign);
+    expect(apiOfBodyOwner(undefined, A)).toBeUndefined();
   });
 });

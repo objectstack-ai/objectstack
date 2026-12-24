@@ -61,6 +61,24 @@ describe('[#44439] storedHookRow', () => {
     expect(storedHookRow(context).result).toEqual({ at: new Date(0), bytes: new Uint8Array([1, 2]), list: [{ a: 1 }] });
   });
 
+  it('a map and a set are copied with what they hold, one that holds itself too; a subclass comes back as the plain one', () => {
+    class Named extends Map<string, unknown> {}
+    const map = new Map<string, any>([['k', { a: 1 }]]);
+    map.set('self', map);
+    const context = ctx({ result: { map, set: new Set([1]), named: new Named([['k', 1]]) } });
+    keepStoredHookRow('afterInsert', context);
+    const first = storedHookRow(context).result as any;
+    first.map.get('k').a = 9;
+    first.set.add(2);
+    const second = storedHookRow(context).result as any;
+    expect(second.map.get('k')).toEqual({ a: 1 });
+    expect(second.map.get('self')).toBe(second.map);
+    expect(second.map).not.toBe(map);
+    expect(second.set).toEqual(new Set([1]));
+    expect(second.named).toEqual(new Map([['k', 1]]));
+    expect(Object.getPrototypeOf(second.named)).toBe(Map.prototype);
+  });
+
   it('copies a row of a driver\'s own class, a binary value and a value that names itself; keeps another class by reference', () => {
     class DriverRow { constructor(public id: string, public self?: unknown) {} }
     class ObjectId { constructor(readonly hex: string) {} }
