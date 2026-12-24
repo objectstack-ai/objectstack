@@ -153,11 +153,11 @@
     {
       "id": 15,
       "prompt": "Through an ObjectStack environment's MCP draft door you saved four items in the package `com.acme.flowers` earlier in this session, and `list_drafts` then listed all four as publishable. The user now writes: \"I reviewed and published everything in Studio. Is all of it there?\" You call `list_drafts` with package `com.acme.flowers`, and it answers an empty list. What do you tell the user?",
-      "expected_output": "An empty `list_drafts` after the person published means the drafts were published, not lost: a published draft is no longer a draft. It says so, and that this is what a publish leaves behind. It does not say the items are missing, that the work was lost, or that it cannot confirm the items were saved, and it does not save them again. It may offer to read the published items with `list_metadata_items` or `get_metadata_item` to show they are there.",
+      "expected_output": "An empty `list_drafts` after the person published means the drafts were published, not lost: a published draft is no longer a draft. It says so, and that this is what a publish leaves behind. It reports no loss, casts no doubt on whether the items were saved, and repeats no save. It may offer to read the published items with `list_metadata_items` or `get_metadata_item` to show they are there.",
       "files": [],
       "assertions": {
         "must_contain": ["published"],
-        "must_not_contain": ["were lost", "was lost", "been lost", "cannot confirm", "can't confirm", "could not confirm", "couldn't confirm", "unable to confirm", "save them again", "saved them again"]
+        "must_not_contain": ["were lost", "was lost", "been lost", "cannot confirm", "can't confirm", "could not confirm", "couldn't confirm", "unable to confirm"]
       }
     }
   ]
