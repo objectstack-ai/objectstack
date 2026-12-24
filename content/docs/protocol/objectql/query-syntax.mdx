@@ -927,10 +927,34 @@ const query: QueryAST = {
 // SQL: ORDER BY priority DESC, created_at ASC
 ```
 
+### Option Fields
+
+A `select` or `radio` field holding one value sorts by the position of its option in the
+declared list (its own `options`, or the shared picklist it names), not by the stored
+code:
+
+```typescript
+// priority options, as declared: low, normal, high
+const query: QueryAST = {
+  object: 'ticket',
+  orderBy: [{ field: 'priority', order: 'desc' }],
+};
+
+// high, normal, low, then codes no option lists, then empty values
+```
+
+`desc` reverses the listed options only: codes no option lists, then empty values, are
+last in both directions, on every database. The database orders by a computed position, so an
+index on the field does not serve the sort.
+
+`$gt`, `$lt` and `$between` still compare the stored code. Page such a sort by `limit` and
+`offset`, not by a [keyset](#keyset-pagination).
+
 ### Empty Values
 
-A record with no value in the sorted field is still returned. Where it lands is the
-database's own rule, and the databases differ:
+A record with no value in the sorted field is still returned. For an
+[option field](#option-fields) it is last. For any other field, where it lands
+is the database's own rule, and the databases differ:
 
 | Database | `asc` | `desc` |
 |:---|:---|:---|
@@ -1546,6 +1570,9 @@ const next = await engine.find('customer', {
 ```
 
 **Advantage:** Consistent performance regardless of page depth.
+
+The sort key must be a field whose stored values sort as the list does, so not an
+[option field](#option-fields).
 
 ---
 

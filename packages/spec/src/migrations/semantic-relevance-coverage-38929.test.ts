@@ -186,6 +186,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
   },
+  '19:option-field-sorts-in-declared-order': {
+    class: 'deployment',
+    why: 'the sorts requests, host code and saved views write, and the schema mode of a plugin OData datasource',
+  },
   '19:overlapping-pull-refused': { class: 'code', why: 'host code calling `pullConnectorSource`; a job that pulls needs no edit' },
   '19:package-less-action-row-judged-at-its-key': {
     class: 'deployment',

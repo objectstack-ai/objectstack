@@ -128,7 +128,7 @@ export async function readStatement(this: ReadStatementHost, object: string, que
     if (latestPer !== undefined) {
       b.whereIn(
         this.remoteColumn(object, 'id', 'id'),
-        latestPerIdSubquery.call(this, object, query.where, latestPer, options),
+        latestPerIdSubquery.call(this, object, query.where, latestPer, options, optionOrder),
       );
     }
 
