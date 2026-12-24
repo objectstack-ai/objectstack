@@ -177,7 +177,7 @@ import { isEntrypoint } from './invoked-as.mjs';
 const SELF_TEST_BATTERIES = Object.freeze({
   'Verdict 2 — UNSERVED PROVENANCE': 24,
   'Verdict 2, the EMPTY-LEDGER cases': 3,
-  'Verdict 3 — ENGLISH COPY': 33,
+  'Verdict 3 — ENGLISH COPY': 34,
   'Verdict 4 — SOURCE MOVED ALONE': 9,
   'Verdicts 3 and 4 — THE BASE COMMIT': 6,
 });

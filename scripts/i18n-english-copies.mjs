@@ -79,16 +79,16 @@ const DEFAULT_LOCALE = 'en';
 /**
  * Does this source carry a word a translator would touch?
  *
- * Code spans, placeholders, addresses and dotted, slashed or underscored
- * identifiers are taken out first; what must remain is a run of two lowercase
- * letters. `API`, `HMAC-SHA256` and `iOS` have none.
+ * Code spans, placeholders, addresses and dotted or underscored identifiers are
+ * taken out first; what must remain is a run of two lowercase letters. `API`,
+ * `HMAC-SHA256` and `iOS` have none.
  */
 export function carriesProse(text) {
   const rest = text
     .replace(/`[^`]*`/g, ' ')
     .replace(/\$?\{\{?[^{}]*\}?\}/g, ' ')
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')
-    .replace(/\b[\w-]+(?:[._/:][\w-]+)+\b/g, ' ');
+    .replace(/\b[\w-]+(?:[._:][\w-]+)+\b/g, ' ');
   return /[a-z]{2,}/.test(rest);
 }
 
@@ -258,7 +258,7 @@ export function englishCopyCases(expect) {
     keptAt: { 's#claim.placeholder': { en: 'email', locales: 'all', reason: 'the claim name' } },
   };
 
-  for (const text of ['Checkpoint ID', 'Inbox zero', 'email', 'Tokens per {{unit}}']) {
+  for (const text of ['Checkpoint ID', 'Inbox zero', 'email', 'Tokens per {{unit}}', 'Import/Export']) {
     expect(`prose is judged: ${text}`, carriesProse(text));
   }
   for (const text of ['API', 'JWKS URI', 'iOS', '{{count}}', '`org:`', 'https://example.com/a', 'sys_user.email', 'SHA-256']) {
