@@ -109,7 +109,7 @@ afterEach(() => {
 describe('the inbox popover asks before leaving a page with unsaved edits (objectui#13253)', () => {
   it.each([
     ['View approvals', '/apps/crm/system/approvals'],
-    ['View all notifications', '/apps/crm/sys_inbox_message?view=mine'],
+    ['View all notifications', '/apps/crm/inbox'],
     ['Assigned to you', '/apps/crm/crm_deal/42'],
   ])('a dirty page: "%s" asks; Cancel never navigates, OK goes to %s', async (label, target) => {
     release = registerUnsavedEdits(QUESTION);

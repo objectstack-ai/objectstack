@@ -23,7 +23,10 @@
  * ## What these cases assert
  *
  * The RESOLVED TARGET — the argument `navigate()` receives — and nothing about
- * the far end. objectstack#7344 (no shipped permission set grants
+ * the far end. Since objectstack#42846 the notifications drill lands on the
+ * full-page inbox (`/apps/APP/inbox`), where the phone's Notifications tab
+ * leads too, and the app that hosts it is resolved as before.
+ * objectstack#7344 (no shipped permission set grants
  * `sys_inbox_message`) is a second, independent cause: the destination can still
  * render the no-access empty state after this fix. Asserting the far end here
  * would pin someone else's defect.
@@ -138,7 +141,7 @@ describe('InboxPopover "see all" drills resolve the host app (objectui#4074)', (
 
   describe('View all notifications', () => {
     it('opens the inbox inside the app the user is in, not setup', async () => {
-      expect(await clickViewAllNotifications()).toBe('/apps/crm/sys_inbox_message?view=mine');
+      expect(await clickViewAllNotifications()).toBe('/apps/crm/inbox');
     });
 
     it('keeps the ?view=mine qualifier that scopes the list to this user', async () => {
@@ -150,28 +153,28 @@ describe('InboxPopover "see all" drills resolve the host app (objectui#4074)', (
     it('reads the route app segment when the shell has published no current app', async () => {
       currentAppNameFixture = undefined;
       routeAppNameFixture = 'crm';
-      expect(await clickViewAllNotifications()).toBe('/apps/crm/sys_inbox_message?view=mine');
+      expect(await clickViewAllNotifications()).toBe('/apps/crm/inbox');
     });
 
     it('addresses the app by its package segment when it has one', async () => {
       appsFixture = [app('crm', { _packageId: 'acme-crm' })];
       currentAppNameFixture = 'acme-crm';
       routeAppNameFixture = 'acme-crm';
-      expect(await clickViewAllNotifications()).toBe('/apps/acme-crm/sys_inbox_message?view=mine');
+      expect(await clickViewAllNotifications()).toBe('/apps/acme-crm/inbox');
     });
 
     it('does not resurrect a remembered app that is no longer active', async () => {
       appsFixture = [app('hr')];
       currentAppNameFixture = 'crm';
       routeAppNameFixture = 'crm';
-      expect(await clickViewAllNotifications()).toBe('/apps/hr/sys_inbox_message?view=mine');
+      expect(await clickViewAllNotifications()).toBe('/apps/hr/inbox');
     });
 
     it('CONTROL: a user whose app IS setup still lands in setup', async () => {
       appsFixture = [app('setup'), app('crm')];
       currentAppNameFixture = 'setup';
       routeAppNameFixture = 'setup';
-      expect(await clickViewAllNotifications()).toBe('/apps/setup/sys_inbox_message?view=mine');
+      expect(await clickViewAllNotifications()).toBe('/apps/setup/inbox');
     });
 
     it('keeps the user in the app named by the URL when the app list has not loaded', async () => {
@@ -183,7 +186,7 @@ describe('InboxPopover "see all" drills resolve the host app (objectui#4074)', (
       appsFixture = [];
       currentAppNameFixture = undefined;
       routeAppNameFixture = 'crm';
-      expect(await clickViewAllNotifications()).toBe('/apps/crm/sys_inbox_message?view=mine');
+      expect(await clickViewAllNotifications()).toBe('/apps/crm/inbox');
     });
   });
 

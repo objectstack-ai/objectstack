@@ -173,6 +173,8 @@ import {
   actionRedemptionPage,
   type ActionTokenOutcome,
   approveNeedsOutputs,
+  type ConfirmPageApproverName,
+  confirmPageApproverName,
   isDecisionRefusal,
   rejectReasonIssues,
 } from './approval-service/action-page.js';
@@ -467,6 +469,23 @@ export function slotLabelSourceOf(service: ApprovalService): SlotLabelSource {
 }
 
 /**
+ * [#42846] Each service's own reader of an action link's approver name, for the
+ * self-hosted mount (`approvals-plugin.ts`, `mountActionPages`), so it names
+ * the approver as {@link ApprovalService.handleActionPage} does. In-package
+ * only, as {@link SLOT_LABELS} is.
+ */
+const CONFIRM_PAGE_APPROVER_NAMES = new WeakMap<ApprovalService, ConfirmPageApproverName>();
+
+/** [#42846] The approver-name reader the self-hosted action pages use for `service`. */
+export function confirmPageApproverNameOf(service: ApprovalService): ConfirmPageApproverName {
+  const read = CONFIRM_PAGE_APPROVER_NAMES.get(service);
+  if (!read) {
+    throw new Error('[approvals] no approver name source is registered for this ApprovalService instance');
+  }
+  return read;
+}
+
+/**
  * [#22559] The visibility source the read gate consumes for `service`: the
  * approvals door's own `visibleRequestIds`, asked for a read that arrives
  * through another door. Every constructed service registers one.
@@ -715,6 +734,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // its `request_id` is in it. There `target.row` names a child row loaded
     // by id: the request it belongs to is the anchor, as `authorizeFileRead`
     // reads it — `findChildRequestId`, shared with that method.
+    CONFIRM_PAGE_APPROVER_NAMES.set(this, (slot) => confirmPageApproverName(this.display, slot));
     SLOT_LABELS.set(this, {
       slotLabels: (slots) => this.display.slotLabels(slots),
     });
@@ -6696,7 +6716,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const peek = await this.peekActionToken(token);
       if (!peek.ok) return actionPageResponse(renderResultPage(peek.reason, peek.request, this.notifier.approvalsInboxLink()));
       return actionPageResponse(renderConfirmPage({
-        request: peek.request, action: peek.action, approverId: peek.approverId,
+        request: peek.request, action: peek.action,
+        approverName: await confirmPageApproverNameOf(this)(peek.approverId),
         token, actPath: ACTION_PAGE_PATH,
       }));
     }
@@ -6713,7 +6734,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         comment = comments[comments.length - 1];
       } catch { /* not a form body: no token, told "invalid" below */ }
       const out = await this.redeemActionToken(token, { comment });
-      const page = actionRedemptionPage(out, { token, actPath: ACTION_PAGE_PATH, inboxHref: this.notifier.approvalsInboxLink() });
+      const page = await actionRedemptionPage(out, {
+        token, actPath: ACTION_PAGE_PATH, inboxHref: this.notifier.approvalsInboxLink(),
+        approverName: confirmPageApproverNameOf(this),
+      });
       return actionPageResponse(page.html, page.status);
     }
     return new Response(null, { status: 405, headers: { Allow: 'GET, POST' } });

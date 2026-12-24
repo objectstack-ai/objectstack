@@ -220,6 +220,6 @@ describe('InboxPopover approvals open in the current, last used or first app (ob
 
   it('CONTROL: the "see all" drill keeps the generic host (first app), untouched by the last used app', async () => {
     lastAppFixture = 'crm';
-    expect(await clickTo('View all notifications', 3)).toBe('/apps/com.example.showcase/sys_inbox_message?view=mine');
+    expect(await clickTo('View all notifications', 3)).toBe('/apps/com.example.showcase/inbox');
   });
 });

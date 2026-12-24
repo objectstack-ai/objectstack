@@ -69,9 +69,13 @@ afterEach(() => {
 });
 
 describe('phoneTabOf names the three pages the bar opens, and nothing else', () => {
-  it('the app root, the inbox list and the approvals inbox', () => {
+  it('the app root, the inbox page and the approvals inbox', () => {
     expect(phoneTabOf('/apps/com.acme.sales')).toBe('home');
     expect(phoneTabOf('/apps/com.acme.sales/')).toBe('home');
+    expect(phoneTabOf('/apps/com.acme.sales/inbox')).toBe('notifications');
+    expect(phoneTabOf('/apps/com.acme.sales/inbox/approvals')).toBe('notifications');
+    expect(phoneTabOf('/apps/com.acme.sales/inbox/activity')).toBe('notifications');
+    // A stored link to the message list still stands under its tab.
     expect(phoneTabOf('/apps/com.acme.sales/sys_inbox_message')).toBe('notifications');
     expect(phoneTabOf('/apps/com.acme.sales/system/approvals')).toBe('approvals');
   });
@@ -101,7 +105,7 @@ describe('the bar is Home, Notifications, Approvals and search (objectstack#3588
     expect(cells().map((cell) => cell.textContent)).toEqual(['Home', 'Notifications', 'Approvals']);
     expect(cells().map((cell) => cell.getAttribute('href'))).toEqual([
       '/apps/com.acme.sales',
-      '/apps/com.acme.sales/sys_inbox_message?view=mine',
+      '/apps/com.acme.sales/inbox',
       '/apps/com.acme.sales/system/approvals',
     ]);
     expect(screen.queryByTestId('phone-app-nav-more')).toBeNull();
@@ -110,6 +114,7 @@ describe('the bar is Home, Notifications, Approvals and search (objectstack#3588
   it('the cell for the page in view is lit, and only it', () => {
     for (const [path, tab] of [
       ['/apps/com.acme.sales', 'home'],
+      ['/apps/com.acme.sales/inbox', 'notifications'],
       ['/apps/com.acme.sales/sys_inbox_message', 'notifications'],
       ['/apps/com.acme.sales/system/approvals', 'approvals'],
     ] as const) {
