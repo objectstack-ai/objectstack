@@ -2111,6 +2111,14 @@ ComponentRegistry.register('form',
     const formRef = React.useRef<HTMLFormElement>(null);
 
     const [isSubmitting, setIsSubmitting] = React.useState(false);
+    // The server's reasons on fields that draw no input, as [name, message],
+    // held while client validation judges the next attempt (`handleSubmit`).
+    // Validation is asynchronous, so the section counts read these too: a count
+    // must not drop and come back while the attempt is being refused
+    // (objectstack#44660).
+    const [heldServerErrors, setHeldServerErrors] = React.useState<ReadonlyArray<readonly [string, string | undefined]>>([]);
+    // The invalid handler runs from a closure made before they were set.
+    const heldServerErrorsRef = React.useRef(heldServerErrors);
     /** One string, or one line per reason the refusal could not mark inline. */
     const [submitError, setSubmitError] = React.useState<string | string[] | null>(null);
     /**
@@ -3597,15 +3605,17 @@ ComponentRegistry.register('form',
       return undrawn;
     };
 
-    // The server's errors of the attempt before, lifted by `handleSubmit` for
-    // the time client validation runs.
-    const liftedServerErrorsRef = React.useRef<Array<[string, string | undefined]>>([]);
+    const holdServerErrors = (errors: ReadonlyArray<readonly [string, string | undefined]>) => {
+      heldServerErrorsRef.current = errors;
+      setHeldServerErrors(errors);
+    };
 
     // Handle form submission — react-hook-form's validation, then the write.
     // Reached only through `handleSubmit` below, which refuses first on a
     // faulted `visibleWhen`.
     const submitThroughValidation = form.handleSubmit(async (data) => {
       setIsSubmitting(true);
+      holdServerErrors([]);
       setSubmitError(null);
       // …and the toast twin of that banner (objectui#7252). Both belong to the
       // previous attempt and both are stale now; the toast outliving it is what
@@ -3791,8 +3801,9 @@ ComponentRegistry.register('form',
       // Nothing was sent, so the server's reason on a field that draws no input
       // still stands: put it back, and its section or tab stays marked. A drawn
       // field was just judged anew.
-      const standing = liftedServerErrorsRef.current.filter(([name]) => !fieldWrapper(name));
+      const standing = heldServerErrorsRef.current.filter(([name]) => !hasOwn(validationErrors, name));
       for (const [name, message] of standing) form.setError(name, { type: 'server', message });
+      holdServerErrors([]);
       announceFieldErrors([
         ...new Set([...Object.keys(validationErrors || {}), ...standing.map(([name]) => name)]),
       ]);
@@ -3858,15 +3869,18 @@ ComponentRegistry.register('form',
       // The server's verdict on the previous attempt is not this one's.
       // react-hook-form re-judges only mounted controls, so on a row that draws
       // no input (a `hidden` one, a collapsed section's) the error would stay
-      // and hold every later submit (objectstack#44660). Lifted, not dropped:
-      // an attempt that client validation blocks puts it back (above).
-      liftedServerErrorsRef.current = [];
+      // and hold every later submit (objectstack#44660). Held, not dropped: the
+      // section counts keep reading it, and an attempt that client validation
+      // blocks puts it back (above).
+      // A second press while the first is still being judged keeps what it held.
+      const held = heldServerErrorsRef.current.filter(([name]) => !fieldWrapper(name));
       for (const f of fields as FormFieldConfig[]) {
         const error = f?.name ? form.getFieldState(f.name).error : undefined;
         if (error?.type !== 'server') continue;
-        liftedServerErrorsRef.current.push([f.name, error.message]);
+        if (!fieldWrapper(f.name)) held.push([f.name, error.message]);
         form.clearErrors(f.name);
       }
+      holdServerErrors(held);
       return submitThroughValidation(event);
     };
 
@@ -4810,7 +4824,7 @@ ComponentRegistry.register('form',
       // a fixed field drops out of its section's count as it revalidates.
       const errors = (form.formState.errors ?? {}) as Record<string, unknown>;
       const counts = new Map<string, number>();
-      for (const fieldName of Object.keys(errors)) {
+      for (const fieldName of new Set([...Object.keys(errors), ...heldServerErrors.map(([name]) => name)])) {
         const key = sectionKeyByField.get(fieldName);
         if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
       }
