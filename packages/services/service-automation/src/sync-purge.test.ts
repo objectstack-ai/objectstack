@@ -17,6 +17,7 @@ import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-o
 import { NO_SOURCE_MAPPING, ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT, closeInterruptedSyncRuns } from './sync-run-ledger.js';
 import { PURGE_BATCH, SyncPurger, type SyncPurgeDeps } from './sync-purge.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
+import { testLeases } from './sync-lease.testkit.js';
 
 type Rec = Record<string, unknown>;
 
@@ -59,11 +60,12 @@ async function harness(objects: Rec[] = [], over: { target?: Rec; deps?: Partial
     await installDefaultOrganization(ql as never);
     const errors: string[] = [];
     const logger = { debug() {}, info() {}, warn() {}, error: (message: string) => { errors.push(message); } };
-    const purger = new SyncPurger(() => ({ engine: ql, logger: logger as never, mappingByPackage: () => undefined, ...over.deps }));
+    const leases = testLeases();
+    const purger = new SyncPurger(() => ({ engine: ql, logger: logger as never, mappingByPackage: () => undefined, leases, ...over.deps }));
     const ledger = new ObjectStoreSyncRunLedger(ql as never);
     let n = 0;
     return {
-        ql, main, purger, ledger, errors,
+        ql, main, purger, ledger, errors, leases,
         /** Rows at rest, as a pull left them. */
         async rows(holder: string | null, nos: string[], more: Rec = {}) {
             for (const no of nos) {
@@ -527,7 +529,7 @@ describe('sync purge: stopping half-way', () => {
         expect((await h.nos()).length).toBe(3);
         expect(await h.ledger.lastCommitted(scope)).toBeUndefined();
         await expect(h.purger.start(request())).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
-        const next = new SyncPurger(() => ({ engine: h.ql, logger: { error() {} } as never, mappingByPackage: () => undefined }));
+        const next = new SyncPurger(() => ({ engine: h.ql, logger: { error() {} } as never, mappingByPackage: () => undefined, leases: testLeases() }));
         await h.ended((await next.start(request())).runId);
         expect(await h.nos()).toEqual([]);
     });

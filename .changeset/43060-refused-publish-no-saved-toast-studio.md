@@ -11,4 +11,4 @@ Studio's Save writes a draft and then publishes it, and so do the creates that g
 
 Those findings now wait for the publish. When it is refused, only the refusal is shown. When it lands, each finding is told once, under "Published". This also holds for a save sent again from a destructive-change confirm, and for one Save over several items: each item's findings follow that item's own publish.
 
-The on/off switch of a flow in Studio still announces a draft finding at once. No metadata changed. Nothing to migrate.
+No metadata changed. Nothing to migrate.

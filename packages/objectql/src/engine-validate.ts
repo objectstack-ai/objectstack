@@ -675,6 +675,7 @@ export async function validate(
         related: batchSummaries ? batchSummaries.overlay(previewRelatedForRow(judgedViews[i])) : previewRelatedForRow(judgedViews[i]),
         permissions: previewPermissionsFor(row),
         formulaValues: formulaValuesFor(schemaForValidation, options?.context, previewPermissionsFor(row)),
+        timezone: options?.context?.timezone,
       }));
       if (previewReferences && !referencesFirst) {
         await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));

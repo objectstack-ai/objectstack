@@ -52,7 +52,7 @@ describe('MasterDetailForm — submit feedback (never silent)', () => {
     toastError.mockClear();
   });
 
-  it('atomic path: built-in toast (no host onSuccess) + clears the form on create', async () => {
+  it('atomic path: the line that names the record (no host onSuccess) + clears the form on create', async () => {
     const batchTransaction = vi.fn().mockResolvedValue({ results: [{ id: 'po1' }] });
     const ds = makeDataSource({ batchTransaction });
 
@@ -82,8 +82,9 @@ describe('MasterDetailForm — submit feedback (never silent)', () => {
     fireEvent.click(createBtn);
 
     await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1));
-    // No host onSuccess → the built-in toast is the fallback so the save is never silent.
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    // No host onSuccess → the form's own line says it, so the save is never silent
+    // (objectstack#44210).
+    await waitFor(() => expect(screen.getByTestId('created-record-line')).toBeInTheDocument());
     // Parent form remounted (cleared) for the next entry.
     await waitFor(() => {
       const el = container.querySelector('input[name="ref"]') as HTMLInputElement | null;
@@ -211,7 +212,7 @@ describe('MasterDetailForm — non-atomic fallback (emulation via runBatchTransa
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith('po_line', expect.objectContaining({ po: 'po1' })),
     );
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('created-record-line')).toBeInTheDocument());
     expect(toastError).not.toHaveBeenCalled();
   });
 
