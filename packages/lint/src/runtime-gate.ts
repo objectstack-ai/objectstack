@@ -649,9 +649,9 @@ function narrowObjectsToWriteClosure(
  * write that names an OBJECT directly is judged against the closure on
  * purpose: a flow trigger, a list view or a dataset's base object outside it
  * is refused (`flow-trigger-unknown-object` at `error` under a closure,
- * `list-view-object-outside-closure`, the closure fix line on
- * `object-reference-unknown`). A list view's `chart.dataset` re-admitting the
- * object the view lists would wave that verdict through. A dashboard or report
+ * `list-view-object-outside-closure`, `page-object-outside-closure` for a page
+ * or a block on it, the closure fix line on `object-reference-unknown`). A
+ * list view's `chart.dataset` re-admitting the object the view lists would wave that verdict through. A dashboard or report
  * reaches an object only THROUGH a dataset, and the dataset door is what binds
  * it, so the re-admitted object is exactly the universe the door resolves the
  * filter in.
@@ -691,6 +691,12 @@ export function datasetBoundObjectNames(
     }
   }
   return objects;
+}
+
+/** Every name in an object collection, narrowed or not. */
+function objectNamesOf(objects: readonly unknown[] | undefined): ReadonlySet<string> {
+  const names = (objects ?? []).map((entry) => (entry as AnyRec | null | undefined)?.name);
+  return new Set(names.filter((name): name is string => typeof name === 'string' && name !== ''));
 }
 
 /**
@@ -1723,6 +1729,12 @@ export function runRuntimeAuthoringRules(args: {
     // nowhere in this deployment; only the CLI, whose stack is one app, still
     // cannot decide that.
     ...(packageScopeInForce(args.packageScope) ? { packageScope: args.packageScope } : {}),
+    // [#44031] On a page write under a closure, the names of the WHOLE
+    // collection the builder above narrowed; the same value in every pass, so
+    // it moves no baseline. Names only: the snapshot's `objects` stay the closure.
+    ...(args.type === 'page' && packageScopeInForce(args.packageScope)
+      ? { deploymentObjectNames: objectNamesOf(args.context?.objects) }
+      : {}),
     // [#20611] Spelled against the CANDIDATE, the one snapshot that holds the
     // written item. The baseline pass shares the set and cannot match it: the
     // item is not in the baseline, and every other entry sits at an index the

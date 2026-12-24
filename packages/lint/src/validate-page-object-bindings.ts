@@ -30,6 +30,13 @@
  * that names the object itself keeps its own finding. The block's fields stay
  * unjudged while its object does not resolve.
  *
+ * One exception at the save door: a related list's own object and a reference
+ * rail entry's object are not reported when no package of the deployment holds
+ * the object. The Console leaves such a list out of the page
+ * (`pruneUnregisteredRecordPageObjects`, #26988), so an app's record page may
+ * list an object of a module that is not installed. One that IS installed and
+ * not declared is refused there too.
+ *
  * Not judged: a component type outside the field check's two tables, rows
  * written into the page or read from an API, a name filled in at render time
  * (`{…}`), and the blocks inside a `kind: 'html'` / `'react'` page's `source`.
@@ -38,20 +45,22 @@
  *
  *  - **A stated closure** (`packageScope`): `page-object-outside-closure`,
  *    `error`, in the list view's words, and with its fix line: declare the
- *    dependency.
+ *    dependency. `deploymentObjectNames` tells an object nobody installed from
+ *    one the package does not declare, for the exception above.
  *  - **The whole served collection** (`wholeCollection`, a save that names no
  *    package): `page-object-unknown`, `error`. An empty collection means the
  *    host supplied none, and nothing is judged (#24668).
  *  - **Neither** (`os validate` / `build` / `lint`): the stack, its
  *    `packages[]`, the objects it extends and the platform's known objects
- *    resolve. A miss is
+ *    resolve. A stack that declares no object at all is not judged: it binds
+ *      the ones its host holds. A miss is
+ *      - `warning` where another package of the artifact holds it and this
+ *        package does not declare that package: the page works where both are
+ *        installed, and the save door refuses its next save;
  *      - `info` where a package this command did not load could hold the object
  *        (a declared dependency outside the artifact, a plugin that is not the
  *        platform's), so `--strict` never fails a correct stack: the reading
  *        `picklist-reference-unverified` takes;
- *      - `warning` where another package of the artifact holds it and this
- *        package does not declare that package: the page works where both are
- *        installed, and the save door refuses its next save;
  *      - `warning` for a platform-prefixed name no known package registers, as
  *        `object-reference-unregistered-platform` grades it;
  *      - `error` otherwise: nothing installed or declared can hold it.
@@ -88,6 +97,13 @@ export interface PageObjectFinding {
 export interface PageObjectBindingOptions {
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
   wholeCollection?: boolean;
+  /**
+   * Beside `packageScope`: every object name the deployment holds, read before
+   * the closure narrowed `stack.objects`
+   * (`AuthoringRuleContext.deploymentObjectNames`). Absent, an object nobody
+   * installed cannot be told from an undeclared one, and both are refused.
+   */
+  deploymentObjectNames?: ReadonlySet<string>;
 }
 
 /** One object name a page writes, and what writes it. */
@@ -97,6 +113,8 @@ interface NamedObject {
   where: string;
   /** What the message calls the thing that binds it. */
   subject: 'page' | 'block';
+  /** The Console leaves the part of the page this name binds out when no package holds the object. */
+  leftOutWhenAbsent?: true;
 }
 
 type Verdict = Pick<PageObjectFinding, 'severity' | 'rule' | 'message' | 'hint'>;
@@ -131,17 +149,17 @@ function namedObjects(page: AnyRec, pagePath: string, pageName: string): NamedOb
     const props = isRec(component.properties) ? component.properties : {};
     const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
 
-    const named = new Map<string, string>();
-    const note = (value: unknown, at: string) => {
+    const named = new Map<string, Pick<NamedObject, 'path' | 'leftOutWhenAbsent'>>();
+    const note = (value: unknown, path: string, leftOut = false) => {
       const object = strName(value);
-      if (object && !named.has(object)) named.set(object, at);
+      if (object && !named.has(object)) named.set(object, { path, ...(leftOut ? { leftOutWhenAbsent: true } : {}) });
     };
     if (slots) {
       const own = blockObjectBinding(type, props, dataSource);
-      if (own) note(own.object, `${path}${own.key}`);
+      if (own) note(own.object, `${path}${own.key}`, type === 'record:related_list');
       for (const { at, object } of slots.nested ?? []) {
         for (const entry of valuesAtSlot(props, at, `${path}.properties`)) {
-          if (isRec(entry.value)) note(entry.value[object], `${entry.path}.${object}`);
+          if (isRec(entry.value)) note(entry.value[object], `${entry.path}.${object}`, type === 'record:reference_rail');
         }
       }
       if (type === 'record:line_items') note(props.parentObject, `${path}.properties.parentObject`);
@@ -152,7 +170,7 @@ function namedObjects(page: AnyRec, pagePath: string, pageName: string): NamedOb
       note(props.object, `${path}.properties.object`);
     }
     for (const [object, at] of named) {
-      out.push({ object, path: at, where: `page "${pageName}" · ${type}`, subject: 'block' });
+      out.push({ object, ...at, where: `page "${pageName}" · ${type}`, subject: 'block' });
     }
   }
   return out;
@@ -160,10 +178,16 @@ function namedObjects(page: AnyRec, pagePath: string, pageName: string): NamedOb
 
 const uncheckedFields = (subject: NamedObject['subject']) => `so none of the ${subject}'s field references are checked.`;
 
-/** The save door's verdict: the snapshot's `objects` are the closure, or the whole collection. */
-function doorVerdict(objects: ReadonlySet<string>, scope: PageObjectBindingOptions['packageScope']) {
-  return ({ object, subject }: NamedObject): Verdict | undefined => {
+/**
+ * The save door's verdict: the snapshot's `objects` are the closure, or the
+ * whole collection. `deployment` is every object name the deployment holds.
+ */
+function doorVerdict(
+  objects: ReadonlySet<string>, scope: PageObjectBindingOptions['packageScope'], deployment: ReadonlySet<string> | undefined,
+) {
+  return ({ object, subject, leftOutWhenAbsent }: NamedObject): Verdict | undefined => {
     if (objects.has(object)) return undefined;
+    if (leftOutWhenAbsent && deployment && !deployment.has(object)) return undefined;
     if (scope) {
       return {
         severity: 'error',
@@ -244,17 +268,6 @@ function commandLineJudge(stack: AnyRec) {
     const holder = holders.get(object);
     if (resolves.has(object) || isPlatformProvidedObjectName(object)) return undefined;
     if (holders.has(object) && (holder === undefined || reach === undefined || reach.includes(holder))) return undefined;
-    if (unseen.length > 0) {
-      const sources = unseen.map((id) => `"${id}"`).join(', ');
-      return {
-        severity: 'info',
-        rule: PAGE_OBJECT_UNKNOWN,
-        message:
-          `binds object "${object}", which this stack does not define. Not judged: it may come from ${sources}, which ` +
-          `this command does not load.`,
-        hint: `If one of them defines "${object}", nothing is wrong. Otherwise fix the name.${suggestName(object, resolves)}`,
-      };
-    }
     if (holder !== undefined && caller !== undefined) {
       const cyclic = packageDependencyClosure(holder, registry)?.dependencies.includes(caller) === true;
       return {
@@ -266,6 +279,17 @@ function commandLineJudge(stack: AnyRec) {
         hint: cyclic
           ? `"${holder}" already depends on "${caller}", so move the page into "${holder}"`
           : `Add "${holder}" to the \`dependencies\` of "${caller}"'s manifest, or bind the ${subject} to an object inside its closure`,
+      };
+    }
+    if (unseen.length > 0) {
+      const sources = unseen.map((id) => `"${id}"`).join(', ');
+      return {
+        severity: 'info',
+        rule: PAGE_OBJECT_UNKNOWN,
+        message:
+          `binds object "${object}", which this stack does not define. Not judged: it may come from ${sources}, which ` +
+          `this command does not load.`,
+        hint: `If one of them defines "${object}", nothing is wrong. Otherwise fix the name.${suggestName(object, resolves)}`,
       };
     }
     if (hasPlatformObjectPrefix(object)) {
@@ -302,7 +326,7 @@ export function validatePageObjectBindings(stack: AnyRec, options?: PageObjectBi
     const objects = new Set(recordsOf(stack.objects).flatMap((o) => strName(o.name) ?? []));
     // An empty closure is a verdict; an empty whole collection means the host supplied none.
     if (!scope && objects.size === 0) return findings;
-    verdict = doorVerdict(objects, scope);
+    verdict = doorVerdict(objects, scope, scope ? options?.deploymentObjectNames : objects);
   } else {
     const judge = commandLineJudge(stack);
     // An app that declares no object binds the ones its host holds.

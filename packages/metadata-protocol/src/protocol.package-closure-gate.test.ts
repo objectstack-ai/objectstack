@@ -488,6 +488,90 @@ describe('a page block\'s object under the written package\'s closure (#44031)',
         expect(activePages(rows)).toEqual([]);
     });
 
+    // The Console leaves out a related list and a rail entry whose object the
+    // deployment does not hold (#26988), so a page naming a module that is not
+    // installed saves; every other block on such an object draws nothing right.
+    describe('an object no installed package holds', () => {
+        const ABSENT = 'com.acme.absent';
+        const PART = 'pages[0].regions[0].components';
+        const recordPage = (...components: any[]) => ({
+            name: 'crm_board', label: 'Board', type: 'record', object: 'crm_account',
+            regions: [{ name: 'main', components }],
+        });
+        const list = (objectName: string, properties: Record<string, unknown> = {}) =>
+            ({ type: 'record:related_list', properties: { objectName, relationshipField: 'account', columns: ['title'], ...properties } });
+        const rail = (objectName: string) =>
+            ({ type: 'record:reference_rail', properties: { entries: [{ objectName, relationshipField: 'account' }] } });
+        const seedLoosePage = (engine: any) => engine.insert('sys_metadata', {
+            type: 'page', name: 'crm_board', organization_id: null, package_id: null, state: 'active',
+            metadata: JSON.stringify(recordPage()), checksum: 'sha256:seed',
+        });
+        const quiet = (result: any) => {
+            expect(result.success).toBe(true);
+            expect(result.advisories ?? []).toEqual([]);
+        };
+
+        it.each([['not declared', { [DEP]: '^1.0.0' }], ['declared', { [DEP]: '^1.0.0', [ABSENT]: '^1.0.0' }]])(
+            'saves and publishes a related list and a rail entry on it, its package %s',
+            async (_label, dependencies) => {
+                const { protocol, rows, packages } = makeProtocol();
+                packages[OWN].manifest.dependencies = dependencies;
+                const page = recordPage(list('absent_quote', { sort: [{ field: 'title', order: 'asc' }] }), rail('absent_quote'));
+                quiet(await savePage(protocol, page, { packageId: OWN }));
+                expect(activePages(rows)).toHaveLength(1);
+                await savePage(protocol, { ...page, label: 'Board 2' }, { packageId: OWN, mode: 'draft' });
+                expect(await protocol.publishMetaItem({ type: 'page', name: 'crm_board', packageId: OWN })).toMatchObject({ success: true });
+            },
+        );
+
+        it('saves both with no package named', async () => {
+            const { protocol, engine } = makeProtocol();
+            await seedLoosePage(engine);
+            quiet(await savePage(protocol, recordPage(list('absent_quote'), rail('absent_quote'))));
+        });
+
+        it('refuses both on an object that is installed and not declared', async () => {
+            const { protocol, rows } = makeProtocol();
+            const err = await savePage(protocol, recordPage(list('other_widget'), rail('other_widget')), { packageId: OWN })
+                .catch((e: any) => e);
+            expect(issuesOf(err)).toEqual([
+                ['page-object-outside-closure', 'error', `${PART}[0].properties.objectName`],
+                ['page-object-outside-closure', 'error', `${PART}[1].properties.entries[0].objectName`],
+            ]);
+            expect(activePages(rows)).toEqual([]);
+        });
+
+        it('refuses a grid on it, and stores nothing', async () => {
+            const { protocol, rows } = makeProtocol();
+            const err = await savePage(protocol, pageOn('absent_quote'), { packageId: OWN }).catch((e: any) => e);
+            expect(issuesOf(err)).toEqual([['page-object-outside-closure', 'error', AT]]);
+            expect(activePages(rows)).toEqual([]);
+        });
+
+        it('saves the platform\'s user page where the security plugin\'s objects are absent', async () => {
+            // The two lists of `packages/platform-objects/src/pages/sys-user.page.ts` on that plugin's objects.
+            const tab = (objectName: string, columns: string[]) => ({
+                label: objectName, children: [{
+                    type: 'record:related_list',
+                    properties: {
+                        objectName, relationshipField: 'user_id', columns,
+                        sort: [{ field: 'created_at', order: 'desc' }], limit: 25, showViewAll: true,
+                    },
+                }],
+            });
+            const page = recordPage({
+                type: 'page:tabs', properties: { items: [
+                    tab('sys_user_position', ['position', 'business_unit_id', 'granted_by', 'created_at']),
+                    tab('sys_user_permission_set', ['permission_set', 'organization_id', 'valid_from', 'valid_until']),
+                ] },
+            });
+            const { protocol, engine } = makeProtocol();
+            quiet(await savePage(protocol, page, { packageId: OWN }));
+            await seedLoosePage(engine);
+            quiet(await savePage(protocol, page));
+        });
+    });
+
     it('keeps a draft, and refuses to publish it', async () => {
         const { protocol, rows } = makeProtocol();
         expect(await savePage(protocol, pageOn('other_widget'), { packageId: OWN, mode: 'draft' })).toMatchObject({ success: true });

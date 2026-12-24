@@ -125,6 +125,54 @@ describe('the page door with no package named (#44031)', () => {
   });
 });
 
+// The Console leaves out a related list and a rail entry whose object the
+// deployment does not hold (`pruneUnregisteredRecordPageObjects`, #26988), so
+// such a page works and saves.
+describe('the two arms the Console leaves out for an object nobody installed', () => {
+  const list = (properties: AnyRec, extra: AnyRec = {}): AnyRec => ({ type: 'record:related_list', properties: { relationshipField: 'name', ...properties }, ...extra });
+  const rail = (...names: string[]): AnyRec =>
+    ({ type: 'record:reference_rail', properties: { entries: names.map((objectName) => ({ objectName, relationshipField: 'name' })) } });
+  const recordPage = (...components: AnyRec[]) => pageOf(components, { type: 'record', object: 'ops_ticket' });
+  const WAYS: [string, RuntimePackageScope | undefined][] = [
+    ['with a package scope, its dependency not declared', SCOPE],
+    ['with a package scope, its dependency declared', { packageId: OWN, dependencies: [DEP, 'com.acme.absent'] }],
+    ['with no package named', undefined],
+  ];
+
+  it.each(WAYS)('says nothing, %s', (_label, scope) => {
+    const page = recordPage(
+      list({ objectName: 'absent_quote', columns: ['name'] }),
+      list({ objectName: 'ops_ticket' }, { dataSource: { object: 'absent_order' } }),
+      rail('absent_invoice', 'absent_order'),
+    );
+    expect(door(page, scope)).toMatchObject({ errors: [], advisories: [] });
+  });
+
+  it('refuses both arms on an object that IS installed and not declared', () => {
+    expect(ours(door(recordPage(list({ objectName: 'showcase_project' }), rail('showcase_project')), SCOPE).errors)
+      .map((f) => [f.rule, f.path.replace(/^.*\.components/, 'components')])).toEqual([
+      [PAGE_OBJECT_OUTSIDE_CLOSURE, 'components[0].properties.objectName'],
+      [PAGE_OBJECT_OUTSIDE_CLOSURE, 'components[1].properties.entries[0].objectName'],
+    ]);
+  });
+
+  it.each<[string, AnyRec, string]>([
+    ['a grid', grid('ghost'), '.properties.objectName'],
+    ['a related list\'s Add picker', list({ objectName: 'ops_ticket', add: { picker: { object: 'ghost' } } }), '.properties.add.picker.object'],
+    ['a related list\'s parent', list({ objectName: 'ops_ticket', parentDataSource: { object: 'ghost' } }), '.properties.parentDataSource.object'],
+    ['a line panel', { type: 'record:line_items', properties: { childObject: 'ghost' } }, '.properties.childObject'],
+  ])('refuses %s on an object nobody installed, with and without a package', (_label, component, key) => {
+    for (const [, scope] of WAYS) {
+      expect(ours(door(recordPage(component), scope).errors).map((f) => f.path)).toEqual([expect.stringMatching(new RegExp(`${key.replaceAll('.', '\\.')}$`))]);
+    }
+  });
+
+  it('refuses the page\'s own object on one nobody installed, a list on it beside', () => {
+    const page = pageOf([list({ objectName: 'ghost' })], { type: 'record', object: 'ghost' });
+    for (const [, scope] of WAYS) expect(ours(door(page, scope).errors).map((f) => f.path)).toEqual([expect.stringMatching(/\.object$/)]);
+  });
+});
+
 describe('which keys name an object', () => {
   const judge = (page: AnyRec) =>
     validatePageObjectBindings({ objects: OBJECTS, pages: [page] }, { wholeCollection: true }).map((f) => f.path);
@@ -135,12 +183,11 @@ describe('which keys name an object', () => {
     ['a grid\'s data.object before both', { ...grid('ops_ticket', { data: { provider: 'object', object: 'ghost' } }), dataSource: { object: 'ops_ticket' } }, ['.properties.data.object']],
     ['a list-view\'s data.object', { type: 'list-view', properties: { data: { provider: 'object', object: 'ghost' } } }, ['.properties.data.object']],
     ['an element\'s dataSource', { type: 'element:number', dataSource: { object: 'ghost' }, properties: { aggregate: 'count' } }, ['.dataSource.object']],
-    ['a related list', { type: 'record:related_list', properties: { objectName: 'ghost', add: { picker: { object: 'ghost_two' } } } }, ['.properties.objectName', '.properties.add.picker.object']],
+    ['a related list\'s Add picker', { type: 'record:related_list', properties: { objectName: 'ops_ticket', add: { picker: { object: 'ghost' } } } }, ['.properties.add.picker.object']],
     ['a master-detail line', { type: 'object-master-detail-form', properties: { objectName: 'ops_ticket', details: [{ childObject: 'core_user' }, { childObject: 'ghost' }] } }, ['.properties.details[1].childObject']],
-    ['a reference rail entry', { type: 'record:reference_rail', properties: { entries: [{ objectName: 'ghost' }] } }, ['.properties.entries[0].objectName']],
     ['a line panel\'s parent', { type: 'record:line_items', properties: { childObject: 'ops_ticket', parentObject: 'ghost' } }, ['.properties.parentObject']],
     ['a details block with its own binding', { type: 'record:details', dataSource: { object: 'ghost' } }, ['.dataSource.object']],
-    ['one object named twice by one block: once', { type: 'record:reference_rail', properties: { entries: [{ objectName: 'ghost' }, { objectName: 'ghost' }] } }, ['.properties.entries[0].objectName']],
+    ['one object named twice by one block: once', { type: 'object-master-detail-form', properties: { objectName: 'ops_ticket', details: [{ childObject: 'ghost' }, { childObject: 'ghost' }] } }, ['.properties.details[0].childObject']],
     // Quiet.
     ['a component type outside the tables', { type: 'acme:heatmap', properties: { objectName: 'ghost' } }, []],
     ['rows written into the page', grid('ghost', { data: [{ name: 'a' }] }), []],
@@ -219,6 +266,14 @@ describe('the command line (#44031)', () => {
       .toEqual(['error']);
   });
 
+  it('still reports a list and a rail entry on an object nothing can hold: the author\'s own stack', () => {
+    const entries = [{ objectName: 'ops_tickets' }];
+    for (const component of [
+      { type: 'record:related_list', properties: { objectName: 'ops_tickets' } },
+      { type: 'record:reference_rail', properties: { entries } },
+    ]) expect(cli(stack(component))).toMatchObject([{ severity: 'error', rule: PAGE_OBJECT_UNKNOWN }]);
+  });
+
   it('warns on a platform-prefixed name no known package registers', () => {
     expect(cli(stack(grid('sys_approval_process'))).map((f) => f.severity)).toEqual(['warning']);
   });
@@ -248,6 +303,14 @@ describe('the command line (#44031)', () => {
       expect(findings).toMatchObject([{ severity: 'warning', rule: PAGE_OBJECT_OUTSIDE_CLOSURE }]);
       expect(findings[0].message).toContain('"com.acme.base"');
       expect(findings[0].hint).toContain('`dependencies`');
+    });
+
+    it('warns on it too when the package declares a dependency the artifact does not hold', () => {
+      const findings = both([base(), pkg('com.acme.ext', 'ext', { 'com.outside.kit': '^1.0.0' }, [grid('base_thing')])]);
+      expect(findings).toMatchObject([{ severity: 'warning', rule: PAGE_OBJECT_OUTSIDE_CLOSURE }]);
+      expect(findings[0].message).toContain('"com.acme.base"');
+      // `--strict` counts a warning and never an information line.
+      expect(findings.filter((f) => f.severity !== 'info')).toHaveLength(1);
     });
 
     it('sends the page to the other package where declaring it back would be a cycle', () => {

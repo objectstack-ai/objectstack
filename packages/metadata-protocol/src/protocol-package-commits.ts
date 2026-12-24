@@ -576,7 +576,14 @@ export class ProtocolPackageCommitsFacet {
             name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: () => Promise<void>;
         }> = [];
 
-        for (const row of rows) {
+        // [#44031] The pages go in last, the other rows in stored order. The
+        // page save refuses a block on an object the target does not hold, and
+        // a page can be stored before an object it shows; the unmanaged import
+        // and the move into a package write their objects first too. No other
+        // row waits on a page. A page whose object the copy could not write is
+        // then judged without it, and is in `failed[]` with the save's reason.
+        const isPageRow = (row: any): boolean => (PLURAL_TO_SINGULAR[String(row?.type)] ?? String(row?.type)) === 'page';
+        for (const row of [...rows.filter((r) => !isPageRow(r)), ...rows.filter(isPageRow)]) {
             const refusal = row?.type === 'object' ? rename.objectRefusal(row.name) : undefined;
             if (refusal !== undefined) {
                 failed.push({ type: row.type, name: row.name, error: refusal });

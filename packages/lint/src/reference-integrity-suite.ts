@@ -624,7 +624,10 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
       validatePageObjectBindings(
         stack,
         ctx?.packageScope
-          ? { packageScope: ctx.packageScope }
+          ? {
+              packageScope: ctx.packageScope,
+              ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
+            }
           : ctx?.runtimeWriteType !== undefined
             ? { wholeCollection: true }
             : undefined,
@@ -1053,13 +1056,19 @@ export interface ReferenceIntegrityRunOptions {
    * `stack.objects` to — spells the same key as
    * `AuthoringRuleContext.packageScope`. Present only when a closure was in
    * force; ABSENT on the CLI commands and on a write that names no package.
-   * Read by `validateListViewFieldRefs` and `validateRelatedListRefs`, which
-   * read its absence beside a set `runtimeWriteType` as the whole collection
-   * (#24668), and by `validateObjectReferences`, whose
+   * Read by `validateListViewFieldRefs`, `validatePageObjectBindings` and
+   * `validateRelatedListRefs`, which read its absence beside a set
+   * `runtimeWriteType` as the whole collection (#24668), and by `validateObjectReferences`, whose
    * `object-reference-unknown` fix line names the dependency declaration
    * under it (#27827).
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
+  /**
+   * [#44031] On a page write under a closure, every object name the deployment
+   * holds; spells the same key as `AuthoringRuleContext.deploymentObjectNames`.
+   * Read by `validatePageObjectBindings` only.
+   */
+  deploymentObjectNames?: ReadonlySet<string>;
 }
 
 /**
