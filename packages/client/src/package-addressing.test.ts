@@ -27,6 +27,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/spec/api';
 import { HttpDispatcher } from '@objectstack/runtime';
 import { SchemaRegistry, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { META_ITEM_SUBRESOURCE_SEGMENTS as SERVER_META_ITEM_SUBRESOURCE_SEGMENTS, ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
