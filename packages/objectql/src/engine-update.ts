@@ -1812,19 +1812,20 @@ export class UpdateFacet {
                    const patch = hookContext.input.data as Record<string, unknown>;
                    const converted = homeAmountPlan.length === 0 ? {}
                      : await this.projectHomeAmountsOntoPatch(object, homeAmountPlan, priorRecord, patch, opCtx.context, hookContext.input.id);
+                   // [ADR-0158 U7 R2] The write-time base quantity, at the home
+                   // amount's point and for its reasons, over the same stored row.
+                   // The patch comes back as it is unless it touches a declaration.
+                   // Before the report below: a row it refuses is not reported as converted.
+                   hookContext.input.data = await projectBaseQuantitiesOntoPatch(
+                     object, updateSchema, hookContext.input.data as Record<string, unknown>, async () => [priorRecord],
+                     {
+                       readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+                       organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
+                     },
+                   ) as any;
                    // [#44307] An open roll-up batch may defer the next recompute of a row it has converted.
                    this.facade['summaryBatchStore'].getStore()?.rowConverted(object, hookContext.input.id, { ...priorRecord, ...patch }, converted, opCtx.context);
                }
-               // [ADR-0158 U7 R2] The write-time base quantity, at the home
-               // amount's point and for its reasons, over the same stored row.
-               // The patch comes back as it is unless it touches a declaration.
-               hookContext.input.data = await projectBaseQuantitiesOntoPatch(
-                 object, updateSchema, hookContext.input.data as Record<string, unknown>, async () => [priorRecord],
-                 {
-                   readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
-                   organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
-                 },
-               ) as any;
                // [#21663] The payload is FINAL here (see the seam below), so
                // every readonly value on it is one the driver will store: a
                // system writer's (the strip above never ran for it), a hook's,
