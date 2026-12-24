@@ -1481,6 +1481,7 @@ export default class Lint extends Command {
           failing,
           issues,
           judged: result.judged,
+          judgedParts: result.judgedParts,
           notJudged: result.notJudged,
           familiesNotRun: result.familiesNotRun,
           conversions: result.conversions,
@@ -1504,13 +1505,18 @@ export default class Lint extends Command {
         if (flags.fix && issue.fix) console.log(chalk.green(`    → fix: ${issue.fix}`));
       }
       console.log('');
-      console.log(`  Judged by ${result.judged.length} shared rule(s) and os lint's per-entry conventions.`);
+      const partCount = result.judgedParts.length > 0 ? `, ${result.judgedParts.length} part(s) of others` : '';
+      console.log(`  Judged by ${result.judged.length} shared rule(s)${partCount} and os lint's per-entry conventions.`);
+      for (const p of result.judgedParts) console.log(chalk.dim(`    ${p.rule} · ${p.part}`));
       if (result.notJudged.length > 0 || result.familiesNotRun.length > 0) {
         console.log(chalk.bold(
           `  Not run without the rest of the stack (${result.notJudged.length + result.familiesNotRun.length}):`,
         ));
         for (const r of result.notJudged) {
-          console.log(chalk.dim(`    ${r.rule}  reads ${r.reads.join(', ')}`));
+          const needs = (n: { reads: string[]; otherItems?: true }): string =>
+            n.otherItems ? `needs the other items in ${n.reads.join(', ')}` : `reads ${n.reads.join(', ')}`;
+          if (!r.parts) console.log(chalk.dim(`    ${r.rule}  ${needs(r)}`));
+          for (const p of r.parts ?? []) console.log(chalk.dim(`    ${r.rule} · ${p.part}  ${needs(p)}`));
         }
         for (const f of result.familiesNotRun) {
           console.log(chalk.dim(`    ${f.family}  ${f.reason}`));

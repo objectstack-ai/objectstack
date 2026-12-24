@@ -98,6 +98,7 @@ import {
   type HookBodyWritePattern,
 } from './validate-hook-body-writes.js';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 export type ActionBodyWriteSeverity = 'warning';
 
@@ -316,8 +317,8 @@ export function collectActionBodies(stack: AnyRec): ActionBodySite[] {
     });
   };
 
-  collect(stack.actions, 'actions');
-  recordsOf(stack.objects).forEach((obj, objIndex) => {
+  collect(subjectCollection(stack, 'actions'), 'actions');
+  recordsOf(subjectCollection(stack, 'objects')).forEach((obj, objIndex) => {
     const parentObject = typeof obj.name === 'string' && obj.name ? obj.name : undefined;
     collect(obj.actions, `objects[${objIndex}].actions`, parentObject);
   });

@@ -77,6 +77,7 @@ import { RPC_QUERY_ALIAS_SLOTS, type EngineUpdateOptions, type HookDriverPassthr
 import type { UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 import { bodyApiWriteCalls, maskBodySource } from './validate-action-body-capabilities.js';
 import { collectActionBodies } from './validate-action-body-writes.js';
 
@@ -484,7 +485,7 @@ export interface BodySite {
 export function actionAndHookBodies(stack: AnyRec): BodySite[] {
   if (!stack || typeof stack !== 'object') return [];
   const sites = collectActionBodies(stack).map(({ source, name, path }): BodySite => ({ source, kind: 'action', name, path }));
-  recordsOf(stack.hooks).forEach((hook, index) => {
+  recordsOf(subjectCollection(stack, 'hooks')).forEach((hook, index) => {
     const body = hook.body as AnyRec | null | undefined;
     if (!body || body.language !== 'js' || typeof body.source !== 'string') return;
     const name = typeof hook.name === 'string' && hook.name ? hook.name : `#${index}`;

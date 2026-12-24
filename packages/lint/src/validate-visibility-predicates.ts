@@ -559,6 +559,7 @@ import {
 import type { CelAstNode, CelBoundsOverrun, UnknownFunctionCall } from '@objectstack/formula';
 
 import { collectionEntries } from './collection-entries.js';
+import { subjectCollection } from './subject-reads.js';
 import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents } from './page-walk.js';
 import { COMPREHENSION_MACROS, bareRhsOnlyIdentifiers, schemaIdOf } from './predicate-rhs-position.js';
@@ -1692,7 +1693,7 @@ export function validateVisibilityPredicates(
     const name = formItemName(site);
     formSites.push({ site, where: `form "${name}"`, subject: { surface: 'form', name } });
   }
-  for (const { rec: view, path: viewPath } of collectionEntries(stack.views, 'views')) {
+  for (const { rec: view, path: viewPath } of collectionEntries(subjectCollection(stack, 'views'), 'views')) {
     // A container names itself with `name`, or binds with `object` — and an
     // artifact-emitted one may carry neither, so the path is the last resort.
     const viewName = typeof view.name === 'string' ? view.name
@@ -1766,7 +1767,7 @@ export function validateVisibilityPredicates(
   // slots and nested children — and `visibility-bare-identifier` GATES, so
   // `authoring-rules.ts`'s standard applies: partial coverage is not a stricter
   // check, it is a coin flip.
-  for (const { rec: page, path: pagePath } of collectionEntries(stack.pages, 'pages')) {
+  for (const { rec: page, path: pagePath } of collectionEntries(subjectCollection(stack, 'pages'), 'pages')) {
     const pageName = typeof page.name === 'string' ? page.name : undefined;
     const where = `page "${pageName ?? pagePath}"`;
     const pageSubject: VisibilitySubject = { surface: 'page', name: pageName ?? pagePath };
@@ -1793,7 +1794,7 @@ export function validateVisibilityPredicates(
   // beside a `dataSource`) — so `features.cloudManaged != true`, which the
   // console evaluates, would be refused as an unbound root. Whether a
   // predicate PARSES is the one question every surface answers alike.
-  for (const { rec: app, path: appPath } of collectionEntries(stack.apps, 'apps')) {
+  for (const { rec: app, path: appPath } of collectionEntries(subjectCollection(stack, 'apps'), 'apps')) {
     const appName = typeof app.name === 'string' ? app.name : appPath;
     walkNavPredicates(app.navigation, `${appPath}.navigation`, appName, findings);
     for (const { rec: area, path: areaPath } of collectionEntries(app.areas, `${appPath}.areas`)) {

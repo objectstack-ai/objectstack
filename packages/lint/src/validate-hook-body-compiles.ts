@@ -51,6 +51,7 @@ import { HOOK_BODY_PARAMETERS, hookBodyFunctionExpression } from './action-body-
 import { bodyCompileHint, bodyCompileMessage, judgeBodyCompile } from './validate-action-body-compiles.js';
 import { hookBodyFindingLocation } from './validate-hook-body-writes.js';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 /** Rule id for a hook body. */
 export const HOOK_BODY_DOES_NOT_COMPILE = 'hook-body-does-not-compile';
@@ -102,7 +103,7 @@ export function validateHookAndJobBodyCompiles(
   const findings: HookBodyCompileFinding[] = [];
   if (!isRec(stack)) return findings;
 
-  recordsOf(stack.hooks).forEach((hook, index) => {
+  recordsOf(subjectCollection(stack, 'hooks')).forEach((hook, index) => {
     const source = scriptSource(hook.body);
     if (source === undefined) return;
     const verdict = judgeBodyCompile(hookBodyFunctionExpression(source), HOOK_BODY_PARAMETERS);
@@ -125,7 +126,7 @@ export function validateHookAndJobBodyCompiles(
     });
   });
 
-  recordsOf(stack.jobs).forEach((job, index) => {
+  recordsOf(subjectCollection(stack, 'jobs')).forEach((job, index) => {
     const source = scriptSource(job.body);
     if (source === undefined) return;
     const verdict = judgeBodyCompile(hookBodyFunctionExpression(source), HOOK_BODY_PARAMETERS);
