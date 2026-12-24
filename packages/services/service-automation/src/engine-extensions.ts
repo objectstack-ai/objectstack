@@ -843,7 +843,7 @@ export class ExtensionsModule {
      *    ({@link FlowTrigger.isArmed}). The engine's own record is not that
      *    answer: `start()` returns before a job service has accepted the job,
      *    and a flow whose job was refused is retried here. A trigger that does
-     *    not offer the question is re-armed every time.
+     *    not offer the question, or throws at it, is re-armed every time.
      *  - the arming gate still admits it ({@link ExtensionsModule.admitToTrigger}),
      *    asked again because what it reads moves without the body moving: the
      *    activation switch, a second holder of the name, the scheduled-work
@@ -851,10 +851,29 @@ export class ExtensionsModule {
      */
     keepFlowTrigger(flowName: string): void {
         const boundType = this.boundFlowTriggers.get(flowName);
-        const armed = boundType !== undefined && this.triggers.get(boundType)?.isArmed?.(flowName) === true;
+        const armed = boundType !== undefined && this.triggerSaysArmed(boundType, flowName);
         if (armed && this.admitToTrigger(flowName)?.triggerType === boundType) return;
         this.deactivateFlowTrigger(flowName);
         this.activateFlowTrigger(flowName);
+    }
+
+    /**
+     * {@link FlowTrigger.isArmed}'s answer, `false` when the trigger does not
+     * offer the question or throws at it. The throw is plugin code's and is
+     * said here: let through, it would leave `registerFlow` and read as a
+     * refusal of a flow that is registered and well.
+     */
+    private triggerSaysArmed(triggerType: string, flowName: string): boolean {
+        try {
+            return this.triggers.get(triggerType)?.isArmed?.(flowName) === true;
+        } catch (err) {
+            this.logger().warn(
+                `Trigger '${triggerType}' isArmed('${flowName}') failed, so the flow is taken as not armed: its ` +
+                    `trigger is stopped and started again. The trigger's own failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+            return false;
+        }
     }
 
     /**
