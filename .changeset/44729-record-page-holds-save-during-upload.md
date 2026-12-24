@@ -1,4 +1,5 @@
 ---
+"@object-ui/components": patch
 "@object-ui/fields": patch
 "@object-ui/plugin-form": patch
 "@object-ui/plugin-detail": patch

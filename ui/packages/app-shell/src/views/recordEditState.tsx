@@ -207,6 +207,26 @@ export interface RecordEditStateControllerProps {
   children: React.ReactNode;
 }
 
+/**
+ * Why the edit state's Save is off while a file uploads (objectstack#44729).
+ * The page draws it where that Save is: before the header's buttons (`row`),
+ * or on its own line above them in a phone's bottom bar (`bar`).
+ */
+export function RecordEditUploadNotice({ face }: { face: 'row' | 'bar' }): React.ReactElement | null {
+  const gate = useInlineEditUploadGate();
+  if (!gate?.uploading) return null;
+  return (
+    <div
+      // `bar`: the header portals its buttons into the same bar, so the DOM
+      // order is not the drawn order. `row`: a narrow header wraps the sentence.
+      className={face === 'bar' ? 'order-first text-center' : 'min-w-32 flex-1 text-right leading-tight'}
+      data-record-edit-upload-notice={face}
+    >
+      <UploadInFlightNotice gate={gate} />
+    </div>
+  );
+}
+
 export const RecordEditStateController: React.FC<RecordEditStateControllerProps> = ({
   active,
   onExit,
@@ -487,16 +507,15 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {active && (inline?.error || bodyTablesReadOnly || uploading) && (
+      {active && (inline?.error || bodyTablesReadOnly) && (
         <div
-          className="sticky bottom-0 z-30 mt-4 space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
+          className="sticky bottom-4 z-30 m-4 mb-[max(env(safe-area-inset-bottom),1rem)] space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
           data-record-edit-state=""
           data-fab-yield=""
         >
           {bodyTablesReadOnly && (
             <p className="text-muted-foreground" data-record-edit-tables-read-only="">{readOnlyNotice}</p>
           )}
-          {uploadGate && <UploadInFlightNotice gate={uploadGate} />}
           {inline?.error && (
             <p
               role="alert"

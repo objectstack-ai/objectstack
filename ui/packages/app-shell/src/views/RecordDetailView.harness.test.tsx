@@ -3614,6 +3614,8 @@ describe('RecordDetailView.recordEditState-35599', () => {
     const headerSaves = () => Array.from(document.querySelectorAll('button'))
       .filter((b) => ['Save', 'Uploading…'].includes((b.textContent ?? '').trim()));
 
+    const uploadNotices = () => screen.queryAllByTestId('upload-in-flight-notice');
+
     async function heldThenSaved(view: ReturnType<typeof renderPage>, settle: () => Promise<void>) {
       const { batchTransaction, update } = view.dataSource;
       const held = headerSaves();
@@ -3627,10 +3629,17 @@ describe('RecordDetailView.recordEditState-35599', () => {
       expect(editor(view.container, 'showcase_line.quote')).not.toBeNull();
       expect(held[0]).toBeDisabled();
       expect(held[0]).toHaveTextContent('Uploading…');
-      expect(document.querySelector('[data-record-edit-state]')).toHaveTextContent('Wait for the upload to finish before saving.');
+      expect(held[0].querySelector('.animate-spin')).not.toBeNull();
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveTextContent('Wait for the upload to finish before saving.');
+      // It reads beside that Save, before the group's buttons, and no panel covers the page.
+      const group = held[0].closest('[role="toolbar"]')!;
+      expect(group.firstElementChild).toContainElement(notices[0]);
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
       await settle();
       await waitFor(() => expect(headerButton('Save')).toBeEnabled());
-      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      expect(uploadNotices()).toHaveLength(0);
       await act(async () => { fireEvent.click(headerButton('Save')!); });
       await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
       return batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
@@ -3653,6 +3662,28 @@ describe('RecordDetailView.recordEditState-35599', () => {
       await pickInto(lineFile(view.container)!);
       const ops = await heldThenSaved(view, settle);
       expect(ops).toEqual([{ object: 'showcase_line', action: 'update', id: 'l1', data: { receipt: 'file_123' } }]);
+    });
+
+    it('on a phone, the reason is a line of the bottom bar, above its two buttons', async () => {
+      vi.stubGlobal('innerWidth', 390);
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+      await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+      fireEvent.keyDown(more()!, { key: 'Enter' });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      const bar = document.querySelector('[data-record-action-bar]')!;
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      const line = Array.from(bar.children).find((el) => el.contains(notices[0]))!;
+      expect(line).toHaveClass('order-first');
+      expect(within(bar.querySelector('[role="toolbar"]') as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Uploading…']);
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      await settle();
+      await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
     });
 
     it('Edit pressed over a field whose file is uploading in place keeps that editor and its file', async () => {

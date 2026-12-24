@@ -3000,7 +3000,10 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       // and its bottom bar its 44.
       const rowHeight = !barFace && !action.size ? 'sm:h-7' : undefined;
       const actionKey = action.name || action.id || `header-action-${idx}`;
-      const pending = pendingActionKeys.has(actionKey) && !quietActionKeys.has(actionKey);
+      // A host entry's `busy: true` draws the same face for work the host runs
+      // outside this row (objectstack#44729: Save while a file uploads).
+      const pending = (pendingActionKeys.has(actionKey) && !quietActionKeys.has(actionKey))
+        || (isHostAction(action) && action?.busy === true);
       const disabled = isActionDisabled(action);
       const icon = typeof action.icon === 'string' ? action.icon : null;
       const disabledReason = disabledReasonFor(action);

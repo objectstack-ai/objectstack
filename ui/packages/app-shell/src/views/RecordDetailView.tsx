@@ -48,7 +48,7 @@ import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
 import { useRecordScope } from '../chrome/recordScopes.js';
 import { RecordPageShortcuts } from './RecordPageShortcuts.js';
-import { RecordEditStateController, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
+import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
@@ -4606,6 +4606,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         variant: 'primary',
         order: 100,
         disabled: recordEditSaving || recordEditUploading !== null,
+        busy: recordEditSaving || recordEditUploading !== null,
         onClick: () => { void recordEditControlRef.current?.save(); },
       } as any);
     }
@@ -5462,6 +5463,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </>
       )
       : undefined;
+  // objectstack#44729 — in the edit state the reason Save waits for an upload
+  // stands before the group; a phone's bottom bar draws it above its buttons.
+  const stateGroup = recordEditState && !phonePage
+    ? (parts: RecordHeaderGroupParts) => (
+      <>
+        <RecordEditUploadNotice face="row" />
+        {approvalGroup ? approvalGroup(parts) : parts.recordRow}
+      </>
+    )
+    : approvalGroup;
   // objectstack#36366 — under the design mode the group ends with
   // 「Header buttons」 (the record row, or the approval's levers, unchanged),
   // on a header that reads the pins: not on one authored with its own
@@ -5477,7 +5488,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     group: designModeOn && objectDef
       ? (parts: RecordHeaderGroupParts) => (
         <>
-        {approvalGroup ? approvalGroup(parts) : parts.recordRow}
+        {stateGroup ? stateGroup(parts) : parts.recordRow}
         {parts.face === 'row' && headerTakesPins && (
           <DesignModeHeaderPins
             objectDef={objectDef as any}
@@ -5487,7 +5498,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         )}
         </>
       )
-      : approvalGroup,
+      : stateGroup,
     // objectstack#36366 — the record scope arrangement the header draws, a staged one
     // included, for a page that places the object's actions itself.
     actionLayout: objectPins.record,
@@ -6045,9 +6056,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           {phonePage && (
             <div
               ref={setPhoneActionBarEl}
-              className="shrink-0 border-t bg-background px-4 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] empty:hidden [&:has(>[role=toolbar]:empty)]:hidden"
+              className="flex shrink-0 flex-col gap-2 border-t bg-background px-4 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] empty:hidden [&:has(>[role=toolbar]:empty)]:hidden"
               data-record-action-bar=""
-            />
+            >
+              {recordEditState && <RecordEditUploadNotice face="bar" />}
+            </div>
           )}
           {modalElement}
           </ElementApiRereadScope>
