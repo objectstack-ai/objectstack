@@ -290,6 +290,14 @@
  * callers it is written for. A server that serves no findings still gets the
  * catalog's sentence, with no field marked.
  *
+ * ## A record the person cannot read (objectstack#43185)
+ *
+ * `404 RECORD_NOT_FOUND` on a resume names a record this step's answer carries,
+ * and the run is still paused on it. A flat screen keeps its values and Submit,
+ * so another record can be picked. An `object-form` step does not: its record
+ * is saved already and there is no other to pick, so a second Save would only
+ * write a duplicate and be refused again. Submit is withdrawn there.
+ *
  * A terminal refusal (a `refused` end, or a node failing after the resume
  * consumed the suspension) withdraws Submit as the sections above say: the
  * run is over, and only a new run, or an operator's `restore-suspension`, can
@@ -563,9 +571,10 @@ export interface ScreenFlowState extends Pick<AutomationResult, 'flowLabel'> {
 
 /**
  * A refused resume, held so the dialog can show it beside the input that
- * produced it. `retryable` is `interpretFlowResponse`'s verdict, forwarded
- * unchanged: `false` means the suspension is gone and no resubmit of this run
- * can succeed, so the submit affordance is withdrawn (see the header note).
+ * produced it. `retryable` is `interpretFlowResponse`'s verdict, `true` too for
+ * a flat screen's `recordNotFound` (objectstack#43185): `false` means no
+ * resubmit of this step can succeed, so the submit affordance is withdrawn (see
+ * the header note).
  */
 interface ResumeError {
   message: string;
@@ -859,7 +868,8 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // "Retryable" is a claim about THIS screen; a gateway's answer, or an
       // engine refusal of fields the run's screen does not declare, may mean
       // the run has already left it (objectstack#36831 — see the header).
-      if (outcome.retryable && await reconcileWithRun()) return;
+      const retryable = outcome.retryable || (outcome.recordNotFound === true && !isObjectFormScreen(screen));
+      if (retryable && await reconcileWithRun()) return;
       // The engine refused THIS screen's values (objectstack#37526 — see the
       // header): each finding goes under its field, in this language, by the
       // label shown, and the banner is the catalog's sentence, never the
@@ -869,7 +879,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // viewport-fixed failure idiom; the inline Alert stays in the dialog,
       // above the scrolling body, with the values that caused it.
       toast.error(message);
-      setResumeError({ message, retryable: outcome.retryable });
+      setResumeError({ message, retryable });
       return;
     }
     setResumeError(null);

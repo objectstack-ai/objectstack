@@ -197,13 +197,18 @@ describe('interpretFlowResponse — a 404 is terminal for a different reason (ob
         });
     });
 
-    it('except a record the answer names (`RECORD_NOT_FOUND`): the run is still paused, so another can be picked (objectstack#43185)', () => {
+    it('reports a record the request names (`RECORD_NOT_FOUND`) beside the verdict, and only that code (objectstack#43185)', () => {
         const out = interpretFlowResponse(
             { ok: false, status: 404 },
             errorEnvelope(404, 'RECORD_NOT_FOUND', 'Record not found'),
             'Resume',
         );
-        expect(out).toMatchObject({ kind: 'failed', retryable: true, error: 'Record not found' });
+        expect(out).toMatchObject({ kind: 'failed', retryable: false, recordNotFound: true, error: 'Record not found' });
+        expect(interpretFlowResponse(
+            { ok: false, status: 404 },
+            errorEnvelope(404, 'RUN_NOT_FOUND', 'No such suspended run'),
+            'Resume',
+        )).not.toHaveProperty('recordNotFound');
     });
 
     it('holds for a BARE 404 with no envelope at all — status alone decides', () => {

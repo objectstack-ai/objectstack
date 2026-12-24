@@ -5,7 +5,7 @@
 
 fix(runtime)!: a record picked on a flow screen is refused when the person who sends it cannot read it
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: none
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the answer to a resume or a start that names a record its caller cannot read -->
@@ -18,7 +18,8 @@ Metadata-protocol: none
 - When the store that holds the paused run cannot say which screen it is on, the resume answers `503 STORE_UNAVAILABLE` and can be sent again once the store is back. To ask that, `AutomationEngine.getSuspendedScreen` takes an optional `{ strict: true }`, as `getRun` does, which throws `STORE_UNAVAILABLE` with the store's failure as its `cause`; without it the method answers `null` as before.
 - A refused resume changes nothing: the run stays paused on its screen, and the corrected answer still lands.
 - The flow's `runAs` makes no difference, and no key exempts a field. An id the screen prefilled through `defaultValue` is read like any other.
+- An object form saves its record before the run resumes. A person who cannot read the record they just saved is refused at that step: the record stays saved and the run stays paused.
 
 **Starting a flow through an action that declares no params.** Such a `type: 'flow'` action (REST and MCP `run_action`) hands the call's keys to the flow as they are, and a key named like a screen's field answers that screen before it is shown. The id under a screen's `lookup` field is now loaded the same way before the run exists. FROM: the run started and could skip the screen with any id. TO: `404 RECORD_NOT_FOUND`, or `400 VALIDATION_FAILED` for a value that is not one id, and no run is created. An action that declares its params is judged by that declaration, as before.
 
-**The fix for a caller:** send the id of a record the caller can read. **For a flow author** whose flow must carry a record the person may not see: look it up in the flow, or keep it in a variable that is not a screen field. The system principal is not read, and a person who picks from the screen's own picker sees no change.
+**The fix for a caller:** send the id of a record the caller can read. **For a flow author** whose flow must carry a record the person may not see: look it up in the flow, or keep it in a variable that is not a screen field. Use an object form only where its users can read what they create; otherwise collect the values on a flat screen and write the record with a `create_record` node. The system principal is not read, and a person who picks from the screen's own picker sees no change.

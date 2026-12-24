@@ -1600,10 +1600,20 @@ run continues, the resume route and the MCP `resume_run` tool load the id under
 each `lookup` field from the field's `reference` object, and an object form's
 saved id (`idVariable`) from the form's object, in the caller's own scope and
 whatever the flow's `runAs`. An id the caller cannot read, or one that names no
-record, is refused `404` `RECORD_NOT_FOUND`: nothing is applied and the run
-stays parked. That includes an id the screen itself prefilled through
-`defaultValue`; to carry a record the person may not see, keep it in a flow
+record, is refused `404` `RECORD_NOT_FOUND`: the flow receives nothing and the
+run stays parked. A value that is no id is `400` `VALIDATION_FAILED`, and a
+`lookup` field that names no `reference` object, or a store that cannot say
+which screen the run is on, is `503`. A host that approves a held `resume_run`
+gets the same answers. An id the screen itself prefilled through `defaultValue`
+is read too; to carry a record the person may not see, keep it in a flow
 variable instead of a field. The system principal is not read.
+
+An object form saves its record **before** the run resumes. When the person who
+fills it in cannot read the record it just saved (it is routed to another owner
+on create, for example), the record stays saved and the run stays parked on that
+step. Use an object form only where its users can read what they create;
+otherwise collect the values on a flat screen and write the record with a
+`create_record` node.
 
 Three shapes declare no contract and so keep the pass-through — the same way an
 action with no `params` is untouched, unless it is a declarative
