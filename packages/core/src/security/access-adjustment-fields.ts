@@ -34,7 +34,8 @@
  * The object has no `own` layer in the registry, the registry answers no
  * layers at all, or a layer holds only part of the stored row it came from
  * (`_accessKeyOnly`, `_unreadableBody`). What such an object carries is not
- * known, so no field of it is taken for gone.
+ * known, so no field of it is taken for gone; a closed cell on a field the app
+ * itself declares as renamed is the one the classification still raises.
  */
 
 import { resolveInjectedSystemColumns } from '@objectstack/spec/data';

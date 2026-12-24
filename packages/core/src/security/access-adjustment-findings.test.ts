@@ -428,7 +428,7 @@ describe('a field cell is judged against the object as it is served', () => {
     expect(judged(V410, 'fax', { readable: false }, added)).toEqual([['in_force_narrower_than_app', at('fax'), null]]);
   });
 
-  it('an object whose layers could not be read, or were read in part: no field of it is taken for gone', () => {
+  it('an object whose layers could not be read, or were read in part: no field of it is taken for gone, and a closed cell on one the app renamed asks for acknowledgement', () => {
     const unread: Array<[string, FieldsBesideApp]> = [
       ['no reader', () => undefined],
       ['a registry that answers no layers', fieldsBesideApp({ getPackage: () => ({ manifest: V400 }) }, CRM)],
@@ -440,6 +440,13 @@ describe('a field cell is judged against the object as it is served', () => {
     for (const [name, beside] of unread) {
       expect(beside('crm_account'), name).toBeUndefined();
       expect(judged(V410, 'fax', { readable: false }, beside), name).toEqual([['in_force_narrower_than_app', at('fax'), null]]);
+      // A rename the app declares may have moved the values: the closed cell asks for acknowledgement, the open one does not.
+      expect(judged(V410, 'phone', { readable: false, editable: true }, beside), name).toEqual([
+        ['orphan_tightening_lost', at('phone'), 'crm_account.mobile'],
+        ['equal_to_app', at('phone', 'editable'), null],
+      ]);
+      // A platform column is there whatever is beside the app.
+      expect(judged(V410, 'created_by', { readable: false }, beside), name).toEqual([['in_force_narrower_than_app', at('created_by'), null]]);
     }
     // A caller that hands no reader at all: a side read off the body alone, and one built by hand without the member.
     expect(appAccessSideOf(V410)).not.toHaveProperty('fieldsBeside');

@@ -42,7 +42,8 @@
  *  6. `orphan_harmless` — the target is gone and nothing it withheld comes
  *     back: the adjustment no longer has any effect. A field is gone when
  *     neither the app's version nor anything beside it carries it; where what
- *     is beside it could not be read, no field is taken for gone.
+ *     is beside it could not be read, no field is taken for gone (one case of
+ *     class 1 apart: the rename evidence, below).
  *  7. `vendor_added_set` — information: the app added a set to a position the
  *     customer adjusted, and it is in force (decision 2).
  *
@@ -61,6 +62,10 @@
  *    A rename is evidence only where the old name is gone. While the object
  *    still carries a field of that name, the platform moves no values off it
  *    (`renamedFrom`, `field.zod.ts`), so its cells are judged on that field.
+ *    Where what is beside the app could not be read, a rename the app itself
+ *    declares may or may not have moved them: a closed cell is then
+ *    `orphan_tightening_lost`, the class that asks for acknowledgement, and
+ *    any other cell is judged as on a field that is there.
  *  - A permission set declares no earlier name, so nothing tells a deleted set
  *    from a renamed one. A `permission_extension` row whose set the app no
  *    longer ships is `orphan_tightening_lost` whenever any of its cells
@@ -234,7 +239,8 @@ function itemBodies(body: unknown): unknown[] {
  * One app version read off a package body (a manifest, an artifact's package
  * body), with what its objects carry beside it. A caller that reads field
  * cells hands `fieldsBesideApp` (`access-adjustment-fields.ts`); without it
- * nothing beside the app was read, so no field cell is taken for an orphan.
+ * nothing beside the app was read, so no field cell is taken for an orphan but
+ * a closed one on a field the app declares as renamed (module doc).
  */
 export function appAccessSideOf(body: unknown, fieldsBeside?: FieldsBesideApp): AppAccessSide {
   const bodies = itemBodies(body);
@@ -351,15 +357,18 @@ function renamedField(fields: Iterable<readonly [string, unknown]>, field: strin
  * the object carries it all the same (from beside the app, or as a column the
  * platform adds), and, when it does not, the field it lives on under where a
  * rename is declared (module doc, the rename evidence). A field the app
- * declares, and one of an object the app does not ship, is served.
+ * declares, and one of an object the app does not ship, is served. Where what
+ * is beside the app could not be read, a field counts as served, and
+ * `renamed` names the field it may live on under by the app's own rename.
  */
 function fieldStanding(side: AppAccessSide, objectName: string, field: string): { served: boolean; renamed?: string } {
   const object = side.objects.get(objectName);
   const declared = isBag(object?.fields) ? object.fields : {};
   if (object === undefined || Object.prototype.hasOwnProperty.call(declared, field)) return { served: true };
   const beside = side.fieldsBeside?.(objectName);
-  if (beside === undefined || beside.has(field) || resolveInjectedSystemColumns(object).names.has(field)) return { served: true };
-  return { served: false, renamed: renamedField(Object.entries(declared), field) ?? renamedField(beside, field) };
+  if (beside?.has(field) || resolveInjectedSystemColumns(object).names.has(field)) return { served: true };
+  const renamed = renamedField(Object.entries(declared), field);
+  return beside === undefined ? { served: true, renamed } : { served: false, renamed: renamed ?? renamedField(beside, field) };
 }
 
 /** The position that declares `name` an earlier name, if one does. */
@@ -553,7 +562,8 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
     const { renamed, served } = fieldStanding(side, objectName, field);
     for (const [cell, value] of Object.entries(cells as Bag)) {
       if (value === undefined) continue;
-      if (served) {
+      // Served, unless the object could not be read and a rename may have taken a closed cell's field away.
+      if (served && !(renamed !== undefined && value === false)) {
         scalar('fields', key, cell, value);
         continue;
       }
