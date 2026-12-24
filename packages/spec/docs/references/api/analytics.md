@@ -351,7 +351,7 @@ This schema accepts one of the following structures:
 | **offset** | `integer` | optional | Number of rows to skip before the first row returned, applied after `order` — a non-negative integer; an `offset` with no `limit` returns every row after it |
 | **compareTo** | `{ kind: Enum<'previousPeriod' \| 'previousYear'>; dimension?: string }` | optional | Period-over-period comparison window (`{ kind, dimension? }`); attaches `<measure>__compare` columns |
 | **totals** | `{ groupings: string[][] }` | optional | Server-side marginal aggregates; each grouping is a dimension subset to additionally aggregate by, `[]` being the grand total |
-| **hideZeroRowsBy** | `string[]` | optional | Leave out the groups whose every measure is 0 or empty; names the selected dimensions that make one drawn row. Applied before `order` and `limit`; `totals` are unchanged |
+| **hideZeroRowsBy** | `string[]` | optional | Leave out the groups whose every measure is 0 or empty; names the selected dimensions that make one drawn row. Applied before `order` and `limit`, so every group is read before `limit` cuts a page; `totals` are unchanged |
 | **timezone** | `string` | optional |  |
 
 ### Nested Shape: `DatasetSelection.timeDimensions[number]`

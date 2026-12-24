@@ -199,16 +199,16 @@ export const OpenEffortReport = defineReport({
 - **Totals and subtotals do not change.** They are read from the records, not added up from the
   listed rows, so an average in a total can differ from what the listed rows suggest. A subtotal
   of 0 over rows that are not 0 (+5 and -5) stays with its rows.
-- **In a `matrix` a row is left out whole.** A listed row keeps its zero cells, and a column is not
-  left out for its zeros.
+- **In a `matrix` a row is left out whole.** A listed row keeps its zero cells. A column is not
+  left out for its zeros, but it goes when no listed row has a cell in it.
 - **The period decides.** The numbers judged are those of the report's period and filters.
 - **The export lists the same rows** as the page.
 - **The embedded chart follows**: a category whose every drawn number is 0 is left out. A line,
   area, radar or combo chart keeps every category, because a missing point would join its two
   neighbours.
 
-The switch has a cost: the rows are left out after the numbers are known, so the server reads
-every group of the report before it orders them or cuts a page.
+The server leaves the rows out after it has every number, so the report reads the same groups as
+without the switch.
 
 On a `joined` report set it per block; the container refuses it. It is also refused together with
 `chart.showEmptyGroups`, which adds the groups that this switch leaves out. The report builder and

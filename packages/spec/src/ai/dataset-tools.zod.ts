@@ -524,13 +524,13 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
     ),
     totalGroups: z.number().int().nonnegative().optional().describe(
       'How many groups the selection formed before `offset` and `limit` cut them: the rows the same selection '
-      + 'answers with no window. The same name and meaning as `aggregate_records`\' `totalGroups`. Never paid for '
+      + 'answers with no window. With `hideZeroRowsBy` the groups it leaves out are not counted. The same name and meaning as `aggregate_records`\' `totalGroups`. Never paid for '
       + 'with a read. Where the window is pushed into the one SQL statement that grouped the answer, the database '
       + 'counts the groups with a window count in that statement. Where the window is applied in memory, it is the '
       + 'length of the grid before the window: an order by a display label (the tool\'s own order when none is sent '
       + 'sorts every selected dimension, so any select or reference dimension brings it in; an order by measures '
       + 'alone does not), a grid assembled from several queries (a measure with its own filter, a derived measure, '
-      + '`compareTo`), and a query the engine\'s aggregate serves, such as a date bucket, a field-to-field filter, an '
+      + '`compareTo`), a selection with `hideZeroRowsBy`, and a query the engine\'s aggregate serves, such as a date bucket, a field-to-field filter, an '
       + 'external object or a driver with no raw SQL. That grid is counted only when every read that built it came '
       + 'back whole: a grid that any cap or row guard cut before the window answers no count. Equals `rowCount` when '
       + 'the answer was not cut. Absent otherwise, which is when: the window was pushed down and the SQL dialect is '

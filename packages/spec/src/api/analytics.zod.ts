@@ -768,7 +768,8 @@ export const DatasetSelectionSchema = lazySchema(() => {
        */
       hideZeroRowsBy: z.array(z.string()).min(1).optional().describe(
         'Leave out the groups whose every measure is 0 or empty; names the selected dimensions that make one drawn '
-        + 'row. Applied before `order` and `limit`; `totals` are unchanged',
+        + 'row. Applied before `order` and `limit`, so every group is read before `limit` cuts a page; `totals` are '
+        + 'unchanged',
       ),
       timezone: shared.timezone,
     },

@@ -1349,7 +1349,9 @@ export class DatasetExecutor {
     // before the merge and an ORDER BY would name a column that sub-query never
     // selects. Those cases order in memory below instead.
     // hideZeroRowsBy drops rows of the assembled grid, so a SQL LIMIT would cut a
-    // page that the drop then leaves short.
+    // page that the drop then leaves short. Not a HAVING: one statement does not
+    // see every number of a drawn row (a filtered or derived measure, a compare
+    // column, a row that spans groups), and zero has one judge (`zero-rows.ts`).
     const hideZeroRowsBy = selection.hideZeroRowsBy;
     const singleQuery = filtered.length === 0 && !selection.compareTo && selectedDerived.length === 0;
     const pushDownKeys = new Set<string>([...dimensions, ...unfiltered]);

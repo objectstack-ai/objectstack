@@ -20,6 +20,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { DatasetSelection } from '@objectstack/spec/contracts';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import type { AnalyticsService } from '../analytics-service.js';
+import type { GroupCountRequest } from '../dataset-group-count.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
 import { isZeroValue, UNDECLARED_ZERO_DECIMALS, zeroDecimalsFor } from '../zero-rows.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -246,6 +247,15 @@ for (const cell of CELLS) {
           expect(names((await ask(by(['gap']))).rows)).toEqual(['gear', 'pipe']);
           // Money in each record's own currency: 0.004 is 4 fils of a dinar and nothing in dollars.
           expect(names((await ask(by(['paid'], ['item', 'code']))).rows)).toEqual(['bolt']);
+        });
+
+        it('counts the groups it lists, not the ones it leaves out', async () => {
+          const groupCount: GroupCountRequest = {};
+          await services[face]!.queryDataset(DATASET, { ...STOCK, limit: 1, hideZeroRowsBy: ['item'] }, CTX, {
+            groupCount, ...(face === 'preview' ? { previewDrafts: true } : {}),
+          });
+          // The preview answers no count.
+          expect(groupCount.outcome).toEqual(face === 'preview' ? undefined : { groupCount: 2 });
         });
 
         it('refuses a name the selection does not group by', async () => {
