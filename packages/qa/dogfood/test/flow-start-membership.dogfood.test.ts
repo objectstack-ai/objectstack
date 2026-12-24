@@ -338,14 +338,15 @@ describe.each(['single', 'isolated'] as const)('who starts a flow or gets its no
   });
 
   it('a paused run that names no organization is not continued by a person removed from every organization', async () => {
-    for (const [who, expected] of [['none', 403], ['other', 200]] as const) {
+    for (const [who, expected] of [['none', [404, 403]], ['other', [200, 200]]] as const) {
       const started = await automation.execute(ASK, { userId: ids[who] });
       const run = String(started.runId);
       expect(await automation.suspendedRunOrganization(run), 'the run names no organization').toEqual({ organizationId: null });
+      // Whom the run is not served, both doors answer as for an unknown id.
       const screen = await http(tokens[who], 'GET', `/automation/${ASK}/runs/${run}/screen`);
       const resumed = await http(tokens[who], 'POST', `/automation/${ASK}/runs/${run}/resume`, { inputs: { comment: 'go' } });
-      expect([screen.status, resumed.status], `${who}: ${resumed.text}`).toEqual([expected, expected]);
-      expect((await automation.getRun(run))?.status, who).toBe(expected === 403 ? 'paused' : 'completed');
+      expect([screen.status, resumed.status], `${who}: ${resumed.text}`).toEqual(expected);
+      expect((await automation.getRun(run))?.status, who).toBe(who === 'none' ? 'paused' : 'completed');
     }
   });
 

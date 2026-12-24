@@ -1503,7 +1503,8 @@ decider — whoever sent the values. The route therefore admits only:
 
 The first two must also be a current member of the run's organization, or of any
 organization when the run names none; a platform administrator needs no
-membership. Read access reaches the runs it reads: under the `isolated` tenancy
+membership. Anyone who is not is told nothing of the run: every answer is the one
+an unknown run id gets. Read access reaches the runs it reads: under the `isolated` tenancy
 posture, those of the organization the caller is active in. The user who started
 the run needs the membership alone. With an automation service that cannot say a
 run's organization (`suspendedRunOrganization`), nobody can be shown to be a
@@ -1517,8 +1518,9 @@ parked for the person it is waiting on. This is the same rule, code and status
 as reading the run's screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`),
 checked by the same function. The check runs after the body checks, so a
 malformed body is still a `400` for every caller. If the run id does not
-resolve, only an admitted caller (a system context or a `sys_automation_run`
-reader) gets the engine's `404`. Everyone else gets the `403`, because a run
+resolve, or is a run the caller's memberships or read access do not reach, only
+an admitted caller (a system context or a `sys_automation_run` reader) gets the
+engine's `404`. Everyone else gets the `403`, because a run
 that is still paused can read as "not found" while the run store is degraded.
 The MCP `resume_run` tool is stricter: only the user who started the run, with
 no operator override (see [actions as tools](/docs/ai/actions-as-tools)).
@@ -3323,7 +3325,7 @@ curl -b cookies.txt -X POST \
 | `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }` |
-| `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run |
+| `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 
