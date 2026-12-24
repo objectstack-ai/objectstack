@@ -47,7 +47,7 @@ import { PLATFORM_OWNER_EMAIL_ENV, resolveTenancyPosture } from '@objectstack/ty
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { CoreServiceName } from '@objectstack/spec/system';
-import type { AutomationResult, ConnectorConnectionRequest, IAutomationService, ISecurityService } from '@objectstack/spec/contracts';
+import type { AutomationResult, ConnectorConnectionRequest, IAutomationService, ISecurityService, ScreenSpec } from '@objectstack/spec/contracts';
 // [#23501] The served list read's contract — the facts a package refusal names.
 import type { MetadataProtocol } from '@objectstack/spec/api';
 import { isServiceServeable } from '../service-serveable.js';
@@ -96,6 +96,8 @@ import {
     refuseUnreadableFlowStartRecords,
     type FlowStartRecordKeys,
 } from '../action-execution.js';
+// [#43185] The records a screen's answer names, read as the caller at resume.
+import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 // [#12156] ADR-0126 §7.1 clone — the whole-definition copy, the keys it must
 // not carry forward, the same-name refusal and the references notice.
 import {
@@ -310,18 +312,23 @@ function recordIdAlias(objectName: unknown): string | undefined {
  * `inputs` is the whole built `params` bag, row slots included: every value
  * the run's input variables are bound from, each judged against the object
  * the flow's own definition reads it from, where it declares one.
+ *
+ * [#43185] `screenAnswers` is the context's own `callerParamKeys`: the keys that
+ * can answer a screen ahead of its pause, row slots left out.
  */
 export function flowStartRecordKeys(automationContext: Record<string, unknown>): {
     objectName: unknown;
     recordKeys: FlowStartRecordKeys;
     inputs: FlowStartRecordKeys;
+    screenAnswers: readonly string[];
 } {
     const params = (automationContext.params ?? {}) as Record<string, unknown>;
     const objectName = automationContext.object;
     const alias = recordIdAlias(objectName);
     const recordKeys: Array<readonly [string, unknown]> = [['recordId', params.recordId]];
     if (alias !== undefined) recordKeys.push([alias, params[alias]]);
-    return { objectName, recordKeys, inputs: Object.entries(params) };
+    const screenAnswers = (automationContext.callerParamKeys ?? []) as readonly string[];
+    return { objectName, recordKeys, inputs: Object.entries(params), screenAnswers };
 }
 
 export function createAutomationDomain(deps: DomainHandlerDeps): DomainRoute {
@@ -2101,6 +2108,15 @@ async function runIsOutsideFlow(
  * not there (ADR-0112 ledger: `@objectstack/runtime`).
  */
 const RUN_NOT_FOUND_CODE = 'RUN_NOT_FOUND';
+
+/**
+ * [#43185] `getSuspendedScreen` as the resume door asks it. `strict` is the
+ * engine's own option, as `getRun`'s is, and not on the service contract: a
+ * service that does not know it answers its ordinary reading.
+ */
+interface StrictScreenRead {
+    getSuspendedScreen(runId: string, options: { strict: true }): Promise<ScreenSpec | null>;
+}
 
 /**
  * [#25820] The engine's answer to `resume()` of a run it holds no suspension
@@ -5192,6 +5208,26 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 if (await runIsOutsideFlow(automationService, name, parts[2])) {
                     const notFound = await classifyResumeResult(deps, automationService, parts[2], unknownSuspendedRun(parts[2]));
                     return { handled: true, response: deps.error(notFound!.message, notFound!.status, notFound!.details) };
+                }
+                // [#43185] The record ids the submission answers the paused
+                // screen with, read in the caller's own scope, as the start
+                // doors read an action's: one the caller cannot read is their
+                // `404 RECORD_NOT_FOUND`. Last before the engine, so the run
+                // stays parked. A service that serves no screen declares none;
+                // a store that cannot answer which screen it is refuses `503`,
+                // to a caller the gate's membership question does not bound, or
+                // admitted before the store failed; anyone else has its `403`.
+                if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
+                    try {
+                        await refuseUnreadableScreenInput(
+                            await (automationService as StrictScreenRead).getSuspendedScreen(parts[2], { strict: true }),
+                            signal.variables,
+                            context?.executionContext,
+                            (object, id) => callData(deps, context, 'get', { object, id }, context?.dataDriver, context?.environmentId, context?.executionContext),
+                        );
+                    } catch (err) {
+                        return { handled: true, response: deps.errorFromThrown(err, 500) };
+                    }
                 }
                 const result = await automationService.resume(parts[2], signal);
                 // [#15705] The engine's answer is classified by
