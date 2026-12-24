@@ -187,6 +187,7 @@ const pt = {
     completedNamed: 'Ação concluída: {{action}}',
     failed: 'A ação falhou',
     parallelFailed: 'Uma ou mais ações paralelas falharam',
+    recordStillLoading: 'Este registro ainda está carregando. Tente novamente em instantes.',
     serviceUnavailable: 'Esta ação precisa de um serviço que não está disponível neste ambiente. Entre em contato com o administrador.',
     printInBrowser: 'A impressão em arquivo não está configurada aqui, por isso esta página foi aberta: imprima-a pelo navegador.',
     selectExactlyOneRow: 'Esta ação é executada em um único registro — selecione exatamente uma linha.',
