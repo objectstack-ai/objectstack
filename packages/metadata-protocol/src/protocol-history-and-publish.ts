@@ -28,7 +28,7 @@ import { applyOldShapeFormRowRemovals, formTypeWriteRefusal, healOldShapeFormRow
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import type { RuntimeAuthoringIssue, RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import { DraftConflictError, packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
-import { ConflictError } from '@objectstack/metadata-core';
+import { ConflictError, hashSpec } from '@objectstack/metadata-core';
 import type { MetadataItem } from '@objectstack/metadata-core';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -2710,14 +2710,19 @@ export class ProtocolHistoryAndPublishFacet {
                     // publish (the first removal of it; a row the batch also
                     // promotes keeps its own pre-publish capture), so the
                     // commit's revert restores it as it restores any edited row.
+                    // [ADR-0067 D3] What each of those writes answered: the
+                    // version it left the row at, `null` for a row removed.
+                    const wrote = new Map<string, string | null>();
                     for (const p of promoted) {
                         for (const removal of p.removedOldShapeRows ?? []) {
                             const item: CommitPlanItem = {
                                 type: 'view', name: removal.row.name, existedBefore: true, prevVersion: removal.replacedVersion,
                             };
                             if (!committedItems.some((it) => commitPlanKey(it) === commitPlanKey(item))) committedItems.push(item);
+                            wrote.set(commitPlanKey(item), removal.kind === 'delete' ? null : hashSpec(removal.body, 'view'));
                         }
                     }
+                    for (const p of promoted) wrote.set(commitPlanKey(p.d), p.version);
                     commit = await this.recordPackageCommit({
                         packageId: request.packageId,
                         operation: 'apply',
@@ -2726,8 +2731,11 @@ export class ProtocolHistoryAndPublishFacet {
                         ...(request.aiModel ? { aiModel: request.aiModel } : {}),
                         // [ADR-0067 D3] Each item with the version its row
                         // stands at now, read back inside this transaction:
-                        // what a revert of this commit compares with.
-                        items: await withWrittenVersions(this, request.packageId, committedItems),
+                        // what a revert of this commit compares with. On a
+                        // runtime that cannot roll back there is none, and a
+                        // row that is no longer the version this publish
+                        // wrote records none.
+                        items: await withWrittenVersions(this, request.packageId, committedItems, canRollBack ? undefined : { versions: wrote }),
                         ...(publishedSeqs.length
                             ? { eventSeqStart: Math.min(...publishedSeqs), eventSeqEnd: Math.max(...publishedSeqs) }
                             : {}),

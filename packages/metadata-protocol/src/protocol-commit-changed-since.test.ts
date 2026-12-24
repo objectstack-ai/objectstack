@@ -14,9 +14,11 @@ import {
     COMMIT_REVERT_CONFIRMATION_REQUIRED,
     commitRevertConfirmationRequired,
     judgeChangedSince,
+    withWrittenVersions,
     writtenVersionOfOlderCommit,
     type ComparedLiveRow,
 } from './protocol-commit-changed-since.js';
+import { commitPlanKey } from './protocol-bundle-members.js';
 
 const PKG = 'app.sales';
 const COMMIT = { packageId: PKG, createdAt: '2026-12-01T10:00:00.000Z' };
@@ -82,6 +84,8 @@ describe('judgeChangedSince — what is changed since, with who and when', () =>
             [row(1, 'one'), row(2, 'two'), row(3, 'later'), row(4, 'later migrated', { source: 'migrate-stored' })], 'edited', 'u_v3'],
         ['deleted since', edited, null, [row(1, 'one'), row(2, 'two'), row(3, null)], 'deleted', 'u_v3'],
         ['deleted and created again with the same content', edited, live('two'), [row(1, 'one'), row(2, 'two'), row(3, null), row(4, 'two')], 'recreated', 'u_v4'],
+        ['taken back by a revert and created again by a person with the same content', created, live('two'),
+            [row(2, 'two'), row(3, null, { source: 'protocol.revertCommit' }), row(4, 'two')], 'recreated', 'u_v4'],
         ['a row standing where the commit left none', { ...edited, writtenVersion: null }, live('again'), [row(1, 'one'), row(2, null), row(3, 'again')], 'recreated', 'u_live'],
         ['a rewrite without the platform\'s mark and no history row', edited, live('raw'), [row(1, 'one'), row(2, 'two')], 'edited', 'u_live'],
         ['a rewrite without the mark after a migration', edited, live('raw'), [row(1, 'one'), row(2, 'two'), row(3, 'two migrated', { source: 'migrate-stored' })], 'edited', 'u_live'],
@@ -126,6 +130,32 @@ describe('writtenVersionOfOlderCommit — one answer, or none', () => {
         const history = [row(1, 'one'), publish(2, 'two'), row(3, 'later')];
         expect(judge(item, live('two'), history.slice(0, 2), range(20, 20))).toBeUndefined();
         expect(judge(item, live('later'), history, range(20, 20))?.change).toBe('edited');
+    });
+});
+
+describe('withWrittenVersions — a version is recorded only where the row read back is what the commit wrote', () => {
+    const plan = (name: string) => ({ type: 'dashboard', name, existedBefore: true, prevVersion: 1 });
+    const stored: Record<string, { version: number; checksum: string }> = {
+        own: { version: 4, checksum: 'h-own' }, raced: { version: 5, checksum: 'h-colleague' }, again: { version: 6, checksum: 'h-again' }, unstated: { version: 7, checksum: 'h-x' },
+    };
+    const host = { findEnvironmentRow: async (_table: string, query: any) => stored[query.where.name] ?? null } as never;
+    const items = ['own', 'raced', 'removed', 'again', 'unstated'].map(plan);
+    const versions = new Map<string, string | null>([
+        [commitPlanKey(plan('own')), 'h-own'], [commitPlanKey(plan('raced')), 'h-own'], [commitPlanKey(plan('removed')), null], [commitPlanKey(plan('again')), null],
+    ]);
+
+    it('a row that is another version than the write answered, or stands where the write left none, leaves the field out', async () => {
+        expect(await withWrittenVersions(host, PKG, items, { versions })).toEqual([
+            { ...plan('own'), writtenVersion: 4 }, plan('raced'), { ...plan('removed'), writtenVersion: null }, plan('again'), plan('unstated'),
+        ]);
+        // …in the spelling the write answered in (a save answers a keyed token, never the stored checksum).
+        const tokens = new Map([...versions].map(([key, hash]) => [key, hash === null ? null : `token:${hash}`]));
+        const spelled = await withWrittenVersions(host, PKG, items, { versions: tokens, spell: async (checksum) => `token:${checksum}` });
+        expect(spelled.map((item) => item.writtenVersion)).toEqual([4, undefined, null, undefined, undefined]);
+    });
+
+    it('a writer that states no answer (its read-back is in its own transaction) records what it reads', async () => {
+        expect((await withWrittenVersions(host, PKG, items)).map((item) => item.writtenVersion)).toEqual([4, 5, null, 6, 7]);
     });
 });
 

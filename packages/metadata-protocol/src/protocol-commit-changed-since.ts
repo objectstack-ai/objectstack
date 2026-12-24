@@ -15,7 +15,8 @@
  *
  * An item is changed since when its live content differs from the content of
  * the version the commit wrote, or when its history holds a delete newer than
- * that version which no revert made. The comparison is by content, never by
+ * that version, unless a revert made that delete and a revert put the item
+ * back. The comparison is by content, never by
  * version number: taking back the newest commit and then the one before
  * leaves the item at a newer version with exactly the older commit's content,
  * and that stays one call.
@@ -23,7 +24,9 @@
  * - An `app` is compared without `_unpublished`: the package publish door sets
  *   it in a second save right after its own commit.
  * - Nothing to lose is no question: the commit created the item and it is
- *   gone, or the item already has its content from before the commit.
+ *   gone, the item already has its content from before the commit, or the
+ *   door refuses to restore it whatever the caller chooses (the refusal is
+ *   then the item's outcome in `failed[]`, as for an item not changed since).
  * - A rewrite that carries the platform's own mark ({@link PLATFORM_REWRITE_SOURCES})
  *   is no change since, when the item held the commit's content right before
  *   it and the live row is what it wrote; beside a person's write that left
@@ -35,15 +38,17 @@
  *
  * Every commit records it on each plan item (`writtenVersion`, read back
  * after the writes by {@link withWrittenVersions}); `null` says the commit
- * left no row. A commit recorded before that field is worked out only where
- * its event range and the item's history give exactly one answer
- * ({@link writtenVersionOfOlderCommit}); anything less is `unknown`, and the
- * revert asks.
+ * left no row. A read-back that finds another version than the write itself
+ * answered (a save landed in between) records none. A commit that records
+ * none for an item is worked out only where its event range and the item's
+ * history give exactly one answer ({@link writtenVersionOfOlderCommit});
+ * anything less is `unknown`, and the revert asks.
  */
 
 import { createHash } from 'node:crypto';
 import { ConflictError, hashSpec } from '@objectstack/metadata-core';
 import { historyRowAttribution } from '@objectstack/metadata';
+import { historySnapshotBody } from '@objectstack/metadata/history-snapshot';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 import type { CommitPlanItem } from './protocol.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -250,7 +255,12 @@ export function judgeChangedSince(input: {
     const snapshot = snapshotAt(written);
     if (!snapshot) return finding('unknown');
     const youngerThanCommit = compareAuditInstants(live.createdAt, commit.createdAt) > 0;
-    const deletedSince = newer.some((row) => row.operation_type === 'delete' && row.source !== REVERT_COMMIT_SOURCE
+    // A delete a revert made is no change since only when a revert put the
+    // item back too: the next write after it is a revert's. Created again by
+    // anyone else, the item is another one, whatever it holds.
+    const putBackByRevert = (deleted: HistoryRow): boolean => deleted.source === REVERT_COMMIT_SOURCE
+        && writes.find((row) => (versionOf(row) ?? 0) > (versionOf(deleted) ?? 0))?.source === REVERT_COMMIT_SOURCE;
+    const deletedSince = newer.some((row) => row.operation_type === 'delete' && !putBackByRevert(row)
         && (historyRowAttribution(row) === commit.packageId || youngerThanCommit));
     if (deletedSince) return finding('recreated', byPeople[byPeople.length - 1]);
     if (sameContent(item.type, live, snapshot)) return undefined;
@@ -264,7 +274,11 @@ export function judgeChangedSince(input: {
 export interface CommitComparison {
     /** The live version each item was compared at (`null`: no row): the pin of its write. */
     pins: Map<string, string | null>;
-    /** Items whose row could not be read: the walk reports each in `failed[]` and writes nothing for it. */
+    /**
+     * Items whose outcome the comparison already has: a row that could not be
+     * read, or a restore the door refuses whatever the caller chooses. The
+     * walk reports each in `failed[]` and writes nothing for it.
+     */
     unread: Map<string, unknown>;
     findings: ChangedSinceFinding[];
     /** The keys of the items named in `findings`, with their change. */
@@ -290,6 +304,8 @@ export async function compareCommitWithLive(
     host: Pick<ProtocolHost, 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo'>,
     row: { id: string; package_id: string; created_at?: unknown; event_seq_start?: unknown; event_seq_end?: unknown },
     items: readonly CommitPlanItem[],
+    /** The door's own judge of the body a restore of `item` would write: throws its refusal. */
+    judgeRestoredBody?: (item: CommitPlanItem, body: unknown) => Promise<unknown>,
 ): Promise<CommitComparison> {
     const commit: ComparedCommit = {
         packageId: row.package_id, createdAt: row.created_at, eventSeqStart: row.event_seq_start, eventSeqEnd: row.event_seq_end,
@@ -321,10 +337,22 @@ export async function compareCommitWithLive(
             live: current ? { hash: current.hash, body: current.body, createdAt: stored?.created_at, updatedBy: current.authoredBy, updatedAt: current.authoredAt } : null,
             history,
         });
-        if (finding) {
-            comparison.findings.push(finding);
-            comparison.changed.set(key, finding.change);
+        if (!finding) continue;
+        // No question about an item whose restore the door refuses whatever
+        // the caller chooses: nothing of it can be lost, and the refusal is
+        // its outcome. Asked of the version the restore would write, as the
+        // store hands it to the same judge (`restoreVersion`).
+        const before = item.existedBefore ? history.find((snapshot) => versionOf(snapshot) === item.prevVersion) : undefined;
+        if (judgeRestoredBody && before && before.metadata !== null && before.metadata !== undefined) {
+            try {
+                await judgeRestoredBody(item, historySnapshotBody(item.type, storedBody(before) as Record<string, unknown>));
+            } catch (refusal) {
+                comparison.unread.set(key, refusal);
+                continue;
+            }
         }
+        comparison.findings.push(finding);
+        comparison.changed.set(key, finding.change);
     }
     if (comparison.findings.length > 0) comparison.findingSet = findingSetOf(row.id, comparison.findings, comparison.pins);
     return comparison;
@@ -363,22 +391,44 @@ export function refuseRowCreatedSinceComparison(ref: Parameters<SysRepo['get']>[
 type SysRepo = ReturnType<ProtocolHost['getOverlayRepo']>;
 
 /**
+ * What each write of a commit answered, by `commitPlanKey`: the version it
+ * left the item's row at (`null`: no row), which `spell` gives for a stored
+ * checksum (omitted: the checksum itself).
+ */
+export interface CommitWriteAnswers {
+    versions: ReadonlyMap<string, string | null>;
+    spell?: (checksum: string) => string | Promise<string>;
+}
+
+/**
  * `items` with the version each item's row stands at after the commit's
  * writes (`writtenVersion`; `null` when the commit left no row), read back
  * for the commit's own plan row. A row with no numeric version leaves the
  * field out, which reads as unknown.
+ *
+ * A writer whose read-back is not in one transaction with its writes states
+ * `wrote`: a row read back at another version than its write answered was
+ * saved by someone else in between, and is no version the commit wrote. The
+ * field is left out for it, and for an item `wrote` does not name, so a
+ * revert of the commit asks.
  */
 export async function withWrittenVersions(
     host: Pick<ProtocolHost, 'findEnvironmentRow'>,
     packageId: string,
     items: readonly CommitPlanItem[],
+    wrote?: CommitWriteAnswers,
 ): Promise<CommitPlanItem[]> {
     const out: CommitPlanItem[] = [];
     for (const item of items) {
         const row = (await host.findEnvironmentRow('sys_metadata', {
             where: { type: item.type, name: item.name, state: 'active', package_id: packageId, ...overlayMemberWhere(item.type, item.member) },
             context: { isSystem: true },
-        })) as { version?: unknown } | null;
+        })) as { version?: unknown; checksum?: unknown } | null;
+        if (wrote) {
+            const answered = wrote.versions.get(commitPlanKey(item));
+            const stands = !row ? null : typeof row.checksum === 'string' ? await (wrote.spell?.(row.checksum) ?? row.checksum) : undefined;
+            if (answered === undefined || stands !== answered) { out.push({ ...item }); continue; }
+        }
         out.push(!row ? { ...item, writtenVersion: null } : typeof row.version === 'number' ? { ...item, writtenVersion: row.version } : { ...item });
     }
     return out;

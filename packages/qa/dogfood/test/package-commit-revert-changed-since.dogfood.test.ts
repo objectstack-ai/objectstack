@@ -378,6 +378,44 @@ describe('dogfood: reverting one commit stops and asks when an item was changed 
     expect(await label('rvs_o')).toBe('saved in between');
   }, CASE_LIMIT_MS);
 
+  it('a save that lands between a restore and its read-back is not recorded as the version the revert wrote', async () => {
+    const repo = Object.getPrototypeOf(protocol.getOverlayRepo('env'));
+    const original = repo.restoreVersion;
+    const c = await two('rvs_p');
+    let hits = 0;
+    repo.restoreVersion = async function (this: unknown, ...args: any[]) {
+      const written = await original.apply(this, args);
+      if (args[0]?.name === 'rvs_p' && hits++ === 0) await save('rvs_p', 'saved right after');
+      return written;
+    };
+    let first: Answer;
+    try { first = await revert(c); } finally { repo.restoreVersion = original; }
+    expect(hits).toBe(1);
+    const taken = reverted(first);
+    expect(taken.reverted).toMatchObject([{ name: 'rvs_p', action: 'restored' }]);
+    // The revert's own commit does not claim the colleague's version as the one it wrote…
+    expect((await commitsOf())[0].items).toMatchObject([{ name: 'rvs_p', existedBefore: true }]);
+    expect((await commitsOf())[0].items[0]).not.toHaveProperty('writtenVersion');
+    // …so reverting that revert asks, and the colleague's save stands.
+    expect(asked(await revert(taken.revertCommitId)).findings).toMatchObject([{ name: 'rvs_p', change: 'unknown' }]);
+    expect(await label('rvs_p')).toBe('saved right after');
+  }, CASE_LIMIT_MS);
+
+  it('an item created again after a revert took it back: by a person it asks, put back by a revert it stays one call', async () => {
+    const created = await publish([['rvs_q', dash('rvs_q', 'new')]]);
+    expect(reverted(await revert(created))).toMatchObject({ success: true, reverted: [{ name: 'rvs_q', action: 'removed' }] });
+    await save('rvs_q', 'new');
+    expect(asked(await revert(created)).findings).toMatchObject([{ name: 'rvs_q', change: 'recreated', by: peerId }]);
+    expect(await label('rvs_q')).toBe('new');
+
+    const again = await publish([['rvs_r', dash('rvs_r', 'new')]]);
+    const takenBack = reverted(await revert(again));
+    expect(reverted(await revert(takenBack.revertCommitId))).toMatchObject({ success: true, reverted: [{ name: 'rvs_r', action: 'restored' }] });
+    expect(await label('rvs_r')).toBe('new');
+    expect(reverted(await revert(again))).toMatchObject({ success: true, reverted: [{ name: 'rvs_r', action: 'removed' }] });
+    expect(await liveRow('rvs_r')).toBeNull();
+  }, CASE_LIMIT_MS);
+
   it('a form is not taken back while a view row its commit edited is kept', async () => {
     const view = (text: string) => ({
       name: 'rvs_thing.all', object: 'rvs_thing', viewKind: 'list', label: text, config: { type: 'grid', columns: [{ field: 'status' }] },

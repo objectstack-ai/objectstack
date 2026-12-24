@@ -119,6 +119,7 @@ import {
     compareCommitWithLive,
     refuseRowCreatedSinceComparison,
     REVERT_COMMIT_SOURCE,
+    withWrittenVersions,
     type ChangedSinceItem,
     type RevertCommitChangedSince,
     type RevertCommitChoice,
@@ -1412,8 +1413,10 @@ export class ProtocolPackageCommitsFacet {
      *   way. When every item is kept, nothing is written, no revert commit is
      *   recorded and `success` is true. Each write is pinned to the row
      *   version that was compared: a save that lands in between is reported
-     *   in `failed[]` (`METADATA_CONFLICT`) and is not overwritten. The items
-     *   of one revert are still not one transaction.
+     *   in `failed[]` (`METADATA_CONFLICT`) and is not overwritten. An item
+     *   whose restore is refused whatever is chosen is not asked about: its
+     *   refusal is in `failed[]`. The items of one revert are still not one
+     *   transaction.
      */
     static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
@@ -1448,7 +1451,15 @@ export class ProtocolPackageCommitsFacet {
         // since, or one the commit cannot be compared for, refuses the whole
         // revert until the caller chooses; so does a choice that names a set
         // of findings other than the one standing now.
-        const compared = await compareCommitWithLive(host, row, items);
+        // …except an item whose restore is refused whatever the caller
+        // chooses: the restore's own judge ({@link restoreWriteFor}, one
+        // derivation for the comparison and the walk) is asked first, and its
+        // refusal is that item's outcome in `failed[]`, with no question.
+        const restoreWrite = (it: CommitPlanItem) => host.restoreWriteFor(
+            PLURAL_TO_SINGULAR[it.type] ?? it.type, it.name, commitPackageId,
+            host.isArtifactBacked(it.type, it.name), 'protocol.revertCommit', request.actor,
+        );
+        const compared = await compareCommitWithLive(host, row, items, (it, body) => restoreWrite(it).deriveRestoredBody(body));
         const staleFindingSet = request.findingSet !== undefined && request.findingSet !== compared.findingSet;
         if (compared.findings.length > 0 && (request.laterEdits === undefined || staleFindingSet)) {
             throw commitRevertConfirmationRequired(request.commitId, compared, staleFindingSet);
@@ -1721,7 +1732,8 @@ export class ProtocolPackageCommitsFacet {
                 // row the driver returned first — the base row, refused below
                 // or restored in the pair's name.
                 // [ADR-0067 D3] A row the comparison could not read is this
-                // item's failure, as its read here always was.
+                // item's failure, as its read here always was; so is a
+                // restore it found refused.
                 if (compared.unread.has(planKey)) throw compared.unread.get(planKey);
                 const pinned = compared.pins.get(planKey) ?? null;
                 const current = await repo.get(ref, { state: 'active', packageId: commitPackageId, ...memberOption(member) });
@@ -1991,10 +2003,7 @@ export class ProtocolPackageCommitsFacet {
                     // version that declares no override — the base row's body a
                     // plan recorded before #29414 names as the pair's pre-commit
                     // version — is refused into `failed[]`, nothing written.
-                    const { intent, deriveRestoredBody } = host.restoreWriteFor(
-                        PLURAL_TO_SINGULAR[it.type] ?? it.type, it.name, commitPackageId,
-                        host.isArtifactBacked(it.type, it.name), 'protocol.revertCommit', request.actor,
-                    );
+                    const { intent, deriveRestoredBody } = restoreWrite(it);
                     // [#6621 / #4636] The ownership key the write-through needs,
                     // read from the ROW rather than from the request — the sibling
                     // revert caller {@link rollbackMetaItem} reads it exactly this
@@ -2090,8 +2099,12 @@ export class ProtocolPackageCommitsFacet {
                     revertPlan.push(planned);
                     // [ADR-0067 D3] The version the restore left the row at,
                     // read back: what a revert of this revert compares with.
-                    const writtenVersion = await replacedVersion();
-                    if (writtenVersion !== null) planned.writtenVersion = writtenVersion;
+                    // Recorded only while the row still is the version the
+                    // restore answered: a save that landed in between is no
+                    // version this revert wrote, and with none recorded a
+                    // revert of this revert asks.
+                    const [readBack] = await withWrittenVersions(host, commitPackageId, [planned], { versions: new Map([[planKey, restored.version]]) });
+                    if (typeof readBack?.writtenVersion === 'number') planned.writtenVersion = readBack.writtenVersion;
                     // [#6621] #4521 — a revert is a live write like any other: the
                     // restored body must be the one the runtime dispatches on
                     // immediately, not after someone lists the type.
