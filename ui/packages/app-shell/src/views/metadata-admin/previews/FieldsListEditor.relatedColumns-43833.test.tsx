@@ -56,6 +56,7 @@ vi.mock('../useMetadata', () => ({
 import { ViewColumnInspector } from '../inspectors/ViewColumnInspector';
 import { FieldsListEditor } from './FieldsListEditor';
 import { AddFieldPopover } from './ViewColumnPanes';
+import type { ObjectFieldInfo } from './useObjectFields';
 
 beforeEach(() => {
   state.metadataClient.get.mockReset().mockImplementation(async (_type: string, name: string) => DEFS[name]);
@@ -65,7 +66,7 @@ afterEach(cleanup);
 const readsOf = (name: string) => state.metadataClient.get.mock.calls.filter((call) => call[1] === name).length;
 
 /** The editor over a draft that keeps what it is told, as its hosts do. */
-function mountEditor(columns: unknown[], type?: string) {
+function mountEditor(columns: unknown[], type?: string, objectFieldsOverride?: ObjectFieldInfo[]) {
   const saved = vi.fn();
   function Host() {
     const [schema, setSchema] = React.useState<Record<string, unknown>>({ ...(type && { type }), columns });
@@ -76,6 +77,7 @@ function mountEditor(columns: unknown[], type?: string) {
         columns={schema.columns as unknown[]}
         allStrings={(schema.columns as unknown[]).every((c) => typeof c === 'string')}
         objectName="deal"
+        objectFieldsOverride={objectFieldsOverride}
         selectedIndex={null}
         onPatch={(patch) => {
           const next = patch.config as Record<string, unknown>;
@@ -162,6 +164,37 @@ describe('the field picker of a list view offers the fields of related records',
     expect(readsOf('account')).toBe(0);
     await openPicker();
     await waitFor(() => expect(readsOf('account')).toBe(1));
+  });
+
+  it('reads the bound object once, with a related column on the list and the picker open', async () => {
+    mountEditor([{ field: 'name' }, { field: 'account.industry' }]);
+    expect(await screen.findByText('Account › Industry')).toBeInTheDocument();
+    await openPicker();
+    fireEvent.click(await screen.findByRole('button', { name: 'Fields of Account' }));
+    await within(await screen.findByTestId('add-field-related-account')).findByRole('button', { name: /Rating/ });
+    expect(readsOf('deal')).toBe(1);
+  });
+
+  it('offers none, and reads the object no second time, when it is not found', async () => {
+    state.metadataClient.get.mockResolvedValue(undefined);
+    mountEditor([{ field: 'account.industry' }]);
+    fireEvent.click(await screen.findByRole('button', { name: /Add field/ }));
+    expect(await screen.findByText(/not found/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Fields of/ })).toBeNull();
+    expect(state.metadataClient.get.mock.calls.map((call) => call[1])).toEqual(['deal']);
+  });
+
+  it('a host that hands over its field list: the object is read once, when the picker opens', async () => {
+    const handed: ObjectFieldInfo[] = [
+      { name: 'account', label: 'Account', type: 'lookup', hidden: false },
+      { name: 'owner', label: 'Owner', type: 'user', hidden: false },
+    ];
+    mountEditor([{ field: 'name' }], undefined, handed);
+    await screen.findByRole('button', { name: /Add field/ });
+    expect(state.metadataClient.get).not.toHaveBeenCalled();
+    await openPicker();
+    expect(await screen.findByRole('button', { name: 'Fields of Account' })).toBeInTheDocument();
+    expect(readsOf('deal')).toBe(1);
   });
 
   it('a board’s picker and a report’s offer none', async () => {

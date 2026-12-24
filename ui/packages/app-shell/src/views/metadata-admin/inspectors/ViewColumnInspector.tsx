@@ -248,9 +248,14 @@ export function ViewColumnInspector({
     fields: objectFields,
     loading: fieldsLoading,
     error: fieldsError,
+    definitions,
   } = useObjectFields(objectName || undefined);
   const currentFieldKey = col ? colFieldKey(col) : '';
-  const { relatedColumn, relatedLabel } = useStudioRelatedColumns(objectName || undefined, rawColumns);
+  const { relatedColumn, relatedLabel } = useStudioRelatedColumns({
+    objectName: objectName || undefined,
+    definitions,
+    columns: rawColumns,
+  });
   const isRelated = relatedColumn(currentFieldKey) !== null;
   const relatedName = relatedLabel(currentFieldKey);
   const fieldOptions = React.useMemo(

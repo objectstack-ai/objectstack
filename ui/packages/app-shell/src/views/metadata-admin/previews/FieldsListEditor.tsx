@@ -73,33 +73,30 @@ function draftDefinitionsOf(client: StudioClient): ObjectDefinitions {
  * objectstack#43833 — the related columns (`account.industry`) among a view's
  * `columns`, and, once the author opens the field picker (`picking`), the
  * fields of related records it can add. The rules are the list's own
- * (`@object-ui/plugin-grid`). Nothing is read for a view without either.
+ * (`@object-ui/plugin-grid`).
+ *
+ * `definitions` are the bound object's fields as the host's `useObjectFields`
+ * read them; without them nothing is related and nothing is read. `'unread'`:
+ * the host was handed its field list and read no object, and that list does not
+ * say what a lookup points at. Then the object is read here, and only once a
+ * related column or an open picker needs it.
  */
-export function useStudioRelatedColumns(objectName: string | undefined, columns: unknown[], picking = false): {
+export function useStudioRelatedColumns({ objectName, definitions, columns, picking = false }: {
+  objectName: string | undefined;
+  definitions: Record<string, unknown> | 'unread' | undefined;
+  columns: unknown[];
+  picking?: boolean;
+}): {
   relatedColumn: RelatedColumnResolver;
   /** The name the list heads the column with; `undefined` while, or where, it is not known. */
   relatedLabel: (column: unknown) => string | undefined;
   groups: RelatedFieldGroup[];
 } {
   const dataSource = draftDefinitionsOf(useMetadataClient());
-  const needed = !!objectName && (picking || columns.some((c) => colFieldName(c)?.includes('.')));
-  const [held, setHeld] = React.useState<{ objectName: string; fields: Record<string, unknown> } | null>(null);
-  React.useEffect(() => {
-    if (!needed || !objectName) return;
-    let cancelled = false;
-    dataSource.getObjectSchema(objectName).then(
-      (def) => {
-        const fields = (def as { fields?: Record<string, unknown> } | null | undefined)?.fields;
-        if (!cancelled && fields) setHeld({ objectName, fields });
-      },
-      // `useObjectFields` reads the same object and says so when it fails.
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [dataSource, needed, objectName]);
-  const fields = needed && held?.objectName === objectName ? held.fields : undefined;
+  const needed = picking || columns.some((c) => colFieldName(c)?.includes('.'));
+  const unread = definitions === 'unread';
+  const { definitions: readHere } = useObjectFields(unread && needed ? objectName : undefined);
+  const fields = unread ? readHere : definitions;
 
   const { relatedColumn } = useRelatedColumns({ dataSource, objectName, fields, columns });
   const choices = useRelatedFieldChoices({ dataSource, objectName, fields, enabled: picking });
@@ -169,7 +166,7 @@ export function FieldsListEditor({
   // (`AddFieldPopover`) and rows (`FieldListRow`) read it (objectui#10862):
   // its hosts, the view and report inspectors, hold the same hook's value.
   const locale = useMetadataLocale();
-  const { fields, loading, error } = useObjectFields(
+  const { fields, loading, error, definitions } = useObjectFields(
     objectName || undefined,
     objectFieldsOverride,
   );
@@ -193,11 +190,12 @@ export function FieldsListEditor({
   // Only a grid draws a related column; a board's or a chart's `columns` offer none.
   const drawsRelated = (schema.type ?? 'grid') === 'grid';
   const [pickingFor, setPickingFor] = React.useState<string | undefined>(undefined);
-  const { relatedColumn, relatedLabel, groups } = useStudioRelatedColumns(
+  const { relatedColumn, relatedLabel, groups } = useStudioRelatedColumns({
     objectName,
+    definitions: objectFieldsOverride ? 'unread' : definitions,
     columns,
-    canEdit && drawsRelated && !!objectName && pickingFor === objectName,
-  );
+    picking: canEdit && drawsRelated && !!objectName && pickingFor === objectName,
+  });
   const rowLabelOf = (c: unknown, i: number): string => {
     const own = c && typeof c === 'object' ? (c as Record<string, unknown>).label : undefined;
     if (own != null) return labelOf(c, i, locale);

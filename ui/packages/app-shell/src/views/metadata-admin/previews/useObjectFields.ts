@@ -97,6 +97,14 @@ export interface UseObjectFieldsResult {
   fields: ObjectFieldInfo[];
   loading: boolean;
   error: string | null;
+  /**
+   * The served definitions the list was made from, by field name: what a
+   * caller needs that {@link ObjectFieldInfo} does not carry (a lookup's
+   * `reference`), without a second read of the object. Absent until
+   * `objectName` itself has been read, and whenever the read answered nothing
+   * or was not made (`override`).
+   */
+  definitions?: Record<string, unknown>;
 }
 
 export function useObjectFields(
@@ -117,7 +125,12 @@ export function useObjectFields(
   // without a refetch. A transport error is the transport's message and
   // passes through as it came.
   const locale = useMetadataLocale();
-  const [state, setState] = React.useState<{ result: UseObjectFieldsResult; notFound: boolean }>({
+  const [state, setState] = React.useState<{
+    result: UseObjectFieldsResult;
+    notFound: boolean;
+    /** The object `result.definitions` belongs to: the list of a switched object stays up while the next one loads. */
+    definitionsOf?: string;
+  }>({
     result: {
       fields: [],
       loading: !override && !!objectName,
@@ -184,7 +197,12 @@ export function useObjectFields(
             ...(options ? { options } : {}),
           };
         });
-        setState({ result: { fields, loading: false, error: null }, notFound: false });
+        const definitions = Object.fromEntries(view.entries.map((e) => [e.name, e.def]));
+        setState({
+          result: { fields, loading: false, error: null, definitions },
+          notFound: false,
+          definitionsOf: objectName,
+        });
       })
       .catch((err) => {
         if (cancelled) return;
@@ -202,5 +220,8 @@ export function useObjectFields(
     };
   }, [client, objectName, override]);
 
-  return state.notFound ? { ...state.result, error: t('engine.form.objectNotFound', locale) } : state.result;
+  if (state.notFound) return { ...state.result, error: t('engine.form.objectNotFound', locale) };
+  return state.result.definitions && state.definitionsOf !== objectName
+    ? { ...state.result, definitions: undefined }
+    : state.result;
 }
