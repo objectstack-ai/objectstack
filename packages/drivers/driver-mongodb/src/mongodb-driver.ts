@@ -51,6 +51,7 @@ import {
   MONGODB_DATE_GRANULARITIES,
 } from './mongodb-aggregation.js';
 import { syncCollectionSchema, dropCollection } from './mongodb-schema.js';
+import { optionOrderPipeline } from './mongodb-option-order.js';
 import {
   assertSingleTenantPosture,
   assertObjectsNotTenantScoped,
@@ -451,7 +452,8 @@ export class MongoDBDriver implements IDataDriver {
     const filter = translateFilter(query.where, this.temporalKindFor(object), this.valueShapeFor(object));
     const findOptions = this.buildFindOptions(query, session);
 
-    const cursor = collection.find(filter, findOptions);
+    const pipeline = optionOrderPipeline(query, filter, findOptions);
+    const cursor = pipeline ? collection.aggregate(pipeline, { session }) : collection.find(filter, findOptions);
     const results = await cursor.toArray().catch(this.unitFault(session));
     return results as Record<string, unknown>[];
   }
@@ -473,9 +475,11 @@ export class MongoDBDriver implements IDataDriver {
     // the engine sends `limit: 1`, which is indistinguishable from "page one of
     // a walk with page size 1", and the two want opposite things
     // (objectstack#4363, and `SqlDriver.findRows` for the measured cost).
-    const result = await collection.findOne(
-      filter,
-      this.buildFindOptions(query, session, { singleRowLookup: true }),
+    const findOptions = this.buildFindOptions(query, session, { singleRowLookup: true });
+    const pipeline = optionOrderPipeline(query, filter, { ...findOptions, limit: 1 });
+    const result = await (pipeline
+      ? collection.aggregate(pipeline, { session }).next()
+      : collection.findOne(filter, findOptions)
     ).catch(this.unitFault(session));
 
     return result as Record<string, unknown> | null;
