@@ -383,6 +383,30 @@ export function* pairGroups<T>(rows: readonly T[], pairsOf: (row: T) => number):
   if (group.length > 0) yield group;
 }
 
+/**
+ * The grants under `scope` on the records `ids` of `object`: one group's
+ * current side, `pairs` wide on the desired one. Read at the width of the group
+ * rather than a page at a time, and with the object named: a database answers
+ * that from its index on (object, record). Asked for a page of it in `id`
+ * order, PostgreSQL walks the primary key of the whole table instead, once per
+ * page of every group.
+ */
+export function readGroupGrants(
+  port: KeysetReadPort,
+  scope: Record<string, unknown>,
+  object: string,
+  ids: readonly string[],
+  pairs: number,
+  fields: string[],
+): Promise<Record<string, unknown>[]> {
+  return readEveryKeysetPage(
+    { ...port, pageSize: Math.max(keysetPageSize(port), pairs + 1) },
+    'sys_record_share',
+    { ...scope, object_name: object, record_id: { $in: [...ids] } },
+    fields,
+  );
+}
+
 /** The engine's declared client errors for a query it can never run. */
 const CRITERIA_REFUSAL_CODES: ReadonlySet<string> = new Set(['INVALID_FILTER', 'INVALID_FIELD']);
 
@@ -693,14 +717,10 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     return expanded;
   }
 
-  async function readAll(
-    object: string,
-    filter: Record<string, unknown>,
-    fields: string[],
-    atMost?: number,
-  ): Promise<Record<string, unknown>[]> {
+  /** The rows `read` answers; a failure is marked as a failed read of `object`. */
+  async function reading(object: string, read: Promise<Record<string, unknown>[]>): Promise<Record<string, unknown>[]> {
     try {
-      return await readEveryKeysetPage(port, object, filter, fields, atMost);
+      return await read;
     } catch (err) {
       if (err instanceof DeclaredRuleReconcileStopped) throw err;
       throw new DeclaredRuleReadFailed(err, object);
@@ -724,7 +744,10 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   /** What the records `ids` are owed now, read afresh; the rows read beside it. */
   async function owedNow(ids: string[]): Promise<{ owes: Map<string, Owed>; rows: Record<string, unknown>[] }> {
     const rows = grantsOwed
-      ? await readAll(first.object_name, { $and: [criteria, { id: { $in: ids } }] }, recordFields, ids.length)
+      ? await reading(
+          first.object_name,
+          readEveryKeysetPage(port, first.object_name, { $and: [criteria, { id: { $in: ids } }] }, recordFields, ids.length),
+        )
       : [];
     return { owes: await owed(rows), rows };
   }
@@ -827,11 +850,14 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   }
 
   /**
-   * Reconcile the records `ids` against fresh reads: their current grants
-   * first, then the records. Answers the ids it wrote to and the fresh rows.
+   * Reconcile the records `ids`, owed about `pairs` grants, against fresh
+   * reads: their current grants first, then the records. Answers the ids it
+   * wrote to and the fresh rows.
    */
-  async function settle(ids: string[]): Promise<{ acted: Set<string>; rows: Record<string, unknown>[] }> {
-    const current = heldGrants(await readAll('sys_record_share', { ...grantScope, record_id: { $in: ids } }, GRANT_FIELDS));
+  async function settle(ids: string[], pairs: number): Promise<{ acted: Set<string>; rows: Record<string, unknown>[] }> {
+    const current = heldGrants(await reading(
+      'sys_record_share', readGroupGrants(port, grantScope, first.object_name, ids, pairs, GRANT_FIELDS),
+    ));
     const { owes, rows } = await owedNow(ids);
     const revokes = [...current.values()].filter((have) => !isOwed(owes, have));
     const writes: Array<Desired & { update: boolean }> = [];
@@ -847,10 +873,10 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   }
 
   /** One group: settle it, then settle what it wrote to once more. */
-  async function settleGroup(ids: string[]): Promise<Record<string, unknown>[]> {
-    const { acted, rows } = await settle(ids);
+  async function settleGroup(ids: string[], pairs: number): Promise<Record<string, unknown>[]> {
+    const { acted, rows } = await settle(ids, pairs);
     if (acted.size > 0) {
-      const again = await settle([...acted]);
+      const again = await settle([...acted], pairs);
       result.changedDuringPass += again.acted.size;
     }
     return rows;
@@ -880,7 +906,7 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
         result.expandedUsers += recipientsOnPage(owes);
         for (const group of pairGroups(owes, (o) => o.recipients.size)) {
           const ids = group.map((o) => o.recordId);
-          const fresh = await settleGroup(ids);
+          const fresh = await settleGroup(ids, group.reduce((sum, o) => sum + o.recipients.size, 0));
           result.matchedRecords += fresh.length;
           const now = new Map(fresh.map((row) => [String(row.id), signature(row)]));
           for (const id of ids) if (now.get(id) !== snapshot.get(id)) result.changedDuringPass += 1;

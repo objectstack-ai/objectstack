@@ -35,7 +35,7 @@ import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import {
   keysetPages,
   pairGroups,
-  readEveryKeysetPage,
+  readGroupGrants,
   type DeclaredRuleGrantOutcome,
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
@@ -133,10 +133,12 @@ export async function reconcileRuleInPages(
 
   async function writeGroup(group: ReadonlyArray<{ recordId: string; recipients: ReadonlySet<string> }>): Promise<void> {
     const held = rowsByGrant(
-      await readEveryKeysetPage(
+      await readGroupGrants(
         port.grants,
-        GRANT_OBJECT,
-        { ...port.grantScope, record_id: { $in: group.map((g) => g.recordId) } },
+        port.grantScope,
+        rule.object_name,
+        group.map((g) => g.recordId),
+        group.reduce((sum, g) => sum + g.recipients.size, 0),
         ['id', 'record_id', 'recipient_id', 'access_level'],
       ),
       (row) => `${String(row.record_id)}::${String(row.recipient_id)}`,

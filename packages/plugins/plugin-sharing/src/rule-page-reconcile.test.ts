@@ -59,7 +59,7 @@ function world(records: Row[], recipients: string[]) {
   const grantId = (n: number) => `shr_${String((n * 7919) % 1_000_003).padStart(7, '0')}`;
   const store = (record_id: string, recipient_id: string, over: Row = {}) => {
     const id = grantId(++written);
-    grants.set(id, { id, ...SCOPE, organization_id: ORG, record_id, recipient_id, access_level: 'read', ...over });
+    grants.set(id, { id, ...SCOPE, object_name: OBJECT, organization_id: ORG, record_id, recipient_id, access_level: 'read', ...over });
     return id;
   };
   const hooks: { beforeFind?: (object: string, nth: number) => void; beforeGrant?: (record: string, user: string) => void } = {};
@@ -146,7 +146,7 @@ describe('the stored-rule pass', () => {
       matchedRecords: RECORDS, expandedUsers: USERS, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0, skipped: 0,
     });
 
-    expect(w.reads.every((r) => r.limit === DECLARED_RULE_RECONCILE_PAGE)).toBe(true);
+    expect(Math.max(...w.reads.map((r) => r.rows))).toBe(RECONCILE_GROUP_PAIRS);
     const groups = new Set(w.groups().map((ids) => ids!.join()));
     expect([...groups].map((ids) => ids.split(',').length)).toEqual([250, 250, 100]);
     expect(w.grantRowsRead()).toBe(2 * RECORDS * USERS);
