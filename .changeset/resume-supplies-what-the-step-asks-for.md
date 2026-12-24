@@ -11,7 +11,7 @@ Clause-②: yes (narrowing)
 Metadata-protocol: none
 Skills-docs: none — no published skill teaches the resume body; `content/docs/automation/flows.mdx` carries the rule and is updated here
 
-**BREAKING** A caller that continues a paused flow run supplies what the waiting step asks for, in data and in route. It binds every caller of `POST /automation/:name/runs/:runId/resume` and of the MCP `resume_run` tool, and a run that waits on a flow it called hands the resume to that flow's own step.
+**BREAKING** A caller that continues a paused flow run supplies what the waiting step asks for, in data and in route. It binds every caller of `POST /automation/:name/runs/:runId/resume` and of the MCP `resume_run` tool, and host code that calls `resume` on the automation service in process. The engine's own continuations and a decision of the approvals service are not a caller's resume. A run that waits on a flow it called hands the resume to that flow's own step.
 
 - `inputs`: a screen takes its declared fields, an object-form screen its `idVariable`, and every other step (a `wait`, a screen with only a title or text, a plugin's pausing node that shows no screen) takes none. Any other name answers `400`, `INVALID_SCREEN_INPUT` at a screen and `INVALID_SIGNAL` elsewhere. `{}` and an empty `inputs` are fine everywhere.
 - `branchLabel`: where any out-edge of the step carries a condition, the conditions decide the branch, and a label answers `400` `INVALID_SIGNAL`. A step whose labelled out-edges carry no condition takes one of its labels, as before.

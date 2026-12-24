@@ -220,7 +220,7 @@ describe('the door is asked whether its caller may supply the values', () => {
         expect(made.engine.listSuspendedRuns()).toEqual([]);
     });
 
-    it('a signal the engine built, or the owning service’s, is not asked about', async () => {
+    it('a signal the engine built is not asked about; the owning service’s, with no question on it, goes on', async () => {
         made.engine.registerFlow('asks', flowPausingAt(SIGNAL_WAIT) as never);
         const { runId } = await made.engine.execute('asks');
         const run = made.engine.listSuspendedRuns()[0]!;
