@@ -663,6 +663,24 @@ const resolveWidgetType = (f: any): string =>
   resolveRenderableWidget(f?.type, f?.widget, f?.field?.widget);
 
 /**
+ * What a field nobody answered reads as: `false` for a two-state control, which
+ * has no third state, unless the server fills it on insert; else nothing.
+ */
+const untouchedReading = (f: any, isCreateForm: boolean): false | null =>
+  BOOLEAN_WIDGET_TYPES.has(resolveWidgetType(f)) && !isServerOwnedValue(f, isCreateForm) ? false : null;
+
+/**
+ * The marker of a RULES-ONLY row (objectstack#44660): a field that another part
+ * of the host's form draws, such as another step of a wizard. This form's rules
+ * read it as untouched while the form holds no value for it. That reading is no
+ * form value: nothing submits it, and a lookup pick finds the field empty. The
+ * marker is the function that is told the reading, so the host can judge its
+ * own rules on the same one; metadata cannot carry it.
+ */
+const rulesOnlyReader = (f: any): ((reading: false | null) => void) | undefined =>
+  typeof f?.readForRules === 'function' ? f.readForRules : undefined;
+
+/**
  * The first widget hint that can render, else `type` — objectui#12110 item 2.
  *
  * `@objectstack/spec`'s `FieldSchema.widget` names "a registered field
@@ -2053,14 +2071,29 @@ ComponentRegistry.register('form',
       let added = false;
       for (const f of fields as any[]) {
         if (typeof f?.name !== 'string') continue;
-        if (hasOwn(seeded, f.name)) continue;
-        if (!BOOLEAN_WIDGET_TYPES.has(resolveWidgetType(f))) continue;
-        if (isServerOwnedValue(f, isCreateForm)) continue;
+        if (hasOwn(seeded, f.name) || rulesOnlyReader(f)) continue;
+        if (untouchedReading(f, isCreateForm) !== false) continue;
         seeded[f.name] = false;
         added = true;
       }
       return added ? seeded : authoredDefaultValues;
     }, [authoredDefaultValues, fields, isCreateForm]);
+
+    // The rules-only rows (`rulesOnlyReader`) and what each reads as. The host
+    // is told once per set of rows, before anybody can submit.
+    const rulesOnlyReadings = React.useMemo(() => {
+      const out = new Map<string, false | null>();
+      for (const f of fields as any[]) {
+        if (typeof f?.name === 'string' && rulesOnlyReader(f)) out.set(f.name, untouchedReading(f, isCreateForm));
+      }
+      return out;
+    }, [fields, isCreateForm]);
+    React.useLayoutEffect(() => {
+      for (const f of fields as any[]) {
+        const reading = rulesOnlyReadings.get(f?.name);
+        if (reading !== undefined) rulesOnlyReader(f)?.(reading);
+      }
+    }, [fields, rulesOnlyReadings]);
 
     // Initialize react-hook-form. `shouldFocusError: false` because RHF's
     // native focus-on-error only works for fields whose registered ref is a
@@ -2078,6 +2111,14 @@ ComponentRegistry.register('form',
     const formRef = React.useRef<HTMLFormElement>(null);
 
     const [isSubmitting, setIsSubmitting] = React.useState(false);
+    // The server's reasons on fields that draw no input, as [name, message],
+    // held while client validation judges the next attempt (`handleSubmit`).
+    // Validation is asynchronous, so the section counts read these too: a count
+    // must not drop and come back while the attempt is being refused
+    // (objectstack#44660).
+    const [heldServerErrors, setHeldServerErrors] = React.useState<ReadonlyArray<readonly [string, string | undefined]>>([]);
+    // The invalid handler runs from a closure made before they were set.
+    const heldServerErrorsRef = React.useRef(heldServerErrors);
     /** One string, or one line per reason the refusal could not mark inline. */
     const [submitError, setSubmitError] = React.useState<string | string[] | null>(null);
     /**
@@ -2184,7 +2225,7 @@ ComponentRegistry.register('form',
       // against `null`. Overlay only DEFINED watched values so an unregistered
       // field (value `undefined`) doesn't clobber its null seed back to missing.
       const out: Record<string, unknown> = {};
-      for (const f of fields) if (f?.name) out[f.name] = null;
+      for (const f of fields) if (f?.name) out[f.name] = rulesOnlyReadings.get(f.name) ?? null;
       // The persisted record sits UNDER the live values, exactly as the server
       // builds its own scope (`merged = { ...previous, ...data }` in objectql's
       // `stripReadonlyWhenFields`). Without it a predicate that names a record
@@ -2200,7 +2241,19 @@ ComponentRegistry.register('form',
       // the submit payload is built from the form values, never from here.
       return formulaPlan ? formulaPlan.compute(out) : out;
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fields, previousRecord, formulaPlan, JSON.stringify(watched)]);
+    }, [fields, previousRecord, formulaPlan, rulesOnlyReadings, JSON.stringify(watched)]);
+
+    // The record the WIDGETS read. A rules-only `false` is nobody's value, so a
+    // lookup pick, which fills only an empty field, must find the field empty.
+    const heldRecord = React.useMemo(() => {
+      const unheld = [...rulesOnlyReadings.keys()].filter(
+        (name) => rulesOnlyReadings.get(name) === false && watched[name] === undefined,
+      );
+      if (unheld.length === 0) return ruleRecord;
+      return { ...ruleRecord, ...Object.fromEntries(unheld.map((name) => [name, null])) };
+      // `watched` is a new object on every render; `ruleRecord` follows its content.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ruleRecord, rulesOnlyReadings]);
 
     // Fields this form has resolved to READ-ONLY for the record as it now
     // stands — the exact set an UPDATE must not carry (objectui#3484).
@@ -3085,6 +3138,12 @@ ComponentRegistry.register('form',
     const baselineRef = React.useRef<Record<string, unknown>>(
       (defaultValues ?? {}) as Record<string, unknown>,
     );
+    // The names of the last reset whose `false` this renderer seeded, and its
+    // rules-only rows: the carry below reads both.
+    const lastSeedsRef = React.useRef<{ seeded: ReadonlySet<string>; rulesOnly: ReadonlySet<string> }>({
+      seeded: new Set(),
+      rulesOnly: new Set(),
+    });
     // The window in which a `defaultValues` reset is running. The two
     // value-notification channels below — `onChange` and the `form_change`
     // `onAction` — read it, so that what they report across a reset is stated
@@ -3160,6 +3219,13 @@ ComponentRegistry.register('form',
     React.useLayoutEffect(() => {
       let key: string;
       try { key = JSON.stringify(defaultValues ?? {}); } catch { key = String(Date.now()); }
+      const authored = (authoredDefaultValues ?? {}) as Record<string, unknown>;
+      const last = lastSeedsRef.current;
+      const seeds = {
+        seeded: new Set(Object.keys(defaultValues ?? {}).filter((name) => !hasOwn(authored, name))),
+        rulesOnly: new Set(rulesOnlyReadings.keys()),
+      };
+      lastSeedsRef.current = seeds;
       if (lastDefaultsKey.current === key) return;
       lastDefaultsKey.current = key;
       const incoming = (defaultValues ?? {}) as Record<string, unknown>;
@@ -3189,8 +3255,13 @@ ComponentRegistry.register('form',
           // and a field the caller withdraws stops being the user's.
           // A baseline key only a computed default put there is no opinion of
           // the caller's: a value typed over that default is carried.
-          !hasOwn(incoming, name) &&
-          (!hasOwn(outgoing, name) || computedDefaults.joinedBaseline(name)) &&
+          // Nor is a `false` this renderer seeded, where the field moves between
+          // a drawn row and a rules-only one (a wizard's step boundary): a tick
+          // is carried as typed text is (objectstack#44660).
+          (!hasOwn(incoming, name) || (seeds.seeded.has(name) && last.rulesOnly.has(name))) &&
+          (!hasOwn(outgoing, name) ||
+            computedDefaults.joinedBaseline(name) ||
+            (last.seeded.has(name) && seeds.rulesOnly.has(name))) &&
           // The same empty-ish comparison the dirty check uses, so a widget
           // normalizing its own empty value on mount ('' -> null, undefined ->
           // '') is not mistaken for input and does not keep a field alive.
@@ -3534,11 +3605,17 @@ ComponentRegistry.register('form',
       return undrawn;
     };
 
+    const holdServerErrors = (errors: ReadonlyArray<readonly [string, string | undefined]>) => {
+      heldServerErrorsRef.current = errors;
+      setHeldServerErrors(errors);
+    };
+
     // Handle form submission — react-hook-form's validation, then the write.
     // Reached only through `handleSubmit` below, which refuses first on a
     // faulted `visibleWhen`.
     const submitThroughValidation = form.handleSubmit(async (data) => {
       setIsSubmitting(true);
+      holdServerErrors([]);
       setSubmitError(null);
       // …and the toast twin of that banner (objectui#7252). Both belong to the
       // previous attempt and both are stale now; the toast outliving it is what
@@ -3710,9 +3787,9 @@ ComponentRegistry.register('form',
       // per-field errors render inline, but in long forms the offending field
       // is often scrolled out of view — the user clicks 创建 and sees nothing
       // happen. Move focus to the first offender so the feedback is visible
-      // regardless of scroll position. Every name here has a drawn input:
-      // react-hook-form validates only mounted controls, and an undrawn field
-      // is unmounted, so the returned list is always empty on this path.
+      // regardless of scroll position. Every name react-hook-form reports has a
+      // drawn input: it validates only mounted controls, and an undrawn field
+      // is unmounted.
       //
       // This attempt's outcome is those inline messages, so whatever outcome
       // the form showed before it — the previous attempt's banner and its toast
@@ -3721,7 +3798,15 @@ ComponentRegistry.register('form',
       // toast used to do that by superseding the same id.
       setSubmitError(null);
       toast.dismiss(outcomeToastId);
-      announceFieldErrors(Object.keys(validationErrors || {}));
+      // Nothing was sent, so the server's reason on a field that draws no input
+      // still stands: put it back, and its section or tab stays marked. A drawn
+      // field was just judged anew.
+      const standing = heldServerErrorsRef.current.filter(([name]) => !hasOwn(validationErrors, name));
+      for (const [name, message] of standing) form.setError(name, { type: 'server', message });
+      holdServerErrors([]);
+      announceFieldErrors([
+        ...new Set([...Object.keys(validationErrors || {}), ...standing.map(([name]) => name)]),
+      ]);
     });
 
     /**
@@ -3781,6 +3866,21 @@ ComponentRegistry.register('form',
         setRejectedFieldNames(faultedUiReadonlyWhenFieldNames);
         return Promise.resolve();
       }
+      // The server's verdict on the previous attempt is not this one's.
+      // react-hook-form re-judges only mounted controls, so on a row that draws
+      // no input (a `hidden` one, a collapsed section's) the error would stay
+      // and hold every later submit (objectstack#44660). Held, not dropped: the
+      // section counts keep reading it, and an attempt that client validation
+      // blocks puts it back (above).
+      // A second press while the first is still being judged keeps what it held.
+      const held = heldServerErrorsRef.current.filter(([name]) => !fieldWrapper(name));
+      for (const f of fields as FormFieldConfig[]) {
+        const error = f?.name ? form.getFieldState(f.name).error : undefined;
+        if (error?.type !== 'server') continue;
+        if (!fieldWrapper(f.name)) held.push([f.name, error.message]);
+        form.clearErrors(f.name);
+      }
+      holdServerErrors(held);
       return submitThroughValidation(event);
     };
 
@@ -4458,7 +4558,7 @@ ComponentRegistry.register('form',
                   // A computed default in a target of this lookup's own
                   // `lookupAutofill` reads as empty, so a pick fills over it:
                   // the pick is the more specific answer (objectstack#44589).
-                  dependentValues: computedDefaults.withoutOwn(ruleRecord, pickTargetsOf(field.field as Parameters<typeof pickTargetsOf>[0])),
+                  dependentValues: computedDefaults.withoutOwn(heldRecord, pickTargetsOf(field.field as Parameters<typeof pickTargetsOf>[0])),
                   // Field name → label for the SAME sibling fields
                   // `dependentValues` carries the values of, so a gated lookup
                   // can say "Select Account first" instead of naming the raw
@@ -4724,7 +4824,7 @@ ComponentRegistry.register('form',
       // a fixed field drops out of its section's count as it revalidates.
       const errors = (form.formState.errors ?? {}) as Record<string, unknown>;
       const counts = new Map<string, number>();
-      for (const fieldName of Object.keys(errors)) {
+      for (const fieldName of new Set([...Object.keys(errors), ...heldServerErrors.map(([name]) => name)])) {
         const key = sectionKeyByField.get(fieldName);
         if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
       }
