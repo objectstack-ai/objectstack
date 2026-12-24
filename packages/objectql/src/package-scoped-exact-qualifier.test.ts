@@ -1109,9 +1109,10 @@ describe('[#34041] the read naming no package serves the one enabled holder besi
     expect([...TWO_HOLDER].sort()).toEqual(
       // [ADR-0150 addendum 2026-11-25] `ai_context` left this list: the registry reads it by `(package, name)`.
       // [ADR-0150 D5] `hook` left it too: its by-name read resolves by package.
+      // [ADR-0153 D11] So did `job`.
       // [#41796] `position_extension` joins with ADR-0168 D3.2.
       // [#41797] `permission_extension` joins with ADR-0168 D3.3.
-      ['assignment_rule', 'datasource', 'doc', 'external_catalog', 'field', 'form', 'job', 'object_extension', 'permission_extension', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule', 'translation', 'view'],
+      ['assignment_rule', 'datasource', 'doc', 'external_catalog', 'field', 'form', 'object_extension', 'permission_extension', 'picklist_extension', 'position_extension', 'queue', 'seed', 'sharing_rule', 'translation', 'view'],
     );
   });
 

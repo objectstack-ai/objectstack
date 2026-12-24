@@ -589,7 +589,7 @@ function DisablePackageDialogBody({
   const draftCount = usePackageDraftCount(statesDrafts ? packageId : undefined);
   // objectstack#41806 — the access adjustments that stop applying; a listed
   // tightening arms the confirm only once acknowledged (ADR-0168 R8).
-  const census = usePackageAccessCensus(packageId);
+  const census = usePackageAccessCensus(packageId, metadataStore);
   const [acknowledged, setAcknowledged] = React.useState(false);
   const armed = !censusNeedsAcknowledgement(census) || acknowledged;
 
@@ -718,11 +718,13 @@ function DeletePackageDialogBody({
   React.useEffect(() => {
     adapterRef.current = adapter;
   });
+  // objectstack#44017 — the census names are said from the served lists.
+  const metadataStore = useMetadata();
   const fieldId = React.useId();
   const draftCount = usePackageDraftCount(packageId);
   // objectstack#41806 — the access adjustments the delete removes, and the
   // places outside the app that name its permission sets (S30).
-  const census = usePackageAccessCensus(packageId);
+  const census = usePackageAccessCensus(packageId, metadataStore);
   const [acknowledged, setAcknowledged] = React.useState(false);
 
   React.useEffect(() => {

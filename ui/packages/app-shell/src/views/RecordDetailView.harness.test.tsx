@@ -47,11 +47,15 @@
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { render, waitFor, cleanup, screen, act, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, BrowserRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 // The view loads these lazily: the first load is paid while the file is
 // collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+// The enlarged related list draws its rows with `object-grid`, which registers
+// on this load. Loaded inside one block, the block's restore would take the
+// registration off for every block after it.
+import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
@@ -4954,5 +4958,207 @@ describe('RecordDetailView.adminRescueTag-39801', () => {
       'In approval · Sales Manager Review',
     ));
     expect(screen.getByTestId('record-approval-tag')).not.toHaveTextContent(/administrators/);
+  });
+});
+
+// ── RecordDetailView.actionTargetWhileLoading-44417 ─────────────────────────
+
+/**
+ * A record page's link action pressed while the record's own read is in flight
+ * (objectstack#44417). The header draws its buttons before that read answers,
+ * so each case holds the read back and presses the real button.
+ *
+ *  - `${ctx.recordId}` is the page's own id, known from its address: the right
+ *    page opens at once.
+ *  - `${ctx.record.FIELD}` needs the loaded record: nothing opens and the
+ *    toast says why. Stepping to another record keeps the record left behind
+ *    in place until the new one answers, so there the hole would otherwise be
+ *    filled from the WRONG record.
+ *  - A related row's action reads its own row, so the page's read plays no
+ *    part in it.
+ *  - Once the record is loaded, both targets open; a field that is empty on
+ *    the loaded record still becomes an empty text.
+ */
+describe('RecordDetailView.actionTargetWhileLoading-44417', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'delivery_44417';
+  const CHILD = 'delivery_line_44417';
+  const STILL_LOADING = 'This record is still loading. Try again in a moment.';
+
+  const url = (name: string, label: string, target: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'url', target, locations: ['record_page'], ...extra,
+  });
+  const OPEN_SLIP = url('open_slip', 'Open slip', '/apps/a/slip/${ctx.recordId}');
+  const OPEN_CODE = url('open_code', 'Open by code', '/apps/a/code?c=${ctx.record.code}&n=${ctx.record.note}');
+  const SLIP_TAB = url('slip_tab', 'Slip in a tab', '/apps/a/slip/${ctx.recordId}', { openIn: 'new-tab' });
+  const CODE_TAB = url('code_tab', 'Code in a tab', '/apps/a/code?c=${ctx.record.code}', { openIn: 'new-tab' });
+  const OPEN_LINE = url('open_line', 'Open line', '/apps/a/line/${ctx.recordId}?s=${ctx.record.sku}', { locations: ['record_row'] });
+
+  const OBJECTS = (actions: unknown[]) => [
+    {
+      name: OBJECT,
+      label: 'Delivery',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        code: { type: 'text', label: 'Code' },
+        note: { type: 'text', label: 'Note' },
+      },
+      actions,
+    },
+    {
+      name: CHILD,
+      label: 'Line',
+      pluralLabel: 'Lines',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        sku: { type: 'text', label: 'SKU' },
+        delivery: { type: 'master_detail', reference: OBJECT, label: 'Delivery' },
+      },
+      actions: [OPEN_LINE],
+    },
+  ];
+
+  let open: ReturnType<typeof vi.fn>;
+  const at = { current: '' };
+  const goTo: { current: (to: string) => void } = { current: () => {} };
+  function AddressProbe() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    at.current = location.pathname + location.search;
+    goTo.current = (to) => void navigate(to);
+    return null;
+  }
+
+  /** Mounts `D-1`'s page; every record read waits until `answer(ID)` lets it go. */
+  function mount(actions: unknown[]) {
+    const waiting = new Map<string, Array<() => void>>();
+    const answered = new Set<string>();
+    const row = (id: string) => ({ id, name: `Delivery ${id}`, code: `C-${id}`, note: '' });
+    const dataSource = {
+      find: vi.fn(async (object: string) =>
+        object === CHILD ? { data: [{ id: 'L-7', name: 'Line seven', sku: 'S 7', delivery: 'D-1' }], total: 1 } : { data: [], total: 0 }),
+      findOne: vi.fn((_object: string, id: string) => new Promise((resolve) => {
+        if (answered.has(id)) resolve(row(id));
+        else waiting.set(id, [...(waiting.get(id) ?? []), () => resolve(row(id))]);
+      })),
+      create: vi.fn(async (_o: string, saved: unknown) => saved),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    };
+    const objects = OBJECTS(actions);
+    const metadata = {
+      objects, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => [], getItem: async () => null, getItemsByType: () => [],
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/D-1`]}>
+          <AddressProbe />
+          <MetadataCtx.Provider value={metadata}>
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/record/:recordId"
+                element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+              />
+              <Route path="*" element={null} />
+            </Routes>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    return {
+      dataSource,
+      async answer(id: string) {
+        answered.add(id);
+        await act(async () => { (waiting.get(id) ?? []).forEach((release) => release()); });
+        // The title is the loaded record's, so the page now holds it.
+        await waitFor(() => expect(screen.getAllByText(`Delivery ${id}`).length).toBeGreaterThan(0));
+      },
+    };
+  }
+
+  const press = async (name: string) => {
+    const button = await screen.findByRole('button', { name });
+    await act(async () => { fireEvent.click(button); });
+  };
+  const recordAddress = (id: string) => `/apps/a/${OBJECT}/record/${id}`;
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
+    RelatedCountStore._reset();
+    open = vi.fn();
+    vi.stubGlobal('open', open);
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('a `${ctx.recordId}` target opens this record before it has loaded, and the same address after', async () => {
+    const page = mount([OPEN_SLIP, SLIP_TAB]);
+    await press('Slip in a tab');
+    expect(page.dataSource.findOne).toHaveBeenCalled();
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-1', '_blank', 'noopener,noreferrer');
+    await page.answer('D-1');
+    await press('Slip in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-1', '_blank', 'noopener,noreferrer');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('the same target opens in place too', async () => {
+    mount([OPEN_SLIP]);
+    await press('Open slip');
+    expect(at.current).toBe('/apps/a/slip/D-1');
+  });
+
+  it('a `${ctx.record.FIELD}` target opens nothing and says why until the record has loaded', async () => {
+    const page = mount([OPEN_CODE, CODE_TAB]);
+    await press('Open by code');
+    await press('Code in a tab');
+    expect(at.current).toBe(recordAddress('D-1'));
+    expect(open).not.toHaveBeenCalled();
+    expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).toEqual([STILL_LOADING, STILL_LOADING]);
+
+    await page.answer('D-1');
+    await press('Code in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/code?c=C-D-1', '_blank', 'noopener,noreferrer');
+    // `note` is empty on the loaded record: an empty text, as before.
+    await press('Open by code');
+    expect(at.current).toBe('/apps/a/code?c=C-D-1&n=');
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
+
+  it('a step to another record: its own id at once, never a field of the record left behind', async () => {
+    const page = mount([SLIP_TAB, CODE_TAB]);
+    await page.answer('D-1');
+    await act(async () => { goTo.current(recordAddress('D-2')); });
+    await press('Code in a tab');
+    expect(open).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+    await press('Slip in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-2', '_blank', 'noopener,noreferrer');
+    await page.answer('D-2');
+    await press('Code in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/code?c=C-D-2', '_blank', 'noopener,noreferrer');
+  });
+
+  it("a related row's action opens the row's address while the page's record loads", async () => {
+    mount([]);
+    // Counted: the tab row has settled, so the press is on the tab that stays.
+    fireEvent.click(await screen.findByRole('tab', { name: /^Lines\s*1/ }));
+    const line = (await screen.findByText('Line seven')).closest('tr')!;
+    fireEvent.pointerDown(within(line).getByRole('button', { name: 'Open menu' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: 'Open line' })); });
+    expect(at.current).toBe('/apps/a/line/L-7?s=S%207');
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

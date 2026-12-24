@@ -188,18 +188,21 @@ describe('os package install — prints the addresses the app opens without a si
   });
   const intake = { kind: 'endpoint', method: 'POST', path: '/api/v1/apps/helpdesk/intake', name: 'helpdesk_intake', packageId: 'com.example.helpdesk' };
   const status = { kind: 'endpoint', method: 'GET', path: '/api/v1/apps/helpdesk/status', name: 'helpdesk_status', packageId: 'com.example.helpdesk', new: true };
+  const contact = { kind: 'form', method: 'GET', path: '/_console/f/contact', name: 'helpdesk_ticket.contact', packageId: 'com.example.helpdesk', new: true };
 
   it.each([
     ['one', [intake], 'This app opens 1 address that anyone can call without signing in:', ['POST /api/v1/apps/helpdesk/intake']],
     ['two, one of them new', [intake, status], 'This app opens 2 addresses that anyone can call without signing in:',
       ['POST /api/v1/apps/helpdesk/intake', 'GET /api/v1/apps/helpdesk/status  (new)']],
+    ['an endpoint and a new public form', [intake, contact], 'This app opens 2 addresses that anyone can call without signing in:',
+      ['POST /api/v1/apps/helpdesk/intake', 'Public form /_console/f/contact  (new)']],
   ])('%s', async (_which, openAddresses, sentence, printed) => {
     stubRuntime({ ...MANAGED, openAddresses });
     const { out, exit } = await runInstall(['com.example.helpdesk']);
     expect(exit).toBeUndefined();
     const lines = out.split('\n').map((line) => line.trim());
     expect(lines).toContain(`ℹ ${sentence}`);
-    expect(lines.filter((line) => line.includes('/api/v1/apps/'))).toEqual(printed);
+    expect(lines.filter((line) => /\/api\/v1\/apps\/|\/_console\/f\//.test(line))).toEqual(printed);
   });
 
   it('a list the runtime could not read: a warning that the app is installed and may open some, and where to look', async () => {
