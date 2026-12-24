@@ -1363,6 +1363,12 @@ const fr = {
     readonlyTooltip: "Vue système — définie dans le code, en lecture seule.",
     malformedFilter: "Le filtre de cette vue est incorrect, aucun enregistrement n’est donc affiché : la condition {{subject}} ne peut pas être appliquée.",
     exportNotPermitted: "Vous n'avez pas la permission d'exporter ces enregistrements. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsLeftOut: "Le fichier exporté ne contient pas ces colonnes : {{columns}}. Vous n'avez pas la permission d'exporter les enregistrements dont elles proviennent. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsNotPermitted: "Vous n'avez pas la permission d'exporter les enregistrements dont proviennent ces colonnes : {{columns}}. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsSwitchedOff: "Ces colonnes ne peuvent pas être exportées : {{columns}}. Les enregistrements dont elles proviennent ne sont pas ouverts à l'exportation.",
+    exportColumnsNotServed: "Le fichier exporté ne contient pas ces colonnes : {{columns}}. L'enregistrement associé ne contient plus cette information, ou les informations de ce type ne peuvent pas être exportées. Masquez ou retirez ces colonnes pour ne plus voir ce message.",
+    exportColumnsNothingToWrite: "Ces colonnes ne contiennent rien qui puisse être exporté : {{columns}}. L'enregistrement associé ne contient plus cette information, ou les informations de ce type ne peuvent pas être exportées. Masquez-les ou retirez-les, affichez au moins une autre colonne, puis relancez l'exportation.",
+    exportNoFile: "Aucun fichier n'a été exporté. {{reasons}}",
     noObject: "Aucun objet indiqué : définissez {{property}} ou dataSource.object.",
   },
   designer: {
