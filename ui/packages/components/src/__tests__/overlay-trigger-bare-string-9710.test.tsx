@@ -92,7 +92,7 @@ import { SchemaRenderer } from '@object-ui/react';
 import '../renderers';
 import * as zodFaces from '@object-ui/types/zod';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui';
-import { renderChildren } from '../lib/utils';
+import { renderChildren, renderTriggerSlot } from '../lib/utils';
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Harness
@@ -463,6 +463,7 @@ describe('overlay triggers: every block declaring a `trigger` slot (objectui#971
  * ───────────────────────────────────────────────────────────────────────── */
 
 const LATE_TYPE = 'late-trigger';
+const RESTLESS_TYPE = 'restless-trigger';
 const POPPER = '[data-radix-popper-content-wrapper]';
 /** Where Radix keeps a popper that has no anchor: above the page. */
 const NOT_PLACED = 'translate(0, -200%)';
@@ -499,6 +500,7 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
   afterEach(() => {
     vi.restoreAllMocks();
     ComponentRegistry.unregister(LATE_TYPE, NINTH_NAMESPACE);
+    ComponentRegistry.unregister(RESTLESS_TYPE, NINTH_NAMESPACE);
   });
 
   it.each([
@@ -542,12 +544,21 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
     await waitFor(() => expect(popper()).not.toBeNull());
   });
 
-  it('a second press closes the menu: each handler runs once', () => {
-    render(<OpenBlock type="dropdown-menu" trigger={button} />);
-    fireEvent.pointerDown(drawn('button'), { button: 0 });
-    expect(drawn('button').getAttribute('aria-expanded')).toBe('true');
-    fireEvent.pointerDown(drawn('button'), { button: 0 });
-    expect(drawn('button').getAttribute('aria-expanded')).toBe('false');
+  it.each([
+    ['button', button],
+    ['badge', badge],
+  ])('runs each handler of the primitive once on a `%s`', (name, trigger) => {
+    const onClick = vi.fn();
+    const onPointerDown = vi.fn();
+    const Trigger = ({ children }: { children?: React.ReactNode }) =>
+      React.cloneElement(children as React.ReactElement<Record<string, unknown>>, { onClick, onPointerDown });
+    render(<>{renderTriggerSlot(Trigger, trigger)}</>);
+
+    fireEvent.pointerDown(drawn(name));
+    fireEvent.click(drawn(name));
+
+    expect(onPointerDown).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it('follows a trigger whose renderer arrives late, and one that draws another element', async () => {
@@ -574,9 +585,13 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
     await waitFor(() => expect(measured.mock.contexts).toContain(screen.getByTestId('second')));
   });
 
-  it('settles on a renderer that makes a new element on every drawing', () => {
-    const { container } = render(<OpenBlock type="popover" trigger={{ type: 'calendar' }} open />);
+  it('settles on a renderer that makes a new element on every drawing', async () => {
+    ComponentRegistry.register(RESTLESS_TYPE, RestlessTrigger, { namespace: NINTH_NAMESPACE, label: 'Restless' });
+    const { container } = render(<OpenBlock type="popover" trigger={{ type: RESTLESS_TYPE }} open />);
+    await act(async () => {});
+
     expect(container.textContent).not.toContain(ERROR_BOUNDARY_MARKER);
+    expect(measured.mock.contexts).toContain(drawn(RESTLESS_TYPE));
   });
 
   it('a list of one text is that text, on an element of the primitive', () => {
@@ -593,4 +608,14 @@ function LateTrigger({ schema: _schema, ...props }: { schema: unknown } & Record
   ) : (
     <button {...props} data-testid="first" onDoubleClick={() => setSecond(true)}>Late</button>
   );
+}
+
+const nextDrawing = (() => {
+  let drawings = 0;
+  return () => (drawings += 1);
+})();
+
+/** A new key each time, so React puts a new element in the page. */
+function RestlessTrigger({ schema: _schema, ref: _ref, ...props }: { schema: unknown } & Record<string, unknown>) {
+  return <button key={nextDrawing()} {...props}>Restless</button>;
 }
