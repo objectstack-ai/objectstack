@@ -107,6 +107,38 @@ describe('#44245 — the audit rows of one unit of work', () => {
     }
   });
 
+  it.each([['before', -1_000], ['after', 1_000]])(
+    'a batch whose rows are held records the stored values, with an app hook that runs %s the audit writers',
+    async (_when, priority) => {
+      const { engine, inserts, stored } = await boot();
+      for (const event of ['afterInsert', 'afterUpdate']) {
+        engine.registerHook(event, (ctx: any) => {
+          ctx.result.name = 'from the hook';
+          ctx.result = { ...ctx.result, id: 'another', note: 'from the hook' };
+          if (ctx.previous) ctx.previous.name = 'from the hook';
+        }, { object: LINE, priority, packageId: 'com.acme.app' });
+      }
+      inserts();
+      await engine.transaction(async (trx: any) => {
+        const context = { ...trx, ...SYS };
+        await engine.insert(LINE, [{ id: 'l1', name: 'One' }, { id: 'l2', name: 'Two' }], { context });
+        await engine.update(LINE, { note: 'checked' }, { where: { id: { $in: ['l1', 'l2'] } }, multi: true, context });
+      });
+      expect(inserts()).toEqual({ ledger: 1, activity: 1 });
+      const rows = (await stored('sys_audit_log')).map((r) => [
+        r.action, r.record_id, JSON.parse(r.new_value).name, JSON.parse(r.new_value).note,
+      ]);
+      expect(rows).toEqual([
+        ['create', 'l1', 'One', null],
+        ['create', 'l2', 'Two', null],
+        ['update', 'l1', undefined, 'checked'],
+        ['update', 'l2', undefined, 'checked'],
+      ]);
+      expect((await stored('sys_activity')).map((r) => r.record_id)).toEqual(['l1', 'l2', 'l1', 'l2']);
+      expect(JSON.stringify([await stored('sys_audit_log'), await stored('sys_activity')])).not.toContain('from the hook');
+    },
+  );
+
   it('each row keeps the time of its write, not of the joint insert', async () => {
     const { engine, stored, create } = await boot();
     let between = 0;
