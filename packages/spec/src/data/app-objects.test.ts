@@ -191,6 +191,13 @@ describe('ctx.api', () => {
       expectTypeOf(await moves.insert([{ kind: 'issue' }])).toEqualTypeOf<MoveRow[]>();
       expectTypeOf(await moves.update({ id: 'x', quantity: 1 })).toEqualTypeOf<MoveRow | null>();
       expectTypeOf(await moves.update({ posted: true }, { where: { kind: 'issue' }, multi: true })).toEqualTypeOf<number>();
+      await moves.update({ id: 'x' }, { increment: { quantity: { by: -3, min: 0 } }, expect: { posted: false } });
+      // @ts-expect-error not a field that holds a number
+      await moves.update({ id: 'x' }, { increment: { note: { by: 1 } } });
+      // @ts-expect-error no such field to compare
+      await moves.update({ id: 'x' }, { expect: { quantty: 1 } });
+      // @ts-expect-error an amount is added to one record, not to a list
+      await moves.update({}, { where: { kind: 'issue' }, multi: true, increment: { quantity: { by: 1 } } });
       // @ts-expect-error no such key
       await moves.insert({ quantty: 1 });
       // @ts-expect-error a computed field is not written

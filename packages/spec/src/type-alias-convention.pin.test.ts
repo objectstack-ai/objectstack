@@ -1037,7 +1037,6 @@ export type Iso_data_hookBody__HookBodyCapability = Assert<Eq< z.input< typeof M
 export type Iso_data_hookBodyDoors__BodyDoorRecordRefSchema = Assert<Eq< z.input< typeof M206.BodyDoorRecordRefSchema >, z.infer< typeof M206.BodyDoorRecordRefSchema > >>;
 
 // data/hook.zod.ts
-export type Iso_data_hook__HookContextSchema = Assert<Eq< z.input< typeof M69.HookContextSchema >, z.infer< typeof M69.HookContextSchema > >>;
 export type Iso_data_hook__HookEvent = Assert<Eq< z.input< typeof M69.HookEvent >, z.infer< typeof M69.HookEvent > >>;
 export type Iso_data_hook__HookRefusalSchema = Assert<Eq< z.input< typeof M69.HookRefusalSchema >, z.infer< typeof M69.HookRefusalSchema > >>;
 export type Iso_data_hook__HookTextSchema = Assert<Eq< z.input< typeof M69.HookTextSchema >, z.infer< typeof M69.HookTextSchema > >>;

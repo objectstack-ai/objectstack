@@ -15,6 +15,7 @@
 import type { EngineAggregateOptions } from './data-engine.zod';
 import type { HookCountQuery, HookDeleteOptions, HookQuery, HookUpdateOptions } from './hook-api';
 import type { AggregationNode, DateGranularityValue } from './query.zod';
+import type { UpdateIncrementOptions, UpdatePreconditionOptions } from '../contracts/data-engine';
 import type { EngineTransactionInfo, EngineTransactionOptions } from '../contracts/objectql-engine';
 import type { PlatformObjectName } from '../system/constants/platform-object-names';
 
@@ -218,6 +219,23 @@ export type AppRecordExpanded<O extends string, E extends string> = [E] extends 
   : Omit<AppRecord<O>, E> & { [K in E]: Expanded<K extends keyof AppRecord<O> ? AppRecord<O>[K] : unknown, AppLinkTarget<O, K>> };
 
 type UpdateOptions<O extends string> = Omit<HookUpdateOptions, 'where' | 'multi'> & { where?: AppWhere<O> };
+
+/** The fields of `O` that hold a number, which an update can change by an amount. */
+type AppNumberField<O> = unknown extends O
+  ? string
+  : O extends keyof AppObjects & string
+    ? { [K in AppFieldName<O>]: NonNullable<AppRecord<O>[K]> extends number ? K : never }[AppFieldName<O>]
+    : string;
+
+/** What an update of ONE record takes beside the condition. */
+type UpdateOneOptions<O extends string> = UpdateOptions<O> & {
+  multi?: false;
+  /** Write only if the stored record still holds these values; else `409 CONCURRENT_UPDATE`. */
+  expect?: { readonly [K in AppFieldName<O>]?: NonNullable<UpdatePreconditionOptions['expect']>[string] };
+  /** Add an amount to a stored number, with an optional bound: `{ quantity: { by: -3, min: 0 } }`. */
+  increment?: { readonly [K in AppNumberField<O>]?: NonNullable<UpdateIncrementOptions['increment']>[string] };
+};
+
 type DeleteOptions<O extends string> = Omit<HookDeleteOptions, 'where'> & { where?: AppWhere<O> };
 
 /**
@@ -241,7 +259,7 @@ export interface BodyObjectApi<O extends string = string> {
   /** Update every record `where` selects and answer how many there were. */
   update(data: AppRecordWrite<O>, options: UpdateOptions<O> & { multi: true }): Promise<number>;
   /** Update one record, named by `id` in `data` or by `where`, and answer the stored row. */
-  update(data: AppRecordWrite<O>, options?: UpdateOptions<O> & { multi?: false }): Promise<AppRecord<O> | null>;
+  update(data: AppRecordWrite<O>, options?: UpdateOneOptions<O>): Promise<AppRecord<O> | null>;
   /** Update one record by id and answer the stored row. */
   updateById(id: string, data: AppRecordWrite<O>): Promise<AppRecord<O> | null>;
   /** Delete one record by id, or every record `where` selects with `multi: true`. */

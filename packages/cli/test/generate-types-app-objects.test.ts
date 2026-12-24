@@ -110,6 +110,7 @@ export async function onMove(ctx: HookContext<'app_move', 'beforeUpdate'>) {
 }
 export async function close(ctx: ActionContext<'app_move', { reason: 'sale' | 'own_use' }>) {
   await ctx.api.object('app_move').updateById(ctx.recordId, { reason: ctx.input.reason, tags: ['late'], keeper: ctx.user.id, photo: 'file_1' });
+  await ctx.api.object('app_move').update({ id: ctx.recordId }, { increment: { quantity: { by: -1, min: 0 } } });
   return ctx.record.quantity;
 }
 export async function nightly(ctx: JobContext) {
