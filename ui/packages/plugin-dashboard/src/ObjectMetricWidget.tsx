@@ -8,7 +8,8 @@
 
 import React, { useState, useEffect, useContext, useCallback, useMemo } from 'react';
 import { SchemaRendererContext, useFilterScope, useDataInvalidation } from '@object-ui/react';
-import { isDrillEnabled, resolveDrillTitle, isStructuredGroupBy, objectAggregateSpecQuery, toFilterNode } from '@object-ui/core';
+import { isDrillEnabled, resolveDrillTitle, isStructuredGroupBy, objectAggregateSpecQuery, toFilterNode, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, withheldNamesLeftOut } from '@object-ui/core';
+import { WithheldFieldsNotice } from '@object-ui/components';
 import type { I18nLabel, ObjectChartSchema, ObjectMetricDrillDownConfig } from '@object-ui/types';
 import type { ObjectMetricProps } from '@objectstack/spec/ui';
 import {
@@ -360,6 +361,18 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     return fields[fieldName] || null;
   }, [objectSchema, aggregate?.field]);
 
+  // objectstack#44330 — the fields a DISABLED package withholds from this
+  // object (`readWithheldFieldNames`, the marker the standalone views read).
+  // Memoised on the settled schema, so its identity is stable across renders
+  // and the fetch below re-reads only on a real schema change (AGENTS.md §5 #10).
+  const withheld = useMemo(() => readWithheldFieldNames(objectSchema), [objectSchema]);
+  const withheldKey = useMemo(() => [...withheld].join('\u0000'), [withheld]);
+  // A metric paints ONE number, and that number IS the aggregated field, so a
+  // withheld aggregate field leaves nothing to draw: the notice sentence
+  // stands in for the tile, never a raw read error.
+  const aggregateFieldWithheld = refersToWithheldField(aggregate?.field, withheld);
+  const aggregateFieldRoot = aggregate?.field ? aggregate.field.split('.')[0] : undefined;
+
   // The field's unit applies only to an aggregate that answers in it
   // (objectui#10356, `answersInFieldUnit` above). A primitive, so the memos
   // below key on the answer rather than on any object's identity.
@@ -453,6 +466,12 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     () => (resolvedFilter ? JSON.stringify(resolvedFilter) : ''),
     [resolvedFilter],
   );
+  // objectstack#44330 — withheld names this tile's own read leaves out of its
+  // filter, so the notice can say what is no longer narrowing the aggregate.
+  const withheldLeftOut = useMemo(
+    () => withheldNamesLeftOut(withheld, { filter: resolvedFilter }),
+    [withheld, resolvedFilter],
+  );
 
   const compareToKey = useMemo(
     () => (compareTo ? JSON.stringify(compareTo) : ''),
@@ -535,9 +554,15 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
         ? shiftFilterByCompareTo(filter, compareTo)
         : null;
 
+      // objectstack#44330 — a withheld field named only in the filter is left
+      // out of the read (the data door 400s on it, taking the whole tile with
+      // it); the notice above says so, so the number is never silently
+      // computed over a wider set.
       const [current, previous] = await Promise.all([
-        computeOne(ds, resolvedFilter),
-        comparisonFilter ? computeOne(ds, comparisonFilter) : Promise.resolve(null),
+        computeOne(ds, withoutWithheldFilterFields(resolvedFilter, withheld)),
+        comparisonFilter
+          ? computeOne(ds, withoutWithheldFilterFields(comparisonFilter, withheld))
+          : Promise.resolve(null),
       ]);
 
       if (current === null) return;
@@ -555,7 +580,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
       if (mounted.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [objectName, aggregateKey, resolvedFilterKey, compareToKey, computeOne]);
+  }, [objectName, aggregateKey, resolvedFilterKey, compareToKey, computeOne, withheldKey]);
 
   // objectui#10572 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10494 way: the nonce moves when a
@@ -567,7 +592,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   useEffect(() => {
     const mounted = { current: true };
 
-    if (dataSource && objectName) {
+    if (dataSource && objectName && !aggregateFieldWithheld) {
       fetchMetric(dataSource, mounted);
     } else {
       // Reset state when dataSource becomes unavailable so we fall back
@@ -577,7 +602,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     }
 
     return () => { mounted.current = false; };
-  }, [dataSource, objectName, fetchMetric, invalidationNonce]);
+  }, [dataSource, objectName, fetchMetric, invalidationNonce, aggregateFieldWithheld]);
 
   // Determine the display value:
   // - If we fetched a value from the server, use it
@@ -759,8 +784,17 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     />
   ) : null;
 
+  // objectstack#44330 — the aggregated field is withheld by a disabled
+  // package, so the tile has no value to draw: the notice sentence stands in
+  // for the whole tile, in the user's own words, with no developer text.
+  if (aggregateFieldWithheld && aggregateFieldRoot) {
+    return <WithheldFieldsNotice fields={[aggregateFieldRoot]} className={className} />;
+  }
+
   return (
     <>
+      {/* objectstack#44330 — withheld names left out of this tile's filter. */}
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       <MetricWidget
         label={label}
         value={tileValue}
