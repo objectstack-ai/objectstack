@@ -110,6 +110,7 @@ import {
 import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
+import { useToolbarFocusAfterReset } from './ListDraftActions.js';
 import { mayManageViews } from './objectViewViewSharing.js';
 import { metadataText, servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import type { RowCrudPredicates } from '../utils/crudAffordances.js';
@@ -606,6 +607,8 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     listResetPendingRef.current = true;
     setListGeneration((g) => g + 1);
   }, [source, sourceFilterKey, setSearchParams]);
+  // objectstack#44351 — the reset disables its own button and builds the list anew: the new toolbar takes the focus.
+  const { handleResetView, toolbarFocus } = useToolbarFocusAfterReset(resetToSource);
 
   const removeUrlFilter = React.useCallback(
     (field: string) => {
@@ -1216,8 +1219,9 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               variant="ghost"
               size="sm"
               className="ml-auto h-6 gap-1 px-1.5 text-xs text-muted-foreground"
-              onClick={resetToSource}
-              disabled={conditionsAreSourced}
+              onClick={handleResetView}
+              // Every reset ends here, before the address says so: focus is not held by it meanwhile.
+              disabled={conditionsAreSourced || !!toolbarFocus}
               data-testid="object-data-reset-source"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -1252,6 +1256,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
             onSortChange={(sort) => writeListUrlState({ sort: sort.length > 0 ? sort : null })}
             onGroupingChange={(grouping) => writeListUrlState({ grouping: grouping ?? null })}
             onRowClick={handleRecordClick}
+            conditionRowEnd={toolbarFocus}
             // objectstack#35854 — the name opens the full page; the icon
             // beside it, on hover, opens the record in the side drawer.
             recordLinkAdornment={recordLinkAdornment}
