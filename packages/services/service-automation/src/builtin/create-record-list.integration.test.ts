@@ -442,6 +442,16 @@ describe('create_record over a list — values, names and refusals before any wr
         expect(answer.droppedFields).toEqual([{ object: 'crm_member', fields: ['locked'], reason: 'readonly' }]);
     });
 
+    it('writes a text field per item, and reads the organization language once', async () => {
+        const crm = await boot('sqlite', { config: { fields: { campaign: cel('campaign'), person: { dialect: 'template', source: 'Dear {{ person.name }}' } } } });
+        let reads = 0;
+        (crm.engine as any).organizationLocale = async () => { reads++; return undefined; };
+        const { success, error } = await crm.run(people(3));
+        expect({ success, error }).toEqual({ success: true, error: undefined });
+        expect(await crm.names()).toEqual(['Dear p000', 'Dear p001', 'Dear p002']);
+        expect(reads).toBe(1);
+    });
+
     it('answers placeholders with no data engine, and counts no row', async () => {
         const crm = await boot('sqlite', { data: () => undefined });
         const { success, enrolled, step } = await crm.run(people(2));
