@@ -91,10 +91,15 @@ interface FieldView {
  *  - `factorUsedField` declaring a `scale` below {@link FACTOR_USED_SCALE};
  *  - `factorField` naming an output: the engine would read its own answer.
  *
- * Judged against the AUTHORED field map, and not on `ObjectExtensionSchema`,
- * which does not hold the fields of the object it extends.
+ * Judged against the AUTHORED field map. `ObjectExtensionSchema` calls it too,
+ * with `extension`: a result is a field the extension adds itself (one column,
+ * one writer), so both outputs are judged in full there. `factorField` is only
+ * read and may name a field of the extended object, which the extension does
+ * not hold: one it does not add is left to the engine, which refuses the write.
  */
-export function refuseDishonestBaseQuantity(ownName: unknown, fields: unknown, ctx: z.RefinementCtx): void {
+export function refuseDishonestBaseQuantity(
+  ownName: unknown, fields: unknown, ctx: z.RefinementCtx, { extension = false }: { extension?: boolean } = {},
+): void {
   if (fields === null || typeof fields !== 'object') return;
   const objectName = typeof ownName === 'string' ? ownName : '<unnamed>';
   const map = fields as Record<string, FieldView | null | undefined>;
@@ -122,6 +127,13 @@ export function refuseDishonestBaseQuantity(ownName: unknown, fields: unknown, c
       if (target.includes('.')) {
         refuse(key, 'a path. A pointer of `baseQuantity` names one field of this object; a path to a related record is '
           + `reserved. Give \`${objectName}\` its own field, write the related record's value into it, and point at it.`);
+        return undefined;
+      }
+      if (extension && target !== name && !has(target)) {
+        if (key !== 'factorField') {
+          refuse(key, `which this extension of \`${objectName}\` does not add. The engine writes that column for \`${name}\` alone, so `
+            + `it is a field the extension adds itself: add one to its \`fields\`, e.g. \`${declare}\`, and point at it.`);
+        }
         return undefined;
       }
       const candidates = Object.keys(map).filter((k) => k !== name && map[k]?.type === 'number');

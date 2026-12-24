@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { UnitConfigSchema } from './field.zod';
-import { ObjectSchema } from './object.zod';
+import { ObjectExtensionSchema, ObjectSchema } from './object.zod';
 
 const BASE = { field: 'base_quantity', factorField: 'units_per_pack', factorUsedField: 'base_factor' } as const;
 const RECORD = { unitMode: 'record', unitField: 'unit_code', baseQuantity: BASE } as const;
@@ -152,5 +152,34 @@ describe('the object judges what `baseQuantity` names', () => {
       pallet_factor: { ...FIELDS.base_factor },
     });
     expect(chain).toEqual([{ path: at('field'), message: expect.stringContaining('A quantity is converted once') }]);
+  });
+});
+
+describe('an object extension judges it over the fields it adds', () => {
+  const RETURNED = { type: 'number', unitConfig: { ...RECORD, baseQuantity: { field: 'base_returned', factorField: 'units_per_pack', factorUsedField: 'returned_factor' } } };
+  const WHOLE = { returned: RETURNED, base_returned: FIELDS.base_quantity, returned_factor: FIELDS.base_factor };
+  const extensionIssues = (fields: Record<string, unknown>) => {
+    const r = ObjectExtensionSchema.safeParse({ extend: 'stock_line', fields });
+    return r.success ? [] : r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
+  };
+
+  it('takes one whose two results it adds; the app factor and the units may be the object\'s own', () => {
+    expect(extensionIssues(WHOLE)).toEqual([]);
+  });
+
+  it.each([['base_returned', 'field'], ['returned_factor', 'factorUsedField']])('refuses a result it does not add, `%s`, with the remedy', (name, key) => {
+    const { [name as 'base_returned']: _left, ...rest } = WHOLE;
+    expect(extensionIssues(rest)).toEqual([{ path: at(key, 'returned'), message: expect.stringContaining('which this extension of `stock_line` does not add') }]);
+    expect(extensionIssues(rest)[0]!.message).toMatch(/add one to its `fields`, e\.g\. `base_\w+: Field\.number\(.*readonly: true/);
+  });
+
+  it('asks of its results and of a factor it adds what an object is asked', () => {
+    const refused = (change: Record<string, unknown>) => extensionIssues({ ...WHOLE, ...change }).map((i) => i.message);
+    expect(refused({ base_returned: { ...FIELDS.base_quantity, readonly: false } })).toEqual([expect.stringContaining('does not declare `readonly: true`')]);
+    expect(refused({ returned_factor: { ...FIELDS.base_factor, scale: 5 } })).toEqual([expect.stringContaining('below the 12 decimal places')]);
+    expect(refused({ units_per_pack: { type: 'text' } })).toEqual([expect.stringContaining('a `text` field')]);
+    expect(refused({ again: RETURNED })).toEqual([expect.stringContaining('already names'), expect.stringContaining('already names')]);
+    const itself = { ...RETURNED, unitConfig: { ...RECORD, baseQuantity: { ...RETURNED.unitConfig.baseQuantity, factorField: 'returned' } } };
+    expect(refused({ returned: itself })).toEqual([expect.stringContaining('declares no other field `returned`')]);
   });
 });

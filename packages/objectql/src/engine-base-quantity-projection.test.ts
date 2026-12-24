@@ -8,7 +8,7 @@
 // `base-quantity-projection.test.ts`. What one projection computes is
 // `base-quantity-projection.test.ts`'s.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { applyDriverQueryInMemory } from './driver-query-in-memory.js';
 
@@ -172,7 +172,7 @@ describe('insert', () => {
 
   it('refuses a quantity an extension declared with a wrong pointer, instead of storing it with no base quantity', async () => {
     t.engine.registry.registerObject({ name: 'bq_line', fields: {
-      returned: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'base_returned', factorUsedField: 'base_factor' } } },
+      returned: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'base_returned', factorUsedField: 'returned_factor' } } },
     } } as any, 'com.example.returns', undefined, 'extend');
     const e = await refusalOf(t.insert({ id: 'a', returned: 1, unit_code: 'H87' }));
     expect(e).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'returned' }], message: expect.stringContaining("names 'base_returned'") });
@@ -197,6 +197,38 @@ describe('insert', () => {
       await t.update({ id: 'a', units_per_pack: 200 });
     }
     expect(await refusalOf(t.update({ id: 'a', returned: 1 }))).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'returned' }] });
+    // The unit may serve another quantity, so its change is stored; the refused one converts nothing.
+    await t.update({ id: 'a', unit_code: 'H87', units_per_pack: null });
+    expect(t.line('a')).toMatchObject({ unit_code: 'H87', base_quantity: 1, returned: 1, cases: 3 });
+  });
+
+  it('an extension that declares the object\'s own result again is refused its quantity, and the object keeps its own', async () => {
+    const extend = (fields: object) => t.engine.registry.registerObject({ name: 'bq_line', fields } as any, 'com.example.returns', undefined, 'extend');
+    const results = (field: string, factorUsedField: string) =>
+      ({ type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field, factorField: 'units_per_pack', factorUsedField } } });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // Placed before the object's quantity: `sheet` is its first field.
+    extend({ sheet: results('base_quantity', 'base_factor'), base_quantity: { ...LINE.fields.base_quantity, readonly: false }, base_factor: LINE.fields.base_factor });
+    await t.insert({ id: 'a', ...box(1) });
+    expect(t.line('a')).toMatchObject({ base_quantity: 200, base_factor: 200 });
+    const e = await refusalOf(t.insert({ id: 'b', sheet: 1, ...box(1) }));
+    expect(e).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'sheet' }], message: expect.stringContaining('which the object declares itself') });
+    // The object is served, the owner's field stays read-only, and a reader of the metadata sees no trace of the refusal.
+    const served = t.engine.registry.getObject('bq_line') as any;
+    expect(served.fields.base_quantity.readonly).toBe(true);
+    expect(await t.engine.find('bq_line', { where: { id: 'a' }, ...SYSTEM } as never)).toMatchObject([{ base_quantity: 200 }]);
+    expect(Object.keys(served).concat(JSON.stringify(served), Object.getOwnPropertySymbols({ ...served }).map(String)).join()).not.toMatch(/declares itself|ExtensionFaults/);
+    const named = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('`baseQuantity`'));
+    warn.mockRestore();
+    expect(named).toEqual([expect.stringMatching(/"bq_line" from package "com\.example\.returns" declares `baseQuantity` on "sheet", and `field` names 'base_quantity'/)]);
+
+    // With results of its own, both convert.
+    t = await boot();
+    t.engine.registry.registerObject({ name: 'bq_line', fields: {
+      returned: results('base_returned', 'returned_factor'), base_returned: LINE.fields.base_quantity, returned_factor: LINE.fields.base_factor,
+    } } as any, 'com.example.returns', undefined, 'extend');
+    await t.insert({ id: 'a', returned: 2, ...box(1) });
+    expect(t.line('a')).toMatchObject({ base_quantity: 200, base_returned: 400, returned_factor: 200 });
   });
 
   it('a hook can fill the factor, and a validation rule judges the result', async () => {

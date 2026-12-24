@@ -125,24 +125,110 @@ function baseUnitOf(unitConfig: unknown): BaseQuantityPlanEntry['baseUnit'] | un
   return undefined;
 }
 
+/** One field of the map a declaration is judged on. */
+interface PlannedField {
+  readonly type?: unknown;
+  readonly readonly?: unknown;
+  readonly expression?: unknown;
+  readonly scale?: unknown;
+  readonly unitConfig?: unknown;
+}
+
+/**
+ * What is wrong with one declaration, or `undefined`. The faults are those the
+ * spec refuses on an object, `refuseDishonestBaseQuantity`
+ * (`packages/spec/src/data/base-quantity.ts`, which no entry point exports):
+ * keep the two lists together. `roles` holds what the whole declarations before
+ * this one use a field for, so of two that disagree the later one is at fault.
+ */
+function faultOf(
+  quantityField: string,
+  pointers: { readonly field: string; readonly factorField: unknown; readonly factorUsedField: string },
+  map: Record<string, PlannedField | null | undefined>,
+  roles: ReadonlyMap<string, { readonly result: boolean; readonly says: string }>,
+): string | undefined {
+  const { field, factorField, factorUsedField } = pointers;
+  for (const [key, name] of Object.entries(pointers)) {
+    if (name === undefined) continue;
+    const names = `\`${key}\` names '${String(name)}', which`;
+    const target = name === quantityField ? undefined : map[String(name)];
+    if (target?.type !== 'number') return `${names} is no other number field of the object`;
+    const role = roles.get(String(name));
+    if (role && (role.result || key !== 'factorField')) return `${names} ${role.says}`;
+    if (key === 'factorField') continue;
+    if (target.readonly !== true) return `${names} does not declare \`readonly: true\``;
+    if (target.expression !== undefined) return `${names} stores the result of an \`expression\``;
+  }
+  if (field === factorUsedField) return `\`field\` and \`factorUsedField\` both name '${field}'`;
+  if (factorField === field || factorField === factorUsedField) return `\`factorField\` names '${factorField}', which stores a result`;
+  const base = map[field]!;
+  if (baseUnitOf(base.unitConfig) === undefined) return `'${field}' declares no unit in a \`unitConfig\` of its own`;
+  if ((base.unitConfig as { baseQuantity?: unknown }).baseQuantity !== undefined) return `'${field}' declares a \`baseQuantity\` itself`;
+  if (!isScale(base.scale)) return `'${field}' declares no \`scale\``;
+  const usedScale = map[factorUsedField]!.scale;
+  return typeof usedScale === 'number' && usedScale < UNIT_FACTOR_PLACES
+    ? `'${factorUsedField}' declares a \`scale\` below ${UNIT_FACTOR_PLACES}` : undefined;
+}
+
+/** Where the registry's fold leaves, on the served object, the faults only it can see: quantity by quantity. */
+const EXTENSION_FAULTS = Symbol('baseQuantityExtensionFaults');
+
+/**
+ * Note on a served object each quantity an extension declares whose result is
+ * one of the owner's fields, and name it once in the log (`warned` holds what
+ * was named). A result is a field the extension adds itself, and the
+ * extension's parse refuses any other; it cannot see that the object has a
+ * field of the same name already, which the fold serves as one.
+ *
+ * Never a refusal of the extension: the object is served, and the write of
+ * that quantity is refused. Not enumerable: no copy or serialisation of the
+ * object carries the note, so a client never reads it.
+ */
+export function noteExtensionBaseQuantities(
+  served: unknown,
+  extensions: ReadonlyArray<{ readonly packageId: string | undefined; readonly fields: unknown }>,
+  ownFields: ReadonlySet<string> | undefined,
+  warned: Set<string>,
+): void {
+  const { name: object, fields } = (served ?? {}) as { name?: unknown; fields?: Record<string, PlannedField | null | undefined> };
+  if (!fields || !ownFields) return;
+  // The last extension to declare a field is the one served.
+  const declaredBy = new Map(extensions.flatMap(({ packageId, fields: added }) => Object.keys(added ?? {}).map((name) => [name, packageId] as const)));
+  const faults = new Map<string, string>();
+  for (const [quantity, packageId] of declaredBy) {
+    const declared = (fields[quantity]?.unitConfig as { baseQuantity?: Record<string, unknown> } | null | undefined)?.baseQuantity;
+    const key = ['field', 'factorUsedField'].find((k) => ownFields.has(String(declared?.[k])));
+    if (!key) continue;
+    const says = `\`${key}\` names '${String(declared![key])}', which the object declares itself`;
+    faults.set(quantity, `${says}. An extension stores a result in a field it adds`);
+    const line = `baseQuantity|${String(object)}|${packageId ?? ''}|${quantity}|${says}`;
+    if (warned.has(line)) continue;
+    warned.add(line);
+    console.warn(
+      `[Registry] The extension of object "${String(object)}"${packageId ? ` from package "${packageId}"` : ''} declares \`baseQuantity\` on `
+        + `"${quantity}", and ${says}. An extension stores a result in a field it adds itself, so every write of "${quantity}" is refused; `
+        + 'the object\'s own fields work as before. Add a field under another name to the extension and point at it.',
+    );
+  }
+  if (faults.size > 0) Object.defineProperty(served, EXTENSION_FAULTS, { value: faults, enumerable: false, configurable: true });
+}
+
+const isScale = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
 /**
  * Every `baseQuantity` declaration of an object's field map, in declaration
  * order. An incomplete one is answered with its {@link BaseQuantityPlanEntry.fault},
  * never left out: a quantity stored with no base quantity would make a total
- * short in silence. The faults are those of the spec's own judge of an object,
- * `refuseDishonestBaseQuantity` (`packages/spec/src/data/base-quantity.ts`,
- * which no entry point exports), that would store a wrong number: keep the two
- * lists together. An output belongs to the first declaration that names it, as
- * there. Empty for an object declaring none (the common case),
- * so an ordinary write pays one loop over its fields.
+ * short in silence. Empty for an object declaring none (the common case), so
+ * an ordinary write pays one loop over its fields.
  */
 export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
   const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
   if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return [];
-  const map = fields as Record<string, { type?: unknown; scale?: unknown; unitConfig?: unknown } | null | undefined>;
+  const map = fields as Record<string, PlannedField | null | undefined>;
   const plan: BaseQuantityPlanEntry[] = [];
-  /** Every output of a whole entry, with the quantity stored there. */
-  const outputs = new Map<string, string>();
+  const roles = new Map<string, { result: boolean; says: string }>();
+  const extensionFaults = (schema as { [EXTENSION_FAULTS]?: ReadonlyMap<string, string> })[EXTENSION_FAULTS];
   for (const [quantityField, def] of Object.entries(map)) {
     if (def === null || typeof def !== 'object') continue;
     const { type, unitConfig } = def;
@@ -151,35 +237,25 @@ export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
     if (unitMode !== 'record' || !isName(unitField) || baseQuantity === null || typeof baseQuantity !== 'object') continue;
     const { field, factorField, factorUsedField } = baseQuantity as Record<string, unknown>;
     if (!isName(field) || !isName(factorUsedField)) continue;
-    const baseUnit = baseUnitOf(map[field]?.unitConfig);
-    const scale = map[field]?.scale;
-    const baseScale = typeof scale === 'number' && Number.isInteger(scale) && scale >= 0 ? scale : undefined;
-    const pointers = Object.entries({ field, factorField, factorUsedField });
-    const lost = pointers.find(([, name]) => name !== undefined && (name === quantityField || map[String(name)]?.type !== 'number'));
-    const taken = pointers.find(([key, name]) => key !== 'factorField' && outputs.has(String(name)));
-    const fault = lost ? `\`${lost[0]}\` names '${String(lost[1])}', which is no other number field of the object`
-      : taken ? `\`${taken[0]}\` names '${String(taken[1])}', which already stores a result of '${outputs.get(String(taken[1]))}'`
-        : field === factorUsedField ? `\`field\` and \`factorUsedField\` both name '${field}'`
-          : baseUnit === undefined ? `'${field}' declares no unit in a \`unitConfig\` of its own`
-            : (map[field]!.unitConfig as { baseQuantity?: unknown }).baseQuantity !== undefined ? `'${field}' declares a \`baseQuantity\` itself`
-              : baseScale === undefined ? `'${field}' declares no \`scale\`` : undefined;
-    if (fault === undefined) outputs.set(field, quantityField).set(factorUsedField, quantityField);
+    const fault = extensionFaults?.get(quantityField) ?? faultOf(quantityField, { field, factorField, factorUsedField }, map, roles);
+    if (fault === undefined) {
+      if (isName(factorField)) roles.set(factorField, { result: false, says: `holds the factor the app writes for '${quantityField}'` });
+      for (const name of [field, factorUsedField]) roles.set(name, { result: true, says: `already stores a result of '${quantityField}'` });
+    }
+    const baseScale = map[field]?.scale;
     plan.push({
       quantityField,
       unitField,
       ...(isName(unitDimension) ? { unitDimension } : {}),
       baseField: field,
-      baseScale: baseScale ?? 0,
-      baseUnit: baseUnit ?? { fixed: '' },
+      baseScale: isScale(baseScale) ? baseScale : 0,
+      baseUnit: baseUnitOf(map[field]?.unitConfig) ?? { fixed: '' },
       ...(isName(factorField) ? { factorField } : {}),
       factorUsedField,
       ...(fault !== undefined ? { fault } : {}),
     });
   }
-  // Judged once every output is known, whichever entry stores it.
-  return plan.map((entry) => (entry.fault === undefined && entry.factorField !== undefined && outputs.has(entry.factorField)
-    ? { ...entry, fault: `\`factorField\` names '${entry.factorField}', which already stores a result of '${outputs.get(entry.factorField)}'` }
-    : entry));
+  return plan;
 }
 
 /** The fields the engine alone writes for `plan`: the base quantities and the factors used. */

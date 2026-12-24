@@ -23,7 +23,7 @@ quantity: { type: 'number', scale: 5, unitConfig: {
 - With none of them the write is refused with `ERR_UNIT_FACTOR_MISSING` / 400, a new code. A missing factor is never replaced by 1 or by an empty base quantity.
 - The arithmetic is exact and rounds once, to the `scale` of the base field.
 - Changing the unit of a record that holds an app factor needs the factor in the same write, so "1 box" changed to "1 piece" does not become 200 pieces.
-- The base field and the factor field are `readonly: true` and written by the engine only.
+- The base field and the factor field are `readonly: true` and written by the engine only. An object extension that declares the key adds both fields itself.
 
 Records stored before the key was added keep a blank base quantity until a write touches them. An app that does not declare the key sees no change.
 

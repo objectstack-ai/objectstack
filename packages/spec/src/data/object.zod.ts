@@ -7663,6 +7663,9 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   // [#14892] The same rule as on `ObjectSchema`: the fields merge into
   // `extend`, so that is the object a `tree` field's `reference` must name.
   refuseForeignTreeReference(extension.extend, extension.fields, ctx);
+  // [ADR-0158 U7 R2] The object's rule, over the fields this extension adds:
+  // a base quantity and its factor are stored in fields of its own.
+  refuseDishonestBaseQuantity(extension.extend, extension.fields, ctx, { extension: true });
   // [ADR-0146 D10] A `__c` name is the customer's own field, not a patch target…
   refuseExtensionFieldPatchKeys(extension.fieldPatches, ctx);
   // …and a field the extension takes over in `fields` is not one either.

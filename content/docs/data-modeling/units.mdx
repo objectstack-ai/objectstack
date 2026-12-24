@@ -161,11 +161,14 @@ by its unit field, `base_unit_code` above, and a roll-up of it is refused.
   which is calculated when the record is read.
 - A draft keeps the factor it was saved with. An app that converts when it posts a document
   writes the factor again at that moment.
-- The pointers are checked when an object is saved, not when an object extension is. A write
-  of an extension's quantity is refused, with a message that names the pointer, when one names
-  no other `number` field or a field that already stores another result, or when the base field
-  has no unit, no `scale`, or a `baseQuantity` of its own. A stored result without
-  `readonly: true`, or a `factorUsedField` with a `scale` below 12, is not noticed there.
+- In an object extension, `field` and `factorUsedField` name fields the extension adds itself;
+  `factorField` and the unit fields may be the object's own. Two mistakes show only when the
+  quantity is written, and then the write is refused with a message that names the pointer: a
+  `factorField` that is no `number` field of the object, and a result under a name the object
+  already has.
+- While a declaration is refused, a change of the unit or the factor alone is stored and
+  converts nothing. After you correct the declaration, write the quantity of those records
+  again.
 - A quantity with more decimals than the base field's `scale` is rounded, in the same unit
   too. Where that must not happen, refuse it with a validation rule.
 - Changing the `fixed` unit of the base field relabels the stored numbers and converts none.

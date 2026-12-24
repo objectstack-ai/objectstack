@@ -24,7 +24,7 @@ type Row = Record<string, unknown>;
 const BASE_QUANTITY = { field: 'base_quantity', factorField: 'units_per_pack', factorUsedField: 'base_factor' };
 
 /** A stock line: the item's own base unit is on the row, unless `base` fixes one. */
-function stockLine({ baseQuantity = BASE_QUANTITY as Row, unitConfig = {}, base = {} }: { baseQuantity?: Row; unitConfig?: Row; base?: Row } = {}) {
+function stockLine({ baseQuantity = BASE_QUANTITY as Row, unitConfig = {}, base = {}, used = {} }: { baseQuantity?: Row; unitConfig?: Row; base?: Row; used?: Row } = {}) {
   return {
     fields: {
       quantity: { type: 'number', scale: 5, unitConfig: { unitMode: 'record', unitField: 'unit_code', ...unitConfig, baseQuantity } },
@@ -32,7 +32,7 @@ function stockLine({ baseQuantity = BASE_QUANTITY as Row, unitConfig = {}, base 
       units_per_pack: { type: 'number', scale: 5 },
       base_unit_code: { type: 'text' },
       base_quantity: { type: 'number', scale: 3, readonly: true, unitConfig: { unitMode: 'record', unitField: 'base_unit_code' }, ...base },
-      base_factor: { type: 'number', scale: 12, readonly: true },
+      base_factor: { type: 'number', scale: 12, readonly: true, ...used },
       note: { type: 'text' },
     },
   };
@@ -90,7 +90,10 @@ describe('the plan', () => {
     ['a base field that converts again', { base: { unitConfig: { unitMode: 'record', unitField: 'base_unit_code', baseQuantity: { field: 'x', factorUsedField: 'y' } } } }, "'base_quantity' declares a `baseQuantity` itself"],
     ['the quantity as its own factor', { baseQuantity: { ...BASE_QUANTITY, factorField: 'quantity' } }, "`factorField` names 'quantity'"],
     ['one field for both results', { baseQuantity: { field: 'base_quantity', factorUsedField: 'base_quantity' } }, "both name 'base_quantity'"],
-    ['a result as the factor of the app', { baseQuantity: { ...BASE_QUANTITY, factorField: 'base_factor' } }, "`factorField` names 'base_factor', which already stores a result of 'quantity'"],
+    ['a result as the factor of the app', { baseQuantity: { ...BASE_QUANTITY, factorField: 'base_factor' } }, "`factorField` names 'base_factor', which stores a result"],
+    ['a result a client may write', { base: { readonly: undefined } }, "names 'base_quantity', which does not declare `readonly: true`"],
+    ['a result with an expression', { base: { expression: 'record.quantity * 2' } }, "names 'base_quantity', which stores the result of an `expression`"],
+    ['a factor used with too small a scale', { used: { scale: 5 } }, "'base_factor' declares a `scale` below 12"],
   ])('refuses a quantity whose declaration has %s, and lets a blank one through', (_name, declaration, says) => {
     const plan = planBaseQuantities(stockLine(declaration as never));
     const row = { quantity: 1, unit_code: 'XBX', units_per_pack: 200, base_unit_code: 'H87' };
@@ -110,6 +113,23 @@ describe('the plan', () => {
     const refused = refusal(() => insert({ ...row, returned: 1 }, plan));
     expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'returned', code: 'invalid_value' }] });
     expect(refused.message).toContain("`field` names 'base_quantity', which already stores a result of 'quantity'");
+  });
+
+  it.each([
+    ['factorUsedField', "`factorUsedField` names 'units_per_pack', which holds the factor the app writes for 'quantity'"],
+    ['factorField', "`factorField` names 'base_factor', which already stores a result of 'quantity'"],
+  ])('refuses the later of two declarations when its `%s` takes a field the first one uses otherwise', (key, says) => {
+    const { fields } = stockLine();
+    const other = { field: 'base_returned', factorUsedField: 'returned_factor', [key]: key === 'factorField' ? 'base_factor' : 'units_per_pack' };
+    const plan = planBaseQuantities({ fields: {
+      ...fields,
+      units_per_pack: { ...fields.units_per_pack, scale: 12, readonly: true },
+      returned: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: other } },
+      base_returned: fields.base_quantity, returned_factor: fields.base_factor,
+    } });
+    const row = { quantity: 1, unit_code: 'XBX', units_per_pack: 200, base_unit_code: 'H87' };
+    expect(insert(row, plan)).toEqual({ base_quantity: 200, base_factor: 200 });
+    expect(refusal(() => insert({ ...row, returned: 1 }, plan)).message).toContain(says);
   });
 
   it('an update projects only when it carries an input or a projected field', () => {
