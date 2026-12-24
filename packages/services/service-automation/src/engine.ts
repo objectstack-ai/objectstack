@@ -1906,8 +1906,7 @@ export class AutomationEngine implements IAutomationService {
         return this.connectorDoors.pullConnectorSource(request);
     }
 
-    /** [ADR-0153 D7] Two members of `IAutomationService`: start a pull and answer its run; whether the schedules run here. */
-    startConnectorSourcePull(request: SyncPullStartRequest): Promise<SyncRunStarted> { return this.connectorDoors.startConnectorSourcePull(request); }
+    /** [ADR-0153 D7] Two members of `IAutomationService`: start a pull and answer its run; whether the schedules run here. */ startConnectorSourcePull(request: SyncPullStartRequest): Promise<SyncRunStarted> { return this.connectorDoors.startConnectorSourcePull(request); }
     getScheduledWorkState(): ScheduledWorkState { return this.dispatch.getScheduledWorkState(); }
 
     /** [ADR-0153 D4] Attach the purge served as {@link purgeSyncedRows}, as {@link setConnectorPullSource} does the pull. */
