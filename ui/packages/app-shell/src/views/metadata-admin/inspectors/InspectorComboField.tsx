@@ -151,6 +151,19 @@ export type InspectorComboFieldProps = InspectorComboFieldNaming & {
    * empty, as before.
    */
   emptyLabel?: string;
+  /**
+   * Keep the groups in the order the options are given while the author types,
+   * where the caller's order means something (platform objects last). Omitted,
+   * the group with the closest match leads.
+   */
+  keepGroupOrder?: boolean;
+  /**
+   * Show a labelled choice's value after its label on the trigger too, for a
+   * catalog whose labels repeat (two apps' objects of one name).
+   */
+  valueOnTrigger?: boolean;
+  /** ARIA the host owns, carried by the trigger beside its name: a required row, a grid cell's heading, an invalid value. */
+  triggerAria?: Pick<React.AriaAttributes, 'aria-labelledby' | 'aria-required' | 'aria-invalid'>;
   /** Override the trigger label for the currently-selected custom value. */
   className?: string;
 };
@@ -209,6 +222,9 @@ export function InspectorComboField({
   mono,
   nameOnHover,
   emptyLabel,
+  keepGroupOrder,
+  valueOnTrigger,
+  triggerAria,
   className,
 }: InspectorComboFieldProps) {
   const [open, setOpen] = React.useState(false);
@@ -242,18 +258,18 @@ export function InspectorComboField({
 
   const filtered = React.useMemo(() => rankOptions(options, search), [options, search]);
   const groups = React.useMemo(() => {
-    const order: string[] = [];
+    const order: string[] = keepGroupOrder ? [...new Set(options.map((o) => o.group ?? ''))] : [];
     const byGroup = new Map<string, InspectorComboOption[]>();
     for (const o of filtered) {
       const g = o.group ?? '';
       if (!byGroup.has(g)) {
         byGroup.set(g, []);
-        order.push(g);
+        if (!keepGroupOrder) order.push(g);
       }
       byGroup.get(g)!.push(o);
     }
-    return order.map((g) => ({ heading: g, items: byGroup.get(g)! }));
-  }, [filtered]);
+    return order.flatMap((g) => (byGroup.has(g) ? [{ heading: g, items: byGroup.get(g)! }] : []));
+  }, [filtered, keepGroupOrder, options]);
 
   const trimmed = search.trim();
   const showCustom =
@@ -282,12 +298,19 @@ export function InspectorComboField({
           role="combobox"
           id={triggerId}
           aria-label={ariaLabel}
+          {...triggerAria}
           aria-expanded={open}
           disabled={disabled}
           className={cn('h-8 w-full justify-between px-2 text-sm font-normal', className)}
         >
           <span className={cn('truncate', mono && !selectedLabelled && 'font-mono', !selected && !value && 'text-muted-foreground')}>
             {triggerText}
+            {valueOnTrigger && selectedLabelled && (
+              <>
+                {' '}
+                <span className="ms-1 font-mono text-[11px] text-muted-foreground">{value}</span>
+              </>
+            )}
           </span>
           <ChevronsUpDown className="ms-2 h-3.5 w-3.5 shrink-0 opacity-50" />
         </Button>
