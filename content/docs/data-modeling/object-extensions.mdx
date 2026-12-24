@@ -570,8 +570,8 @@ field type, a required field, validation rules, and new labels of the shipped fi
 - A field and a validation rule end in `__c`, and a rule takes no name that a package's rule holds.
 - A setting that would [stop people from signing up](#fields-on-the-sign-in-tables) is refused
   `400 VALIDATION_ERROR` at the save. A required field needs a default.
-- A formula, a default or a rule names no column the platform marks `internal`: the save is refused
-  `400 VALIDATION_ERROR` at that place.
+- A formula, a default or a rule names each field it reads, as in `record.email`, and none that the
+  platform marks `internal`: anything else is refused `400 VALIDATION_ERROR` at that place.
 
 The package's export carries the fields to another environment, with the permission sets and
 views that name them.

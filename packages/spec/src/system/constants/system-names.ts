@@ -76,8 +76,8 @@ export type SystemObjectName = typeof SystemObjectName[keyof typeof SystemObject
 /**
  * The sign-in tables that take added fields (ADR-0092 D2, ADR-0146 D3): from an
  * installed code package, and from the organization customization package, where
- * an administrator's go. The one list for the identity write guard, the save
- * gate of an object extension and Studio.
+ * an administrator's go. The one list for the identity write guard and the save
+ * gate of an object extension.
  */
 export const EXTENSIBLE_IDENTITY_OBJECTS = Object.freeze(
   [SystemObjectName.USER, SystemObjectName.ORGANIZATION] as const,

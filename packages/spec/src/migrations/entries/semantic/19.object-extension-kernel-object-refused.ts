@@ -3,7 +3,8 @@
 import type { SemanticMigration } from '../../types.js';
 
 // ADR-0146 D3 at the runtime `object_extension` doors (ruling 7652307414, Q2):
-// no kernel object is customizable in this version. The doors judged an
+// a kernel object takes no extension there, except Users and Organizations in
+// the organization customization package. The doors judged an
 // extension against the written package's dependency closure, which holds
 // every platform object, so any installed app's `.custom` pair could add a
 // column to `sys_user` or `sys_session`. An accept-set narrowing of the save,

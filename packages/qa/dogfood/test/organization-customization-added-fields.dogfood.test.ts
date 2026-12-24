@@ -174,6 +174,8 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
   it.each<[string, string, Extension, number]>([
     ['another sign-in table', ORG, { extend: 'sys_team', fields: { note__c: text() } }, 400],
     ['an app\'s object', ORG, { extend: 'p44447_note', fields: { note__c: text() } }, 400],
+    ['an object of a business package the platform delivers', ORG, { extend: 'sys_task', fields: { note__c: text() } }, 400],
+    ['an object of no package', ORG, { extend: 'loose_44447', fields: { note__c: text() } }, 400],
     ['a field without the suffix', ORG, { extend: USER, fields: { employee_number: text() } }, 400],
     ['a rule without the suffix', ORG, onUser({}, { validations: [rule('shape', "record.employee_number__c == 'x'")] }), 400],
     ['a shipped field declared again', ORG, { extend: USER, fields: { email: text({ required: true }) } }, 400],
@@ -184,10 +186,17 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     ['a formula over a column the platform never returns', ORG, {
       extend: USER, fields: { seen__c: { type: 'formula', label: 'Seen', returnType: 'text', expression: cel('record.dev_seed_credential') } },
     }, 400],
+    ['a formula with a computed member name', ORG, {
+      extend: USER, fields: { seen__c: { type: 'formula', label: 'Seen', returnType: 'text', expression: cel("record['em' + 'ail']") } },
+    }, 400],
     ['another writable package', OTHER, { extend: USER, fields: { employee_number: text() } }, 400],
-  ])('refused by the rule every package has: %s', async (_what, packageId, body, status) => {
+  ])('refused: %s', async (_what, packageId, body, status) => {
+    const { registry } = (await source.kernel.getServiceAsync('objectql')) as any;
+    if (body.extend === 'loose_44447') registry.registerObject({ name: body.extend, label: 'Loose', fields: { title: text() } });
+    expect(registry.getObject(body.extend), `${body.extend} is registered`).toBeDefined();
     const refused = await saveInto(source, admin, packageId, body);
     expect(refused.status, JSON.stringify(refused.body)).toBe(status);
+    if (body.extend !== USER) expect(errorOf(refused).message).toContain("takes fields and rules of 'sys_user' and 'sys_organization' only");
     if (packageId === OTHER) expect(errorOf(refused).message).toContain(`takes fields and rules from package '${ORG}' only`);
   });
 

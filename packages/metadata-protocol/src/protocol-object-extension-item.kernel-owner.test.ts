@@ -98,6 +98,21 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         expect(ask(ORG, 'sys_user', other)?.issues?.map((i) => i.path)).toEqual(['extend']);
     });
 
+    it.each([
+        ['a kernel object', 'sys_session'],
+        ['an object of a business package the platform delivers', 'sys_task'],
+        ['an app\'s object', 'todo_task'],
+        ['an object of no package', 'loose_thing'],
+    ])('the organization customization package takes its two objects and nothing else: %s', (_what, target) => {
+        const reg = { ...registry, getObject: (name: string) => (name === 'loose_thing' ? { name } : registry.getObject(name)) };
+        expect(ask(ORG, target, reg)).toMatchObject({
+            code: 'VALIDATION_ERROR', status: 400, issues: [{ path: 'extend' }],
+            message: expect.stringContaining("takes fields and rules of 'sys_user' and 'sys_organization' only"),
+        });
+        // CONTROL: the same object, the same registry, an app's pair.
+        if (target !== 'sys_session') expect(ask(PAIR, target, reg)).toBeUndefined();
+    });
+
     it.each<[string, Record<string, unknown>, string | undefined]>([
         ['a formula', { fields: { f__c: { type: 'formula', expression: { dialect: 'cel', source: 'record.seed_hash' } } } }, 'fields.f__c.expression.source'],
         ['a formula by key', { fields: { f__c: { type: 'formula', expression: "record['seed_hash']" } } }, 'fields.f__c.expression'],
@@ -114,6 +129,50 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         }) as Refusal;
         expect(refused?.issues?.map((i) => i.path)).toEqual(path && [path]);
         if (path) expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining("names 'seed_hash'") });
+    });
+
+    const askBody = (body: Record<string, unknown>, target = 'sys_user'): Refusal => objectExtensionItemRefusal('object_extension', {
+        item: { extend: target, ...body }, name: target, binding: ORG, registry: registry as never, scope: undefined,
+    }) as Refusal;
+    const formula = (expression: unknown) => ({ fields: { f__c: { type: 'formula', label: 'F', returnType: 'text', expression } } });
+    const cel = (source: string) => ({ dialect: 'cel', source });
+
+    it.each([
+        ["record['em' + 'ail']"],
+        ["previous['em' + 'ail']"],
+        ["record[?('em' + 'ail')]"],
+        ["['email'].map(k, record[k])[0]"],
+        ['[record].map(r, r.email)[0]'],
+        ['string(record)'],
+        ["record.exists(k, k == 'x')"],
+        ["record.manager__c['em' + 'ail']"],
+        ["record.email == '' ? '' : record[record.email]"],
+    ])('an expression of the package names each field it reads; a computed member name is refused here: %s', (source) => {
+        for (const target of ['sys_user', 'sys_organization']) {
+            const refused = askBody(formula(cel(source)), target);
+            expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, issues: [{ path: 'fields.f__c.expression.source' }] });
+            expect(refused!.message).toContain('names each field it reads, as in `record.email`');
+        }
+    });
+
+    it('the same in a default, a rule, and an expression written as a bare string', () => {
+        const source = "record['em' + 'ail']";
+        const condition = cel(`${source} == 'x'`);
+        expect(askBody({ fields: { f__c: { type: 'text', label: 'F', defaultValue: cel(source) } } })?.issues?.map((i) => i.path))
+            .toEqual(['fields.f__c.defaultValue.source']);
+        expect(askBody({ validations: [{ type: 'script', name: 'r__c', message: 'm', condition }] })?.issues?.map((i) => i.path))
+            .toEqual(['validations[0].condition.source']);
+        expect(askBody(formula(source))?.issues?.map((i) => i.path)).toEqual(['fields.f__c.expression']);
+    });
+
+    it.each([
+        ["record.email + ' ' + record['email']"],
+        ["has(record.email) && record.?email.orValue('') != ''"],
+        ["['a', 'b'].exists(k, k == record.email)"],
+        ["{'a': 'A'}[record.email]"],
+        ['record.tags__c[0]'],
+    ])('CONTROL: an expression that names its fields is taken: %s', (source) => {
+        expect(askBody(formula(cel(source)))).toBeUndefined();
     });
 
     it('CONTROL: an object of a business package the platform delivers (`project` scope) is admitted', () => {

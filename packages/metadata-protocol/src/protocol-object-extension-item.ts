@@ -50,7 +50,7 @@
 import { z } from 'zod';
 import { EXTENSION_FIELD_SUFFIX, ObjectExtensionSchema, extensionAccessKeys, isExtensionFieldName, objectDefaultVisibilityUnavailability, objectDefaultVisibilityUnavailableMessage } from '@objectstack/spec/data';
 import { MetadataProtectionFields, ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, customizationBasePackageId, isCustomerLayerPackage, isCustomizationPackage } from '@objectstack/spec/kernel';
-import { isExtensibleIdentityObject } from '@objectstack/spec/system';
+import { EXTENSIBLE_IDENTITY_OBJECTS, isExtensibleIdentityObject } from '@objectstack/spec/system';
 import { closureDependencyRemedy, narrowObjectsToPackageClosure } from '@objectstack/lint/runtime';
 import type { RuntimePackageScope } from '@objectstack/lint/runtime';
 import { judgeExtensionFieldSuffix, extensionFieldSuffixRefusalError } from './protocol-extension-field-suffix.js';
@@ -59,7 +59,7 @@ import { judgeExtensionArrangement, extensionArrangementRefusalError } from './p
 import type { MetadataIssueEntry } from './protocol.js';
 import { installedManifestsOf, isInstalledOrganizationCustomizationPackage, pairsOf } from '@objectstack/metadata-core';
 import { kernelPackageScopeIn } from './protocol-customization-package.js';
-import { internalColumnMention } from './protocol-extension-internal-column.js';
+import { extensionReadRefusal } from './protocol-extension-internal-column.js';
 import { extensionItemSignUpVerdict, extensionSignUpRefusalError } from './protocol-extension-sign-up-save.js';
 
 /** The metadata type of an object extension item. */
@@ -216,6 +216,11 @@ export interface ObjectExtensionItemSubject {
  *     `<ns>__<name>` key, while the registry files an extension under the
  *     name it is written with, so a folded spelling would open a second,
  *     phantom object beside the one it meant.
+ *  4a. The installed organization customization package extends the objects the
+ *     spec's `EXTENSIBLE_IDENTITY_OBJECTS` lists and nothing else: no other
+ *     platform object, whatever its package's scope, no object without a
+ *     package and no app's object (ADR-0146 D3, "The interface stage"). Asked
+ *     before 5, whose remedy, a declared dependency, this package cannot take.
  *  5. The target lies inside the written package's dependency closure — the
  *     package's own objects, its declared dependencies' and platform objects
  *     (`narrowObjectsToPackageClosure`, the one predicate), refused with the
@@ -265,8 +270,9 @@ export interface ObjectExtensionItemSubject {
  *     names its master), an object with no owner field. The registry fold
  *     would leave it unapplied; refused here so nothing is stored that the
  *     runtime does not serve.
- *  8b. The organization customization package names no column the platform
- *     declares `internal: true` ({@link internalColumnMention}).
+ *  8b. In the organization customization package an expression names each
+ *     field it reads, and nothing names a column another package declares
+ *     `internal: true` ({@link extensionReadRefusal}).
  *  9. Ruling 7411414171 (B): in a `.custom` package, a validation rule the
  *     extension adds may not carry the name of a rule another package ships
  *     for the target (the owner's and every other contributor's, as
@@ -331,6 +337,16 @@ export function objectExtensionItemRefusal(
                 `Object extension '${name}' extends '${target}', but that object is registered as '${object.name}': `
                 + `an extension is filed under the name it is written with, so '${target}' would open a second object `
                 + `beside '${object.name}'. Save it as '${object.name}', with \`extend\` set to '${object.name}'.`,
+                'extend',
+            );
+        }
+        // 4a.
+        if (!isExtensibleIdentityObject(target)
+            && isInstalledOrganizationCustomizationPackage(binding, (id) => registry.getPackage?.(id))) {
+            return refusal(
+                `Object extension '${name}' in package '${binding}': this package takes fields and rules of `
+                + `${EXTENSIBLE_IDENTITY_OBJECTS.map((o) => `'${o}'`).join(' and ')} only. Extend '${target}' in another `
+                + 'package: for an object an installed app ships, the app\'s paired `.custom` package.',
                 'extend',
             );
         }
@@ -407,15 +423,27 @@ export function objectExtensionItemRefusal(
     }
 
     // 8b.
-    const mention = registry && organizationCustomizationExtends(registry, target, binding)
-        ? internalColumnMention(item, ownerContributor?.definition ?? registry.getObject?.(target))
-        : undefined;
-    if (mention) {
-        return refusal(
-            `Object extension '${name}' in package '${binding}' names '${mention.column}', which object '${target}' `
-            + 'declares `internal: true`: its value is never returned to anyone. Use another field.',
-            mention.path,
+    if (registry && organizationCustomizationExtends(registry, target, binding)) {
+        const parsed = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse(item);
+        const read = extensionReadRefusal(
+            item,
+            parsed.success && isRecord(parsed.data) ? parsed.data : item,
+            [
+                ownerContributor?.definition ?? registry.getObject?.(target),
+                ...(registry.getObjectContributors?.(target) ?? []).filter((c) => c.packageId !== binding).map((c) => c.definition),
+            ],
         );
+        if (read) {
+            const what = `Object extension '${name}' in package '${binding}'`;
+            return refusal(
+                read.column !== undefined
+                    ? `${what} names '${read.column}', which object '${target}' declares \`internal: true\`: its value is `
+                        + 'never returned to anyone. Use another field.'
+                    : `${what}: an expression here names each field it reads, as in \`record.email\`. A computed member `
+                        + 'name, and `record` or `previous` used as a value, are refused.',
+                read.path,
+            );
+        }
     }
 
     // 9.

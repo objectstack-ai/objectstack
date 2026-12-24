@@ -107,7 +107,7 @@ export function isOrganizationCustomizationNamedFirst(type: unknown): boolean {
 /**
  * Whether what this package adds to another package's object is the customer's
  * own layer: a base's paired `.custom` package, or the organization
- * customization package. The customer's names are kept apart from every
+ * customization package, which is told by its id alone. The customer's names are kept apart from every
  * package's there: a field and a validation rule end in `__c`, and a rule
  * never replaces a package's rule. The one reading for the save gate and the
  * registry's fold.
