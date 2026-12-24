@@ -15,6 +15,7 @@ import '@testing-library/jest-dom/vitest';
 // The surface's reach loads these lazily; pay that load during collection (`check:test-source-alias`).
 import '@objectstack/lint';
 import '../../specApiSchemas';
+import '../metadata-admin/index';
 import '@object-ui/plugin-detail';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -159,9 +160,10 @@ it('the "All metadata" area draws it too: every page of the builder is in this f
 
 describe('Studio while the package reads sleep too (objectstack#44401)', () => {
   it.each([
-    ['a list', 'metadata/dashboard', 'metadata-customizations-failed'],
-    ['the overview', 'overview', 'studio-overview-load-failed'],
-  ])('%s: the waking line alone during the wait, its own line after it, and Retry clears that', async (_page, at, line) => {
+    // The area opens its page once the package list has answered or failed, so the page's own wait follows it.
+    ['a list', 'metadata/dashboard', 'metadata-customizations-failed', 75_000],
+    ['the overview', 'overview', 'studio-overview-load-failed', 15_000],
+  ])('%s: the waking line alone during the wait, its own line after it, and Retry clears that', async (_page, at, line, rest) => {
     systemUp = false;
     packagesSleep = true;
     renderStudio(1440, `/studio/${PACKAGE_ID}/${at}`);
@@ -173,7 +175,7 @@ describe('Studio while the package reads sleep too (objectstack#44401)', () => {
     expect(notice()).toHaveTextContent(/Waking up your system/);
     expect(toast.error).not.toHaveBeenCalled();
 
-    await pass(30_000);
+    for (let waited = 0; waited < rest; waited += 5_000) await pass(5_000);
     expect(screen.getByTestId(line)).toBeInTheDocument();
 
     systemUp = true;
