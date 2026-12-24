@@ -3831,6 +3831,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.jobPreview.inNow': 'in now',
   'engine.jobPreview.handler': 'Handler',
   'engine.jobPreview.noHandler': 'No handler bound — the job will be a no-op.',
+  'engine.jobPreview.switchedOff': 'Switched off, so no runs are scheduled.',
+  'engine.jobPreview.pull': 'Pulls data',
+  'engine.jobPreview.pullMapping': 'Field mapping',
+  'engine.jobPreview.pullNoMapping': 'No field mapping chosen, so there is nothing to pull.',
+  'engine.jobPreview.ownScript': 'Runs its own script.',
   // objectui#10862 (slice 2: the admin previews and the CEL lint advisories) —
   // the designer's own words in `AppPreview`, `BookPreview`,
   // `DatasourcePreview`, `EmailTemplatePreview`, `PermissionPreview`,

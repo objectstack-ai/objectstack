@@ -39,6 +39,7 @@ export * from './useActionEngine.js';
 // The ONE application of `useObjectLabel`'s action resolvers over the three
 // authored strings an action carries (label / confirmText / successMessage).
 export * from './useActionTextLocalizer.js';
+export * from './useRecordActionHold.js';
 export * from './useCapabilityGate.js';
 // The `SchemaRenderer` memo's `properties` evaluation, for an action container's
 // members, which are drawn without `SchemaRenderer` (objectui#10290).

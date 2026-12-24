@@ -29,7 +29,7 @@ import {
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
-import { isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import { isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
@@ -846,6 +846,24 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       setSaving(false);
     }
   }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
+
+  // objectstack#44855 — the page is told of lines not saved and of a save under
+  // way: its record actions wait, and leaving it (or its Edit) asks first.
+  useReportRecordChanges({
+    unsaved: dirty,
+    saving,
+    discard: () => {
+      setRows(original.map((r) => ({ ...r })));
+      setDirty(false);
+      // A refused save spoke of the lines dropped here.
+      setError(null);
+      // A re-read held for those lines runs now (objectui#10712 R3).
+      if (heldReloadRef.current) {
+        heldReloadRef.current = false;
+        setHeldReplay((n) => n + 1);
+      }
+    },
+  });
 
   // objectui#12082 — adding and removing a line are rows of the
   // affordance-to-grant map (`resolveAffordance` in `@object-ui/core`), asked
