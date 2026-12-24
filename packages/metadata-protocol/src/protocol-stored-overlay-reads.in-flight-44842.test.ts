@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // The protocol loads this package inside its bodies; loading it here keeps that out of a case's clock.
 import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
-import { META_OVERLAY_CACHE_TTL_ENV } from './meta-overlay-cache.js';
+import { META_OVERLAY_CACHE_DEFAULT_TTL_MS, META_OVERLAY_CACHE_TTL_ENV, retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
 type Row = Record<string, unknown>;
 type Middleware = (ctx: { object: string; operation: string }, next: () => Promise<void>) => Promise<void>;
@@ -65,13 +65,30 @@ function harness(rows: Row[], opts: { seam?: boolean; held?: boolean } = {}) {
             : Promise.resolve(apply()));
         await step(0);
     };
-    return { protocol, rows, sent, pending, write, ambient };
+    /**
+     * A save as the repository makes one: the row's statement settles inside the
+     * transaction, and other connections see `apply`'s row only at the commit.
+     * `commit` ends it; `within` runs after the statement, before the commit.
+     */
+    const save = async (apply: () => void, within?: () => Promise<void>) => {
+        let commit!: () => void;
+        const committed = new Promise<void>((resolve) => { commit = resolve; });
+        const answered = retireOverlayCacheOnRollback(engine, async () => {
+            await write(() => undefined);
+            await within?.();
+            await committed;
+            apply();
+        });
+        await settle();
+        return { commit: () => { commit(); return answered; } };
+    };
+    return { protocol, engine, rows, sent, pending, write, save, ambient };
 }
 
 /** Let every step that waits for nothing but promises run. */
 const settle = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 const READS = [
     ['one item\'s rows', (h: ReturnType<typeof harness>) => h.protocol.readItemActiveRows('page', 'home', true)],
@@ -108,6 +125,81 @@ describe.each(READS)('[#44842] %s: a read in flight is shared', (_label, read) =
         expect(labels(await before)).toEqual(['home']);
         expect(labels(await read(h))).toEqual(['renamed']);
         expect(h.sent).toHaveLength(2);
+    });
+
+    it('a read that starts after a commit sees the save, while a read sent before the commit is still in flight', async () => {
+        const h = harness([row('page', 'home')], { held: true });
+        const first = read(h); // the engine is wired before the save, as in a running server
+        await settle();
+        h.pending[0]!.answer();
+        await first;
+        const open = await h.save(() => { h.rows[0] = row('page', 'home', null, 'saved'); });
+        const before = read(h);
+        await settle();
+        expect(h.sent).toHaveLength(2);
+        await open.commit();
+        const after = read(h);
+        await settle();
+        expect(h.sent).toHaveLength(3);
+        // The older read ends first, and its rows answer its own caller alone.
+        h.pending[1]!.answer();
+        expect(labels(await before)).toEqual(['home']);
+        h.pending[2]!.answer();
+        expect(labels(await after)).toEqual(['saved']);
+        expect(labels(await read(h))).toEqual(['saved']);
+        expect(h.sent).toHaveLength(3);
+    });
+
+    it('a read that ended before the commit is not kept past it', async () => {
+        const h = harness([row('page', 'home')]);
+        await read(h);
+        const open = await h.save(() => { h.rows[0] = row('page', 'home', null, 'saved'); });
+        expect(labels(await read(h))).toEqual(['home']);
+        await open.commit();
+        const sent = h.sent.length;
+        expect(labels(await read(h))).toEqual(['saved']);
+        expect(labels(await read(h))).toEqual(['saved']);
+        expect(h.sent).toHaveLength(sent + 1);
+    });
+
+    it('a joined transaction that returns keeps the rows; the outer commit retires them', async () => {
+        const h = harness([row('page', 'home')]);
+        await read(h);
+        let inside = 0;
+        const open = await h.save(() => { h.rows[0] = row('page', 'home', null, 'saved'); }, async () => {
+            h.ambient.store = { transaction: {} };
+            await retireOverlayCacheOnRollback(h.engine, async () => {
+                await h.write(() => undefined);
+                await read(h);
+                inside = h.sent.length;
+            });
+            await read(h);
+            expect(h.sent).toHaveLength(inside);
+            h.ambient.store = undefined;
+        });
+        expect(inside).toBeGreaterThan(0);
+        await open.commit();
+        expect(labels(await read(h))).toEqual(['saved']);
+        expect(h.sent).toHaveLength(inside + 1);
+    });
+
+    it('a read older than the time bound is not waited for', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const h = harness([row('page', 'home')], { held: true });
+        const stuck = read(h);
+        await settle();
+        vi.setSystemTime(Date.now() + META_OVERLAY_CACHE_DEFAULT_TTL_MS);
+        const later = Promise.all([read(h), read(h)]);
+        await settle();
+        expect(h.sent).toHaveLength(2);
+        // The stuck read ends without dropping the one that replaced it.
+        h.pending[0]!.answer();
+        await stuck;
+        const third = read(h);
+        await settle();
+        expect(h.sent).toHaveLength(2);
+        h.pending[1]!.answer();
+        for (const rows of [...await later, await third]) expect(labels(rows)).toEqual(['home']);
     });
 
     it('a failed read fails every caller that waited, and is not kept', async () => {

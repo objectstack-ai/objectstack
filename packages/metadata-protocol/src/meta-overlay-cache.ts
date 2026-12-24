@@ -104,10 +104,13 @@
  *     bumped this cache, so a read landing inside the residue window fed the
  *     untimed registry a row this cache should already have retired — see
  *     `protocol.datasource-delete-prolongation.test.ts` for the measurement.
- *  4. **A transaction that does not commit** ({@link retireOverlayCacheOnRollback}):
- *     every transaction this package opens retires the cache when it fails
- *     after moving the generation, so the reads after it answer only
- *     committed rows.
+ *  4. **The end of a transaction that wrote** ({@link retireOverlayCacheOnRollback}):
+ *     every transaction this package opens retires the cache again when it
+ *     ends after moving the generation. The middleware (1) moves it when the
+ *     row's statement settles, which is before the commit: a read between the
+ *     two, on another connection, sees the old row under the new generation.
+ *     After a commit the reads answer the committed rows; after a failure they
+ *     answer only committed rows.
  *
  * ⚠️ **`metadata.changed` is NOT a trigger here, and #11633 §4's expectation
  * that it would be does not survive measurement.** That channel is published by
@@ -419,33 +422,49 @@ export function retireMetaOverlayCache(engine: unknown): number | undefined {
 
 /**
  * [ADR-0067 D2] Open a transaction — `open` is the call to
- * `engine.transaction(...)` — and, when it does not commit, retire every row
- * set this engine holds if the generation moved while it was open.
+ * `engine.transaction(...)` — and, when it ends, retire every row set this
+ * engine holds if the generation moved while it was open. The name is older
+ * than the second half of the rule: a commit retires too.
  *
- * The rule: after a transaction this package opened fails, every read answers
- * only committed rows — the list and by-name reads and the registry hydration
- * of `getMetaItems` alike — from the moment the rejection reaches the
- * protocol, before the caller that opened the transaction reads or answers
- * anything.
+ * The rule: once a transaction this package opened has ended, every read
+ * answers the committed rows — the list and by-name reads and the registry
+ * hydration of `getMetaItems` alike — before the caller that opened the
+ * transaction reads or answers anything.
  *
- * Every transaction this package opens is opened through here; one that
- * JOINED an outer transaction (ADR-0067 D2) retires on its own failure, and
- * again when the outer one fails, where that one is this package's too.
+ *   - **It failed.** A read inside it may have cached a row that was then
+ *     rolled back.
+ *   - **[#44842] It committed.** The generation moved when the row's statement
+ *     settled, and the row became visible to other connections only now. A read
+ *     that began in between holds the old row under the generation a caller
+ *     after the commit would ask with, finished in the cache or still in flight
+ *     ({@link shareOverlayRead}).
  *
- * Retires only when the generation moved, so a failed transaction that wrote
- * no `sys_metadata` row costs the cache nothing. A commit retires nothing. The
- * error is rethrown as it came.
+ * Every transaction this package opens is opened through here. One that JOINED
+ * an outer transaction (ADR-0067 D2) commits nothing when it returns, so it
+ * retires nothing then; the outer one does at its commit, where that one is
+ * this package's too. A joined one that fails retires on its own failure, and
+ * the outer one again when it ends.
+ *
+ * Retires only when the generation moved, so a transaction that wrote no
+ * `sys_metadata` row costs the cache nothing. The error is rethrown as it came.
  */
 export async function retireOverlayCacheOnRollback<T>(engine: unknown, open: () => Promise<T>): Promise<T> {
   const covered = engine !== null && typeof engine === 'object';
   const opened = covered ? overlayWriteStates.get(engine)?.gen : undefined;
-  try {
-    return await open();
-  } catch (e) {
+  const joined = covered && insideTransaction(engine);
+  const retireIfMoved = () => {
     const state = covered ? overlayWriteStates.get(engine) : undefined;
     if (state && state.gen !== opened) advance(state);
+  };
+  let result: T;
+  try {
+    result = await open();
+  } catch (e) {
+    retireIfMoved();
     throw e;
   }
+  if (!joined) retireIfMoved();
+  return result;
 }
 
 /**
@@ -620,6 +639,8 @@ export function writeMetaOverlayCache(
 
 /** A store read in flight, and the callers waiting for it. */
 interface SharedOverlayRead {
+  /** When the read was sent. */
+  startedAt: number;
   /** Settles as the read does. */
   done: Promise<unknown[]>;
   /** How many callers beside the first wait for it. */
@@ -644,11 +665,13 @@ function insideTransaction(engine: object): boolean {
  * [#44842] Run `read`, or wait for the same read when one is in flight.
  *
  * `epoch` is the caller's own generation reading, taken before this call. It is
- * part of the key: a write that settles moves the generation, so a caller that
- * arrives after it never waits for a read that started before it. The read is
- * dropped the moment it settles, on an error too, and its error reaches every
- * waiter. Each waiter is handed its own clone; rows that do not clone are read
- * again.
+ * part of the key. The generation moves when a write settles and again when the
+ * transaction it ran in commits ({@link retireOverlayCacheOnRollback}), so a
+ * caller that arrives after either never waits for a read that started before
+ * it. The read is dropped the moment it settles, on an error too, and its error
+ * reaches every waiter. Each waiter is handed its own clone; rows that do not
+ * clone are read again. A read older than the cache's time bound is not waited
+ * for: the next caller sends its own, and later callers wait for that one.
  *
  * `undefined` for `epoch` (the cache is off, or this engine cannot license it)
  * shares nothing. Neither does a call inside a transaction: its read sees rows
@@ -666,12 +689,12 @@ export async function shareOverlayRead<R>(
   sharedOverlayReads.set(engine, inFlight);
   const id = JSON.stringify([epoch, key]);
   const running = inFlight.get(id);
-  if (running !== undefined) {
+  if (running !== undefined && Date.now() - running.startedAt < metaOverlayCacheTtlMs()) {
     running.waiters += 1;
     await running.done;
     return ((running.copy && cloneRecords(running.copy)) as R[] | undefined) ?? read();
   }
-  const shared: SharedOverlayRead = { done: Promise.resolve([]), waiters: 0, copy: undefined };
+  const shared: SharedOverlayRead = { startedAt: Date.now(), done: Promise.resolve([]), waiters: 0, copy: undefined };
   inFlight.set(id, shared);
   const own = (async () => {
     try {
@@ -679,7 +702,7 @@ export async function shareOverlayRead<R>(
       if (shared.waiters > 0) shared.copy = cloneRecords(rows);
       return rows;
     } finally {
-      inFlight.delete(id);
+      if (inFlight.get(id) === shared) inFlight.delete(id);
     }
   })();
   shared.done = own;
