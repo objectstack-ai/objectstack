@@ -220,7 +220,7 @@ describe('[#6943] batch and upsert re-seed a stale autonumber counter', () => {
         [{ organization_id: 'orgA', title: 't1' }, { organization_id: 'orgA', title: 't2' }],
         { transaction: trx } as any,
       ));
-    expect(created.map((r) => r.case_number)).toEqual(['CASE-00003', 'CASE-00004']);
+    expect(created.map((r: any) => r.case_number)).toEqual(['CASE-00003', 'CASE-00004']);
     expect(await lastValue('orgA')).toBe(4);
   });
 
