@@ -206,7 +206,8 @@ describe('import and REST writes convert through the same engine path', () => {
 
   it('a settings service without getMany is asked key by key, and converts alike', async () => {
     await bootKernel(true, false);
-    await protocol().createData({ object: OBJECT, data: { ref: 'k', currency_code: 'USD', invoice_date: '2026-03-15', amount: 10000 }, context: { userId: 'u1', tenantId: 'org_a' } });
+    // The context carries its zone, as a request's does, so the projection's own two reads are all that is asked.
+    await protocol().createData({ object: OBJECT, data: { ref: 'k', currency_code: 'USD', invoice_date: '2026-03-15', amount: 10000 }, context: { userId: 'u1', tenantId: 'org_a', timezone: 'UTC' } });
     expect(storedByRef('k')).toMatchObject({ amount_home: 71994.24, amount_rate: 0.1389 });
     expect(settingsAsked).toEqual([
       { ns: 'localization', key: 'currency', tenantId: 'org_a' },

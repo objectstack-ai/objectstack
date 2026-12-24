@@ -98,6 +98,18 @@ export type ConnectorPullRefusalReason =
      */
     | 'sync_purge_running'
     /**
+     * [ADR-0153 D2] Another pull of the mapping in the organization is running
+     * (`./sync-lease.ts`). Refused before anything is read, and no run record is
+     * written: {@link ConnectorPullError.runId} names the run that is.
+     */
+    | 'pull_running'
+    /**
+     * [ADR-0153 D2] The lock that keeps two runs apart did not answer, so the
+     * pull did not start; or it was lost or stayed busy while the pull ran, so
+     * the pull stopped before its next batch.
+     */
+    | 'sync_lease_unavailable'
+    /**
      * [ADR-0153 D7] The run record (`sys_sync_run`) failed the pull, in one of
      * four places. Before any read, so nothing was read: the run row could not
      * be opened (before the mapping is read), could not be told what the pull
@@ -118,9 +130,11 @@ export class ConnectorPullError extends Error {
     readonly status: number;
     readonly reason: ConnectorPullRefusalReason;
     readonly mapping: string;
+    /** `pull_running` / `sync_purge_running`: the `sys_sync_run` id of the run in the way, where its row is known. */
+    readonly runId?: string;
 
     constructor(
-        init: { code: string; status: number; reason: ConnectorPullRefusalReason; mapping: string },
+        init: { code: string; status: number; reason: ConnectorPullRefusalReason; mapping: string; runId?: string },
         message: string,
     ) {
         super(message);
@@ -129,6 +143,7 @@ export class ConnectorPullError extends Error {
         this.status = init.status;
         this.reason = init.reason;
         this.mapping = init.mapping;
+        if (init.runId !== undefined) this.runId = init.runId;
     }
 }
 

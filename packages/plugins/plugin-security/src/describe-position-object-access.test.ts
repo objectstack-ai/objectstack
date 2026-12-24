@@ -37,9 +37,12 @@ function set(
 
 const SETS: PermissionSet[] = [
   // The member baseline: reads notes only.
-  set('member_default', { note: { allowRead: true } }),
-  // Bound to everyone: reads accounts, own records.
-  set('everyone_reader', { account: { allowRead: true, readScope: 'own' } }),
+  set('member_default', { note: { allowRead: true }, memo: { allowRead: true, writeScope: 'unit' } }),
+  // Bound to everyone: reads accounts, own records, and states a write depth there with no write; edits memos.
+  set('everyone_reader', { account: { allowRead: true, readScope: 'own', writeScope: 'org' }, memo: { allowRead: true, allowEdit: true } }),
+  // Reads and states a write depth, grants no write.
+  set('memo_claim', { memo: { allowRead: true, readScope: 'unit', writeScope: 'org' } }),
+  set('memo_edit', { memo: { allowRead: true, allowEdit: true } }),
   set('crm_sales_user', {
     account: { allowRead: true, allowCreate: true, allowEdit: true, readScope: 'unit', writeScope: 'own' },
     opportunity: { allowRead: true, allowEdit: true, allowExport: true },
@@ -64,6 +67,8 @@ const POSITIONS = [
   { name: 'sales_rep', permissionSets: ['crm_sales_user', 'wide_reader'] },
   { name: 'sales_manager', permissionSets: ['crm_sales_user', 'forecasting', 'auditor'] },
   { name: 'switched_off', permissionSets: ['forecasting'] },
+  { name: 'memo_claimant', permissionSets: ['memo_claim'] },
+  { name: 'memo_owner', permissionSets: ['memo_claim', 'memo_edit'] },
 ];
 
 /** The registered objects: `forecast` is private (`access.default: 'private'`). */
@@ -86,6 +91,7 @@ const OBJECTS = [
     },
   },
   { name: 'note', fields: {} },
+  { name: 'memo', fields: {} },
   { name: 'forecast', fields: {}, access: { default: 'private' } },
 ];
 
@@ -216,6 +222,18 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
     expect(entry(rep, 'note')).toMatchObject({ writeScope: null });
   });
 
+  it('a write depth counts beside a write the position itself or the everyone anchor grants (`record-depth.ts`)', async () => {
+    const { svc } = await boot();
+    const claimant = await svc.describePositionObjectAccess!('memo_claimant', { includeEveryone: true }, ADMIN);
+    expect(entry(claimant, 'memo')).toMatchObject({ allowEdit: true, readScope: 'unit', writeScope: 'org' });
+    // The anchor's own write grant stands beside the member baseline's depth.
+    expect(entry(await svc.describePositionObjectAccess!('everyone', {}, ADMIN), 'memo')).toMatchObject({ allowEdit: true, writeScope: 'unit' });
+    // The position's write grant does not stand beside the anchor's depth.
+    expect(entry(await svc.describePositionObjectAccess!('sales_rep', { includeEveryone: true }, ADMIN), 'account')).toMatchObject({ allowEdit: true, writeScope: 'own' });
+    const owner = await svc.describePositionObjectAccess!('memo_owner', {}, ADMIN);
+    expect(entry(owner, 'memo')).toMatchObject({ allowEdit: true, readScope: 'unit', writeScope: 'org' });
+  });
+
   it('includeEveryone adds the everyone anchor and the member baseline, each with its origin', async () => {
     const { svc } = await boot();
     const out = await svc.describePositionObjectAccess!('switched_off', { includeEveryone: true }, ADMIN);
@@ -224,7 +242,7 @@ describe('[#41279] describePositionObjectAccess — what one position grants, pe
       { name: 'everyone_reader', via: 'everyone' },
       { name: 'member_default', via: 'baseline' },
     ]);
-    expect(out.objects.map((o) => o.object)).toEqual(['account', 'note']);
+    expect(out.objects.map((o) => o.object)).toEqual(['account', 'memo', 'note']);
     // The anchor itself is never widened, and always carries the member baseline.
     for (const includeEveryone of [true, false]) {
       const anchor = await svc.describePositionObjectAccess!('everyone', { includeEveryone }, ADMIN);

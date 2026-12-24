@@ -60,6 +60,8 @@ export interface SyncRunCounts {
     refused: number;
     /** [ADR-0153 D3] Rows marked deleted at the source; absent counts none. */
     marked?: number;
+    /** [ADR-0153 D3] Rows whose mark was cleared: the source has them again; absent counts none. */
+    cleared?: number;
 }
 
 export interface SyncRunEnd {
@@ -142,10 +144,17 @@ export interface SyncRunLedger {
      */
     runningPurge?(scope: SyncRunScope, targetObject: string): Promise<string | undefined>;
     /**
-     * Write a `running` row, with the job run that drove it when one did;
-     * answer its id and the organization it was stored with.
+     * [ADR-0153 D2] The open run of `scope`'s mapping, a pull or a purge of its
+     * rows: what holds the run lease a second run found busy
+     * (`./sync-lease.ts`). Optional: without it the refusal names no run.
      */
-    open(scope: SyncRunScope, startedAt: Date, origin?: SyncRunOrigin): Promise<SyncRunOpened>;
+    openRun?(scope: SyncRunScope): Promise<{ id: string; purge: boolean } | undefined>;
+    /**
+     * Write a `running` row, with the job run that drove it when one did, and
+     * the target once the mapping is known; answer its id and the organization
+     * it was stored with.
+     */
+    open(scope: SyncRunScope, startedAt: Date, origin?: SyncRunOrigin, targetObject?: string): Promise<SyncRunOpened>;
     /** Say what the run reads, once the mapping's source is known. */
     describe(runId: string, description: SyncRunDescription): Promise<void>;
     /** The position the latest committed run of `scope` stored, if any. */
@@ -236,12 +245,14 @@ const text = (v: unknown): string | undefined => (typeof v === 'string' && v.len
 export class ObjectStoreSyncRunLedger implements SyncRunLedger {
     constructor(private readonly engine: SyncRunLedgerEngine) {}
 
-    async open(scope: SyncRunScope, startedAt: Date, origin?: SyncRunOrigin): Promise<SyncRunOpened> {
+    async open(scope: SyncRunScope, startedAt: Date, origin?: SyncRunOrigin, targetObject?: string): Promise<SyncRunOpened> {
         const id = nextSyncRunId();
         await this.engine.insert(SYNC_RUN_OBJECT, {
             id,
             organization_id: scope.organizationId ?? null,
             mapping: scope.mapping,
+            mapping_package: scope.mappingPackage ?? null,
+            target_object: targetObject ?? null,
             job_run_id: origin?.jobRunId ?? null,
             trigger: origin?.trigger ?? null,
             status: 'running',
@@ -272,6 +283,18 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             mapping_package: d.mappingPackage ?? null,
             target_object: d.targetObject ?? null,
         }, { where: { id: runId }, context: SYSTEM_CONTEXT });
+    }
+
+    async openRun(scope: SyncRunScope): Promise<{ id: string; purge: boolean } | undefined> {
+        const row = rowsOf(await this.engine.find(SYNC_RUN_OBJECT, {
+            where: { ...scopeWhere(scope), target_object: { $null: false }, status: 'running' },
+            // An older one is a row a stopped server left: the lease is the newest run's.
+            orderBy: [{ field: 'started_at', order: 'desc' }],
+            limit: 1,
+            fields: ['id', 'operation'],
+            context: SYSTEM_CONTEXT,
+        }))[0];
+        return row ? { id: String(row.id), purge: row.operation === 'purge' } : undefined;
     }
 
     async runningPurge(scope: SyncRunScope, targetObject: string): Promise<string | undefined> {
@@ -377,6 +400,7 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             updated_count: end.counts.updated,
             refused_count: end.counts.refused,
             marked_deleted_count: end.counts.marked ?? 0,
+            cleared_deleted_count: end.counts.cleared ?? 0,
             deletes: end.deletes ?? null,
             skipped_null_watermark: end.skippedNullWatermark ?? null,
             drift: end.drift ?? null,

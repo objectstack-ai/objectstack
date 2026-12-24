@@ -72,6 +72,7 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
     let unsubscribeWriteWarning: (() => void) | undefined;
     let unsubscribeSaveAdvisory: (() => void) | undefined;
     let unsubscribeMetadataReadWarning: (() => void) | undefined;
+    const readWarningToasts: Array<string | number> = [];
 
     // Expose window.__objectui.{pendingRequests,idle,whenIdle} so an automated
     // (AI) browser driver has one "is the app settled?" predicate (ADR-0054 C5).
@@ -125,7 +126,8 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
         // deployment stays quiet. `t` rides the same ref as the two channels
         // above, and for the same reason.
         unsubscribeMetadataReadWarning = a.onMetadataReadWarning((ev) => {
-          emitMetadataReadWarning(ev, tRef.current as TranslateFn, toast);
+          const id = emitMetadataReadWarning(ev, tRef.current as TranslateFn, toast);
+          if (id !== undefined) readWarningToasts.push(id);
         });
 
         await readBootDiscovery({
@@ -159,6 +161,10 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
       unsubscribeWriteWarning?.();
       unsubscribeSaveAdvisory?.();
       unsubscribeMetadataReadWarning?.();
+      // The warning is about the page this provider served. When the session
+      // ends, the same 401 that raised it takes the visitor to the login page,
+      // where it would cover the sign-in card.
+      for (const id of readWarningToasts) toast.dismiss(id);
     };
   }, [externalAdapter, connectAttempt]);
 

@@ -48,6 +48,8 @@ import { bootShowcase } from './showcase-boot.js';
 const SYS = { isSystem: true } as const;
 const rowsOf = (r: any): any[] => (Array.isArray(r) ? r : Array.isArray(r?.records) ? r.records : []);
 const REDIRECT_URI = 'http://127.0.0.1:33418/callback';
+/** The name the client registers itself under; its writes' ledger rows carry it (#42850). */
+const CLIENT_NAME = 'fwd probe';
 const ai = (d: string) => ({ exposed: true, description: d });
 const FULL_SCOPE = 'openid profile email offline_access data:read data:write actions:execute';
 const READ_SCOPE = 'openid profile email offline_access data:read actions:execute';
@@ -133,7 +135,7 @@ describe('[#28367] an OAuth-connected agent and api actions: the two flipped cel
     const resource = authSvc.getMcpResourceUrl();
     const reg = await stack.api('/auth/oauth2/register', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ client_name: 'fwd probe', redirect_uris: [REDIRECT_URI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope }),
+      body: JSON.stringify({ client_name: CLIENT_NAME, redirect_uris: [REDIRECT_URI], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope }),
     });
     const regBody: any = await reg.json();
     expect(reg.status, JSON.stringify(regBody)).toBe(201);
@@ -217,7 +219,7 @@ describe('[#28367] an OAuth-connected agent and api actions: the two flipped cel
 
     expect(r.isError, JSON.stringify(r.body)).toBe(false);
     expect(await rowName()).toBe('patched');
-    expect(await agentWriteAttribution('probe_fwd_thing', recordId)).toEqual({ performed_by: clientId, on_behalf_of: adminId });
+    expect(await agentWriteAttribution('probe_fwd_thing', recordId)).toEqual({ performed_by: clientId, performed_by_client_name: CLIENT_NAME, on_behalf_of: adminId });
   });
 
   it('oauth × identity: the agent\'s identity write is served for the delegating user, attributed to both, from a view that leaves no session of record', async () => {
@@ -229,7 +231,7 @@ describe('[#28367] an OAuth-connected agent and api actions: the two flipped cel
     const me = rowsOf(await ql.find('sys_user', { where: { id: adminId }, limit: 1 }, { context: SYS }))[0];
     expect(me?.name).toBe('Renamed By Agent');
     expect(await sessionCount()).toBe(before);
-    expect(await agentWriteAttribution('sys_user', adminId)).toEqual({ performed_by: clientId, on_behalf_of: adminId });
+    expect(await agentWriteAttribution('sys_user', adminId)).toEqual({ performed_by: clientId, performed_by_client_name: CLIENT_NAME, on_behalf_of: adminId });
     // No credential header rides back in the tool result.
     expect(r.text).not.toMatch(/set-auth-token|set-cookie|set-admin-session-token/i);
   });
@@ -242,7 +244,7 @@ describe('[#28367] an OAuth-connected agent and api actions: the two flipped cel
     expect(r.isError, JSON.stringify(r.body)).toBe(false);
     expect(await isBanned(banTarget)).toBe(true);
     expect(await sessionCount()).toBeLessThanOrEqual(before);
-    expect(await agentWriteAttribution('sys_user', banTarget)).toEqual({ performed_by: clientId, on_behalf_of: adminId });
+    expect(await agentWriteAttribution('sys_user', banTarget)).toEqual({ performed_by: clientId, performed_by_client_name: CLIENT_NAME, on_behalf_of: adminId });
   });
 
   // An `api` action's method is POST, PATCH, PUT or DELETE (the action schema

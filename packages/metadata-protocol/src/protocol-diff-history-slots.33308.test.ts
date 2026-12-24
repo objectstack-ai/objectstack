@@ -187,7 +187,7 @@ describe('diffMetaItem reads one holder\'s versions of a by-package name (#33308
 
     it('?package= on a type not stored per package is refused 400 VALIDATION_ERROR naming the parameter', async () => {
         const { host, reads } = fakeHost({ candidates: [] });
-        const err = await refusalOf(host.diffMetaItem({ type: 'view', name: 'any_view', packageId: ALPHA }));
+        const err = await refusalOf(host.diffMetaItem({ type: 'capability', name: 'any_capability', packageId: ALPHA }));
         expect(err?.code).toBe('VALIDATION_ERROR');
         expect(err.status).toBe(400);
         expect(err.param).toBe('package');

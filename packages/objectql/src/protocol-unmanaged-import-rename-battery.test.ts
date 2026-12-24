@@ -14,6 +14,11 @@
  * body, imported into `com.qa.dupdst` under namespace `dupdst`, and the stored
  * rows are compared with the rows the duplicate of the same package stores.
  *
+ * One difference is meant (#43947): a duplicate stands beside its original, so
+ * a flow that starts by itself arrives switched off in it, while an import
+ * keeps the status the flow was written with. {@link flowsArriveOff} states it
+ * by name, and everything else of such a flow is equal.
+ *
  * Where the duplicate reports an item in `failed[]` and copies the rest, the
  * import refuses the whole install before anything is written (`INVALID_REQUEST`
  * / 400, every refused item named, with the remedy "then install again"): an
@@ -451,6 +456,18 @@ function expectNothingWritten(h: Harness): void {
  */
 const TWO_DOOR_PARITY_TIMEOUT_MS = 15_000;
 
+/**
+ * The import's items as the duplicate stores them: each flow named in `flows`,
+ * and no other item, with `status: 'obsolete'` in place of its own.
+ */
+const flowsArriveOff = (items: Record<string, unknown>, flows: string[]): Record<string, unknown> => ({
+    ...items,
+    ...Object.fromEntries(flows.map((key) => {
+        expect(items[key], `${key} is not stored`).toBeDefined();
+        return [key, { ...(items[key] as Record<string, unknown>), status: 'obsolete' }];
+    })),
+});
+
 describe('[#30794] the duplicate battery, replayed through the unmanaged import into `targetNamespace`', () => {
     describe('the copy: both doors store the same items', () => {
         it('names in step: every object, view item, form action and field rule the duplicate copies', { timeout: TWO_DOOR_PARITY_TIMEOUT_MS }, async () => {
@@ -500,7 +517,8 @@ describe('[#30794] the duplicate battery, replayed through the unmanaged import 
 
             expect(dup.res.failed).toEqual([]);
             expect(imp.error).toBeUndefined();
-            expect(itemsOf(imp.h, Q)).toEqual(itemsOf(dup.h, Q));
+            expect(itemsOf(dup.h, Q)).toEqual(flowsArriveOff(itemsOf(imp.h, Q), ['flow/dupdst_on_ticket']));
+            expect(storedBody(imp.h, 'flow', 'dupdst_on_ticket', Q).status).not.toBe('obsolete');
 
             expect(Object.keys(itemsOf(imp.h, Q))).toEqual([
                 'flow/dupdst_on_ticket',

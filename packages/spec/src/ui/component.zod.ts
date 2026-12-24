@@ -7513,7 +7513,7 @@ export const ObjectFormPropsSchema = lazySchema(() => strictObject({
   submitBehavior: FormViewSchema.shape.submitBehavior
     .describe("What happens after a successful submit — the same block a form view's `submitBehavior` declares: `{ kind: 'thank-you', title?, message? }`, `{ kind: 'redirect', url, delayMs? }` (a relative `url`, interpolating declared record fields as `{{record.field_name}}`), `{ kind: 'continue' }` or `{ kind: 'next-record' }`. Takes precedence over `navigateOnSuccess` and `resetOnSuccess`"),
   successMessage: I18nLabelSchema.optional().describe('Toast message on successful submit'),
-  resetOnSuccess: z.boolean().optional().describe('Reset the form after a successful submit'),
+  resetOnSuccess: z.boolean().optional().describe("`true` clears a create form after a save, for another entry, when it declares no `submitBehavior`. Left out, a `mode: 'create'` form placed in a page clears as well and shows a line naming the new record, unless it declares `submitBehavior` or `navigateOnSuccess`; a tabbed form reads neither, so it clears then too. `false` keeps the saved values. A `formType` 'drawer' or 'modal' form does not read this key"),
   /**
    * [#21464] Typed to the read: `resolveSuccessNavigate` (called from both
    * form renderers' submit paths; read points recorded in

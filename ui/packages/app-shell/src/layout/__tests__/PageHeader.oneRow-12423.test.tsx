@@ -10,12 +10,22 @@
  * objectui#12423 — the console page header is ONE row from the `sm`
  * breakpoint up: icon, title, then the description behind a hairline divider,
  * actions on the right. Nothing is drawn beneath the title.
+ *
+ * That is the header in a window under 768px. From there up the page bar takes
+ * its place (objectstack#43766, `PageHeader.pageBar-43766.test.tsx`), so the
+ * window here is 700px wide.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { PageHeader } from '../PageHeader';
+
+const realWidth = window.innerWidth;
+const setWindowWidth = (value: number) =>
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+beforeEach(() => setWindowWidth(700));
+afterEach(() => setWindowWidth(realWidth));
 
 describe('PageHeader is one row (objectui#12423)', () => {
   it('the title and the description are siblings in one flex row, with no block under the title', () => {

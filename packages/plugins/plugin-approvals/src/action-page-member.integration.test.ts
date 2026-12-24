@@ -641,6 +641,7 @@ describe('a link is spent by a decision and by nothing else', () => {
     const { approve, reject } = await svc.issueActionTokens(requestId, APPROVER);
     const page = renderResultPage('refused', (await svc.getRequest(requestId, SYSTEM))!);
 
+    const warn = vi.spyOn((svc as any).logger, 'warn').mockImplementation(() => {});
     const member = await snapshot(await svc.handleActionPage(postRequest(tokenForm(approve))));
     expect(member.status).toBe(200);
     expect(text(member)).toBe(page);
@@ -648,6 +649,11 @@ describe('a link is spent by a decision and by nothing else', () => {
     expect(await statusOf(requestId)).toBe('pending');
     expect(await decisionsOf(requestId)).toEqual([]);
     expect(await consumedOf(objectql, requestId)).toEqual([null, null]);
+    // The page gives no reason, so the log does: once per refused click, and never the token.
+    const refusals = warn.mock.calls.filter(([message]) => String(message).includes('through an approval link was refused'));
+    expect(refusals.map(([, meta]) => meta)).toEqual([1, 2].map(() => (
+      { request: requestId, action: 'approve', refusal: expect.stringMatching(/^FORBIDDEN\b/) })));
+    expect(JSON.stringify(refusals)).not.toContain(approve);
     // The other link still decides: a rejection approves nothing.
     await svc.handleActionPage(postRequest(rejectForm(reject)));
     expect(await statusOf(requestId)).toBe('rejected');

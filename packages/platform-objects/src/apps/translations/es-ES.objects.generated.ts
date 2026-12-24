@@ -1784,7 +1784,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Nombre",
-        help: "El nombre de la vista de calendario cuando se creó el enlace; las aplicaciones de calendario lo muestran como nombre del calendario."
+        help: "El nombre de la vista de calendario en el idioma de la persona a la que pertenece este enlace; las aplicaciones de calendario lo muestran como nombre del calendario."
       },
       object_name: {
         label: "Objeto",

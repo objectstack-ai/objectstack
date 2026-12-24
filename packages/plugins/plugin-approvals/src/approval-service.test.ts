@@ -14,7 +14,7 @@ import { APPROVAL_REVISE_NODE_TYPE, templateSlotSource } from '@objectstack/spec
 import { APPROVAL_DECIDER_CREDENTIAL } from '@objectstack/spec/contracts';
 import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
-  slotLabelSourceOf,
+  requestVisibilitySourceOf, slotLabelSourceOf,
 } from './approval-service.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
@@ -22,6 +22,7 @@ import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import { approvalOrgScope } from './approval-service/organization-scope.js';
 import { approvalNotice } from './approval-service/notice.js';
 import { approvalNotificationText } from './approval-notification-text.js';
 import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
@@ -2088,7 +2089,9 @@ describe('ApprovalService (node era)', () => {
 
     it('refuses a user who is provably a member of other organizations only, in the same words as a missing user', async () => {
       putAccounts(engine, { id: 'u_other' });
-      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u_other', organization_id: 't2' }];
+      engine._tables['sys_member'] = [
+        { id: 'm1', user_id: 'u_other', organization_id: 't2' }, { id: 'm2', user_id: 'u9', organization_id: 't1' },
+      ];
       const id = await openOn(['u9']);
       const missing = await svc.reassign(id, { actorId: 'u9', to: 'u_missing' }, asUser('u9')).catch((e: Error) => e.message);
       const elsewhere = await svc.reassign(id, { actorId: 'u9', to: 'u_other' }, asUser('u9')).catch((e: Error) => e.message);
@@ -2141,12 +2144,17 @@ describe('ApprovalService (node era)', () => {
       expect(targetLookups(reads)).toEqual([]);
     });
 
-    it('moves the slot to a user id of a member here, and to one with no membership rows at all (no tenancy fact, as the sibling screens read it)', async () => {
+    it('moves the slot to a user id of a member here, and where the deployment keeps no memberships to any account', async () => {
       putAccounts(engine, { id: 'u7' }, { id: 'u8' });
-      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u7', organization_id: 't1' }, { id: 'm2', user_id: 'u7', organization_id: 't2' }];
       const id = await openOn(['u9', 'u2']);
+      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u7', organization_id: 't1' }, { id: 'm2', user_id: 'u7', organization_id: 't2' }];
+      await expectRefusedUnchanged(
+        id, svc.reassign(id, { actorId: 'u2', to: 'u8' }, asUser('u2')),
+        /^VALIDATION_FAILED: cannot reassign to 'u8' — it names no user in this request's organization\./, ['u9', 'u2'],
+      );
       const first = await svc.reassign(id, { actorId: 'u9', to: 'u7' }, asUser('u9'));
       expect(first.request.pending_approvers).toEqual(['u7', 'u2']);
+      engine._tables['sys_member'] = [];
       const second = await svc.reassign(id, { actorId: 'u2', to: 'u8' }, asUser('u2'));
       expect(second.request.pending_approvers).toEqual(['u7', 'u8']);
       expect(emitted.filter(e => e.topic === 'approval.reassigned').map(e => e.audience)).toEqual([['u7'], ['u8']]);
@@ -2770,7 +2778,10 @@ describe('ApprovalService (node era)', () => {
 
     it('keeps the slate when escalateTo is a user whose only membership is another organization', async () => {
       putAccounts(engine, { id: 'u_far' });
-      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'u_far', organization_id: 't2' }];
+      engine._tables['sys_member'] = [
+        { id: 'm1', user_id: 'u_far', organization_id: 't2' },
+        ...['u9', 'u2'].map((user) => ({ id: `m_${user}`, user_id: user, organization_id: 't1' })),
+      ];
       const id = await overdueReassign('u_far');
       await expectKeptAndNotified(id, 'u_far', 'it names no user in this request\'s organization.');
     });
@@ -2801,7 +2812,9 @@ describe('ApprovalService (node era)', () => {
 
     it('still reassigns to an account\'s user id, its email, and a position:<p> someone holds here', async () => {
       putAccounts(engine, { id: 'boss', email: 'boss@example.com' });
-      engine._tables['sys_member'] = [{ id: 'm1', user_id: 'boss', organization_id: 't1' }];
+      engine._tables['sys_member'] = [
+        { id: 'm1', user_id: 'boss', organization_id: 't1' }, { id: 'm2', user_id: 'u5', organization_id: 't1' },
+      ];
       engine._tables['sys_user_position'] = [
         { id: 'up1', user_id: 'u5', position: 'finance', organization_id: 't1' },
       ];
@@ -5745,12 +5758,12 @@ describe('ApprovalService — authorizeSchemaRead delegate (ADR-0106, decision 6
     const svc = await seed();
     // The door and the delegate read ONE rule, `participantProbes`.
     const probes = vi.spyOn(svc as any, 'participantProbes');
-    await (svc as any).visibleRequestIds(as('u9'), 't1');
+    await (svc as any).visibleRequestIds(as('u9'), approvalOrgScope(as('u9')));
     expect(probes).toHaveBeenCalledTimes(1);
     probes.mockReturnValueOnce([]);
     expect(await svc.authorizeSchemaRead('sys_approval_request', as('u9'))).toBe(false);
     expect(probes).toHaveBeenCalledTimes(2);
-    expect(probes.mock.calls[1][1]).toBe('t1');
+    expect(probes.mock.calls[1][1]).toMatchObject({ tenantOrg: 't1' });
     // The override holder's unrestricted view (the door's `null`) needs no probe.
     // The gate lives on the service's one `ApprovalActors`; u5 is party to
     // nothing, so the `true` below is the spy's answer and proves the door asks
@@ -7874,7 +7887,9 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     const { engine, svc, holders } = build();
     engine._tables['sys_team'] = [{ id: 'tm1', organization_id: 't1' }];
     engine._tables['sys_team_member'] = [{ id: 'm1', team_id: 'tm1', user_id: 'alice' }];
-    engine._tables['sys_member'] = [{ id: 's1', user_id: 'alice', organization_id: 't1' }];
+    engine._tables['sys_member'] = [
+      { id: 's1', user_id: 'alice', organization_id: 't1' }, { id: 's2', user_id: 'bob', organization_id: 't1' },
+    ];
     engine._tables['sys_business_unit'] = [{ id: 'bu1', organization_id: 't1', active: true }];
     engine._tables['sys_business_unit_member'] = [{ id: 'bm1', business_unit_id: 'bu1', user_id: 'bob', organization_id: 't1' }];
     expect(await holders.expandTeamUsers('tm1', 't1')).toEqual(['alice']);
@@ -7915,7 +7930,7 @@ describe('ApproverHolders — the service\'s one holders module', () => {
     ];
     expect(moved.map((f) => f.object)).toEqual([
       'sys_user', 'sys_member',
-      'sys_user_position', 'sys_member',
+      'sys_user_position', 'sys_member', 'sys_member',
       'sys_member',
       'sys_user', 'sys_member',
       'sys_member',
@@ -8657,5 +8672,384 @@ describe('ApprovalNotifier — the service\'s one notifier (#38665 step 5d)', ()
     const sent = vi.spyOn(notifier, 'notify');
     await svc.openNodeRequest(openInput(['u9']), CTX);
     expect(sent.mock.calls.some(([input]) => (input as any).topic === 'approval.requested')).toBe(true);
+  });
+});
+
+// ── Who decides on a request is a member of its organization (ADR-0093 D8.1) ──
+//
+// The doors ask it of the caller, whatever organization is active; a slate asks
+// it of every person it is built from. The person's standing is the resolver's
+// membership set on the context (`accessible_org_ids`) at a door, and the
+// `sys_member` directory for a slate and for an action link, which has no
+// session.
+describe('ApprovalService — who decides on a request is a member of its organization (ADR-0093 D8.1)', () => {
+  let engine: ReturnType<typeof makeFakeEngine>;
+  let svc: ApprovalService;
+  let warnings: string[];
+  let n = 0;
+
+  const member = (user: string, org: string, role = 'member') => ({ id: `m_${user}_${org}`, user_id: user, organization_id: org, role });
+  /** `user`'s request context: a member of `orgs`, with `active` as the active organization. */
+  const as = (user: string, orgs: string[], active?: string, extra: Record<string, unknown> = {}) => ({
+    userId: user, accessible_org_ids: orgs, positions: [], permissions: [],
+    ...(active ? { tenantId: active } : {}), ...extra,
+  }) as any;
+  /** The three standings of a person who is no member of `t1`. */
+  const OUTSIDE = [
+    ['a member of no organization', (user: string, extra = {}) => as(user, [], undefined, extra)],
+    ['a member of another organization, active in it', (user: string, extra = {}) => as(user, ['t2'], 't2', extra)],
+    ['a member of another organization, none active', (user: string, extra = {}) => as(user, ['t2'], undefined, extra)],
+  ] as const;
+
+  const PEOPLE = ['u_left', 'u9', 'u_else'];
+
+  beforeEach(() => {
+    engine = makeFakeEngine();
+    warnings = [];
+    n = 0;
+    putAccounts(engine,
+      ...['u1', 'u9', 'u_ext', 'boss', 'u_new', 'u_left', 'u_else'].map((id) => ({ id, email: `${id}@example.com` })));
+    engine._tables['sys_member'] = [
+      member('u1', 't1'), member('u9', 't1'), member('u_ext', 't1', 'external'), member('boss', 't1', 'admin'),
+      member('u_new', 't1'), member('u_else', 't2'),
+    ];
+    svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(Date.parse('2026-01-15T10:00:00Z') + (n++) * 1000) },
+      logger: { info: () => {}, debug: () => {}, error: () => {}, warn: (m: string) => { warnings.push(String(m)); } } as any,
+      ownershipQueues: () => ({ expandMembers: async () => [...PEOPLE] }),
+    });
+  });
+
+  const openOn = async (approvers: string[], recordId = 'opp1') =>
+    (await svc.openNodeRequest(openInput(approvers, { recordId, runId: `run_${recordId}`, record: { id: recordId } }), as('u1', ['t1'], 't1')) as any).id as string;
+  const errorOf = (p: Promise<unknown>) => p.then(() => 'served', (e: Error) => e.message);
+
+  describe('the doors', () => {
+    /** Every door that acts, each as `ctx` acting on `id`. */
+    const ACTS: Array<[string, (id: string, ctx: any) => Promise<unknown>]> = [
+      ['approve', (id, ctx) => svc.decideNode(id, { decision: 'approve' } as any, ctx)],
+      ['reject', (id, ctx) => svc.decideNode(id, { decision: 'reject', comment: 'no' } as any, ctx)],
+      ['send back', (id, ctx) => svc.sendBack(id, { comment: 'again' } as any, ctx)],
+      ['reassign', (id, ctx) => svc.reassign(id, { to: 'u_new' } as any, ctx)],
+      ['comment', (id, ctx) => svc.comment(id, { comment: 'hello' } as any, ctx)],
+      ['request info', (id, ctx) => svc.requestInfo(id, { comment: 'which?' } as any, ctx)],
+      ['remind', (id, ctx) => svc.remind(id, {} as any, ctx)],
+      ['recall', (id, ctx) => svc.recall(id, {} as any, ctx)],
+    ];
+
+    for (const [standing, ctxOf] of OUTSIDE) {
+      it(`${standing}: the approver and the submitter are answered at every door as for a missing id`, async () => {
+        const id = await openOn(['u9']);
+        const before = JSON.stringify([engine._tables['sys_approval_request'], engine._tables['sys_approval_action']]);
+        for (const user of ['u9', 'u1']) {
+          const ctx = ctxOf(user);
+          for (const [door, act] of ACTS) {
+            expect(await errorOf(act(id, ctx)), `${user} ${door}`).toBe(`REQUEST_NOT_FOUND: ${id}`);
+          }
+          expect(await svc.getRequest(id, ctx), user).toBeNull();
+          expect(await svc.listActions(id, ctx).catch((e) => e.message), user)
+            .toEqual(await svc.listActions('areq_missing', ctx).catch((e) => e.message));
+          for (const filter of [undefined, { q: 'opp1' }, { approverId: user }, { object: 'opportunity', recordId: 'opp1' }]) {
+            expect(await svc.listRequests(filter as any, ctx), user).toEqual([]);
+            expect(await svc.countRequests(filter as any, ctx), user).toBe(0);
+          }
+          expect(await svc.authorizeSchemaRead('sys_approval_request', ctx), user).toBe(false);
+          expect((await svc.pendingApproverReadGrants('opportunity', ctx)).size, user).toBe(0);
+          for (const action of engine._tables['sys_approval_action']) {
+            expect(await svc.authorizeFileRead(action.id, ctx), user).toBe(false);
+          }
+        }
+        expect(JSON.stringify([engine._tables['sys_approval_request'], engine._tables['sys_approval_action']])).toBe(before);
+      });
+
+      it(`${standing}: what they did on a request is no standing on it`, async () => {
+        const id = await openOn(['u9', 'u_new']);
+        await svc.comment(id, { comment: 'mine' } as any, as('u9', ['t1'], 't1'));
+        const visible = await requestVisibilitySourceOf(svc).visibleRequestIdsFor(ctxOf('u9'), {});
+        expect([...visible!]).toEqual([]);
+        expect(await requestVisibilitySourceOf(svc).waitingOnCallerIds(ctxOf('u9'))).toEqual([]);
+      });
+
+      it(`${standing}: holding an administrator's grant is no membership`, async () => {
+        const id = await openOn(['u9']);
+        const ctx = ctxOf('boss', { posture: 'TENANT_ADMIN', permissions: ['organization_admin'] });
+        expect(await errorOf(svc.decideNode(id, { decision: 'approve' } as any, ctx))).toBe(`REQUEST_NOT_FOUND: ${id}`);
+        expect(await svc.getRequest(id, ctx)).toBeNull();
+        expect(await svc.listRequests(undefined, ctx)).toEqual([]);
+        expect(await svc.countRequests(undefined, ctx)).toBe(0);
+      });
+    }
+
+    it('with no organization active, the list, the count, a search and the read serve the organizations of a member', async () => {
+      const mine = await openOn(['u9']);
+      engine._tables['sys_member'].push(member('u9', 't2'));
+      const elsewhere = (await svc.openNodeRequest(
+        openInput(['u9'], { recordId: 'opp_t2', runId: 'run_t2', record: { id: 'opp_t2' } }), { userId: 'u_else', tenantId: 't2', positions: [], permissions: [] } as any,
+      ) as any).id as string;
+      const unowned = (await svc.openNodeRequest(
+        openInput(['u9'], { recordId: 'opp_none', runId: 'run_none', record: { id: 'opp_none' } }), { userId: 'u1', positions: [], permissions: [] } as any,
+      ) as any).id as string;
+      const serves = async (ctx: any) => {
+        const ids = (await svc.listRequests({ approverId: 'u9' }, ctx)).map((r) => r.id).sort();
+        expect(await svc.countRequests({ approverId: 'u9' }, ctx)).toBe(ids.length);
+        expect((await svc.listRequests({ q: 'opp' }, ctx)).map((r) => r.id).sort()).toEqual(ids);
+        for (const id of [mine, elsewhere, unowned]) {
+          expect(Boolean(await svc.getRequest(id, ctx)), id).toBe(ids.includes(id));
+        }
+        return ids;
+      };
+      expect(await serves(as('u9', ['t1']))).toEqual([mine, unowned].sort());
+      expect(await serves(as('u9', ['t1', 't2']))).toEqual([mine, elsewhere, unowned].sort());
+      expect(await serves(as('u9', ['t3']))).toEqual([unowned]);
+      expect(await serves(as('u9', []))).toEqual([]);
+      // A context that carries no membership set is not judged.
+      expect(await serves({ userId: 'u9', positions: [], permissions: [] })).toEqual([mine, elsewhere, unowned].sort());
+    });
+
+    it('a tenant administrator with none active reads and acts in the organizations they belong to', async () => {
+      svc = new ApprovalService({ engine: engine as any, clock: { now: () => new Date() }, tenancyPosture: () => 'single' });
+      const unowned = (await svc.openNodeRequest(openInput(['u9']), { userId: 'u1', positions: [], permissions: [] } as any) as any).id;
+      const admin = (orgs: string[]) => as('boss', orgs, undefined, { posture: 'TENANT_ADMIN', permissions: ['organization_admin'] });
+      expect(await errorOf(svc.decideNode(unowned, { decision: 'approve' } as any, admin([])))).toBe(`REQUEST_NOT_FOUND: ${unowned}`);
+      expect((await svc.decideNode(unowned, { decision: 'approve' } as any, admin(['t1']))).request.status).toBe('approved');
+      const source = requestVisibilitySourceOf(svc);
+      expect(await source.visibleRequestIdsFor(admin(['t1']), {}), 'every request of the organizations below').toBeNull();
+      expect(await source.organizationsFor(admin(['t1']))).toEqual({ $and: [{ $or: [{ organization_id: 't1' }, { organization_id: null }] }] });
+      expect([...(await source.visibleRequestIdsFor(admin([]), {}))!]).toEqual([]);
+    });
+
+    it('CONTROL: a member decides, an external member decides, and so do platform standing and the system', async () => {
+      for (const [user, ctx] of [
+        ['u9', as('u9', ['t1'], 't1')],
+        ['u9', as('u9', ['t1'])],
+        ['u_ext', as('u_ext', ['t1'], 't1', { posture: 'EXTERNAL' })],
+        ['u_root', as('u_root', [], undefined, { posture: 'PLATFORM_ADMIN', permissions: ['admin_full_access'] })],
+        ['', SYS],
+      ] as const) {
+        const id = await openOn(['u9', 'u_ext'], `opp_${user}_${n}`);
+        const out = await svc.decideNode(id, { decision: 'approve', ...(user ? {} : { actorId: 'u9' }) } as any, ctx);
+        expect(out.request.status, user || 'system').toBe('approved');
+        expect(await requestVisibilitySourceOf(svc).organizationsFor(ctx) === null).toBe(user === '' || user === 'u_root');
+      }
+    });
+
+    it('a slot opened before the membership ended stays, and the administrators reassign it', async () => {
+      const id = await openOn(['u9']);
+      engine._tables['sys_member'] = engine._tables['sys_member'].filter((m) => m.user_id !== 'u9');
+      const admin = as('boss', ['t1'], 't1', { posture: 'TENANT_ADMIN', permissions: ['organization_admin'] });
+      expect((await svc.getRequest(id, admin))!.pending_approvers).toEqual(['u9']);
+      const back = await errorOf(svc.reassign(id, { to: 'u_left' } as any, admin));
+      expect(back).toMatch(/^VALIDATION_FAILED: cannot reassign to 'u_left' — it names no user in this request's organization\./);
+      const moved = await svc.reassign(id, { from: 'u9', to: 'u_new' } as any, admin);
+      expect(moved.request.pending_approvers).toEqual(['u_new']);
+      expect((await svc.decideNode(id, { decision: 'approve' } as any, as('u_new', ['t1'], 't1'))).request.status).toBe('approved');
+    });
+  });
+
+  describe('the action link', () => {
+    const linkFor = async (slot: string) => {
+      n += 1;
+      const id = await openOn([slot], `link_${n}`);
+      const { approve } = await svc.issueActionTokens(id, slot);
+      return { id, approve };
+    };
+    const consumed = () => engine._tables['sys_approval_token'].map((t) => t.consumed_at ?? null);
+
+    for (const slot of ['u9', 'u9@example.com']) {
+      it(`decides as a current member only (slot '${slot}'), and is not spent for anyone else`, async () => {
+        const { id, approve } = await linkFor(slot);
+        const rows = engine._tables['sys_member'];
+        for (const standing of [rows.filter((m) => m.user_id !== 'u9'), [...rows.filter((m) => m.user_id !== 'u9'), member('u9', 't2')]]) {
+          engine._tables['sys_member'] = standing;
+          expect(await svc.peekActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+          expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+        }
+        expect(engine._tables['sys_approval_request'].find((r) => r.id === id)!.status).toBe('pending');
+        expect(consumed().every((at) => at === null)).toBe(true);
+        engine._tables['sys_member'] = rows;
+        expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+      });
+    }
+
+    it('answers a person who is not a member with the page of a request that is not there, whatever became of the request', async () => {
+      const page = async (token: string, method: 'GET' | 'POST') => (await svc.handleActionPage(method === 'GET'
+        ? new Request(`http://localhost/api/v1/approvals/act?token=${encodeURIComponent(token)}`)
+        : new Request('http://localhost/api/v1/approvals/act', {
+          method, body: `token=${encodeURIComponent(token)}`, headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        }))).text();
+      const members = engine._tables['sys_member'];
+      const missing = await linkFor('u9');
+      const requests = engine._tables['sys_approval_request'];
+      engine._tables['sys_approval_request'] = requests.filter((r) => r.id !== missing.id);
+      const notThere = await page(missing.approve, 'GET');
+      expect(notThere).toContain('no longer pending');
+      engine._tables['sys_approval_request'] = requests;
+
+      const waiting = await linkFor('u9');
+      const decided = await linkFor('u9');
+      await svc.decideNode(decided.id, { decision: 'reject', comment: 'no', actorId: 'u9' } as any, SYS);
+      const movedOn = await linkFor('u9');
+      await svc.reassign(movedOn.id, { actorId: 'u9', from: 'u9', to: 'u_new' } as any, SYS);
+      for (const [state, { approve }] of Object.entries({ waiting, decided, movedOn })) {
+        engine._tables['sys_member'] = members;
+        expect(await page(approve, 'GET'), `${state}: a member is shown the request`).toContain('Requester');
+        engine._tables['sys_member'] = members.filter((m) => m.user_id !== 'u9');
+        for (const method of ['GET', 'POST'] as const) expect(await page(approve, method), `${state} ${method}`).toBe(notThere);
+      }
+    });
+
+    it('a request that names no organization: a member of any decides by link, a person who is a member of none does not', async () => {
+      const opened = await svc.openNodeRequest(
+        openInput(['u9'], { recordId: 'opp_free', runId: 'run_free', record: { id: 'opp_free' } }), { userId: 'u1', positions: [], permissions: [] } as any,
+      ) as any;
+      const { approve } = await svc.issueActionTokens(opened.id, 'u9');
+      const others = engine._tables['sys_member'].filter((m) => m.user_id !== 'u9');
+      engine._tables['sys_member'] = others;
+      expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+      engine._tables['sys_member'] = [...others, member('u9', 't2')];
+      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    });
+
+    it('an unreadable directory admits nobody and spends nothing', async () => {
+      const { approve } = await linkFor('u9');
+      const find = engine.find.bind(engine);
+      (engine as any).find = async (object: string, options: any) => {
+        if (object === 'sys_member') throw new Error('directory down');
+        return find(object, options);
+      };
+      await expect(svc.redeemActionToken(approve)).rejects.toThrow('directory down');
+      expect(consumed().every((at) => at === null)).toBe(true);
+    });
+
+    it.each(['u9', 'u9@example.com'])('an organization whose last member was removed has nobody a link decides as (slot \'%s\')', async (slot) => {
+      const { approve } = await linkFor(slot);
+      engine._tables['sys_member'] = [member('u_else', 't2')];
+      expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+      // The same once no account carries the slot any more, so it names no person.
+      engine._tables['sys_user'] = [];
+      expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+      expect(consumed().every((at) => at === null)).toBe(true);
+    });
+
+    it('CONTROL: a deployment that keeps no memberships has no member to ask for', async () => {
+      engine._tables['sys_member'] = [];
+      const { approve } = await linkFor('u9');
+      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    });
+  });
+
+  describe('a slate is built from current members', () => {
+    beforeEach(() => {
+      engine._tables['sys_user_position'] = PEOPLE.map((user) => ({ id: `p_${user}`, position: 'desk', user_id: user, organization_id: 't1' }));
+      engine._tables['sys_team'] = [{ id: 'crew', organization_id: 't1' }];
+      engine._tables['sys_team_member'] = PEOPLE.map((user) => ({ id: `t_${user}`, team_id: 'crew', user_id: user }));
+      engine._tables['sys_business_unit'] = [{ id: 'unit', organization_id: 't1', active: true }];
+      engine._tables['sys_business_unit_member'] = PEOPLE.map((user) => ({ id: `b_${user}`, business_unit_id: 'unit', user_id: user, organization_id: 't1' }));
+    });
+    /** The slate a new request of `t1` opens with, in name order. */
+    const slate = async (approvers: any[], record: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => {
+      n += 1;
+      const opened = await svc.openNodeRequest({
+        ...openInput([], { recordId: `s${n}`, runId: `run_s${n}`, record: { id: `s${n}`, ...record } }),
+        config: { approvers, behavior: 'first_response' as const, lockRecord: false, ...extra },
+      } as any, as('u1', ['t1'], 't1')) as any;
+      return [...opened.pending_approvers as string[]].sort();
+    };
+
+    for (const [type, approver, record] of [
+      ['position', { type: 'position', value: 'desk' }, {}],
+      ['team', { type: 'team', value: 'crew' }, {}],
+      ['department', { type: 'department', value: 'unit' }, {}],
+      ['queue', { type: 'queue', value: 'intake' }, {}],
+      ['field', { type: 'field', value: 'who' }, { who: PEOPLE }],
+      ['expression', { type: 'expression', value: 'current.who' }, { who: PEOPLE }],
+      ['expression resolved as position', { type: 'expression', value: "'desk'", resolveAs: 'position' }, {}],
+    ] as const) {
+      it(`${type}: the current member alone, in one membership read for the batch`, async () => {
+        const at = engine._finds.length;
+        expect(await slate([approver], record)).toEqual(['u9']);
+        const batched = engine._finds.slice(at)
+          .filter((f) => f.object === 'sys_member' && Array.isArray(f.options?.where?.user_id?.$in));
+        expect(batched).toHaveLength(1);
+        for (const gone of ['u_left', 'u_else']) expect(warnings.some((w) => w.includes(`'${gone}'`)), gone).toBe(true);
+      });
+    }
+
+    it('user, by id and by email, and manager: the current member alone', async () => {
+      expect(await slate([...PEOPLE, ...PEOPLE.map((u) => `${u}@example.com`)].map((value) => ({ type: 'user', value }))))
+        .toEqual(['u9', 'u9@example.com']);
+      for (const [manager, expected] of [['u9', ['u9']], ['u_left', []], ['u_else', []]] as const) {
+        putAccounts(engine, { id: 'report', manager_id: manager });
+        expect(await slate([{ type: 'manager', value: 'owner' }], { owner: 'report' }, { onEmptyApprovers: 'admin_rescue' }), manager)
+          .toEqual(expected);
+      }
+    });
+
+    it('a slate this leaves naming no one takes the node\'s own empty-slate route', async () => {
+      await expect(slate([{ type: 'user', value: 'u_left' }], {}, { onEmptyApprovers: 'fail' })).rejects.toThrow(/^NO_APPROVERS:/);
+      expect(await slate([{ type: 'user', value: 'u_left' }], {}, {
+        onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'user', value: 'u_left' }, { type: 'user', value: 'u9' }],
+      })).toEqual(['u9']);
+    });
+
+    describe('out of office, on both sides of the hop', () => {
+      const away = (from: string, to: string) => ({
+        id: `d_${from}`, delegator_id: from, delegate_id: to, organization_id: 't1', reason: 'leave',
+        valid_from: '2025-01-01T00:00:00Z', valid_until: '2027-01-01T00:00:00Z',
+      });
+      it.each([
+        ['a delegator who is not a member hands nothing on', [away('u_left', 'u9')], 'u_left', []],
+        ['a delegate who is not a member takes nothing: the slot stays', [away('u9', 'u_left')], 'u9', ['u9']],
+        ['a chain through one who is not a member is broken: the slot stays', [away('u9', 'u_left'), away('u_left', 'u_new')], 'u9', ['u9']],
+        ['CONTROL: a member covers a member', [away('u9', 'u_new')], 'u9', ['u_new']],
+      ] as const)('%s', async (_name, delegations, approver, expected) => {
+        engine._tables['sys_approval_delegation'] = [...delegations];
+        expect(await slate([{ type: 'user', value: approver }, { type: 'user', value: 'u_ext' }])).toEqual([...expected, 'u_ext'].sort());
+      });
+    });
+
+    it('SLA escalation hands the slot to a current member, else keeps the slate', async () => {
+      const overdue = async (escalateTo: string, recordId: string) => {
+        const { id } = await svc.openNodeRequest(openInput(['u_ext'], { recordId, runId: `run_${recordId}`, record: { id: recordId } }, {
+          escalation: { timeoutHours: 1, action: 'reassign', escalateTo },
+        }), as('u1', ['t1'], 't1')) as any;
+        engine._tables['sys_approval_request'].find((r) => r.id === id)!.created_at = '2026-01-01T00:00:00Z';
+        return id as string;
+      };
+      const byPosition = await overdue('desk', 'sla1');
+      const toLeft = await overdue('u_left', 'sla2');
+      await svc.runEscalations();
+      const slateOf = (id: string) => engine._tables['sys_approval_request'].find((r) => r.id === id)!.pending_approvers;
+      expect([slateOf(byPosition), slateOf(toLeft)]).toEqual(['u9', 'u_ext']);
+    });
+
+    it('an organization whose last member was removed has nobody to put on a slate', async () => {
+      engine._tables['sys_member'] = [member('u_else', 't2')];
+      expect(await slate(PEOPLE.map((value) => ({ type: 'user', value })))).toEqual([]);
+      await expect(slate([{ type: 'position', value: 'desk' }], {}, { onEmptyApprovers: 'fail' })).rejects.toThrow(/^NO_APPROVERS:/);
+    });
+
+    it('nobody is dropped where there is no membership to hold: no organization, or a deployment that keeps none', async () => {
+      const { pending_approvers: noOrg } = await svc.openNodeRequest(
+        openInput(['u_left', 'u9']), { userId: 'u1', positions: [], permissions: [] } as any,
+      ) as any;
+      expect(noOrg).toEqual(['u_left', 'u9']);
+      for (const rows of [[], undefined]) {
+        if (rows) engine._tables['sys_member'] = rows; else delete engine._tables['sys_member'];
+        expect(await slate([{ type: 'position', value: 'desk' }])).toEqual([...PEOPLE].sort());
+      }
+    });
+
+    it('an unreadable or truncated membership read empties no slate, and is logged', async () => {
+      const find = engine.find.bind(engine);
+      for (const members of [async () => { throw new Error('directory down'); }, async (o: any) => Array.from({ length: o.limit }, (_, i) => member(`x${i}`, 't2'))]) {
+        warnings.length = 0;
+        (engine as any).find = async (object: string, options: any) =>
+          (object === 'sys_member' && options?.where?.user_id ? members(options) : find(object, options));
+        expect(await slate([{ type: 'team', value: 'crew' }])).toEqual([...PEOPLE].sort());
+        expect(warnings.some((w) => w.includes('left as it was'))).toBe(true);
+      }
+    });
   });
 });

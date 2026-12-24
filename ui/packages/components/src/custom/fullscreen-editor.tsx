@@ -452,9 +452,9 @@ export function FullscreenEditor({
           </div>
           <DialogFooter className="p-3 border-t flex-row justify-between sm:justify-end gap-2">
             {footer?.(draft)}
-            <div className="flex gap-2 ml-auto">
+            <div className="flex gap-2 ms-auto">
               <Button type="button" variant="ghost" onClick={cancelFullscreen}>
-                <X className="size-4 mr-1" /> {t('common.cancel')}
+                <X className="size-4 me-1" /> {t('common.cancel')}
               </Button>
               <Button
                 type="button"
@@ -462,7 +462,7 @@ export function FullscreenEditor({
                 disabled={disabled}
                 data-testid={`${testIdPrefix}-fullscreen-save`}
               >
-                <Check className="size-4 mr-1" /> {commitLabel ?? t('form.fullscreen.done')}
+                <Check className="size-4 me-1" /> {commitLabel ?? t('form.fullscreen.done')}
               </Button>
             </div>
           </DialogFooter>

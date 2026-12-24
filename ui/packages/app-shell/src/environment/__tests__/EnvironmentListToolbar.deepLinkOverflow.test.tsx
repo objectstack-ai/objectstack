@@ -135,7 +135,7 @@ describe('the create deep link survives the create action overflowing (#4162)', 
     // with no create button of its own. This is the card's `buttons=[…]` line.
     expect(await screen.findByRole('button', { name: 'a1' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'a3' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Set up your production environment/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Set up your system/i })).toBeNull();
     expect(screen.getByRole('button', { name: /more actions/i })).toBeTruthy();
 
     // Was `execute=0`. The param is still consumed exactly once — that half was
