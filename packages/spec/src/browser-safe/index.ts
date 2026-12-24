@@ -209,7 +209,6 @@ export {
 } from '../data/related-list-entry';
 export { SEARCH_VIRTUAL_TYPES, isVirtualSearchField, resolveSearchFieldResolution, type SearchFieldMeta } from '../data/search-fields';
 export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
-export { summaryRelationOf, type SummaryRelation } from '../data/summary-relation';
 export { resolveUserActionTransfer, type UserActionTransferResolution } from '../data/user-action-transfer';
 export { URL_FIELD_ACCEPTED_VALUE_RE, normalizeUrlFieldValue } from '../data/url-value';
 export { wallClockToUtcMs, zonedWallClockToUtcMs } from '../data/wall-clock';

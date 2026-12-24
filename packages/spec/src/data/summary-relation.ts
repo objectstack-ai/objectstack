@@ -4,9 +4,14 @@
  * Which field of the child does a roll-up (`summary`) that names no
  * `relationshipField` read through? One answer for every place that asks:
  * the engine's summary index and its record-currency door
- * (`@objectstack/objectql`), the publish check (`@objectstack/lint`), the
- * landed-roll-up probe (`@objectstack/metadata-protocol`) and the totals row of
- * a related table in the Console. Each kept a scan of its own before #44748.
+ * (`@objectstack/objectql`), the publish check (`@objectstack/lint`) and the
+ * landed-roll-up probe (`@objectstack/metadata-protocol`). Each kept a scan of
+ * its own before #44748.
+ *
+ * It needs the child as declared or registered. ⛔ Not the one a `/meta` read
+ * serves: that leaves out the fields its reader may not see and translates
+ * labels, so another field could come first. The Console therefore asks the
+ * server for the total of an unnamed roll-up instead of working out the field.
  *
  * Reads the document only, like the injected-column derivation it uses, and is
  * tolerant of a bare record: it answers before registration injects the

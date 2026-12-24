@@ -11,13 +11,13 @@ const lookup = (reference: unknown, extra: Record<string, unknown> = {}) => ({ t
 const authored = (field: string) => ({ field, platformColumn: false });
 const platform = (field: string) => ({ field, platformColumn: true });
 
-/** The answer for the authored document, for the served one (platform columns first), and for `fields` as an array: one answer. */
+/** The answer for the authored document, for the registered one (platform columns first), and for `fields` as an array: one answer. */
 function relationOf(fields: Record<string, Record<string, unknown>>, parent: string, rest: Record<string, unknown> = {}) {
   const child = { name: 'badge', ...rest, fields };
   const injected = injectedSystemColumnDefs(child);
-  const served = { ...child, fields: { ...Object.fromEntries(Object.entries(injected).filter(([name]) => !(name in fields))), ...fields } };
+  const registered = { ...child, fields: { ...Object.fromEntries(Object.entries(injected).filter(([name]) => !(name in fields))), ...fields } };
   const listed = { ...child, fields: Object.entries(fields).map(([name, def]) => ({ name, ...def })) };
-  const answers = [child, served, listed].map((shape) => summaryRelationOf(shape, parent));
+  const answers = [child, registered, listed].map((shape) => summaryRelationOf(shape, parent));
   expect(answers[1]).toEqual(answers[0]);
   expect(answers[2]).toEqual(answers[0]);
   return answers[0];
