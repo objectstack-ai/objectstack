@@ -189,9 +189,10 @@ const capRemoved = (key: string, mechanism: string) =>
  *   the bit is set and the read runs inside a transaction.
  * - `atomicIncrement` — opt-IN for `incrementById()`: the engine sends an
  *   update's `increment` option there, on a driver that declares `lockRows` as
- *   well and in a transaction that reaches it, and otherwise refuses it
- *   (`NOT_IMPLEMENTED` / 501). A bit and not method presence, because one
- *   class serves databases that can and databases that cannot.
+ *   well and in a transaction that reaches it, and otherwise refuses it:
+ *   `NOT_IMPLEMENTED` / 501, or, inside a transaction of another datasource,
+ *   the answers `UpdateIncrementOptions` lists. A bit and not method presence,
+ *   because one class serves databases that can and databases that cannot.
  * - `zonedDateBucketing` — opt-IN for a non-UTC reference zone on a date
  *   bucket of `aggregate()` (ADR-0053 Phase 2 D2 as amended): the engine ANDs
  *   it with method presence, because one driver class serves dialects with

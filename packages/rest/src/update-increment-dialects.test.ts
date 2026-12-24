@@ -31,6 +31,8 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const SHELF = 'rest_increment_shelf_44246';
 const ITEM = 'rest_increment_item_44246';
+/** A log object: the engine may write it from inside another datasource's transaction, outside that transaction. */
+const LOG = 'rest_increment_log_44246';
 const PACKAGE = 'com.objectstack.qa.update-increment';
 
 const OBJECTS = [
@@ -60,6 +62,41 @@ const OBJECTS = [
     }],
   },
 ];
+
+describe('[#44246] by-id update `increment` inside a transaction of another datasource', () => {
+  it('refuses a business object as every write there is, and a log object with 428, and writes nothing', async () => {
+    const sqlite = () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    const first = new SqlDriver(sqlite() as any);
+    const second = new SqlDriver(sqlite() as any);
+    Object.defineProperty(second, 'name', { value: 'second' });
+    const engine = new ObjectQL();
+    try {
+      engine.registerDriver(first as never, true);
+      engine.registerDriver(second as never);
+      await engine.init();
+      const number = (name: string) => ({ [name]: { name, type: 'number' as const } });
+      engine.registry.registerObject({ name: ITEM, label: 'Item', datasource: 'second', fields: number('qty') } as any);
+      engine.registry.registerObject({ name: LOG, label: 'Log', datasource: 'second', lifecycle: { class: 'audit' }, fields: number('hits') } as any);
+      await engine.syncSchemas();
+      await installDefaultOrganization(engine);
+      await engine.insert(ITEM, { id: 'i1', qty: 10 } as never);
+      await engine.insert(LOG, { id: 'l1', hits: 1 } as never);
+      expect(engine.getDriverForObject(LOG), 'the control: the log lives on the second datasource').toBe(second);
+      await engine.transaction(async (context: any) => {
+        await expect(engine.update(ITEM, { id: 'i1' }, { context, increment: { qty: { by: -1 } } } as never))
+          .rejects.toMatchObject({ name: 'CrossDatasourceTransactionWriteError' });
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1 } } } as never))
+          .rejects.toMatchObject({ code: 'PRECONDITION_REQUIRED', status: 428 });
+        // The control: a plain update of the log is let through there.
+        await engine.update(LOG, { id: 'l1', hits: 5 }, { context } as never);
+      });
+      expect(Number((await engine.findOne(ITEM, { where: { id: 'i1' } } as never) as any).qty)).toBe(10);
+      expect(Number((await engine.findOne(LOG, { where: { id: 'l1' } } as never) as any).hits)).toBe(5);
+    } finally {
+      await engine.destroy().catch(() => {});
+    }
+  });
+});
 
 interface Cell { id: 'sqlite' | 'pg' | 'mysql'; label: string; env: string | null; config: () => Record<string, unknown> | null }
 const CELLS: readonly Cell[] = [

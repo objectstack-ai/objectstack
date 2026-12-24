@@ -12,7 +12,8 @@
  *  - a field the caller cannot read is refused 403, with a bound or without
  *    one, before the row is locked: the answer carries the new number;
  *  - that refusal is the same whatever the row holds, and it holds for a field
- *    the caller sees masked or lacks the capability for;
+ *    the caller sees masked or lacks the capability for, and for an agent whose
+ *    delegator cannot read it;
  *  - a row the caller cannot see and a row that is not there answer alike,
  *    and neither is locked or read with a lock.
  */
@@ -22,6 +23,10 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 
+import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
+import { SysPermissionSet, SysPosition, SysPositionPermissionSet } from './__tests__/legacy-catalog-objects.testkit.js';
+import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
+import { SysUserPosition } from './objects/sys-user-position.object.js';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
@@ -33,6 +38,11 @@ const ME = 'usr_increment_member';
 const CALLER = { userId: ME, permissions: ['qa_increment_set'], posture: 'MEMBER' as const, tenantId: DEFAULT_ORGANIZATION_ID };
 /** The same caller under a write policy that names the field they cannot read. */
 const CHECKED = { ...CALLER, permissions: ['qa_increment_checked_set'] };
+/** An agent that may read and edit every field, for a person who cannot read `cost`. */
+const AGENT = {
+  userId: ME, permissions: ['qa_increment_agent_set'], posture: 'MEMBER' as const, tenantId: DEFAULT_ORGANIZATION_ID,
+  principalKind: 'agent' as const, onBehalfOf: { userId: ME, principalKind: 'human' as const },
+};
 const SYSTEM = { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID };
 
 interface Rig {
@@ -67,6 +77,7 @@ async function boot(): Promise<Rig> {
     type: 'plugin',
     scope: 'system',
     objects: [
+      SysPosition, SysPermissionSet, SysPositionPermissionSet, SysUserPosition, SysUserPermissionSet, SysOrganization, SysUser, SysMember,
       {
         name: ITEM,
         label: 'Item',
@@ -110,7 +121,15 @@ async function boot(): Promise<Rig> {
       { name: 'qa_cost_ceiling', object: ITEM, operation: 'update', using: "record.name != ''", check: 'record.cost <= 100' },
     ],
   });
-  const sets = [MEMBER_DEFAULT, set, checked];
+  const agent = PermissionSetSchema.parse({
+    name: 'qa_increment_agent_set',
+    objects: { [ITEM]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
+  });
+  const sets = [MEMBER_DEFAULT, set, checked, agent];
+  // What the person behind the agent holds: the caller's own set, granted by a row.
+  await engine.insert('sys_user', { id: ME, name: 'Member', email: 'member@example.test' }, { context: SYSTEM } as never);
+  await engine.insert('sys_member', { id: 'mem_1', user_id: ME, organization_id: DEFAULT_ORGANIZATION_ID, role: 'member' }, { context: SYSTEM } as never);
+  await engine.insert('sys_user_permission_set', { id: 'ups_1', user_id: ME, permission_set: set.name, organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYSTEM } as never);
   const services: Record<string, unknown> = {
     manifest: { register: vi.fn() },
     objectql: engine,
@@ -218,6 +237,16 @@ describe('[#44246] by-id update `increment`: judged as a write and as a read', (
     }
     expect(r.locked).toEqual([]);
     expect(await r.stored('i1')).toMatchObject({ account: 62220001, margin: 7 });
+  });
+
+  it('an agent does not change by an amount a field the person behind it cannot read', async () => {
+    const r = await boot();
+    const by = (field: string) => r.engine.update(ITEM, { id: 'i1' }, { context: { ...AGENT }, increment: { [field]: { by: 1 } } } as never);
+    await expect(by('qty'), 'the control: both may read and edit it').resolves.toMatchObject({ qty: 6 });
+    r.locked.length = 0;
+    await expect(by('cost')).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403, message: expect.stringContaining("'increment' on") });
+    expect(r.locked).toEqual([]);
+    expect((await r.stored('i1')).cost).toBe(40);
   });
 
   it('a row the caller cannot see and a row that is not there answer alike, whatever the bound, and neither is locked', async () => {
