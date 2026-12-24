@@ -44,6 +44,7 @@
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
  * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing to the record as it stands: its status locks it, and only the app's own action or automation moves it on |
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: the status of the record in the way locks it |
+ * | `delete_cleanup_refused` (and its `_opaque` form) | they tried to delete a record other records point at, and a validation rule on those records could not be judged while the delete cleared the references | ask an administrator: the rule or the reference's delete behaviour is the app's to change |
  * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | ask an administrator if it keeps happening |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
@@ -184,6 +185,16 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * caller's locale (the API names live on `developerMessage` and on the
  * structured `object` / `dependentObject` fields), `{{field}}` is the
  * referencing field's label, `{{count}}` the number of dependent records.
+ *
+ * `delete_cleanup_refused` is the sentence of a delete refused one step later:
+ * the reference may be cleared, and a validation rule on the referencing record
+ * has no verdict on that write. The wire answer is the rule's own
+ * `400 VALIDATION_FAILED`. `{{dependentObject}}` is the referencing object's
+ * LABEL, named whatever the caller may read, as in `delete_restricted_opaque`.
+ * It has no counted form: whether a count may be disclosed takes a read this
+ * refusal does not make. Its own `_opaque` form is for an object with no
+ * label, since an API name never reaches a user. Rule, reference and repairs
+ * stay on `developerMessage`.
  *
  * `permission_denied` (#7414) takes NO placeholders, and that is a deliberate
  * divergence from its sibling rather than an omission. `delete_restricted`
@@ -542,6 +553,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”. Delete or reassign them first.',
     delete_restricted_required_opaque:
       'This {{object}} is still referenced by {{dependentObject}} record(s) through “{{field}}”, which is required and cannot be cleared. Delete or reassign them first.',
+    delete_cleanup_refused:
+      'This record cannot be deleted because {{dependentObject}} records still depend on it. Contact your administrator.',
+    delete_cleanup_refused_opaque:
+      'This record cannot be deleted because other records still depend on it. Contact your administrator.',
     duplicate_record: 'A record with this value already exists',
     duplicate_record_field: 'A record with this {{field}} already exists',
     duplicate_record_fields: 'A record with the same {{fields}} already exists',
@@ -714,6 +729,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，请先删除或改派这些记录。',
     delete_restricted_required_opaque:
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，且该字段为必填、无法清空，请先删除或改派这些记录。',
+    delete_cleanup_refused:
+      '该记录仍被{{dependentObject}}记录依赖，无法删除，请联系管理员。',
+    delete_cleanup_refused_opaque:
+      '该记录仍被其他记录依赖，无法删除，请联系管理员。',
     duplicate_record: '已存在相同值的记录',
     duplicate_record_field: '已存在相同{{field}}的记录',
     duplicate_record_fields: '已存在{{fields}}均相同的记录',
@@ -866,6 +885,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。先にそれらを削除するか、参照先を変更してください。',
     delete_restricted_required_opaque:
       'この{{object}}は{{dependentObject}}レコードから「{{field}}」で参照されています。この項目は必須のため空にできません。先にそれらを削除するか、参照先を変更してください。',
+    delete_cleanup_refused:
+      '{{dependentObject}}レコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
+    delete_cleanup_refused_opaque:
+      '他のレコードがこのレコードに依存しているため、削除できません。管理者にお問い合わせください。',
     duplicate_record: '同じ値のレコードがすでに存在します',
     duplicate_record_field: '同じ{{field}}のレコードがすでに存在します',
     duplicate_record_fields: '{{fields}}がすべて同じレコードがすでに存在します',
@@ -1042,6 +1065,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}». Elimínelos o reasígnelos primero.',
     delete_restricted_required_opaque:
       'Todavía hay registros de {{dependentObject}} que hacen referencia a este {{object}} mediante «{{field}}», un campo obligatorio que no puede vaciarse. Elimínelos o reasígnelos primero.',
+    delete_cleanup_refused:
+      'No se puede eliminar este registro porque todavía hay registros de {{dependentObject}} que dependen de él. Póngase en contacto con su administrador.',
+    delete_cleanup_refused_opaque:
+      'No se puede eliminar este registro porque todavía hay otros registros que dependen de él. Póngase en contacto con su administrador.',
     duplicate_record: 'Ya existe un registro con este valor',
     duplicate_record_field: 'Ya existe un registro con el mismo valor de {{field}}',
     duplicate_record_fields: 'Ya existe un registro con los mismos valores de {{fields}}',

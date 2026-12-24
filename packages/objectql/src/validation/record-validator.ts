@@ -209,6 +209,12 @@ export interface FieldValidationError {
   value?: string | number | boolean;
   /** Allowed values for select/multiselect, when applicable. */
   options?: string[];
+  /**
+   * [#44987] The app author's diagnosis, when `message` is the sentence for the
+   * person who made the call. {@link ValidationError} takes it off the entry and
+   * carries it as its own `developerMessage`, so no `fields[]` entry ships it.
+   */
+  developerMessage?: string;
 }
 
 /**
@@ -268,6 +274,12 @@ export const VALIDATION_FAILED_CODE = 'VALIDATION_FAILED' as const;
 export class ValidationError extends Error {
   readonly code = VALIDATION_FAILED_CODE;
   readonly fields: FieldValidationError[];
+  /**
+   * [#44987] What the app's author reads, set only when an entry carried one:
+   * the text `message` would have had without the split, every entry included.
+   * The channel `DELETE_RESTRICTED` uses: logged, and on the wire beside `error`.
+   */
+  declare readonly developerMessage?: string;
   constructor(fields: FieldValidationError[]) {
     // The top-level message is what generic UI surfaces (toasts, CLI output)
     // display verbatim, so it must carry the HUMAN messages — most notably a
@@ -275,13 +287,14 @@ export class ValidationError extends Error {
     // to be buried in `fields[]` while the toast showed only
     // "Validation failed for 1 field(s): _record (rule_violation)".
     // Machine-readable field/code pairs remain available on `.fields`.
-    super(
-      fields
-        .map((f) => (f.message?.trim() ? f.message : `${f.field} (${f.code})`))
-        .join('; ') || 'Validation failed',
-    );
+    const said = fields.map((f) => (f.message?.trim() ? f.message : `${f.field} (${f.code})`));
+    const split = fields.some((f) => f.developerMessage !== undefined);
+    // Two rules refusing one clean-up say one sentence to the person, so it is
+    // said once; the author's text keeps both.
+    super((split ? [...new Set(said)] : said).join('; ') || 'Validation failed');
     this.name = 'ValidationError';
-    this.fields = fields;
+    this.fields = split ? fields.map(({ developerMessage: _lifted, ...entry }) => entry) : fields;
+    if (split) this.developerMessage = fields.map((f, i) => f.developerMessage ?? said[i]).join('; ');
   }
 }
 

@@ -23,7 +23,8 @@
  *  - an unresolvable related field refuses, whichever CEL operator was written.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { ObjectQL } from './engine.js';
 
 import '@objectstack/spec';
@@ -652,8 +653,10 @@ describe('#20006 — a cascade reference clear refused by a traversing rule says
       rule: 'closed_account_frozen', reason: 'unevaluable',
       fault: 'runtime: No such key: status', missingKey: 'status',
     });
-    const message: string = err.message;
-    expect(message).toBe(err.fields[0].message);
+    // [#44987] The person's sentence names no API name, rule or metadata key: these objects have no label.
+    expect(err.message).toBe(BUILTIN_OPERATION_MESSAGES.en.delete_cleanup_refused_opaque);
+    expect(err.fields[0].message).toBe(err.message);
+    const message: string = err.developerMessage;
     expect(message).toContain('Cannot delete crm_account (acc_1)');           // the blocked delete
     expect(message).toContain('clears `account` on the crm_deal records');    // the reference cleared
     expect(message).toContain("validation rule 'closed_account_frozen' on crm_deal"); // rule + object
@@ -664,6 +667,51 @@ describe('#20006 — a cascade reference clear refused by a traversing rule says
     // The refusal itself stands (fail-closed): nothing landed.
     expect(accountStored).toBe(true);
     expect(deal?.account).toBe('acc_1');
+  });
+
+  // [#44987] The refusal has two readers. `message` is what the Console prints
+  // to whoever deleted the record; the author's text moved, whole, to
+  // `developerMessage` and the server log.
+  it.each([
+    ['a `script` condition', readsCleared, 'closed_account_frozen'],
+    ['a `conditional`\'s `when`', {
+      name: 'frozen_gate', type: 'conditional', severity: 'error', message: 'unused', when: "record.account.status == 'closed'",
+      then: { name: 'x', type: 'script', severity: 'error', message: 'x', condition: 'record.amount > 0' },
+    }, 'frozen_gate'],
+  ])('answers the deleter one sentence in their language and the author the whole diagnosis — %s', async (_leg, rule, name) => {
+    const { engine } = await boot([rule]);
+    engine.registry.registerObject({ ...(engine.registry.getObject('crm_deal') as any), label: 'Deal' }, 'test-package');
+    engine.setI18nService({
+      t: (key: string) => key,
+      getLocales: () => ['en', 'zh-CN'],
+      getTranslations: (locale: string) => (locale === 'zh-CN' ? { objects: { crm_deal: { label: '商机' } } } : {}),
+    } as any);
+    const warn = vi.spyOn((engine as any).logger, 'warn');
+    const refusedIn = (locale?: string) => engine
+      .delete('crm_account', { where: { id: 'acc_1' }, context: { isSystem: true, locale } } as any)
+      .then(() => null, (e: any) => e);
+
+    const diagnosis =
+      'Cannot delete crm_account (acc_1): the delete clears `account` on the crm_deal records that reference it,'
+      + ` and validation rule '${name}' on crm_deal could not be evaluated on that write — it reads 'status' through`
+      + ' `account`, and a rule is given no related record while a delete clears references. Guard the rule on `account`'
+      + ' being set: make it the `then` of a `conditional` rule whose `when` is `record.account != null`. Or change'
+      + " `deleteBehavior` on crm_deal.account: 'cascade' deletes those records with the crm_account, 'restrict' refuses"
+      + ' the delete while they exist.';
+    for (const [locale, label] of [['zh-CN', '商机'], ['en', 'Deal'], [undefined, 'Deal']] as const) {
+      warn.mockClear();
+      const err = await refusedIn(locale);
+      expect(err?.code).toBe('VALIDATION_FAILED');
+      expect(err.status).toBeUndefined(); // the doors answer its 400, as before
+      expect(err.message).toBe(BUILTIN_OPERATION_MESSAGES[locale ?? 'en'].delete_cleanup_refused.replace('{{dependentObject}}', label));
+      expect(err.fields).toHaveLength(1);
+      expect(err.fields[0]).not.toHaveProperty('developerMessage');
+      expect(err.developerMessage).toBe(diagnosis);
+      // One line of the log carries it: the delete's own.
+      const carrying = warn.mock.calls.filter((call) => JSON.stringify(call).includes('the delete clears'));
+      expect(carrying.map((call) => call[0])).toEqual(['Delete operation failed']);
+      expect((carrying[0][1] as any).developerMessage).toBe(diagnosis);
+    }
   });
 
   it('ACCEPTS the same delete once the rule is guarded as the refusal prescribes', async () => {
@@ -689,7 +737,7 @@ describe('#20006 — a cascade reference clear refused by a traversing rule says
       rule: 'no_secret_region', reason: 'unevaluable',
       fault: 'runtime: No such key: kind', missingKey: 'kind',
     });
-    const message: string = err.message;
+    const message: string = err.developerMessage;
     expect(message).toContain('Cannot delete crm_account (acc_1)');
     expect(message).toContain('clears `account` on the crm_deal records');
     expect(message).toContain("validation rule 'no_secret_region' on crm_deal");
@@ -857,7 +905,7 @@ describe('#20006 — a cascade reference clear refused by a traversing rule says
       .update('crm_deal', { id: 'deal_1', amount: 80 }, {
         context: { isSystem: true, __referentialFieldClear: true, __referentialFieldClearCause: cause },
       } as any)
-      .then(() => null, (e: any) => e?.message as string);
+      .then(() => null, (e: any) => (e?.developerMessage ?? e?.message) as string);
     const base = { object: 'crm_account', id: 'acc_1', referencingObject: 'crm_deal', referencingId: 'deal_1', field: 'account' };
     // CONTROL — the cause names THIS record: the delete's text.
     expect(await inherited(base)).toContain('Cannot delete crm_account (acc_1)');

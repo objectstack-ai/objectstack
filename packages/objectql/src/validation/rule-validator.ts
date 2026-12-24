@@ -246,7 +246,8 @@ import { isEmptyForRequired, recordAdvisoryHit } from '@objectstack/core';
 // reports it unconditionally, even under `systemFields: false`), and the
 // engine's whole by-id addressing reads that key (`idAddressesThisRow`,
 // `addressKey: 'id'`).
-import { SystemFieldName, scalarOverridesPackagedBase } from '@objectstack/spec/system';
+import { SystemFieldName, renderOperationMessage, scalarOverridesPackagedBase } from '@objectstack/spec/system';
+import { objectDisplayLabel } from '../engine-validation-messages.js';
 import Ajv, { type ValidateFunction } from 'ajv';
 // #5029 — `format` is NOT built into ajv 8; it ships in this separate package.
 // See the `const ajv` note below for why the runtime registers it.
@@ -815,6 +816,8 @@ export interface ReferentialClearCause {
   readonly id: string;
   /** The object whose reference the delete clears — the one carrying the rule. */
   readonly referencingObject: string;
+  /** [#44987] That object's declared label, for the sentence the deleting person reads. */
+  readonly referencingObjectLabel?: string;
   /** The reference field the delete clears. */
   readonly field: string;
 }
@@ -5027,6 +5030,11 @@ function readsAnOwnColumnItLacks(
  * predicate faulted — and the machine-readable half (`code`, `constraint`) is
  * the generic one, byte for byte.
  *
+ * [#44987] Two texts, as `DELETE_RESTRICTED` has two: `message` is the catalog's
+ * sentence for whoever deleted the record, in their language, naming the
+ * referencing object by its label; the diagnosis above is `developerMessage`.
+ * An object with no label of its own takes the sentence that names none.
+ *
  * The fault is attributed to the cleanup only when the missing key is a column
  * the rule reads through a reference AND the rule makes no own read that
  * faults — see {@link readsAnOwnColumnItLacks}. `record.status == 'x' &&
@@ -5043,6 +5051,7 @@ function referentialClearRefusal(
   previous: PreviousBinding,
   related: RelatedRecordBinding | undefined,
   fields: Record<string, ConditionalFieldDef> | undefined,
+  messages: ValidationMessageContext | undefined,
 ): FieldValidationError | null {
   const cause = related ? referentialClearCauses.get(related) : undefined;
   const missingKey = fault.constraint?.missingKey;
@@ -5080,9 +5089,16 @@ function referentialClearRefusal(
   const repair = cleared == null && traversed.has(field)
     ? `Guard the rule on \`${field}\` being set: ${referenceGuardRepair(field)}. Or change${deleteBehavior}`
     : `Change${deleteBehavior}`;
+  const dependentObject = objectDisplayLabel(referencingObject, cause.referencingObjectLabel, messages ?? {});
   return {
     ...fault,
-    message:
+    message: renderOperationMessage(
+      dependentObject === referencingObject
+        ? { messageKey: 'delete_cleanup_refused_opaque' }
+        : { messageKey: 'delete_cleanup_refused', params: { dependentObject } },
+      { locale: messages?.locale, translate: messages?.translate },
+    ),
+    developerMessage:
       `Cannot delete ${object} (${id}): the delete ${clears} on the ${referencingObject} records that`
       + ` reference it, and validation rule '${ruleName}' on ${referencingObject} could not be evaluated on`
       + ` that write — it reads ${reads.join(' and ')}, and a rule is given no related record while a`
@@ -5161,7 +5177,7 @@ function checkPredicate(
     );
     // [#20006] Same verdict; on a delete's reference cleanup, a text that names it.
     const onCleanup = expr.dialect === 'cel'
-      ? referentialClearRefusal(rule.name, expr, unevaluable, record, previous, related, fields)
+      ? referentialClearRefusal(rule.name, expr, unevaluable, record, previous, related, fields, messages)
       : null;
     return onCleanup ?? unevaluable;
   }
@@ -5347,7 +5363,7 @@ function checkConditional(
     // [#20006] Same verdict; on a delete's reference cleanup, a text that names
     // it — the `when` reads through a reference as a condition does.
     const onCleanup = expr.dialect === 'cel'
-      ? referentialClearRefusal(rule.name, expr, unevaluable, record, ctx.previous, ctx.related, ctx.fields)
+      ? referentialClearRefusal(rule.name, expr, unevaluable, record, ctx.previous, ctx.related, ctx.fields, ctx.messages)
       : null;
     return onCleanup ?? unevaluable;
   }

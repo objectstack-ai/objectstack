@@ -59,6 +59,16 @@ describe('operation message catalog', () => {
       .not.toContain('必填');
   });
 
+  it('the clean-up refusal names the dependent object by its label, and its _opaque form fills without one', () => {
+    for (const locale of Object.keys(BUILTIN_OPERATION_MESSAGES)) {
+      const named = renderOperationMessage({ messageKey: 'delete_cleanup_refused', params: { dependentObject: 'LABEL' } }, { locale });
+      expect(named, locale).toContain('LABEL');
+      const opaque = renderOperationMessage({ messageKey: 'delete_cleanup_refused_opaque' }, { locale });
+      expect(opaque, locale).not.toBe('delete_cleanup_refused_opaque');
+      expect(named + opaque, locale).not.toContain('{{');
+    }
+  });
+
   it('a deployment translation override wins over the built-in', () => {
     const translate = (key: string) =>
       key === 'errors.delete_restricted' ? '不能删除:还有 {{count}} 条下级记录。' : key;
