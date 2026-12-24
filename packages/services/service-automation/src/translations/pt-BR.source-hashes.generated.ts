@@ -18,6 +18,7 @@
  */
 
 export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_automation_run.fields.status.label": "64a420165247654b",
   "objects.sys_connector_connection.fields.status.label": "64a420165247654b",
   "objects.sys_connector_credential.fields.status.label": "64a420165247654b",
 };
