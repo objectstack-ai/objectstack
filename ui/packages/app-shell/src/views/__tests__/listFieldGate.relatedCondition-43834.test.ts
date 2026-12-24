@@ -9,11 +9,11 @@
 /**
  * objectstack#43834: a condition on a field of a related record comes back
  * from the address, from a personal view and from the list's draft as the row
- * it was, so it stays editable after a reload and after a record was open.
+ * it was, so it stays editable from an opened link and after a record was open.
  */
 
 import { describe, expect, it } from 'vitest';
-import * as specUi from '@objectstack/spec/ui';
+import { GroupingConfigSchema, ListViewSchema, ViewFilterRuleSchema } from '@objectstack/spec/ui';
 import { listFieldGate, parseListStateParams } from '../userFilterUrlState';
 import { personalViewPanelFilters } from '../personalViews';
 import { acceptStoredFilters, acceptStoredSort } from '../objectViewListUrlState';
@@ -42,7 +42,7 @@ describe('listFieldGate', () => {
 
   it('reads the condition back from the address, and from a personal view as a panel row', () => {
     const filter = JSON.stringify({ logic: 'and', conditions: [RULE] });
-    const read = parseListStateParams(new URLSearchParams({ uf__filter: filter }), gate(), specUi as never);
+    const read = parseListStateParams(new URLSearchParams({ uf__filter: filter }), gate(), { GroupingConfigSchema, ListViewSchema, ViewFilterRuleSchema });
     expect(read.filters?.conditions).toMatchObject([RULE]);
     expect(personalViewPanelFilters({ filter: [RULE] }, gate())?.conditions).toMatchObject([RULE]);
   });
