@@ -181,7 +181,7 @@ concurrency:
 # never a full battery that silently stopped running. `dogfood-gate` keeps
 # `if: always()` (check:shard-attestation pins it): with both legs skipped (a
 # pull request) it counts zero expected attestations and concludes success,
-# exactly as on a filter-skipped diff; on a queue build it counts the three
+# exactly as on a filter-skipped diff; on a queue build it counts the
 # shards' credentials and `dogfood-verify`'s skip as zero expected.
 #
 # ── THE QUEUE RUNS ONE PACKAGE OF TEST CORE AND NO TEST UI (#43502, a trial) ──
@@ -3124,17 +3124,18 @@ jobs:
           pnpm --filter @objectstack/knowledge-pgvector exec vitest run live-postgres
 
   dogfood:
-    # Sharded 4-way: the suite is ~60 independent test files, each booting its
-    # own in-process app; a single 4-vCPU runner needed ~7½ minutes for the
-    # lot, and at 2 shards each half still ran ~7 min — the longest pole left
-    # once Test Core went 3-way (#4859). vitest partitions the file list
-    # deterministically across shards; all shards must pass. The bare
-    # "Dogfood Regression Gate" context is carried by the dogfood-gate job
-    # below — the shard count can change without touching it. Four since
-    # #36646: on the merge queue the three shard jobs ran ~18 min each (p50)
-    # and, after Test Core, set the run's end; a fourth shard cuts each one's
-    # file list by a quarter.
-    name: Dogfood Regression Gate (${{ matrix.shard }}/4)
+    # Sharded 6-way: vitest sorts the test files by the sha1 of their path and
+    # cuts the list in equal counts, so each file runs on exactly one shard; all
+    # shards must pass. The bare "Dogfood Regression Gate" context is carried by
+    # the dogfood-gate job below, so the shard count can change without touching
+    # it. Six since #44261. At four, over 100 green queue runs of 2026-12-23, a
+    # shard job took 16.2 min median, 22.2 p90 and 25.9 max; in run 51395273873
+    # one on a slow machine was killed at the budget below with no test red. On a
+    # machine of half speed the slowest shard is projected to end after 24 min at
+    # six, 27 at five and 32 at four, with the bundled platform build of #44097.
+    # No single file sets the floor: the longest took 136 s. The readings are on
+    # #43503.
+    name: Dogfood Regression Gate (${{ matrix.shard }}/6)
     needs: [filter, queue-verdict]
     # See THE FILTER CONTRACT on the filter job's outputs (#4928). The queue
     # build and the full battery, never a pull request: see THE TWO SPEEDS
@@ -3143,9 +3144,9 @@ jobs:
     if: ${{ !cancelled() && needs.filter.outputs.core != 'false' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     # Backstop only — the stall guard on the test step is the primary detector
-    # for a #4250-style hang (see Test Core). 30 min is ~6× a shard (~5 min;
-    # the verify-CLI pass that used to ride shard 1 is its own parallel job
-    # now — dogfood-verify below).
+    # for a #4250-style hang (see Test Core). It is what the shard count is
+    # sized against (above). ⛔ Do not raise it when shards come near it: that
+    # is how the battery's growth shows (#16886). Add a shard.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -3157,7 +3158,7 @@ jobs:
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
 
     steps:
       - name: Checkout repository
@@ -3314,7 +3315,7 @@ jobs:
           # `--summarize` writes `.turbo/runs/<id>.json` and moves no task hash;
           # it names the closure's `build` tasks and `dogfood#test` alike, and
           # the prune before the seed save keeps exactly those entries.
-          export OS_TEST_SHARD="${{ matrix.shard }}/4"
+          export OS_TEST_SHARD="${{ matrix.shard }}/6"
           node scripts/run-with-stall-guard.mjs --log "$RUNNER_TEMP/dogfood.log" --stall-minutes 10 \
             --report-dir "$RUNNER_TEMP/stall-reports" -- \
             pnpm turbo run test --filter=@objectstack/dogfood --summarize --log-order=stream
@@ -3327,7 +3328,7 @@ jobs:
         run: |
           node scripts/ci/report-test-leftovers.mjs report \
             --before "$RUNNER_TEMP/test-leftovers/before.json" \
-            --label "Dogfood Regression Gate (${{ matrix.shard }}/4)"
+            --label "Dogfood Regression Gate (${{ matrix.shard }}/6)"
 
       # Dogfood boots real apps in-process, so a native/OOM abort is likelier
       # here than in the unit suites — and a shard that dies silently looks like
@@ -3342,7 +3343,7 @@ jobs:
           node scripts/check-test-completeness.mjs "$RUNNER_TEMP/dogfood.log"
 
       # Same offline-forensics artifact as Test Core; shard-scoped name so the
-      # two matrix jobs don't collide.
+      # matrix jobs don't collide.
       - name: Upload stall diagnostic reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -3367,11 +3368,11 @@ jobs:
         id: prune-turbo-cache
         if: always() && github.event_name == 'push'
         run: |
-          node scripts/ci/prune-turbo-cache.mjs --site 'Dogfood Regression Gate (${{ matrix.shard }}/4)' \
+          node scripts/ci/prune-turbo-cache.mjs --site 'Dogfood Regression Gate (${{ matrix.shard }}/6)' \
             --cache .turbo/cache --run-summaries .turbo/runs
 
       # Seed the shared Turbo cache from main only (see the restore step
-      # above); shard-scoped key so the two matrix jobs don't collide.
+      # above); shard-scoped key so the matrix jobs don't collide.
       - name: Save Turbo cache (main only)
         if: always() && github.event_name == 'push' && steps.prune-turbo-cache.outputs.save == 'true'
         uses: actions/cache/save@v6
@@ -3387,14 +3388,14 @@ jobs:
         if: needs.queue-verdict.outputs.covered != 'true'
         run: |
           node scripts/check-shard-attestation.mjs --emit \
-            --job dogfood --shard ${{ matrix.shard }} --total 4 \
+            --job dogfood --shard ${{ matrix.shard }} --total 6 \
             --out "$RUNNER_TEMP/shard-attestation"
 
       - name: Publish this shard's attestation
         if: needs.queue-verdict.outputs.covered != 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: shard-attest-dogfood-${{ matrix.shard }}-of-4
+          name: shard-attest-dogfood-${{ matrix.shard }}-of-6
           path: ${{ runner.temp }}/shard-attestation/
           if-no-files-found: error
           retention-days: 1
@@ -3486,7 +3487,7 @@ jobs:
     # Stable check name for a SHARDED job (#3622 follow-up), a required
     # context again since #30461 (THE TWO SPEEDS above `jobs:`). On a PR both
     # legs skip and this gate counts zero expected attestations; on a
-    # queue build (since #30461) the four dogfood shards run and are counted,
+    # queue build (since #30461) the dogfood shards run and are counted,
     # while `dogfood-verify` skips and is judged with zero expected; the full
     # battery runs and counts both. The history below is why the name and the
     # `if: always()` stay.
@@ -3519,9 +3520,9 @@ jobs:
     # three shards' verdicts, so any run-lifecycle value in it — the
     # undocumented `abandoned` that runner starvation produces, in both of
     # those runs — either paints a false red or, once whitelisted, swallows a
-    # sibling's real `failure`. Each of the FOUR legs this context covers
-    # (4 dogfood shards + the CLI pass) now publishes its own "I ran and
-    # passed" artifact, and this gate passes only when it counts all four.
+    # sibling's real `failure`. Every leg this context covers (each dogfood
+    # shard and the CLI pass) publishes its own "I ran and passed" artifact,
+    # and this gate passes only when it counts one from each.
     #
     # `cancelled` still passes without counting, for #3668's reason: it is a
     # run-lifecycle state, not a shard verdict — with cancel-in-progress on,
@@ -3570,8 +3571,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # One pattern covers both legs: `shard-attest-dogfood-*` matches the four
-      # `…-dogfood-<n>-of-4` shard credentials and `…-dogfood-verify-1-of-1`
+      # One pattern covers both legs: `shard-attest-dogfood-*` matches the
+      # `…-dogfood-<n>-of-6` shard credentials and `…-dogfood-verify-1-of-1`
       # alike. See test-gate for why continue-on-error and why no new
       # permission is needed.
       - name: Download dogfood attestations
@@ -3599,7 +3600,7 @@ jobs:
             --dir "$OS_ATTEST_DIR" \
             --filter-result "$OS_FILTER_RESULT" \
             --download-outcome "$OS_DOWNLOAD_OUTCOME" \
-            --leg "dogfood/4:$OS_DOGFOOD_RESULT" \
+            --leg "dogfood/6:$OS_DOGFOOD_RESULT" \
             --leg "dogfood-verify/1:$OS_VERIFY_RESULT"
 
   build-core:
