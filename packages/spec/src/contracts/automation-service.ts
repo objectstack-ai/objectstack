@@ -1993,13 +1993,22 @@ export interface FlowDryRunWriteStep extends FlowDryRunStepBase {
     /**
      * The rows the write targets. For an update or a delete, the live rows (or
      * placeholder ids) it would change, as the named user's scope reads them.
-     * For a create, the one placeholder id the run binds to the new row.
+     * For a create, the one placeholder id the run binds to the new row, or
+     * for a `create_record` with a `collection` one per item, in item order.
      */
     recordIds: string[];
     /**
-     * The field values as the node computed them; absent for a delete.
+     * The field values as the node computed them; absent for a delete, and for
+     * a `create_record` with a `collection`, whose values are in {@link rows}.
      */
     values?: Record<string, unknown>;
+    /**
+     * A `create_record` with a `collection`: the field values of each record,
+     * in the order of `recordIds`, the first 200. Absent on every other write.
+     */
+    rows?: Record<string, unknown>[];
+    /** `true` when the step makes more records than `rows` shows. */
+    rowsTruncated?: true;
     /** The named user's permission for this write, as far as a dry run judges it. */
     permission: FlowDryRunWritePermission;
 }

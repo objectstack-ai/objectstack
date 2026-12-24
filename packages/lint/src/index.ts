@@ -212,6 +212,7 @@ export {
   FLOW_TEMPLATE_UNKNOWN_FIELD,
   FLOW_TEMPLATE_LOOKUP_TRAVERSAL,
   FLOW_TEMPLATE_FIELD_UNPROVISIONED,
+  FLOW_TEMPLATE_LIST_CREATE_RECORD,
 } from './validate-flow-template-paths.js';
 export type {
   FlowTemplatePathFinding,

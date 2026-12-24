@@ -4768,6 +4768,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowSim.note.loopCollection': '集合 “{ref}” 有 {count} 项;按单次执行模拟。',
   'engine.flowSim.note.loopNotArray': '集合 “{ref}” 不是数组;运行时循环可能不会执行。',
   'engine.flowSim.note.loopCollectionNotList': '集合 “{ref}” 不是列表;运行时该循环在此失败。',
+  'engine.flowSim.note.createCollectionNotList': '集合 “{ref}” 不是列表;运行时该步骤在此失败,不创建任何记录。',
   'engine.flowSim.note.mockedCall': '已模拟对 “{fn}” 的调用(未执行任何函数)。',
   'engine.flowSim.note.retiredAction':
     '已退役的 “{action}” 动作 —— 它从未投递过任何内容;请改用通知节点(Slack 请用连接器)。',

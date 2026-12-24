@@ -433,6 +433,9 @@ export type { StoredFormApplyResult, StoredFormRemoved, StoredFormRowKey, Stored
 // read by the automation boot pull, which judges a flow override on the
 // column (`isServedOverrideRowOf`), ⛔ never on the body's `_packageId`.
 export { bindStoredRow, storedRowBindingOf } from './stored-row-binding.js';
+// Which rows an insert stored although it threw: asked by a flow's
+// `create_record` over a list, which must not write a stored record again.
+export { StoredRows } from './stored-rows.js';
 // [#34402 ruling A 7666203447] "Is this stored row its package's OWN item,
 // beside an unrelated package's shipped item of the name": the one verdict the
 // reads, the lists and the registry hydration ask, exported so the automation

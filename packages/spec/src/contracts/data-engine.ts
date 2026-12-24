@@ -580,6 +580,15 @@ export interface EngineDatasourceDef {
 }
 
 /**
+ * What {@link IDataEngine.insertMany} answers for one record: the record as
+ * stored, with the caller-supplied fields the engine dropped from it (absent
+ * when it dropped none), or the error the record was refused with.
+ */
+export type InsertManyOutcome =
+  | { ok: true; record: Record<string, unknown>; droppedFields?: DroppedFieldsEvent[] }
+  | { ok: false; error: unknown };
+
+/**
  * IDataEngine - Standard Data Engine Interface
  *
  * Abstract interface for data persistence capabilities.
@@ -638,6 +647,31 @@ export interface IDataEngine {
    * [commit 74155c735] `query` is the author state (`z.input`), same as `find` above.
    */
   findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
+  /**
+   * Insert many records of one object in one call, with one outcome per record
+   * in input order: a record the engine refuses costs the others nothing.
+   *
+   * Per record it runs what `insert` of that record runs: the same permissions,
+   * field security, hooks, defaults, validation, reference checks, audit
+   * entries and events. The records are written together and a parent's
+   * roll-up is recomputed once, which is what the call saves. So every
+   * `beforeInsert` hook of the call runs before its write and every
+   * `afterInsert` hook after it.
+   *
+   * **A throw is about the whole call**, and it says nothing about what was
+   * stored. Three things throw although one record caused them: a unique
+   * violation (`DUPLICATE_RECORD`), a `beforeInsert` hook and an `afterInsert`
+   * hook. A caller that wants one answer per record runs the call in a
+   * transaction or a savepoint, and inserts the records one by one once that
+   * has rolled back. The hooks then run a second time.
+   *
+   * `ERR_SUMMARY_RECOMPUTE` is the exception: the records ARE stored, and the
+   * error's `written` holds the outcomes the call would have answered.
+   *
+   * Optional, because an `IDataEngine` that is not the platform's engine may
+   * not have it.
+   */
+  insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null>;
   delete(objectName: string, options?: EngineDeleteOptions & DeletePreconditionOptions): Promise<boolean | number>;

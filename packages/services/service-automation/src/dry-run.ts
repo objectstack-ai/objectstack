@@ -186,8 +186,14 @@ interface SimulatedWrite {
     object: string;
     recordIds: string[];
     values?: Record<string, unknown>;
+    /** The first rows of a list create, whose step carries no `values`. */
+    rows?: Record<string, unknown>[];
+    rowsTruncated?: true;
     permission: FlowDryRunWritePermission;
 }
+
+/** The rows a list create's step shows (`FlowDryRunWriteStep.rows`). */
+const MAX_SHOWN_ROWS = 200;
 
 /**
  * The `executeNode` a container's region runs its body through while a dry
@@ -224,8 +230,13 @@ function project(row: Record<string, unknown>, fields: unknown): Record<string, 
     return out;
 }
 
+/** Is the caller running inside a dry run? */
+export function dryRunActive(): boolean {
+    return frames.getStore() !== undefined;
+}
+
 /** The refusal a write the object-level check refuses answers (`PERMISSION_DENIED`, 403). */
-function writeRefusedError(operation: 'insert' | 'update', object: string): Error {
+export function writeRefusedError(operation: 'insert' | 'update', object: string): Error {
     return Object.assign(
         new Error(`The named user may not ${operation} '${object}' records (object-level write check).`),
         { status: 403, code: 'PERMISSION_DENIED' },
@@ -246,7 +257,7 @@ type DryRunWriteCheck = Pick<ISecurityService, 'canWriteObject'>;
  * CRUD executors' data lookup (`builtin/crud-nodes.ts`).
  *
  *  - Writes are simulated ("Writes: simulated, never made"): `insert`,
- *    `update` and `delete` write nothing, record the write on the node's step,
+ *    `insertMany`, `update` and `delete` write nothing, record the write on the node's step,
  *    and lay it over the run's own view of the rows. An update or a delete
  *    targets exactly the rows the engine's own dispatch picks.
  *  - A read that names an id answers the run's view: a created row holds only
@@ -327,7 +338,39 @@ export function dryRunDataEngine(real: unknown, security: () => DryRunWriteCheck
         if (seg?.step) (seg as { write?: SimulatedWrite }).write = write;
     };
 
+    /** Lay one simulated new row over the run's view, under a placeholder id. */
+    const createRow = (object: string, data: unknown): Record<string, unknown> => {
+        const id = `${state.placeholderPrefix}${++state.placeholderCount}`;
+        const row = { ...(isPlainObject(data) ? data : {}), id };
+        let rows = state.created.get(object);
+        if (!rows) state.created.set(object, (rows = new Map()));
+        rows.set(id, row);
+        return { ...row };
+    };
+
     const overrides: Record<string, unknown> = {
+        /**
+         * A list create: one write on the step, whatever its length. The
+         * object is judged once, as the live node asks it, so no record is
+         * refused alone; duplicates and validation are not judged.
+         */
+        async insertMany(object: string, list: readonly unknown[], options?: { context?: unknown }) {
+            const permission = list.length === 0 ? 'not_judged' as const : await judge('insert', object, options?.context, undefined);
+            const refused = permission === 'refused';
+            const created = refused ? [] : list.map((data) => createRow(object, data));
+            record({
+                operation: 'create',
+                object,
+                recordIds: refused
+                    ? list.map(() => `${state.placeholderPrefix}${++state.placeholderCount}`)
+                    : created.map((row) => String(row.id)),
+                rows: list.slice(0, MAX_SHOWN_ROWS).map((data) => (isPlainObject(data) ? { ...data } : {})),
+                ...(list.length > MAX_SHOWN_ROWS ? { rowsTruncated: true as const } : {}),
+                permission,
+            });
+            if (refused) throw writeRefusedError('insert', object);
+            return created.map((row) => ({ ok: true as const, record: row }));
+        },
         async insert(object: string, data: unknown, options?: { context?: unknown }) {
             const values = isPlainObject(data) ? { ...data } : {};
             const permission = await judge('insert', object, options?.context, data);
@@ -745,6 +788,8 @@ function finishStep(segment: Segment): FlowDryRunStep {
         step.object = write?.object ?? String(config?.objectName ?? '');
         step.recordIds = write?.recordIds ?? [];
         if (write?.values && step.operation !== 'delete') step.values = write.values;
+        if (write?.rows) step.rows = write.rows;
+        if (write?.rowsTruncated) step.rowsTruncated = true;
         step.permission = write?.permission ?? 'not_judged';
     }
     const out: Record<string, unknown> = {};
