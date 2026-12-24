@@ -103,6 +103,14 @@ export interface ActivityItem {
   recordId?: string;
   user: string;
   description: string;
+  /**
+   * The changed record's title as the row serves it to this reader
+   * (`record_label`), present only where `description` does not already name
+   * the record: `useActivityLineText` draws it before what happened. Absent on
+   * a record with no title (plugin-audit then stores the record's id) and on a
+   * row served without its details.
+   */
+  recordTitle?: string;
   timestamp: string;
   /**
    * The row's changed fields as served to this reader (objectstack#40112), read
@@ -261,18 +269,22 @@ export function activityRowTimestamp(row: {
  */
 const OWN_PREFERENCE_FIELDS: ReadonlySet<string> = new Set(['image', 'locale']);
 
-/** The keys a row's recorded change names: `metadata.old` and `metadata.new`, as plugin-audit stamps `changed_fields`. */
-function recordedChangeKeys(metadata: unknown): string[] {
+/** A row's `metadata` as a record: the stored JSON string or the value itself; empty when it cannot be read. */
+function activityMetadataOf(metadata: unknown): Record<string, unknown> {
   let parsed: unknown = metadata;
   if (typeof metadata === 'string') {
     try {
       parsed = JSON.parse(metadata);
     } catch {
-      return [];
+      return {};
     }
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
-  const { old: before, new: after } = parsed as { old?: unknown; new?: unknown };
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+}
+
+/** The keys a row's recorded change names: `metadata.old` and `metadata.new`, as plugin-audit stamps `changed_fields`. */
+function recordedChangeKeys(metadata: unknown): string[] {
+  const { old: before, new: after } = activityMetadataOf(metadata);
   const keysOf = (side: unknown) => (side && typeof side === 'object' && !Array.isArray(side) ? Object.keys(side) : []);
   return [...new Set([...keysOf(before), ...keysOf(after)])];
 }
@@ -299,6 +311,32 @@ export function isOwnPreferenceEditRow(row: Record<string, unknown>): boolean {
   if (typeof actor !== 'string' || actor === '' || String(row.record_id ?? '') !== actor) return false;
   const changed = recordedChangeKeys(row.metadata);
   return changed.length > 0 && changed.every((key) => OWN_PREFERENCE_FIELDS.has(key));
+}
+
+/** plugin-audit's summary codes whose sentence names the record by its title. */
+const RECORD_NAMING_SUMMARIES: ReadonlySet<unknown> = new Set([
+  'activityCreated',
+  'activityUpdated',
+  'activityUpdatedFields',
+  'activityDeleted',
+]);
+
+/**
+ * The title a surface adds to the row's line ({@link ActivityItem.recordTitle}),
+ * or `undefined` when there is none to add: the row carries none, it is the
+ * record's id (what plugin-audit stores for a record with no title), or the
+ * row's sentence already names the record, by its code or by its words.
+ */
+function recordTitleToAdd(row: Record<string, unknown>, sentence: string): string | undefined {
+  if (typeof row.record_label !== 'string') return undefined;
+  const title = row.record_label.replace(/\s+/g, ' ').trim();
+  if (title === '' || title === String(row.record_id ?? '')) return undefined;
+  const code = activityMetadataOf(row.metadata).summary_message as { key?: unknown } | null | undefined;
+  if (RECORD_NAMING_SUMMARIES.has(code?.key)) return undefined;
+  // A field change's sentence holds values, and a value may equal the title by
+  // chance; `useActivityLineText` answers that row from the changed fields.
+  if (code?.key !== 'fieldChanges' && sentence.replace(/\s+/g, ' ').includes(title)) return undefined;
+  return title;
 }
 
 /**
@@ -329,6 +367,7 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
   const detailsWithheld = activityRowDetailsWithheld(r);
   if (description.length === 0 && !detailsWithheld) return null;
   const fieldChanges = activityFieldChangesOf(r);
+  const recordTitle = detailsWithheld ? undefined : recordTitleToAdd(r, description);
   return {
     id: String(r.id),
     type: activityItemTypeOf(r.type),
@@ -336,6 +375,7 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
     recordId: r.record_id != null ? String(r.record_id) : undefined,
     user: String(r.actor_name ?? ''),
     description: String(r.summary ?? ''),
+    ...(recordTitle ? { recordTitle } : {}),
     timestamp: activityRowTimestamp(r),
     ...(fieldChanges ? { fieldChanges } : {}),
     ...(detailsWithheld ? { detailsWithheld: true } : {}),
