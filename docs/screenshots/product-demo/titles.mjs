@@ -8,21 +8,24 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Refusal } from './refusal.mjs';
 
+const CJK = /[\u3400-\u9fff]/;
+
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** Words as inline boxes; a script without spaces falls back to one box per character. */
+/** Words as inline boxes; a script without spaces gets one box per character, with a number or Latin word kept whole. */
 function units(line) {
   return line.split('**').flatMap((part, i) => {
-    const pieces = /\s/.test(line) ? part.split(/(\s+)/) : [...part];
+    const pieces = /\s/.test(line) && !CJK.test(line) ? part.split(/(\s+)/) : part.match(/\s+|[\w.,%+-]+|./gu) ?? [];
     return pieces.filter((p) => p !== '').map((p) => (/^\s+$/.test(p) ? ' ' : `<span class="u${i % 2 ? ' accent' : ''}">${esc(p)}</span>`));
   }).join('');
 }
 
-const CSS = ({ sans, mono, accent }) => `
+const CSS = ({ sans, mono, cjk, accent }) => `
+  ${cjk ? `@import url('${cjk}');` : ''}
   @font-face { font-family: Film; src: url('${sans}'); font-weight: 100 900; }
   ${mono ? `@font-face { font-family: FilmMono; src: url('${mono}'); }` : ''}
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { width: 3840px; background: transparent; color: #fff; font-family: Film; -webkit-font-smoothing: antialiased; }
+  body { width: 3840px; background: transparent; color: #fff; font-family: Film${cjk ? ", 'Noto Sans SC Variable'" : ''}; -webkit-font-smoothing: antialiased; }
   .row { width: 3840px; text-align: center; padding: 40px 0; white-space: nowrap; }
   .u { display: inline-block; padding: 0 4px; }
   .headline { font-size: 136px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.2; }
@@ -37,6 +40,7 @@ const CSS = ({ sans, mono, accent }) => `
   .promise .pill { margin: 0 24px; }
   .mark { font-size: 120px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; }
   .mark svg { width: 130px; height: 130px; margin-right: 34px; vertical-align: -0.16em; }
+  ${cjk ? '.row { letter-spacing: 0 !important; } .u { padding: 0; }' : ''}
   .accent { ${accent} }
   .chip { padding: 0; font: 46px/1.3 FilmMono; color: #c7cad6; }
   .command { font: 74px/1.3 FilmMono; color: #f5f6fa; }
@@ -46,9 +50,9 @@ const CSS = ({ sans, mono, accent }) => `
 
 const pill = (text, key) => `<span class="u pill">${esc(text)}${key ? `<b>${esc(key)}</b>` : ''}</span>`;
 
-export async function drawTitles({ browser, scenes, lang, font, mono, icon, gradient, dir }) {
+export async function drawTitles({ browser, scenes, lang, font, mono, cjk, icon, gradient, dir }) {
   const css = CSS({
-    sans: pathToFileURL(font), mono: mono && pathToFileURL(mono),
+    sans: pathToFileURL(font), mono: mono && pathToFileURL(mono), cjk: cjk && pathToFileURL(cjk),
     accent: gradient ? `background: linear-gradient(90deg, ${gradient.join(', ')}); -webkit-background-clip: text; background-clip: text; color: transparent;` : 'color: #fb923c;',
   });
   const page = await browser.newPage({ viewport: { width: 3840, height: 1000 }, deviceScaleFactor: 1 });

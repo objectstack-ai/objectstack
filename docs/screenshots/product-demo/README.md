@@ -1,6 +1,7 @@
 # Product overview films
 
-One command records a film (3840 x 2160, English) from the really running product. There are two:
+One command records a film (3840 x 2160) from the really running product. There are two in English, and a set of
+four shorts in Chinese:
 
 ```bash
 # HotCRM, about 70 seconds, to /tmp/film/hotcrm-overview-en.mp4
@@ -8,7 +9,13 @@ node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --
 
 # ObjectStack itself, about 80 seconds, to /tmp/film/platform-overview-en.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out /tmp/film
+
+# Four Chinese shorts on HotCRM, 35 to 50 seconds each, to /tmp/film/short-<film>-zh.mp4
+node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
 ```
+
+The shorts are `access` (who sees what), `lead-form` (a public form becomes a lead), `discount` (a discount that
+needs approval) and `add-field` (a field added in Studio). They share one boot, on Chinese sample data.
 
 The films are not committed.
 
@@ -19,7 +26,8 @@ The films are not committed.
 2. Signs in as a demo person, walks the story, and photographs every screen at three times its size.
    Approvals are clicked and confirmed for real. The platform film also sends an MCP call twice, with an
    admin's key and with a read-only key, and stops if the second one is not refused.
-3. Speaks the narration on this machine, with no account and no API key.
+3. Speaks the narration on this machine, with no account and no API key. The shorts take theirs from recordings
+   instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json`.
 4. Draws the titles, synthesises the score and the interface sounds, and composes the film.
 
 Every pixel of product UI is one of those screenshots. If a screen, button or label in the story is
@@ -31,6 +39,7 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 - For the platform film, this workspace built: `pnpm install`, `pnpm build`, `pnpm console:build`.
 - For the HotCRM film, a HotCRM checkout with `pnpm install` done. Pass it with `--hotcrm`; the default is `../hotcrm`,
   next to this repository. The film shows the platform version that checkout installs.
+- For the shorts, Noto Sans CJK on this machine (`fonts-noto-cjk`): the screens are drawn with it.
 - The preinstalled Chromium (`PLAYWRIGHT_BROWSERS_PATH`, default `/opt/pw-browsers`).
 - `ffmpeg` with `libx264`, Python 3.12 or 3.13 with `venv`, and `npm`.
 - Access to the npm and PyPI registries on the first run. Later runs use
@@ -42,8 +51,8 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 
 | File | Holds |
 |:---|:---|
-| `storyboard.json`, `platform.json` | the scenes of each film: spoken lines, titles, on-screen labels, camera, lifts, clicks |
-| `capture.mjs`, `capture-platform.mjs` | the walk through each app, and what must be on each screen |
+| `storyboard.json`, `platform.json`, `shorts.json` | the scenes of each film: spoken lines, titles, on-screen labels, camera, lifts, clicks |
+| `capture.mjs`, `capture-platform.mjs`, `capture-shorts.mjs` | the walk through each app, and what must be on each screen |
 | `screens.mjs`, `cards.mjs` | photographing a screen; drawing code, terminal and request cards |
 | `titles.mjs`, `timeline.mjs` | the title layers; scene lengths, which follow the spoken lines and the beat |
 | `compose.py`, `soundtrack.py`, `narrate.py` | picture, score and sounds, voice |
@@ -52,7 +61,7 @@ A moment in a scene is a share of its length (`0.4`) or a spoken word: `"@board"
 "board", `"@board-0.3"` is 0.3 s earlier, and a final `!` moves it to the nearest half beat.
 
 To check single frames without encoding a film, run a recording once with `--keep`, then
-`compose.py <work>/timeline.json <dir> --size 1920 --still 0,12.5`.
+`compose.py <work>/<film>/timeline.json <dir> --size 1920 --still 0,12.5`.
 
 ## What is downloaded, and under which licence
 
@@ -66,6 +75,7 @@ Nothing below is committed. The npm tarballs are pinned by version and sha512 in
 | Running the model | PyPI `kokoro-onnx` | MIT |
 | Text to phonemes | PyPI `phonemizer` and `espeak-ng`, installed by `kokoro-onnx` | GPL-3.0, run as a tool and not distributed with this repository or the film |
 | Title font: Inter | npm `@fontsource-variable/inter` | OFL-1.1 |
+| Title font for Chinese: Noto Sans SC | npm `@fontsource-variable/noto-sans-sc` | OFL-1.1 |
 | Code and terminal font: IBM Plex Mono | npm `@fontsource/ibm-plex-mono` | OFL-1.1 |
 | Picture and sound files | PyPI `opencv-python-headless`, `numpy`, `soundfile` | Apache-2.0, BSD-3-Clause, BSD-3-Clause |
 

@@ -1,0 +1,445 @@
+{
+  "app": "/_console/apps/app.objectstack.hotcrm",
+  "studio": "/_console/studio/app.objectstack.hotcrm/metadata",
+  "people": {
+    "admin": {"email": "admin@objectos.ai", "password": "admin123", "name": "陈立"},
+    "manager": {"email": "sales.manager@objectos.ai", "password": "demo1234", "name": "孟婷"},
+    "north": {"email": "na.rep@objectos.ai", "password": "demo1234", "name": "倪娜"},
+    "europe": {"email": "eu.rep@objectos.ai", "password": "demo1234", "name": "罗毅"}
+  },
+  "visitor": {"first": "晓雯", "last": "林", "email": "lin@xinghe.example", "company": "星河制造", "need": "想了解报价和审批流程，大约五十人使用。"},
+  "quote": {"number": "QTE-0005", "name": "英泰科技云迁移估价", "discount": "35"},
+  "field": {"name": "竞品报价", "type": "货币", "deal": "维特分析扩展", "value": "85000"},
+  "languages": {"zh": {"browserLocale": "zh-CN"}},
+  "bpm": 120,
+  "theme": {
+    "accent": [129, 140, 248],
+    "glows": [[99, 102, 241], [139, 92, 246], [190, 132, 252]],
+    "dust": [190, 180, 255],
+    "bounce": [70, 66, 130],
+    "text": ["#818cf8", "#a78bfa", "#bd84fc"]
+  },
+  "music": {"chords": [[40, 55, 59, 62, 66, 71], [48, 55, 59, 64, 67, 71], [43, 55, 59, 62, 66, 69], [50, 57, 62, 66, 69, 73]]},
+  "sourceFacts": [
+    {"says": "折扣超过百分之三十", "file": "src/sales/objects/_thresholds.ts", "text": ["QUOTE_DISCOUNT_APPROVAL_PERCENT = 30"]},
+    {
+      "says": "审批期间，报价锁定",
+      "file": "src/revenue/flows/quote-discount-approval.flow.ts",
+      "text": ["lockRecord: true", "max_line_discount"]
+    },
+    {"says": "the demo people and their dev-only password", "file": "src/sales/sharing/demo-staffing.ts", "text": ["demo1234"]}
+  ],
+  "films": {
+    "access": {
+      "title": "同一张表，每人看到的不同",
+      "seconds": {"min": 28, "max": 50},
+      "wall": ["managerAccounts", "managerDeals", "europeAccounts", "europeDeals"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [{"style": "hook", "y": 930, "at": 0}],
+          "text": {"zh": {"say": "客户名单，该让所有人都看到吗？", "lines": ["客户名单，该让**所有人**都看到吗？"]}},
+          "tail": 2.0
+        },
+        {
+          "id": "manager",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {"zh": {"say": "销售经理打开客户列表，看到全部九个客户。", "headline": "经理看到**全部 9 个客户**", "line": "销售经理打开客户列表"}},
+          "states": [[0, "managerAccounts"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 6}],
+            [0.45, {"on": [880, 330], "zoom": 1.22, "ry": 3, "rx": 3}],
+            [1, {"on": [870, 350], "zoom": 1.27, "ry": 5, "rx": 3}]
+          ],
+          "lifts": [{"box": "managerAccounts.count", "pad": [8, 14, 8, 14], "from": "@全部", "to": 0.985, "scale": 2.4, "dx": 60, "dy": 10}],
+          "tail": 1.0
+        },
+        {
+          "id": "europe",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {"zh": {"say": "欧洲区的销售打开同一张表，只有两个。", "headline": "欧洲区销售**只看到 2 个**", "line": "同一张客户列表，换一个人打开"}},
+          "states": [[0, "managerAccounts"], ["@同一张表", "europeAccounts"]],
+          "camera": [[0, {"on": [870, 350], "zoom": 1.2, "ry": 5, "rx": 3}], [1, {"on": [860, 320], "zoom": 1.28, "ry": -4, "rx": 3}]],
+          "turn": true,
+          "lifts": [{"box": "europeAccounts.table", "pad": [0, 0, 12, 0], "from": "@只有", "to": 0.985, "scale": 1.04}],
+          "tail": 1.2
+        },
+        {
+          "id": "deals",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "商机也一样。经理看到十个，合计两百零一万七千五百。这位销售只看到三个，合计二十二万六千五百。",
+              "headline": "金额合计，也**只算看得到的**",
+              "line": "经理 10 个商机，合计 2,017,500；欧洲区销售 3 个，合计 226,500"
+            }
+          },
+          "states": [[0, "managerDeals"], ["@这位销售", "europeDeals"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 5}],
+            ["@经理", {"on": [870, 390], "zoom": 1.2, "ry": 3, "rx": 3}],
+            ["@这位销售", {"on": [870, 390], "zoom": 1.24, "ry": 3, "rx": 3}],
+            [1, {"on": [870, 330], "zoom": 1.3, "ry": -4, "rx": 3}]
+          ],
+          "turn": true,
+          "lifts": [
+            {
+              "box": "managerDeals.count",
+              "pad": [8, 14, 8, 14],
+              "from": "@看到十个",
+              "to": "@这位销售-0.2",
+              "scale": 2.4,
+              "dx": 60,
+              "dy": 10
+            },
+            {
+              "box": "managerDeals.sum",
+              "pad": [8, 14, 8, 40],
+              "from": "@合计",
+              "to": "@这位销售-0.2",
+              "scale": 2.4,
+              "dx": -40,
+              "dy": 10
+            },
+            {"box": "europeDeals.count", "pad": [8, 14, 8, 14], "from": "@只看到", "to": 0.985, "scale": 2.4, "dx": 60, "dy": 50},
+            {
+              "box": "europeDeals.sum",
+              "pad": [8, 14, 8, 40],
+              "from": "@二十二万-0.4",
+              "to": 0.985,
+              "scale": 2.4,
+              "dx": -40,
+              "dy": 50
+            }
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@一套数据", "stagger": 0.06}],
+          "text": {"zh": {"say": "一套数据，各看各的。ObjectOS 社区版。", "lines": ["ObjectOS 社区版", "一套数据，**各看各的**"]}},
+          "tail": 2.6
+        }
+      ]
+    },
+    "lead-form": {
+      "title": "官网表单自动变线索",
+      "seconds": {"min": 32, "max": 58},
+      "wall": ["leads", "notice", "flow", "leads", "notice", "flow"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [{"style": "hook", "y": 930, "at": 0}],
+          "text": {"zh": {"say": "客户在官网留了言，谁来跟进？", "lines": ["客户在官网留了言，**谁来跟进？**"]}},
+          "tail": 2.0
+        },
+        {
+          "id": "form",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {"zh": {"say": "这是一张公开表单。访客不用登录，填好姓名、公司和需求，点一下提交。", "headline": "一张**公开表单**", "line": "访客不用登录，填完就能提交"}},
+          "states": [[0, "form0"], ["@姓名", "form1"], ["@公司", "form2"], ["@需求", "form3"]],
+          "camera": [
+            [0, {"on": [450, 330], "zoom": 1.25, "ry": -6, "rx": 5}],
+            ["@姓名", {"on": [450, 300], "zoom": 1.45, "ry": 3, "rx": 3}],
+            ["@需求", {"on": [450, 560], "zoom": 1.45, "ry": 3, "rx": 3}],
+            ["@点一下", {"on": [450, 1080], "zoom": 1.45, "ry": -2, "rx": 3}],
+            [1, {"on": [450, 1090], "zoom": 1.48, "ry": -3, "rx": 3}]
+          ],
+          "cursor": [["@需求", [560, 820]], ["@提交", "form3.send"], [1, "form3.send"]],
+          "clicks": ["@提交+0.15"],
+          "tail": 1.0
+        },
+        {
+          "id": "lead",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "提交之后，它就是系统里的一条线索，来源也记好了。", "headline": "提交之后，就是**一条线索**", "line": "姓名、公司、邮箱和来源，都在记录里"}},
+          "states": [[0, "leads"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 6}],
+            ["@一条线索", {"on": [860, 300], "zoom": 1.22, "ry": 3, "rx": 3}],
+            [1, {"on": [880, 300], "zoom": 1.27, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "leads.row", "pad": [0, -86, 0, 0], "from": "@一条线索", "to": "@来源-0.15", "scale": 1.05, "dy": 6},
+            {"box": "leads.source", "pad": [8, 14, 8, 14], "from": "@来源", "to": 0.985, "scale": 2.2, "dy": 30}
+          ],
+          "tail": 1.1
+        },
+        {
+          "id": "notice",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "系统自动把它分给一位销售，提醒三天内跟进。", "headline": "自动分给销售，**三天内跟进**", "line": "负责人的收件箱里，马上有提醒"}},
+          "states": [[0, "notice"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            ["@提醒", {"on": [760, 260], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [1, {"on": [740, 260], "zoom": 1.36, "ry": 1, "rx": 3}]
+          ],
+          "lifts": [{"box": "notice.item", "from": "@分给", "to": 0.985, "scale": 1.75, "dx": 180, "dy": 60}],
+          "tail": 1.2
+        },
+        {
+          "id": "flow",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "提醒谁，多久跟进，规则都画在这张流程图里。", "headline": "规则就是**这张图**", "line": "新线索分配与 SLA：设定跟进期限，再提醒负责人"}},
+          "states": [[0, "flow"]],
+          "camera": [[0, {"on": [760, 470], "zoom": 1.05, "ry": -8, "rx": 6}], [1, {"on": [750, 520], "zoom": 1.22, "ry": 5, "rx": 3}]],
+          "lifts": [
+            {"box": "flow.tell", "from": "@提醒谁", "to": "@多久-0.1", "scale": 1.6},
+            {"box": "flow.due", "from": "@多久", "to": "@规则+0.6", "scale": 1.6}
+          ],
+          "tail": 1.4
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 760, "at": "@都在", "stagger": 0.06},
+            {"style": "promise", "y": 1230, "at": ["@表单", "@数据", "@流程"]}
+          ],
+          "text": {"zh": {"say": "表单、数据、流程，都在一套系统里。ObjectOS 社区版。", "lines": ["ObjectOS 社区版", "都在**一套系统**里", "表单|数据|流程"]}},
+          "tail": 2.6
+        }
+      ]
+    },
+    "discount": {
+      "title": "折扣超过 30%，先过经理",
+      "seconds": {"min": 32, "max": 62},
+      "wall": ["quoteLocked", "inbox", "request", "approved", "quoteSaved"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [{"style": "hook", "y": 930, "at": 0}],
+          "text": {"zh": {"say": "折扣给多了，谁来把关？", "lines": ["折扣给多了，**谁来把关？**"]}},
+          "tail": 2.0
+        },
+        {
+          "id": "quote",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {"zh": {"say": "销售给数据迁移服务打折，折扣填百分之三十五，保存，然后提交审核。", "headline": "销售把折扣填到 **35%**", "line": "保存，再点「提交审核」"}},
+          "states": [[0, "quote"], ["@给数据", "quoteOpen"], ["@百分之三十五", "quoteEdit"], ["@保存+0.45", "quoteSaved"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1.05, "ry": -7, "rx": 5}],
+            ["@打折", {"on": [1080, 620], "zoom": 1.3, "ry": 3, "rx": 3}],
+            ["@百分之三十五", {"on": [1190, 710], "zoom": 1.55, "ry": 3, "rx": 3}],
+            ["@保存", {"on": [1050, 330], "zoom": 1.2, "ry": -3, "rx": 3}],
+            [1, {"on": [1050, 320], "zoom": 1.24, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "quoteEdit.discount",
+              "pad": [4, 6, 4, 6],
+              "from": "@百分之三十五+0.2",
+              "to": "@保存-0.35",
+              "scale": 2.2,
+              "dx": -60,
+              "dy": -30
+            }
+          ],
+          "cursor": [
+            [0, [1300, 300]],
+            ["@给数据-0.05", "quote.edit"],
+            ["@折扣填+0.3", "quoteOpen.discount"],
+            ["@百分之三十五+0.4", "quoteEdit.discount"],
+            ["@保存+0.2", "quoteEdit.save"],
+            ["@提交审核", "quoteSaved.submit"],
+            [1, "quoteSaved.submit"]
+          ],
+          "clicks": ["@给数据", "@折扣填+0.45", "@保存+0.35", "@提交审核+0.3"],
+          "tail": 1.0
+        },
+        {
+          "id": "locked",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "超过百分之三十，系统自动转给销售经理。审批期间，报价锁定，不能再改。", "headline": "超过 30%，**自动转给经理**", "line": "审批期间报价锁定，「编辑」按钮不再出现"}},
+          "states": [[0, "quoteLocked"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            ["@自动转给", {"on": [900, 300], "zoom": 1.25, "ry": 2, "rx": 3}],
+            ["@审批期间", {"on": [1000, 300], "zoom": 1.28, "ry": -2, "rx": 3}],
+            [1, {"on": [1020, 300], "zoom": 1.32, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "quoteLocked.state",
+              "pad": [4, 6, 4, 6],
+              "from": "@自动转给",
+              "to": "@审批期间-0.15",
+              "scale": 2.3,
+              "dx": 80,
+              "dy": 60
+            },
+            {"box": "quoteLocked.actions", "pad": [4, 6, 4, 6], "from": "@报价锁定", "to": 0.985, "scale": 1.9, "dx": -110, "dy": 60}
+          ],
+          "tail": 1.0
+        },
+        {
+          "id": "approve",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "经理在审批中心打开申请，看清折扣和金额，点通过。", "headline": "经理在**审批中心**处理", "line": "折扣和金额，都在同一页上"}},
+          "states": [[0, "inbox"], ["@看清-0.2", "request"], ["@点通过+0.45", "requestConfirm"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 5}],
+            ["@打开", {"on": [840, 300], "zoom": 1.2, "ry": 3, "rx": 3}],
+            ["@看清", {"on": [860, 520], "zoom": 1.2, "ry": 3, "rx": 3}],
+            ["@点通过", {"on": [980, 430], "zoom": 1.2, "ry": -2, "rx": 3}],
+            [1, {"on": [980, 440], "zoom": 1.24, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "inbox.row", "from": "@审批中心", "to": "@打开申请+0.3", "scale": 1.05},
+            {"box": "request.discount", "pad": [8, -120, 26, 14], "from": "@折扣", "to": "@点通过-0.1", "scale": 1.9, "dx": -120, "dy": -70},
+            {"box": "request.total", "pad": [8, -120, 26, 14], "from": "@金额", "to": "@点通过-0.1", "scale": 1.9, "dx": 240, "dy": -183}
+          ],
+          "cursor": [
+            ["@打开", [700, 420]],
+            ["@打开申请+0.5", "inbox.open"],
+            ["@看清", [900, 420]],
+            ["@点通过+0.2", "request.approve"],
+            ["@点通过+1.0", "requestConfirm.confirm"],
+            [1, "requestConfirm.confirm"]
+          ],
+          "clicks": ["@看清-0.3", "@点通过+0.3", "@点通过+1.2"],
+          "tail": 1.6
+        },
+        {
+          "id": "record",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "谁提交的，谁批准的，什么时间，都有记录。", "headline": "每一步**都有记录**", "line": "谁提交，谁通过，什么时间"}},
+          "states": [[0, "approved"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            [0.5, {"on": [1080, 360], "zoom": 1.25, "ry": -3, "rx": 3}],
+            [1, {"on": [1100, 360], "zoom": 1.3, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [{"box": "approved.activity", "from": 0.18, "to": 0.985, "scale": 1.7, "dx": -170, "dy": 40}],
+          "tail": 1.0
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@规矩", "stagger": 0.06}],
+          "text": {"zh": {"say": "规矩写进系统，不靠人记。ObjectOS 社区版。", "lines": ["ObjectOS 社区版", "规矩写进系统，**不靠人记**"]}},
+          "tail": 2.6
+        }
+      ]
+    },
+    "add-field": {
+      "title": "不写代码，加一个字段",
+      "seconds": {"min": 26, "max": 52},
+      "wall": ["object", "fieldLive", "dealFilled", "dealSaved", "fieldAdded"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [{"style": "hook", "y": 930, "at": 0}],
+          "text": {"zh": {"say": "业务要多记一项，得等开发排期吗？", "lines": ["业务要多记一项，**得等排期吗？**"]}},
+          "tail": 2.0
+        },
+        {
+          "id": "add",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {"zh": {"say": "管理员打开商机，点添加字段。起个名字，竞品报价，类型选货币。", "headline": "起个名字，**选个类型**", "line": "管理员在应用搭建里，给「商机」加一个字段"}},
+          "states": [
+            [0, "object"],
+            ["@添加字段+0.5", "fieldNew"],
+            ["@竞品报价", "fieldNamed"],
+            ["@类型+0.1", "fieldTypes"],
+            ["@货币+0.5", "fieldReady"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 5}],
+            ["@添加字段", {"on": [700, 330], "zoom": 1.3, "ry": 2, "rx": 3}],
+            ["@起个名字", {"on": [560, 330], "zoom": 1.75, "ry": 3, "rx": 3}],
+            [1, {"on": [540, 340], "zoom": 1.85, "ry": 5, "rx": 3}]
+          ],
+          "cursor": [
+            ["@点添加-0.5", [620, 420]],
+            ["@添加字段+0.1", "object.add"],
+            ["@起个名字", "fieldNew.name"],
+            ["@竞品报价+0.3", "fieldNew.name"],
+            ["@类型", "fieldNamed.type"],
+            ["@货币+0.2", "fieldTypes.choice"],
+            ["@货币+1.1", "fieldReady.create"],
+            [1, "fieldReady.create"]
+          ],
+          "clicks": ["@添加字段+0.35", "@类型+0.05", "@货币+0.4", "@货币+1.4"],
+          "tail": 1.5
+        },
+        {
+          "id": "save",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {"zh": {"say": "点保存，马上生效。", "headline": "点保存，**马上生效**", "line": "不用写代码，也不用重新部署"}},
+          "states": [[0, "fieldAdded"], ["@马上-0.1", "fieldLive"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 6, "rx": 4}],
+            ["@马上", {"on": [980, 300], "zoom": 1.25, "ry": 2, "rx": 3}],
+            [1, {"on": [980, 300], "zoom": 1.32, "ry": -2, "rx": 3}]
+          ],
+          "cursor": [[0, [900, 300]], ["@保存", "fieldAdded.save"], ["@马上+0.2", "fieldAdded.save"]],
+          "clicks": ["@保存+0.2"],
+          "lifts": [{"box": "fieldLive.toast", "from": "@生效-0.1", "to": 0.985, "scale": 1.7, "dy": 60}],
+          "tail": 1.6
+        },
+        {
+          "id": "use",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "销售这边，打开商机就能填。", "headline": "销售**打开就能填**", "line": "新字段已经在商机的编辑页上"}},
+          "states": [[0, "deal"], ["@打开+0.3", "dealEdit"], ["@就能填", "dealFilled"], ["@就能填+1.5", "dealSaved"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 5}],
+            ["@打开+0.3", {"on": [900, 420], "zoom": 1.15, "ry": 3, "rx": 3}],
+            ["@就能填", {"on": [800, 430], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [1, {"on": [780, 440], "zoom": 1.36, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "dealFilled.row", "pad": [0, -800, 0, 8], "from": "@就能填+0.1", "to": "@就能填+1.4", "scale": 1.7, "dx": 210},
+            {"box": "dealSaved.row", "pad": [0, -800, 0, 8], "from": "@就能填+1.7", "to": 0.985, "scale": 1.7, "dx": 210}
+          ],
+          "cursor": [
+            [0, [1200, 300]],
+            ["@打开", "deal.edit"],
+            ["@就能填", "dealEdit.field"],
+            ["@就能填+1.2", "dealFilled.save"],
+            ["@就能填+1.6", "dealFilled.save"]
+          ],
+          "clicks": ["@打开+0.15", "@就能填+1.4"],
+          "tail": 3.4
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@业务", "stagger": 0.06}],
+          "text": {"zh": {"say": "业务变了，系统跟着变。ObjectOS 社区版。", "lines": ["ObjectOS 社区版", "业务变了，**系统跟着变**"]}},
+          "tail": 2.6
+        }
+      ]
+    }
+  }
+}
