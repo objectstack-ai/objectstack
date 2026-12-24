@@ -2610,7 +2610,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     );
   }
 
-  if (drawsFirstLoad) {
+  // objectstack#44583 — a bulk run that emptied the list can be followed by
+  // another read while its dialog shows the result: not a first load.
+  if (drawsFirstLoad && !activeBulkDef) {
     if (useCardView) {
       return (
         <div className="space-y-2 p-2">
@@ -5055,6 +5057,46 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     };
   };
 
+  // Rendered BulkActionDialog (shared across every layout of the loaded grid).
+  //
+  // objectstack#44583 — the card layout and the last return each draw it as a
+  // keyed sibling of the layout, inside a top-level fragment, so React keeps
+  // the one dialog (its step, its values, its result) when a run empties the
+  // list or a phone is turned and the layout under it changes. The first-load
+  // face above draws no dialog and gives way while one is open.
+  //
+  // ⭐ objectui#9722: `dataSource` reaches this hand-off through a `!`, and
+  // that non-null assertion is ALL that is erased here. It used to be an
+  // `as any`, and measured on this branch that cast was paying for two
+  // separate things at once: the optional-vs-required arm (this grid declares
+  // `dataSource?: DataSource`, the dialog demands one) AND the structural
+  // assignability of the four data-source members — which did not hold,
+  // because the executor's face still spelled the pre-objectui#9511
+  // `ReadonlyArray<string | number>` for the two bulk doors. Deriving those
+  // two doors from `DataSource` (see `BulkExecutorOptions`) makes the second
+  // one hold for real, so only the first still needs erasing, and any future
+  // drift of that face reddens HERE instead of passing silently.
+  //
+  // ⚠️ The `!` is not an idle tidy-up of the same lie: it preserves exactly
+  // today's runtime behaviour (a grid with no `dataSource` still hands the
+  // dialog `undefined`), and it is the one arm a type cannot check for us.
+  const bulkDialog = (
+    <BulkActionDialog
+      key="bulk-action-dialog"
+      def={activeBulkDef}
+      rows={activeBulkRows}
+      skippedCount={activeBulkSkipped}
+      open={!!activeBulkDef}
+      onClose={handleBulkDialogClose}
+      dataSource={dataSource!}
+      resource={schema.objectName ?? ''}
+      objectDef={objectSchema}
+      objectFields={objectSchema?.fields}
+      runAction={runBulkActionRecord}
+      runAggregate={runBulkActionAggregate}
+    />
+  );
+
   // A phone draws its own cards.
   const cardFace = useCardView;
   if (cardFace && data.length > 0 && !isGrouped) {
@@ -5110,6 +5152,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     return (
       <>
         <div
+          key="cards"
           // objectstack#35883 — the cards' root, for the list page's scope and
           // the page's 「Select」, as the table's root is below.
           ref={setGridRoot}
@@ -5138,6 +5181,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             {(record) => renderRecordDetail(record)}
           </NavigationOverlay>
         )}
+        {bulkDialog}
       </>
     );
   }
@@ -5677,41 +5721,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     />
   ) : gridContent;
 
-  // Rendered BulkActionDialog (shared across both render branches).
-  //
-  // ⭐ objectui#9722: `dataSource` reaches this hand-off through a `!`, and
-  // that non-null assertion is ALL that is erased here. It used to be an
-  // `as any`, and measured on this branch that cast was paying for two
-  // separate things at once: the optional-vs-required arm (this grid declares
-  // `dataSource?: DataSource`, the dialog demands one) AND the structural
-  // assignability of the four data-source members — which did not hold,
-  // because the executor's face still spelled the pre-objectui#9511
-  // `ReadonlyArray<string | number>` for the two bulk doors. Deriving those
-  // two doors from `DataSource` (see `BulkExecutorOptions`) makes the second
-  // one hold for real, so only the first still needs erasing, and any future
-  // drift of that face reddens HERE instead of passing silently.
-  //
-  // ⚠️ The `!` is not an idle tidy-up of the same lie: it preserves exactly
-  // today's runtime behaviour (a grid with no `dataSource` still hands the
-  // dialog `undefined`), and it is the one arm a type cannot check for us.
-  const bulkDialog = (
-    <BulkActionDialog
-      def={activeBulkDef}
-      rows={activeBulkRows}
-      skippedCount={activeBulkSkipped}
-      open={!!activeBulkDef}
-      onClose={handleBulkDialogClose}
-      dataSource={dataSource!}
-      resource={schema.objectName ?? ''}
-      objectDef={objectSchema}
-      objectFields={objectSchema?.fields}
-      runAction={runBulkActionRecord}
-      runAggregate={runBulkActionAggregate}
-    />
-  );
-
   // A row save's 409, on the record surfaces' own dialog (objectui#12292).
-  // Shared across both render branches, like the bulk dialog above.
+  // The cards edit no cell in place, so this dialog and the two after it are
+  // drawn by the last return alone.
   const rowConflictDialog = (
     <ConcurrentUpdateDialog
       open={!!rowConflict}
@@ -5747,6 +5759,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   );
 
   return (
+    <>
     <div ref={setRootRef} className="relative h-full flex flex-col" data-object-grid-root="" onKeyDown={handleUndoKeyDown} {...gridRegionProps}>
       {/* Re-fetch indicator while existing rows remain visible (filter/sort
           change). The initial-load skeleton above handles the empty case. */}
@@ -5780,10 +5793,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           {(record) => renderRecordDetail(record)}
         </NavigationOverlay>
       )}
-      {bulkDialog}
       {rowConflictDialog}
       {stateChangeDialog}
       {requiredPrompt.renderDialog()}
     </div>
+    {bulkDialog}
+    </>
   );
 };
