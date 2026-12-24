@@ -18,8 +18,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 // The inspector reaches these dynamic imports: their first load is paid here,
 // at collection, never inside a case's clock (`check:test-source-alias`).
-import '@objectstack/formula';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 vi.mock('../previews/useFlowNodePalette', () => ({
   useActionConfigSchemas: () => ({}),
