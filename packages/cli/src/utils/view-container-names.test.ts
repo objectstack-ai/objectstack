@@ -174,4 +174,12 @@ describe('authoringRuleUnionStack — a container bound through its `listViews` 
     const untouched = { manifest: manifest(ID), objects, views: [own, unbound] };
     expect(authoringRuleUnionStack(untouched)).toBe(untouched);
   });
+
+  it('so `os lint` refuses the one name no object carries, and says nothing of a declared or a platform object', () => {
+    const views = ['vcn_order', 'sys_approval_request', 'order'].map((object) => ({ listViews: { mine: reads(object) } }));
+    const issues = lintConfig({ manifest: manifest(ID), objects: [{ name: 'vcn_order', fields: { name: { type: 'text' } } }], views });
+    expect(issues.filter(({ path }) => path?.startsWith('views')).map(({ severity, rule, path }) => ({ severity, rule, path }))).toEqual([
+      { severity: 'error', rule: 'object-reference-unknown', path: 'views[2].object' },
+    ]);
+  });
 });

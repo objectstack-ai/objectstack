@@ -125,6 +125,18 @@ function listViewsStack(): Record<string, unknown> {
 }
 
 /**
+ * Three containers bound only through their `listViews`: to an object of the
+ * stack, to an object the platform provides, and to the first one's name
+ * without its namespace prefix, which no object carries.
+ */
+function namesStack(): Record<string, unknown> {
+  return {
+    ...stack(undefined),
+    views: [OBJECT, 'sys_approval_request', 'order_line'].map((object) => ({ listViews: { mine: reads(object) } })),
+  };
+}
+
+/**
  * What the boot registrar throws for this stack, driven the way `AppPlugin`
  * drives it: `{ ...manifest, ...stack }` into `registerApp`.
  */
@@ -154,6 +166,7 @@ beforeAll(() => {
   make('matching', stack(OBJECT));
   make('anonymous', stack(undefined));
   make('listViews', listViewsStack());
+  make('names', namesStack());
 });
 
 afterAll(() => {
@@ -220,5 +233,16 @@ describe('#20331 — os validate refuses what the boot registrar refuses, in its
     const unbound = payload.warnings.filter((w: any) => w.rule === 'view-container-unbound');
     expect(unbound.map((w: any) => w.path)).toEqual(['views[1]']);
     for (const named of ['listViews.orders', 'listViews.notes']) expect(unbound[0].message).toContain(named);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('a container whose `listViews` read a name no object carries is refused; a declared and a platform object pass', async () => {
+    const run = await runCli(['validate', '--json'], dirs.names);
+    const payload = payloadOf(run, 'names --json');
+    expect(run.code).toBe(1);
+    // Bound, it registers without a word at boot and serves its view to no
+    // object, so this is the only place the author hears of the name.
+    expect(payload.errors.map((e: any) => [e.rule, e.path])).toEqual([['object-reference-unknown', 'views[2].object']]);
+    expect(payload.errors[0].hint).toContain(OBJECT);
+    expect(JSON.stringify(payload.warnings)).not.toContain('views[');
   }, SPAWN_TIMEOUT_MS);
 });

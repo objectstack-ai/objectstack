@@ -115,6 +115,12 @@ const unboundStack = (): Record<string, unknown> => ({
   views: [container(OBJECT, undefined), unbound],
 });
 
+/** Bound only through its `listViews`, to an object of the stack or the platform's; the last name is nobody's. */
+const namesStack = (): Record<string, unknown> => ({
+  ...stack(undefined),
+  views: [OBJECT, 'sys_approval_request', 'order_line'].map((object) => ({ listViews: { mine: reads(object) } })),
+});
+
 /**
  * A `packages[]` stack (ADR-0130 D4): the load path registers each body under
  * its own id and never the top level. The divergent container sits in the
@@ -184,6 +190,7 @@ beforeAll(() => {
   make('matching', stack(OBJECT));
   make('anonymous', stack(undefined));
   make('unbound', unboundStack());
+  make('names', namesStack());
 });
 
 afterAll(() => {
@@ -270,5 +277,13 @@ describe('#20393 — os build refuses what the boot registrar refuses, in its wo
     expect(run.stdout).toContain(unboundViewContainer(unbound)!.message);
     expect(run.stdout).toContain(unboundViewContainer(unbound)!.hint);
     expect(existsSync(join(dirs.unbound, ARTIFACT))).toBe(true);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('a container whose `listViews` read a name no object carries fails the build, and emits no artifact', async () => {
+    const run = await runCli(['build', '--json'], dirs.names);
+    expect(run.code).toBe(1);
+    const { issues } = JSON.parse(run.stdout) as { issues: Array<{ rule: string; path: string }> };
+    expect(issues.map(({ rule, path }) => [rule, path])).toEqual([['object-reference-unknown', 'views[2].object']]);
+    expect(existsSync(join(dirs.names, ARTIFACT))).toBe(false);
   }, SPAWN_TIMEOUT_MS);
 });

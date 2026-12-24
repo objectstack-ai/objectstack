@@ -29,8 +29,9 @@ export const entry: SemanticMigration = {
     'The boot could not name an object for such a container, so it dropped every view in it with a line in the server '
     + 'log, and a menu entry that opened one showed the whole unfiltered object, while validation passed. Its views '
     + 'are now served as OBJECT.KEY. An artifact built before this keeps loading, and its containers bind the same '
-    + 'way: where a second container of an object used to be dropped, the last one now stands under the object\'s '
-    + 'name and both sets of views are served, so rebuild the package.',
+    + 'way: a second container of an object used to be dropped there, and it now takes the object\'s name from the '
+    + 'first one, replaces a list of the same key, and adds a second default list. Merge the two and build the '
+    + 'package again.',
   acceptanceCriteria:
     'os validate and os build report no "View container \'NAME\' is declared twice" finding, no '
     + 'view-ref-nav-view-missing and no object-reference-unknown at a views[] path, and no view-container-unbound '
