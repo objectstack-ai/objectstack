@@ -39,6 +39,7 @@ export interface IDataEngine {
 
   // Mutation (write ops also accept in-process WriteObservabilityOptions — see `update`)
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
+  insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<any>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<any>;
 
@@ -321,6 +322,17 @@ const tasks = await engine.insert('task', [
   { title: 'Task 3', status: 'open', priority: 'low' },
 ]);
 ```
+
+### insertMany
+
+`insert` with an array creates every record or refuses the call. `insertMany` answers each record on its own, in input order: `{ ok: true, record }`, or `{ ok: false, error }` for one the engine refuses, and the others are created. Every record passes the same permissions, hooks and validation as in `insert`. The method is optional: the platform's own engine has it.
+
+```typescript
+const outcomes = await engine.insertMany?.('task', rows, { context });
+const refused = outcomes?.filter((outcome) => !outcome.ok);
+```
+
+A **throw** is about the whole call and says nothing about what was stored. A unique violation, a `beforeInsert` hook and an `afterInsert` hook each throw although one record caused it. For an answer per record, run the call in a transaction, and insert the records one by one once that has rolled back; the hooks then run a second time.
 
 ### DataEngineInsertOptions
 
