@@ -390,7 +390,7 @@ export function PersonalExceptionsSection({
                     <TableCell className="align-top text-xs text-muted-foreground">
                       <AddedBy row={row} people={people} zone={zone} c={c} />
                     </TableCell>
-                    <TableCell className="whitespace-nowrap align-top text-right">
+                    <TableCell className="whitespace-nowrap align-top text-end">
                       <RowActions row={row} canEdit={canEdit} c={c} onFix={() => setDialog({ kind: 'fix', row })} onEnd={() => setDialog({ kind: 'end', row })} />
                     </TableCell>
                   </TableRow>
@@ -477,7 +477,7 @@ function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone
   if (row.system) return <span className="text-muted-foreground">{c('ex.system')}</span>;
   const from =
     statusOf(row, nowMs) === 'scheduled' && row.validFrom !== null ? (
-      <span className="mr-1 text-muted-foreground">{c('ex.from', { date: dayOf(row.validFrom, zone) })}</span>
+      <span className="me-1 text-muted-foreground">{c('ex.from', { date: dayOf(row.validFrom, zone) })}</span>
     ) : null;
   if (row.validUntil === null && !isLegacyOpenEnded(row)) {
     return (
@@ -695,7 +695,7 @@ function AddExceptionDialog({
                     aria-selected={userId === p.id}
                     onClick={() => setUserId(p.id)}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm',
+                      'flex w-full items-center gap-2 rounded px-2 py-1.5 text-start text-sm',
                       userId === p.id ? 'bg-primary/10 font-medium hover:bg-primary/15' : 'hover:bg-muted/50',
                     )}
                     data-testid="permission-set-exceptions-add-option"
@@ -705,7 +705,7 @@ function AddExceptionDialog({
                     {p.email && p.email !== p.label && <span className="min-w-0 truncate text-xs text-muted-foreground">{p.email}</span>}
                     {/* The selection reads at a glance: a tint plus a check, never the hover shade alone. */}
                     {userId === p.id && (
-                      <Check className="ml-auto h-4 w-4 shrink-0 text-primary" aria-hidden="true" data-testid="permission-set-exceptions-add-option-check" />
+                      <Check className="ms-auto h-4 w-4 shrink-0 text-primary" aria-hidden="true" data-testid="permission-set-exceptions-add-option-check" />
                     )}
                   </button>
                 ))
@@ -760,7 +760,7 @@ function AddExceptionDialog({
             {c('ex.cancel')}
           </Button>
           <Button disabled={busy} onClick={() => void submit()} data-testid="permission-set-exceptions-add-submit">
-            {busy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {busy && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
             {c('ex.addSubmit')}
           </Button>
         </DialogFooter>
@@ -844,7 +844,7 @@ function FixExceptionDialog({
             {c('ex.cancel')}
           </Button>
           <Button disabled={busy} onClick={() => void submit()} data-testid="permission-set-exceptions-fix-submit">
-            {busy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {busy && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
             {c('ex.fixSubmit')}
           </Button>
         </DialogFooter>
@@ -897,7 +897,7 @@ function EndExceptionDialog({
               }
             }}
           >
-            {busy && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+            {busy && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
             {c('ex.endSubmit')}
           </Button>
         </AlertDialogFooter>
