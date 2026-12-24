@@ -130,8 +130,9 @@ export const ListPackageCommitsResponseSchema = lazySchema(() => z.object({
       ),
       writtenVersion: z.number().nullable().optional().describe(
         'The item\'s history version once the commit was made, `null` when the commit left no row. Absent on a '
-        + 'commit recorded before the field: a revert of such a commit works the version out from the commit\'s '
-        + 'event range where that gives one answer, and otherwise reports the item as `unknown`.',
+        + 'commit recorded before the field, and for an item saved again while the commit was written: a revert '
+        + 'works the version out from the commit\'s event range where that gives one answer, and otherwise '
+        + 'reports the item as `unknown`.',
       ),
     })).describe('The items the commit touched.'),
     createdAt: z.string().optional().describe('When the commit was made (ISO-8601 string), when recorded.'),

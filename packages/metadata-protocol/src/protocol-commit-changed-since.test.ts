@@ -186,7 +186,7 @@ describe('withWrittenVersions — a version is recorded only where the row read 
 describe('commitRevertConfirmationRequired', () => {
     it('is a 409 that names the commit, each finding, the set, and the member that answers it', () => {
         const finding = judge(edited, live('later'), [row(1, 'one'), row(2, 'two'), row(3, 'later')])!;
-        const comparison = { pins: new Map(), unread: new Map(), findings: [finding], changed: new Map(), findingSet: 'commit-revert:abc' };
+        const comparison = { pins: new Map(), unread: new Map(), leftOut: new Map(), findings: [finding], changed: new Map(), findingSet: 'commit-revert:abc' };
         const err = commitRevertConfirmationRequired('cmt_1', comparison, false) as Error & { code: string; status: number; details: unknown };
         expect(err).toMatchObject({ code: COMMIT_REVERT_CONFIRMATION_REQUIRED, status: 409 });
         expect(err.details).toEqual({ commitId: 'cmt_1', findings: [finding], findingSet: 'commit-revert:abc', confirmWith: 'laterEdits' });

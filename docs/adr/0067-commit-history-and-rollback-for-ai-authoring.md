@@ -661,10 +661,10 @@ Until this amendment `revertCommit` restored each item of a commit to its
 pre-commit body whatever had happened to the item afterwards: a colleague's
 later save was replaced without a word, and the answer said `success: true`.
 The maintainer ruled on #44256 (record 8014211428) that the door stops first
-and lets the person choose. Three readings of that ruling are not the
-maintainer's: the PM seat settled them (record 8019027687), and whoever
-approves this change confirms them by merging it. They are named under
-"Decided by" below. Decision-3 is otherwise unchanged: a revert is still a new
+and lets the person choose. Four readings of that ruling are not the
+maintainer's: the PM seat settled them, and whoever approves this change
+confirms them by merging it. They are named under "Decided by" below, each
+with its record. Decision-3 is otherwise unchanged: a revert is still a new
 forward commit, and it is still not atomic across items.
 
 ### What the door does
@@ -692,11 +692,21 @@ the door is
 - **Nothing to lose, no question.** The door does not ask about an item the
   commit created that has been deleted since, nor about an item that already
   has its content from before the commit.
-- **No question about a restore the door refuses whatever is chosen.** The
-  comparison asks the restore's own judges about the row and the body it
-  would put back. An item they refuse is in no question: it is named in
-  `failed[]`, and nothing is written for it. A removal that is refused (an
-  item the commit created) is still judged by the walk, after the question.
+- **No question about a restore that nothing in the same revert can make
+  possible.** Three refusals of a restore read no other item of the commit:
+  people hold the name, another package defines the name now, or the package
+  cannot hold the row (its type, or a row bound to a read-only base). The
+  comparison asks the judges of those three. An item one of them refuses is
+  in no question, and the walk asks that judge again at the item's turn.
+  Refused still, the item is named in `failed[]` and nothing is written for
+  it, whatever is chosen, `keep` included. Refused no longer (a holder left
+  in between), it is the finding it was: `kept[]`, `replaced[]`, or, with no
+  choice made, `failed[]` with a sentence that says to send the request
+  again. Every other refusal of a restore stays a finding and the door asks,
+  because an earlier item of the same revert can lift it: a permission set's
+  grant on an object that the revert puts back first. A removal that is
+  refused (an item the commit created) is still judged by the walk, after
+  the question.
 - **The caller chooses for the whole revert.** The same call with
   `laterEdits: 'keep'` leaves those items as they are and reverts the rest;
   `laterEdits: 'replace'` reverts them too. The answer names them in `kept[]`
@@ -733,8 +743,11 @@ The version is then worked out where the commit's event range and the item's
 history give exactly one answer: the one `publish` row in the range, or,
 where the range holds none, the version before the commit when every row in
 the range has that content. The range is read only on a runtime that can
-roll back, where it holds the commit's own rows and no other writer's. A
-package publish stores its range, so its older commits are mostly answered.
+roll back; elsewhere another writer's publish can stand in it. Nothing
+relies on a range holding the commit's rows alone: a second `publish` row of
+the item in it, or a row in it newer than the one, gives no answer, and the
+door asks. A package publish stores its range, so its older commits are
+mostly answered.
 A revert commit and a move into a package store no range: for them, and
 wherever the history gives no single answer, the door cannot tell
 (`change: 'unknown'`), says so, and asks.
@@ -771,11 +784,15 @@ is not touched.
 **Decided by**: the maintainer, record 8014211428 on #44256: stop first and
 let the person choose. That record also holds that the rollback keeps taking
 later edits back by an explicit value. **Not decided by the maintainer**:
-three readings of the ruling, settled by the PM seat in record 8019027687 and
-confirmed by the approver's merge of this change. (a) An older commit whose
-own version can be worked out does not ask; record 8014211428 itself counts
-every such commit as unknown. (b) There is no question where nothing can be
-lost. (c) A rewrite made by the platform itself is no change since.
+four readings of the ruling, settled by the PM seat and confirmed by the
+approver's merge of this change. Record 8019027687 holds three. (a) An older
+commit whose own version can be worked out does not ask; record 8014211428
+itself counts every such commit as unknown. (b) There is no question where
+nothing can be lost. (c) A rewrite made by the platform itself is no change
+since. Record RECORD-ID-FOURTH-READING holds the fourth. (d) There is no
+question about a restore refused for a name people hold, a name another
+package defines now, or a row the package cannot hold: the item is in
+`failed[]` whatever is chosen, so with `keep` the answer is `success: false`.
 **Implemented in** `packages/metadata-protocol/src/protocol-commit-changed-since.ts`,
 `packages/metadata-protocol/src/protocol-package-commits.ts` (`revertCommit`,
 `rollbackToPackageCommit`), `packages/metadata-protocol/src/sys-metadata-repository.ts`

@@ -5745,7 +5745,7 @@
           "evidence": "one line on what the dialog showed, and the dashboard read after the cancel"
         },
         {
-          "clause": "the remaining cases hold: an item deleted since, one deleted and created again, a commit that records no version, the platform's own rewrite (with a draft pending, and over a person's edit), a save between the comparison and the write, a save between a restore and its read-back, an item a person created again after a revert took it back, the rollback, and the form rule",
+          "clause": "the remaining cases hold: an item deleted since, one deleted and created again, a commit that records no version, the platform's own rewrite (with a draft pending, and over a person's edit), a save between the comparison and the write, a save between a restore and its read-back, an item a person created again after a revert took it back, a restore that an earlier item of the same revert makes possible (asked about, like the rest), a restore that nothing in the revert can make possible (a name people hold, a name another package defines now, a row the package cannot hold: no question, failed[] whatever is chosen), the rollback, and the form rule",
           "oracle": "test",
           "verify": "the pins in automated.ref report 1 test or more each and 0 failed",
           "evidence": "the vitest summary line per file, with the subject sha"
@@ -5762,7 +5762,7 @@
         "ref": "packages/qa/dogfood/test/package-commit-revert-changed-since.dogfood.test.ts + packages/metadata-protocol/src/protocol-commit-changed-since.test.ts + ui/packages/app-shell/src/preview/__tests__/CommitTimeline.test.tsx"
       },
       "source": [
-        "docs/adr/0067-commit-history-and-rollback-for-ai-authoring.md, Amendment (2026-12-24, #44256)",
+        "docs/adr/0067-commit-history-and-rollback-for-ai-authoring.md, Amendment (2026-12-24, #44256): the ruling, and under 'Decided by' the four readings the PM seat settled, which the approver's merge confirms; the fourth is the rule on a restore nothing in the revert can make possible",
         "packages/metadata-protocol/src/protocol-commit-changed-since.ts#judgeChangedSince",
         "packages/metadata-protocol/src/protocol-commit-changed-since.ts#compareCommitWithLive",
         "packages/spec/src/api/package-lifecycle.zod.ts#CommitRevertConfirmationDetailsSchema",

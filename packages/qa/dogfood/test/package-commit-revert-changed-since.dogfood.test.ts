@@ -7,11 +7,9 @@
 //
 // ## What was broken
 //
-// `POST /packages/:id/commits/:commitId/revert` restored each item to the
-// version before the commit whatever had happened to it since: a colleague's
-// later save was overwritten and the answer was `200 success: true`. A save
-// that landed between the revert's read and its restore write was overwritten
-// the same way.
+// `POST /packages/:id/commits/:commitId/revert` restored each item to the version before the commit whatever
+// had happened to it since: a colleague's later save, also one landing between the revert's read and its
+// write, was overwritten and the answer was `200 success: true`.
 //
 // ## What these cases pin
 //
@@ -43,11 +41,7 @@ const Q = 'app.rvsroll';
 const CODE = 'COMMIT_REVERT_CONFIRMATION_REQUIRED';
 const PEER_EMAIL = 'peer.revert-since@verify.test';
 
-/**
- * The limit of each case. Every case publishes and reverts several package
- * commits on the booted stack; the limit is a ceiling for a loaded machine,
- * not a claim about how fast the doors are.
- */
+/** The limit of each case: a ceiling for a loaded machine, not a claim about how fast the doors are. */
 const CASE_LIMIT_MS = 120_000;
 
 interface Answer { status: number; json: any }
@@ -453,5 +447,40 @@ describe('dogfood: reverting one commit stops and asks when an item was changed 
     expect(kept).toMatchObject({ success: false, reverted: [], kept: [{ type: 'view', name: 'rvs_thing.all' }], failed: [{ type: 'form', name: 'rvs_thing.contact' }] });
     expect(await label('rvs_thing.all', 'view')).toBe('later');
     expect(await liveRow('rvs_thing.contact', 'form')).not.toBeNull();
+  }, CASE_LIMIT_MS);
+
+  // The set's restore is refused while the object it grants on is gone, and the same revert brings the object back first.
+  it.each(['none', 'keep', 'replace'] as const)('a restore that an earlier item of the same revert makes possible is asked about: %s', async (choice) => {
+    const [obj, set] = [`rvs_deal_${choice}`, `rvs_reader_${choice}`];
+    const reader = (text: string, grant: boolean) => ({ name: set, label: text, objects: grant ? { [obj]: { allowRead: true } } : {} });
+    await publish([[set, reader('base', false)]], 'permission');
+    ok(await call('PUT', `/meta/object/${obj}?mode=draft&package=${P}`, { name: obj, label: 'Deal', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } }), 'object draft');
+    const undone = reverted(await revert(await publish([[set, reader('base', true)]], 'permission'))).revertCommitId;
+    ok(await call('PUT', `/meta/permission/${set}?package=${P}`, reader('later', false), peer), 'save');
+    const standing = async () => [(await liveRow(obj, 'object')) !== null, await label(set, 'permission')];
+
+    if (choice === 'none') {
+      expect(asked(await revert(undone)).findings).toMatchObject([{ type: 'permission', name: set, change: 'edited' }]);
+      return expect(await standing()).toEqual([false, 'later']);
+    }
+    const answer = reverted(await revert(undone, { laterEdits: choice }));
+    expect(answer).toMatchObject({ success: true, failed: [], [choice === 'keep' ? 'kept' : 'replaced']: [{ type: 'permission', name: set, change: 'edited' }] });
+    expect(await standing()).toEqual([true, choice === 'keep' ? 'later' : 'base']);
+    if (choice === 'replace') expect(JSON.parse((await liveRow(set, 'permission')).metadata).objects).toHaveProperty(obj);
+  }, CASE_LIMIT_MS);
+
+  it('a rollback over a commit that edited a set before the object it grants on takes both back', async () => {
+    const reader = (text: string, objects: unknown = { rvq_deal: { allowRead: true } }) => ({ name: 'rvq_reader', label: text, objects });
+    const deal = (text: string) => ({ name: 'rvq_deal', label: text, sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' } } });
+    await publish([['rvq_deal', deal('one')]], 'object', Q);
+    const base = await publish([['rvq_reader', reader('one')]], 'permission', Q);
+    ok(await call('PUT', `/meta/permission/rvq_reader?mode=draft&package=${Q}`, reader('two')), 'set draft');
+    await publish([['rvq_deal', deal('two')]], 'object', Q);
+    ok(await call('PUT', `/meta/permission/rvq_reader?package=${Q}`, reader('later', {})), 'save');
+    ok(await call('DELETE', `/meta/object/rvq_deal?package=${Q}`), 'delete');
+    const res = await call('POST', `/packages/${Q}/rollback`, { commitId: base });
+    expect(res.json?.data, JSON.stringify(res.json)).toMatchObject({ success: true, failed: [] });
+    expect(res.json.data.replaced.map((r: any) => [r.name, r.change]).sort()).toEqual([['rvq_deal', 'deleted'], ['rvq_reader', 'edited']]);
+    expect([await label('rvq_deal', 'object'), await label('rvq_reader', 'permission')]).toEqual(['one', 'one']);
   }, CASE_LIMIT_MS);
 });

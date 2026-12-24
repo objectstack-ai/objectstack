@@ -228,6 +228,22 @@ describe('a new position starts with no holders', () => {
     expect(await storedRows()).toHaveLength(0);
   });
 
+  it.each([
+    [undefined, { success: false, failed: [expect.objectContaining({ name: NAME, error: expect.stringContaining('Send the request again') })] }, 0],
+    ['keep', { success: true, kept: [{ type: 'position', name: NAME, change: 'deleted' }] }, 0],
+    ['replace', { success: true, replaced: [{ type: 'position', name: NAME, change: 'deleted' }] }, 1],
+  ] as const)('a name freed between a revert\'s comparison and the item\'s turn: the item is the finding it was (%s)', async (laterEdits, answer, rows) => {
+    await save('position');
+    await save('position', NAME, { mode: 'draft', item: { name: NAME, label: 'Second' } });
+    const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string };
+    await protocol.deleteMetaItem({ type: 'position', name: NAME, packageId: PKG } as never);
+    let asked = 0;
+    const freed = async () => ({ count: asked++ === 0 ? 1 : 0, object: 'sys_user_position' });
+    bindCatalogNameHolderReaders(engine, { position: freed, permission: freed });
+    expect(await protocol.revertCommit({ commitId: published.commitId, laterEdits } as never)).toMatchObject(answer);
+    expect([asked > 1, (await storedRows()).length]).toEqual([true, rows]);
+  });
+
   it('a write that carries a definition over is not a create', async () => {
     await assign('org_a');
     await save('position', NAME, { carriesDefinitionOver: true });

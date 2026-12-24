@@ -24,9 +24,9 @@
  * - An `app` is compared without `_unpublished`: the package publish door sets
  *   it in a second save right after its own commit.
  * - Nothing to lose is no question: the commit created the item and it is
- *   gone, the item already has its content from before the commit, or the
- *   door refuses to restore it whatever the caller chooses (the refusal is
- *   then the item's outcome in `failed[]`, as for an item not changed since).
+ *   gone, the item already has its content from before the commit, or a judge
+ *   whose refusal no other item of the commit can lift refuses its restore
+ *   ({@link CommitComparison.leftOut}; the walk asks that judge again).
  * - A rewrite that carries the platform's own mark ({@link PLATFORM_REWRITE_SOURCES})
  *   is no change since, when it replaced the commit's content and the live
  *   row is what it wrote ({@link heldUnderPlatformRewrites}); over a person's
@@ -283,12 +283,13 @@ export function judgeChangedSince(input: {
 export interface CommitComparison {
     /** The live version each item was compared at (`null`: no row): the pin of its write. */
     pins: Map<string, string | null>;
-    /**
-     * Items whose outcome the comparison already has: a row that could not be
-     * read, or a restore the door refuses whatever the caller chooses. The
-     * walk reports each in `failed[]` and writes nothing for it.
-     */
+    /** Items whose row could not be read: the walk reports each in `failed[]` and writes nothing for it. */
     unread: Map<string, unknown>;
+    /**
+     * Items changed since that the question leaves out, with the body a restore would write: a judge
+     * whose refusal no other item of the commit can lift refused that restore. The walk asks it again.
+     */
+    leftOut: Map<string, { change: ChangedSince; body: unknown }>;
     findings: ChangedSinceFinding[];
     /** The keys of the items named in `findings`, with their change. */
     changed: Map<string, ChangedSince>;
@@ -313,8 +314,8 @@ export async function compareCommitWithLive(
     host: Pick<ProtocolHost, 'engine' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo'>,
     row: { id: string; package_id: string; created_at?: unknown; event_seq_start?: unknown; event_seq_end?: unknown },
     items: readonly CommitPlanItem[],
-    /** The door's own judge of the body a restore of `item` would write: throws its refusal. */
-    judgeRestoredBody?: (item: CommitPlanItem, body: unknown) => Promise<unknown>,
+    /** The refusal of a restore of `item` writing `body` that no other item of the commit can lift, or none. */
+    standingRestoreRefusal?: (item: CommitPlanItem, body: unknown) => Promise<unknown>,
 ): Promise<CommitComparison> {
     // A commit's event range holds its own rows alone only where its writes
     // were one transaction. On a runtime that cannot roll back, another
@@ -324,7 +325,7 @@ export async function compareCommitWithLive(
         ...(engineCanRollBack(host.engine) ? { eventSeqStart: row.event_seq_start, eventSeqEnd: row.event_seq_end } : {}),
     };
     const repo = host.getOverlayRepo();
-    const comparison: CommitComparison = { pins: new Map(), unread: new Map(), findings: [], changed: new Map() };
+    const comparison: CommitComparison = { pins: new Map(), unread: new Map(), leftOut: new Map(), findings: [], changed: new Map() };
     for (const item of items) {
         const key = commitPlanKey(item);
         const ref = { type: item.type, name: item.name, org: 'env' } as unknown as Parameters<typeof repo.get>[0];
@@ -351,16 +352,15 @@ export async function compareCommitWithLive(
             history,
         });
         if (!finding) continue;
-        // No question about an item whose restore the door refuses whatever
-        // the caller chooses: nothing of it can be lost, and the refusal is
-        // its outcome. Asked of the version the restore would write, as the
-        // store hands it to the same judge (`restoreVersion`).
+        // No question about an item whose restore is refused whatever else this revert does: nothing of
+        // it can be lost. Asked of the version the restore would write, as the store hands it to the same
+        // judges (`restoreVersion`). Any other refusal an earlier item of the walk can lift, and a judge
+        // that cannot answer refuses nothing: the item stays a finding.
         const before = item.existedBefore ? history.find((snapshot) => versionOf(snapshot) === item.prevVersion) : undefined;
-        if (judgeRestoredBody && before && before.metadata !== null && before.metadata !== undefined) {
-            try {
-                await judgeRestoredBody(item, historySnapshotBody(item.type, storedBody(before) as Record<string, unknown>));
-            } catch (refusal) {
-                comparison.unread.set(key, refusal);
+        if (standingRestoreRefusal && before && before.metadata !== null && before.metadata !== undefined) {
+            const body = historySnapshotBody(item.type, storedBody(before) as Record<string, unknown>);
+            if (await standingRestoreRefusal(item, body).catch(() => undefined)) {
+                comparison.leftOut.set(key, { change: finding.change, body });
                 continue;
             }
         }

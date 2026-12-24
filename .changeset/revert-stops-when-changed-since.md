@@ -19,7 +19,7 @@ Skills-docs: none — no published skill teaches the commit revert; `content/doc
 
 FROM: the revert put every item of the commit back to what it was before the commit. If a colleague had edited one of those items in the meantime, their edit was replaced, and the answer said `success: true`.
 
-TO: the revert first compares every item of the commit with what the commit wrote. If an item was edited, deleted, or deleted and created again since, nothing is written and the answer is `409 COMMIT_REVERT_CONFIRMATION_REQUIRED`. It lists each such item: what it is, how it was changed, who changed it and when. A commit with no such item is reverted in one call, as before. An item that cannot be put back whatever you choose (its name is defined by another package now, for example) is not asked about: it is listed in `failed`.
+TO: the revert first compares every item of the commit with what the commit wrote. If an item was edited, deleted, or deleted and created again since, nothing is written and the answer is `409 COMMIT_REVERT_CONFIRMATION_REQUIRED`. It lists each such item: what it is, how it was changed, who changed it and when. A commit with no such item is reverted in one call, as before. An item is not asked about when nothing in the same revert can make its restore possible: people hold its name, another package defines the name now, or the package cannot hold it. It is listed in `failed`, whatever you choose. Any other item whose restore would be refused is asked about like the rest, because an earlier item of the same revert may make the restore possible (a permission set that grants on an object the revert puts back first).
 
 What to do: send the request again with your choice for the whole revert.
 
