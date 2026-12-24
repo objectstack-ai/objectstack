@@ -312,7 +312,7 @@
       "source": "https://ui.shadcn.com/r/styles/default/table.json",
       "dependencies": [],
       "registryDependencies": [],
-      "localEdits": "Adds `containerClassName` to override the scroll-wrapper `<div>`. The wrapper is its own `overflow-auto` container by default; inside an already-bounded scroll region (DataTable’s `flex-1 min-h-0 overflow-auto`) that creates a SECOND, height-unbounded scroll container whose horizontal scrollbar sits below every row, reachable only after scrolling to the last one. `containerClassName=\"overflow-visible\"` hands both axes to the outer container. Rationale is spelled out in the file’s JSDoc."
+      "localEdits": "Adds `containerClassName` to override the scroll-wrapper `<div>`. The wrapper is its own `overflow-auto` container by default; inside an already-bounded scroll region (DataTable’s `flex-1 min-h-0 overflow-auto`) that creates a SECOND, height-unbounded scroll container whose horizontal scrollbar sits below every row, reachable only after scrolling to the last one. `containerClassName=\"overflow-visible\"` hands both axes to the outer container. Rationale is spelled out in the file’s JSDoc. Second edit (objectstack#44399): `TableHead` reads `text-start` where upstream has `text-left`, and head and cell drop their end padding beside a check box (`[&:has([role=checkbox])]:pe-0` where upstream has `pr-0`), so a head stands over its column in a right-to-left page. Held by `data-table-reading-direction-44399.test.tsx`."
     },
     "tabs": {
       "source": "https://ui.shadcn.com/r/styles/default/tabs.json",

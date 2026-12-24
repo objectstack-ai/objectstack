@@ -724,7 +724,7 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
           <div
             key={day}
             role="columnheader"
-            className="p-2 text-center text-sm font-medium text-muted-foreground border-r last:border-r-0"
+            className="p-2 text-center text-sm font-medium text-muted-foreground border-e last:border-e-0"
           >
             {day}
           </div>
@@ -756,7 +756,7 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
                   : dayLabel
               }
               className={cn(
-                "border-b border-r last:border-r-0 p-2 min-h-[100px] cursor-pointer hover:bg-accent/50",
+                "border-b border-e last:border-e-0 p-2 min-h-[100px] cursor-pointer hover:bg-accent/50",
                 !isCurrentMonth && "bg-muted/50 text-muted-foreground opacity-50",
                 dropTargetIndex === index && "ring-2 ring-primary"
               )}
@@ -797,9 +797,9 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
                         isContinuation
                           ? "h-1.5"
                           : "px-2 py-0.5",
-                        isSpanStart ? "rounded-l" : "rounded-l-none",
-                        isSpanEnd ? "rounded-r" : "rounded-r-none",
-                        !isSpanEnd && "-mr-2",
+                        isSpanStart ? "rounded-s" : "rounded-s-none",
+                        isSpanEnd ? "rounded-e" : "rounded-e-none",
+                        !isSpanEnd && "-me-2",
                         colorCls,
                         draggedEventId === event.id && "opacity-50"
                       )}
@@ -819,7 +819,7 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
                           onDragStart={(e) => handleDragStart(e, event, "resize-end", day)}
                           onDragEnd={handleDragEnd}
                           onClick={(e) => e.stopPropagation()}
-                          className="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-black/25 hover:bg-black/50 rounded-r"
+                          className="absolute inset-y-0 end-0 w-2 cursor-ew-resize bg-black/25 hover:bg-black/50 rounded-e"
                         />
                       )}
                     </div>
@@ -1415,13 +1415,13 @@ function TimeGridView({
     <div className="flex flex-col h-full" ref={gridRef}>
       {/* Day headers */}
       <div className="flex border-b sticky top-0 bg-background z-20">
-        <div className="w-14 shrink-0 border-r" aria-hidden />
+        <div className="w-14 shrink-0 border-e" aria-hidden />
         {weekdayLabels.map((lbl, i) => (
           <div
             key={i}
             role="columnheader"
             className={cn(
-              "flex-1 p-2 text-center text-sm border-r last:border-r-0",
+              "flex-1 p-2 text-center text-sm border-e last:border-e-0",
               lbl.isToday && "bg-primary/5"
             )}
           >
@@ -1444,7 +1444,7 @@ function TimeGridView({
           scroll so a busy day doesn't push the time grid off-screen. */}
       {allDayEvents.length > 0 && (
         <div className="flex border-b bg-muted/20 max-h-[140px] overflow-y-auto">
-          <div className="w-14 shrink-0 border-r flex items-start justify-end pr-1 pt-1 text-[10px] text-muted-foreground sticky left-0 bg-muted/20">
+          <div className="w-14 shrink-0 border-e flex items-start justify-end pe-1 pt-1 text-[10px] text-muted-foreground sticky start-0 bg-muted/20">
             {t('calendar.allDay')}
           </div>
           {days.map((day) => {
@@ -1453,7 +1453,7 @@ function TimeGridView({
             return (
               <div
                 key={key}
-                className="flex-1 border-r last:border-r-0 min-h-[28px] p-0.5 space-y-0.5"
+                className="flex-1 border-e last:border-e-0 min-h-[28px] p-0.5 space-y-0.5"
               >
                 {list.map(({ event, isStart, isEnd }, idx) => {
                   const { className: colorCls, inlineColor } = resolveEventColor(event.color)
@@ -1468,8 +1468,8 @@ function TimeGridView({
                       }}
                       className={cn(
                         "text-[11px] px-2 py-0.5 truncate cursor-pointer hover:opacity-80",
-                        isStart ? "rounded-l" : "rounded-l-none -ml-0.5",
-                        isEnd ? "rounded-r" : "rounded-r-none -mr-0.5",
+                        isStart ? "rounded-s" : "rounded-s-none -ms-0.5",
+                        isEnd ? "rounded-e" : "rounded-e-none -me-0.5",
                         colorCls
                       )}
                       style={inlineColor ? { backgroundColor: inlineColor } : undefined}
@@ -1488,11 +1488,11 @@ function TimeGridView({
       <div className="flex-1 overflow-auto">
         <div className="flex" style={{ height: totalHeight }}>
           {/* Hour rail */}
-          <div className="w-14 shrink-0 border-r relative">
+          <div className="w-14 shrink-0 border-e relative">
             {hourLabels.map((label, h) => (
               <div
                 key={h}
-                className="absolute right-1 text-[10px] text-muted-foreground -translate-y-1/2"
+                className="absolute end-1 text-[10px] text-muted-foreground -translate-y-1/2"
                 style={{ top: h * PX_PER_HOUR }}
               >
                 {h === 0 ? "" : label}
@@ -1510,7 +1510,7 @@ function TimeGridView({
                 ref={(node) => {
                   columnRefs.current[dayIndex] = node
                 }}
-                className="flex-1 border-r last:border-r-0 relative select-none"
+                className="flex-1 border-e last:border-e-0 relative select-none"
                 style={{ height: totalHeight }}
                 onPointerDown={(e) => handleGridPointerDown(e, dayIndex)}
                 aria-label={day.toLocaleDateString(locale, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
@@ -1542,7 +1542,7 @@ function TimeGridView({
                   const top = (entry.startMin / 60) * PX_PER_HOUR
                   const height = Math.max(slotPx, ((entry.endMin - entry.startMin) / 60) * PX_PER_HOUR)
                   const widthPct = 100 / entry.cols
-                  const leftPct = entry.col * widthPct
+                  const startPct = entry.col * widthPct
                   const { className: colorCls, inlineColor } = resolveEventColor(entry.event.color)
                   const isBeingDragged = drag && (drag as any).eventId === entry.event.id
                   return (
@@ -1570,7 +1570,7 @@ function TimeGridView({
                       style={{
                         top,
                         height,
-                        left: `calc(${leftPct}% + 2px)`,
+                        insetInlineStart: `calc(${startPct}% + 2px)`,
                         width: `calc(${widthPct}% - 4px)`,
                         ...(inlineColor ? { backgroundColor: inlineColor } : {}),
                       }}

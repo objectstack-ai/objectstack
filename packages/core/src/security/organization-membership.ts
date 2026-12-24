@@ -1,7 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { TenancyPosture } from '@objectstack/spec/security';
+
 import { vetOrganizationClaim } from './resolve-authz-context.js';
-import { isOutsideEveryOrganization } from './tenant-layer0-verdict.js';
+import { computeTenantLayer0Verdict, isOutsideEveryOrganization } from './tenant-layer0-verdict.js';
 
 /**
  * ── Who may act on, continue or read what an organization holds ─────────────
@@ -12,8 +14,9 @@ import { isOutsideEveryOrganization } from './tenant-layer0-verdict.js';
  * it reads and writes ({@link computeTenantLayer0Verdict}). A SERVICE door,
  * which reads its own store as the system and then decides for a person, asks
  * the rule here: an approval request's doors (who decides on a request is a
- * member of its organization), a paused run's (who continues it) and the
- * in-app inbox's (whose notices it serves).
+ * member of its organization), a paused run's (who continues it), the run
+ * reads (who reads a flow's runs) and the in-app inbox's (whose notices it
+ * serves).
  *
  * One rule in three shapes, because a door asks it of a row, of a list, or
  * hands it to a service that takes no context: {@link admitsOrganizationRecord},
@@ -21,6 +24,11 @@ import { isOutsideEveryOrganization } from './tenant-layer0-verdict.js';
  * them reads anything: the membership set is the resolver's
  * (`accessible_org_ids`), read once per request and carried on the execution
  * context.
+ *
+ * A door that admits a person by a GRANT asks {@link servedOrganizations}
+ * instead: a grant is resolved for the active organization, so there the
+ * organization wall narrows the memberships as it narrows the same person's
+ * read of the rows.
  */
 
 /** The fields of an execution context this module reads. */
@@ -98,4 +106,76 @@ export function memberOrganizationsWhere(
   if (organizations.length === 0) return { $and: [unowned] };
   const named = organizations.length === 1 ? organizations[0] : { $in: [...organizations] };
   return { $and: [{ $or: [{ [column]: named }, unowned] }] };
+}
+
+/**
+ * The organizations whose records a door serves one caller; `null` in the list
+ * stands for the records that name no organization. An empty list serves none.
+ */
+export type ServedOrganizations = ReadonlyArray<string | null>;
+
+/**
+ * Whose records a door that asks the caller's object GRANT serves them, under
+ * the deployment's tenancy posture: the records the data engine serves the same
+ * person of an organization-scoped object. `undefined` for a caller nothing
+ * bounds.
+ *
+ * Two rules meet, and neither is read a second time here:
+ *
+ *  - the membership rule ({@link memberOrganizationsOf}), under every posture;
+ *  - the organization wall's own verdict ({@link computeTenantLayer0Verdict},
+ *    ADR-0131 D8). A grant is resolved for the active organization, so where
+ *    the wall stands on that organization the grant reaches its records and no
+ *    others: not those of another organization the person belongs to, and not
+ *    those that name none.
+ *
+ * Where there is no wall between organizations the memberships decide, and a
+ * record that names no organization is served to a member of any.
+ *
+ * `tenancyPosture` is the posture in force (`effectiveTenancyPosture`), absent
+ * in a composition without a `tenancy` service.
+ *
+ * A system context and platform standing are not bounded, under every posture.
+ * For platform standing that is the organization wall's rule on reads, not the
+ * object's posture (`TenantLayer0Input.posturePermitsCrossTenant`): where a
+ * wall stands, the standing is the declared and verified platform owner's, and
+ * the read wall is not applied to them on any object that states its scope.
+ */
+export function servedOrganizations(
+  context: unknown,
+  tenancyPosture: TenancyPosture | undefined,
+): ServedOrganizations | undefined {
+  const facts = (context && typeof context === 'object' ? context : {}) as MembershipFacts & { tenantId?: unknown };
+  if (facts.isSystem === true || facts.posture === 'PLATFORM_ADMIN') return undefined;
+  const members = memberOrganizationsOf(context);
+  const wall = computeTenantLayer0Verdict({
+    tenancyPosture: tenancyPosture ?? 'single',
+    organizationId: typeof facts.tenantId === 'string' && facts.tenantId !== '' ? facts.tenantId : undefined,
+    accessibleOrgIds: members,
+    outsideEveryOrganization: isOutsideEveryOrganization(context),
+    objectHasOrgIdField: true,
+    tenancyDisabled: false,
+    posturePermitsCrossTenant: false,
+    isPlatformAdmin: false,
+  });
+  if (wall.kind === 'deny') return [];
+  if (wall.kind === 'none') return members && [...members, null];
+  const walled = wall.kind === 'organization' ? [wall.organizationId] : wall.organizationIds;
+  return members === undefined ? [...walled] : walled.filter((id) => vetOrganizationClaim(id, members) !== undefined);
+}
+
+/** Whether `served` ({@link servedOrganizations}) holds a record of `organizationId`; blank is a record that names none. */
+export function servesOrganization(served: ServedOrganizations, organizationId: unknown): boolean {
+  return served.includes(organizationId == null || organizationId === '' ? null : String(organizationId));
+}
+
+/** {@link servesOrganization} as a filter: one `$and` member, so it composes as {@link memberOrganizationsWhere} does. */
+export function servedOrganizationsWhere(
+  served: ServedOrganizations,
+  column = 'organization_id',
+): { $and: Array<Record<string, unknown>> } {
+  const named = served.filter((id): id is string => id !== null);
+  return served.includes(null)
+    ? memberOrganizationsWhere(named, column)!
+    : { $and: [{ [column]: named.length === 1 ? named[0] : { $in: named } }] };
 }
