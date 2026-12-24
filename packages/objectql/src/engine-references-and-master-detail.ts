@@ -220,12 +220,13 @@ export class ReferencesAndMasterDetailFacet {
    * stored row with the patch over it), answering nothing and writing
    * nothing — it throws exactly the refusal the write would.
    */
-  static async previewHomeAmounts(this: Pick<ReferencesAndMasterDetailHost, 'homeAmountServing'>, object: string, schema: unknown, mode: 'insert' | 'update', row: Record<string, unknown>, image: Record<string, unknown>, context: ExecutionContext | undefined, recordId: unknown): Promise<void> {
+  static async previewHomeAmounts(this: Pick<ReferencesAndMasterDetailHost, 'homeAmountServing' | 'resolveEnginePosture'>, object: string, schema: unknown, mode: 'insert' | 'update', row: Record<string, unknown>, image: Record<string, unknown>, context: ExecutionContext | undefined, recordId: unknown): Promise<void> {
     // [#44741] And of the write's refusal of a rate for the home currency
-    // (`exchange-rate-hooks.ts`), once the organization is known.
+    // (`exchange-rate-hooks.ts`), under the same organization. `single` has one
+    // home currency, so a row that names no organization is judged there too.
     if (object === EXCHANGE_RATE_OBJECT && (mode === 'insert' || RATE_FIELDS.some((field) => field in row))) {
       const organizationId = ObjectQL.homeAmountOrganizationOf(image, context);
-      if (organizationId !== undefined) await refuseHomeCurrencyRate(image, () => this.homeAmountServing(context).homeCurrency(organizationId));
+      if (organizationId !== undefined || this.resolveEnginePosture() === 'single') await refuseHomeCurrencyRate(image, () => this.homeAmountServing(context).homeCurrency(organizationId));
     }
     const plan = planHomeAmounts(schema);
     const entries = mode === 'insert' ? plan : homeAmountsTouched(plan, row);

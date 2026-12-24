@@ -13,8 +13,8 @@
  *
  * Every writer is judged, system writes included, by the organization the row
  * names, else by the caller's. A caller may name another organization of
- * theirs (the `group` posture); one that is not theirs is refused by the
- * security layer before a hook runs, so no refusal here tells its currency.
+ * theirs (the `group` posture). Under `group` and `isolated` the security layer
+ * refuses one that is not theirs before a hook runs.
  * One write is not judged: a system create that names no organization, outside
  * the `single` posture. The deployment's own setting may not be that
  * organization's.

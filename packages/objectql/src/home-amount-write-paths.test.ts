@@ -293,6 +293,15 @@ describe('import and REST writes convert through the same engine path', () => {
       await expect(create({ currency: 'CNY', effective_date: '2026-03-01' }, bare)).rejects.toMatchObject(refusal);
     });
 
+    it.each([['group'], ['isolated'], ['single']])('the preview answers a row that names no organization as the write does, under %s', async (posture) => {
+      objectql.setTenancyPostureProvider(() => posture);
+      const row = { currency: 'CNY', effective_date: '2026-03-01', rate: 1 };
+      const preview = JSON.stringify(await objectql.validate(RATE, row, { context: { userId: 'u1' } } as any));
+      expect(preview.includes('home currency')).toBe(posture === 'single');
+      const write = await objectql.insert(RATE, row, { context: { userId: 'u1' } } as any).then(() => 'stored', (e: Error) => e.message);
+      expect(write.includes('home currency')).toBe(posture === 'single');
+    });
+
     it('with no home currency set, every currency is accepted', async () => {
       home = undefined;
       await create({ currency: 'CNY' });
