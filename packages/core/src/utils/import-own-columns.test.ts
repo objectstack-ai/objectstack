@@ -10,7 +10,7 @@ import { applyMappingToRows, assembleFieldKeyedParts, type MappingArtifactLike }
 import { coerceRow, defineOwnColumn } from './import-coerce';
 
 const artifact = (fieldMapping: MappingArtifactLike['fieldMapping']): MappingArtifactLike => ({
-    name: 'm', object: 'o', fieldMapping,
+    name: 'm', targetObject: 'o', fieldMapping,
 });
 
 const RESERVED = '__proto__';
