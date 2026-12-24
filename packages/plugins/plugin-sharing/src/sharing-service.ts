@@ -86,6 +86,15 @@ export interface SharingEngine extends PrimaryRecordArmEngine {
   delete(object: string, options?: any): Promise<any>;
   getSchema?(object: string): any | undefined;
   /**
+   * Run `body` once the unit of work open now commits, outside every unit, and
+   * have the unit's owner await it; in place, awaited here, when none is open;
+   * never after a rollback (ObjectQL `runAwaitedAfterOpenUnitsCommit`). A
+   * sharing-rule pass confirms the grants it wrote through it, and a change that
+   * ends access withdraws again through it. Optional: an engine without it opens
+   * no unit the rule passes could wait for, so they run in place.
+   */
+  runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
+  /**
    * [#21197] The engine's privileged batch accessor for a field declared
    * `internal: true` (ObjectQL `resolveInternalField`, #8118) — the only door
    * back to a column the generic read path omits. Optional: an engine that
