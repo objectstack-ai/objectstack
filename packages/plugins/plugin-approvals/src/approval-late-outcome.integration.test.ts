@@ -1937,6 +1937,7 @@ describe('an approval does not open a further request once a newer approval was 
       await svc.reconcileMarkedApprovals();
 
       expect(await putBacks(first.id)).toEqual([]);
+      expect(notices.filter((n) => n.dedupKey === `approval-restore-refused-${first.id}`)).toEqual([]);
       expect(toldOf(first.id)).toHaveLength(1);
       expect(await runStatus(first.flow_run_id)).toBe('cancelled');
       expect(await marks(id)).toEqual([false, false]);

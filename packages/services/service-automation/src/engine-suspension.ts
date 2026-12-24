@@ -133,7 +133,7 @@ export class SuspensionModule {
         resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'],
         releaseSuspension: ExtensionsModule['releaseSuspension'],
         private readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'],
-        private readonly readExtensions: () => Pick<ExtensionsModule, 'executeNode' | 'readNodeExecutors'>,
+        private readonly readExtensions: () => Pick<ExtensionsModule, 'executeNode' | 'readNodeExecutors' | 'isNodeTypeVocabularySealed'>,
     ) {
         this.parked = new SuspendedRunsModule(
             store,
@@ -408,7 +408,11 @@ export class SuspensionModule {
             resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
             resolveSuspensionChainForCancel: (...a) => this.admission.resolveSuspensionChainForCancel(...a),
             getRun: (...a) => this.getRun(...a),
-            askResumeJudges: (...a) => askResumeJudges.call({ nodeExecutors: this.readExtensions().readNodeExecutors(), logger: this.logger }, ...a),
+            askResumeJudges: (...a) => askResumeJudges.call({
+                nodeExecutors: this.readExtensions().readNodeExecutors(),
+                nodeTypesComplete: this.readExtensions().isNodeTypeVocabularySealed(),
+                logger: this.logger,
+            }, ...a),
             resolveSuspendedNodeType: (...a) => this.admission.resolveSuspendedNodeType(...a),
             resolveResumeAuthority: (...a) => this.admission.resolveResumeAuthority(...a),
             resolveDeclaredResumeAuthority: (...a) => this.admission.resolveDeclaredResumeAuthority(...a),

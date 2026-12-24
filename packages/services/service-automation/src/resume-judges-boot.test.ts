@@ -45,8 +45,8 @@ describe('a lapsed timer of a run that a node type judges, at boot', () => {
         events.length = 0;
     });
 
-    async function boot(file: string) {
-        const kernel = new ObjectKernel({ logger: { level: 'fatal' }, gracefulShutdown: false } as never);
+    async function boot(file: string, bootPhaseHooks = true) {
+        const kernel = new ObjectKernel({ logger: { level: 'fatal' }, gracefulShutdown: false, bootPhaseHooks } as never);
         kernels.push(kernel);
         await kernel.use(new ObjectQLPlugin());
         await kernel.use({
@@ -90,7 +90,8 @@ describe('a lapsed timer of a run that a node type judges, at boot', () => {
         return { kernel, automation: kernel.getService<AutomationEngine>('automation') };
     }
 
-    it('waits until every plugin has started, and then asks; another run goes on as before', async () => {
+    /** One run of each flow, whose timers lapse while no process runs. */
+    async function lapsed(): Promise<{ file: string; run: string }> {
         dir = mkdtempSync(join(tmpdir(), 'os-judged-boot-'));
         const file = join(dir, 'data.db');
         const first = await boot(file);
@@ -99,11 +100,27 @@ describe('a lapsed timer of a run that a node type judges, at boot', () => {
         await first.kernel.shutdown();
         kernels.splice(0);
         events.length = 0;
-        await new Promise((r) => setTimeout(r, 20)); // the deadlines lapse
+        await new Promise((r) => setTimeout(r, 20));
+        return { file, run };
+    }
+
+    it('waits until every plugin has started, and then asks; another run goes on as before', async () => {
+        const { file, run } = await lapsed();
 
         const second = await boot(file);
 
         expect(events).toEqual(['unjudged went on', 'the judge started', 'asked']);
+        expect((await second.automation.getRun(run))?.status).toBe('cancelled');
+    });
+
+    it('stays parked on a kernel that withholds its boot-phase hooks, and is asked at the next resume', async () => {
+        const { file, run } = await lapsed();
+
+        const second = await boot(file, false);
+
+        expect(events).toEqual(['unjudged went on', 'the judge started']);
+        expect(await second.automation.resume(run)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
+        expect(events.slice(2)).toEqual(['asked']);
         expect((await second.automation.getRun(run))?.status).toBe('cancelled');
     });
 });

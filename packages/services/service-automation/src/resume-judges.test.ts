@@ -57,7 +57,8 @@ describe('the judges of a resume', () => {
   let asked: Array<{ runId: string; nodeId: string; nodeType: string; passed: string[] }>;
   let judge: Judge;
 
-  function boot(): AutomationEngine {
+  /** `registers`: whether the plugin that contributes the judging type has started. */
+  function boot(registers = true): AutomationEngine {
     const booted = new AutomationEngine(logger(), store);
     const pauses = (type: string, judgeResume?: Judge): NodeExecutor => ({
       type,
@@ -66,7 +67,7 @@ describe('the judges of a resume', () => {
       ...(judgeResume ? { judgeResume } : {}),
     });
     booted.registerNodeExecutor(pauses('pause'));
-    booted.registerNodeExecutor(pauses('sign', async (resuming) => {
+    if (registers) booted.registerNodeExecutor(pauses('sign', async (resuming) => {
       asked.push({
         runId: resuming.runId, nodeId: resuming.nodeId, nodeType: resuming.nodeType,
         passed: resuming.passed.map((s) => `${s.object}/${s.recordId}`),
@@ -213,6 +214,20 @@ describe('the judges of a resume', () => {
 
     expect(asked.map((a) => a.passed)).toEqual(passed.length ? [passed] : []);
     expect(ran).toEqual(['after']);
+  });
+
+  it('are waited for while a plugin may still register one, by every door, and not once none can come', async () => {
+    const run = await start('signs');
+    await engine.resume(run);
+    asked = [];
+    engine = boot(false);
+
+    expect(await engine.resume(run)).toMatchObject({ success: false, code: 'STORE_UNAVAILABLE' });
+    expect([await status(run), ran]).toEqual(['paused', []]);
+
+    engine.sealNodeTypeVocabulary();
+    expect((await engine.resume(run)).success).toBe(true);
+    expect([ran, asked]).toEqual([['after'], []]);
   });
 
   it('are asked after a restart as before it', async () => {

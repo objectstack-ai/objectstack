@@ -71,15 +71,29 @@ export function endedWithCalledRun(answer: AutomationResult, durationMs: number)
 /**
  * Ask the judging types about `run`, parked at a node of `nodeType`, whose
  * next segment would run on `context`. Answers the refusal the resume returns,
- * or the run and the context it goes on with.
+ * or the run and the context it goes on with. While plugins may still register
+ * node types, a run that passed a step of an unknown one is refused: that type
+ * may judge it.
  */
 export async function askResumeJudges(
-    this: { readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>; readonly logger: Logger },
+    this: { readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>; readonly nodeTypesComplete: boolean; readonly logger: Logger },
     run: SuspendedRun,
     nodeType: string,
     context: AutomationContext,
     signal: ResumeSignal,
 ): Promise<{ refused: AutomationResult } | { run: SuspendedRun; context: AutomationContext }> {
+    if (!this.nodeTypesComplete && !passedOnlyRegisteredTypes(run, [...this.nodeExecutors.keys()])) {
+        return {
+            refused: {
+                success: false,
+                code: 'STORE_UNAVAILABLE',
+                error:
+                    `Whether run '${run.runId}' goes on cannot be told yet: it passed a step of a node type that no plugin has ` +
+                    `registered, and the engine still takes node types. It stays parked. Retry once every plugin has started ` +
+                    `(a host that builds its own engine then calls sealNodeTypeVocabulary()).`,
+            },
+        };
+    }
     const own = recordOf(context);
     const handedUp = ((signal as Record<symbol, unknown>)[HANDED_UP] as readonly PassedStep[] | undefined) ?? [];
     const steps = [...run.steps.map((s) => s.nodeType), nodeType]

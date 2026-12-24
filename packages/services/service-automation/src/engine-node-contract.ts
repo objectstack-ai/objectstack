@@ -101,8 +101,12 @@ export interface NodeExecutor {
      * The pause is not consumed yet. Answer `undefined` and the run goes on.
      * An executor that ended the run ({@link AutomationEngine.cancelRun})
      * answers why: the resume is refused `RUN_NOT_FOUND` with that reason, and
-     * no edge is followed. A throw refuses the resume `STORE_UNAVAILABLE`: the
-     * run stays parked, and the same resume can be made again.
+     * no edge is followed. The engine takes that on the executor's word: a run
+     * it answers for and did not end stays parked, and is asked about again at
+     * its next resume. A throw refuses the resume `STORE_UNAVAILABLE`: the
+     * run stays parked, and the same resume can be made again. So does a resume
+     * while plugins may still register node types, where the run passed a step
+     * of a type that none has registered yet.
      */
     judgeResume?(resuming: ResumingRun): Promise<{ ended: string } | undefined>;
 }

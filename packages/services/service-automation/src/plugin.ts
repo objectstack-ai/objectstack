@@ -3372,7 +3372,19 @@ export class AutomationServicePlugin implements Plugin {
             }
             if (waiting.size > 0) {
                 ctx.hook('kernel:bootstrapped', async () => {
-                    await rearmSuspendedWaitTimers(engine, store, job, ctx.logger, (run) => !waiting.has(run.runId));
+                    try {
+                        await rearmSuspendedWaitTimers(engine, store, job, ctx.logger, (run) => !waiting.has(run.runId));
+                    } catch (err) {
+                        // The net the pass above has: what the re-arm did not model is told, and does not fail the boot.
+                        ctx.logger.error(
+                            `[Automation] suspended wait-timer re-arm FAILED once every plugin had started — ${waiting.size} suspended ` +
+                                `run(s) are still persisted in sys_automation_run, but their timers may not be re-armed. Fix the error ` +
+                                `in this record's meta and restart to re-attempt it; runs can also be resumed manually via the ` +
+                                `automation resume API.`,
+                            undefined,
+                            describeThrownForLog(err),
+                        );
+                    }
                 });
             }
         }

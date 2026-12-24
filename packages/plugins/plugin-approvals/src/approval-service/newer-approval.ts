@@ -187,12 +187,18 @@ export async function newerApprovalSinceOutcome(
     fields: ['id', 'object_name', 'record_id', 'root_run_id', 'flow_run_id', 'created_at', 'node_config_json'],
     orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context,
   }) ?? [];
-  const openedAt = timeOf(requests[requests.length - 1].created_at);
-  for (const r of later) {
-    if (!isOfAnotherApproval(r, latest) || statusFieldOf(r) !== field || !(timeOf(await firstOpenedAt(host, r)) > openedAt)) continue;
-    return await outcomeWasWritten(host, latest) ? { latest, newer: String(r.id) } : undefined;
-  }
-  return undefined;
+  const others = later.filter((r) => isOfAnotherApproval(r, latest) && statusFieldOf(r) === field);
+  if (others.length === 0) return undefined;
+  // Those of them that had opened by then: an approval that is older opens a further request as well.
+  const older: Row[] = await host.engine.find('sys_approval_request', {
+    where: {
+      ...on, created_at: { $lte: requests[requests.length - 1].created_at },
+      $or: (['root_run_id', 'flow_run_id'] as const).map((key) => ({ [key]: { $in: [...new Set(others.map((r) => r[key]).filter(Boolean))] } })),
+    },
+    fields: ['id', 'root_run_id', 'flow_run_id'], limit: 500, context,
+  }) ?? [];
+  const newer = others.find((r) => older.every((o) => isOfAnotherApproval(o, r)));
+  return newer && await outcomeWasWritten(host, latest) ? { latest, newer: String(newer.id) } : undefined;
 }
 
 /** Whether the outcome of `latest`, whose approval is over and judged, went on the record. */
