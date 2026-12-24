@@ -275,6 +275,22 @@ function withUnitCode(
 }
 
 /**
+ * What a child field declares about its numbers (`type`, `scale`, `max`,
+ * `useGrouping`), carried onto its `number` column in memory
+ * (objectstack#44864), so a line's price shows the decimals of its field and a
+ * discount its percent sign, as in a list. Never an authored `formColumns`
+ * key; an authored column typed `number` over such a field gets it too. A
+ * field that declares none of it leaves the column as it is: a plain number.
+ */
+function withNumberField(col: GridColumn, d: Record<string, unknown> | null | undefined): GridColumn {
+  if (col.type !== 'number' || !d || typeof d !== 'object') return col;
+  const type = columnValueType(d) === 'percent' ? 'percent' : 'number';
+  const declared = Object.fromEntries(['scale', 'max', 'useGrouping'].filter((key) => d[key] != null).map((key) => [key, d[key]]));
+  if (type === 'number' && declared.scale === undefined && declared.useGrouping === undefined) return col;
+  return { ...col, numberField: { type, ...declared } } as GridColumn;
+}
+
+/**
  * Find the field on the child object that points back to the parent — the
  * master_detail/lookup field whose `reference` is the parent object. Prefer
  * `master_detail` over `lookup` when both exist.
@@ -395,7 +411,7 @@ function deriveColumn(
     col.required = false; // computed → never user-entered, so never required
     if (typeof d?.scale === 'number') col.scale = d.scale;
   }
-  return withUnitCode(withLookupPicker(col, d), d, childSchema);
+  return withNumberField(withUnitCode(withLookupPicker(col, d), d, childSchema), d);
 }
 
 /**
@@ -494,7 +510,7 @@ export function hydrateColumns(
       // its lookup's picker keys and its unit code, which no column declares
       // (objectstack#41749, objectstack#44333)
       const def = (fields as any)[col.name];
-      return withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def), def, childSchema);
+      return withNumberField(withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def), def, childSchema), def);
     }
     const d = (fields as any)[col.name];
     if (!d) return col; // unknown field — leave as-is (grid falls back to text)
@@ -525,7 +541,7 @@ export function hydrateColumns(
       next.required = false; // computed → never user-entered, so never required
       if (typeof d?.scale === 'number') next.scale = d.scale;
     }
-    return withUnitCode(withLookupPicker(next, d), d, childSchema);
+    return withNumberField(withUnitCode(withLookupPicker(next, d), d, childSchema), d);
   });
 }
 
