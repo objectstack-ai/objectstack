@@ -1078,6 +1078,11 @@ const es = {
     readOnly: {
       short: "Solo lectura",
     },
+    synced: {
+      title: 'Sincronizado desde otro sistema',
+      body: 'Una sincronización escribe estos registros, por lo que aquí son de solo lectura. Modifíquelos en el sistema de origen; la próxima sincronización traerá el cambio.',
+      note: 'Sincronizado de otro sistema, aquí solo lectura. Edítelo allí',
+    },
     systemWritable: {
       short: "Integrado · editable",
       title: "Definido por la plataforma, editable por el administrador",
@@ -3661,7 +3666,7 @@ const es = {
         submitting: "Actualizando…",
         mismatch: "Las nuevas contraseñas no coinciden.",
         sameAsTemporary: "Elija una nueva contraseña distinta de su contraseña temporal.",
-        wrongPassword: "La contraseña que ha introducido es incorrecta. Revísela e inténtelo de nuevo.",
+        wrongPassword: "La contraseña actual es incorrecta. Revísela e inténtelo de nuevo.",
         failed: "No se pudo cambiar la contraseña.",
       },
       mfa: {

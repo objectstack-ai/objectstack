@@ -25,6 +25,11 @@
  * Withdrawals come first, so a grant that cannot be written never keeps a
  * stale one standing.
  *
+ * With a place (`rule-pass-progress.ts`) the WRITE walk starts after the last
+ * record a stopped pass settled, and says after each group how far it is. The
+ * WITHDRAW walk always reads every grant. The runs that confirm a pass have no
+ * place: they read every record.
+ *
  * A withdraw-only pass, the last one that confirms a rule's grants
  * (`rule-pass-second-reading.ts`), makes the first walk alone. That walk then
  * also lowers a level that stands above the rule's, by a write that creates no
@@ -41,12 +46,14 @@
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import {
+  DeclaredRuleReconcileStopped,
   keysetPages,
   pairGroups,
   readGroupGrants,
   type DeclaredRuleGrantOutcome,
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
+import type { RulePassPlace } from './rule-pass-progress.js';
 import { accessLevelRank, isOneRowAt, rowsByGrant } from './share-grant-row.js';
 
 const GRANT_OBJECT = 'sys_record_share';
@@ -84,9 +91,12 @@ export interface RulePageReconcilePort {
    * criteria can never be read? Reports either answer; `false` ends the pass.
    */
   criteriaRefused(err: unknown, fields: string[]): boolean;
+  /** Where the write walk starts, and where it says how far it came. Absent: from the first record, and nowhere. */
+  place?: RulePassPlace;
 }
 
 export interface RulePageReconcileResult {
+  /** The matching records this pass read; one that went on from a place read those after it. */
   matchedRecords: number;
   /** Distinct recipients: the rule-wide expansion, or for a `field` rule the users its matched records name. */
   expandedUsers: number;
@@ -129,6 +139,8 @@ export async function reconcileRuleInPages(
     try {
       yield* keysetPages(records, rule.object_name, filter, recordFields, atMost);
     } catch (err) {
+      // Asked to stop, not refused: no read failed.
+      if (err instanceof DeclaredRuleReconcileStopped) throw err;
       if (port.criteriaRefused(err, recordFields)) throw new CriteriaRefused();
       throw err;
     }
@@ -196,7 +208,8 @@ export async function reconcileRuleInPages(
   async function write(): Promise<void> {
     const { everyone, ofRow } = desired;
     const named = new Set<string>();
-    for await (const page of matching(criteria)) {
+    const after = port.place?.after;
+    for await (const page of matching(after === undefined ? criteria : { $and: [criteria, { id: { $gt: after } }] })) {
       const wanted = page
         .filter((row) => row.id != null && String(row.id) !== '')
         .map((row) => ({ recordId: String(row.id), recipients: ofRow(row) }));
@@ -204,7 +217,11 @@ export async function reconcileRuleInPages(
       if (!everyone) for (const { recipients } of wanted) for (const user of recipients) named.add(user);
       for (const group of pairGroups(wanted.filter((w) => w.recipients.size > 0), (w) => w.recipients.size)) {
         await writeGroup(group);
+        await port.place?.settled(group[group.length - 1]!.recordId);
       }
+      // The records after the last group are shared with nobody.
+      const last = wanted[wanted.length - 1];
+      if (last?.recipients.size === 0) await port.place?.settled(last.recordId);
     }
     result.expandedUsers = everyone?.size ?? named.size;
   }

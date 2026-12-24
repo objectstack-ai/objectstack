@@ -8,7 +8,7 @@ A **Dashboard** defines an analytics page with chart widgets, key metrics, and d
 
 ## Basic Structure
 
-Every widget binds to a **dataset** (the semantic layer, ADR-0021) and selects
+Every widget binds to a **dataset** (the semantic layer) and selects
 the dataset's `dimensions` and `values` by name. The dataset owns the base
 object, joins, and measures, so the same numbers stay consistent
 across every dashboard and report.
@@ -241,14 +241,14 @@ Notes on behaviour:
 
 ## Datasets
 
-Every widget binds to a **dataset** — the single semantic layer (ADR-0021).
+Every widget binds to a **dataset** — the single semantic layer.
 A dataset defines the base object, allowed relationship joins, reusable
 dimensions, measures, and intrinsic filters once; dashboards and
 reports then reference the same names so "revenue", "pipeline", or "win rate"
 stay consistent across surfaces.
 
 > The legacy inline-query shape (`object` + `categoryField` + `valueField` +
-> `aggregate` directly on the widget) was removed in the ADR-0021 single-form
+> `aggregate` directly on the widget) was removed in the single-form
 > cutover. Define a dataset and bind widgets to it instead.
 
 {/* os:check */}
@@ -641,7 +641,7 @@ evaluates it on one of two paths, and the path decides how deep it may reach:
 | Path | When it serves the query | Depth |
 | :--- | :--- | :--- |
 | Native SQL | A SQL datasource (SQLite, PostgreSQL, MySQL, SQL Server, Turso), unless the query buckets a date by granularity, reads a federated object, or reads an object with an engine-enforced read gate (an engine middleware, or a `controlled_by_parent` read scope) | Every hop, as a `LEFT JOIN` per relationship |
-| Engine aggregate | Every query the native SQL path does not serve | Up to three relationships (ADR-0071's hop limit), each read as the caller |
+| Engine aggregate | Every query the native SQL path does not serve | Up to three relationships, each read as the caller |
 
 On the engine-aggregate path the filter reads the related object **as the
 caller**, with that object's row-level security and field permissions, and keeps

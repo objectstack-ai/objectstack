@@ -8,7 +8,7 @@ A quantity is a `number` field that stores a **bare number**, never a `{ value, 
 object. What the field's `unitConfig` decides is which unit that number is in. A unit is
 stored as a **code**, in exact uppercase, never as a record id: a standard UN/ECE
 Recommendation 20 code such as `KGM` (kilogram), `MTR` (metre) or `H87` (piece), or one
-of the organization's own units (ADR-0158). The keys mirror
+of the organization's own units. The keys mirror
 [`currencyConfig`](/docs/data-modeling/currency): `unitConfig`, `unitMode` and `unitField`
 mean what `currencyConfig`, `currencyMode` and `currencyField` mean there.
 

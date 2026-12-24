@@ -43,9 +43,10 @@ export function AiPendingActionsPage() {
     <div>
     {/* The console's one page header (objectui#12553), the one an object list,
         a dashboard and the Approvals Inbox draw: the title, and the subtitle
-        beside it from `sm` up, in one row across the page above the padded
-        body. This page draws no icon, so the header draws no chip. Below `sm`
-        the header hides the subtitle. */}
+        behind the info icon, in one row across the page above the padded
+        body. This page draws no icon, so the header draws no chip. On a phone
+        the header draws the subtitle on a line under that row
+        (objectstack#44686). */}
     <ConsolePageHeader
       title={t('console.system.aiApprovals.title', { defaultValue: 'AI Approvals' })}
       subtitle={t('console.system.aiApprovals.subtitle', {
