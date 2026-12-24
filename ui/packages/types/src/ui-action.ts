@@ -1280,6 +1280,16 @@ export interface ActionContext {
    */
   reportsRefusal?: boolean;
 
+  /**
+   * The caller reports a successful run itself, so the runner raises no
+   * success toast and answers the action's own success report on
+   * {@link ActionResult.successReport} instead. Set for one dispatch, through
+   * `ActionRunner.execute`'s `callContext`, by a caller that already has a
+   * result surface open: the grid's `execution: 'aggregate'` bulk run. Unset,
+   * the runner toasts the way it always has.
+   */
+  reportsSuccess?: boolean;
+
   /** Additional context data */
   [key: string]: any;
 }
@@ -1453,6 +1463,23 @@ export interface ActionResult {
    * reports the waiting ones in its own result.
    */
   paused?: { runId: string };
+
+  /**
+   * What the person would have been told of this success, for a caller that
+   * set {@link ActionContext.reportsSuccess}:
+   *
+   * - `message`: the author's own success copy, composed exactly as the
+   *   success toast's text is, with the tone that toast would have taken;
+   * - `resultDialog`: the action's `resultDialog` was shown and acknowledged.
+   *   It replaces the message, as it replaces the toast.
+   *
+   * Absent when the action declares no success copy, or when the run would
+   * have raised no success toast ({@link ActionResult.silent}, the action's
+   * `toast.showOnSuccess: false`): the caller then uses its own words.
+   */
+  successReport?:
+    | { kind: 'message'; message: string; tone: 'success' | 'info' | 'warning' | 'error' }
+    | { kind: 'resultDialog' };
 
   /**
    * An undoable operation captured by the handler (e.g. an `undoable` update

@@ -86,9 +86,12 @@ import {
   recordDelete,
   resolveAffordance,
   resolveFilterPlaceholders,
+  comparesDottedName,
+  lowerRelatedConditions,
   toFilterNodeSafely,
   GANTT_CONFIG_SPELLING,
   kanbanDeclaredLanes,
+  type FieldContainerLike,
   type FilterTokenScope,
   type SchemaLike,
 } from '@object-ui/core';
@@ -556,6 +559,21 @@ function useResolvedFilterSegments(
   return held.resolved;
 }
 
+/**
+ * The segments with each condition on a field of a related record written as
+ * the server reads it (`lowerRelatedConditions`). A segment that has none, or
+ * that is refused, keeps its own shape.
+ */
+function lowerRelatedSegments(segments: AuthoredFilterSegments, fields: FieldContainerLike): AuthoredFilterSegments {
+  const lowered = <T,>(source: T): T => {
+    const read = toFilterNodeSafely(source);
+    if (!read.ok) return source;
+    const sent = lowerRelatedConditions(read.node, fields);
+    return sent === read.node ? source : (sent as T);
+  };
+  return { view: lowered(segments.view), table: lowered(segments.table) };
+}
+
 /** One resolution, remembered with the inputs it was computed from. */
 interface HeldFilterSegments {
   segments: AuthoredFilterSegments;
@@ -657,6 +675,8 @@ const VIEW_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'form.createTitle': 'Create {{object}}',
   'form.editTitle': 'Edit {{object}}',
   'form.viewTitle': 'View {{object}}',
+  // The grid's own key, for the wait before the grid can mount.
+  'grid.loading': 'Loading grid…',
   // objectui#10383 — the grid's row / bulk Delete. Not new keys: these are the
   // ones the console's own list delete resolves, all present in the ten packs.
   // The `objectActions.*` rows are asked for by the shared `recordDelete` core
@@ -1424,15 +1444,32 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   // objectui#10506 — the authored filter segments, with every placeholder
   // resolved once against the host's session scope (see
   // `useResolvedFilterSegments`). The non-grid fetch, the grid schema and the
-  // delegated `list-view` schema below all read THESE, never the raw segments.
+  // delegated `list-view` schema below all read from THESE, never the raw
+  // segments; the first two read them lowered (`authoredFilters`).
   const filterScope = useFilterScope();
-  const authoredFilters = useResolvedFilterSegments(
+  const resolvedFilters = useResolvedFilterSegments(
     {
       view: currentNamedViewConfig?.filter || activeViewQueryInputs?.filter,
       table: schema.table?.filter,
     },
     filterScope,
   );
+  // objectstack#43834: a condition on `<lookup>.<field>` is sent as a filter
+  // under the lookup, the one form the server reads, and only the object's
+  // fields tell such a path from a dotted name of the object itself. So a view
+  // that has one waits for the read of the fields to settle before it asks for
+  // rows; a view without one is handed on as it was resolved. A failed read
+  // settles too: the filter then goes out as written and the server answers it.
+  const relatedFiltered = useMemo(() => {
+    const read = toFilterNodeSafely(resolvedFilters.view || resolvedFilters.table);
+    return read.ok && comparesDottedName(read.node);
+  }, [resolvedFilters]);
+  const awaitsFields = relatedFiltered && !objectSchemaReady;
+  const loweredFilters = useStableIdentity(useMemo(
+    () => (relatedFiltered ? lowerRelatedSegments(resolvedFilters, objectSchema?.fields as FieldContainerLike) : null),
+    [relatedFiltered, resolvedFilters, objectSchema],
+  ));
+  const authoredFilters = loweredFilters ?? resolvedFilters;
 
   // objectstack#43597 — the filter and the sort for a node whose renderer
   // queries for itself (`gantt`, `tree`, `timesheet`; see
@@ -3069,8 +3106,11 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   // delegated renderer receives real ids. The app-shell host resolves this
   // value again in its own `renderListView`; a resolved id no longer matches
   // the whole-token pattern, so that second pass changes nothing.
-  const mergedFilters = authoredFilters.view
-    || authoredFilters.table;
+  //
+  // objectstack#43834: as resolved, not as lowered. `ListView` reads the path
+  // for the condition's chip and does its own waiting and lowering.
+  const mergedFilters = resolvedFilters.view
+    || resolvedFilters.table;
 
   const mergedSort = currentNamedViewConfig?.sort
     || activeView?.sort
@@ -3312,6 +3352,19 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
       });
     }
     // #endregion object-view HOST-COMPOSITION SURFACE (objectui#5097)
+
+    // objectstack#43834 — the grid, and every view that queries for itself,
+    // asks as soon as it mounts, so it mounts once its filter can be sent. The
+    // face is the grid's own loading face. The kinds this component fetches
+    // for hold the same way in the fetch effect.
+    if (awaitsFields && !fetchDrawsView) {
+      return (
+        <div className="p-4 sm:p-8 text-center" role="status" data-testid="object-view-awaits-fields">
+          <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"></div>
+          <p className="mt-2 text-sm text-muted-foreground">{tView('grid.loading')}</p>
+        </div>
+      );
+    }
 
     // For non-grid views, use SchemaRenderer with generated schema
     if (currentViewType !== 'grid') {
