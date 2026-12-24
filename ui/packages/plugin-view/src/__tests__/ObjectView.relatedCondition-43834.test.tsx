@@ -119,8 +119,13 @@ function mount(node: Record<string, unknown>, ds: DataSource, props: Record<stri
   );
 }
 
-/** Let every effect and every answered read run. */
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+/** The object's rows were asked for with these filters, in this order, and with no other afterwards. */
+async function askedOnly(ds: { find: ReturnType<typeof vi.fn> }, filters: unknown[]) {
+  await waitFor(() => expect(asked(ds)).toEqual(filters));
+  // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- a request too many is what must not come, and no condition can show that silence
+  await act(() => new Promise((r) => setTimeout(r, 30)));
+  expect(asked(ds)).toEqual(filters);
+}
 
 describe('objectstack#43834: a condition on a field of a related record', () => {
   it.each([
@@ -130,37 +135,30 @@ describe('objectstack#43834: a condition on a field of a related record', () => 
   ])('grid, %s: asks nothing until the fields are known, then asks under the lookup', async (_label, node, props) => {
     const { ds, arrive } = makeAdapter();
     mount(node, ds, props);
-    await settle();
-    expect(asked(ds)).toEqual([]);
+    await askedOnly(ds, []);
     expect(screen.getByTestId('object-view-awaits-fields')).toBeInTheDocument();
 
     arrive();
     await screen.findByText('Ada');
-    await settle();
     expect(screen.queryByTestId('object-view-awaits-fields')).toBeNull();
-    expect(asked(ds)).toEqual([NESTED]);
+    await askedOnly(ds, [NESTED]);
   });
 
   it('a kind that queries for itself (gantt) is held the same way', async () => {
     const { ds, arrive } = makeAdapter();
     mount(named(RELATED, 'gantt'), ds);
-    await settle();
-    expect(asked(ds)).toEqual([]);
+    await askedOnly(ds, []);
     arrive();
     await screen.findByTestId('gantt');
-    await settle();
-    expect(asked(ds)).toEqual([NESTED]);
+    await askedOnly(ds, [NESTED]);
   });
 
   it('a kind this view fetches for (board) asks once, under the lookup', async () => {
     const { ds, arrive } = makeAdapter();
     mount(named(RELATED, 'kanban'), ds);
-    await settle();
-    expect(asked(ds)).toEqual([]);
+    await askedOnly(ds, []);
     arrive();
-    await waitFor(() => expect(asked(ds)).toEqual([NESTED]));
-    await settle();
-    expect(asked(ds)).toEqual([NESTED]);
+    await askedOnly(ds, [NESTED]);
   });
 
   it('keeps the view\'s own conditions beside it', async () => {
@@ -175,25 +173,22 @@ describe('objectstack#43834: a condition on a field of a related record', () => 
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { ds, fail } = makeAdapter();
     mount(named(RELATED, type), ds);
-    await settle();
-    expect(asked(ds)).toEqual([]);
+    await askedOnly(ds, []);
     fail();
-    await waitFor(() => expect(asked(ds)).toHaveLength(1));
-    await settle();
+    // A node keeps the authored rules; the board's fetch is this view's own and lowers them.
+    await askedOnly(ds, [type === 'gantt' ? RELATED : [['account.industry', 'equals', 'technology']]]);
     expect(screen.queryByTestId('object-view-awaits-fields')).toBeNull();
-    expect(asked(ds)).toHaveLength(1);
-    expect(JSON.stringify(asked(ds)[0])).toContain('account.industry');
   });
 
   it('grid: a definition that cannot be read ends the wait, and the grid says that it failed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { ds, fail } = makeAdapter();
     mount(named(RELATED), ds);
-    await settle();
+    await askedOnly(ds, []);
     fail();
     await screen.findByText('no definition');
     expect(screen.queryByTestId('object-view-awaits-fields')).toBeNull();
-    expect(asked(ds)).toEqual([]);
+    await askedOnly(ds, []);
   });
 
   it('a host that draws the list gets the filter as written, at once: the list reads the path for its chip', async () => {
@@ -206,7 +201,7 @@ describe('objectstack#43834: a condition on a field of a related record', () => 
     mount(named(RELATED), ds, { renderListView });
     expect(screen.getByTestId('host-list')).toBeInTheDocument();
     arrive();
-    await settle();
+    await askedOnly(ds, []);
     expect(new Set(handed)).toEqual(new Set([RELATED]));
   });
 });
@@ -223,11 +218,9 @@ describe('objectstack#43834: a view without such a condition asks what it asked 
     const { container } = mount(named(filter), ds);
     expect(container.querySelector('[data-object-grid-root]')).not.toBeNull();
     expect(screen.queryByTestId('object-view-awaits-fields')).toBeNull();
-    await settle();
-    expect(asked(ds)).toEqual([]);
+    await askedOnly(ds, []);
     arrive();
-    await screen.findByText('Ada');
-    await settle();
+    await askedOnly(ds, [sent, sent]);
     // The grid's two requests of its first load, as it sent them before the wait existed.
     const request = [OBJECT, { $select: ['id', 'name'], $top: 50, $skip: 0, ...(sent === undefined ? {} : { $filter: sent }) }];
     expect(ds.find.mock.calls).toEqual([request, request]);
@@ -238,18 +231,15 @@ describe('objectstack#43834: a view without such a condition asks what it asked 
     mount(named(filter, 'gantt'), ds);
     expect(asked(ds)).toEqual([filter]);
     arrive();
-    await settle();
-    expect(asked(ds)).toEqual([filter]);
+    await askedOnly(ds, [filter]);
   });
 
   it.each(FILTERS)('board, %s: one request after the definition', async (_label, filter, sent) => {
     const { ds, arrive } = makeAdapter();
     mount(named(filter, 'kanban'), ds);
     expect(screen.getByTestId('board')).toBeInTheDocument();
-    await settle();
-    expect(asked(ds)).toEqual([]);
+    await askedOnly(ds, []);
     arrive();
-    await settle();
-    expect(asked(ds)).toEqual([sent]);
+    await askedOnly(ds, [sent]);
   });
 });
