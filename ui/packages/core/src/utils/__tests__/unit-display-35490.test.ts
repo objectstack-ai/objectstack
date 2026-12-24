@@ -22,6 +22,7 @@ import {
   declaresUnitCode,
   quantityUnitCodePointers,
   unitPickerOptions,
+  withObjectUnitCode,
   withUnitCodePointer,
 } from '../unit-display';
 
@@ -207,5 +208,73 @@ describe('the unit picker (ADR-0158 Open item 8, objectstack#37471)', () => {
     const declared = { type: 'text', unitConfig: { unitMode: 'code' } };
     expect(withUnitCodePointer(declared, { unitDimension: 'mass' })).toBe(declared);
     expect(withUnitCodePointer(field, undefined)).toBe(field);
+  });
+});
+
+describe('an expanded organization_id is the same organization as its id (objectstack#44374)', () => {
+  // A list that shows a unit asks for the row's organization, and a derived
+  // column list expands every lookup it fetches: the row then holds the record.
+  const catalog = {
+    organizationUnits: [
+      { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+      { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+      { code: 'ONLY_B', label: 'Crate', retired: false, organization_id: 'org_b' },
+      { code: 'OLD', label: 'Old', retired: true, organization_id: 'org_a' },
+    ],
+  };
+  const text = (id: string) => ({ organization_id: id });
+  const expanded = (id: string) => ({ organization_id: { id, name: 'Acme' } });
+
+  it.each([['text', text], ['expanded', expanded]])('%s: the own unit of the record organization, of two with the same code', (_form, row) => {
+    expect(resolveQuantityUnit('BOX', catalog, row('org_a')).label).toBe('Box of 12');
+    expect(resolveQuantityUnit('BOX', catalog, row('org_b')).label).toBe('Box of 24');
+  });
+
+  it.each([['text', text], ['expanded', expanded]])("%s: another organization's unit, a retired unit and an unknown code stay the code", (_form, row) => {
+    expect(resolveQuantityUnit('ONLY_B', catalog, row('org_a'))).toEqual({ code: 'ONLY_B', standard: false });
+    expect(resolveQuantityUnit('OLD', catalog, row('org_a'))).toEqual({ code: 'OLD', standard: false });
+    expect(resolveQuantityUnit('NOPE', catalog, row('org_a'))).toEqual({ code: 'NOPE', standard: false });
+  });
+
+  it('an expanded record with no id does not say which organization: only a single readable row answers', () => {
+    const unsaid = { organization_id: { name: 'Acme' } };
+    expect(resolveQuantityUnit('BOX', catalog, unsaid)).toEqual({ code: 'BOX', standard: false });
+    expect(resolveQuantityUnit('ONLY_B', catalog, unsaid).label).toBe('Crate');
+  });
+
+  it("the picker offers the expanded organization's units alone, as it does by id", () => {
+    const own = (row: Record<string, unknown>) =>
+      unitPickerOptions(catalog, row, () => undefined).filter((o) => !o.standard).map((o) => o.label);
+    expect(own(expanded('org_a'))).toEqual(['Box of 12']);
+    expect(own(text('org_a'))).toEqual(own(expanded('org_a')));
+  });
+});
+
+describe('withObjectUnitCode: a field as its object makes it (objectstack#44374)', () => {
+  const quantity = { name: 'weight', type: 'number', unitConfig: { unitMode: 'record', unitField: 'weight_unit', unitDimension: 'mass' } };
+  const unit = { name: 'weight_unit', type: 'text', label: 'Weight unit' };
+  const fields = { weight: quantity, weight_unit: unit, note: { name: 'note', type: 'text' } };
+
+  it('a field a quantity points at is a unit code field, from either form of `fields`', () => {
+    const made = { ...unit, unitConfig: { unitMode: 'code', unitDimension: 'mass' } };
+    expect(withObjectUnitCode(unit, 'weight_unit', fields)).toEqual(made);
+    expect(withObjectUnitCode(unit, 'weight_unit', Object.values(fields))).toEqual(made);
+    expect(unit).not.toHaveProperty('unitConfig');
+  });
+
+  it('a field that declares its own unitConfig stays as declared', () => {
+    const declared = { ...unit, unitConfig: { unitMode: 'code' } };
+    expect(withObjectUnitCode(declared, 'weight_unit', { ...fields, weight_unit: declared })).toBe(declared);
+  });
+
+  it('a field no quantity points at, and an object with no fields, change nothing', () => {
+    expect(withObjectUnitCode(fields.note, 'note', fields)).toBe(fields.note);
+    expect(withObjectUnitCode(unit, 'weight_unit', undefined)).toBe(unit);
+    expect(withObjectUnitCode(undefined, 'weight_unit', fields)).toBeUndefined();
+  });
+
+  it("a shown unit column reads the row's organization with its quantity not shown", () => {
+    expect(shownQuantityUnitReads(['weight_unit'], fields)).toEqual(['organization_id']);
+    expect(shownQuantityUnitReads(['note'], fields)).toEqual([]);
   });
 });
