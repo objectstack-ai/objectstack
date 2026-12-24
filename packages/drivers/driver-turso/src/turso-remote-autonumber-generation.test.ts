@@ -463,7 +463,7 @@ describe('[#5495] the collision re-seed reaches the remote face', () => {
     expect(sequenceRows(stub)[0].last_value).toBe(31);
   });
 
-  it('bulkCreate — the same, one row at a time', async () => {
+  it('bulkCreate — the same, for every row of the batch', async () => {
     const { driver, stub } = await makeRemote();
     await driver.create('crm_case', { organization_id: 'orgA', title: 'first' });
     landByBypass(stub, 2, 10);
