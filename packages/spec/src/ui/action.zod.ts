@@ -58,6 +58,7 @@ import {
 } from './action-copy-template';
 import { templateExpressionInput } from '../shared/typed-expression-input';
 import { HookBodySchema } from '../data/hook-body.zod';
+import { actionScriptCapabilities, MEMORY_LIMIT_ONLY_IN_BODY, openHandlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
 // [#34273] An action's refusal catalogue: the hook catalogue's entry shape,
 // code spelling, literal-throw reading and sentences — import-free leaves.
 // [#34374 PR2] …and its declared texts: the hook texts' entry shape, key
@@ -1530,11 +1531,14 @@ const actionObject = () => strictObject({
     // (ADR-0066 D4), enforced with a 403 on the platform action route. So the
     // near-misses of it must RENAME onto it, never be told the gate lives
     // somewhere else.
-    permissions: 'requiredPermissions', capabilities: 'requiredPermissions',
+    // `capabilities` is not among them: it is a declared key since #13718
+    // (what the script of a `handler` function may use).
+    permissions: 'requiredPermissions',
     requiresPermissions: 'requiredPermissions', requiredCapabilities: 'requiredPermissions',
     acl: 'requiredPermissions',
   },
   guidance: {
+    memoryMb: MEMORY_LIMIT_ONLY_IN_BODY,
     // `visible` / `disabled` are the trap worth naming on this surface: they
     // look like access control and are not. The real gate is
     // `requiredPermissions`, which is why the near-misses above rename onto it
@@ -1696,6 +1700,34 @@ const actionObject = () => strictObject({
    * (which is user-input-collection only).
    */
   openIn: z.enum(['self', 'new-tab']).optional().describe("For type:'url' — where to open `target`. 'new-tab' opens a new browser tab; 'self' navigates in place. When omitted, external/absolute URLs open in a new tab and relative URLs navigate in place. Static execution option — keep it OUT of `params` (which is user-input-collection only)."),
+
+  /**
+   * The code of a `script` action (#13718): a function that a file in the
+   * package's `logic/` folder (or the app's `src/logic/`) exports, called as
+   * `(input, ctx)`. `objectstack build` bundles it with what it imports into
+   * {@link body}, with {@link capabilities} and {@link timeoutMs}, and fails
+   * when it cannot. Beside `body` or `target` it is refused, as is any other
+   * `type`: those dispatch on `target`.
+   *
+   * Only a function: a stored or built action never carries this key, and a
+   * registered function is called by name through `target`.
+   */
+  handler: openHandlerFunction.optional().describe('The code of a `script` action: a function `(input, ctx)` exported by a file in `logic/`, with `capabilities` beside it. `os build` bundles it with its imports into `body` and fails when it cannot. Refused beside `body`, `target` or `operation: \'update\'`, and on any other `type`.'),
+
+  /**
+   * What the script of a {@link handler} function may use, as on a hook: the
+   * tokens of `body.capabilities`, where the build puts them. It is not a gate
+   * on the caller: who may run the action is `requiredPermissions`. Required
+   * beside a function, `[]` when it uses nothing; refused without one.
+   */
+  capabilities: actionScriptCapabilities.optional().describe('What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required beside `handler`; refused without it. Not a permission gate: who may run the action is `requiredPermissions`. The build refuses a capability the code uses and this list does not name.'),
+
+  /**
+   * The time limit of a {@link handler} function's script, 1 to 30000 ms: the
+   * build moves it into `body.timeoutMs`. Refused without a function; a
+   * hand-written body states its own.
+   */
+  timeoutMs: z.number().optional().describe('Time limit of the function in `handler`, in milliseconds (1 to 30000); the build moves it into `body.timeoutMs`. Refused without a `handler` function: a hand-written `body` states its own.'),
 
   /**
    * Action Body (L1 expression or L2 sandboxed JS).
@@ -2997,12 +3029,15 @@ function refuseUndeclaredLiteralActionTextKey(
   data: {
     type?: string;
     body?: { language?: string; source?: unknown };
+    handler?: unknown;
     texts?: Record<string, unknown>;
   },
   ctx: z.core.$RefinementCtx,
 ): void {
   if (!data.texts) return;
   const type = data.type ?? 'script';
+  // [#13718] A `handler` function is judged after the build bundled it into `body`.
+  if (type === 'script' && typeof data.handler === 'function') return;
   if (type !== 'script' || data.body?.language !== 'js') {
     ctx.addIssue({ code: 'custom', path: ['texts'], message: actionTextsWithoutRunnableCode(type, data.body?.language) });
     return;
@@ -3028,12 +3063,15 @@ function refuseUndeclaredLiteralActionRefusalCode(
   data: {
     type?: string;
     body?: { language?: string; source?: unknown };
+    handler?: unknown;
     refusals?: Record<string, { reasons?: Record<string, unknown> } | undefined>;
   },
   ctx: z.core.$RefinementCtx,
 ): void {
   if (!data.refusals) return;
   const type = data.type ?? 'script';
+  // [#13718] A `handler` function is judged after the build bundled it into `body`.
+  if (type === 'script' && typeof data.handler === 'function') return;
   if (type !== 'script' || data.body?.language !== 'js') {
     ctx.addIssue({
       code: 'custom',
@@ -3084,6 +3122,32 @@ function refuseIdentityAssignmentBodyWrite(
   if (data.type !== 'script' || data.body?.language !== 'js' || typeof data.body.source !== 'string') return;
   for (const object of identityAssignmentWritesNamedIn(data.body.source)) {
     ctx.addIssue({ code: 'custom', path: ['body', 'source'], message: identityAssignmentBodyWriteRefusal(object, 'action') });
+  }
+}
+
+/**
+ * [#13718] A `handler` function is the script of a `script` action. Beside a
+ * `target` one of the two would never run; on another `type`, or on a
+ * declarative `operation: 'update'`, nothing would run it at all.
+ */
+function refuseHandlerOffScriptRoute(
+  data: { type?: string; operation?: string; target?: unknown; handler?: unknown },
+  ctx: z.core.$RefinementCtx,
+): void {
+  if (data.handler === undefined) return;
+  const refuse = (message: string): void => { ctx.addIssue({ code: 'custom', path: ['handler'], message }); };
+  const type = data.type ?? 'script';
+  if (type !== 'script') {
+    refuse(`\`handler\` runs only for \`type: 'script'\`; a \`type: '${type}'\` action dispatches on \`target\`. `
+      + "Use `type: 'script'`, or remove `handler`.");
+    return;
+  }
+  if (data.operation === 'update') {
+    refuse("`operation: 'update'` is performed by the platform from `patch`, so a `handler` beside it would never run. "
+      + 'Keep one of the two.');
+  }
+  if (data.target !== undefined) {
+    refuse('`target` names a function that is registered already, and `handler` is the function itself. Keep one of the two.');
   }
 }
 
@@ -3335,13 +3399,14 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
   // `operation: 'update'` (#14092) rides this same route with NEITHER: the
   // platform performs the write from the declaration, so there is no handler
   // to bind — and the block below refuses a `body`/`target` beside it.
-  if (data.type === 'script' && data.operation !== 'update' && !data.body && !data.target) {
+  if (data.type === 'script' && data.operation !== 'update' && !data.body && !data.target && !data.handler) {
     return false;
   }
   return true;
 }, {
   message:
-    "A 'script' action requires either an inline `body` (sandboxed L1/L2 handler) or a `target` (a registered bundle function name).",
+    "A 'script' action requires either an inline `body` (sandboxed L1/L2 handler) or a `target` (a registered bundle function name). "
+    + 'In code it takes a `handler` too: a function that a file in `logic/` exports, with `capabilities` beside it.',
   path: ['body'],
 }).refine((data) => {
   // The mirror image of the rule above: a `body` on a NON-script action never
@@ -3596,6 +3661,9 @@ export const ActionSchema = lazySchema(() => actionObject().refine((data) => {
   .superRefine(refuseUndeclaredLiteralActionRefusalCode)
   .superRefine(refuseUndeclaredLiteralActionTextKey)
   .superRefine(refusePreflightContradictions)
+  // [#13718] The function form of the script: what may stand beside it.
+  .superRefine(refuseHandlerFunctionContradictions('action'))
+  .superRefine(refuseHandlerOffScriptRoute)
   // Grade gate first, feature gate last: `requiresFeature` composes onto
   // whatever `visible` it finds, so this order keeps `features.*` the final
   // term — the convention the platform-objects feature-gate guard reads. One
