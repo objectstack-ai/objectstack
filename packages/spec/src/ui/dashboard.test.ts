@@ -1596,13 +1596,18 @@ describe('DashboardWidgetSchema — `emptyState`', () => {
     expect(r.success ? [] : r.error.issues.map((i) => i.path.join('.'))).toEqual(['widgets.0.emptyState']);
   });
 
-  it('is refused where the widget always draws a number, and stands on every other type', () => {
+  it('is refused exactly where the widget draws one number', () => {
     const NUMBER = ['metric', 'kpi', 'gauge', 'solid-gauge', 'bullet'];
     for (const type of ChartTypeSchema.options) {
       expect(issuesOf({ title: 'None' }, { type }), type)
         .toEqual(NUMBER.includes(type) ? [{ code: 'custom', path: 'emptyState' }] : []);
       expect(issuesOf({ title: 'None' }, { type, dimensions: undefined }), `${type}, no dimension`)
         .toEqual([{ code: 'custom', path: 'emptyState' }]);
+      // Two measures and no dimension: a table or a chart where the type draws them all, and one number elsewhere.
+      expect(issuesOf({ title: 'None' }, { type, dimensions: undefined, values: ['a', 'b'] })
+        .filter((i) => i.path === 'emptyState'), `${type}, two measures`)
+        .toEqual((DASHBOARD_WIDGET_MULTI_MEASURE_TYPES as readonly string[]).includes(type)
+          ? [] : [{ code: 'custom', path: 'emptyState' }]);
     }
   });
 

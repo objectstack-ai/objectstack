@@ -1507,8 +1507,8 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // "the dashboard failed to load" beside eleven populated ones. It names the
   // dataset by its label, never by `widget.dataset`, which is an internal name;
   // with no label in hand it draws the un-sourced copy. The widget's own
-  // `emptyState` replaces the default words; the spec refuses it on a widget
-  // `isMetric` answers for, so no declared text is passed over here.
+  // `emptyState` replaces the default words; the spec refuses it on exactly
+  // the widgets `isMetric` answers for, so no declared text is passed over here.
   if (state.rows.length === 0 && !isMetric) {
     return (
       <WidgetEmptyState

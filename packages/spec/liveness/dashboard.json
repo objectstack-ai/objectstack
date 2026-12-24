@@ -219,7 +219,7 @@
           "verifiedAt": "2026-12-24",
           "evidenceScope": "in-repo",
           "evidence": "ui/packages/plugin-dashboard/src/DatasetWidget.tsx#DatasetWidget (hands `widget.emptyState` to WidgetEmptyState when the query answered no rows); ui/packages/plugin-dashboard/src/WidgetEmptyState.tsx#WidgetEmptyState; ui/packages/plugin-dashboard/src/__tests__/WidgetEmptyState.authored-44680.test.tsx; packages/spec/src/system/i18n-resolver.ts#translateWidgetEmptyState",
-          "note": "EmptyStateSchema by reference. Refused by checkDashboardWidgetEmptyState where the widget always draws a number (a metric-family type, or no dimensions), so every accepted value has a branch that draws it.",
+          "note": "EmptyStateSchema by reference. Refused by checkDashboardWidgetEmptyState where the widget draws one number (a metric-family type, or no dimensions unless two or more values are drawn as a table or a chart), so every accepted value has a branch that draws it.",
           "children": {
             "title": {
               "status": "live",

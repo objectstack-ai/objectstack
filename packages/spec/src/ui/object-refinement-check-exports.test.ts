@@ -499,7 +499,7 @@ const metricMeasureArityFixtures: Fixture[] = [
  */
 const DIMLESS_WIDGET = { id: 'stage_widget', dataset: 'contracts' } as const;
 
-/** `emptyState` is refused where the widget always draws a number. */
+/** `emptyState` is refused where the widget draws one number. */
 const EMPTY_STATE = { title: 'Nothing has to be counted again' };
 const emptyStateFixtures: Fixture[] = [
   ...(['metric', 'kpi', 'gauge', 'solid-gauge', 'bullet'] as const).map((type) => ({
@@ -508,7 +508,7 @@ const emptyStateFixtures: Fixture[] = [
     refusesAt: ['emptyState'],
   })),
   {
-    label: 'an `emptyState` on a dimensionless `table`: one row of totals',
+    label: 'an `emptyState` on a dimensionless `table` with one measure',
     value: { ...DIMLESS_WIDGET, type: 'table', values: ['count'], emptyState: EMPTY_STATE },
     refusesAt: ['emptyState'],
   },
@@ -516,6 +516,11 @@ const emptyStateFixtures: Fixture[] = [
     label: 'an `emptyState` on a `bar` whose `dimensions` is an EMPTY array',
     value: { ...DIMLESS_WIDGET, type: 'bar', dimensions: [], values: ['count'], emptyState: EMPTY_STATE },
     refusesAt: ['emptyState'],
+  },
+  {
+    label: 'an `emptyState` on a dimensionless `table` with two measures',
+    value: { ...DIMLESS_WIDGET, type: 'table', values: ['count', 'amount'], emptyState: EMPTY_STATE },
+    refusesAt: [],
   },
   {
     label: 'an `emptyState` on a `table` WITH a dimension',

@@ -137,9 +137,12 @@ title alone draws no second line; a message alone keeps the standard title. The
 texts are translated under `dashboards.<name>.widgets.<id>.emptyState`, as
 `title`, `message` and `link.label`.
 
-A query that fails shows its error, never this text. A widget that always draws
-a number is never empty, so `emptyState` is refused there: on `metric`, `kpi`,
-`gauge`, `solid-gauge` and `bullet`, and on a widget with no `dimensions`.
+A query that fails shows its error, never this text. A widget that draws one
+number is never empty, because no records is 0 there, so `emptyState` is
+refused on it: on `metric`, `kpi`, `gauge`, `solid-gauge` and `bullet`, and on a
+widget with no `dimensions`. The exception is two or more `values` with no
+`dimensions` on a `table`, a `pivot` or a bar, line, area or combo chart: that
+one is drawn as a table or a chart and takes the text.
 
 ### What `chartConfig` does **not** carry
 

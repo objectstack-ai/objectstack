@@ -11,7 +11,7 @@
  *
  * objectui builds its `DashboardWidgetSchema` from the spec's fields, which
  * drops the spec's object-level checks, so the check that refuses `emptyState`
- * on a widget that always draws a number has to be attached again. Both faces
+ * on a widget that draws one number has to be attached again. Both faces
  * are asked, the widget mirror and the published component door, and each has to
  * answer with the spec's own issue.
  */
@@ -52,5 +52,20 @@ describe('`emptyState` on a dashboard widget (objectstack#44680)', () => {
     expect(spec.map((i) => i.path)).toEqual(['emptyState']);
     expect(issues(DashboardWidgetSchema.safeParse(doc) as Verdict)).toEqual(spec);
     expect(safeValidateSchema({ type: 'dashboard', name: 'counting', widgets: [doc] }).success).toBe(false);
+  });
+
+  it('is accepted with no `dimensions` where two measures are drawn as a table or a chart', () => {
+    for (const type of ['table', 'bar']) {
+      const doc = widget({ type, dimensions: undefined, values: ['count', 'difference'] });
+      expect(issues(SpecDashboardWidgetSchema.safeParse(doc) as Verdict), type).toEqual([]);
+      expect(issues(DashboardWidgetSchema.safeParse(doc) as Verdict), type).toEqual([]);
+    }
+  });
+
+  it.each(['list', 'custom'])("objectui's own `%s` is one number with no dimension, and is judged alike", (type) => {
+    const at = (doc: unknown) => issues(DashboardWidgetSchema.safeParse(doc) as Verdict).map((i) => i.path);
+    expect(at(widget({ type, dimensions: undefined }))).toEqual(['emptyState']);
+    expect(at(widget({ type, dimensions: undefined, values: ['count', 'difference'] }))).toEqual(['emptyState']);
+    expect(at(widget({ type }))).toEqual([]);
   });
 });

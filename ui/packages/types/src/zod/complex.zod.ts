@@ -1581,7 +1581,8 @@ export const DashboardWidgetSchema = specFieldsExcept(stripImportedDefaults(Spec
   // `__tests__/dashboard-widget-metric-measure-door-8894.test.ts`.
   //
   // The fourth, `checkDashboardWidgetEmptyState` (objectstack#44680), refuses an
-  // `emptyState` on a widget that always draws a number and so is never empty.
+  // `emptyState` on a widget that draws one number and so is never empty. Its
+  // no-`dimensions` half judges `list` / `custom` as well.
   .superRefine(checkDashboardWidgetStageOrder)
   .superRefine(checkDashboardWidgetMetricMeasureArity)
   .superRefine(checkDashboardWidgetChartMeasureArity)

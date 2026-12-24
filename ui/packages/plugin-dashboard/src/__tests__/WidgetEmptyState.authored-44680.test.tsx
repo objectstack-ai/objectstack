@@ -23,6 +23,7 @@ import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { ActionProvider } from '@object-ui/react';
 import type { DashboardComponentSchema } from '@object-ui/types';
+import { ChartTypeSchema, checkDashboardWidgetEmptyState } from '@objectstack/spec/ui';
 import { DashboardRenderer } from '../index';
 
 afterEach(cleanup);
@@ -64,8 +65,11 @@ const noRows = () => source(async () => ({ rows: [], fields: [] }));
 function mount(
   emptyState: Record<string, unknown> | undefined,
   {
-    dataSource = noRows(), language = 'en', localized, type = 'table', onNavigate = vi.fn(),
-  }: { dataSource?: ReturnType<typeof source>; language?: string; localized?: boolean; type?: string; onNavigate?: () => void } = {},
+    dataSource = noRows(), language = 'en', localized, type = 'table', onNavigate = vi.fn(), over,
+  }: {
+    dataSource?: ReturnType<typeof source>; language?: string; localized?: boolean; type?: string;
+    onNavigate?: () => void; over?: Record<string, unknown>;
+  } = {},
 ) {
   const schema = {
     type: 'dashboard',
@@ -73,6 +77,7 @@ function mount(
     widgets: [{
       id: 'count_again', type, title: 'To Be Counted Again', dataset: 'counts', dimensions: ['item'], values: ['count'],
       ...(emptyState ? { emptyState } : {}),
+      ...over,
     }],
   } as unknown as DashboardComponentSchema;
   render(
@@ -97,6 +102,25 @@ describe('a dashboard widget draws its own `emptyState` (#44680)', () => {
     expect(box).not.toHaveTextContent('Nothing to show');
     expect(box.querySelector('svg.lucide-circle-check')).not.toBeNull();
     expect(screen.queryByTestId('widget-empty-source')).toBeNull();
+  });
+
+  // A driver may answer no totals row over no records, so a widget without a
+  // dimension can be empty as well. The spec's check and this renderer have to
+  // draw the line at the same widgets.
+  it.each([...ChartTypeSchema.options, 'list', 'custom'])('`%s` with no dimension: drawn exactly where the spec takes it', async (type) => {
+    for (const values of [['count'], ['count', 'difference']]) {
+      const over = { dimensions: undefined, values };
+      const addIssue = vi.fn();
+      checkDashboardWidgetEmptyState({ type, ...over, emptyState: EMPTY_STATE }, { addIssue } as never);
+      mount(EMPTY_STATE, { type, over });
+      if (addIssue.mock.calls.length === 0) {
+        expect(await panel()).toHaveTextContent(EMPTY_STATE.title);
+      } else {
+        expect(await screen.findByText('0')).toBeInTheDocument();
+        expect(screen.queryByText(EMPTY_STATE.title)).toBeNull();
+      }
+      cleanup();
+    }
   });
 
   it('not when the query has rows, and not when it failed', async () => {
