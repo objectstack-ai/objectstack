@@ -257,7 +257,10 @@ function notUndoneSentence(item: NotUndoneItem): string {
         case 'in_use':
             return `${named(item)} is new from this file, and people hold it already, or an invitation or a position names it, so it was left in place, with the file's content live. `
                 + (item.releasedNames?.length ? `Only its earlier name${item.releasedNames.length > 1 ? 's' : ''} ${quoted(item.releasedNames)} `
-                    + `${item.releasedNames.length > 1 ? 'were' : 'was'} taken off it, so that the holders moved back there stay there. ` : '')
+                    + `${item.releasedNames.length > 1 ? 'were' : 'was'} taken off it, so that no restart or later install moves anybody from there to it again. ` : '')
+                + (item.stillServedNames?.length ? `Its earlier name${item.stillServedNames.length > 1 ? 's' : ''} ${quoted(item.stillServedNames)} `
+                    + `${item.stillServedNames.length > 1 ? 'were' : 'was'} taken off what is stored, but this server may still use it with `
+                    + `${item.stillServedNames.length > 1 ? 'them' : 'it'}, so nobody was moved back. Restart the server. ` : '')
                 + 'Take it away there and delete it if it should not stay.';
         case 'still_served':
             return `${named(item)} is stored as it was, but this server may still show the file's content for it. Restart the server.`;
@@ -272,6 +275,15 @@ function notUndoneSentence(item: NotUndoneItem): string {
 
 const quoted = (names: readonly string[]): string => andList(names.map((name) => `'${name}'`));
 
+/** Why holders of a renamed position were not moved back. */
+function holdersStayed({ from = [], inUse = [] }: LeftBehind): string {
+    const changed = 'somebody changed that position or their assignment in the meantime, or a write failed';
+    if (inUse.length === 0) return changed;
+    const [are, their] = inUse.length > 1 ? ['are', 'their'] : ['is', 'its'];
+    return `position ${quoted(inUse)} ${are} in use again, so ${their} holders were left where they are`
+        + (inUse.length < from.length ? `. Where a holder of another earlier name stayed, ${changed}` : '');
+}
+
 /** One thing a save changed beside its item that is not as it was: what it is now, what to do. */
 function leftBehindSentence(left: LeftBehind): string {
     switch (left.what) {
@@ -283,8 +295,8 @@ function leftBehindSentence(left: LeftBehind): string {
         case 'credential_unknown':
             return `A stored credential of ${named(left)} may not be the one it had before this install: it has to be entered again.`;
         case 'holders':
-            return `Not everyone who held position ${quoted(left.from ?? [])} before this install was moved back from '${left.name}': somebody changed `
-                + 'that position or their assignment in the meantime, or a write failed. Look at the assignments of both names.';
+            return `Not everyone who held position ${quoted(left.from ?? [])} before this install was moved back from '${left.name}': ${holdersStayed(left)}. `
+                + 'Look at the assignments of both names.';
         case 'table':
             return `The database table of the new object '${left.name}' stays, with what was written to it.`;
         case 'columns':
@@ -324,7 +336,7 @@ export function createdPairStays(packageId: string, added: readonly UndoneItem[]
 
 const leftBehindDetails = (left: readonly LeftBehind[]) => left.map((one) => ({
     type: one.type, name: one.name, ...(one.member !== undefined ? { member: one.member } : {}),
-    what: one.what, ...(one.from !== undefined ? { from: [...one.from] } : {}), message: leftBehindSentence(one),
+    what: one.what, ...(one.from !== undefined ? { from: [...one.from] } : {}), ...(one.inUse !== undefined ? { inUse: [...one.inUse] } : {}), message: leftBehindSentence(one),
 }));
 
 /** What the undo did, as `details.undone`. */

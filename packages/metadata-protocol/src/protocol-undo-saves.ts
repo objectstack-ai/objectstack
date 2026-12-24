@@ -24,8 +24,10 @@
  * A position that declares earlier names (`renamedFrom`) takes the holders of
  * those names over: the undo also moves the holders back, each one nobody
  * changed since. Also when the position itself stays because something else
- * names it by now: it then loses its claim on those names first, or the next
- * boot would move the same holders to it again.
+ * names it by now. A new position that stays always loses its claim on the
+ * names its save moved holders from, and first: with it, a later boot or reload
+ * would move people to it again, whoever moved them back and whenever the name
+ * is free. That holds for an old name in use again too.
  *
  * ## What is not, and is told instead
  *
@@ -34,7 +36,8 @@
  *    save left, inside the write's own lock, and an edit is never overwritten.
  *  - A position or permission set the save created and people hold by now:
  *    removing it would take what they hold away. The holders its own rename
- *    moved to it do not count: they move back.
+ *    moved to it do not count when all of them move back. The undo leaves the
+ *    holders where they are when the old name is in use again, so then they do.
  *  - A step that failed. The others are still put back.
  *  - One whose write failed and whose row could not be read since: nobody can
  *    say what stands there.
@@ -97,8 +100,10 @@ export interface NotUndoneItem {
     readonly reason: NotUndoneReason;
     /** A version of it stood here before the save, and is in its history. */
     readonly existedBefore: boolean;
-    /** A position that stays `in_use`: the earlier names it no longer claims, because their holders were moved back. */
+    /** A position that stays `in_use`: the earlier names it no longer claims, because its save moved their holders. */
     readonly releasedNames?: readonly string[];
+    /** As `releasedNames`, but only the stored position lost them: this process may still serve one that claims them, until it restarts. */
+    readonly stillServedNames?: readonly string[];
     /** What the step threw, for the server log. */
     readonly error?: unknown;
 }
@@ -121,6 +126,8 @@ export interface LeftBehind extends UndoneItem {
         | 'columns';
     /** The earlier names the holders came from, for `holders`. */
     readonly from?: readonly string[];
+    /** Those of `from` that are in use again: a position stands under each by now, so its holders were left where they are. */
+    readonly inUse?: readonly string[];
     /** What the step threw, for the server log. */
     readonly error?: unknown;
 }
@@ -292,23 +299,22 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
         });
         if (!held || (!holders && !going)) return held;
         const now = await catalogNameHolderReaderOf(host.engine, row.type)?.({ name: row.name, packageId, removing: true });
-        return now !== undefined && now.count === ((await holders?.unchanged()) ?? 0) && (now.pendingInvitations ?? 0) === 0
+        return now !== undefined && now.count === ((await holders?.returnable()) ?? 0) && (now.pendingInvitations ?? 0) === 0
             && (now.positions ?? []).every((position) => going?.has(position)) ? undefined : held;
     };
 
     /**
      * A new position stays because something else names it: take the earlier
-     * names its save moved holders from off its `renamedFrom`. Answers those
-     * names, `undefined` when the served position may still claim them.
+     * names its save moved holders from off its `renamedFrom`. Answers what
+     * kept the served position from losing them too, if anything.
      */
-    const releaseNames = async ({ row, holders }: SavedItem, trail: { actor?: string; message: string }): Promise<readonly string[] | undefined> => {
+    const releaseNames = async (row: ChangedRow, holders: MovedPositionHolders, trail: { actor?: string; message: string }): Promise<unknown> => {
         const now = await stored(row);
-        if (!holders || !isRecord(now?.body)) return undefined;
+        if (!isRecord(now?.body)) throw new ChangedSince();
         const { renamedFrom, ...rest } = now.body;
         const kept = (Array.isArray(renamedFrom) ? renamedFrom : []).filter((name) => !holders.from.includes(name));
         const body = kept.length > 0 ? { ...rest, renamedFrom: kept } : rest;
-        const unserved = await putBack(host, packageId, { ...row, before: { hash: '', body } }, trail);
-        return unserved === undefined ? holders.from : undefined;
+        return putBack(host, packageId, { ...row, before: { hash: '', body } }, trail);
     };
 
     /** The rest of an item's undo, once its row is back (`rowIsBack`) or left: its credentials, its holders. */
@@ -322,8 +328,8 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
             }
         }
         if (item.holders) {
-            const { stayed, error } = holdersGoBack ? await item.holders.moveBack() : { stayed: item.holders.count, error: undefined };
-            if (stayed > 0) left.push({ ...told, what: 'holders', from: item.holders.from, ...(error !== undefined ? { error } : {}) });
+            const { stayed, inUse, error } = holdersGoBack ? await item.holders.moveBack() : { stayed: item.holders.count, inUse: undefined, error: undefined };
+            if (stayed > 0) left.push({ ...told, what: 'holders', from: item.holders.from, ...(inUse ? { inUse } : {}), ...(error !== undefined ? { error } : {}) });
         }
         return left;
     };
@@ -377,9 +383,9 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
                 const existedBefore = item.row.before !== null;
                 let rowIsBack = item.rowUntouched && !item.lost;
                 let rowWritten = !item.rowUntouched;
-                let releasedNames: readonly string[] | undefined;
+                let released: Pick<NotUndoneItem, 'releasedNames' | 'stillServedNames'> = {};
                 const leave = (reason: NotUndoneReason, error?: unknown) => {
-                    notUndone.push({ ...told, reason, existedBefore, ...(releasedNames ? { releasedNames } : {}), ...(error !== undefined ? { error } : {}) });
+                    notUndone.push({ ...told, reason, existedBefore, ...released, ...(error !== undefined ? { error } : {}) });
                 };
                 try {
                     if (item.row.after === undefined) {
@@ -393,8 +399,9 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
                         const held = await heldByOthers(item, trail.actor);
                         if (held && !last) { again.push(item); return; }
                         if (held) {
-                            if (item.holders && (await item.holders.unchanged()) > 0) releasedNames = await releaseNames(item, trail);
-                            leave('in_use', held);
+                            const unserved = item.holders && await releaseNames(item.row, item.holders, trail);
+                            if (item.holders) released = unserved === undefined ? { releasedNames: item.holders.from } : { stillServedNames: item.holders.from };
+                            leave('in_use', unserved ?? held);
                         } else {
                             let unserved: unknown;
                             for (const row of [...item.formRows, item.row]) unserved = (await putBack(host, packageId, row, trail)) ?? unserved;
@@ -407,7 +414,7 @@ export function undoableMetaItemSaves(protocol: ObjectStackProtocolImplementatio
                     if (error instanceof ChangedSince) leave('changed_since');
                     else leave('failed', error);
                 }
-                leftBehind.push(...await settleBeside(item, rowIsBack, rowIsBack || releasedNames !== undefined));
+                leftBehind.push(...await settleBeside(item, rowIsBack, rowIsBack || released.releasedNames !== undefined));
                 const storage = rowIsBack && rowWritten ? storageLeft(host, item) : undefined;
                 if (storage) leftBehind.push({ ...told, what: storage });
             };

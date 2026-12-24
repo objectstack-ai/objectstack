@@ -14,6 +14,10 @@
  * while the row still names the new position (`expect`), so one re-pointed or
  * removed after that read is not overwritten either.
  *
+ * The undo leaves the holders where they are when the old name is in use again.
+ * One that this undo itself frees is free by then, because an undo takes the
+ * newest save back first.
+ *
  * Kept in memory for the length of one request. A process that ends in
  * between has moved the holders and nothing moves them back, as nothing puts
  * back the items the same request saved.
@@ -62,8 +66,11 @@ async function readRows(engine: HolderMovesEngine, ids: readonly string[]): Prom
   return out;
 }
 
-/** The recorder the plugin binds beside its holder counts. */
-export function positionHolderMoveRecorder(engine: HolderMovesEngine): PositionHolderMoveRecorder {
+/**
+ * The recorder the plugin binds beside its holder counts. `inUse` answers
+ * whether a position stands under a name, by the reading the carry judges with.
+ */
+export function positionHolderMoveRecorder(engine: HolderMovesEngine, inUse: (name: string) => Promise<boolean>): PositionHolderMoveRecorder {
   return (position) => {
     const moves: HolderMove[] = [];
     const note: NoteMove = (move) => { if (move.to === position) moves.push(move); };
@@ -83,12 +90,23 @@ export function positionHolderMoveRecorder(engine: HolderMovesEngine): PositionH
         return {
           count: moves.length,
           from: [...new Set(moves.map((move) => move.from))],
-          unchanged: async () => (await intact()).length,
+          returnable: async () => {
+            const rows = await intact();
+            let count = 0;
+            for (const name of new Set(rows.map((move) => move.from))) {
+              if (!(await inUse(name))) count += rows.filter((move) => move.from === name).length;
+            }
+            return count;
+          },
           moveBack: async () => {
             let back = 0;
             let error: unknown;
+            const taken = new Map<string, boolean>();
             try {
-              for (const { id, from, to } of await intact()) {
+              // By old name, so that each name is asked right before its rows are written.
+              for (const { id, from, to } of (await intact()).sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))) {
+                if (!taken.has(from)) taken.set(from, await inUse(from));
+                if (taken.get(from)) continue;
                 try {
                   // Spelled as a literal (`POSITION_ASSIGNMENT_OBJECT`), so the tenant-audit census reads the object this writes.
                   await engine.update('sys_user_position', { id, [POSITION_FIELD]: from }, { context: SYSTEM_CTX, expect: { [POSITION_FIELD]: to } });
@@ -100,7 +118,8 @@ export function positionHolderMoveRecorder(engine: HolderMovesEngine): PositionH
             } catch (thrown) {
               error = thrown;
             }
-            return { stayed: moves.length - back, ...(error !== undefined ? { error } : {}) };
+            const usedAgain = [...taken].filter(([, used]) => used).map(([name]) => name);
+            return { stayed: moves.length - back, ...(usedAgain.length > 0 ? { inUse: usedAgain } : {}), ...(error !== undefined ? { error } : {}) };
           },
         };
       },

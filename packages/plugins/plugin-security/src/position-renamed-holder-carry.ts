@@ -363,6 +363,22 @@ function disabledPackagePositions(engine: PositionRenameCarryReads): SecurityCat
   return out;
 }
 
+/** A position that stands under its name, and whether its package is switched off. */
+interface StandingPosition { readonly entry: SecurityCatalogEntry; readonly disabled: boolean }
+
+/**
+ * Every position that stands under a name, by name: what the catalog serves,
+ * and what a disabled package still holds ([condition 2]). An old name in here
+ * is in use: the carry and the undo of a carry (`position-holder-moves.ts`) both read it here.
+ */
+export async function standingPositions(engine: PositionRenameCarryReads, catalog: PositionRenameCarryDeps['catalog']): Promise<Map<string, StandingPosition>> {
+  const standing = new Map<string, StandingPosition>();
+  for (const e of await catalog.list('position')) standing.set(e.name, { entry: e, disabled: false });
+  const served = new Set(standing.keys());
+  for (const e of disabledPackagePositions(engine)) if (!served.has(e.name)) standing.set(e.name, { entry: e, disabled: true });
+  return standing;
+}
+
 /** The old names a position's `renamedFrom` claims, each once, grammar-valid and not its own name. */
 function claimedNamesOf(entry: SecurityCatalogEntry): string[] {
   const list = (entry.definition as { renamedFrom?: unknown }).renamedFrom;
@@ -642,13 +658,7 @@ async function judgeRenames(
   options: PositionRenameCarryOptions,
   write: PositionRenameCarryEngine | undefined,
 ): Promise<PositionRenameCarryReport> {
-  const served = await deps.catalog.list('position');
-  // [condition 2] A disabled package still holds its names: judge them too.
-  const servedNames = new Set(served.map((e) => e.name));
-  const disabled = disabledPackagePositions(engine).filter((e) => !servedNames.has(e.name));
-  const current = new Map<string, { entry: SecurityCatalogEntry; disabled: boolean }>();
-  for (const e of served) current.set(e.name, { entry: e, disabled: false });
-  for (const e of disabled) current.set(e.name, { entry: e, disabled: true });
+  const current = await standingPositions(engine, deps.catalog);
   const { only, afterRemovalOf } = options;
   if (afterRemovalOf) current.delete(afterRemovalOf.name);
   const claimsByOld = new Map<string, PositionRenameClaim[]>();

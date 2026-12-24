@@ -538,6 +538,29 @@ describe('install-local — a pair item whose write fails after a clean check an
         expect(h.logger.warn).toHaveBeenCalledWith(expect.stringMatching(/showcase_notify' this stays .*disk full on db-7/));
     });
 
+    it.each([
+        [['showcase_seller'], "position 'showcase_seller' is in use again, so its holders were left where they are.", false],
+        [['showcase_seller', 'showcase_agent'], "position 'showcase_seller' is in use again, so its holders were left where they are.", true],
+    ] as const)('[#44074] holders left where they are because the old name is in use again (from %j) are told with that reason', async (from, said, others) => {
+        const left = { type: 'position', name: 'showcase_rep', what: 'holders', from: [...from], inUse: ['showcase_seller'] } as const;
+        const h = await mount(dir, { ensure: existingPair, save: failAtDashboard, undo: { restored: [VIEW], leftBehind: [{ ...left, from: [...from], inUse: [...left.inUse] }] } });
+        const { message, details } = (await h.install(exportedPair())).payload.error;
+        expect(message).toContain(said);
+        expect(message.includes('somebody changed')).toBe(others);
+        expect(details.undone.leftBehind).toEqual([{ ...left, message: expect.stringContaining(said) }]);
+    });
+
+    it('[#44074] a position whose earlier name is off what is stored, and not off what is served, says to restart, and logs the cause', async () => {
+        const h = await mount(dir, { ensure: existingPair, save: failAtDashboard, undo: { notUndone: [{
+            type: 'position', name: 'showcase_rep', reason: 'in_use', existedBefore: false, stillServedNames: ['showcase_seller'], error: new Error('disk full on db-7'),
+        }] } });
+        const { message } = (await h.install(exportedPair())).payload.error;
+        expect(message).toContain("Its earlier name 'showcase_seller' was taken off what is stored, but this server may still use it");
+        expect(message).toContain('Restart the server.');
+        expect(message).not.toContain('db-7');
+        expect(h.logger.error).toHaveBeenCalledWith(expect.stringMatching(/showcase_rep' was not put back .*disk full on db-7/));
+    });
+
     it('[#44074] the item whose own write failed is named too, when no item was written before it', async () => {
         const h = await mount(dir, { ensure: existingPair, save: async () => { throw refusal; }, undo: { leftBehind: [{ ...VIEW, what: 'credential_removed' }] } });
         const { message } = (await h.install(exportedPair())).payload.error;

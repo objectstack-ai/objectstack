@@ -62,7 +62,7 @@ import { GRANT_OBJECT, GRANT_SET_NAME_FIELD } from './grant-permission-set-name.
 import { readPlacementIntent } from './invitation-placement.js';
 import { positionHolderMoveRecorder } from './position-holder-moves.js';
 import { POSITION_ASSIGNMENT_OBJECT, POSITION_FIELD } from './position-catalog-refusal.js';
-import { renameTakingHolders, type PositionRenameCarryReads } from './position-renamed-holder-carry.js';
+import { renameTakingHolders, standingPositions, type PositionRenameCarryReads } from './position-renamed-holder-carry.js';
 
 const GRANT_PACKAGE_FIELD = 'permission_set_package';
 const SYSTEM_CTX = { isSystem: true } as const;
@@ -282,7 +282,12 @@ export function bindHeldCatalogNameReaders(engine: HeldNameEngine, protocol?: un
     position: positionNameHolders(engine, logger),
     permission: permissionSetNameHolders(engine, logger),
     // [#44074] An undo of a save that renamed a position also moves the holders back.
-    recordPositionMoves: positionHolderMoveRecorder(engine),
+    // Whether an old name is in use again is the carry's own reading, so both answer alike.
+    recordPositionMoves: positionHolderMoveRecorder(engine, async (name) => {
+      const catalog = securityCatalogReaderOf(engine);
+      if (!catalog) throw new Error('no security catalog is bound to the engine, so whether the position name is in use cannot be read');
+      return (await standingPositions(engine, catalog)).has(name);
+    }),
   });
   const read = (protocol as { engine?: unknown } | null | undefined)?.engine;
   const inForce = bound && (read === undefined || catalogNameHolderReaderOf(read, 'position') !== undefined);

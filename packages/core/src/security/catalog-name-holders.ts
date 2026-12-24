@@ -68,13 +68,15 @@ export interface MovedPositionHolders {
   readonly count: number;
   /** The names they were moved from, each once. */
   readonly from: readonly string[];
-  /** How many of them nobody changed since. Reads only. */
-  unchanged(): Promise<number>;
+  /** How many of them would move back: nobody changed them since, and no position stands under their old name. Reads only. */
+  returnable(): Promise<number>;
   /**
-   * Move each one nobody changed since back to the name it came from. Answers
-   * how many stay where they are: changed since, or not writable. Never throws.
+   * Move each of those back to the name it came from. Answers how many stay
+   * where they are, and the old names that are in use again (`inUse`): a
+   * position stands under each by now, and its holders are left where they are.
+   * Never throws.
    */
-  moveBack(): Promise<{ readonly stayed: number; readonly error?: unknown }>;
+  moveBack(): Promise<{ readonly stayed: number; readonly inUse?: readonly string[]; readonly error?: unknown }>;
 }
 
 /**

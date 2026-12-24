@@ -46,8 +46,8 @@ function setup() {
     const held = new Set<string>();
     /** The stored positions that name a permission set, for the sets that have any. */
     const named = new Map<string, string[]>();
-    /** What a save of a renamed position moves to it, and how many of those would go back. */
-    const moves = new Map<string, { count: number; from: string[]; back: number }>();
+    /** What a save of a renamed position moves to it, how many of those would go back, and the old names in use again. */
+    const moves = new Map<string, { count: number; from: string[]; back: number; inUse?: string[] }>();
     const movedBack: string[] = [];
     /** Thrown by the next write of the `sys_metadata` row of this name. */
     const brokenRow: { name?: string } = {};
@@ -117,12 +117,12 @@ function setup() {
         recordPositionMoves: (position) => ({
             stop: async () => {
                 if (brokenStop.next) { brokenStop.next = false; throw new Error('recorder is broken'); }
-                const move = moves.get(position) ?? { count: 0, from: [], back: 0 };
+                const move = moves.get(position) ?? { count: 0, from: [], back: 0, inUse: undefined };
                 if (move.count > 0) held.add(position);
                 return {
                     count: move.count, from: move.from,
-                    unchanged: async () => move.back,
-                    moveBack: async () => { movedBack.push(position); return { stayed: move.count - move.back }; },
+                    returnable: async () => move.back,
+                    moveBack: async () => { movedBack.push(position); return { stayed: move.count - move.back, ...(move.inUse ? { inUse: move.inUse } : {}) }; },
                 };
             },
         }),
@@ -395,6 +395,58 @@ describe('undoableMetaItemSaves tells what a save changed beside its item', () =
         });
         expect(movedBack).toEqual(['shop_rep']);
         // With the claim still stored, the next boot would move the holders here again.
+        expect(stored()).toEqual({ 'position/shop_rep': expect.not.objectContaining({ renamedFrom: expect.anything() }) });
+    });
+
+    it('a new position that stays loses its claim also when not one holder goes back: one put back by hand would be moved again', async () => {
+        const { protocol, moves, stored } = setup();
+        moves.set('shop_rep', { count: 1, from: ['shop_seller'], back: 0 });
+        const saves = undoableMetaItemSaves(protocol, APP);
+        await saves.save(request('position', 'shop_rep', { renamedFrom: ['shop_seller', 'shop_clerk'] }));
+        expect(await saves.undo(TRAIL)).toMatchObject({
+            notUndone: [{ type: 'position', name: 'shop_rep', reason: 'in_use', releasedNames: ['shop_seller'] }],
+            leftBehind: [{ type: 'position', name: 'shop_rep', what: 'holders', from: ['shop_seller'] }],
+        });
+        // A name nobody was moved from is not this undo's to take off.
+        expect(stored()).toMatchObject({ 'position/shop_rep': { renamedFrom: ['shop_clerk'] } });
+    });
+
+    it('the undo leaves the holders where they are when the old name is in use again: the new position stays without its claim, and the name is told', async () => {
+        const { protocol, moves, stored } = setup();
+        moves.set('shop_rep', { count: 2, from: ['shop_seller'], back: 0, inUse: ['shop_seller'] });
+        const saves = undoableMetaItemSaves(protocol, APP);
+        await saves.save(request('position', 'shop_rep', { renamedFrom: ['shop_seller'] }));
+        expect(await saves.keptItems()).toEqual([{ type: 'position', name: 'shop_rep' }]);
+        expect(await saves.undo(TRAIL)).toMatchObject({
+            removed: [], notUndone: [{ type: 'position', name: 'shop_rep', reason: 'in_use', releasedNames: ['shop_seller'] }],
+            leftBehind: [{ type: 'position', name: 'shop_rep', what: 'holders', from: ['shop_seller'], inUse: ['shop_seller'] }],
+        });
+        expect(stored()).toEqual({ 'position/shop_rep': expect.not.objectContaining({ renamedFrom: expect.anything() }) });
+    });
+
+    it('a package that was deleted whole tells an old name that is in use again too', async () => {
+        const { protocol, moves } = setup();
+        moves.set('shop_rep', { count: 2, from: ['shop_seller'], back: 0, inUse: ['shop_seller'] });
+        const saves = undoableMetaItemSaves(protocol, APP);
+        await saves.save(request('position', 'shop_rep', { renamedFrom: ['shop_seller'] }));
+        expect(await saves.afterPackageDeleted()).toEqual([
+            { type: 'position', name: 'shop_rep', what: 'holders', from: ['shop_seller'], inUse: ['shop_seller'] },
+        ]);
+    });
+
+    it('a claim taken off what is stored, and not off what is served, is told with its cause, and the holders stay', async () => {
+        const { protocol, moves, movedBack, registerItem, stored } = setup();
+        moves.set('shop_rep', { count: 3, from: ['shop_seller'], back: 1 });
+        const saves = undoableMetaItemSaves(protocol, APP);
+        await saves.save(request('position', 'shop_rep', { renamedFrom: ['shop_seller'] }));
+        registerItem.mockImplementation(() => { throw new Error('registry is sealed'); });
+        const { notUndone, leftBehind } = await saves.undo(TRAIL);
+        expect(notUndone).toEqual([{
+            type: 'position', name: 'shop_rep', reason: 'in_use', existedBefore: false, stillServedNames: ['shop_seller'],
+            error: expect.objectContaining({ message: 'registry is sealed' }),
+        }]);
+        expect(leftBehind).toEqual([{ type: 'position', name: 'shop_rep', what: 'holders', from: ['shop_seller'] }]);
+        expect(movedBack).toEqual([]);
         expect(stored()).toEqual({ 'position/shop_rep': expect.not.objectContaining({ renamedFrom: expect.anything() }) });
     });
 
