@@ -225,6 +225,7 @@ export class HooksAndFunctionsFacet {
      * `beforeDelete` registrations only.
      */
     dispatchUnscopedMultiWrite?: boolean;
+    accessReads?: HookEntry['accessReads'];
     /** Original metadata Hook definition (set by `bindHooksToEngine`). */
     meta?: any;
     /** Stable name from metadata (set by `bindHooksToEngine`). */
@@ -272,6 +273,7 @@ export class HooksAndFunctionsFacet {
       priority: options?.priority ?? 100,
       packageId: options?.packageId,
       dispatchUnscopedMultiWrite: options?.dispatchUnscopedMultiWrite,
+      accessReads: options?.accessReads,
       meta: options?.meta,
       hookName: options?.hookName,
     });

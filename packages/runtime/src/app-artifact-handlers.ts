@@ -178,6 +178,8 @@ import {
     type PackageScopedHolder,
     resolveArtifactPackageOrder,
     type PackageScopedRefusal,
+    shippedByPackage,
+    type AppAutomationOwner,
 } from '@objectstack/core';
 import type {
     ConnectorSourcePullResult,
@@ -1609,6 +1611,8 @@ export interface PullJobRunOptions {
     organization: string | undefined;
     /** The package the pull reads its mapping from; absent for a job no package holds. */
     callerPackageId?: string;
+    /** Whose job it is, for what its pull writes; absent where no one package declares it. */
+    owner?: AppAutomationOwner;
     /** Set when no one package declares the job: every run is refused with it. */
     declarerRefusal?: PackageScopedRefusal;
 }
@@ -1619,7 +1623,7 @@ export interface PullJobRunOptions {
  * for jobs stored through the metadata API (`./stored-pull-jobs.ts`).
  */
 export function pullJobRun(options: PullJobRunOptions): JobHandler {
-    const { ql, logger, tag, appId, jobName, mapping, organization, callerPackageId, declarerRefusal } = options;
+    const { ql, logger, tag, appId, jobName, mapping, organization, callerPackageId, owner, declarerRefusal } = options;
     // Resolved again on every run, through the registry — never an instance
     // read earlier, so a re-registered service is the one called.
     return async (jobCtx) => {
@@ -1645,7 +1649,7 @@ export function pullJobRun(options: PullJobRunOptions): JobHandler {
         ));
         const pulled = service.pullConnectorSource({
             mapping,
-            context: jobExecutionContext(runAs),
+            context: jobExecutionContext(runAs, owner),
             // A job no package holds names none: the no-package read.
             ...(callerPackageId !== undefined ? { callerPackageId } : {}),
             // [ADR-0153 D7] The job run that drove the pull, for its run
@@ -2171,6 +2175,7 @@ export async function scheduleAppArtifactJobs(
             run = pullJobRun({
                 getAutomation: () => ctx.getService<IAutomationService>('automation'),
                 ql, logger, tag, appId, jobName, mapping, organization, callerPackageId, declarerRefusal,
+                owner: shippedByPackage(callerPackageId),
             });
             form = 'pull';
         } else if (job.body) {
@@ -2196,6 +2201,8 @@ export async function scheduleAppArtifactJobs(
                 out.notScheduled.push(jobName);
                 continue;
             }
+            const declarer = declaringPackageOf(job);
+            const owner = shippedByPackage(typeof declarer === 'string' ? declarer : undefined);
             // #14094: the handler is given DATA REACH. A job has no graph — no
             // node before it, none after — so unlike a flow `script` node it
             // cannot be a pure value-returner whose I/O the surrounding graph
@@ -2213,7 +2220,7 @@ export async function scheduleAppArtifactJobs(
                     logger,
                     // [#20281 stage ③] The envelope this job runs as — the one
                     // its `body` or `pull` would carry. `ql` stays the raw engine.
-                    executionContext: jobExecutionContext(organization),
+                    executionContext: jobExecutionContext(organization, owner),
                 };
                 // #14256: RETURN the handler's resolved value. `JobHandler` is
                 // `(context) => Promise<void | JobRunOutcome>` and all three
