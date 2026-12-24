@@ -25,11 +25,13 @@ import { ObjectStackAdapter, type MetadataClient } from '@object-ui/data-objects
 import { ActiveOrganizationStorage, TokenStorage } from '@object-ui/auth';
 import { emitMetadataRefresh } from '../../assistant/assistantBus';
 import { MetadataProvider } from '../../providers/MetadataProvider';
+import { usePackageCustomizations } from '../studio-design/CustomizationMark';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 import { createConsoleMetadataClient, sendMetadataThrough } from './metadataClientFactory';
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { MetadataResourceListPage } from './ResourceListPage';
 import { useMetadataClient } from './useMetadata';
+import { useMetadataRefreshNonce } from '../studio-design/useMetadataRefreshNonce';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -236,6 +238,24 @@ describe('a page whose first load met a system that never started (objectstack#4
     await waitFor(() => expect(screen.queryByText(/read customizations/)).toBeNull());
   });
 
+  it('a failed read of the customizations is asked once per pulse, also where the caller follows the pulse itself', async () => {
+    server.answer = () => starting(60);
+    const failed = vi.fn();
+    function Follows() {
+      const read = usePackageCustomizations(PKG, useMetadataRefreshNonce());
+      if (read.status === 'failed') failed();
+      return null;
+    }
+    render(<Follows />);
+    const asked = () => pathsSent().filter((p) => p.endsWith('/customizations')).length;
+    await waitFor(() => expect(failed).toHaveBeenCalled());
+    const before = asked();
+    await pulse();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no second ask follows
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(asked()).toBe(before + 1);
+  });
+
   it('text typed in a create form survives it', async () => {
     window.history.replaceState(null, '', `/?package=${PKG}`);
     server.answer = () => starting(60);
@@ -300,6 +320,30 @@ describe('a page that was open before the system went to sleep (objectstack#4428
   const layersOf = (name: string) => pathsSent().filter((p) => p.endsWith(`/${name}/layers`)).length;
   const failed = () => waitFor(() => expect(screen.getAllByText(/The environment is starting/).length).toBeGreaterThan(0));
   const pulse = () => act(async () => emitMetadataRefresh());
+
+  it('one type to the next: the next list is read after the pulse, once', async () => {
+    open('/dashboard');
+    expect(await screen.findByText('Pipeline board')).toBeInTheDocument();
+    server.answer = () => starting(60);
+    await act(async () => go('/report'));
+    await failed();
+
+    server.answer = (path) =>
+      path === '/api/v1/meta/report' ? json({ items: [{ name: 'sales', label: 'Sales report', _packageId: PKG }] }) : up(path);
+    const lists = () => pathsSent().filter((p) => p === '/api/v1/meta/report').length;
+    const reads = lists();
+    await pulse();
+    expect(await screen.findByText('Sales report')).toBeInTheDocument();
+    expect(screen.queryByText(/The environment is starting/)).toBeNull();
+    const after = lists();
+    expect(after).toBeGreaterThan(reads);
+
+    // A list that was answered is not read again by the next pulse.
+    await pulse();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no late read follows
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(lists()).toBe(after);
+  });
 
   it('one item to the next: the next one is read after the pulse, once, and the first never stands in for it', async () => {
     open('/dashboard/pipeline');
