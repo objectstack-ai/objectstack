@@ -22,6 +22,9 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
+// The module graph reaches this on demand; its first load is paid here, during
+// collection (`pnpm check:test-source-alias`).
+import '@objectstack/spec/kernel';
 import { MemoryRouter } from 'react-router-dom';
 import { PageShell } from './PageShell';
 import { StudioTitleRowProvider } from '../studio-design/studioTitleRow';
