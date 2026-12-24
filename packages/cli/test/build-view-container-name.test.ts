@@ -36,7 +36,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, unboundViewContainer } from '@objectstack/objectql';
 import { childEnv } from './helpers/serve-process.js';
 import { defineStackSource, linkSpec } from './helpers/define-stack-fixture.js';
 
@@ -104,6 +104,16 @@ function stack(viewName: string | undefined): Record<string, unknown> {
     views: [container(OBJECT, viewName)],
   };
 }
+
+const reads = (object: string) => ({ type: 'grid', columns: ['name'], data: { provider: 'object', object } });
+
+/** The second container binds to no object: its two views read two objects, and it names neither. */
+const unbound = { listViews: { orders: reads(`${NS}_order`), notes: reads(`${NS}_note`) } };
+const unboundStack = (): Record<string, unknown> => ({
+  ...stack(undefined),
+  objects: [orderLineObject(OBJECT), orderLineObject(`${NS}_order`), orderLineObject(`${NS}_note`)],
+  views: [container(OBJECT, undefined), unbound],
+});
 
 /**
  * A `packages[]` stack (ADR-0130 D4): the load path registers each body under
@@ -173,6 +183,7 @@ beforeAll(() => {
   make('divergent-packages', packagesStack());
   make('matching', stack(OBJECT));
   make('anonymous', stack(undefined));
+  make('unbound', unboundStack());
 });
 
 afterAll(() => {
@@ -251,5 +262,13 @@ describe('#20393 — os build refuses what the boot registrar refuses, in its wo
     expect(payload.success, JSON.stringify(payload.errors ?? payload.error)).toBe(true);
     expect(run.code).toBe(0);
     expect(existsSync(join(dir, ARTIFACT))).toBe(true);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('a container that binds to no object still builds, and the text face says so in the boot log\'s words', async () => {
+    const run = await runCli(['build'], dirs.unbound);
+    expect(run.code, run.stdout + run.stderr).toBe(0);
+    expect(run.stdout).toContain(unboundViewContainer(unbound)!.message);
+    expect(run.stdout).toContain(unboundViewContainer(unbound)!.hint);
+    expect(existsSync(join(dirs.unbound, ARTIFACT))).toBe(true);
   }, SPAWN_TIMEOUT_MS);
 });

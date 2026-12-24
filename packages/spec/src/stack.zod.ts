@@ -3675,7 +3675,8 @@ const SAME_STACK_ENTRY_IDENTITY = Object.freeze({
     subject: (object) => `View container '${object}'`,
     consequence: () =>
       'The runtime files a `views` container under the object it binds to (`object`, else ' +
-      '`list.data.object`, else its `name`), so these entries occupy one ' +
+      '`list.data.object`, else its `name`, else the one object every `listViews` entry reads), ' +
+      'so these entries occupy one ' +
       'registry slot and only the last of them is kept in it.',
     remedy: () =>
       'Keep one container per object: merge their `list` and `listViews` into a single entry.',

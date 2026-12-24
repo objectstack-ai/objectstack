@@ -22,7 +22,9 @@
 
 import { describe, expect, it } from 'vitest';
 import { viewContainerNameRefusal } from '@objectstack/objectql';
-import { findViewContainerNameRefusals } from './view-container-names.js';
+import { findUnboundViewContainers, findViewContainerNameRefusals, VIEW_CONTAINER_UNBOUND } from './view-container-names.js';
+import { lintConfig } from '../commands/lint.js';
+import { authoringRuleUnionStack } from './stack-collections.js';
 
 const ID = 'com.example.vcn';
 
@@ -122,5 +124,52 @@ describe('#20331 — findViewContainerNameRefusals walks what the load path regi
     });
     expect(rows.map((r) => r.path)).toEqual(['packages[0].manifest.views[0]']);
     expect(rows[0].message).toBe(viewContainerNameRefusal(divergent, 'manifest', 'com.example.orders')!.message);
+  });
+});
+
+const reads = (object: string) => ({ type: 'grid', columns: [{ field: 'name' }], data: { provider: 'object', object } });
+/** Two objects, so no one answer: the boot drops both views. */
+const unbound = { listViews: { orders: reads('vcn_order'), lines: reads('vcn_order_line') } };
+
+describe('findUnboundViewContainers — a container that binds to no object', () => {
+  it('is a warning at its own index, and a bound container is silent', () => {
+    const rows = findUnboundViewContainers({
+      manifest: manifest(ID),
+      views: [{ listViews: { orders: reads('vcn_order') } }, unbound],
+    });
+    expect(rows.map(({ severity, rule, path }) => ({ severity, rule, path }))).toEqual([
+      { severity: 'warning', rule: VIEW_CONTAINER_UNBOUND, path: 'views[1]' },
+    ]);
+  });
+
+  it('`os lint` carries it as a warning, which `--strict` counts', () => {
+    const issues = lintConfig({ manifest: manifest(ID), views: [unbound] }).filter((issue) => issue.rule === VIEW_CONTAINER_UNBOUND);
+    expect(issues.map(({ severity, path }) => ({ severity, path }))).toEqual([{ severity: 'warning', path: 'views[0]' }]);
+  });
+
+  it('a `packages[]` stack: a body\'s container is said once, as the body\'s; the top level\'s own is said too', () => {
+    const own = { listViews: { a: reads('vcn_a'), b: reads('vcn_b') } };
+    const rows = findUnboundViewContainers({
+      manifest: manifest('com.example.vcn.release'),
+      views: [structuredClone(unbound), own],
+      packages: [{ manifest: { ...manifest('com.example.orders'), views: [unbound] } }],
+    });
+    expect(rows.map((row) => row.path)).toEqual(['packages[0].manifest.views[0]', 'views[1]']);
+    expect(rows[0].where).toContain('com.example.orders');
+  });
+});
+
+describe('authoringRuleUnionStack — a container bound through its `listViews` states its object to the rules', () => {
+  it('states it on that container alone, for a declared object, and returns every other stack by identity', () => {
+    const objects = [{ name: 'vcn_order' }, { name: 'vcn_order_line' }];
+    const bound = { listViews: { orders: reads('vcn_order') } };
+    const elsewhere = { listViews: { waiting: reads('sys_approval_request') } };
+    const own = { object: 'vcn_order_line', list: reads('vcn_order_line') };
+    const stack = { manifest: manifest(ID), objects, views: [own, bound, unbound, elsewhere] };
+    expect(authoringRuleUnionStack(stack).views).toEqual([own, { ...bound, object: 'vcn_order' }, unbound, elsewhere]);
+    expect(stack.views[1]).toBe(bound);
+    expect('object' in bound).toBe(false);
+    const untouched = { manifest: manifest(ID), objects, views: [own, unbound, elsewhere] };
+    expect(authoringRuleUnionStack(untouched)).toBe(untouched);
   });
 });

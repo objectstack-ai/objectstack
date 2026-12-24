@@ -24,6 +24,26 @@
  */
 
 /**
+ * The one object every `listViews` entry of a container reads its rows from:
+ * each entry declares `data: { provider: 'object', object: NAME }` and all of
+ * them name the same NAME. `undefined` when there is no entry, when one entry
+ * says nothing (no `data`, or static rows), or when two entries differ: there
+ * is then no single answer, and none is guessed.
+ */
+function agreedListViewsObject(container: Record<string, any>): string | undefined {
+  const entries = container.listViews;
+  if (!entries || typeof entries !== 'object' || Array.isArray(entries)) return undefined;
+  let agreed: string | undefined;
+  for (const entry of Object.values<any>(entries)) {
+    const data = entry?.data;
+    if (data?.provider !== 'object' || typeof data.object !== 'string' || !data.object) return undefined;
+    if (agreed !== undefined && agreed !== data.object) return undefined;
+    agreed = data.object;
+  }
+  return agreed;
+}
+
+/**
  * Which object an aggregated view container binds to.
  *
  * The container's OWN top-level `object` field — `ViewSchema.object`,
@@ -36,13 +56,20 @@
  * is why a container that set the top-level field but not `list.data.object`
  * used to bind under the wrong key or not at all.
  *
+ * LAST, the one object every `listViews` entry reads
+ * ({@link agreedListViewsObject}). A container that names its object only
+ * inside its named lists used to bind to nothing, and the boot dropped every
+ * view in it. The step is last on purpose: it answers only for a container no
+ * earlier step can, so nothing that bound before binds elsewhere now.
+ *
  * Returns `undefined` when no binding can be derived; every caller treats that
- * as "no expansion" rather than an error.
+ * as "no expansion" rather than an error, and `os validate`, `os build` and the
+ * boot log name the container to its author.
  */
 export function deriveViewContainerObject(container: unknown): string | undefined {
   if (!container || typeof container !== 'object') return undefined;
   const c = container as Record<string, any>;
   const own = typeof c.object === 'string' && c.object ? c.object : undefined;
   const byName = typeof c.name === 'string' && c.name ? c.name : undefined;
-  return own ?? c?.list?.data?.object ?? c?.form?.data?.object ?? byName;
+  return own ?? c?.list?.data?.object ?? c?.form?.data?.object ?? byName ?? agreedListViewsObject(c);
 }

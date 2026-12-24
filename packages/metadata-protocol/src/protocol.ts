@@ -8335,8 +8335,9 @@ export class ObjectStackProtocolImplementation implements
 
     /**
      * [#13407] The object a runtime view container binds: its own top-level
-     * `object`, then `list.data.object`, `form.data.object`, and its own
-     * `name`. See {@link expandRuntimeViewContainer}'s "Object-name
+     * `object`, then `list.data.object`, `form.data.object`, its own `name`,
+     * and the one object every `listViews` entry reads: the spec's
+     * `deriveViewContainerObject`. See {@link expandRuntimeViewContainer}'s "Object-name
      * derivation".
      */
     private runtimeViewContainerObject(container: Record<string, any>): string | undefined {

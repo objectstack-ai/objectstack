@@ -23,6 +23,7 @@ import { findUnloadedMetadataFiles } from '../utils/unloaded-metadata-files.js';
 import { scoreMetadata } from '../lint/score.js';
 import { checkHookBodyLowering } from '../lint/hook-body-lowering.js';
 import { lowerCallables } from '../utils/lower-callables.js';
+import { findUnboundViewContainers } from '../utils/view-container-names.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 import { carriesPackageNamespace } from '../utils/project-namespace.js';
 import { checkDependencyRanges } from '../utils/dependency-range-check.js';
@@ -921,7 +922,10 @@ export function lintConfig(config: any, opts: LintConfigOptions = {}): LintIssue
 
   // ⛔ ONE mapping for both halves. A second copy of this expression is how one
   // list comes to render `info` as `suggestion` and the other does not.
-  for (const f of [...unionFindings, ...perPackageFindings]) {
+  // `findUnboundViewContainers` reads the caller's own stack, as both other
+  // doors do: the union fold would number a body's container by its place in
+  // the flattened list.
+  for (const f of [...findUnboundViewContainers(config ?? {}), ...unionFindings, ...perPackageFindings]) {
     issues.push(authoringFindingToLintIssue(f));
   }
 

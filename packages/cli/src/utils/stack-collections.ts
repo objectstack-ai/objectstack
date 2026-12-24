@@ -77,7 +77,9 @@
  */
 
 import { collectFromPackageBodies, resolveStackCollection, stackPackageBodies } from '@objectstack/core';
-import { AssembledPackageBodySchema, ObjectStackDefinitionSchema } from '@objectstack/spec';
+import {
+  AssembledPackageBodySchema, ObjectStackDefinitionSchema, deriveViewContainerObject, isAggregatedViewContainer,
+} from '@objectstack/spec';
 
 type Bag = Record<string, unknown>;
 
@@ -351,11 +353,12 @@ function shapeKeys(schema: unknown, name: string): string[] {
  *
  * A stack whose top level still carries its collections — every stack the
  * platform emits today — is returned UNCHANGED, by identity: the fold only ever
- * fills keys that are absent.
+ * fills keys that are absent. One entry then states a binding it left to its
+ * `listViews` ({@link stateViewContainerObjects}).
  */
 export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
   const bodies = stackPackageBodies(stack);
-  if (bodies.length === 0) return stack;
+  if (bodies.length === 0) return stateViewContainerObjects(stack);
 
   let folded: Bag | undefined;
   for (const key of packageOwnedCollectionKeys()) {
@@ -377,9 +380,42 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
       folded[key] = Object.assign({}, ...records) as Bag;
     }
   }
-  const out = (folded ?? stack) as Bag;
+  const out = stateViewContainerObjects((folded ?? stack) as Bag);
   notePackageLoadOrder(out, bodies);
   return out as T;
+}
+
+/**
+ * The stack with each view container that binds ONLY through its `listViews`
+ * to an object this stack declares carrying that object as its own `object`
+ * (`deriveViewContainerObject`, the boot's own derivation).
+ *
+ * The rules read a container's object from the keys an author may write it in,
+ * and `listViews` is not one of them. With it stated, the rules judge the
+ * container as they judge one that writes `object`: `view-ref-nav-view-missing`
+ * knows the object's list views and refuses a menu entry's `viewName` that
+ * names none of them. An object no entry of `objects` declares is left alone:
+ * a menu entry on it carries `requiresObject`, which that rule passes over, and
+ * the container never wrote the `object` a reference rule would report.
+ *
+ * Every other container is passed as written, and a stack with none of these is
+ * returned by identity.
+ */
+function stateViewContainerObjects<T extends Bag>(stack: T): T {
+  if (!Array.isArray(stack.views) || !Array.isArray(stack.objects)) return stack;
+  let declared: Set<unknown> | undefined;
+  let stated = false;
+  const views = stack.views.map((entry: unknown) => {
+    if (!isAggregatedViewContainer(entry)) return entry;
+    if (deriveViewContainerObject({ ...(entry as Bag), listViews: undefined }) !== undefined) return entry;
+    const object = deriveViewContainerObject(entry);
+    if (!object) return entry;
+    declared ??= new Set((stack.objects as unknown[]).map((o) => asBag(o)?.name));
+    if (!declared.has(object)) return entry;
+    stated = true;
+    return { ...(entry as Bag), object };
+  });
+  return stated ? { ...stack, views } : stack;
 }
 
 /**

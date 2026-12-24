@@ -55,6 +55,22 @@ export default defineStack({
 });
 ```
 
+### Which object a container belongs to
+
+A container is filed under one object. The first of these that is written decides it:
+
+1. the container's own top-level `object`
+2. `list.data.object`
+3. the container's `name`
+4. the one object every `listViews` entry reads, when each entry has
+   `data: { provider: 'object', object: '...' }` and all of them name the same one
+
+A container with none of these belongs to no object, so the server registers none
+of its views. This happens when its `listViews` read different objects, or when one
+of them has no `data`. `os validate`, `os build` and `os lint` warn about it
+(`view-container-unbound`), and the server log names the entry. Write the
+container's `object`, or split it into one container per object.
+
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All
   Tasks', type: 'grid', columns: [...] }` at the top level is *not* a view

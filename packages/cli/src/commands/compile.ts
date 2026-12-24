@@ -80,7 +80,7 @@ import {
 import type { PermissionSetNameCollisionDiagnostic } from '@objectstack/plugin-security';
 // [#20393] The boot registrar's divergent view-container `name` refusal — the
 // walk `os validate` step 2c runs, over `@objectstack/objectql`'s one judge.
-import { findViewContainerNameRefusals } from '../utils/view-container-names.js';
+import { findUnboundViewContainers, findViewContainerNameRefusals } from '../utils/view-container-names.js';
 // [ADR-0150 D2, child N] The package door's namespace name refusal — the same
 // call `os validate` makes at its step 2c-bis.
 import { findNamespaceNameRefusals } from '../utils/namespace-co-owner-names.js';
@@ -763,7 +763,9 @@ export default class Compile extends Command {
         loweredHookRefs: lowering.loweredHookRefs,
       });
       const { errors: ruleErrors, advisories } = splitBySeverity(findings);
-      ruleAdvisories = advisories;
+      // The same call `os validate` makes: a view container that binds to no
+      // object is built, then dropped at boot with every view in it.
+      ruleAdvisories = [...findUnboundViewContainers(result.data as Record<string, unknown>), ...advisories];
 
       if (ruleErrors.length > 0) {
         // Every failing rule reports at once — see the note in `validate.ts`.

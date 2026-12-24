@@ -444,6 +444,19 @@ const READS: Readonly<Record<string, ReadRow>> = {
     reads: 'top-level',
     why: 'as in compile.ts: handed to `judgeDeclaredCapabilities` beside `artifactPackages(config)`, which applies the same top-level-else-bodies rule for the capability advisories.',
   },
+  // ── a view container's binding ─────────────────────────────────────────
+  'utils/stack-collections.ts :: stack.views': {
+    reads: 'top-level',
+    why: '`stateViewContainerObjects` runs inside `authoringRuleUnionStack`, on the stack it has just folded: this top level IS the union.',
+  },
+  'utils/stack-collections.ts :: stack.objects': {
+    reads: 'top-level',
+    why: 'as the row above: the same folded stack.',
+  },
+  'utils/view-container-names.ts :: stack.views': {
+    reads: 'top-level',
+    why: '`findUnboundViewContainers` judges every `packages[]` body\'s own `views` first (`artifactPackages`), then the top level\'s, so each finding is located where its entry is written.',
+  },
   // ── os diff / os doctor / os generate / os migrate meta (#22288) ───────
   'commands/diff.ts :: beforeConfig': {
     reads: 'resolved',

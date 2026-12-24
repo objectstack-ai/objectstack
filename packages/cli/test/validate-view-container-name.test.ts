@@ -102,6 +102,28 @@ function stack(viewName: string | undefined): Record<string, unknown> {
   };
 }
 
+const reads = (object: string) => ({ type: 'grid', columns: ['name'], data: { provider: 'object', object } });
+
+/**
+ * A container bound only through its `listViews`, one that binds to nothing
+ * (its views read two objects), and an app opening the first one's view, once
+ * by its name and once by a name it does not have.
+ */
+function listViewsStack(): Record<string, unknown> {
+  const base = stack(undefined);
+  const [line] = base.objects as Array<Record<string, unknown>>;
+  const opens = (id: string, viewName: string) => ({ id, type: 'object', label: id, objectName: OBJECT, viewName });
+  return {
+    ...base,
+    objects: [line, { ...line, name: `${NS}_order` }, { ...line, name: `${NS}_note` }],
+    views: [
+      { listViews: { waiting_on_me: reads(OBJECT) } },
+      { listViews: { orders: reads(`${NS}_order`), notes: reads(`${NS}_note`) } },
+    ],
+    apps: [{ name: NS, label: 'Orders', navigation: [opens('nav_right', 'waiting_on_me'), opens('nav_wrong', 'waiting_on_you')] }],
+  };
+}
+
 /**
  * What the boot registrar throws for this stack, driven the way `AppPlugin`
  * drives it: `{ ...manifest, ...stack }` into `registerApp`.
@@ -131,6 +153,7 @@ beforeAll(() => {
   make('divergent', stack('order_line'));
   make('matching', stack(OBJECT));
   make('anonymous', stack(undefined));
+  make('listViews', listViewsStack());
 });
 
 afterAll(() => {
@@ -184,5 +207,18 @@ describe('#20331 — os validate refuses what the boot registrar refuses, in its
     const payload = payloadOf(run, 'anonymous --json');
     expect(payload.valid, JSON.stringify(payload.errors ?? payload.error)).toBe(true);
     expect(run.code).toBe(0);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('a container bound through its `listViews` gives its object list views; one that binds to nothing warns', async () => {
+    const run = await runCli(['validate', '--json'], dirs.listViews);
+    const payload = payloadOf(run, 'listViews --json');
+    expect(run.code).toBe(1);
+    // The right `viewName` resolves and the wrong one is refused: before the
+    // container bound, the object had no list view and neither was judged.
+    expect(payload.errors.map((e: any) => e.rule)).toEqual(['view-ref-nav-view-missing']);
+    expect(payload.errors[0].where).toContain('nav_wrong');
+    const unbound = payload.warnings.filter((w: any) => w.rule === 'view-container-unbound');
+    expect(unbound.map((w: any) => w.path)).toEqual(['views[1]']);
+    for (const named of ['listViews.orders', 'listViews.notes']) expect(unbound[0].message).toContain(named);
   }, SPAWN_TIMEOUT_MS);
 });

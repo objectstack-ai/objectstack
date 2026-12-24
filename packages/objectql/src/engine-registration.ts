@@ -51,6 +51,7 @@ import {
   registersManifestAsApp, resolveMetadataItemName, stampObjectPackage, stampPackage,
 } from './engine-top-level.js';
 import type { DatasourceDef } from './engine-top-level.js';
+import { unboundViewContainer } from './view-container-unbound.js';
 import type { ObjectQL } from './engine.js';
 
 /**
@@ -595,10 +596,18 @@ export class RegistrationFacet {
               for (const extension of items) this._registry.registerPicklistExtension(extension, ownerId);
               continue;
           }
-          for (const item of items) {
+          for (const [index, item] of items.entries()) {
               const itemName = resolveMetadataItemName(key, item);
               if (!itemName) {
-                  this.logger.warn(`Skipping ${pluralToSingular(key)} without a derivable name`, { id: ownerId });
+                  // A view container that binds to no object loses every view
+                  // it holds: say which one and what to write.
+                  const unbound = key === 'views' ? unboundViewContainer(item) : undefined;
+                  this.logger.warn(
+                      unbound
+                          ? `Skipping view container ${key}[${index}]: ${unbound.message}. ${unbound.hint}`
+                          : `Skipping ${pluralToSingular(key)} without a derivable name`,
+                      { id: ownerId, path: `${key}[${index}]` },
+                  );
                   continue;
               }
               // [#28697] Every refusal this seam used to raise here — the
