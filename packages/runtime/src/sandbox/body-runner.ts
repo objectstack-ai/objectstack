@@ -85,6 +85,7 @@ import {
   resolveInProcessHookRefusal,
   type HookRefusalI18nSource,
 } from './hook-refusal-catalogue.js';
+import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
@@ -556,8 +557,13 @@ function withoutZoneWait<T>(engineCtx: any, run: () => T): T {
  * nothing for it: one refused action is one line. A relayed FAULT is still
  * logged at both catches, as before.
  */
-function logBodyThrow(opts: FactoryOptions, origin: { kind: 'hook' | 'action'; name: string }, err: any): void {
-  const subject = { appId: opts.appId, [origin.kind]: origin.name };
+function logBodyThrow(
+  opts: FactoryOptions,
+  origin: { kind: 'hook' | 'action'; name: string },
+  err: any,
+  position: ReturnType<typeof bodyErrorPositionFields>,
+): void {
+  const subject = { appId: opts.appId, [origin.kind]: origin.name, ...position };
   const { status } = mapDataError(err);
   if (status >= 500) {
     opts.logger?.error?.(`[BodyRunner] sandboxed ${origin.kind} threw`, err, subject);
@@ -676,7 +682,8 @@ export function hookBodyRunnerFactory(
         // locale, or refused loudly when the catalogue cannot answer it.
         // Everything else leaves exactly as thrown.
         const answered = resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger });
-        logBodyThrow(opts, { kind: 'hook', name: hook.name }, answered);
+        const origin = { kind: 'hook', name: hook.name } as const;
+        logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
@@ -812,7 +819,8 @@ export function actionBodyRunnerFactory(
         // declared entry in the caller's locale, or refused loudly when the
         // catalogue cannot answer it. Everything else leaves as thrown.
         const answered = resolveActionRefusal(action, err, actionCtx, { i18n: opts.i18n, logger: opts.logger });
-        logBodyThrow(opts, { kind: 'action', name: action.name }, answered);
+        const origin = { kind: 'action', name: action.name } as const;
+        logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
@@ -977,6 +985,7 @@ export function jobBodyRunnerFactory(
         opts.logger?.error?.('[BodyRunner] sandboxed job threw', err, {
           appId: opts.appId,
           job: job.name,
+          ...bodyErrorPositionFields(err, { kind: 'job', name: job.name }, body.source),
         });
         throw err;
       }
