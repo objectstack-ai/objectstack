@@ -4294,7 +4294,7 @@ export class ObjectQL implements IObjectQLEngine {
     // [#25522 cut 20] The body moved to `engine-query-lowering.ts`, its docblock with it (see `QueryLoweringHost`).
     const readRegistry = () => this._registry;
     const host: ThisParameterType<typeof resolveWhereTokens> = {
-      get _registry() { return readRegistry(); },
+      get _registry() { return readRegistry(); }, facade: this,
       resolveRelateThenLowerWhere: (...a) => this.resolveRelateThenLowerWhere(...a),
     };
     return resolveWhereTokens.call(host, ast, execCtx, lowering, position, operation);
@@ -6017,7 +6017,7 @@ export class ObjectQL implements IObjectQLEngine {
       warnAutonumberReadersUnserved: (...a) => engine.warnAutonumberReadersUnserved(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
     middlewareAndContextHost.install((engine) => ({
-      get _registry() { return engine._registry; },
+      get _registry() { return engine._registry; }, facade: engine,
       get authzInvalidationBinding() { return engine.authzInvalidationBinding; },
       set authzInvalidationBinding(v) { engine.authzInvalidationBinding = v; },
       get authzInvalidationDetach() { return engine.authzInvalidationDetach; },

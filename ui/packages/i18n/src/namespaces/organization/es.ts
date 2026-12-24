@@ -78,7 +78,7 @@ const es = {
       readOnlyNote: "Solo los propietarios pueden cambiar la configuración.",
       nameLabel: "Nombre de la organización",
       slugLabel: "Slug",
-      slugLockedNote: "Esta organización tiene entornos activos, por lo que su slug no se puede cambiar aquí: renombrarla también mueve sus subdominios.",
+      slugLockedNote: "Esta organización tiene un sistema activo, por lo que su slug no se puede cambiar aquí: renombrarla también mueve el subdominio del sistema.",
       logoLabel: "Logo",
       logoUpload: "Subir",
       logoReplace: "Reemplazar",

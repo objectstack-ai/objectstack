@@ -62,7 +62,7 @@ const PERMISSION_ITEMS = [
   { name: 'sales_user', label: 'Sales User', packageId: 'sys_metadata' },
   { name: 'sales_user', label: 'Sales User', packageId: 'com.acme.crm' },
 ];
-const ENV = 'Sales User (sales_user) · defined in this environment';
+const ENV = 'Sales User (sales_user) · defined in this system';
 const CRM = 'Sales User (sales_user) · package com.acme.crm';
 const HR = 'Sales User (sales_user) · package com.acme.hr';
 

@@ -440,6 +440,33 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "輪流指派進度",
+    pluralLabel: "輪流指派進度",
+    description: "每個指派規則條目輪流指派到了哪位成員。",
+    fields: {
+      rule: {
+        label: "指派規則",
+        help: "指派規則的名稱。"
+      },
+      rule_package: {
+        label: "指派規則所屬應用",
+        help: "該指派規則來自哪個應用。"
+      },
+      entry: {
+        label: "規則條目",
+        help: "這份輪流進度所屬的規則條目的名稱。"
+      },
+      last_user_id: {
+        label: "最近指派到的使用者",
+        help: "該條目最近一次把記錄指派給的成員。"
+      },
+      version: {
+        label: "版本",
+        help: "每指派一次加一；如果同時進行的另一次指派讀到的是舊值，它會重試。"
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "共用規則補授記錄",
     pluralLabel: "共用規則補授記錄",

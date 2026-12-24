@@ -174,6 +174,7 @@ import {
     type ConnectionCredentialLedger,
 } from './connection-credential-ledger.js';
 import { SysCloudBindingCredential } from './sys-cloud-binding-credential.object.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import { declaresMultiNode } from '@objectstack/service-cluster';
 import { createCloudBinding } from './cloud-binding.js';
 import { CLOUD_BINDING_SERVICE, type ICloudBindingService } from '@objectstack/spec/contracts';
@@ -718,6 +719,7 @@ export class CloudConnectionPlugin implements Plugin {
             );
             return this.ledger;
         }
+        contributeObjectTranslations(ctx);
         ctx.logger?.info?.(
             '[CloudConnectionPlugin] several replicas are declared over the Redis cluster driver: the cloud binding '
                 + 'credential is kept in the shared database (sys_cloud_binding_credential), '
