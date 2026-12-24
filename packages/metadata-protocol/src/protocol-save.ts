@@ -1662,12 +1662,14 @@ export class ProtocolSaveFacet {
             // [#35157] …and a `capability` the same way: one name, one
             // holder, and never a platform capability's name — the same
             // predicate, judged against the same landing binding.
+            // [ADR-0150 D7] …and a `position`: its name has one definition per
+            // environment, whichever package or the environment holds it.
             // [cloud ADR-0118 D5] …and a `skill` the same landing binding is
             // judged against: a save that would put the app (package) it lands
             // in over the skill text cap is refused `422 INVALID_METADATA`,
             // naming the app's total and the cap. See
             // {@link packageSkillTextCapRefusal}.
-            if (singularType === 'permission' || singularType === 'capability' || singularType === 'skill') {
+            if (singularType === 'permission' || singularType === 'capability' || singularType === 'position' || singularType === 'skill') {
                 let landsIn: string | null = null;
                 if (typeof request.packageId === 'string' && request.packageId !== '') {
                     landsIn = request.packageId;
