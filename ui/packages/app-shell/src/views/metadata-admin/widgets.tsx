@@ -679,6 +679,7 @@ function RefObjectWidget({
       </SelectItem>
     );
   };
+  const inList = !v || names.includes(v);
   return (
     <Select
       value={v}
@@ -689,6 +690,11 @@ function RefObjectWidget({
         <SelectValue placeholder={t('engine.form.selectObject', locale)} />
       </SelectTrigger>
       <SelectContent>
+        {!inList && (
+          <SelectItem key={v} value={v} data-object-name={v} data-object-missing="">
+            {v}
+          </SelectItem>
+        )}
         {own.map(objectOption)}
         {system.length > 0 && (
           <SelectGroup data-object-group="system">
