@@ -267,7 +267,8 @@ function uid(prefix: string): string {
  * {@link DbJobAdapter.schedule} for the routing and its no-cron fallbacks.
  *
  * Persisted side effects:
- *   - `schedule(name, …)` upserts a `sys_job` row (active=true)
+ *   - `schedule(name, …)` upserts a `sys_job` row (active=true); scheduling
+ *     again what this adapter already armed, unchanged, writes nothing
  *   - `cancel(name)` marks the row inactive
  *   - every execution writes a `sys_job_run` row per attempt, its `trigger`
  *     the call that ran it: `schedule` for a scheduled fire, `manual` for
@@ -290,6 +291,11 @@ export class DbJobAdapter implements IJobService {
   private readonly recordRuns: boolean;
   /** job name → its `replay()` pre-flight (#14501). See {@link ReplayGuard}. */
   private readonly replayGuards = new Map<string, ReplayGuard>();
+  /**
+   * job name → its latest `schedule()` here since its last `cancel()`, and
+   * whether that call's row write landed. See {@link DbJobAdapter.upsertJobRow}.
+   */
+  private readonly armings = new Map<string, { recorded: boolean }>();
   /** Scheduled runs whose row may still need settling — see {@link DbJobAdapter.destroy}. */
   private readonly openScheduledRuns = new Set<OpenScheduledRun>();
   /** Set when `destroy()` begins: no scheduled run starts another attempt after it. */
@@ -384,6 +390,9 @@ export class DbJobAdapter implements IJobService {
    * the way to make everyone skim `warn` is to write one on a hot path.
    */
   async schedule(name: string, schedule: JobSchedule, handler: JobHandler, options?: JobScheduleOptions): Promise<void> {
+    const armedHere = this.armings.get(name)?.recorded === true;
+    const arming = { recorded: false };
+    this.armings.set(name, arming);
     const wrapped = this.wrap(name, handler, options);
     // The wrapper OWNS `retryPolicy`/`timeoutMs` from here down — see withoutPolicy.
     const downstream = withoutPolicy(options);
@@ -408,10 +417,11 @@ export class DbJobAdapter implements IJobService {
       await this.inner.schedule(name, schedule, wrapped, downstream);
     }
 
-    await this.upsertJobRow(name, schedule, true);
+    arming.recorded = await this.upsertJobRow(name, schedule, armedHere);
   }
 
   async cancel(name: string): Promise<void> {
+    this.armings.delete(name);
     this.replayGuards.delete(name);
     await this.inner.cancel(name);
     if (this.cron && typeof this.cron.cancel === 'function') {
@@ -839,10 +849,22 @@ export class DbJobAdapter implements IJobService {
     }
   }
 
-  private async upsertJobRow(name: string, schedule: JobSchedule, active: boolean): Promise<void> {
+  /**
+   * Record that `name` is armed with `schedule`; `true` once the row says so.
+   *
+   * `armedHere`: this adapter armed the job before, that write landed, and
+   * nothing cancelled it here since. Only then is a row that already holds the
+   * same schedule, active, left unwritten. A row left active by an EARLIER
+   * kernel reads the same and is written anyway: {@link readArming} answers the
+   * row's last write as the last instant the job was looked after, so without
+   * this kernel's write the next one would count the silence before this start
+   * a second time.
+   */
+  private async upsertJobRow(name: string, schedule: JobSchedule, armedHere: boolean): Promise<boolean> {
     const now = new Date().toISOString();
     const expression =
-      schedule.expression ?? (schedule.intervalMs != null ? String(schedule.intervalMs) : schedule.at);
+      schedule.expression ?? (schedule.intervalMs != null ? String(schedule.intervalMs) : schedule.at) ?? null;
+    const timezone = schedule.timezone ?? null;
     try {
       const existing = await this.engine.find(JOB_TABLE, {
         where: { name },
@@ -851,12 +873,21 @@ export class DbJobAdapter implements IJobService {
       });
       const row = existing?.[0];
       if (row) {
+        if (
+          armedHere &&
+          (row.active === true || row.active === 1) &&
+          row.schedule_type === schedule.type &&
+          (row.schedule_expression ?? null) === expression &&
+          (row.timezone ?? null) === timezone
+        ) {
+          return true;
+        }
         await this.engine.update(JOB_TABLE, {
           id: row.id,
           schedule_type: schedule.type,
-          schedule_expression: expression ?? null,
-          timezone: schedule.timezone ?? null,
-          active,
+          schedule_expression: expression,
+          timezone,
+          active: true,
           updated_at: now,
         }, { context: SYSTEM_CTX });
       } else {
@@ -864,9 +895,9 @@ export class DbJobAdapter implements IJobService {
           id: uid('job'),
           name,
           schedule_type: schedule.type,
-          schedule_expression: expression ?? null,
-          timezone: schedule.timezone ?? null,
-          active,
+          schedule_expression: expression,
+          timezone,
+          active: true,
           run_count: 0,
           failure_count: 0,
           created_at: now,
@@ -875,7 +906,9 @@ export class DbJobAdapter implements IJobService {
       }
     } catch (err) {
       this.logger?.warn?.('DbJobAdapter: failed to upsert sys_job', err as any);
+      return false;
     }
+    return true;
   }
 
   private async setActive(name: string, active: boolean): Promise<void> {

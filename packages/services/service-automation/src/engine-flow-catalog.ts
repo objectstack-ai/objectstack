@@ -38,6 +38,7 @@
  * nothing from this module.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import type { AtRestFinding, FlowNodeParsed, FlowParsed, ParsePosture } from '@objectstack/spec/automation';
 import { describeAtRestFinding, FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '@objectstack/spec/automation';
 import type { ConversionTodoNotice } from '@objectstack/spec';
@@ -46,6 +47,7 @@ import type { AutomationContext, FlowDryRunOptions, FlowDryRunResult, Logger } f
 import type { FlowRegistration, FlowRegistrationRefusal } from '@objectstack/spec/api';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { flowContentChecksum } from './flow-identity.js';
+import { noteFlowBodyOwner } from './flow-body-owner.js';
 import {
     registrationChecks,
     registrationCheckRefusals,
@@ -180,6 +182,7 @@ export class FlowCatalogModule {
         private readonly refuseUnpackagedDefaultActive: FlowSlotsModule['refuseUnpackagedDefaultActive'],
         private readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'],
         private readonly deactivateFlowTrigger: ExtensionsModule['deactivateFlowTrigger'],
+        private readonly keepFlowTrigger: ExtensionsModule['keepFlowTrigger'],
         private readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'],
         private readonly resolveTriggerBinding: ExtensionsModule['resolveTriggerBinding'],
         private readonly getActionDescriptor: AutomationEngine['getActionDescriptor'],
@@ -429,6 +432,45 @@ export class FlowCatalogModule {
         return undefined;
     }
 
+    /**
+     * The body held under `key` when registering `parsed` over it would repeat
+     * the registration it has, else `undefined`. Everything a registration
+     * records or arms from is one of these three:
+     *
+     *  - the definition as handed over, by its content checksum: what a run
+     *    records as its version. Taken as text when the held body was
+     *    registered, so a definition edited in place since still reads as
+     *    changed. It leaves out the derived provenance stamps, so:
+     *  - the parsed body, which carries those stamps, the schema defaults and
+     *    what the conversions made of the definition;
+     *  - the arm: where the body came from, and the slot it was given. A
+     *    package's own body and a stored row can read the same, and the switch
+     *    that governs them differs.
+     *
+     * Not compared, because each is asked again without a registration: the
+     * node vocabulary and the object schemas (the caller judged `definition`
+     * against them just now), what the arming gate reads
+     * ({@link ExtensionsModule.keepFlowTrigger}), and the default a package
+     * declares for a flow a stored override replaces
+     * (`AutomationEngine#refreshPackagedFlowDefaults`, run by every re-sync).
+     *
+     * The flows that call this one are not re-judged for it: nothing their gate
+     * reads of it moved, and a re-sync asks each one's own gate in its turn.
+     */
+    private heldUnchanged(key: string, checksum: string | undefined, parsed: FlowParsed, arm: FlowContender): FlowParsed | undefined {
+        const held = this.flows.get(key);
+        if (held === undefined || checksum === undefined || this.flowChecksums.get(held) !== checksum) return undefined;
+        const heldArm = this.flowArms.get(held);
+        if (heldArm?.source !== arm.source || heldArm.packageId !== arm.packageId || heldArm.holder !== arm.holder) return undefined;
+        return isDeepStrictEqual(parsed, held) ? held : undefined;
+    }
+
+    /** [#23316] The flow under `key` is held, so `name` is no longer refused — see {@link flowRefusals}. */
+    private endFlowRefusal(name: string, key: string): void {
+        if (this.loneSharedFlowKey(name) === undefined) this.flowRefusals.delete(name);
+        this.flowRefusals.delete(key);
+    }
+
     /** The body of `AutomationEngine#registerFlow`; the method's docblock there is its contract. */
     registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options: FlowRegistrationOptions = {}): FlowParsed {
         const { arm, posture } = this.registrationReading(definition, armedFrom, options);
@@ -452,6 +494,14 @@ export class FlowCatalogModule {
         // Q1 drew, "arming neither", moves here). Every record below is filed
         // under the slot's key.
         const key = this.placeFlowSlot(name, arm);
+        const checksum = flowContentChecksum(definition);
+
+        const unchanged = options.keepUnchanged ? this.heldUnchanged(key, checksum, parsed, arm) : undefined;
+        if (unchanged) {
+            this.endFlowRefusal(name, key);
+            this.keepFlowTrigger(key);
+            return unchanged;
+        }
 
         // Version history management
         const history = this.flowVersionHistory.get(key) ?? [];
@@ -465,10 +515,10 @@ export class FlowCatalogModule {
         // [#28405] The identity of the body as handed over — the stored body,
         // for a flow the protocol serves — so it is the checksum the metadata
         // history keys this version by. See {@link SuspendedRun.flowChecksum}.
-        const checksum = flowContentChecksum(definition);
         if (checksum !== undefined) this.flowChecksums.set(parsed, checksum);
         this.flowSlots.noteBody(key, checksum);
         this.flowArms.set(parsed, arm);
+        noteFlowBodyOwner(parsed, name, arm, this.readSlots);
         // [#39282] What an at-rest arming loaded the body past, keyed by the
         // parsed body as its arm is, so a replaced or withdrawn body takes its
         // findings with it; {@link getFlowRegistration} serves them. Said once
@@ -485,9 +535,7 @@ export class FlowCatalogModule {
             }
         }
         this.flows.set(key, parsed);
-        // [#23316] Held now, so no longer refused — see {@link flowRefusals}.
-        if (this.loneSharedFlowKey(name) === undefined) this.flowRefusals.delete(name);
-        this.flowRefusals.delete(key);
+        this.endFlowRefusal(name, key);
         // Enable/disable from the persisted deployment `status`. `obsolete`/`invalid`
         // flows are DISABLED (unbound + guarded in execute); `draft`/`active` — and
         // any legacy flow with no explicit status — stay enabled, so existing flows

@@ -96,7 +96,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | Field | Description | Capability required |
 |---|---|---|
 | `ctx.input` | Mutable record being inserted/updated/etc. | none |
-| `ctx.previous` | Pre-update record (update events only). | none |
+| `ctx.previous` | The record as it was before the write (update and delete events). | none |
 | `ctx.user` / `ctx.session` | Identity context. | none |
 | `ctx.provenance` | Where the write came from (hook bodies only) — see [Write provenance](#write-provenance--ctxprovenance). Absent on a write with no origin. | none |
 | `ctx.api.object(name).find\|count\|aggregate` | Cross-object reads, scoped to current tenant. | `api.read` |
@@ -314,6 +314,63 @@ Because the existence check is advisory, and every write-side check here is lite
 - **Prefer a flow `update_record` node when the write set is fixed — and for *this* check most of all.** A flow node's writes are structured config: they diff field-by-field, render in the Console designer, and since [#4271](https://github.com/objectstack-ai/objectstack/issues/4271) the field-existence check gates there too — `flow-node-write-unknown-field` is an **error**, not the advisory warning a body gets, because a node's `fields` is a literal map next to a literal `objectName`: there is no parser in between that could have mis-extracted it, so a finding is a certainty rather than a best effort. (The *writability* check now has a hook-side counterpart — see [Writing a `readonly` field](#writing-a-readonly-field) below — but it covers only the `ctx.api` channel.)
 - **Exercise the hook against a real object before shipping** — the mistake surfaces on the first write, identically on every driver.
 
+### Checking names with TypeScript
+
+A function you write as a hook, action or job body can have its object, field and option names checked by `tsc`. Generate the types of your app's objects, and generate them again after a change to an object:
+
+```bash
+os generate types   # writes src/types/objectstack.d.ts
+```
+
+The file adds your objects to the `AppObjects` map of `@objectstack/spec/data`, and the context types read that map. Keep the file inside what your `tsconfig.json` includes.
+
+```ts
+import type { HookContext } from '@objectstack/spec/data';
+import type { ActionContext } from '@objectstack/spec/ui';
+import type { JobContext } from '@objectstack/spec/system';
+
+export async function checkMove(ctx: HookContext<'app_move', 'beforeUpdate'>) {
+  if (ctx.previous.kind === 'issue') ctx.input.quantity = 0;
+}
+
+export async function closeBatch(input: { reason: string }, ctx: ActionContext<'app_batch', { reason: string }>) {
+  await ctx.api.object('app_batch').updateById(ctx.recordId, { note: input.reason });
+}
+
+export async function nightly(ctx: JobContext) {
+  const late = await ctx.api.object('app_batch').find({ where: { expires_on: null } });
+  ctx.log.info(`${late.length} batches have no expiry date`);
+}
+```
+
+- **`HookContext<object, event>`** types `ctx.input`, `ctx.previous` and `ctx.result`. The event defaults to the writes. `HookContext` with no object is the untyped context of an in-process handler.
+- **`ActionContext<object, params>`** types `ctx.record` and `ctx.input`. An action that names no object has no `ctx.record`.
+- **`JobContext`** has no `ctx.input` and no user.
+
+`tsc` then refuses an unknown object name, an unknown field in a `where` or a `fields` list, an unknown field read from a record, an unknown key or a computed field in a write, and a value that is not an option of a select. A field that can be empty reads as `null`, and `findOne` can answer `null`, so `tsc` under `strict` also asks for that check. Without the generated file any object name is accepted and records are untyped, so code compiles as it did before.
+
+**Shared functions.** Take `api: BodyApi`, and an object name as `AppObjectName`:
+
+```ts
+import type { AppObjectName, AppRecord, BodyApi } from '@objectstack/spec/data';
+
+export async function byId<O extends AppObjectName>(api: BodyApi, name: O, ids: string[]) {
+  const rows = await api.object(name as AppObjectName).find({ where: { id: { $in: ids } } });
+  return new Map(rows.map((row) => [row.id, row as AppRecord<O>]));
+}
+```
+
+- **A name you only have as a `string`**, such as one read from a record or a setting: write `api.object(name as AppObjectName)`. Fields that every object has, such as `id`, are then typed. TypeScript cannot check that the object exists.
+- **In a function that is generic over the object**, TypeScript cannot check a literal `where` or row against an object it does not know yet. Write the cast in the example, or take the condition or the row as a parameter typed `AppWhere<O>` or `AppRecordWrite<O>`.
+- **An object of another installed app** is not in the generated file. Add it by hand, in a file of your own that imports something from `@objectstack/spec/data`, with the same `declare module` block the generated file ends with.
+
+**What is not checked:**
+
+- A row built with a spread. TypeScript reports an unknown key only in a literal, so `insert({ ...source, quantty: 1 })` is refused and `insert({ ...source, ...{ quantty: 1 } })` is not. The same holds for a row kept in a variable first.
+- The records of a platform object (`sys_*`). Its name is checked, its fields are not.
+- A field you left out of `fields`. The answer still has the type of the whole record.
+- The rows `aggregate` answers.
+
 ### Signature conventions
 
 | Surface | TS authoring | Sandbox invocation |
@@ -437,9 +494,72 @@ An earlier design allowed the CLI to emit a sibling `objectstack-runtime.<hash>.
 
 If you have a body that genuinely cannot be expressed in L1+L2 (typically: it needs an npm package's behaviour), the right escape hatch is a **plugin** — install it on the host, register a service via DI, and call it from L2 with a capability-gated proxy. Bodies stay metadata; the heavy lifting moves to a place where it's auditable and shared.
 
+## Shared code — a `handler` from `logic/`
+
+A hook, a script action and a job can take their code from a function in a file of its own. The build bundles the function with everything it imports into the `body`, so the artifact and the sandbox stay as they are, and two actions can share one routine without a copy of its text.
+
+```ts
+// src/logic/quantities.ts: shared code
+export const whole = (quantity: unknown) => Math.round(Number(quantity) * 1e5);
+
+// src/logic/keep-warehouse.ts: the code of one hook
+import type { HookContext } from '@objectstack/spec/data';
+import { whole } from './quantities.js';
+
+export async function keepWarehouse(ctx: HookContext) {
+  const balance = await ctx.api!.object('stock_balance').findOne({ where: { warehouse: ctx.previous!.id } });
+  if (balance && whole(balance.on_hand) > 0) throw { code: 'WAREHOUSE_HOLDS_STOCK' };
+}
+
+// src/hooks/warehouse.hook.ts: the definition
+import { defineHook } from '@objectstack/spec/data';
+import { keepWarehouse } from '../logic/keep-warehouse.js';
+
+export default defineHook({
+  name: 'keep_warehouse',
+  object: 'warehouse',
+  events: ['beforeUpdate'],
+  handler: keepWarehouse,
+  capabilities: ['api.read'],
+  timeoutMs: 5000,
+});
+```
+
+| Definition | The function is called as | `capabilities` | `timeoutMs` |
+|---|---|---|---|
+| Hook | `(ctx)` | makes the function this form; `[]` when it uses nothing | 1 to 30000 |
+| Action (`type: 'script'`) | `(input, ctx)` | required | 1 to 30000 |
+| Job | `(ctx)` | required | the job's own limit |
+
+Write `handler` without `body` or `target`: the build writes the `body`. There is no `memoryMb` beside `handler`: such a script runs with the default limit of 32 MB, and one that needs more keeps a `body` written by hand.
+
+**Where the code may be.** `src/logic/` for the whole app, `src/PACKAGE/logic/` for one package. The file must export the function by name (or as its default), and a file in `logic/` may import, by relative path:
+
+- other files of the same `logic/` folder and of `src/logic/`;
+- a file anywhere in `src/` that holds nothing but types and `export const` literals, or a JSON file;
+- any type, as `import type`.
+
+The top level of such a file runs again in every run of the script, so a value kept there does not live from one run to the next.
+
+**What the build refuses.** Each refusal names the definition, the file with its line, and the reason, and `objectstack validate`, `lint`, `dev` and `serve` say the same. `serve --prebuilt` has no sources to bundle from and refuses the boot: build, then start the artifact. Unlike an [inline handler](#build-pipeline), this form has no fallback outside the sandbox: a function that cannot be bundled stops the build.
+
+- An npm package, a Node module, a path alias, a file outside `src/`, a definition file (`*.object.ts` and the like), the `logic/` of another package, or an import cycle.
+- A function that no file in `logic/` exports: one written in place, a member of an object, or what a call returned.
+- A name the sandbox does not have, and everything under [What the sandbox forbids](#what-the-sandbox-forbids).
+- A use of `ctx` that needs a capability the list does not name. The build follows `ctx` through helper functions and says which call needs it. What it cannot follow, such as a method name that is computed, the sandbox refuses when the script runs.
+- A bundle over 32 KB for a hook, or 128 KB for an action or a job. A hook over 8 KB is a warning, because its text is read for every record it fires for.
+
+**What only a build can run.** The build reads the stack's own hooks, actions and jobs and those of its `packages`. A hook of this form that reaches the server in another way, in a plain bundle under `plugins` or from a host that composes its own kernel, is not bound: it never runs outside the sandbox. An action there answers as not found, and a job there is not scheduled. The server's log names each of them. Build the package that declares it, or write a `body`.
+
+**A hook without `capabilities`** is the older inline form: the build takes the function's own text and infers the capabilities. When the function is an export of `logic/`, the build also warns that it did not bundle it.
+
+**In tests.** `bootStack(config)` refuses a configuration with such functions, because only a build turns them into scripts. Build first and boot the artifact: `bootStack(config, { artifact: 'dist/objectstack.json' })`.
+
+The text of a bundle depends on the sources and on the esbuild version, which the CLI pins. An app that overrides esbuild is warned that its text can differ from the text another machine makes.
+
 ## Build pipeline
 
-`objectstack build` (an alias for `objectstack compile`) loads your `defineStack({...})` config and lowers every inline hook/action handler. It does **not** glob `*.hook.ts` / `*.action.ts` source files off disk — the body source comes from the live function objects in the loaded config:
+`objectstack build` (an alias for `objectstack compile`) loads your `defineStack({...})` config and lowers every inline hook/action handler (a `handler` from `logic/` is bundled before that, [above](#shared-code--a-handler-from-logic)). It does **not** glob `*.hook.ts` / `*.action.ts` source files off disk — the body source comes from the live function objects in the loaded config:
 
 1. Load the `defineStack` config and normalise its shape.
 2. For each inline handler, take its source via `String(fn)` (the callable is already loaded by tsx/esbuild).
@@ -453,13 +573,13 @@ Capabilities are inferred by matching known patterns in the body source (e.g. `c
 
 ## Migration
 
-If you have an existing project that uses the old `handler: 'function_name'` + `bundle.functions[name]` shape, both forms are accepted during the transition:
+If you have an existing project that uses the old `handler: 'function_name'` + `bundle.functions[name]` shape, both forms are accepted during the transition. What goes away is a **name** in `handler`; a function there is how you [share code](#shared-code--a-handler-from-logic).
 
 | Phase | Status |
 |---|---|
-| Phase 1 *(now)* | Both `handler` and `body` accepted. Loader prefers `body`. |
-| Phase 2 | Build emits a deprecation warning when `handler` is present without `body`. |
-| Phase 3 | `handler` removed. `body` becomes the only accepted form. |
+| Phase 1 *(now)* | A name in `handler` and `body` are both accepted. Loader prefers `body`. |
+| Phase 2 | Build emits a deprecation warning when `handler` is a name and there is no `body`. |
+| Phase 3 | A name in `handler` is refused. The artifact carries `body` only. |
 
 The CLI extractor handles the conversion automatically — you don't need to rewrite TS source files. Run `objectstack build` and your project artifact is in the new shape.
 
@@ -567,6 +687,7 @@ needs.
 ```
 objectstack.config.ts
   └── defineStack({...})              ← functions live in JS
+        ├── bundleHandlers()          ← a handler from logic/ becomes body:{...}
         └── normalizeStackInput()     ← shape normalisation only
               └── lowerCallables()    ← extracts body + builds fn map
                     ├── body:{...}    ← shipped in dist/objectstack.json
@@ -583,3 +704,4 @@ objectstack.config.ts
 - `packages/spec/src/data/hook-body.zod.ts` — canonical Zod schema.
 - `packages/runtime/src/sandbox/script-runner.ts` — engine decision rationale.
 - `packages/cli/src/utils/extract-hook-body.ts` — extractor + capability inference.
+- `packages/cli/src/utils/bundle-handlers.ts` — bundling of a `handler` from `logic/`.

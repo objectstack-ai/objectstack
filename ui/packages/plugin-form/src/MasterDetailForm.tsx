@@ -49,6 +49,7 @@ import { dataChangeMatches, extractFieldErrors, notifyDataChanged, subscribeData
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
 import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
+import { servedAmountField, servedColumns } from './servedColumns';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext } from './formDirtyReport';
 import { MasterDetailFrameContext } from './masterDetailFrame';
@@ -1103,7 +1104,7 @@ function useGridBodySettled(): boolean {
  * scrape is deduped by value so an identical re-read causes no state churn.
  */
 const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
-  entries,
+  entries: resolvedEntries,
   rowState,
   setRows,
   settleLines,
@@ -1141,6 +1142,23 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // mounted this is the fail-open answer (`isLoaded` false) and every grid below
   // renders exactly as it did before permissions existed (objectui#10163).
   const perms = usePermissions();
+  // objectstack#44800 — each collection with the columns and the amount this
+  // reader has values for; everything drawn below reads these.
+  const entries = useMemo(
+    () => resolvedEntries.map((entry) => {
+      const d = entry.config;
+      const served = { objectName: d.childObject, objectSchema: childSchemas[d.childObject], perms };
+      return {
+        ...entry,
+        config: {
+          ...d,
+          columns: d.columns && servedColumns(d.columns, served),
+          amountField: servedAmountField(d.amountField, served),
+        },
+      };
+    }),
+    [resolvedEntries, childSchemas, perms],
+  );
   // The header's record, whenever it lands (objectui#13062) — no timer bounds
   // it, so a header that answers late still locks a paid invoice's lines.
   const [loadedRecord, setLoadedRecord] = useState<Record<string, unknown>>(headerRecord.record);
@@ -1288,7 +1306,10 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       e.config.amountField ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField, e.config.relationshipField) : acc,
     0,
   );
-  const showTaxStack = taxRate !== null && entries.some((e) => !!e.config.amountField);
+  // One collection whose amounts this reader is not served leaves the document
+  // totals short, so there is no stack then (objectstack#44800).
+  const amountRefused = entries.some((e, i) => !e.config.amountField && !!resolvedEntries[i].config.amountField);
+  const showTaxStack = taxRate !== null && !amountRefused && entries.some((e) => !!e.config.amountField);
   const taxPct = taxRate ?? 0;
   const taxAmount = subtotal * (taxPct / 100);
   const grandTotal = subtotal + taxAmount;
@@ -2474,7 +2495,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           );
           return;
         }
-        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField, d.relationshipField);
+        // A sum of amounts this reader is not served is 0, and would replace
+        // the stored total (objectstack#44800).
+        const amountField = servedAmountField(d.amountField, {
+          objectName: d.childObject, objectSchema: childSchemasRef.current[d.childObject], perms: permsRef.current,
+        });
+        if (!amountField) return;
+        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], amountField, d.relationshipField);
       });
       // ⚠️ Read by ENTRY ID. This was
       // `.filter(…).map((d, i) => stateRef.current[i])`, where `i` indexes
