@@ -22,8 +22,8 @@
     "explain",
     "record-view-auditing",
     "access-recipes",
-    "---For platform maintainers---",
     "system-context",
+    "---For platform maintainers---",
     "tenant-audit-census"
   ]
 }
