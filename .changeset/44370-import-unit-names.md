@@ -1,6 +1,6 @@
 ---
-"@objectstack/spec": minor
-"@objectstack/core": minor
+"@objectstack/spec": patch
+"@objectstack/core": patch
 "@objectstack/rest": patch
 ---
 
