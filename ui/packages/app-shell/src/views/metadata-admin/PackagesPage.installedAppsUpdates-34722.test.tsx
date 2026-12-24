@@ -990,6 +990,8 @@ describe('Setup → Installed Apps: the detail names Uninstall only where the li
     fireEvent.click(screen.getByTestId(`pkg-modules-toggle-${HOTCRM_ID}`));
     expect(screen.queryByTestId(`pkg-row-uninstall-${id}`) !== null).toBe(uninstall);
     fireEvent.click(screen.getByTestId(`pkg-row-${id}`));
-    expect(await screen.findByTestId('pkg-detail-readonly-reason')).toHaveTextContent(row(`engine.packages.detail.${key}`));
+    await waitFor(() =>
+      expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(row(`engine.packages.detail.${key}`)),
+    );
   });
 });
