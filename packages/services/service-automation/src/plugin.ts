@@ -121,6 +121,7 @@ import {
     type PendingAuthorizationStore,
 } from './oauth2-grant/index.js';
 import { CONNECTOR_CREDENTIALS_UI_BUNDLE } from './connector-credentials-ui.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import {
     FlowCredentialChannel,
     SAVE_FLOW_CREDENTIAL_AGAIN,
@@ -2586,6 +2587,8 @@ export class AutomationServicePlugin implements Plugin {
             );
             return;
         }
+        // Past the inert return: a process that arms nothing serves no console.
+        contributeObjectTranslations(ctx);
 
         // Upgrade to durable suspended-run persistence when an ObjectQL engine is
         // present (ADR-0019). The engine was constructed in init() before

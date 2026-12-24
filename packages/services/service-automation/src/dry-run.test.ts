@@ -326,16 +326,31 @@ describe('dryRun — admission (the by-name start rules, ruling B for runAs syst
         expect(result.steps).toEqual([]);
     });
 
-    it.each([
+    describe.each([
         ['the read fails (the resolver throws)', { grantsFail: true }],
         ['the resolver answers nothing', { grantsNone: true }],
         ['no resolver is wired', { noGrantsResolver: true }],
-    ] as const)('refuses a runAs system definition when the named user\'s grants cannot be read: %s (the account rule fails closed)', async (_arm, unread) => {
-        const h = harness(unread);
-        const result = await h.engine.dryRun(gated({ type: 'schedule', runAs: 'system' }), { userId: 'usr_maker' });
-        expect(result.status).toBe('refused');
-        expect(result.steps).toEqual([]);
-        expect(result.refusal?.code).toBe('PERMISSION_DENIED');
+    ] as const)('when the named user\'s grants cannot be read: %s', (_arm, unread) => {
+        // The contract's Admission paragraph names this text, so it is pinned whole.
+        const unreadRefusal = {
+            status: 'refused', steps: [],
+            refusal: { code: 'PERMISSION_DENIED', message: "The named user's grants could not be read, so the dry run did not start." },
+        };
+
+        it.each([
+            ['a runAs system definition', { type: 'schedule', runAs: 'system' }, {}],
+            ['a tenantId', {}, { tenantId: 'org_1' }],
+            ['requiredPermissions', { type: 'screen', requiredPermissions: ['close_deals'] }, {}],
+            ['all three at once', { type: 'screen', runAs: 'system', requiredPermissions: ['close_deals'] }, { tenantId: 'org_1' }],
+        ] as const)('refuses %s with the one reason that is true', async (_needs, extra, options) => {
+            const result = await harness(unread).engine.dryRun(gated(extra), { userId: 'usr_maker', ...options });
+            expect(result).toEqual(unreadRefusal);
+        });
+
+        it('runs a definition that needs no grants', async () => {
+            const result = await harness(unread).engine.dryRun(gated({}), { userId: 'usr_maker' });
+            expect(result.status).toBe('completed');
+        });
     });
 
     it('admits a runAs system schedule draft for the named user and never elevates it (ruling B)', async () => {

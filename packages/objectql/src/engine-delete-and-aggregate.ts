@@ -80,6 +80,7 @@ import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
+import { writeMatchedRows } from './predicate-write-rows.js';
 import { ENGINE_DELETE_REJECT_MESSAGE, resolveEngineDeleteDispatch } from './engine-delete-dispatch.js';
 import type { EngineDeleteDispatchInput } from './engine-delete-dispatch.js';
 import {
@@ -904,7 +905,14 @@ export class DeleteAndAggregateFacet {
                    deletedSecrets = deletedSecretSlots(deleteSchema, predicateMatchedRows
                      ?? (((await driver.find(object, { ...opCtx.ast!, fields: ['id', ...secretColumns] }, driverOptions)) ?? []) as Record<string, unknown>[]));
                  }
-                 result = await driver.deleteMany!(object, opCtx.ast!, driverOptions);
+                 // [#44389] Hooks run for the rows deleted, not for every row read.
+                 const outcome = await writeMatchedRows({
+                   driver, object, schema: deleteSchema, ast: opCtx.ast!, driverOptions,
+                   matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                   write: (reach, reachOptions) => driver.deleteMany!(object, reach, reachOptions),
+                 });
+                 result = outcome.result;
+                 bulkPerRowRows = outcome.written;
                } else {
                  // Otherwise: resolve the matched rows through the composed,
                  // row-scoped AST, run `cascadeDeleteRelations` once over them
@@ -956,6 +964,12 @@ export class DeleteAndAggregateFacet {
                      // the `isDeleteResultShape` check below refuses it.
                      if (typeof count !== 'number') return count;
                      removed += count;
+                   }
+                   // [#44389] Hooks run for the rows this read found and the
+                   // statement deleted, not for every row the hooks' read had.
+                   if (bulkPerRowRows) {
+                     const deletedIds = new Set(removed === 0 ? [] : matchedIds.map(String));
+                     bulkPerRowRows = bulkPerRowRows.filter((row) => deletedIds.has(String(row?.id)));
                    }
                    return removed;
                  };

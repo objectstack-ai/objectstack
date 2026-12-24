@@ -80,3 +80,21 @@ describe('list view: a quantity with its unit column not shown (objectstack#3549
     expect(read.params.$select).toEqual(expect.arrayContaining(['unit_code', 'organization_id']));
   });
 });
+
+describe('list view: the unit column alone (objectstack#44374)', () => {
+  it("draws the unit's name, and the read brings the organization that names it", async () => {
+    const { ds, calls } = source();
+    render(
+      <LocalizationProvider value={{ locale: 'en-US' }}>
+        <SchemaRendererProvider dataSource={ds as never}>
+          <ActionProvider>
+            <ListView schema={{ type: 'list-view', objectName: 'line', viewType: 'grid', columns: ['name', 'unit_code'] } as never} dataSource={ds as never} />
+          </ActionProvider>
+        </SchemaRendererProvider>
+      </LocalizationProvider>,
+    );
+    expect(await screen.findByText('Box of 12', undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(await screen.findByText('gram')).toBeInTheDocument();
+    expect(calls.find((c) => c.object === 'line')!.params.$select).toEqual(expect.arrayContaining(['unit_code', 'organization_id']));
+  });
+});

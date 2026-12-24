@@ -32,7 +32,11 @@ import { MetadataClient, type MetadataSaveAdvisoryListener, type ObjectStackAdap
 import { createAuthenticatedFetch } from '@object-ui/auth';
 
 /**
- * One authenticated fetch shared by every console metadata client.
+ * One authenticated fetch shared by every console metadata client, and by the
+ * package and deployment-notice reads that are no `MetadataClient` call
+ * (objectstack#44401): a read met by a starting system waits, a write is sent
+ * once. For this package's own modules; `@object-ui/app-shell` does not export it.
+ *
  * `createAuthenticatedFetch()` returns a stateless wrapper — it reads the
  * Bearer token and active organization from storage *lazily on each call* — so
  * a single shared instance is both correct (always current) and cheaper than
@@ -41,7 +45,7 @@ import { createAuthenticatedFetch } from '@object-ui/auth';
  * object refusal, objectstack#39459) must not call into `@object-ui/auth`.
  */
 let sharedFetch: ReturnType<typeof createAuthenticatedFetch> | undefined;
-function consoleApiFetch(): ReturnType<typeof createAuthenticatedFetch> {
+export function consoleApiFetch(): ReturnType<typeof createAuthenticatedFetch> {
   if (!sharedFetch) {
     const send = createAuthenticatedFetch();
     // ⛔ One function for the whole session, whatever the adapter: the clients
