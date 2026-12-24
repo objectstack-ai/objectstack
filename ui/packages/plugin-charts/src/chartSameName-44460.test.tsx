@@ -52,8 +52,8 @@ const RAW: Row[] = [
 
 const flushFrame = async () => {
   await act(async () => {
-    await new Promise<void>((r) => requestAnimationFrame(() => r()));
-    await new Promise<void>((r) => setTimeout(r, 0));
+    // The library measures in one frame and draws in the next.
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   });
 };
 async function clickRect(rect: Element) {

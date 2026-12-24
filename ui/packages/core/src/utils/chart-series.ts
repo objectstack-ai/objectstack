@@ -562,9 +562,9 @@ interface PivotSeriesBucket {
  *    legend, the tooltip and the drill title read the group's own text;
  *  - unless that label cannot NAME it: shared with another bucket (two records
  *    of one name, or the null bucket beside a stored value spelling its label —
- *    objectui#4508's second collision, on the series axis), reserved by the row itself (`xKey`, whose
- *    column IS the axis value, and {@link CHART_BUCKET_ID_KEY}), or equal to
- *    some bucket's identity;
+ *    objectui#4508's second collision, on the series axis), reserved by the row
+ *    itself (`xKey`, whose column IS the axis value, and
+ *    {@link CHART_BUCKET_ID_KEY}), or equal to some bucket's identity;
  *  - in which case it keys by its own IDENTITY, which no other bucket has.
  *
  * The third exclusion is what makes the first two safe rather than merely
@@ -848,8 +848,8 @@ export function relabelDimensions(
  * The SERIES comparison is not string-wise at all as of objectui#4673: a series
  * key is a `dataKey` {@link buildChartSeries} assigned, so it is resolved back
  * through the same {@link pivotSeriesBuckets} assignment (same rows, same
- * `bucketRows`, same `nullCategoryLabel`) to the group IDENTITY it names, and rows are matched on
- * that. A null-valued second dimension had no series at all before, so its
+ * `bucketRows`, same `nullCategoryLabel`) to the group IDENTITY it names, and
+ * rows are matched on that. A null-valued second dimension had no series at all before, so its
  * segment could not be clicked; now it can, and `String(r[gDim] ?? '')` would
  * have answered that click with an empty-string group's rows — the same
  * conflation objectui#4508 removed on the x-axis.

@@ -63,7 +63,7 @@ const clickAll = (raw: Row[], dims: string[]) => {
           bucketRows,
           bucketId: chartRowBucketId(row),
         });
-        return { ...raw[at], drawn: row[dataKey] };
+        return { ...raw[at], drawn: row[dataKey] } as Row;
       }));
 };
 

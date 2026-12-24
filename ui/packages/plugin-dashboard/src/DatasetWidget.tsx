@@ -2384,8 +2384,8 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // charted: declared options first, undeclared values next, the empty bucket
   // last. Only the copy that is CHARTED is reordered, its bucket rows with it;
   // `chartRows` keeps its index alignment with `drillRawRows`, which the drill
-  // lookup below relies on. An explicit `options.sortBy` is the author's order and is kept as the
-  // dataset answered it.
+  // lookup below relies on. An explicit `options.sortBy` is the author's order
+  // and is kept as the dataset answered it.
   const categoryRank = measuresOnAxis || sortable ? null : buildCategoryRank(categoryOrder);
   const plotOrder = chartRows.map((_, i) => i);
   if (categoryRank) {
@@ -2554,8 +2554,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     // `categoryId` is the clicked bucket's IDENTITY (objectui#4508) and is
     // forwarded whenever the renderer could read one: it is what separates two
     // bars painting the same axis text — two customers of one name, or a stored
-    // `'(None)'` beside the null bucket — so each drills to the rows its own bar was drawn from. Absent,
-    // the category text identified the bucket on its own and the lookup says so.
+    // `'(None)'` beside the null bucket — so each drills to the rows its own bar
+    // was drawn from. Absent, the category text identified the bucket on its own
+    // and the lookup says so.
     const idx = findChartSeriesRow(chartRows, dimensions, values, ev?.category, ev?.series, {
       nullCategoryLabel,
       bucketRows: chartBucketRows,

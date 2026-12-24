@@ -2040,7 +2040,6 @@ function DatasetReportChart({
   // a value-sized chart (pie, donut, funnel, treemap, sankey) draws a zero
   // group as nothing, or worse, and scatter refuses a select axis outright.
   const chartOrder = scopeOrder(order, queryDimensions, queryMeasures);
-  //
   // The groups are counted on the rows the chart keys by (`datasetBucketRows`),
   // so two customers of one name are two series and each reads the empty value
   // at an added option. An added row then draws the label the answer gives its
