@@ -376,9 +376,9 @@ export interface UpdatePreconditionOptions {
  *   });
  *
  * Reading the number, subtracting and writing the result back sells more than
- * there is when two callers read the same number. Here the new number is judged
- * on a row that no other writer can move unseen, and the database adds the
- * amount.
+ * there is when two callers read the same number. Here no other writer can move
+ * the number unseen between the judgement and the write, and the database adds
+ * the amount.
  *
  * ## Semantics
  *
@@ -415,10 +415,16 @@ export interface UpdatePreconditionOptions {
  *   the default datasource with no transaction open) the statement compares the
  *   number with the one that was judged. If another writer moved it, nothing is
  *   written and the answer is `409 CONCURRENT_UPDATE`; repeating the call helps.
- *   Callers in one server process wait for each other first, so they do not meet
- *   that answer among themselves. With several server processes they can. It is
- *   also the answer when a `beforeUpdate` hook writes the same number itself,
- *   and there is no transaction to take the hook's own writes back.
+ *   - Only the numbers of `increment` are compared. Another field that a rule or
+ *     a stored expression reads can move between the read and the write, as in
+ *     any update without a lock. Name it in `expect` to guard it as well.
+ *   - Calls with `increment` on one record, in one server process, first wait
+ *     for each other, each at most 10 seconds, so they seldom meet that answer
+ *     among themselves. They can after those 10 seconds, and when one is made in
+ *     a hook of a write whose turn it is: that one does not wait.
+ *   - A write without `increment` and another server process are not waited for.
+ *   - It is also the answer when a `beforeUpdate` hook writes the same number
+ *     itself, and there is no transaction to take the hook's own writes back.
  * - **Digits.** Hooks and rules read a JavaScript number, exact up to 15 digits
  *   (counted at the longer scale of the stored number and the amount) and, for
  *   whole numbers, up to 2^53. Past that the number the database stores can

@@ -16,8 +16,9 @@ Skills-docs: none: the option is taught in `objectstack-data` once every driver 
 No row lock can be held there, so the write has the database compare the number with the one that was judged, in the statement that changes it.
 
 - Nothing is sold twice, with one server process or with several.
-- In one server process callers of the same record wait for each other and none is refused while there is stock.
-- With several processes, a caller whose number another process moved in between gets `409 CONCURRENT_UPDATE`, with nothing written. Repeating the call helps.
+- A caller whose number another writer moved in between gets `409 CONCURRENT_UPDATE`, with nothing written. Repeating the call helps.
+- To make that rare, calls with `increment` on the same record in one server process wait for each other first, each at most 10 seconds. Other server processes, and writes without `increment`, are not waited for.
+- Only the number is guarded. Another field that a validation rule reads can move between the read and the write, as in any update without a lock; name it in `expect` to guard it as well.
 - A `beforeUpdate` hook that writes the same number itself gets that answer too, and its own write stays, because there is no transaction to take it back.
 
 `TursoDriver` answers `incrementById()` in remote mode and declares `supports.atomicIncrement` there. Nothing changes on PostgreSQL, MySQL and SQLite as the default datasource, where the row is locked.

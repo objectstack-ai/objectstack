@@ -163,10 +163,11 @@ table lists the ones that answer differently from local mode.
 the amount, the bounds and the write are one statement on the remote database,
 and no stock is sold twice, with one server process or several. Remote mode has
 no transaction to lock the row in, so the engine has the statement compare the
-number with the one it judged. In one server process callers of the same record
-wait for each other and none is refused for that reason. With several processes,
-a caller whose number another process moved in between gets
-`409 CONCURRENT_UPDATE` with nothing written, and repeating the call helps.
+number with the one it judged. A caller whose number another writer moved in
+between gets `409 CONCURRENT_UPDATE` with nothing written, and repeating the
+call helps. To make that rare, calls with `increment` on the same record in one
+server process wait for each other first, each at most 10 seconds. Other server
+processes, and writes without `increment`, are not waited for.
 
 #### Record numbers in remote mode
 
