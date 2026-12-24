@@ -711,7 +711,7 @@ rule's own `runtimeTypes` in `AUTHORING_RULES` is the authority — the set
 grows a type at a time, so read the
 rule rather than assuming a save of some other type reaches storage unjudged.
 
-That last move is also why the vocabulary freeze is a row of its own. It was
+The vocabulary freeze is a row of its own for the same reason. It was
 split out of the security-posture rule on the day the rest of that block
 crossed, because at that moment the door built no snapshot for two of the
 collections it judges — `positions` and `apps`: one rule id has to sit on ONE

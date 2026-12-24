@@ -465,7 +465,7 @@ alternative outputs of one seam, not a sequence: `DroppedFieldsEvent` means
 "fields dropped and the write completed without them", and under strict the write
 does not complete. Quiet-and-observable or loud — pick one per call.
 
-**On `insert`.** Until the maintainer ruling of 2026-09-03 (option C) this
+**On `insert`.** In earlier releases this
 paragraph said the two AUTHOR-DECLARED strips were insert-exempt at this seam
 (an in-process create may seed a `readonly: true` field's initial value).
 That row is superseded: `engine.insert` now runs the static `readonly` strip for a
