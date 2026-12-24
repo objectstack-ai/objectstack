@@ -15,6 +15,8 @@ import userEvent from '@testing-library/user-event';
 import { createI18n, I18nProvider, transformSpecTranslations } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import type { TranslationData } from '@objectstack/spec/system';
+// The source loads this on first use; its transform is paid here, not inside a case's window.
+import '@objectstack/formula/eval-permissions';
 import { FlowRunner, type ScreenFlowState } from '../FlowRunner';
 import { launchConsoleFlow } from '../../utils/flowLaunch';
 
