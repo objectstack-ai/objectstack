@@ -3729,7 +3729,9 @@ function localizationSuccessCacheTtlMs(
  *
  *  - `sys_setting` — the tenant and user rungs `SettingsService.getMany`
  *    loads (`loadRows`), and the direct `$in` fallback below;
- *  - `sys_platform_setting` — the global rung `getMany` loads ([ADR-0131] D7).
+ *  - `sys_platform_setting` — the global rung `getMany` loads ([ADR-0131] D7);
+ *  - `sys_organization` — the Default Organization, which decides whose rows
+ *    both of them read for a caller that names no organization (#44419).
  *
  * The rest of the answer is not a row: the manifest defaults and the
  * `OS_LOCALIZATION_*` env overrides are process state, and the tenancy posture
@@ -3737,7 +3739,7 @@ function localizationSuccessCacheTtlMs(
  * settings write through the service is seen first by its own change seam;
  * this set is the backstop for a write that reaches these tables without it.
  */
-const LOCALIZATION_CACHE_WATCHED_OBJECTS: ReadonlySet<string> = new Set(['sys_setting', 'sys_platform_setting']);
+const LOCALIZATION_CACHE_WATCHED_OBJECTS: ReadonlySet<string> = new Set(['sys_setting', 'sys_platform_setting', SystemObjectName.ORGANIZATION]);
 
 /** The engine operations that read; every other operation on a watched object retires the bucket. */
 const ENGINE_READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 'count', 'aggregate']);
@@ -3750,7 +3752,7 @@ const ENGINE_READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 
 interface WatchedWriteState {
   /** Advanced after each watched write settles, and on every non-`write` epoch bump. Compared, never interpreted. */
   gen: number;
-  /** The open transactions that made one of those moves: what such a one reads may roll back ({@link memoHolderOf}). */
+  /** The open transactions with a watched write, from its start: what such a one reads may roll back ({@link memoHolderOf}). */
   readonly writers: WeakSet<object>;
 }
 
@@ -3803,10 +3805,13 @@ function watchedWriteState(
     return undefined;
   }
   const state: WatchedWriteState = { gen: 0, writers: new WeakSet() };
-  const moved = (): void => {
-    state.gen += 1;
+  const wrote = (): void => {
     const transaction = openTransactionOf(ql);
     if (isWeakKey(transaction)) state.writers.add(transaction);
+  };
+  const moved = (): void => {
+    state.gen += 1;
+    wrote();
   };
   // What the transaction open now wrote before this was wired is not known.
   moved();
@@ -3822,6 +3827,8 @@ function watchedWriteState(
       ) {
         return next();
       }
+      // Before the write too: what it triggers inside the transaction reads its row.
+      wrote();
       try {
         await next();
       } finally {
@@ -3989,7 +3996,8 @@ function putLocalizationEntry(ql: object, key: string, entry: LocalizationCacheE
  *
  * The DIRECT `sys_setting` read failing outright (backend fault — table
  * missing, connection refused, etc.) is memoized for
- * {@link LOCALIZATION_FAILURE_CACHE_TTL_MS} per `(ql, organizationId, userId)` so
+ * {@link LOCALIZATION_FAILURE_CACHE_TTL_MS} per `(ql, organizationId, userId)`, or
+ * for the transaction it failed in, so
  * the failing query — and the driver's log line for it — does not repeat
  * every request (#10221). A settings-service refusal is not a backend fault
  * and never populates that memo (#11877). Such an answer carries
@@ -4029,9 +4037,11 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   const holder = memoHolderOf(ql, transaction, writes);
 
   if (cacheable) {
-    const hit = localizationCache.get(holder)?.get(cacheKey);
-    if (hit && hit.expiresAt > Date.now() && localizationEntryIsLive(hit, writes, settingsState)) {
-      return hit.value;
+    for (const memo of new Set([holder, failureHolderOf(ql, transaction)])) {
+      const hit = localizationCache.get(memo)?.get(cacheKey);
+      if (hit && hit.expiresAt > Date.now() && localizationEntryIsLive(hit, writes, settingsState)) {
+        return hit.value;
+      }
     }
   }
 
@@ -4120,7 +4130,7 @@ async function resolveAndStoreLocalization(
   }
 
   if (backendFailed) {
-    putLocalizationEntry(holder, cacheKey, {
+    putLocalizationEntry(failureHolderOf(input.ql, openTransactionOf(input.ql)), cacheKey, {
       value,
       expiresAt: Date.now() + LOCALIZATION_FAILURE_CACHE_TTL_MS,
       kind: 'failure',
@@ -4168,14 +4178,27 @@ const isWeakKey = (value: unknown): value is object =>
  * the answer comes from reads its own copy, which a rollback takes back with no
  * event, so its answers are kept under its handle and end with it; it takes
  * none of `ql`'s either, which another caller read without that write. Every
- * other transaction reads what a caller outside reads, and shares the memo with
- * it: a system write runs in a transaction of its own, and would otherwise read
- * the settings once each. A handle that cannot be a key remembers nothing.
+ * other transaction shares the memo with a caller outside: a system write runs
+ * in a transaction of its own, and would otherwise read the settings once each.
+ * Where the database gives a transaction a snapshot (MySQL's default, SQLite),
+ * one opened before a write committed can still put the older answer there, for
+ * the memo's lifetime, as it could before. A handle that cannot be a key
+ * remembers nothing.
+ *
+ * A read that FAILED inside a transaction is kept under the transaction whether
+ * it wrote or not ({@link failureHolderOf}): the database may refuse every read
+ * of that transaction, and answers the next caller.
  */
 function memoHolderOf(ql: object, transaction: unknown, writes: WatchedWriteState | undefined): object {
   if (transaction === undefined) return ql;
   if (!isWeakKey(transaction)) return {};
   return writes === undefined || writes.writers.has(transaction) ? transaction : ql;
+}
+
+/** What a failed read is remembered under: the open transaction, else `ql`. See {@link memoHolderOf}. */
+function failureHolderOf(ql: object, transaction: unknown): object {
+  if (transaction === undefined) return ql;
+  return isWeakKey(transaction) ? transaction : {};
 }
 
 /**

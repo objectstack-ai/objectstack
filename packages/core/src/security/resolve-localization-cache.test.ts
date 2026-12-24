@@ -659,6 +659,53 @@ describe('[#42463] concurrent misses share the resolution in flight', () => {
     expect(settings.counts.reads).toBe(3);
   });
 
+  it('⭐ [#44419] a transaction that wrote an organization keeps the zone it read, and a rollback leaves none of it', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+    // The settings are those of the Default Organization, which the transaction replaces.
+    const values = { timezone: 'America/Los_Angeles' };
+    const settings = makeSettings(values);
+    const zone = async () => (await resolveLocalizationContext({ ql, settings })).timezone;
+    expect(await zone()).toBe('America/Los_Angeles');
+    unit = { transaction: {} };
+    const read: Array<string | undefined> = [];
+    await ql.write('sys_organization', async () => {
+      values.timezone = 'Asia/Tokyo';
+      read.push(await zone()); // what the write itself triggers
+    });
+    read.push(await zone());
+    expect(read).toEqual(['Asia/Tokyo', 'Asia/Tokyo']);
+    values.timezone = 'America/Los_Angeles';
+    unit = undefined;
+    expect(await zone()).toBe('America/Los_Angeles');
+  });
+
+  it('⭐ [#44419] a read that failed inside a transaction is remembered for that transaction only', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    let reads = 0;
+    // The database refuses every read of an aborted transaction, and none outside it.
+    const ql = Object.assign(makeQl([]), {
+      txStore: { getStore: () => unit },
+      find: async () => {
+        reads += 1;
+        if (unit) throw new Error('current transaction is aborted');
+        return [{ namespace: 'localization', key: 'timezone', scope: 'tenant', organization_id: 'o1', value: 'Asia/Tokyo' }];
+      },
+    });
+    const answer = () => resolveLocalizationContext({ ql, organizationId: 'o1' });
+    // Wire the engine outside a transaction first, for another caller.
+    await resolveLocalizationContext({ ql, organizationId: 'o2' });
+    reads = 0;
+    unit = { transaction: {} };
+    expect([(await answer()).readFailed, (await answer()).readFailed]).toEqual([true, true]);
+    expect(reads).toBe(1);
+    unit = undefined;
+    expect(await answer()).toEqual({ timezone: 'Asia/Tokyo', locale: 'en-US', currency: undefined });
+    // And the answer kept outside serves the next transaction.
+    unit = { transaction: {} };
+    expect((await answer()).timezone).toBe('Asia/Tokyo');
+  });
+
   it('⭐ [#44419] transactions that write no setting pay one read between them', async () => {
     let unit: { transaction?: unknown } | undefined;
     const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
