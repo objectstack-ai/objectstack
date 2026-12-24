@@ -6,17 +6,18 @@
  *
  * The inbox drew its own `h1` (a large icon and title), a subtitle line beneath
  * it and a Refresh button. It now renders `ConsolePageHeader`, the console
- * page header `@object-ui/app-shell` exports: icon chip, title, the subtitle
- * beside the title, Refresh among the actions, in one row.
+ * page header `@object-ui/app-shell` exports: icon, title, the subtitle
+ * behind an info icon beside the title (objectstack#43766), Refresh among the
+ * actions, in one row.
  *
  * What this file pins, through the real page and the real header:
  *   - `page-header` holds the page's one `h1` ("Approvals Inbox"), the
- *     subtitle in the title's row, an icon in the chip, and Refresh;
+ *     subtitle behind the info icon in the title's row, the icon, and Refresh;
  *   - Refresh in the header still reloads the requests;
  *   - the header spans the page above the padded body, not inside it.
  *
- * jsdom applies no stylesheet, so structure is what is asserted; the one-row
- * shape and its `sm` breakpoint are app-shell's `PageHeader.oneRow-12423` pins.
+ * jsdom applies no stylesheet, so structure is what is asserted; the bar's
+ * height and shape are app-shell's `PageHeader.pageBar-43766` pins.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -94,7 +95,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Approvals Inbox — the console page header (objectui#12526)', () => {
-  it('`page-header` holds the one h1, the subtitle in its row, an icon chip and Refresh', async () => {
+  it('`page-header` holds the one h1, the subtitle behind its info icon, the page icon and Refresh', async () => {
     const { container } = renderInbox();
     const header = screen.getByTestId('page-header');
 
@@ -103,12 +104,14 @@ describe('Approvals Inbox — the console page header (objectui#12526)', () => {
     expect(header.contains(h1s[0])).toBe(true);
     expect(h1s[0].textContent).toBe('Approvals Inbox');
 
-    const line = within(header).getByText('Review and act on approval requests.');
-    expect(line.tagName).toBe('P');
-    expect(line.parentElement).toBe(h1s[0].parentElement);
+    // The description is behind the info icon beside the title (objectstack#43766).
+    const info = within(header).getByTestId('page-header-info');
+    expect(info.parentElement).toBe(h1s[0].parentElement);
+    expect(screen.queryByText('Review and act on approval requests.')).toBeNull();
+    fireEvent.click(info);
+    expect(screen.getByTestId('page-header-description')).toHaveTextContent('Review and act on approval requests.');
 
-    const chipIcon = h1s[0].parentElement!.querySelector('svg');
-    expect(chipIcon).not.toBeNull();
+    expect(within(header).getByTestId('page-header-icon').querySelector('svg')).not.toBeNull();
 
     expect(within(header).getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
     // Refresh is drawn once: the header's, not a second copy in the body.

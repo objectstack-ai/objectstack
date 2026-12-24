@@ -67,6 +67,7 @@ import {
   type ActivityFieldChange,
   type SysActivityRow,
 } from './renderers/recordActivityFeed';
+import { CONNECTED_APP_ACTOR_FALLBACK, CONNECTED_APP_FALLBACK } from './renderers/connectedAppActor';
 import { NON_EDITABLE_SYSTEM_FIELDS } from './systemFields';
 import { useDetailTranslation } from './useDetailTranslation';
 
@@ -150,6 +151,9 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
   // language, by the templates `record:activity` fills (objectstack#41776).
   const agentActorTemplate = tt('detail.agentActor', AGENT_ACTOR_FALLBACK);
   const agentRunTemplate = tt('detail.agentRun', AGENT_RUN_FALLBACK);
+  // A connected application's write names the application (objectstack#42850).
+  const connectedAppActorTemplate = tt('detail.connectedAppActor', CONNECTED_APP_ACTOR_FALLBACK);
+  const connectedAppLabel = tt('detail.connectedApp', CONNECTED_APP_FALLBACK);
 
   const [wanted, setWanted] = React.useState(FIELD_HISTORY_PAGE_SIZE);
   const [entries, setEntries] = React.useState<FieldHistoryEntry[]>([]);
@@ -208,6 +212,8 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
           const actor = activityActorLine(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, {
             actor: agentActorTemplate,
             run: agentRunTemplate,
+            app: connectedAppActorTemplate,
+            unnamedApp: connectedAppLabel,
           });
           const at = activityTimestamp(row);
           if (row.type === 'created') {
@@ -241,7 +247,7 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
     return () => {
       cancelled = true;
     };
-  }, [needsRead, dataSource, objectName, id, field, scanned, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplate, agentRunTemplate]);
+  }, [needsRead, dataSource, objectName, id, field, scanned, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplate, agentRunTemplate, connectedAppActorTemplate, connectedAppLabel]);
 
   // One more page to show, and a fresh budget of batches to find it with.
   const loadMore = React.useCallback(() => {

@@ -21,6 +21,7 @@ import { AutomationServicePlugin } from './plugin.js';
 import { SyncPurger } from './sync-purge.js';
 import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT } from './sync-run-ledger.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
+import { testLeases } from './sync-lease.testkit.js';
 
 type Rec = Record<string, any>;
 
@@ -305,7 +306,7 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         await e.pull();
         expect(keysOf((await e.pull()).open)).toEqual(['old']);
 
-        const purger = new SyncPurger(() => ({ engine: e.ql, logger: e.deps.logger as never, mappingByPackage: () => undefined }));
+        const purger = new SyncPurger(() => ({ engine: e.ql, logger: e.deps.logger as never, mappingByPackage: () => undefined, leases: testLeases() }));
         const { runId, rows } = await purger.start({ object: 'contact', mapping: PULL, package: '_env', organizationId: DEFAULT_ORGANIZATION_ID });
         expect(rows).toBe(1);
         await expect.poll(async () => (await e.runs()).find((r) => r.id === runId)?.status).toBe('completed');

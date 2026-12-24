@@ -1100,12 +1100,12 @@ describe('a resume the approval service asks for names the pause it answers', ()
     });
 
     it.each([
-      ['cannot be read', () => Promise.reject(new Error('history down'))],
-      ['is not there', () => Promise.resolve(undefined)],
-    ])('is refused, with nothing recorded, while the stored flow %s, and can be sent again', async (_how, answer) => {
+      ['cannot be read', () => Promise.reject(new Error('history down')), /^INVALID_STATE: the flow that run .* could not be read.*Try again/],
+      ['is not there', () => Promise.resolve(undefined), /^INVALID_STATE: there is no flow that run .* a recall ends it/],
+    ])('is refused, with nothing recorded, while the stored flow %s, and can be sent again', async (_how, answer, refusal) => {
       const request = await returned(stored('hold'));
       const body = vi.spyOn(automation, 'suspendedRunFlow').mockImplementation(answer as never);
-      await expect(resubmit(request.id)).rejects.toThrow(/^INVALID_STATE: the flow that run .* could not be read/);
+      await expect(resubmit(request.id)).rejects.toThrow(refusal);
       body.mockRestore();
       expect(named).toEqual([]);
       expect(resubmits()).toEqual([]);
