@@ -281,8 +281,13 @@ export const OrdersPullJob = defineJob({
   loads after a restart; such a job of it is not scheduled, and a warning names it.
 - **It names its organization in a multi-organization deployment.** Under the
   `isolated` tenancy posture a pull job must declare `organization`:
-  the boot, and an install of its package, are refused otherwise. See
-  [The organization a job runs as](#the-organization-a-job-runs-as).
+  the boot, and an install of its package, are refused otherwise, and so is a pull
+  that code starts with no organization (`job_organization_missing`). See
+  [The organization a job runs as](#the-organization-a-job-runs-as). That
+  organization is the one the pull writes into: where a mapping gives another one,
+  that row is refused with the code `ORGANIZATION_MISMATCH` and listed with the
+  other refused rows (below), and the rest are written. Declare one job for each
+  organization. `single` has no such rule.
 - **Each run is one pull, read the way its source is read.** Either way the
   records are written through the import runner with the mapping's `mode` and
   `upsertKey`.
@@ -350,8 +355,17 @@ export const OrdersPullJob = defineJob({
     in that source field is truthy (a soft-delete flag or a deleted-at column)
     has its copy marked, and every other read record's copy is cleared.
     Truthy is JavaScript's: the text `'false'` or `'0'` marks the row, so map a
-    real boolean or a deleted-at value; on a `connectorSource` a misspelt field
-    reads as falsy on every record and marks nothing, silently.
+    real boolean or a deleted-at value. A source that no longer has the field would
+    show every row it deleted as live again, so a run that can tell is refused
+    (`source_column_missing`, below): on a `datasourceSource` whose driver can list
+    the table's columns, and on an `openapi`
+    connector whose document declares the record. A `rest` connector cannot tell,
+    because many sources send the flag on deleted records only: the run clears the
+    marks of the rows it read, and where no record carried the field it records
+    `deletes: unjudged, deletedField not seen` with the number of marks it cleared
+    (`cleared_deleted_count`). A misspelt field reads the same way. To make a lost
+    field visible, have the source send the flag on every record, `false` included,
+    or declare it in an `openapi` document.
   - **Absence**, on a full run whose read was complete: every row of the
     mapping (its `_sync_source` and `_sync_source_package`) the run did not read is marked. A
     `datasourceSource` run with `full: true` is complete when its windows read
@@ -513,7 +527,8 @@ export const OrdersPullJob = defineJob({
     new ids, so a record that references one loses the link, or is deleted, as its
     field's `deleteBehavior` says.
 - **A field the source dropped refuses the whole run.** Every source field
-  `fieldMapping` reads is checked before the first write. One that is gone fails
+  `fieldMapping` reads is checked before the first write, and so is the
+  one `deletedField` names, except by a `rest` connector (above). One that is gone fails
   the run with `source_column_missing`, naming the field: no row is written or
   marked and the read position stays. Without the check the run would succeed and
   every copied row would keep its old value. Restore the field or change the
@@ -554,7 +569,8 @@ export const OrdersPullJob = defineJob({
   attempt's `sys_job_run` id, empty under a job service that keeps no run
   history; and `trigger`, `schedule` or `manual`. Both are empty for a pull no
   job started), where it read from and from which position,
-  the rows read, created, updated, refused and marked deleted, what it did about
+  the rows read, created, updated, refused, marked deleted and cleared of that
+  mark, what it did about
   deletes (`deletes`: `judged`, `by deletedField`, `ignored`, or `unjudged, …`
   with the reason), whether it checked the source's fields (`drift`: `judged`, or
   `unjudged, …` with the reason), the source rows with a NULL watermark

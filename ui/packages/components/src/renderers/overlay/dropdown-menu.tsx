@@ -59,7 +59,7 @@ const renderMenuItems = (items: MenuItem[] | undefined) => {
         return (
             <DropdownMenuSub key={i}>
                 <DropdownMenuSubTrigger>
-                    {Icon && <Icon className="mr-2 h-4 w-4" />}
+                    {Icon && <Icon className="me-2 h-4 w-4" />}
                     {item.label}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
@@ -75,9 +75,9 @@ const renderMenuItems = (items: MenuItem[] | undefined) => {
       // to read an undeclared `item.onSelect` on the schema item instead, so
       // an authored `onClick` validated, published, and never fired).
       <DropdownMenuItem key={i} disabled={item.disabled} onSelect={() => item.onClick?.()}>
-        {Icon && <Icon className="mr-2 h-4 w-4" />}
+        {Icon && <Icon className="me-2 h-4 w-4" />}
         {item.label}
-        {item.shortcut && <span className="ml-auto text-xs tracking-widest opacity-60">{item.shortcut}</span>}
+        {item.shortcut && <span className="ms-auto text-xs tracking-widest opacity-60">{item.shortcut}</span>}
       </DropdownMenuItem>
     );
   });

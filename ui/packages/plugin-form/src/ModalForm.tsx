@@ -92,7 +92,7 @@ import {
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
-import { focusFirstEditableField, useInitialFieldFocus } from './initialFieldFocus';
+import { focusFirstEditableField, useRecordFormFocus } from './initialFieldFocus';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
 import { FormDirtyReportContext } from './formDirtyReport';
 import { useModalFormMaximized } from './modalMaximize';
@@ -531,8 +531,9 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
 
   // objectui#13130 — the dialog opens on its first editable field, not on its
   // Close button: the body loads after the content mounts, so Radix's own
-  // first-tabbable pick found only Close. See `initialFieldFocus.ts`.
-  const initialFieldFocus = useInitialFieldFocus(schema.focusField);
+  // first-tabbable pick found only Close. Closed, it gives focus back to the
+  // control that opened it (objectstack#44279). See `initialFieldFocus.ts`.
+  const formFocus = useRecordFormFocus(isOpen, schema.focusField);
 
   // What the dialog's LAYOUT reads (objectstack#42904): the form's own schema
   // read once it has landed, and until then the definition the host handed in.
@@ -1528,8 +1529,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       <Dialog open={isOpen} onOpenChange={handleDialogOpenChange}>
         <MobileDialogContent
           showCloseButton={showCloseButton}
-          onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
-          onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
+          onOpenAutoFocus={formFocus.onOpenAutoFocus}
+          onCloseAutoFocus={formFocus.onCloseAutoFocus}
           className={cn(mdSizeClass, 'flex flex-col overflow-hidden p-0 sm:p-0', heightClass, className, schema.className)}
           data-maximized={maximized ? '' : undefined}
         >
@@ -1601,8 +1602,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       <MobileDialogContent
         ref={contentRef}
         showCloseButton={showCloseButton}
-        onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
-        onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
+        onOpenAutoFocus={formFocus.onOpenAutoFocus}
+        onCloseAutoFocus={formFocus.onCloseAutoFocus}
         onKeyDown={handleContentKeyDown}
         className={cn(sizeClass, 'flex flex-col overflow-hidden p-0 sm:p-0', heightClass, className, schema.className)}
         data-maximized={maximized ? '' : undefined}
