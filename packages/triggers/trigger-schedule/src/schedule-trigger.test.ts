@@ -573,6 +573,50 @@ describe('ScheduleTrigger — the deployment switch is OFF (#17396)', () => {
         expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
         expect(job.jobs.size, 'the prior job must be gone, not left ticking').toBe(0);
     });
+
+    // A refused flow is judged again on every metadata reload, and each cancel
+    // reads and writes its `sys_job` row.
+    it('asks a job service once to disarm what an earlier start left armed, and again when that failed', async () => {
+        const cancelled: string[] = [];
+        let failing = true;
+        const persisted: JobServiceSurface = {
+            async schedule() {},
+            async cancel(name) {
+                cancelled.push(name);
+                if (failing) throw new Error('database is locked');
+            },
+        };
+        const trigger = new ScheduleTrigger(() => persisted, silentLogger());
+        const refusedStart = async () => {
+            expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+            await flush();
+        };
+
+        await refusedStart();
+        failing = false;
+        await refusedStart();
+        expect(cancelled, 'a failed cancel is tried again').toHaveLength(2);
+        await refusedStart();
+        expect(cancelled, 'one that landed is not').toHaveLength(2);
+    });
+
+    it('disarms on the persisted job service too, when the boot swaps it in after the first refusal', async () => {
+        const cancelledBy = (into: string[]): JobServiceSurface => ({
+            async schedule() {},
+            async cancel(name) { into.push(name); },
+        });
+        const placeholder: string[] = [];
+        const persisted: string[] = [];
+        let service = cancelledBy(placeholder);
+        const trigger = new ScheduleTrigger(() => service, silentLogger());
+
+        expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+        service = cancelledBy(persisted);
+        expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+        await flush();
+        expect(placeholder).toEqual(['flow-schedule:nightly_health_sweep']);
+        expect(persisted, 'the row lives here').toEqual(['flow-schedule:nightly_health_sweep']);
+    });
 });
 
 describe('ScheduleTrigger — switched ON under `single` (#17396)', () => {
