@@ -360,7 +360,7 @@ describe('declared-rule backfill: writes made while it runs', () => {
     let resume!: () => void;
     const gate = new Promise<void>((resolve) => { resume = resolve; });
     const onFind = async (object: string, query: string) => {
-      if (paused || object !== 'sys_record_share' || !query.includes(RULE) || !query.includes('"recipient_id"')) return;
+      if (paused || object !== 'sys_record_share' || !query.includes(RULE) || !query.includes('"record_id":{"$in"')) return;
       paused = true;
       await gate;
     };

@@ -28,6 +28,7 @@ import { t as tr } from '../i18n.js';
 // objectui's same-named translation-KEY resolver in `app-shell/src/utils`.
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { setLocalized } from '@object-ui/i18n';
+import { PreviewModeProvider } from '@object-ui/react';
 import { AddWidgetPicker } from './AddWidgetPicker.js';
 import { WIDGET_TYPE_META } from './widget-types.js';
 
@@ -193,15 +194,18 @@ export function DashboardPreview({
              * to squeeze and a pinned width would only add a scrollbar.
              */}
             <div className={loneWidget ? undefined : 'min-w-[768px]'}>
-              <DashboardRenderer
-                schema={renderedSchema as any}
-                dataSource={dataSource as any}
-                designMode={designMode}
-                selectedWidgetId={selectedWidgetId}
-                onWidgetClick={designMode ? handleWidgetClick : undefined}
-                onWidgetsReorder={designMode && onPatch ? handleReorder : undefined}
-                hideHeaderText
-              />
+              {/* The person editing is the one a widget nobody can draw is explained to. */}
+              <PreviewModeProvider>
+                <DashboardRenderer
+                  schema={renderedSchema as any}
+                  dataSource={dataSource as any}
+                  designMode={designMode}
+                  selectedWidgetId={selectedWidgetId}
+                  onWidgetClick={designMode ? handleWidgetClick : undefined}
+                  onWidgetsReorder={designMode && onPatch ? handleReorder : undefined}
+                  hideHeaderText
+                />
+              </PreviewModeProvider>
             </div>
           </div>
         </React.Suspense>

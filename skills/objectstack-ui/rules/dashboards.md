@@ -195,18 +195,23 @@ export const SalesDashboard: Dashboard = {
 ### Dashboard filters — `globalFilters` + per-widget `filterBindings`
 
 A dashboard filter is **broadcast into every widget's query**. A widget with no
-`filterBindings` inherits it on its own object's like-named field — which is how
-a filter bar looks alive while the tiles read `0`: the inherited binding is
-field-valid and value-empty when two objects share a column name under different
-vocabularies.
+`filterBindings` inherits it on its own object's like-named field: two objects
+sharing a column name under different vocabularies leave the tiles reading `0`.
 
 | Declare | On | Meaning |
 |:--|:--|:--|
 | `name` | a `globalFilters` entry | The stable key `filterBindings` references. Defaults to `field`; name it for the **vocabulary it carries**, not the column it sits on. |
 | `scope: 'widget'` + `targetWidgets` | a `globalFilters` entry | Apply to those widget ids only. `scope` defaults to `'dashboard'`. |
 | `filterBindings: { filterName: 'field' }` | a widget | Re-target onto THIS widget's field. |
-| `filterBindings: { filterName: false }` | a widget | Opt out — the honest binding when the vocabularies are disjoint and no field can be re-targeted. |
+| `filterBindings: { filterName: false }` | a widget | Opt out: no field here carries the filter's vocabulary. |
 | absent | a widget | Default binding: the filter's own `field`; for the reserved `dateRange`, `dateRange.field ?? 'created_at'`. |
+
+A filter's type limits the field it lands on, by `field` or a re-target:
+`dateRange` and `type: 'date'` take a `date`/`datetime` field; `'number'` a
+numeric one (`number`, `currency`, `percent`, `rating`, `slider`, `progress`,
+`summary`); `'text'` any but a numeric, boolean, date, time or structured
+(`json`, `address`, `location`, …) field. Else publish and `os validate` refuse
+it (`dashboard-filter-field-unknown`): re-target to a field of that type, or opt out.
 
 <!-- os:check -->
 ```typescript
@@ -251,7 +256,7 @@ query against a shifted time window.
   so the dataset must declare a date dimension with that name; else the query
   is refused `400 INVALID_FIELD`, naming the remedy. For a related-record date
   path, declare a date dimension over it (`field: 'account.signed_at'`)
-  under any name. No author-time check catches it yet.
+  under any name.
 
 <!-- os:check -->
 ```typescript
@@ -276,7 +281,7 @@ The **dataset dimension carries the default; a widget's
 `options.dateGranularity` overrides it for that widget only.** Give a date
 dimension a `dateGranularity` and any presentation that selects it groups by that
 bucket server-side — without it every distinct timestamp becomes its own
-category, collapsing a 12-row seed into a 12-point flat line.
+category.
 
 <!-- os:check -->
 ```typescript
@@ -345,8 +350,7 @@ const signedByMonth: DashboardWidget = { id: 'signed_by_month', type: 'line',
 * **Human labels are automatic** — the analytics layer formats the bucket value
   to the label above, and resolves `select`/`lookup` dimension values to their
   option label / related-record name. Measures carry their `label` + `format`
-  (e.g. `$0,0`) so KPIs and legends read "Total Spent / $616,000", not
-  "spent_sum / 616000".
+  (e.g. `$0,0`) into KPIs and legends.
 * **Combines with `compareTo`** — the comparison query is issued with the same
   granularity, so the muted overlay aligns bucket-for-bucket.
 
@@ -376,21 +380,19 @@ const options: DashboardWidget['options'] = { sortBy: 'revenue_sum', sortOrder: 
 ### Drilldown
 
 * **`table` / `pivot` widgets drill through.** Clicking an aggregated table row
-  or pivot cell opens a side drawer listing the underlying records. The dataset
-  preserves each grouped row's raw group keys, so the drawer filters to the
-  *exact* records. Automatic — no per-widget config.
-* **The drilled record list drills to record.** Any row in that drawer opens the
-  single record's detail.
+  or pivot cell opens a side drawer of the *exact* underlying records. No
+  per-widget config.
+* **The drawer drills to record.** Any row in it opens that record's detail.
 * **Escape hatch — "Open in list →".** The drawer header offers a link to the
   object's *full* list page (sort / bulk-select / export / shareable URL),
   scoped by the same drill filter. Today a relationship-path dimension
   (`account.industry`) gets the drawer only, no link.
 * **`metric` / `chart` widgets are not click-drillable** in the dataset form
-  (they render the aggregate only; `compareTo` still applies). Surface the detail
-  through a `table` / `pivot` widget instead.
+  (aggregate only; `compareTo` still applies). Use a
+  `table` / `pivot` widget for the detail.
 
 **Reports drill the same way.** A `summary` / `matrix` report (`drilldown`
-defaults `true`) opens the identical in-place drawer on row/cell click.
+defaults `true`) opens the identical drawer on row/cell click.
 
 ---
 

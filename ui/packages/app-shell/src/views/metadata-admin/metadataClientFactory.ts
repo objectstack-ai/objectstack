@@ -28,11 +28,15 @@
  * never touches `credentials`, so a same-origin session cookie still flows.
  */
 
-import { MetadataClient, type MetadataSaveAdvisoryListener } from '@object-ui/data-objectstack';
+import { MetadataClient, type MetadataSaveAdvisoryListener, type ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 
 /**
- * One authenticated fetch shared by every console metadata client.
+ * One authenticated fetch shared by every console metadata client, and by the
+ * package and deployment-notice reads that are no `MetadataClient` call
+ * (objectstack#44401): a read met by a starting system waits, a write is sent
+ * once. For this package's own modules; `@object-ui/app-shell` does not export it.
+ *
  * `createAuthenticatedFetch()` returns a stateless wrapper — it reads the
  * Bearer token and active organization from storage *lazily on each call* — so
  * a single shared instance is both correct (always current) and cheaper than
@@ -41,9 +45,33 @@ import { createAuthenticatedFetch } from '@object-ui/auth';
  * object refusal, objectstack#39459) must not call into `@object-ui/auth`.
  */
 let sharedFetch: ReturnType<typeof createAuthenticatedFetch> | undefined;
-function consoleApiFetch(): ReturnType<typeof createAuthenticatedFetch> {
-  sharedFetch ??= createAuthenticatedFetch();
+export function consoleApiFetch(): ReturnType<typeof createAuthenticatedFetch> {
+  if (!sharedFetch) {
+    const send = createAuthenticatedFetch();
+    // ⛔ One function for the whole session, whatever the adapter: the clients
+    // share their in-flight reads by its identity (objectui#11797).
+    sharedFetch = (input, init) => (sender ? sender.sendRequest(send, input, init) : send(input, init));
+  }
   return sharedFetch;
+}
+
+/** The current adapter, when it can send for others; `null` until there is one. */
+let sender: Pick<ObjectStackAdapter, 'sendRequest'> | null = null;
+
+/**
+ * Send every console metadata request through `adapter` from now on
+ * (objectstack#44285), so a read met by a system that is still starting waits,
+ * and moves the connection state, as the adapter's own reads do. Called by
+ * `MetadataProvider`, for the adapter it is given. Returns the undo, which
+ * leaves a later adapter alone.
+ */
+export function sendMetadataThrough(adapter: unknown): () => void {
+  const next = adapter as typeof sender;
+  const mine = typeof next?.sendRequest === 'function' ? next : null;
+  sender = mine;
+  return () => {
+    if (sender === mine) sender = null;
+  };
 }
 
 /**
