@@ -8,7 +8,8 @@
 // A save in Setup or Studio is two requests, `PUT /meta/:type/:name?mode=draft`
 // and `POST /meta/:type/:name/publish`. On a hosted environment every statement
 // is a network round trip, so the time of a save is the number of ROUNDS it
-// waits for one after another. This file records them.
+// waits for one after another. This file records them, and holds each of the
+// four requests to an upper bound (`MOST_ROUNDS`).
 //
 // ## What is recorded
 //
@@ -23,6 +24,15 @@
 // A statement's ROUND is one more than the deepest round that had ended when it
 // was sent. Statements sent together share a round, so the number of rounds is
 // the length of the longest chain of waits.
+//
+// ## When a bound is passed
+//
+// The printed table names the round that is new and the function that sent it.
+// Send that read together with one that waits already, or leave it out. Raise a
+// bound only for a wait the save cannot do without, and lower it when a change
+// takes rounds away. The bounds are the numbers read here, with no margin: the
+// clock does not move them, because a round is counted from the order of the
+// waits and not from their length.
 //
 // ## How to read the list
 //
@@ -78,6 +88,18 @@ const ADMIN = { email: 'admin@objectos.ai', password: 'admin123' };
 const SCHEDULED_FLOWS = Number(process.env.OS_STORE_ROUNDS_SCHEDULED_FLOWS ?? 0);
 /** What each answer waits. Long enough that statements sent together overlap. */
 const LATENCY_MS = 4;
+
+/**
+ * The rounds one request may wait for. A kernel's first draft also reads what the
+ * process keeps afterwards (the overlay indexes, the caller's grants).
+ */
+const MOST_ROUNDS = {
+  'first draft of the kernel': 30,
+  'new draft': 25,
+  'new publish': 41,
+  'edit draft': 20,
+  'edit publish': 41,
+} as const;
 
 type Statement = string | { sql: string; args?: unknown[] };
 
@@ -428,7 +450,7 @@ describe('the store rounds of a metadata save on a hosted environment', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('records a draft save and a publish of an empty dashboard, new and edited', async () => {
+  it('holds a draft save and a publish of an empty dashboard, new and edited, to their rounds', async () => {
     const at = (name: string, tail = '') => `/meta/dashboard/${name}${tail}?package=${PACKAGE_ID}`;
     // The first pair fills what the process keeps between requests; the second is what a later save costs.
     for (const name of ['store_rounds_first', 'store_rounds_second']) {
@@ -441,7 +463,11 @@ describe('the store rounds of a metadata save on a hosted environment', () => {
     // Controls: the save landed, and the recorder saw both reads and writes of it.
     const read = await call('GET', at('store_rounds_second'));
     expect(((await read.json()) as { item?: { label?: string } }).item?.label).toBe('Store rounds, edited');
+    expect(Object.keys(lists)).toHaveLength(8);
     for (const [name, rows] of Object.entries(lists)) {
+      const kind = name.replace(/^\S+ /, '') as keyof typeof MOST_ROUNDS;
+      const most = MOST_ROUNDS[name === 'store_rounds_first new draft' ? 'first draft of the kernel' : kind];
+      expect.soft(roundsOf(rows), `${name}: rounds, of ${most} at most`).toBeLessThanOrEqual(most);
       expect(rows.some((r) => r.kind === 'read' && r.objects.includes('sys_metadata')), name).toBe(true);
       expect(rows.some((r) => r.kind !== 'read' && r.objects.includes('sys_metadata')), name).toBe(true);
     }

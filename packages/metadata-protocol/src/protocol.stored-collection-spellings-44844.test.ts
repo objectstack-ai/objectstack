@@ -7,6 +7,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays this dist-resolved dep's first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 type Rows = Array<Record<string, unknown>>;
 

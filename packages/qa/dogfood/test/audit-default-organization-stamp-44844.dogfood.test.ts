@@ -74,7 +74,8 @@ async function boot(requested: 'single' | 'isolated') {
     rename: (id: string, slug: string) => ql.update('sys_organization', { slug }, { where: { id }, ...SYS }),
     /** The engine refuses to delete an organization that rows still name: the activity rows go first, as data at rest. */
     async remove(id: string) {
-      await driver.knex('sys_activity').where({ organization_id: id }).delete();
+      const shards = await driver.knex('sqlite_master').where({ type: 'table' }).where('name', 'like', 'sys_activity%').pluck('name');
+      for (const shard of shards) await driver.knex(shard).where({ organization_id: id }).delete();
       await ql.delete('sys_organization', { where: { id }, ...SYS });
     },
   };
