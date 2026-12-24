@@ -388,7 +388,9 @@ export function PositionPage(): React.ReactElement {
           body={
             count === null
               ? c('delete.body', { who: c('delete.whoUnknown') })
-              : c('delete.body', { who: c('delete.whoCount', { count }), count })
+              : count === 0
+                ? c('delete.bodyNobody')
+                : c('delete.body', { who: c('delete.whoCount', { count }) })
           }
           confirm={c('delete.confirm')}
           object={MEMBER_OBJECT}

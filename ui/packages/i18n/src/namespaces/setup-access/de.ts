@@ -215,9 +215,7 @@ const de = {
       delete: {
         title: "Position „{{position}}“ löschen?",
         body: "Was diese Position gewährt, endet sofort für {{who}}. Die Berechtigungssätze selbst werden nicht gelöscht. Das kann nicht rückgängig gemacht werden.",
-        body_zero: "Niemand hat diese Position inne, also verliert niemand Rechte. Die Berechtigungssätze selbst werden nicht gelöscht. Das kann nicht rückgängig gemacht werden.",
-        body_one: "Was diese Position gewährt, endet sofort für {{who}}. Die Berechtigungssätze selbst werden nicht gelöscht. Das kann nicht rückgängig gemacht werden.",
-        body_other: "Was diese Position gewährt, endet sofort für {{who}}. Die Berechtigungssätze selbst werden nicht gelöscht. Das kann nicht rückgängig gemacht werden.",
+        bodyNobody: "Niemand hat diese Position inne, also verliert niemand Rechte. Die Berechtigungssätze selbst werden nicht gelöscht. Das kann nicht rückgängig gemacht werden.",
         whoCount: "{{count}} Personen",
         whoCount_one: "{{count}} Person",
         whoCount_other: "{{count}} Personen",

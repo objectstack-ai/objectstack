@@ -27,11 +27,13 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const POSITIONS = [
   { name: 'everyone', label: 'E1', _holderCount: 9, permissionSets: ['set_a'] },
   { name: 'sales_rep', label: 'P1', _packageId: 'com.example.crm', _holderCount: 2, permissionSets: ['set_a'], description: 'Sells to new customers.' },
+  { name: 'nobody', label: 'P3', _packageId: 'com.example.crm.custom', _holderCount: 0, permissionSets: [] },
   { name: 'own_one', label: 'P2', _packageId: 'com.example.crm.custom', _holderCount: 5, permissionSets: [] },
 ];
 const SETS = [{ name: 'set_a', label: 'S1', description: 'Reads every account.', _packageId: 'com.example.crm', objects: { o1: { allowRead: true } } }];
@@ -206,20 +208,18 @@ describe('a counted sentence takes the form its language needs', () => {
 });
 
 describe('the delete dialog of a position nobody holds', () => {
-  const ASK = [['delete.body', { who: 'WHO', count: 0 }], ['delete.body', { who: 'WHO', count: 2 }], ['delete.body', { who: 'WHO' }]] as const;
-
-  it.each(Object.keys(builtInLocales) as Array<keyof typeof builtInLocales>)('%s: says so, and counts only holders there are', async (language) => {
-    await loadSetupAccessCatalogue(language);
-    render(inLanguage(language, <SetupAccessFrame><Say asks={ASK} /></SetupAccessFrame>));
-    const [nobody, some, unknown] = await said();
-    expect(nobody).toBe(builtInLocales[language].setupAccess.positions.delete.body_zero);
-    expect(some).toContain('WHO');
-    expect(unknown).toBe(some);
-  });
-
-  it('with no i18next instance too', async () => {
-    render(<Say asks={ASK} />);
-    expect((await said())[0]).toBe(enCatalogue.setupAccess.positions.delete.body_zero);
+  it.each([
+    ['ja', '/nobody', 'bodyNobody'],
+    ['ja', '/own_one', 'body'],
+  ] as const)('%s %s: counts holders only where there are some', async (language, path, key) => {
+    const words = builtInLocales[language].setupAccess.positions;
+    renderPage(language, `${path}/sets`);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('position-more'));
+    await user.click(await screen.findByTestId('position-delete'));
+    const dialog = await screen.findByTestId('position-delete-confirm');
+    expect(dialog).toHaveTextContent(words.delete[key].replace('{{who}}', '5 人'));
+    if (key === 'bodyNobody') expect(dialog).not.toHaveTextContent('0');
   });
 });
 

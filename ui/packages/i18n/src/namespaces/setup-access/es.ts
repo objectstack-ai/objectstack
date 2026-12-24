@@ -220,10 +220,7 @@ const es = {
       delete: {
         title: "¿Eliminar el puesto «{{position}}»?",
         body: "Lo que concede este puesto termina de inmediato para {{who}}. Los conjuntos de permisos no se eliminan. Esta acción no se puede deshacer.",
-        body_zero: "Nadie ocupa este puesto, así que nadie pierde acceso. Los conjuntos de permisos no se eliminan. Esta acción no se puede deshacer.",
-        body_one: "Lo que concede este puesto termina de inmediato para {{who}}. Los conjuntos de permisos no se eliminan. Esta acción no se puede deshacer.",
-        body_many: "Lo que concede este puesto termina de inmediato para {{who}}. Los conjuntos de permisos no se eliminan. Esta acción no se puede deshacer.",
-        body_other: "Lo que concede este puesto termina de inmediato para {{who}}. Los conjuntos de permisos no se eliminan. Esta acción no se puede deshacer.",
+        bodyNobody: "Nadie ocupa este puesto, así que nadie pierde acceso. Los conjuntos de permisos no se eliminan. Esta acción no se puede deshacer.",
         whoCount: "{{count}} personas",
         whoCount_one: "{{count}} persona",
         whoCount_many: "{{count}} de personas",
