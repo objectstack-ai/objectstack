@@ -1,21 +1,45 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-/** objectstack#44576 — measurement on main: does a second Save store a second record? */
+/**
+ * objectstack#44576 — an `object-form` step saves its record once.
+ *
+ * The form writes its record before the run is resumed. A resume that then
+ * failed in a retryable way used to leave the form's Save live, and a form with
+ * line items kept it live while the first resume was unanswered; each press
+ * stored another record. These pins hold what a person can still do after the
+ * record is written:
+ *
+ * 1. **A retryable failure** (a `503`, a dropped connection) offers Retry, which
+ *    resumes with the id already saved and writes nothing.
+ * 2. **An unanswered resume** leaves nothing to press.
+ * 3. **The form takes no input either way**: it is gone, or `inert`. A form with
+ *    one input submits on Enter with no button drawn, so a withdrawn Save alone
+ *    is not enough. (jsdom does not act on `inert`, so its presence is the pin.)
+ *
+ * The real `ScreenView` and `ObjectForm` run here, for a plain form and for one
+ * with line items, because the second write is theirs: a stub would count
+ * presses, not records.
+ */
+// The form's expression scope loads this on first use: paid here, not inside a clocked case.
 import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { registerAllFields } from '@object-ui/fields';
 
-vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() }) }));
+vi.mock('sonner', () => ({
+  toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() }),
+}));
 
+// `ScreenView` loads the form package through `lazy()`; its cold load is not
+// what this pins and it outlasts `waitFor`'s budget.
 await import('@object-ui/plugin-form');
 const { FlowRunner } = await import('../FlowRunner');
 type ScreenSpec = import('../FlowRunner').ScreenFlowState['screen'];
 
 registerAllFields();
 
-const ACCOUNT = { name: 'crm_account', fields: { name: { type: 'text', label: 'Name' } } };
+const ACCOUNT = { name: 'crm_account', label: 'Account', fields: { name: { type: 'text', label: 'Name' } } };
 const LINE = {
   name: 'crm_line',
   fields: {
@@ -23,80 +47,165 @@ const LINE = {
     account: { type: 'master_detail', label: 'Account', reference: 'crm_account' },
   },
 };
-const SCREEN: ScreenSpec = {
-  nodeId: 'customer', title: 'Customer', kind: 'object-form', objectName: 'crm_account',
-  mode: 'create', idVariable: 'account_id', defaults: { name: 'Acme' },
-} as ScreenSpec;
+const LINES = [{
+  childObject: 'crm_line',
+  relationshipField: 'account',
+  columns: [{ name: 'qty', label: 'Qty', type: 'number' }],
+}];
+const FORM_SCREEN: ScreenSpec = {
+  nodeId: 'customer',
+  title: 'Customer',
+  kind: 'object-form',
+  objectName: 'crm_account',
+  mode: 'create',
+  idVariable: 'account_id',
+  defaults: { name: 'Acme' },
+};
+const NEXT_SCREEN: ScreenSpec = {
+  nodeId: 'notes', title: 'Notes', fields: [{ name: 'notes', label: 'Notes', type: 'text' }],
+};
 
-const json = (status: number, body: unknown) =>
+type Answer = () => Promise<Response>;
+const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const refused = () => json(503, { success: false, error: { code: 'STORE_UNAVAILABLE', message: 'Store unavailable' } });
+const unavailable: Answer = async () =>
+  json({ success: false, error: { code: 'STORE_UNAVAILABLE', message: 'Store unavailable' } }, 503);
+const dropped: Answer = async () => { throw new Error('Failed to fetch'); };
+const gone: Answer = async () => json({ success: false, error: { code: 'RUN_NOT_FOUND', message: 'Run is gone' } }, 404);
+const stillHere: Answer = async () => json({ success: true, data: { runId: 'run_1', screen: FORM_SCREEN } });
+const paused = (next: ScreenSpec): Answer => async () =>
+  json({ success: true, data: { success: true, status: 'paused', runId: 'run_1', screen: next } });
 
-function mount(opts: { resume: () => Promise<Response>; position: () => Promise<Response>; lines?: boolean }) {
+/** `resumes` are answered in turn; `position` answers the run's screen read. */
+function mount(resumes: Answer[], opts: { position?: Answer; lines?: boolean } = {}) {
   let minted = 0;
-  const ds: any = {
-    getObjectSchema: vi.fn(async (o: string) => (o === 'crm_line' ? LINE : ACCOUNT)),
-    find: vi.fn(async () => ({ data: [] })),
-    findOne: vi.fn(async () => null),
-    create: vi.fn(async (_o: string, d: any) => ({ id: `acc_${++minted}`, ...d })),
-    update: vi.fn(),
-    batchTransaction: vi.fn(async (ops: any[]) => ({ results: ops.map((op) => ({ id: `acc_${++minted}`, ...op.data })) })),
+  const written: unknown[] = [];
+  const write = (data: Record<string, unknown>) => {
+    written.push(data);
+    return { id: `acc_${++minted}`, ...data };
   };
-  const resumes: string[] = [];
+  const dataSource = {
+    getObjectSchema: async (name: string) => (name === 'crm_line' ? LINE : ACCOUNT),
+    find: async () => ({ data: [] }),
+    findOne: async () => null,
+    create: async (_object: string, data: Record<string, unknown>) => write(data),
+    batchTransaction: async (ops: Array<{ data: Record<string, unknown> }>) => ({ results: ops.map((op) => write(op.data)) }),
+  };
+  const sent: unknown[] = [];
   const authFetch = vi.fn(async (_url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') { resumes.push(String(init.body)); return opts.resume(); }
-    return opts.position();
+    if (init?.method !== 'POST') return (opts.position ?? unavailable)();
+    sent.push(JSON.parse(String(init.body)).inputs);
+    return resumes[sent.length - 1]();
   });
-  const objects = opts.lines
-    ? [{ ...ACCOUNT, groupSubforms: [{ childObject: 'crm_line', relationshipField: 'account', columns: [{ name: 'qty', label: 'Qty', type: 'number' }] }] }]
-    : [ACCOUNT];
-  render(<FlowRunner state={{ flowName: 'new_customer', runId: 'run_1', screen: SCREEN }} authFetch={authFetch} baseUrl=""
-    dataSource={ds} objects={objects as any} onClose={vi.fn()} onComplete={vi.fn()} />);
-  return { ds, resumes, authFetch };
+  render(
+    <FlowRunner
+      state={{ flowName: 'new_customer', runId: 'run_1', screen: FORM_SCREEN }}
+      authFetch={authFetch}
+      baseUrl=""
+      dataSource={dataSource}
+      objects={[opts.lines ? { ...ACCOUNT, groupSubforms: LINES } : ACCOUNT]}
+      onClose={vi.fn()}
+      onComplete={vi.fn()}
+    />,
+  );
+  return { written, sent };
 }
-const saveButton = () => screen.queryByRole('button', { name: 'Save & Continue' }) as HTMLButtonElement | null;
-async function ready() {
-  await waitFor(() => expect(saveButton()).toBeEnabled(), { timeout: 5000 });
+
+const button = (name: string) => screen.queryByRole('button', { name });
+
+async function save() {
+  const user = userEvent.setup();
   await waitFor(() => expect(screen.getByDisplayValue('Acme')).toBeInTheDocument());
+  await waitFor(() => expect(button('Save & Continue')).toBeEnabled());
+  await user.click(button('Save & Continue')!);
+  return user;
 }
+
 beforeEach(() => vi.clearAllMocks());
 
-const report = (label: string, d: Record<string, unknown>) => process.stdout.write(`MEASURED ${label} ${JSON.stringify(d)}\n`);
+describe.each([['a plain form', false], ['a form with line items', true]])(
+  'objectstack#44576 — %s saves its record once',
+  (_name, lines) => {
+    it.each([
+      ['a 503 whose position read fails too', unavailable, unavailable],
+      ['a 503 while the run still waits on this step', unavailable, stillHere],
+      ['a dropped connection', dropped, dropped],
+    ])('%s: Retry resumes with the saved id and writes nothing', async (_case, refusal, position) => {
+      const { written, sent } = mount([refusal, refusal, paused(NEXT_SCREEN)], { position, lines });
+      const user = await save();
 
-describe('measure', () => {
-  const answers: Array<[string, () => Promise<Response>, () => Promise<Response>]> = [
-    ['503, position read 503', async () => refused(), async () => refused()],
-    ['503, run still on this screen', async () => refused(), async () => json(200, { success: true, data: { runId: 'run_1', screen: SCREEN } })],
-    ['network drop, position read drops', async () => { throw new Error('Failed to fetch'); }, async () => { throw new Error('Failed to fetch'); }],
-    ['control 404', async () => json(404, { success: false, error: { code: 'NOT_FOUND', message: 'gone' } }), async () => refused()],
-  ];
-  for (const lines of [false, true]) for (const [label, resume, position] of answers) {
-    it(`${lines ? 'with lines' : 'flat'}: ${label}`, async () => {
-      const { ds, resumes } = mount({ resume, position, lines });
-      await ready();
-      const user = userEvent.setup();
-      await user.click(saveButton()!);
-      await waitFor(() => expect(resumes).toHaveLength(1));
-      await screen.findByRole('alert');
-      await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
-      const offered = saveButton() !== null && !saveButton()!.disabled;
-      const writes = () => ds.create.mock.calls.length + ds.batchTransaction.mock.calls.length;
-      const first = writes();
-      if (offered) { await user.click(saveButton()!); await act(async () => { await new Promise((r) => setTimeout(r, 300)); }); }
-      report(`${lines ? 'lines' : 'flat'} | ${label}`, { offered, first, after: writes(), resumes, saved: [...ds.create.mock.calls.map((c: any) => c[1]), ...ds.batchTransaction.mock.calls.map((c: any) => c[0])] });
-    }, 20000);
-  }
+      await waitFor(() => expect(button('Retry')).toBeEnabled());
+      expect(screen.getByTestId('flow-saved-record-notice')).toHaveTextContent('Acme');
+      expect(button('Save & Continue')).toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
 
-  for (const lines of [false, true]) it(`in flight, lines=${lines}`, async () => {
-    const { ds, resumes } = mount({ resume: () => new Promise(() => {}), position: async () => refused(), lines });
-    await ready();
-    const user = userEvent.setup();
-    await user.click(saveButton()!);
-    await waitFor(() => expect(resumes).toHaveLength(1));
-    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
-    const b = screen.queryAllByRole('button').map((x) => `${x.textContent}${(x as HTMLButtonElement).disabled ? ' (disabled)' : ''}`);
-    const live = saveButton() && !saveButton()!.disabled;
-    if (live) { await user.click(saveButton()!); await act(async () => { await new Promise((r) => setTimeout(r, 300)); }); }
-    report(`in flight lines=${lines}`, { buttons: b, live, writes: ds.create.mock.calls.length + ds.batchTransaction.mock.calls.length, resumes });
-  }, 20000);
+      // A retry that is refused again keeps the same offer.
+      await user.click(button('Retry')!);
+      await waitFor(() => expect(sent).toHaveLength(2));
+      await waitFor(() => expect(button('Retry')).toBeEnabled());
+
+      await user.click(button('Retry')!);
+      expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+      expect(written).toEqual([expect.objectContaining({ name: 'Acme' })]);
+      expect(sent).toEqual([{ account_id: 'acc_1' }, { account_id: 'acc_1' }, { account_id: 'acc_1' }]);
+      // The hold ends with the step: the next screen has its own footer.
+      expect(button('Retry')).toBeNull();
+      expect(button('Submit')).toBeEnabled();
+    });
+
+    it('while the resume is unanswered: nothing to press, and the form takes no input', async () => {
+      const { written, sent } = mount([() => new Promise<Response>(() => {})], { lines });
+      await save();
+
+      await waitFor(() => expect(button('Submitting…')).toBeDisabled());
+      expect(button('Save & Continue')).toBeNull();
+      expect(button('Cancel')).toBeNull();
+      expect(screen.getByRole('textbox', { name: 'Name' }).closest('[inert]')).not.toBeNull();
+      expect(written).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+    });
+
+    it('a terminal failure offers Close alone, and the form under it takes no input', async () => {
+      const { written } = mount([gone], { lines });
+      await save();
+
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Run is gone'));
+      await waitFor(() => expect(button('Submitting…')).toBeNull());
+      expect(button('Retry')).toBeNull();
+      expect(button('Save & Continue')).toBeNull();
+      expect(screen.getAllByRole('button', { name: 'Close' })[0]).toBeEnabled();
+      expect(screen.getByRole('textbox', { name: 'Name' }).closest('[inert]')).not.toBeNull();
+      expect(written).toHaveLength(1);
+    });
+  },
+);
+
+describe('objectstack#44576 — what a Retry can find', () => {
+  it('a retry refused for good keeps the form away and leaves Close', async () => {
+    const { written } = mount([unavailable, gone]);
+    const user = await save();
+    await waitFor(() => expect(button('Retry')).toBeEnabled());
+    await user.click(button('Retry')!);
+
+    await waitFor(() => expect(button('Retry')).toBeNull());
+    await waitFor(() => expect(button('Submitting…')).toBeNull());
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('Run is gone')).toBeInTheDocument();
+    expect(written).toHaveLength(1);
+  });
+
+  it('a next form step is live again and saves its own record', async () => {
+    const second: ScreenSpec = { ...FORM_SCREEN, nodeId: 'partner', title: 'Partner' };
+    const { written, sent } = mount([unavailable, paused(second), paused(NEXT_SCREEN)]);
+    const user = await save();
+    await waitFor(() => expect(button('Retry')).toBeEnabled());
+    await user.click(button('Retry')!);
+
+    expect(await screen.findByRole('heading', { name: 'Partner' })).toBeInTheDocument();
+    expect((await screen.findByRole('textbox', { name: 'Name' })).closest('[inert]')).toBeNull();
+    await save();
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
+    expect(written).toHaveLength(2);
+    expect(sent).toEqual([{ account_id: 'acc_1' }, { account_id: 'acc_1' }, { account_id: 'acc_2' }]);
+  });
 });
