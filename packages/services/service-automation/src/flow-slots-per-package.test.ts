@@ -652,6 +652,7 @@ describe('#31696 R8 — a stored run names its flow\'s package and resumes on it
         await view.save(run);
         expect(await inner.load('r1')).toMatchObject({ flowName: 'f', flowPackage: P2 });
         expect(await view.load('r1')).toMatchObject({ flowName: `${P2}/f` });
+        expect(await view.loadMany!(['r1', 'r_unknown'])).toEqual([await view.load('r1')]);
         const plain = { runId: 'r2', flowName: 'g', nodeId: 'hold' } as SuspendedRun;
         await view.save(plain);
         expect(await inner.load('r2')).toEqual(plain);

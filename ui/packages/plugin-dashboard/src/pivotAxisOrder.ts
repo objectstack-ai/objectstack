@@ -24,16 +24,21 @@ export type AxisPosition = ((value: unknown) => number) | null;
  * outermost first: equal values stay together, a level with a position sorts
  * its groups by it, and a level without keeps the order the groups arrived in.
  * The sort is stable, so values the options do not declare keep that order too.
+ *
+ * `buckets` are the values to tell groups apart by, aligned to `headers`: the
+ * stored ones, so two records of one name keep their own groups. The position
+ * is read off `headers`.
  */
 export function pivotAxisOrder(
   headers: ReadonlyArray<readonly unknown[]>,
   positions: readonly AxisPosition[],
+  buckets: ReadonlyArray<readonly unknown[]> = headers,
 ): number[] {
   const arrange = (indices: number[], level: number): number[] => {
     if (level >= positions.length || indices.length < 2) return indices;
     const groups = new Map<string, number[]>();
     for (const i of indices) {
-      const id = pivotBucketId([pivotDimensionValue(headers[i][level])]);
+      const id = pivotBucketId([pivotDimensionValue(buckets[i][level])]);
       const group = groups.get(id);
       if (group) group.push(i);
       else groups.set(id, [i]);

@@ -499,9 +499,9 @@ describe('a paging declaration no pull could honour is refused before the action
     });
 
     it.each([['paged', { paging: BY_PAGE }], ['incremental', incremental]])(
-        'a stored %s mapping in mode insert would copy every record again: upsert_key_empty (400)', async (_name, source) => {
+        'a stored %s mapping in mode insert would copy every record again: write_mode_unhonourable (400)', async (_name, source) => {
             const e = await onEngine(source, paged(() => range(1, 3)), { mapping: { mode: 'insert' } });
-            expect(envelope(await e.refused())).toEqual(['VALIDATION_ERROR', 400, 'upsert_key_empty']);
+            expect(envelope(await e.refused())).toEqual(['VALIDATION_ERROR', 400, 'write_mode_unhonourable']);
             expect(e.handler).not.toHaveBeenCalled();
         });
 
@@ -584,15 +584,73 @@ describe('[ADR-0153 D6] drift: a mapped source field the source no longer sends 
         expect((await e.refused()).message).toContain('never a path');
     });
 
-    it('more than 100000 records held back: one warning naming the mapping and the field', async () => {
-        const warns: string[] = [];
-        const e = await onEngine({ paging: BY_PAGE }, (q) => ok({ items: Number(q.page) > 3 ? [] : Array.from({ length: 50_001 }, (_, i) => ({ id: `${String(q.page)}-${i}`, updated_at: stamp(1), name: 'n' })) }),
-            { logger: { ...silent, warn: (m: string) => { warns.push(m); } } });
-        expect(envelope(await e.refused())).toEqual(GONE);
-        const held = warns.filter((m) => m.includes('in memory'));
-        expect(held).toHaveLength(1);
-        expect(held[0]).toContain('"crm_contacts"');
-        expect(held[0]).toContain("'seq'");
+    describe('at most 10000 records are held', () => {
+        const PER_PAGE = 4_000;
+        /** `pages` pages of `size` records without `seq`, but for the last record of page `seenOn`. */
+        const big = (pages: number, seenOn = 0, size = PER_PAGE) => (q: Query) => {
+            const number = Number(q.page);
+            const items = number > pages ? [] : Array.from({ length: size }, (_, i) => ({
+                id: `${number}-${i}`, updated_at: stamp(1), name: 'n', ...(number === seenOn && i === size - 1 ? { seq: 7 } : {}),
+            }));
+            return ok({ items });
+        };
+        const pagesAsked = (e: Awaited<ReturnType<typeof onEngine>>) => e.handler.mock.calls.map(([input]) => Number((input as { query: Rec }).query.page));
+        const warned = () => {
+            const warns: string[] = [];
+            return { logger: { ...silent, warn: (m: string) => { warns.push(m); } }, held: () => warns.filter((m) => m.includes('holds at most')) };
+        };
+
+        it('a field no record carries: read to the end, refused, nothing written, one warning naming the mapping and the field', async () => {
+            const w = warned();
+            const e = await onEngine({ paging: BY_PAGE }, big(5), { logger: w.logger });
+            const err = await e.refused();
+            expect(envelope(err)).toEqual(GONE);
+            expect((err as Error).message).toContain(String(5 * PER_PAGE));
+            expect(await e.rows()).toEqual([]);
+            expect(pagesAsked(e)).toEqual([1, 2, 3, 4, 5, 6]);
+            expect(w.held()).toHaveLength(1);
+            for (const part of ['"crm_contacts"', "'seq'"]) expect(w.held()[0]).toContain(part);
+        });
+
+        it('a field first carried past them: the source is read again from its start, and every record is written once', async () => {
+            const w = warned();
+            // The second read is served short pages, so that the test writes few rows.
+            const e = await onEngine({ paging: BY_PAGE }, (q, call) => big(4, 4, call <= 4 ? PER_PAGE : 5)(q), { logger: w.logger });
+            const res = await e.pull();
+            expect(pagesAsked(e)).toEqual([1, 2, 3, 4, 1, 2, 3, 4, 5]);
+            expect([res.pulled, res.summary.created, res.summary.updated, res.drift]).toEqual([20, 20, 0, 'judged']);
+            expect(w.held()).toHaveLength(1);
+        });
+
+        it('the source changes between the two reads: the position stays at or before the first read, so the next pull asks for the change', async () => {
+            const w = warned();
+            const later = new Date(Date.now() + 3_600_000).toISOString();
+            let moved = '';
+            // The second read does not hold `c2`, which changed after the first one
+            // saw it, and does hold a record changed later still.
+            const e = await onEngine({ paging: BY_PAGE, ...incremental }, (q, call) => {
+                if (call <= 4) return big(4, 4)(q);
+                moved = new Date().toISOString();
+                return ok({ items: Number(q.page) === 1 ? [rec(1), rec(3, { updated_at: later })] : [] });
+            }, { logger: w.logger });
+            const began = Date.now();
+            expect((await e.pull()).summary.created).toBe(2);
+            expect(w.held()).toHaveLength(1);
+            const [position] = await e.committed();
+            expect(Date.parse(position as string)).toBeLessThanOrEqual(began);
+            e.state.answer = (q) => ok({ items: Number(q.page) === 1 ? [rec(2, { updated_at: moved })] : [] });
+            await e.pull();
+            expect(e.queries[0]!.since).toBe(position);
+            expect(Date.parse(moved)).toBeGreaterThanOrEqual(Date.parse(position as string));
+        });
+
+        it('CONTROL: a field first carried within them: read once, written, no warning', async () => {
+            const w = warned();
+            const e = await onEngine({ paging: BY_PAGE }, big(2, 2, 50), { logger: w.logger });
+            expect((await e.pull()).summary.created).toBe(100);
+            expect(pagesAsked(e)).toEqual([1, 2, 3]);
+            expect(w.held()).toEqual([]);
+        });
     });
 
     describe('an openapi operation is judged by the response its document declares, before the call', () => {

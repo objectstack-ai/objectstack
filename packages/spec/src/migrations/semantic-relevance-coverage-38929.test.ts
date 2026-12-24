@@ -71,6 +71,10 @@ type StaysListedClass = 'code' | 'deployment' | 'every-stack';
 /** `major:id` → why the entry is listed whatever the stack holds. */
 const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; readonly why: string }>> = {
   '19:ai-build-progress-frame-retired': { class: 'code', why: 'host code importing six exported names' },
+  '19:job-package-scoped-name': {
+    class: 'deployment',
+    why: 'a job name the installed packages hold, read and removed by name at run time',
+  },
   '19:ai-context-package-scoped-name': {
     class: 'deployment',
     why: 'a context-pack name the installed packages hold, read and written by name at run time',
@@ -518,6 +522,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'publish-refuses-flows-that-save-and-do-not-run',
       'screen-field-type-closed',
       'publish-refuses-metadata-the-runtime-ignores',
+      'time-relative-window-counts-from-the-organization-day',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
