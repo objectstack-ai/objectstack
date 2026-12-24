@@ -422,7 +422,6 @@ describe("objectstack#41808 — the auth client's boot reads are asked at parse 
   it('objectstack#45074 — the whole boot, both wrappers: every read leaves the page once', async () => {
     returningVisit();
     parse();
-    await settle();
     await consoleReads();
     await consoleI18nReads();
     await authClientReads();
@@ -435,7 +434,6 @@ describe("objectstack#41808 — the auth client's boot reads are asked at parse 
     returningVisit();
     localStorage.removeItem('os:boot:lang');
     parse();
-    await settle();
     expect(authReads()).toHaveLength(0);
     await authClientReads('ja');
     expect(authReads()).toHaveLength(3);
@@ -445,7 +443,6 @@ describe("objectstack#41808 — the auth client's boot reads are asked at parse 
   it('a language switch since the last load is a different question: the client asks itself', async () => {
     returningVisit();
     parse();
-    await settle();
     await authClientReads('ja');
     for (const path of [ORG_LIST, MEMBER, CONFIG]) {
       expect(calls(path)).toHaveLength(2);
