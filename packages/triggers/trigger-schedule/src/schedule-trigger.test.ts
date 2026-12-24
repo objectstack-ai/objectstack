@@ -600,6 +600,26 @@ describe('ScheduleTrigger — the deployment switch is OFF (#17396)', () => {
         expect(cancelled, 'one that landed is not').toHaveLength(2);
     });
 
+    it('disarms again after an arming in between, even one the job service failed', async () => {
+        const cancelled: string[] = [];
+        const jobs: JobServiceSurface = {
+            async schedule() { throw new Error('armed its timer, then failed'); },
+            async cancel(name) { cancelled.push(name); },
+        };
+        const trigger = new ScheduleTrigger(() => jobs, silentLogger());
+        expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+        expect(cancelled).toHaveLength(1);
+
+        process.env[SCHEDULED_WORK_ENV] = 'true';
+        trigger.start(binding(), async () => {});
+        await flush();
+        expect(trigger.isArmed('nightly_health_sweep'), 'the job service failed it').toBe(false);
+
+        delete process.env[SCHEDULED_WORK_ENV];
+        expect(() => trigger.start(binding(), async () => {})).toThrow(/deployment policy/);
+        expect(cancelled).toHaveLength(2);
+    });
+
     it('disarms on the persisted job service too, when the boot swaps it in after the first refusal', async () => {
         const cancelledBy = (into: string[]): JobServiceSurface => ({
             async schedule() {},
