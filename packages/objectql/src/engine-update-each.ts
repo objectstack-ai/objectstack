@@ -26,15 +26,17 @@
  * The condition is judged by the database on the locked row, inside that read,
  * and never compared here. The rows are locked in id order, in a list too long
  * for one read as well, so two calls that take the same rows in opposite order
- * wait for each other instead of ending in a deadlock.
+ * wait for each other instead of ending in a deadlock. (Entries that run one by
+ * one lock their rows in list order, as single calls do.)
  *
  * ## Two entries for one row
  *
  * The second must see what the first wrote. The list is cut there: the entries
  * before it run to their end, after hooks included, and the rest starts over.
  * Two spellings of one id (`7` and `07`, or two letter cases under a collation
- * that ignores case) show only in what the read answers ({@link Part.readRows});
- * those entries then run one by one, before any hook of theirs has run.
+ * that ignores case) show only in the ids the database answers
+ * ({@link Part.readRows}); that part of the list then runs one by one, before
+ * any hook of it has run.
  *
  * ## A hook that writes a row of the list
  *
@@ -399,15 +401,18 @@ class Part {
   }
 
   /**
-   * The locked reads for `runs`; each run gets its row. False when a row was
-   * matched by an entry that spells its id unlike the row does, a number written
-   * `07` for one: two entries may then name one row, which their ids do not say.
+   * The locked reads for `runs`; each run gets its row. False when an entry
+   * spells the id of a stored row unlike the row does, a number written `07`
+   * for one: two entries may then name one row, which their ids do not say.
    */
   private async readRows(runs: readonly EntryRun[]): Promise<boolean> {
     if (runs.length > 0) this.transaction = optionsOf(runs[0]!)?.transaction;
     this.seenWrites = writesInTransaction(this.transaction);
     const oneRead = runs.length <= ENTRIES_PER_READ && valuesIn(runs.map((run) => run.op?.ast?.where)) <= VALUES_PER_READ;
+    // Each read locks its rows in id order. With more than one, they are locked
+    // in one order in every call only if the reads follow each other in it too.
     const ordered = oneRead ? runs : await this.inIdOrder(runs);
+    if (!ordered) return false;
     for (let from = 0; from < ordered.length;) {
       let to = from;
       let values = 0;
@@ -417,39 +422,42 @@ class Part {
         to += 1;
       }
       const some = ordered.slice(from, to);
-      const byId = new Map((await this.findAny(some)).map((row) => [String(row.id), row]));
+      const where = { $or: some.map((run) => run.op!.ast!.where) };
+      const byId = new Map((await this.find(where, some[0]!)).map((row) => [String(row.id), row]));
       for (const run of some) run.row = byId.get(run.id);
       const without = some.filter((run) => !run.row);
-      // An entry gets the row that is spelled like its id, whichever entry's
-      // conditions matched it. So the others must match nothing when asked alone.
       if (byId.size > some.length - without.length) return false;
-      if (byId.size > 0 && without.length > 0 && (await this.findAny(without)).length > 0) return false;
+      // No row: it is gone or its conditions do not hold, or it is another
+      // entry's row in another spelling.
+      if (oneRead && !(await this.inIdOrder(without))) return false;
       from = to;
     }
     return true;
   }
 
   /**
-   * `runs` as the database sorts their ids: with more than one read, the rows
-   * are locked in one order in every call only if the reads follow each other in
-   * the order each of them has inside. That order is the collation's, so it is asked.
+   * `runs` as the database sorts their ids, those that name no row last;
+   * undefined when one of them spells a stored id unlike the row does. Order
+   * and spelling are the column's (its type, its collation), so both are asked.
    */
-  private async inIdOrder(runs: readonly EntryRun[]): Promise<EntryRun[]> {
-    const byId = new Map(runs.map((run) => [run.id, run]));
-    const query = { object: this.object, where: { id: { $in: [...byId.keys()] } }, fields: ['id'], orderBy: BY_ID };
+  private async inIdOrder(runs: readonly EntryRun[]): Promise<readonly EntryRun[] | undefined> {
+    const missing = new Map(runs.map((run) => [run.id, run]));
     const ordered: EntryRun[] = [];
-    for (const { id } of ((await this.driver.find(this.object, query as never, optionsOf(runs[0]!))) ?? []) as Row[]) {
-      const run = byId.get(String(id));
+    for (const id of await this.storedIds(runs)) {
+      const run = missing.get(id);
       if (run) ordered.push(run);
-      byId.delete(String(id));
+      missing.delete(id);
     }
-    // The rest have no row, or name it in another spelling.
-    return [...ordered, ...byId.values()];
+    const rest = [...missing.values()];
+    return (await this.storedIds(rest)).length > 0 ? undefined : [...ordered, ...rest];
   }
 
-  /** The rows any of `runs` matches, locked. */
-  private findAny(runs: readonly EntryRun[]): Promise<Row[]> {
-    return this.find({ $or: runs.map((run) => run.op!.ast!.where) }, runs[0]!);
+  /** The ids of the rows `runs` name, whatever their conditions, as stored and in the database's order; not locked. */
+  private async storedIds(runs: readonly EntryRun[]): Promise<string[]> {
+    if (runs.length === 0) return [];
+    const query = { object: this.object, where: { id: { $in: runs.map((run) => run.id) } }, fields: ['id'], orderBy: BY_ID };
+    const rows = (await this.driver.find(this.object, query as never, optionsOf(runs[0]!))) ?? [];
+    return (rows as Row[]).map((row) => String(row.id));
   }
 
   private async readOwn(run: EntryRun): Promise<void> {

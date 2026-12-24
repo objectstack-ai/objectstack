@@ -286,9 +286,9 @@ export interface HookObjectApi {
    * the row is gone, the caller may not change it, it does not meet the entry's
    * conditions, or every field of `data` was dropped as read-only. A refused
    * entry fails the whole call; to take back the entries before it, let the
-   * refusal end the transaction. Prefer it to a loop of `update` calls: where
-   * the database can lock the rows it reads (PostgreSQL, MySQL), the rows are
-   * read together, and on PostgreSQL written together too.
+   * refusal end the transaction. Prefer it to a loop of `update` calls: in a
+   * transaction on SQLite, PostgreSQL or MySQL the rows are read together, and
+   * on PostgreSQL written in one statement too.
    */
   updateEach(entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult>;
 

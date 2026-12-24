@@ -76,6 +76,9 @@ describe('validateActionBodyCapabilities (#35143)', () => {
     expect(refused[0]).toMatchObject({ severity: 'error', rule: ACTION_BODY_WRITE_CAPABILITY_UNDECLARED });
     expect(bodyApiWriteCalls(source)).toEqual(['updateEach']);
     expect(validateActionBodyCapabilities({ actions: [action(source, ['api.write'])] })).toEqual([]);
+    const hook = (capabilities: string[]) => ({ name: 'close_tasks', object: 'pr_task', events: ['afterUpdate'], body: { language: 'js', source, capabilities } });
+    expect(validateActionBodyCapabilities({ hooks: [hook(['api.read'])] }).map((f) => f.rule)).toEqual(['hook-body-capability-undeclared']);
+    expect(validateActionBodyCapabilities({ hooks: [hook(['api.write'])] })).toEqual([]);
   });
 
   it('refuses when capabilities is absent (the spec default is none)', () => {

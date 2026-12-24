@@ -512,6 +512,10 @@ for (const cell of CELLS) {
         expect(await run([{ where: { id: '8' }, data: { qty: 1 } }, { where: { id: '8', qty: 1 }, data: { qty: 2 } }, { where: { id: '07', qty: 17 }, data: { qty: 18 } }, { where: { id: '7', qty: 18 }, data: { qty: 19 } }, { where: { id: '6', qty: 0 }, data: { qty: 0 } }]))
           .toEqual({ changed: 4, unchanged: [4] });
         expect(await stored()).toEqual([16, 19, 2]);
+        // The second holds only once the first is written, so the read shows no row for it.
+        expect(await run([{ where: { id: '7', qty: 19 }, data: { qty: 20 } }, { where: { id: '07', qty: 20 }, data: { qty: 21 } }]))
+          .toEqual({ changed: 2, unchanged: [] });
+        expect(await stored()).toEqual([16, 21, 2]);
       });
 
       it('an empty list does nothing', async () => {

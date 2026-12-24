@@ -11,7 +11,8 @@
  * `body.capabilities` grants (`HookBodyCapability`, `@objectstack/spec/data`).
  * The sandbox installs the write leaves of `ctx.api.object(name)` —
  * `insert`, `update`, `updateById`, `updateEach` and `delete`, and three names
- * it refuses at every call ({@link SANDBOX_API_WRITE_METHODS}) — behind the `api.write` token (`installCtx`, `packages/runtime/src/sandbox/
+ * it refuses at every call ({@link SANDBOX_API_WRITE_METHODS}) — behind the
+ * `api.write` token (`installCtx`, `packages/runtime/src/sandbox/
  * quickjs-runner.ts`), and a call the body was not granted throws at the call
  * site: the action answers `403 INSUFFICIENT_PRIVILEGES` on every click that
  * reaches it, and nothing is written. Until this rule nothing at authoring time
