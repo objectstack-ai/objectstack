@@ -20,6 +20,7 @@ import { collectConnectorSpecFiles, placeConnectorSpecFiles } from '../utils/bun
 import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
+import type { HandlerRefusal } from '../utils/bundle-handlers.js';
 import { isExtractionRefusal, lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 import { makeDirectorySync } from '../utils/make-directory.js';
@@ -264,6 +265,8 @@ export default class Compile extends Command {
     // Files under `src` named as metadata that the config's imports never reach.
     // A member of `warningsSoFar()`: it reports, never refuses.
     let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
+    // [#13718] What the loader remarks about a function it bundled (its size).
+    let handlerBundlingWarnings: HandlerRefusal[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -276,6 +279,7 @@ export default class Compile extends Command {
       ...dependencyRangeWarnings,
       ...extensionSignUpWarnings,
       ...unloadedMetadataFiles,
+      ...handlerBundlingWarnings,
     ];
     // [#18780] ONE rendering of the author-time advisory block, from the
     // COMPLETE list — hoisted here for the same reason the lists above are.
@@ -377,6 +381,27 @@ export default class Compile extends Command {
         console.log('');
         printWarning(`Metadata files the config does not load (${unloadedMetadataFiles.length})`);
         printBulletList(unloadedMetadataFiles.map((w) => `${w.path}: ${w.message}`), { noun: 'unloaded metadata file(s)' });
+      }
+
+      // 1d. [#13718] A `handler` that names a function of `logic/`: the loader
+      //     bundled it into the definition's `body`. One that cannot be bundled
+      //     stops the build whatever any flag says: this form has no runtime
+      //     module to fall back to.
+      const { refusals: handlerRefusals, warnings: handlerWarnings } = loaded.handlerBundling;
+      handlerBundlingWarnings = [...handlerWarnings];
+      if (handlerWarnings.length > 0 && !flags.json) {
+        console.log('');
+        for (const w of handlerWarnings) printWarning(w.message);
+      }
+      if (handlerRefusals.length > 0) {
+        if (flags.json) {
+          await emitJson({ success: false, errors: handlerRefusals, warnings: warningsSoFar(), conversions: conversionNotices }, 0, { compact: true });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`Handler functions that cannot be bundled (${handlerRefusals.length} problem${handlerRefusals.length > 1 ? 's' : ''})`);
+        printBulletList(handlerRefusals.map((r) => r.message), { noun: 'handler problem(s)', remedy: JSON_FULL_LIST_REMEDY });
+        this.exit(1);
       }
 
       // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check

@@ -495,6 +495,7 @@
     "system/Job:_packageVersion",
     "system/Job:_provenance",
     "system/Job:body",
+    "system/Job:capabilities",
     "system/Job:description",
     "system/Job:enabled",
     "system/Job:handler",
