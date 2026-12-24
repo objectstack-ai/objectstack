@@ -575,6 +575,7 @@
     "checkAppSingleAiChatEntry": "src/ui/ai-chat-nav-params.zod.ts#checkAppSingleAiChatEntry (function)",
     "checkDashboardReservedDateRangeGlobalFilters": "src/ui/dashboard.zod.ts#checkDashboardReservedDateRangeGlobalFilters (function)",
     "checkDashboardWidgetChartMeasureArity": "src/ui/dashboard.zod.ts#checkDashboardWidgetChartMeasureArity (function)",
+    "checkDashboardWidgetEmptyState": "src/ui/dashboard.zod.ts#checkDashboardWidgetEmptyState (function)",
     "checkDashboardWidgetMetricMeasureArity": "src/ui/dashboard.zod.ts#checkDashboardWidgetMetricMeasureArity (function)",
     "checkDashboardWidgetStageOrder": "src/ui/dashboard.zod.ts#checkDashboardWidgetStageOrder (function)",
     "checkFormItemNamePrefix": "src/ui/view.zod.ts#checkFormItemNamePrefix (function)",

@@ -74,6 +74,7 @@ import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-e
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
 import { assertExactKeyText, isBinaryUuidColumn } from './sql-driver-federated-key-text.js';
 import { binaryUuidBytes, writtenUuidBytes } from './mysql-binary-uuid.js';
+import { assertFilterFieldHasRemoteColumn } from './sql-driver-field-mapping.js';
 import { integerColumnComparand } from './sql-driver-integer-column-comparand.js';
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import { objectOf } from './builder-object.js';
@@ -694,6 +695,8 @@ export class FilterHelpersFacet {
       for (const [key, value] of Object.entries(filters)) {
         if (['limit', 'offset', 'fields', 'orderBy'].includes(key)) continue;
         const column = this.remoteColumn(table, key, key);
+        // A field without a remote column is refused here: a statement PostgreSQL refuses ends the caller's transaction.
+        assertFilterFieldHasRemoteColumn(table, key, column, refusalSubtree(value, filters));
         // #5240 — `{ field: {} }` reaches this loop when NO key of the filter
         // carries an operator; the combinator path refuses it on the reduction
         // walk. Refused here with the SAME message so one condition has one
@@ -892,6 +895,7 @@ export class FilterHelpersFacet {
         // same compilation the top-level loop gives it.
         const localField = this.mapSortField(key);
         const field = this.remoteColumn(table, key, localField);
+        assertFilterFieldHasRemoteColumn(table, key, field, refusalSubtree(value, condition));
         // Non-null only for a SQLite `Field.datetime`, whose two stored forms
         // (INTEGER epoch / ISO TEXT) must be unified before comparing (#3912).
         const columnExpr = this.filterColumnExpr(table, localField, field);
@@ -1193,6 +1197,7 @@ export class FilterHelpersFacet {
       } else {
         const localField = this.mapSortField(key);
         const field = this.remoteColumn(table, key, localField);
+        assertFilterFieldHasRemoteColumn(table, key, field, refusalSubtree(value, condition));
         const method = logicalOp === 'or' ? 'orWhere' : 'where';
         // #7398 — the bare `{ field: value }` spelling again, reached when the
         // condition carries an operator SOMEWHERE (so `applyFilters` routed the

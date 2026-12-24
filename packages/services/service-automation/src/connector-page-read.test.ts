@@ -585,6 +585,7 @@ describe('[ADR-0153 D6] drift: a mapped source field the source no longer sends 
     });
 
     describe('at most 10000 records are held', () => {
+        afterEach(() => { vi.useRealTimers(); });
         const PER_PAGE = 4_000;
         /** `pages` pages of `size` records without `seq`, but for the last record of page `seenOn`. */
         const big = (pages: number, seenOn = 0, size = PER_PAGE) => (q: Query) => {
@@ -623,25 +624,29 @@ describe('[ADR-0153 D6] drift: a mapped source field the source no longer sends 
         });
 
         it('the source changes between the two reads: the position stays at or before the first read, so the next pull asks for the change', async () => {
+            // The clock is held, or a whole second passing between a clock read here
+            // and the pull's own would decide the case. The first read is made at
+            // T0 + 986 ms. As its last page is answered the clock moves on 30 ms, so
+            // the second read begins in the next whole second.
+            const T0 = Date.UTC(2026, 5, 1, 10, 0, 0);
+            const [moved, later] = [1_016, 3_600_000].map((ms) => new Date(T0 + ms).toISOString());
+            vi.useFakeTimers({ now: T0 + 986, toFake: ['Date'] });
             const w = warned();
-            const later = new Date(Date.now() + 3_600_000).toISOString();
-            let moved = '';
             // The second read does not hold `c2`, which changed after the first one
             // saw it, and does hold a record changed later still.
             const e = await onEngine({ paging: BY_PAGE, ...incremental }, (q, call) => {
+                if (call === 4) vi.setSystemTime(T0 + 1_016);
                 if (call <= 4) return big(4, 4)(q);
-                moved = new Date().toISOString();
                 return ok({ items: Number(q.page) === 1 ? [rec(1), rec(3, { updated_at: later })] : [] });
             }, { logger: w.logger });
-            const began = Date.now();
             expect((await e.pull()).summary.created).toBe(2);
             expect(w.held()).toHaveLength(1);
-            const [position] = await e.committed();
-            expect(Date.parse(position as string)).toBeLessThanOrEqual(began);
+            // The whole second the FIRST read began in, not the second read's.
+            const position = new Date(T0).toISOString();
+            expect(await e.committed()).toEqual([position]);
             e.state.answer = (q) => ok({ items: Number(q.page) === 1 ? [rec(2, { updated_at: moved })] : [] });
             await e.pull();
             expect(e.queries[0]!.since).toBe(position);
-            expect(Date.parse(moved)).toBeGreaterThanOrEqual(Date.parse(position as string));
         });
 
         it('CONTROL: a field first carried within them: read once, written, no warning', async () => {
