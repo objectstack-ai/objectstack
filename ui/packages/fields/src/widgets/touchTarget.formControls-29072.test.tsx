@@ -125,7 +125,7 @@ describe('form field controls carry the phone touch floor (objectstack#29072)', 
       <DatePickerField {...base} field={{ name: 'close_date', type: 'date' } as any} value="2026-11-02" />,
     );
     const input = container.querySelector('input')!;
-    expectTokens(input, [...HEIGHT, 'pr-24', 'sm:pr-16']);
+    expectTokens(input, [...HEIGHT, 'pe-24', 'sm:pe-16']);
     expectTokens(screen.getByTestId('date-picker-clear'), SQUARE);
     const trigger = screen.getByTestId('date-picker-trigger');
     expectTokens(trigger, SQUARE);

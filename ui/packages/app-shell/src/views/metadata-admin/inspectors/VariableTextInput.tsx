@@ -177,10 +177,10 @@ export function VariableTextInput({
           ref={setRef}
           {...shared}
           rows={rows}
-          className="w-full rounded border bg-background px-2 py-1.5 pr-8 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-50"
+          className="w-full rounded border bg-background px-2 py-1.5 pe-8 font-mono text-xs disabled:cursor-not-allowed disabled:opacity-50"
         />
       ) : (
-        <Input ref={setRef} {...shared} className={cn('h-8 pr-8 text-sm', mono && 'font-mono')} />
+        <Input ref={setRef} {...shared} className={cn('h-8 pe-8 text-sm', mono && 'font-mono')} />
       )}
 
       {hasScope && !disabled && (
@@ -193,7 +193,7 @@ export function VariableTextInput({
               // Capture the caret on mousedown (fires before the input blur), so
               // the insertion point is the author's last position.
               onMouseDown={rememberCaret}
-              className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="absolute end-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <Braces className="h-3.5 w-3.5" />
             </button>
