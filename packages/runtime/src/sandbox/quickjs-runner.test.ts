@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TRANSACTION_UNSUPPORTED_CODE } from '@objectstack/objectql';
 import { RELEASE_SYNC } from 'quickjs-emscripten';
-import { QuickJSScriptRunner, SandboxError } from './quickjs-runner.js';
+import { QuickJSScriptRunner, SandboxError, safeJsonStringify } from './quickjs-runner.js';
 import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
 
 // A pass-through spy on module construction, for the ADR-0102 isolation pin at
@@ -407,7 +407,72 @@ describe('QuickJSScriptRunner — L2 hook script', () => {
   });
 });
 
+describe('safeJsonStringify — an object is dropped only when it is its own ancestor', () => {
+  const written = (v: unknown): any => JSON.parse(safeJsonStringify(v));
+
+  it('writes a record two rows share in both rows, and once more where it is nested deeper', () => {
+    const w = { id: 1, site: { code: 'A' } };
+    expect(safeJsonStringify([{ w }, { w }])).toBe('[{"w":{"id":1,"site":{"code":"A"}}},{"w":{"id":1,"site":{"code":"A"}}}]');
+    expect(written([{ w }, { w }, { deep: [w, w] }])).toEqual([{ w }, { w }, { deep: [w, w] }]);
+  });
+
+  it('drops a true cycle at the back-edge, on every path that reaches it', () => {
+    const parent: Record<string, unknown> = { id: 'p' };
+    const child: Record<string, unknown> = { id: 'c', parent };
+    parent.children = [child];
+    // `null` is what JSON writes for a dropped array member.
+    expect(written([parent, parent])).toEqual([
+      { id: 'p', children: [{ id: 'c' }] },
+      { id: 'p', children: [{ id: 'c' }] },
+    ]);
+    expect(written(child)).toEqual({ id: 'c', parent: { id: 'p', children: [null] } });
+  });
+
+  it('writes a shared bigint, date, null-prototype row, class-instance row and class-instance cell in every row', () => {
+    class Cell { constructor(readonly low: number) {} }
+    class Row { constructor(readonly parent: unknown) {} }
+    const at = new Date(0);
+    const bare = Object.assign(Object.create(null), { n: 9n, at, cell: new Cell(7) });
+    const row = { n: '9', at: at.toISOString(), cell: { low: 7 } };
+    expect(written([{ bare }, { bare }])).toEqual([{ bare: row }, { bare: row }]);
+    const plain = { id: 1 };
+    const shared = new Row(plain);
+    expect(written({ a: shared, b: shared })).toEqual({ a: { parent: plain }, b: { parent: plain } });
+    expect(written([new Row(plain), new Row(plain)])).toEqual([{ parent: plain }, { parent: plain }]);
+  });
+
+  it('writes what a host object links to once, so linked host objects cost their number and not their paths', () => {
+    // Timers of one duration are linked in one list, each to its neighbours: a
+    // host object in every sense (#2674). Written along every path, the list
+    // costs twice; the requests of one HTTP agent grow with the square.
+    class Host { links: Host[] = []; }
+    const hosts = Array.from({ length: 8 }, () => new Host());
+    for (const h of hosts) h.links = hosts.filter((o) => o !== h);
+    // Every path through 8 fully linked objects is over 10,000 of them.
+    expect(safeJsonStringify({ host: hosts[0] }).length).toBeLessThan(2_000);
+
+    const timers = Array.from({ length: 50 }, () => setTimeout(() => {}, 60_000));
+    try {
+      const starts = safeJsonStringify({ timer: timers[25] }).split('"_idleStart"').length - 1;
+      expect(starts).toBeGreaterThan(0);
+      expect(starts).toBeLessThanOrEqual(timers.length);
+    } finally {
+      timers.forEach(clearTimeout);
+    }
+  });
+});
+
 describe('QuickJSScriptRunner — L2 action script', () => {
+  it('receives an object two parameters share under both, and returns one it uses twice in both places', async () => {
+    const item = { id: 'i1', price: 3 };
+    const r = await runner.runScript(
+      { language: 'js', source: 'const one = { n: 1 }; return { ids: input.lines.map((l) => l.item && l.item.price), first: one, second: one };', capabilities: [] },
+      { input: { lines: [{ item }, { item }, { item }] } },
+      actionOpts,
+    );
+    expect(r.value).toEqual({ ids: [3, 3, 3], first: { n: 1 }, second: { n: 1 } });
+  });
+
   it('passes input as the first argument and returns a value', async () => {
     const r = await runner.runScript(
       {
