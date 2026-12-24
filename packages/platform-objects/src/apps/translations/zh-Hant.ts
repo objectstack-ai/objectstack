@@ -20,6 +20,7 @@ export const zhHant: TranslationData = {
         nav_workbench_tasks: { label: '任務' },
         nav_workbench_notes: { label: '備忘' },
         nav_workbench_approvals: { label: '審批' },
+        nav_workbench_people: { label: '通訊錄' },
       },
     },
     account: {

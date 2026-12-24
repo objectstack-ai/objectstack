@@ -72,8 +72,9 @@
  * account already suspended keeps its own reason, and nothing is revoked.
  */
 
-import { isUserBanInForce } from '@objectstack/core';
+import { isUserBanInForce, storedHookRow } from '@objectstack/core';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
+import { movedMembershipOf } from './moved-membership.js';
 import { isAgentAccountRow } from './service-account-identity.js';
 import type { UserBanCause } from './user-ban-write.js';
 
@@ -317,7 +318,8 @@ export function registerServiceAccountOwnerLeavesTrigger(
 
   const onDelete = async (ctx: any): Promise<void> => {
     if (ctx?.object !== MEMBER_OBJECT) return;
-    const previous = ctx?.previous;
+    // The membership as the engine read it before the delete, whatever a hook did to `ctx.previous`.
+    const previous = storedHookRow(ctx).previous as Record<string, unknown> | null | undefined;
     const userId = idOf(previous?.user_id);
     const organizationId = idOf(previous?.organization_id);
     if (!userId || !organizationId) return;
@@ -326,14 +328,9 @@ export function registerServiceAccountOwnerLeavesTrigger(
 
   const onUpdate = async (ctx: any): Promise<void> => {
     if (ctx?.object !== MEMBER_OBJECT) return;
-    const data = ctx?.input?.data as Record<string, unknown> | undefined;
-    if (!data || !('organization_id' in data)) return;
-    const previous = ctx?.previous;
-    const before = idOf(previous?.organization_id);
-    if (!before || before === idOf(data.organization_id)) return;
-    const userId = idOf(previous?.user_id) ?? idOf(data.user_id);
-    if (!userId) return;
-    await suspendAccountsOfDepartedOwner(engine, { userId, organizationId: before }, { logger });
+    const moved = movedMembershipOf(ctx);
+    if (!moved?.before || moved.before === moved.after || !moved.userId) return;
+    await suspendAccountsOfDepartedOwner(engine, { userId: moved.userId, organizationId: moved.before }, { logger });
   };
 
   if (typeof engine.unregisterHooksByPackage === 'function') {

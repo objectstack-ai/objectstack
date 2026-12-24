@@ -67,7 +67,7 @@ interface BootOptions {
      * the qualified hook's mount judges its qualifier over.
      */
     flowOwner?: (name: string) => string | undefined;
-    namespaces?: Record<string, string[]>;
+    namespaces?: Record<string, string[] | ((item?: { type: string; name: string }) => string[])>;
     /**
      * [#31696] The engine's `inboundHookSlot` (absent: an engine that holds
      * one flow per name).
@@ -113,7 +113,10 @@ class FixturePlugin implements Plugin {
         }
         if (this.options.namespaces) {
             const namespaces = this.options.namespaces;
-            ctx.registerService('objectql', { registry: { getNamespaceOwners: (ns: string) => namespaces[ns] ?? [] } });
+            ctx.registerService('objectql', { registry: { getNamespaceAddressOwners: (ns: string, item?: { type: string; name: string }) => {
+                const owners = namespaces[ns] ?? [];
+                return typeof owners === 'function' ? owners(item) : owners;
+            } } });
         }
         const queueMode = this.options.queue ?? 'ok';
         if (queueMode !== 'absent') {
@@ -757,12 +760,12 @@ describe('[#31696] a name two packages hold, on http.server', () => {
         const owner = [ALPHA, BETA].find((p) => address.namespaceOwners.includes(p));
         return owner ? { status: 'served', key: `${owner}/${FLOW}` } : { status: 'unadmitted' };
     };
-    async function bootShared() {
+    async function bootShared(namespaces: BootOptions['namespaces'] = { alpha: [ALPHA], beta: [BETA] }) {
         const booted = await boot({
             server: 'canonical',
             flowOwner: () => undefined,
             hookSlot,
-            namespaces: { alpha: [ALPHA], beta: [BETA] },
+            namespaces,
         });
         booted.trigger!.start({ flowName: `${ALPHA}/${FLOW}`, config: { hookId: HOOK_ID, secret: S_ALPHA } }, async () => {});
         booted.trigger!.start({ flowName: `${BETA}/${FLOW}`, config: { hookId: HOOK_ID, secret: S_BETA } }, async () => {});
@@ -777,6 +780,15 @@ describe('[#31696] a name two packages hold, on http.server', () => {
         // The other slot's secret does not verify.
         expect((await fixture.canonicalApp.fetch(qualified('alpha', FLOW, BODY, sigWith(S_BETA, BODY)))).status).toBe(401);
         expect(fixture.published).toHaveLength(2);
+    });
+
+    it('[#44415] asks the namespace\'s owners for the flow the address names, so a package holding it there is reached beside a stack that holds it too', async () => {
+        const asked = vi.fn((item?: { type: string; name: string }) => (item?.type === 'flow' && item.name === FLOW ? [BETA] : [ALPHA, BETA]));
+        const { fixture } = await bootShared({ beta: asked });
+        expect((await fixture.canonicalApp.fetch(qualified('beta', FLOW, BODY, sigWith(S_BETA, BODY)))).status).toBe(202);
+        expect(fixture.published.map((p) => p.queue)).toEqual([`flow-api:${BETA}/${FLOW}`]);
+        expect((await fixture.canonicalApp.fetch(qualified('beta', FLOW, BODY, sigWith(S_ALPHA, BODY)))).status).toBe(401);
+        expect(asked).toHaveBeenCalledWith({ type: 'flow', name: FLOW });
     });
 
     it('red line: the bare hook answers the one refusal, byte for byte, says nothing of the holders, enqueues nothing, and logs its cause with both holders', async () => {

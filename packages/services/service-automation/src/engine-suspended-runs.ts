@@ -38,11 +38,15 @@ import { listSuspendedRuns, readSuspendedRuns } from './run-history.js';
 import { readRunOrganization, runOrganizationOf } from './run-organization-scope.js';
 import { parkedRunsOf } from './subflow-guards.js';
 import { flowRunPackage } from './flow-slots.js';
-import { parksSuspensionIfAbsent, type SuspensionParkOutcome } from './suspension-park-if-absent.js';
+import {
+    parksSuspensionIfAbsent,
+    takesConsumedSuspension,
+    type ConsumedSuspensionTakeOutcome,
+} from './suspension-park-if-absent.js';
 import { slotKeyedRunStore } from './engine-dispatch.js';
 import type { NodeExecutor, SuspensionReleaseReason } from './engine-node-contract.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-import type { SuspendedRun, SuspendedRunStore } from './engine-resume.js';
+import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine-resume.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
@@ -178,12 +182,27 @@ export class SuspendedRunsModule {
      * `persistSuspendedRun` does: `'present'` means this engine holds no pause
      * of the run, and so seats nothing. A store failure is thrown as it came,
      * with nothing changed here.
+     *
+     * `from` is the run's history row, given when it holds the pause being put
+     * back: the store then takes it off that row in the same decision, and
+     * answers `'superseded'` when it was not there to take. `undefined` again
+     * means that the store cannot, and nothing was written.
      */
-    async parkSuspendedRunIfAbsent(run: SuspendedRun): Promise<SuspensionParkOutcome | undefined> {
+    async parkSuspendedRunIfAbsent(
+        run: SuspendedRun,
+        from?: RunRecord,
+    ): Promise<Exclude<ConsumedSuspensionTakeOutcome, 'unsupported'> | undefined> {
         const store = this.store;
-        if (!parksSuspensionIfAbsent(store)) return undefined;
         run = this.filedSuspension(run);
-        const outcome = await store.parkIfAbsent(run);
+        let outcome: ConsumedSuspensionTakeOutcome;
+        if (from !== undefined) {
+            if (!takesConsumedSuspension(store)) return undefined;
+            outcome = await store.takeConsumed(run, from);
+            if (outcome === 'unsupported') return undefined;
+        } else {
+            if (!parksSuspensionIfAbsent(store)) return undefined;
+            outcome = await store.parkIfAbsent(run);
+        }
         if (outcome === 'parked') {
             seatSuspendedRun.call({ suspendedRuns: this.suspendedRuns }, run);
             this.cacheOnlySuspensions.delete(run.runId);
@@ -504,7 +523,9 @@ export class SuspendedRunsModule {
     }
 
     /** {@link SuspendedRunsModule.loadSuspendedRun} without the degradation: a store read failure
-     *  THROWS instead of reading as "no such run".
+     *  THROWS instead of reading as "no such run". So does a failed read of the
+     *  history of a run held in memory only: such a run is served only when its
+     *  history can be read and does not say that it has ended.
      *
      *  [#13617] STORE-AUTHORITATIVE. When a {@link SuspendedRunStore} is
      *  configured, the store answers and {@link SuspendedRunsModule.suspendedRuns} answers only for

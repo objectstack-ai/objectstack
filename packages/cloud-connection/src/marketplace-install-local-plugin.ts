@@ -7349,9 +7349,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *  1. the body is converted forward and walked into its items
      *     ({@link planCustomizationPairInstall}); a key with no item form, a
      *     nameless item or two items claiming one name refuse it whole;
-     *  2. THE TYPE GATE, whole body: an item of any type but a position or a
-     *     permission set refuses the body, every such item named — nothing
-     *     is written (merge question 18);
+     *  2. THE TYPE GATE, whole body: an item of a type the package does not
+     *     take refuses the body, every such item named — nothing is written
+     *     (merge question 18);
      *  3. the manifest is the export's, judged on the keys that describe the
      *     package (`organizationCustomizationManifestRefusal`, `export`
      *     shape): an export writes no `type` or `scope`;
@@ -7365,7 +7365,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     permission set, every object it grants on that is missing here
      *     (`details.refused`); no item is written;
      *  6. every item through `saveMetaItem` with `mode: 'publish'` and the
-     *     package as its package — permission sets before positions — stating
+     *     package as its package — permission sets, then positions, then
+     *     views — stating
      *     the objects the platform's own sets grant on here
      *     (`inheritedGrantObjects`), as the check did.
      *
@@ -7420,7 +7421,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 .filter((entry) => organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install') !== undefined)
                 .map((entry) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                `${opening}: it takes positions and permission sets only (ADR-0146 D3), and the body carries `
+                `${opening}: it takes positions, permission sets and views only (ADR-0146 D3), and the body carries `
                 + `${named.slice(0, 5).join(', ')}${named.length > 5 ? ` (+${named.length - 5} more)` : ''}. Remove them from `
                 + 'the body, or install them in another package. Nothing was installed or written.',
                 { problems: wrongTypes });
@@ -7467,8 +7468,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
         // 5. The whole package, asked of the save door before its first write.
         //    Permission sets before the positions that may name them (both
-        //    load at the same order), here and in the writes below.
-        const items = [...plan.items].sort((a, b) => Number(a.type !== 'permission') - Number(b.type !== 'permission'));
+        //    load at the same order), views last, here and in the writes below.
+        const writeOrder = ['permission', 'position', 'view'];
+        const items = [...plan.items].sort((a, b) => writeOrder.indexOf(a.type) - writeOrder.indexOf(b.type));
         let engine: unknown;
         try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
         const check = await checkOrganizationCustomizationItems({

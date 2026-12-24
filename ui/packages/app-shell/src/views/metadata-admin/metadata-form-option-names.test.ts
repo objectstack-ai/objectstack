@@ -23,6 +23,11 @@
  *     selects joined with #42078, the sort directions with #39768);
  *  3. per form, one zh-CN option name reaches the form the inspector renders;
  *  4. CONTROL: under en the same option keeps the spec's English.
+ *
+ * objectstack#39768 — the menu link's `target` values (`_self`, `_blank`) are
+ * the ones a form option cannot hold, as its value has to start with a
+ * lower-case letter. The Studio string table names them instead, and the last
+ * block holds every language it carries to a name for each.
  */
 
 // The column inspector's SchemaForm reaches these dynamic imports; their first
@@ -32,6 +37,9 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import { describe, it, expect } from 'vitest';
 import type { TranslationData } from '@objectstack/spec/system';
+import { UrlNavItemSchema } from '@objectstack/spec/ui';
+import { STUDIO_LANGUAGE_CODES, loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import { translateEnumOption } from './i18n.js';
 import type { FormViewSpec } from './SchemaForm.js';
 import { getPageForm } from './page-schema.js';
 import { getReportForm } from './report-schema.js';
@@ -163,5 +171,36 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
     expect(labelOf(getListColumnForm('en-US'), 'align', 'center')).toBe('Center');
     expect(labelOf(getListColumnForm('en-US'), 'summary', 'count_empty')).toBe('Count empty');
     expect(labelOf(getViewForm('en-US'), 'sort.order', 'desc')).toBe('Descending');
+  });
+});
+
+describe('#39768 — a menu link’s target reads its name in every language of the string table', () => {
+  /** The values the link entry of the menu accepts, read from the spec. */
+  const TARGETS = UrlNavItemSchema.shape.target.unwrap().options;
+
+  it('the spec still declares the two values (control)', () => {
+    expect([...TARGETS].sort()).toEqual(['_blank', '_self']);
+  });
+
+  it.each([...STUDIO_LANGUAGE_CODES])('%s names both, each its own name', async (language) => {
+    const catalogue = await loadStudioCatalogue(language);
+    const names = TARGETS.map((value) => translateEnumOption('target', value, language));
+    for (const [i, value] of TARGETS.entries()) {
+      expect(names[i], `${language} ${value}`).not.toBe(value);
+      expect(Object.values(catalogue), `${language} ${value}`).toContain(names[i]);
+    }
+    expect(new Set(names).size).toBe(TARGETS.length);
+  });
+
+  it('the words, in English and Chinese', async () => {
+    await loadStudioCatalogue('zh');
+    expect(translateEnumOption('target', '_self', 'en-US')).toBe('Same tab');
+    expect(translateEnumOption('target', '_blank', 'en-US')).toBe('New tab');
+    expect(translateEnumOption('target', '_self', 'zh-CN')).toBe('当前标签页');
+    expect(translateEnumOption('target', '_blank', 'zh-CN')).toBe('新标签页');
+  });
+
+  it('CONTROL — another value of a `target` field is shown as it is', () => {
+    expect(translateEnumOption('target', 'approve_node', 'en-US')).toBe('approve_node');
   });
 });
