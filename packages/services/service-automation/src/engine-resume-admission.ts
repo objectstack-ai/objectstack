@@ -291,7 +291,9 @@ export class ResumeAdmissionModule {
      * read, may still be going on:
      *
      * - `advancing`: a resume has it;
-     * - `ended`: it has ended, so the run that called it goes on. Said from the
+     * - `completed`: its history says it ended with a result, and the run that
+     *   called it was not given that result;
+     * - `ended`: it has ended without one, so the run that called it goes on. Said from the
      *   absence of both its pause and its mark, so it holds after the run's
      *   history row is deleted;
      * - `unknown`: the attached store keeps no marks and no history row says
@@ -299,18 +301,22 @@ export class ResumeAdmissionModule {
      *
      * Throws when the store cannot be read.
      */
-    async calledRunStanding(runId: string): Promise<'advancing' | 'ended' | 'unknown'> {
+    async calledRunStanding(runId: string): Promise<'advancing' | 'completed' | 'ended' | 'unknown'> {
         if (this.advances.has(runId) || this.handedAdvances.has(runId)) return 'advancing';
         const store = this.store;
-        if (!store) return 'ended';
+        if (!store) return (await this.getRun(runId))?.status === 'completed' ? 'completed' : 'ended';
         const marks = calledRunMarksOf(store);
         if (marks) {
             const rows = await marks.read(runId);
             // A pause seen now was not there a moment ago: the run parked again.
-            return rows.parked || rows.advancing ? 'advancing' : 'ended';
+            if (rows.parked || rows.advancing) return 'advancing';
+            // Read strictly: a history that cannot be read is no end without a result.
+            const ended = await this.getRun(runId, { strict: true });
+            return ended?.status === 'completed' ? 'completed' : 'ended';
         }
         const status = (await this.getRun(runId))?.status;
         if (status === 'running' || status === 'paused') return 'advancing';
+        if (status === 'completed') return 'completed';
         return status === undefined ? 'unknown' : 'ended';
     }
 

@@ -709,6 +709,13 @@ describe('the note line sits under the title row, outside the fold (objectstack#
     expect(screen.queryByTestId('hdr-more')).toBeNull();
   });
 
+  // objectstack#42846 — the tile is as tall as the row, so a line pulled up is drawn under it.
+  it('the note keeps its distance from the row above it: never a negative margin', () => {
+    render(<FoldingLeaf note={SAVED_TO} />);
+    const margins = note()!.className.split(/\s+/).filter((c) => /^-?(m|mt|my)-/.test(c));
+    expect(margins).toEqual(['mt-1']);
+  });
+
   it('CONTROL: without a note there is no note line, and the tabs follow the title row', () => {
     render(<FoldingLeaf />);
     expect(note()).toBeNull();

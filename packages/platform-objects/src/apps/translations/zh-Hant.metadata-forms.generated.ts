@@ -2969,6 +2969,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           desc: "降序"
         }
       },
+      hideZeroRows: {
+        label: "不列全為 0 的行",
+        helpText: "一行裡所有數字都是 0 時不列出這一行，合計不變"
+      },
       drilldown: {
         label: "下鑽",
         helpText: "點選聚合後的列/儲存格，開啟其底層記錄"
@@ -3007,6 +3011,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideZeroRows": {
+        label: "不列全為 0 的行",
+        helpText: "此分塊的一行裡所有數字都是 0 時不列出這一行，合計不變"
       },
       runtimeFilter: {
         label: "執行時篩選",

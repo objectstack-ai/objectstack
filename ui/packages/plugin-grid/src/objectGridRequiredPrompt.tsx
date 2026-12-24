@@ -72,8 +72,8 @@ export interface CellRequiredPromptInputs {
   optionLabel: (field: string, code: string, fallback: string) => string;
   /** The grid's word for no value. */
   emptyText: string;
-  /** The grid's row save: one guarded update of `changes` over `row`. */
-  save: (row: any, changes: Record<string, unknown>) => Promise<void>;
+  /** The grid's row save: one update of `changes` over `row`, guarded by the version of `startedOn`. */
+  save: (row: any, changes: Record<string, unknown>, startedOn: any) => Promise<void>;
   /**
    * Reads `keys` of the record `row` stands for (the keys the row lacks).
    * Absent: the row is judged as it is (a host whose rows are whole records).
@@ -84,6 +84,8 @@ export interface CellRequiredPromptInputs {
 interface PendingPrompt {
   /** The grid's row, as the table handed it (what the save is keyed on). */
   row: any;
+  /** The row the edit began on (objectstack#44385). */
+  startedOn: any;
   /** The record the change is judged on: the row with the keys it lacked read in. */
   record: any;
   columnKey: string;
@@ -107,6 +109,7 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
     columnKey: string,
     value: unknown,
     otherwise: () => Promise<boolean> | null,
+    startedOn?: any,
   ) => Promise<boolean> | null;
   renderDialog: () => React.ReactNode;
 } {
@@ -139,12 +142,12 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
   // Unmounting the grid answers an open ask "no", as the state confirm does.
   React.useEffect(() => () => { pendingRef.current?.resolve(false); pendingRef.current = null; }, []);
 
-  const open = (row: any, record: any, columnKey: string, value: unknown, fields: RequiredWhenPromptField[]) =>
+  const open = (row: any, startedOn: any, record: any, columnKey: string, value: unknown, fields: RequiredWhenPromptField[]) =>
     // The table writes nothing either way: the grid's own save did, or the
     // reader cancelled. A second ask while one is open answers the first no.
     new Promise<boolean>((resolve) => {
       pendingRef.current?.resolve(false);
-      const next: PendingPrompt = { row, record, columnKey, value, fields, resolve: () => resolve(false) };
+      const next: PendingPrompt = { row, startedOn, record, columnKey, value, fields, resolve: () => resolve(false) };
       pendingRef.current = next;
       setPending(next);
     });
@@ -154,6 +157,7 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
     columnKey: string,
     value: unknown,
     otherwise: () => Promise<boolean> | null,
+    startedOn: any = row,
   ): Promise<boolean> | null => {
     if (!row || typeof row !== 'object') return otherwise();
     const judge = (record: any) =>
@@ -162,7 +166,7 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
       .filter((key) => key !== columnKey && !(key in row));
     if (lacking.length === 0 || !inputs.read) {
       const fields = judge(row);
-      return fields.length > 0 ? open(row, row, columnKey, value, fields) : otherwise();
+      return fields.length > 0 ? open(row, startedOn, row, columnKey, value, fields) : otherwise();
     }
     // A column no askable predicate reads cannot move any verdict, so the read
     // could change nothing: the change goes on as if nothing were asked.
@@ -184,13 +188,13 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
         return (await otherwise()) ?? true;
       }
       const fields = judge(record);
-      return fields.length > 0 ? open(row, record, columnKey, value, fields) : ((await otherwise()) ?? true);
+      return fields.length > 0 ? open(row, startedOn, record, columnKey, value, fields) : ((await otherwise()) ?? true);
     })();
   };
 
   const renderDialog = (): React.ReactNode => {
     if (!pending) return null;
-    const { row, record, columnKey, value } = pending;
+    const { row, startedOn, record, columnKey, value } = pending;
     const changes: RequiredFieldsDialogChange[] = [{
       name: columnKey,
       label: inputs.labelOf(columnKey),
@@ -227,7 +231,7 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
         labelOf={(name) => (objectFields?.[name] ? inputs.labelOf(name) : undefined)}
         onCancel={() => settle(false)}
         onSubmit={async (values) => {
-          await inputs.save(row, { [columnKey]: value, ...values });
+          await inputs.save(row, { [columnKey]: value, ...values }, startedOn);
           settle(true);
         }}
       />

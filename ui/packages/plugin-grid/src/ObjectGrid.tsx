@@ -115,7 +115,7 @@ import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
 import { DEFAULT_DISPLAY_PAGE_SIZE, DEFAULT_SELECTION_TYPE, type RowHeightMode, resolvePageSize, resolveRowHeightMode } from './objectGridDefaults';
-import { type RowConflictChoice, type WrittenRowVersion, rowVersionOf, rowVersionToSend } from './objectGridRowVersion';
+import { type RowConflictChoice, type WrittenRowVersion, rowVersionOf, rowVersionToSend, writtenAfter } from './objectGridRowVersion';
 import { type RowPatch, mergeSavedRow, rowsAsSaved } from './objectGridRowPatch';
 import { usableGroupingFields } from './useGroupedData';
 import { type CellSaveUndo, createCellUndoStack, isCellUndoKey, undoKeyCellOf } from './objectGridCellUndo';
@@ -595,7 +595,7 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   bulkChangeOwnerOffered?: boolean;
   onCellChange?: (rowIndex: number, columnKey: string, newValue: any, row: any) => void;
-  onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any) => void | Promise<void>;
+  onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any, startedOn?: any) => void | Promise<void>;
   onRowSelect?: (selectedRows: any[]) => void;
   onAddRecord?: () => void;
 }
@@ -1638,7 +1638,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     translateOptions,
     optionLabel: (field, code, fallback) => (objectName ? resolveFieldOptionLabel(objectName, field, code, fallback) : fallback),
     emptyText: t('grid.empty'),
-    save: async (row, changes) => {
+    save: async (row, changes, startedOn) => {
       const rows = loadedRowsRef.current.data;
       const id = resolveRecordId(row);
       const index = rows.findIndex((r: any) => r === row || (id != null && String(resolveRecordId(r)) === String(id)));
@@ -1646,7 +1646,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // no index to hand a host's `onRowSave`; the dialog says the save failed
       // rather than guessing one.
       if (index < 0) throw new Error(t('table.saveFailed'));
-      await (onRowSave ?? defaultRowSave)(index, changes, row);
+      await (onRowSave ?? defaultRowSave)(index, changes, row, ...(startedOn === row ? [] : [startedOn]));
     },
     // The row is the view's projection; the prompt reads the keys it lacks.
     read: dataSource && objectName && typeof dataSource.findOne === 'function'
@@ -1735,9 +1735,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // before anything is written (`./objectGridStateConfirm`). A move that
         // needs fields filled asks for them first; that dialog is the
         // confirmation, so a state-machine move does not ask twice.
-        confirmCommit: (row, columnKey, value) => {
+        confirmCommit: (row, columnKey, value, startedOn) => {
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
-          return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value));
+          return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
         // objectstack#36015 — a lookup cell's chip opens its record in place.
         ...(opensReferencedRecords
@@ -3405,16 +3405,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
    * record. A result with no token clears the entry, so that save falls back
    * to the row's own token rather than to an older write's.
    */
-  const rememberRowWrite = (id: string, readVersion: string | undefined, result: unknown) => {
+  const rememberRowWrite = (id: string, readVersion: string | undefined, sentVersion: string | undefined, result: unknown) => {
     const version = rowVersionOf(result);
-    if (readVersion && version) writtenVersionsRef.current.set(id, { readVersion, version });
-    else writtenVersionsRef.current.delete(id);
+    const written = writtenVersionsRef.current;
+    if (readVersion && version) written.set(id, writtenAfter(written.get(id), readVersion, sentVersion, version));
+    else written.delete(id);
   };
 
   /**
    * One row's guarded write. Rejects with whatever the data source threw.
    * `guard` is the version to send in place of the one the row implies (an
-   * undo's: the version this grid's own write answered).
+   * undo's: the version this grid's own write answered). `startedOn` is the
+   * row the edit began on, where the table has taken a newer one since.
    */
   const writeRowGuarded = async (
     ds: DataSource,
@@ -3423,11 +3425,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     changes: Record<string, any>,
     row: any,
     guard?: string,
+    startedOn: any = row,
   ): Promise<unknown> => {
-    const readVersion = rowVersionOf(row);
+    const readVersion = rowVersionOf(startedOn);
     const ifMatch = guard ?? rowVersionToSend(writtenVersionsRef.current.get(id), readVersion);
     const result = await ds.update(resource, id, changes, ifMatch ? { ifMatch } : undefined);
-    rememberRowWrite(id, readVersion, result);
+    rememberRowWrite(id, readVersion, ifMatch, result);
     return result;
   };
 
@@ -3466,7 +3469,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const result = await ds.update(
       resource, id, changes, currentVersion ? { ifMatch: currentVersion } : undefined,
     );
-    rememberRowWrite(id, rowVersionOf(row), result);
+    rememberRowWrite(id, rowVersionOf(row), currentVersion, result);
     return { outcome: 'saved', result };
   };
 
@@ -3505,6 +3508,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     row: any,
     shown: Record<string, any> = changes,
     guard?: string,
+    startedOn: any = row,
   ): Promise<{ outcome: 'saved'; result: unknown } | { outcome: 'reloaded' }> => {
     // A write that points the row at another record answers with that record's
     // id alone, so the columns reading its fields need the row read again: the
@@ -3514,7 +3518,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     try {
       let answer: unknown;
       try {
-        answer = await writeRowGuarded(dataSource!, objectName!, id, changes, row, guard);
+        answer = await writeRowGuarded(dataSource!, objectName!, id, changes, row, guard, startedOn);
       } catch (err) {
         if (!isConcurrentUpdateError(err)) throw err;
         const resolved = await resolveRowConflict(dataSource!, objectName!, id, changes, row, err, releaseOwnWrite);
@@ -3627,6 +3631,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     _rowIndex: number,
     changes: Record<string, any>,
     row: any,
+    startedOn: any = row,
   ): Promise<void> => {
     if (!dataSource || !objectName) {
       throw new Error('Cannot persist inline edit: no dataSource/objectName configured on the grid.');
@@ -3648,7 +3653,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // written field the row does not carry offers no Undo at all.
       const key = String(id);
       const restore = captureUpdateUndoData(Object.keys(changes), row, objectSchema?.fields);
-      const written = await writeRowInPlace(key, changes, row);
+      const written = await writeRowInPlace(key, changes, row, changes, undefined, startedOn);
       // A reload re-reads through the bus; there is nothing of ours to show.
       if (written.outcome === 'reloaded') return;
       const feedback = claim.take(undefined);

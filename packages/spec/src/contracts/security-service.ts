@@ -100,7 +100,12 @@ export interface DelegableAdminScope {
   manageAssignments: boolean;
   /** Permission-set names the delegate may hand out. */
   assignablePermissionSets: string[];
-  /** Resolved subtree — root plus descendants when `includeSubtree`. */
+  /**
+   * Resolved subtree — root plus descendants when `includeSubtree` — of the
+   * units the scope gives in: a switched-off unit, and one reached only through
+   * it, is left out. Empty when the root is switched off or its name is not one
+   * unit of the organization.
+   */
   businessUnitIds: string[];
 }
 
@@ -114,7 +119,13 @@ export interface DelegableScope {
   isTenantAdmin: boolean;
   /** Every held `adminScope`, resolved. Empty for a tenant admin (nothing narrows them). */
   scopes: DelegableAdminScope[];
-  /** Union of subtrees where the caller may PLACE people (`manageAssignments`). */
+  /**
+   * Units where the caller may PLACE people. For a delegate, the union of the
+   * `businessUnitIds` of the scopes that carry `manageAssignments`, so a
+   * switched-off unit, and one reached only through it, is left out; the write
+   * gate still admits a removal there, which this report does not say. For a
+   * tenant or organization administrator, every unit of the organization.
+   */
   placeableBusinessUnitIds: string[];
   /** Positions the caller may assign — every set they distribute is allowlisted. */
   assignablePositions: string[];
@@ -1679,11 +1690,12 @@ export interface ISecurityService {
    * With `data` (the caller's raw payload, one row or an array) it also asks
    * the field-level write gate over the keys that payload names and, when the
    * context names a user, the ADR-0123 D2 organization wall; without `data`
-   * neither is asked. A bare day in a field permission's `when` is judged in
-   * the time zone `context` carries, and in UTC when it carries none, where
-   * the write itself reads the organization's zone: on such a condition the
-   * two can differ, either way, unless the caller hands a `context` that
-   * carries its zone.
+   * neither is asked. A bare day in a field permission's `when` is the day the
+   * write itself reads: in the time zone `context` carries, else in the
+   * organization's zone, or the deployment's default when `context` names no
+   * organization or its organization set none, by the step that completes the
+   * write's own context (ADR-0053 D-D1 item 16). A context that names no user
+   * stays on UTC, as its write does.
    *
    * It is handed no stored row, so it says nothing about which records the
    * caller may change: row-level and post-image rules, controlled-by-parent,

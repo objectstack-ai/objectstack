@@ -18,7 +18,9 @@
  *    `relatedRowDelete`), and neither where the caller's delegated-scope
  *    report puts the position outside what they may assign
  *    (`outsideDelegatedPositionScope`). A delegated administrator anchors
- *    rows only at the departments their report lets them place people in.
+ *    rows only at the departments their report lets them place people in, and
+ *    is offered changes only on rows there; the report lists what they may
+ *    give, so a removal the gate still admits elsewhere is not offered.
  *    The server decides every write regardless, and its refusal is shown in
  *    its own words, never swallowed.
  *  - A caller offered neither sees the same tab with every write control
@@ -451,7 +453,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const rowActions = (v: RowView): RowActionsProps => {
     const ended = statusOf(v.row, nowMs) === 'ended';
     const delegation = v.row.delegatedFrom !== null;
-    // A delegated administrator changes only a row anchored at one of their departments (the server's gate).
+    // A delegated administrator is offered changes only on a row in a department their report lists (`rowInDelegateScope`).
     const mine = rowInDelegateScope(v.row, placeable);
     const open = (set: (view: RowView) => void) => () => {
       // The dialog's day arithmetic reads the clock as of opening it, never during a render.
