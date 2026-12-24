@@ -14,13 +14,16 @@ export const entry: SemanticMigration = {
     + 'member holds through the `everyone` position',
   replacement:
     'Move `manageRecycleBin` into a permission set of its own, without `isDefault`, and assign that set to the people '
-    + 'who manage the recycle bin, directly or through a position. `allowRestoreOwnDeleted` stays where it is',
+    + 'who manage the recycle bin, directly or through a position. Where an installed app ships the set, save an adjustment '
+    + '(`permission_extension`) that sets `manageRecycleBin: false`, or revoke the acceptance of the set in Setup. '
+    + '`allowRestoreOwnDeleted` stays where it is',
   reason:
     'ADR-0090 D5: a delete, purge or transfer class grant never sits on an audience anchor, and `manageRecycleBin` is '
     + 'the purge grant (ADR-0148 D5). `os validate`, `os build`, `os lint` and the metadata publish door (422 '
     + 'INVALID_METADATA) report such an `isDefault` set as `security-anchor-high-privilege`, accepting it for every '
-    + 'member answers 403 PERMISSION_DENIED, and an accepted set that carries the grant is withheld from every member '
-    + 'as a whole, with the reason in the server log: the same treatment as a set that carries `allowDelete`. No '
+    + 'member answers 403 PERMISSION_DENIED, an adjustment that adds the grant to a set every member holds answers 400 '
+    + 'VALIDATION_ERROR and saves nothing, and an accepted set that carries the grant is left out of the `everyone` '
+    + 'position as a whole, with the reason in the server log: the same treatment as a set that carries `allowDelete`. No '
     + 'conversion is registered: who manages the recycle bin is the administrator\'s choice.',
   acceptanceCriteria:
     'os validate reports no `security-anchor-high-privilege` finding, the server log of a boot names no accepted set '

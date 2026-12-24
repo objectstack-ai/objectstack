@@ -485,8 +485,8 @@ describe('[ADR-0090 D5] a delete, purge or transfer class grant never sits on th
     }],
   };
   /** The sets `everyone` names, and what the log said of the accepted set, once the boot derived the anchor. */
-  const derivedAtBoot = async (memberDefaultGrants: Row) => {
-    const node = await boot({ fallbackPermissionSet: 'crm_sales_user', memberDefaultGrants, tables: accepted });
+  const derivedAtBoot = async (memberDefaultGrants: Row, showcasePair?: Row) => {
+    const node = await boot({ fallbackPermissionSet: 'crm_sales_user', memberDefaultGrants, showcasePair, tables: accepted });
     // The identity objects `kernel:ready` asks a kernel for.
     node.engine.registerApp(manifest('com.example.identity', 'sys', { objects: ['sys_user', 'sys_member'].map((name) => object(name, [])) }));
     await node.ready();
@@ -505,6 +505,13 @@ describe('[ADR-0090 D5] a delete, purge or transfer class grant never sits on th
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("delete/purge/transfer on 'showcase_inquiry'");
     expect(warns).toEqual([]);
+  });
+
+  it('an accepted set whose adjustment turns the grant off is named', async () => {
+    const off = { extend: 'showcase_member_default', package: SHOWCASE, objects: { showcase_inquiry: { manageRecycleBin: false } } };
+    const { names, errors, warns } = await derivedAtBoot({ manageRecycleBin: true }, { permissionExtensions: [off] });
+    expect(names).toEqual([...BASELINE, 'showcase_member_default']);
+    expect([...errors, ...warns]).toEqual([]);
   });
 
   it('CONTROL: an accepted set that carries allowRestoreOwnDeleted is named', async () => {

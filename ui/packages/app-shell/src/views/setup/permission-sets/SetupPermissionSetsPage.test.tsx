@@ -448,7 +448,7 @@ describe('[#41280] the high-privilege guard', () => {
     mount('/member_baseline/objects');
     fireEvent.click(screen.getAllByTestId('permission-set-flag-allowDelete')[0]);
     const bar = screen.getByTestId('permission-set-save-bar');
-    expect(within(bar).getByTestId('permission-set-save-blocked')).toHaveTextContent('这个权限集在「全体成员」中，不能含「客户」的删除、清除或转移');
+    expect(within(bar).getByTestId('permission-set-save-blocked')).toHaveTextContent('这个权限集在「全体成员」中，不能含「客户」的删除、管理回收站或转移');
     expect(within(bar).queryByTestId('permission-set-save')).toBeNull();
   });
 
