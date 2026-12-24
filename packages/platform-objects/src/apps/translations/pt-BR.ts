@@ -20,6 +20,7 @@ export const ptBR: TranslationData = {
         nav_workbench_tasks: { label: 'Tarefas' },
         nav_workbench_notes: { label: 'Notas' },
         nav_workbench_approvals: { label: 'Aprovações' },
+        nav_workbench_people: { label: 'Pessoas' },
       },
     },
     account: {

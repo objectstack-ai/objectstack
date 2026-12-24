@@ -12,10 +12,11 @@
  * `object_extension` that writes `sharingModel`, a `position_extension`, a
  * `permission_extension`) is classified by THE classification the upgrade
  * plan and the boot report read (`classifyAccessAdjustments`,
- * `@objectstack/core`), against the app body the registry installed — the
- * boot report's side, so the door and the boot report give the same
- * findings. The fail-open classes (`orphan_tightening_lost`,
- * `in_force_wider_than_app`) come first and carry `requiresAcknowledgement`.
+ * `@objectstack/core`), against the app body the registry installed and the
+ * fields its objects carry beside it (`fieldsBesideApp`) — the boot report's
+ * side, so the door and the boot report give the same findings. The fail-open
+ * classes (`orphan_tightening_lost`, `in_force_wider_than_app`) come first and
+ * carry `requiresAcknowledgement`.
  *
  * A set an app's upgrade added to a position the customer adjusts
  * (`vendor_added_set`, S32) is known only to the upgrade that added it: the
@@ -71,6 +72,7 @@ import {
     appAccessSideOf,
     classifyAccessAdjustments,
     compareAccessAdjustmentFindings,
+    fieldsBesideApp,
     readAccessAdjustmentRows,
     readAccessAdjustmentStanding,
     type AccessAdjustmentRegistry,
@@ -86,8 +88,6 @@ export const ACCESS_ADJUSTMENT_FINDINGS_SEGMENT = 'access-adjustment-findings';
 
 /** [AGENTS route rule 5] The closed query set: the door reads none. */
 export const ACCESS_ADJUSTMENT_FINDINGS_QUERY_PARAMS: readonly string[] = Object.freeze([]);
-
-type FindingsRegistry = AccessAdjustmentRegistry & { getPackage?(id: string): { manifest?: unknown } | undefined };
 
 /** One app the findings were judged against. */
 export interface AccessAdjustmentFindingsApp {
@@ -142,13 +142,13 @@ export function isAccessAdjustmentFindingsRequest(parts: readonly string[]): boo
  * still adjusts. Throws when the registry or the record read throws.
  */
 export function collectAccessAdjustmentFindings(
-    registry: FindingsRegistry,
+    registry: AccessAdjustmentRegistry,
     record?: AccessUpgradeRecordReader,
 ): AccessAdjustmentFindingsAnswer {
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     // A pair whose app is not registered at all has nothing installed to be judged against.
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
-    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
+    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base), fieldsBesideApp(registry, base)) });
 
     // S32: what the app's last install added to a position the customer still adjusts.
     const adjusted = rows.filter((row) => row.type === POSITION_EXTENSION_TYPE);
@@ -240,7 +240,7 @@ export async function handleAccessAdjustmentFindingsRequest(
         }
         const ql: any = (await deps.resolveProjectKernelObjectQL(context))
             ?? await deps.getObjectQL(context, context.environmentId);
-        const registry: FindingsRegistry | undefined = ql?.registry;
+        const registry: AccessAdjustmentRegistry | undefined = ql?.registry;
         if (!registry || typeof registry.listItems !== 'function') {
             return unavailable(deps, 'No data engine is bound to this deployment, so no access adjustment can be read.');
         }
