@@ -18,10 +18,9 @@
  * And a third, for a walk that meets a value the run holds:
  *
  *  3. **No key writes into a value the run holds.** When a dotted key's head
- *     names one (a declared variable's object, the trigger record), the CEL
- *     scope walk descends into a copy it owns ({@link copyForScopeDescent}),
+ *     names one (a declared variable's object, the trigger record), the
+ *     walk descends into a copy it owns ({@link bindPath}),
  *     so the scope reads the write and the held value keeps what it was.
- *     (`textTemplateScope` writes into fresh containers only.)
  *
  * **Why `__proto__` alone here.** `constructor` and `prototype` cannot reach a
  * prototype under these two halves: in a container the builder made they are
@@ -42,9 +41,30 @@
  */
 export const SCOPE_KEY_SKIPPED_SEGMENTS: ReadonlySet<string> = new Set(['__proto__']);
 
-/** Whether any segment of a split key is one {@link SCOPE_KEY_SKIPPED_SEGMENTS} names. */
+/**
+ * The last part of the variable the engine keeps a waiting step's answers
+ * under, `STEP.$answered` (`./step-answers.ts`). The engine reads it by that
+ * whole name; no expression and no text reads it, so it goes nowhere the flow
+ * sends the value of a step.
+ */
+export const ANSWERED_SEGMENT = '$answered';
+
+/**
+ * Whether a split key binds nothing in a scope: one of its segments is one
+ * {@link SCOPE_KEY_SKIPPED_SEGMENTS} names, or {@link ANSWERED_SEGMENT}.
+ */
 export function isSkippedScopeKey(segments: readonly string[]): boolean {
-    return segments.some((segment) => SCOPE_KEY_SKIPPED_SEGMENTS.has(segment));
+    return segments.some((segment) => segment === ANSWERED_SEGMENT || SCOPE_KEY_SKIPPED_SEGMENTS.has(segment));
+}
+
+/**
+ * Variable names the flow engine owns: `$runId`, `$flowName`, `$flowLabel`,
+ * `$record`, `$error`, `$parentRunId`, `$parentMapNode`, `$parentOutputVariable`,
+ * and the node-scoped `<nodeId>.$mapState` / `$mapItemDone` / `$mapItemOutput` /
+ * `$answered`. Authors never write here.
+ */
+export function isEngineVariable(name: string): boolean {
+    return name.startsWith('$') || name.includes('.$');
 }
 
 /** A scope container with no prototype — what every builder here creates. */
@@ -92,6 +112,31 @@ export function hasReservedVariableKeySegment(key: string): boolean {
 export function copyForScopeDescent(value: object): Record<string, unknown> {
     if (Array.isArray(value)) return value.slice() as unknown as Record<string, unknown>;
     return Object.assign(scopeContainer(), value);
+}
+
+/**
+ * Bind `value` at the path `segments` below `root`, as every builder here does:
+ * a value on the way that `owned` does not list is replaced by a copy
+ * ({@link copyForScopeDescent}), and one that cannot hold the next part (no
+ * object, or a list where that part is neither an index nor `length`) by a
+ * container, so what is bound last is what the path reads.
+ */
+export function bindPath(root: Record<string, unknown>, segments: readonly string[], value: unknown, owned: WeakSet<object>): void {
+    let cursor = root;
+    for (let i = 0; i < segments.length - 1; i++) {
+        const next = cursor[segments[i]!];
+        if (typeof next !== 'object' || next === null || (Array.isArray(next) && !/^(?:\d+|length)$/.test(segments[i + 1]!))) {
+            const container = scopeContainer();
+            owned.add(container);
+            cursor[segments[i]!] = container;
+        } else if (!owned.has(next)) {
+            const copy = copyForScopeDescent(next);
+            owned.add(copy);
+            cursor[segments[i]!] = copy;
+        }
+        cursor = cursor[segments[i]!] as Record<string, unknown>;
+    }
+    cursor[segments[segments.length - 1]!] = value;
 }
 
 /**

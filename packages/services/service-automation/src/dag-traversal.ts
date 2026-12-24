@@ -93,7 +93,8 @@ import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
 import { stampRecordChangeChain } from './record-change-chain.js';
 import { stampRunFlowChecksum } from './run-flow-checksum.js';
-import { copyForScopeDescent, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
+import { bindPath, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
+import { writeStepOutput } from './step-answers.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 
@@ -692,9 +693,7 @@ export async function executeNode(
 
         // Write back output variables
         if (result.output) {
-            for (const [key, value] of Object.entries(result.output)) {
-                variables.set(`${node.id}.${key}`, value);
-            }
+            writeStepOutput(variables, node.id, result.output);
         }
 
         // [#18110 / #18555] Terminal refusal: the node evaluated and the
@@ -1224,7 +1223,7 @@ export function celScope(
     // prototype-free containers, and a key with a skipped segment binds
     // nothing. And no key writes into a value the run holds: a dotted tail
     // whose head names one descends into a copy the scope owns
-    // (`copyForScopeDescent`), so the scope reads the write and the held
+    // (`bindPath`), so the scope reads the write and the held
     // value — a flow's default, the trigger's record, a value `$record`
     // shares — keeps what it was.
     const vars = scopeContainer();
@@ -1233,21 +1232,7 @@ export function celScope(
         // Convert "step.result" keys into nested object paths.
         const segs = key.split('.');
         if (isSkippedScopeKey(segs)) continue;
-        let cursor = vars;
-        for (let i = 0; i < segs.length - 1; i++) {
-            const next = cursor[segs[i]];
-            if (typeof next !== 'object' || next === null) {
-                const container = scopeContainer();
-                owned.add(container);
-                cursor[segs[i]] = container;
-            } else if (!owned.has(next)) {
-                const copy = copyForScopeDescent(next);
-                owned.add(copy);
-                cursor[segs[i]] = copy;
-            }
-            cursor = cursor[segs[i]] as Record<string, unknown>;
-        }
-        cursor[segs[segs.length - 1]] = value;
+        bindPath(vars, segs, value, owned);
     }
     // [#22642] No `record` slot: `record` is bound by the spread when the
     // run holds one, and unbound otherwise (see the docblock).

@@ -1812,6 +1812,41 @@ able to read that record: give its user or API key read access to the object. A
 value there that names no one record answers **400** `VALIDATION_FAILED`. Output
 the flow does not read as a record id is taken as it is.
 
+**`output` takes a place the run holds nothing in.** It adds to what the run
+holds and writes over none of it. A key that would land on, inside or above a
+name the run holds answers **400** `INVALID_SIGNAL`, names the key, and leaves
+the run parked. Such a name is a variable, the trigger's `record` and `previous`,
+a column of the record, what a step wrote, and what the waiting step published
+at its pause (`waitUntil` of a timed `wait`). The place counts, not the
+spelling: at a step `ask`, `{ "calc.fee": 1 }` and `{ "calc": { "fee": 1 } }`
+are both `ask.calc.fee`. The place under the id of another step of the flow is
+that step's, also where the run has not reached it or takes a branch around it.
+
+So give a waiting step an id of its own: `wait_payment`, not `payment` beside a
+variable `payment`, and no id that another step's id starts with (`ask` and
+`ask.calc`). A variable declared under the step's id (`wait_payment.amount`) is a
+place for the answer as long as it has no value before it: declare it with no
+`defaultValue` and not as an input, and let a condition ask whether the answer is
+there (`has(vars.wait_payment) && has(vars.wait_payment.amount)`). Registering a
+flow logs a `warn` for a step whose id is taken, or whose variable has such a
+value; the flow still runs.
+
+**A step that is asked again takes its answer again.** Where a `back` edge
+returns to the waiting step, what an earlier resume of that step sent may be
+sent again. A value the flow has changed since is the flow's, even where the
+change only trimmed a text, and the second answer to it is refused. Assign what
+you make of an answer to a name of the flow's own and leave the step's name as
+it was sent:
+
+```typescript
+{ id: 'tidy', type: 'assignment', label: 'Tidy', config: { assignments: {
+  note_clean: { dialect: 'cel', source: 'trim(ask.note)' },   // not 'ask.note'
+} } }
+```
+
+A run that was already paused at such a second round when its server was upgraded
+to this rule takes the answer under a name it has not used.
+
 A run that waits on a flow it called hands the resume down, and the called
 flow's own step is the one that asks. A decision the approvals service makes is
 not a caller's resume: it names the `approve`, `reject` or `revise` edge itself.

@@ -60,6 +60,7 @@ import {
     type RegistrationCheckRefusal,
     type UndeclaredConfigKey,
 } from './flow-registration-checks.js';
+import { warnWaitingStepNames } from './waiting-step-names.js';
 import { dryRun as dryRunBody, type DryRunHost } from './dry-run.js';
 import {
     canonicalizeStoredFlow,
@@ -543,6 +544,7 @@ export class FlowCatalogModule {
                 });
             }
         }
+        warnWaitingStepNames(this.logger, (type) => this.getActionDescriptor(type), key, parsed);
         this.flows.set(key, parsed);
         this.endFlowRefusal(name, key);
         // Enable/disable from the persisted deployment `status`. `obsolete`/`invalid`

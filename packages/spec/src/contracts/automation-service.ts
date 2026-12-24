@@ -679,10 +679,13 @@ export interface AutomationResult {
      *    maps it to **403**.
      *  - `'INVALID_SIGNAL'` — the resume signal tried to write variables the
      *    flow engine reserves for itself (a `$…` name, or one carrying a `.$`
-     *    segment: `$runId`, `<nodeId>.$mapItemDone`, …), or named a key in
+     *    segment: `$runId`, `<nodeId>.$mapItemDone`, …, and a `$answered` key
+     *    at any depth of a value), or named a key in
      *    `output` or `variables` whose name, or any dot-separated part of it,
      *    is `__proto__`, `constructor` or `prototype`; or it sets a variable at
-     *    a step that asks for none and shows no screen; or it names a
+     *    a step that asks for none and shows no screen; or a key of its
+     *    `output` names a place the run already holds
+     *    ({@link ResumeSignal.output}); or it names a
      *    {@link ResumeSignal.branchLabel} the suspended node does not have, or
      *    one at a node whose out-edges carry conditions, which decide the
      *    branch. Nothing is applied and the run stays suspended. A transport maps it
@@ -1094,9 +1097,9 @@ export interface ResumeSuppliedStep {
  * A caller supplies what the waiting step asks for, in data and in route:
  * {@link variables} are the inputs the step declares, {@link branchLabel}
  * chooses only where no condition decides, and data for the step itself goes in
- * {@link output}. A signal the engine builds for its own continuations, and
- * the owning service's ({@link RESUME_AUTHORITY_SERVICE}), are not judged by
- * those two rules.
+ * {@link output}, where the run holds nothing yet. A signal the engine builds
+ * for its own continuations, and the owning service's
+ * ({@link RESUME_AUTHORITY_SERVICE}), are not judged by those three rules.
  */
 export interface ResumeSignal {
     /**
@@ -1106,6 +1109,15 @@ export interface ResumeSignal {
      *
      * Taken at every step: it lands under the step's own id and nowhere else,
      * so it is where the producer of a `wait` step's event puts its data.
+     *
+     * It takes only a place the run holds nothing in. A key that would land on,
+     * inside or above a name the run holds (a variable, the trigger's record or
+     * a column of it, what a step wrote, what this step published at its pause)
+     * or the place of another step of the flow, run or not, is refused `'INVALID_SIGNAL'`, naming the key; nothing is applied and the
+     * run stays suspended. The place counts, not the spelling:
+     * `{ 'calc.fee': 1 }` and `{ calc: { fee: 1 } }` are one. What an earlier
+     * resume of the same step wrote may be sent again when the flow comes back
+     * to the step, unless the flow has changed it since.
      *
      * A value in it that the flow's definition reads as a record id
      * (`filter.id` as `<nodeId>.docId`, also where it is handed on to a called
