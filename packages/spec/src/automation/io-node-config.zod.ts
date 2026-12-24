@@ -608,7 +608,7 @@ function notifyLiteralRefusals(cfg: {
  *    runtime precedence would silently ignore one of them, so the ambiguous
  *    combination is unrepresentable instead — the same posture as
  *    `objectNavTargetExclusivity` (`ui/app.zod.ts`).
- *  - `title`, `message` and (since #19939) `actionUrl` are TEXT slots: they
+ *  - `title`, `message`, (since #19939) `actionUrl` and `dedupKey` are TEXT slots: they
  *    render through the formula template engine, so `{{ record.x }}` holes are
  *    legal in them (below). `recipients`, `sourceId` and the VALUES of
  *    `templateData` are VALUE slots (#19939): a CEL value envelope the
@@ -792,6 +792,18 @@ export const NotifyConfigSchema = lazySchema(() => strictObject({
   actionUrl: z.string().optional()
     .describe('Explicit click-through URL, rendered per run with `{{ }}` holes like `title` (`/crm_case/{{ record.id }}`); a single-brace `{token}` is refused. Overrides the link synthesized from sourceObject/sourceId, and written alone keeps the notification from linking to the record that started the run.'),
   /**
+   * The key that makes a repeated send a no-op (#44393) — a TEXT slot, rendered
+   * per run with `{{ }}` holes like `actionUrl`. This step sends ONE
+   * notification per rendered key and organization: the executor scopes the
+   * key to the organization, the flow and the node before it hands it to
+   * `MessagingService.emit`, whose `dedup_key` is unique across the whole
+   * installation, so one flow or organization never silences another. A blank
+   * value is refused below, and one that renders no text fails the node.
+   * Absent, every run sends.
+   */
+  dedupKey: z.string().optional()
+    .describe('Key that keeps this step from sending the same notification twice — text rendered per run with `{{ }}` holes like `title` (`low-stock-{{ record.id }}`); a single-brace `{token}` is refused. The step sends one notification per key: a later or overlapping run whose key renders the same text sends nothing, and the run says so in a step warning. The key counts within this step of this flow and within the organization the notification belongs to, whoever the recipients are, for as long as the notification that used it is kept (90 days by default). Put what makes a notification new into the key, such as a date or a status; inside a loop, the item. A hole with no value renders as nothing, and a key that renders no text at all fails the node. Leave it out to send on every run.'),
+  /**
    * Extra values merged into the notification payload — literals, read as
    * written (#19939, "notify literals" above).
    */
@@ -890,6 +902,15 @@ export const NotifyConfigSchema = lazySchema(() => strictObject({
   if (typeof cfg.actionUrl === 'string') {
     const refusal = textSlotTemplateRefusal(cfg.actionUrl);
     if (refusal !== undefined) ctx.addIssue({ code: 'custom', path: ['actionUrl'], message: refusal });
+  }
+  // [#44393] `dedupKey` is a text slot as well. A blank one names no key, so
+  // the author's intent (send once) and the run (send always) would part.
+  if (cfg.dedupKey !== undefined) {
+    const refusal = NON_BLANK_STRING(cfg.dedupKey)
+      ? textSlotTemplateRefusal(cfg.dedupKey)
+      : '`dedupKey` is blank, so it names no key. Write the text that is the same for a repeated notification and '
+        + 'different for a new one (`low-stock-{{ record.id }}`), or leave `dedupKey` out to send on every run.';
+    if (refusal !== undefined) ctx.addIssue({ code: 'custom', path: ['dedupKey'], message: refusal });
   }
   // [#19939] `sourceObject`, `actorId` and `payload` are literals, read as
   // written ("notify literals" above): a `{…}` token in one would reach the

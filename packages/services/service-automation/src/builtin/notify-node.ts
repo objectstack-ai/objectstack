@@ -16,6 +16,13 @@ import { deferredNameCallerPackage } from '../engine-flow-slots.js';
 import { renderTextSlot, type VariableMap } from './template.js';
 import { parseNodeConfig } from './parse-config.js';
 import { resolveKernelCache } from './kernel-cache.js';
+import {
+    DUPLICATE_PART_SKIP_WARNING,
+    duplicateSkipped,
+    notificationSentUnder,
+    organizationOfKey,
+    scopedDedupKey,
+} from './notify-dedup-key.js';
 import { resolveValueSlot, resolveValueSlotMap } from './value-slot-map.js';
 
 /**
@@ -49,6 +56,11 @@ export interface MessagingServiceSurface {
         channels?: string[];
     }): Promise<{
         notificationId: string;
+        /**
+         * True when `dedupKey` matched an event that exists and nothing was
+         * sent. Optional like `enqueued`: absent reads as "sent".
+         */
+        deduped?: boolean;
         /** Deliveries a channel ACCEPTED — a terminal, observed outcome. */
         delivered: number;
         failed: number;
@@ -1057,6 +1069,12 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                         type: 'string',
                         description: 'Explicit click-through URL, rendered per run with {{ }} placeholders like title (e.g. /crm_case/{{ record.id }}); a single-brace {token} is refused. Overrides the link synthesized from sourceObject/sourceId, and written alone keeps the notification from linking to the record that started the run.',
                     },
+                    // A TEXT slot, rendered with {{ }} holes like `title`.
+                    dedupKey: {
+                        type: 'string',
+                        title: 'Send once per',
+                        description: 'Stops this step from sending the same notification twice: a later or overlapping run whose text here comes out the same sends nothing, and says so in a step warning. Rendered per run with {{ }} placeholders like title (e.g. low-stock-{{ record.id }}); a single-brace {token} is refused. It counts within this step and the notification\'s organization, whoever the recipients are. Add what makes a notification new, such as a date or a status; inside a loop, the item. Leave empty to send on every run.',
+                    },
                     payload: {
                         type: 'object',
                         description: 'Extra values merged into the notification payload — read as written: a single-brace {token} in any of its strings is not resolved here and is refused, as is a CEL value envelope written as a value; write the value.',
@@ -1203,6 +1221,17 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             // text is no link (`undefined`), so the synthesized one below still
             // applies — as an empty one did.
             const actionUrl = renderTextSlot(cfg.actionUrl, variables, context.currency);
+            // A TEXT slot too. A key that renders nothing names no
+            // notification: sending would repeat it on every run, and a
+            // shared empty key would silence every record but the first.
+            const authoredKey = renderTextSlot(cfg.dedupKey, variables, context.currency)?.trim();
+            if (cfg.dedupKey !== undefined && !authoredKey) {
+                return {
+                    success: false,
+                    error: `notify: \`dedupKey\` rendered no text, so nothing was sent — source: \`${cfg.dedupKey}\`. `
+                        + 'Name a value every run has, such as `{{ record.id }}`, or leave `dedupKey` out to send on every run.',
+                };
+            }
             // [#19939] `payload` is a literal, read as written: no flow
             // computed one, and the contract refused a `{…}` token or an
             // envelope in it.
@@ -1291,22 +1320,41 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             // derivable, which fails this step below. The WARN that used to
             // predict a NULL row here is gone with the NULL row.
 
-            // [#25571] Counted when the send is admitted, before anything is
-            // written — so a refused send writes no notification at all, and a
-            // send the messaging service then fails still spent its unit (the
-            // conservative direction for a limit on mail a visitor can cause).
-            if (emailField !== undefined && !(await admitEmailFieldSend(recipients[0]))) {
-                return {
-                    success: false,
-                    error: `notify: \`recipients: { emailField: '${emailField}' }\` — the address in that field has `
-                        + `reached the per-address limit of ${EMAIL_FIELD_SENDS_PER_WINDOW} emails through email-field `
-                        + `recipients per ${EMAIL_FIELD_SEND_WINDOW_SECONDS / 60} minutes, so this one was refused and `
-                        + 'nothing was sent. The limit stops a form a visitor fills in from mailing one inbox without end.',
-                };
-            }
-
             try {
                 const organizationId = await organizationOfNotification();
+                // Where the author's key counts: this step of this flow, in the
+                // organization that owns the notification (`scopedDedupKey`).
+                const keyScope = authoredKey === undefined ? undefined : {
+                    organizationId: await organizationOfKey(getData(), organizationId),
+                    flowKey: engine.flowKeyOfRun(context),
+                    nodeId: node.id,
+                };
+                const keyed = (part?: 'mail-only'): { dedupKey?: string } =>
+                    keyScope === undefined || authoredKey === undefined
+                        ? {}
+                        : { dedupKey: scopedDedupKey({ ...keyScope, part }, authoredKey) };
+                // A repeat to an email-field recipient is skipped before it is
+                // counted: `emit()` would skip it too, but only after it spent
+                // a send of the address's limit, and past that limit a repeat
+                // would fail the step instead of being skipped.
+                const { dedupKey } = keyed();
+                if (emailField !== undefined && dedupKey !== undefined) {
+                    const sent = await notificationSentUnder(getData(), dedupKey);
+                    if (sent !== undefined) return duplicateSkipped(sent, recipients.length);
+                }
+                // [#25571] Counted when the send is admitted, before anything is
+                // written — so a refused send writes no notification at all, and a
+                // send the messaging service then fails still spent its unit (the
+                // conservative direction for a limit on mail a visitor can cause).
+                if (emailField !== undefined && !(await admitEmailFieldSend(recipients[0]))) {
+                    return {
+                        success: false,
+                        error: `notify: \`recipients: { emailField: '${emailField}' }\` — the address in that field has `
+                            + `reached the per-address limit of ${EMAIL_FIELD_SENDS_PER_WINDOW} emails through email-field `
+                            + `recipients per ${EMAIL_FIELD_SEND_WINDOW_SECONDS / 60} minutes, so this one was refused and `
+                            + 'nothing was sent. The limit stops a form a visitor fills in from mailing one inbox without end.',
+                    };
+                }
                 // ADR-0030 single ingress: hand the messaging service a topic +
                 // audience + payload; it writes the L2 event and materializes
                 // per channel. title/body/url ride in the payload (templates in
@@ -1360,10 +1408,20 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                 if (everyChannel.length > 0) {
                     results.push(await messaging.emit({
                         ...notification, audience: everyChannel, channels: channels.length ? channels : undefined,
+                        ...keyed(),
                     }));
                 }
                 if (mailedOnly.length > 0) {
-                    results.push(await messaging.emit({ ...notification, audience: mailedOnly, channels: ['email'] }));
+                    // The second emit of one run takes a key of its own, or the
+                    // first would make it a repeat. A lone emit takes the step's.
+                    results.push(await messaging.emit({
+                        ...notification, audience: mailedOnly, channels: ['email'],
+                        ...keyed(everyChannel.length > 0 ? 'mail-only' : undefined),
+                    }));
+                }
+                const repeats = results.filter((result) => result.deduped === true).length;
+                if (repeats > 0 && repeats === results.length) {
+                    return duplicateSkipped(results[0]?.notificationId, recipients.length);
                 }
                 const delivered = results.reduce((sum, result) => sum + (Number(result.delivered) || 0), 0);
                 const enqueued = results.reduce((sum, result) => sum + (Number(result.enqueued) || 0), 0);
@@ -1371,12 +1429,15 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                 // A refused or failed delivery is named on the step itself, so
                 // the run history says why nobody was notified; the step stays a
                 // success (see `deliveryFailureWarning`).
-                const warning = deliveryFailureWarning(results);
+                const warnings = [
+                    deliveryFailureWarning(results),
+                    repeats > 0 ? DUPLICATE_PART_SKIP_WARNING : undefined,
+                ].filter((warning) => warning !== undefined);
                 return {
                     success: true,
-                    ...(warning ? { warnings: [warning] } : {}),
+                    ...(warnings.length > 0 ? { warnings } : {}),
                     output: {
-                        notificationId: results[0]?.notificationId,
+                        notificationId: (results.find((result) => result.deduped !== true) ?? results[0])?.notificationId,
                         delivered,
                         // Surfaced so a flow author templating the outcome can
                         // tell "sent" from "handed to the outbox", and so the
