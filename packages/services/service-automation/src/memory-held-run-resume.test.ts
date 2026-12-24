@@ -10,11 +10,16 @@
  * run's history row is asked first. A history that cannot be read decides
  * nothing: the caller is told that the store is unreachable, no step runs, and
  * the held pause stays for the next read.
+ *
+ * A `failed` row says that the run has ended when the pause the failure
+ * consumed is the held one or a later one. An earlier one says nothing: a run
+ * that was put back after a failure can wait beside such a row.
  */
 
 import { describe, expect, it } from 'vitest';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { AutomationEngine, type RunRecord, type SuspendedRun, type SuspendedRunStore } from './engine.js';
+import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
 import { bindCalledRunMarks, calledRunMarksOf } from './called-run-mark.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
@@ -29,6 +34,8 @@ const line = (name: string, ...nodes: Array<ReturnType<typeof node>>) => ({
 const FLOWS = [
     line('two_steps', node('start', 'start'), node('first', 'ask'), node('between', 'step'), node('second', 'ask'), node('after', 'step'), node('end', 'end')),
     line('caller', node('start', 'start'), node('call', 'subflow', { config: { flowName: 'two_steps' } }), node('called', 'step'), node('end', 'end')),
+    line('one_step', node('start', 'start'), node('item', 'ask'), node('end', 'end')),
+    line('batch', node('start', 'start'), node('each', 'map', { config: { flowName: 'one_step', collection: [1, 2] } }), node('mapped', 'step'), node('end', 'end')),
 ];
 
 /** How a process sees the shared store, switched while a case runs. */
@@ -45,14 +52,18 @@ interface Process {
     ran: string[];
     /** The step that throws in this process. */
     throwsAt?: string;
+    /** The last pause of each run this process handed to the store, whether the save landed or not. */
+    pauses: Map<string, SuspendedRun>;
 }
 
 /** One engine over `shared`. `members` replaces store members; one replaced by `undefined` reads as absent. */
 function processOver(shared: InMemorySuspendedRunStore, members: Rec = {}): Process {
     const switches: Switches = {};
+    const pauses: Process['pauses'] = new Map();
     let readBackFails = false;
     const own: Rec = {
         save: async (run: SuspendedRun) => {
+            pauses.set(run.runId, run);
             if (switches.save === undefined) return shared.save(run);
             if (switches.save === 'lands') {
                 await shared.save(run);
@@ -84,8 +95,10 @@ function processOver(shared: InMemorySuspendedRunStore, members: Rec = {}): Proc
     bindCalledRunMarks(store, calledRunMarksOf(shared)!);
     const logger: Rec = { info() {}, warn() {}, error() {}, debug() {}, child() { return logger; } };
     const engine = new AutomationEngine(logger as never, store);
-    const on: Process = { engine, switches, ran: [] };
-    registerSubflowNode(engine, { logger, getService() { throw new Error('none'); } } as never);
+    const on: Process = { engine, switches, ran: [], pauses };
+    const ctx = { logger, getService() { throw new Error('none'); } } as never;
+    registerSubflowNode(engine, ctx);
+    registerMapNode(engine, ctx);
     engine.registerNodeExecutor({
         type: 'ask',
         descriptor: defineActionDescriptor({ type: 'ask', version: '1.0.0', name: 'ask', supportsPause: true, resumeAuthority: 'any' }),
@@ -122,6 +135,8 @@ async function rowReads(shared: InMemorySuspendedRunStore, runId: string, holds:
     }
     throw new Error(`the history row of '${runId}' never read as expected`);
 }
+
+const stranded = (row: RunRecord) => row.status === 'failed' && row.consumedSuspension !== undefined;
 
 const heldBy = (on: Process) => on.engine.listSuspendedRuns().map((run) => run.nodeId);
 
@@ -254,7 +269,7 @@ describe('a run held in memory whose history can be read', () => {
         const runId = await park(b, undefined);
         b.throwsAt = 'between';
         expect((await b.engine.resume(runId)).success).toBe(false);
-        await rowReads(shared, runId, (row) => row.status === 'failed' && row.consumedSuspension !== undefined);
+        await rowReads(shared, runId, stranded);
         expect((await b.engine.restoreConsumedSuspension(runId)).restored).toBe(true);
         expect((await shared.loadTerminal(runId))?.consumedSuspension !== undefined).toBe(keeps);
 
@@ -267,5 +282,135 @@ describe('a run held in memory whose history can be read', () => {
         expect(await a.engine.hasSuspendedRun(runId)).toBe(true);
         expect((await a.engine.resume(runId)).success).toBe(true);
         expect(a.ran).toEqual(['between', 'after']);
+    });
+});
+
+/** Ways the other process fails the run it read from the store, and the steps that ran there up to then. */
+const FAILS: Record<string, { how: (other: Process, runId: string) => Promise<void>; ranThere: string[]; left: string[] }> = {
+    'at the held pause': {
+        how: async (other, runId) => {
+            other.throwsAt = 'between';
+            expect((await other.engine.resume(runId)).success).toBe(false);
+        },
+        ranThere: [],
+        left: ['between', 'after'],
+    },
+    'one pause later': {
+        how: async (other, runId) => {
+            expect(await other.engine.resume(runId)).toMatchObject({ success: true, status: 'paused' });
+            other.throwsAt = 'after';
+            expect((await other.engine.resume(runId)).success).toBe(false);
+        },
+        ranThere: ['between'],
+        left: ['after'],
+    },
+};
+
+describe('a run held in memory beside a failed history row', () => {
+    it.each(Object.keys(FAILS))('is not resumed when another process has failed it %s, and a restore puts it back once', async (where) => {
+        const { how, ranThere, left } = FAILS[where];
+        const shared = new InMemorySuspendedRunStore();
+        const [a, b] = [processOver(shared), processOver(shared)];
+        const runId = await park(a, 'lands');
+        expect(heldBy(a)).toEqual(['first']);
+        await how(b, runId);
+        await rowReads(shared, runId, stranded);
+
+        expect(await a.engine.resume(runId)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
+        expect(await a.engine.hasSuspendedRun(runId)).toBe(false);
+        expect(heldBy(a)).toEqual([]);
+        expect(a.ran).toEqual([]);
+        expect(b.ran).toEqual(ranThere);
+
+        expect(await a.engine.restoreConsumedSuspension(runId)).toMatchObject({ restored: true });
+        for (const _pause of left) expect((await a.engine.resume(runId)).success).toBe(true);
+        await rowReads(shared, runId, (row) => row.status === 'completed');
+        expect(a.ran).toEqual(left);
+        expect(b.ran).toEqual(ranThere);
+        expect((await a.engine.restoreConsumedSuspension(runId)).restored).toBe(false);
+    });
+
+    // The one pause the row cannot tell apart: the run was put back at the very
+    // pause the row still holds, and that pause could not be saved.
+    it('is refused when it waits at the pause the row still holds, and a restore puts it back', async () => {
+        const shared = new InMemorySuspendedRunStore();
+        const b = processOver(shared, { takeConsumed: async () => 'unsupported', parkIfAbsent: undefined });
+        const runId = await park(b, undefined);
+        b.throwsAt = 'between';
+        expect((await b.engine.resume(runId)).success).toBe(false);
+        await rowReads(shared, runId, stranded);
+        b.throwsAt = undefined;
+        b.switches.save = 'fails';
+        expect((await b.engine.restoreConsumedSuspension(runId)).restored).toBe(true);
+        b.switches.save = undefined;
+        expect(heldBy(b)).toEqual(['first']);
+
+        expect(await b.engine.resume(runId)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
+        expect(b.ran).toEqual([]);
+
+        expect((await b.engine.restoreConsumedSuspension(runId)).restored).toBe(true);
+        expect(await b.engine.resume(runId)).toMatchObject({ success: true, status: 'paused' });
+        expect((await b.engine.resume(runId)).success).toBe(true);
+        expect(b.ran).toEqual(['between', 'after']);
+    });
+
+    /** A `failed` row of a run `a` holds, whose snapshot is the held pause as `change` leaves it. */
+    async function failedRow(shared: InMemorySuspendedRunStore, a: Process, runId: string, change: Rec, row: Rec = {}): Promise<void> {
+        const held = a.pauses.get(runId)!;
+        expect(held.steps.length).toBeGreaterThan(1);
+        await shared.recordTerminal({
+            runId: held.runId, flowName: held.flowName, status: 'failed', startedAt: held.startedAt,
+            finishedAt: held.startedAt, steps: held.steps, consumedSuspension: { ...held, ...change }, ...row,
+        } as RunRecord);
+    }
+
+    it('is not resumed when the row holds the held pause', async () => {
+        const shared = new InMemorySuspendedRunStore();
+        const a = processOver(shared);
+        const runId = await park(a, 'fails');
+        await failedRow(shared, a, runId, {});
+        expect(await a.engine.resume(runId)).toMatchObject({ success: false, code: 'RUN_NOT_FOUND' });
+        expect(heldBy(a)).toEqual([]);
+        expect(a.ran).toEqual([]);
+    });
+
+    it.each([
+        { holds: 'a pause with fewer steps', change: { steps: [] } },
+        { holds: 'a pause at another node', change: { nodeId: 'second' } },
+        { holds: 'a pause with another correlation', change: { correlation: 'ask:other' } },
+        { holds: 'a pause with no correlation', change: { correlation: undefined } },
+        { holds: 'a pause with no step log', change: { steps: undefined } },
+        { holds: 'no pause', row: { consumedSuspension: undefined } },
+        { holds: 'the notice that the pause was dropped', row: { consumedSuspension: undefined, consumedSuspensionDropped: { bytes: 2, budget: 1, nodeId: 'first', correlation: 'ask:first' } } },
+        { holds: 'the held pause, over a store that never takes one off its row', members: { takeConsumed: undefined } },
+    ])('is resumed when the row holds $holds', async ({ change = {}, row, members }: { change?: Rec; row?: Rec; members?: Rec }) => {
+        const shared = new InMemorySuspendedRunStore();
+        const a = processOver(shared, members);
+        const runId = await park(a, 'fails');
+        await failedRow(shared, a, runId, change, row);
+
+        expect(await a.engine.resume(runId)).toMatchObject({ success: true, status: 'paused' });
+        expect((await a.engine.resume(runId)).success).toBe(true);
+        expect(a.ran).toEqual(['between', 'after']);
+    });
+
+    it('is resumed when it waits at a later item of a map than the row, with as many steps', async () => {
+        const shared = new InMemorySuspendedRunStore();
+        const a = processOver(shared);
+        const runId = await park(a, undefined, 'batch');
+        const waiting = () => a.engine.listSuspendedRuns().find((run) => run.nodeId === 'each')!.correlation!;
+        const item = () => waiting().slice('map:'.length);
+        const earlier = waiting();
+        a.switches.save = 'fails';
+        expect((await a.engine.resume(item())).success).toBe(true);
+        a.switches.save = undefined;
+        expect(await shared.load(runId)).toBeNull();
+        expect(waiting()).not.toBe(earlier);
+        await failedRow(shared, a, runId, { correlation: earlier });
+
+        expect(await a.engine.hasSuspendedRun(runId)).toBe(true);
+        expect((await a.engine.resume(item())).success).toBe(true);
+        expect(a.ran).toEqual(['mapped']);
+        expect(await a.engine.hasSuspendedRun(runId)).toBe(false);
     });
 });
