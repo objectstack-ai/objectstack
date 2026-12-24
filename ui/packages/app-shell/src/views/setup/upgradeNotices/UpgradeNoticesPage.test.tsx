@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   /** The findings read when it is not `ready` (`failed`, `forbidden`). */
   read: null as unknown,
   suggestions: { state: 'read', rows: [] } as unknown,
+  objects: [] as unknown[],
 }));
 const refreshPositions = vi.hoisted(() => vi.fn(async () => undefined));
 const run = vi.hoisted(() => vi.fn());
@@ -37,7 +38,7 @@ vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata:
 vi.mock('../../../layout/shellPageActionsSlot.js', () => ({ useShellSidebarExpandSlot: () => null, useShellPageActionsSlot: () => null }));
 vi.mock('../../../providers/MetadataProvider.js', () => ({
   useMetadataType: (type: string) => ({
-    items: type === 'object' ? [{ name: 'crm_account', label: '客户' }, { name: 'crm_lead', label: '线索' }] : [],
+    items: type === 'object' ? state.objects : [],
   }),
 }));
 vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => ({ get: vi.fn(async () => null) }) }));
@@ -107,6 +108,7 @@ beforeEach(() => {
   state.answer = null;
   state.read = null;
   state.suggestions = { state: 'read', rows: [] };
+  state.objects = [{ name: 'crm_account', label: '客户', fields: { name: { label: '名称' } } }, { name: 'crm_lead', label: '线索' }];
   run.mockResolvedValue({ kind: 'done' });
   keep.mockResolvedValue({ kind: 'done' });
 });
@@ -253,6 +255,32 @@ describe('[#44584] what the page asks when the set door asks to confirm', () => 
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
     expect(run.mock.calls[1]![1]).toBe('cleanup');
     expect(run.mock.calls[1]![3]).toBe(true);
+  });
+
+  const account = (over: Record<string, unknown>) => [{ name: 'crm_account', label: '客户', ...over }];
+  it.each([
+    ['the served object has the field', account({ fields: { website: { label: '官网' } } })],
+    ['the served object lists its fields as an array with it', account({ fields: [{ name: 'website' }] })],
+    ['a disabled package holds the field', account({ fields: { name: {} }, _withheldFields: { website: { packageId: 'x' } } })],
+    ['the object is served without its fields', account({})],
+    ['the objects are not loaded', []],
+  ])('cleaning up an orphan notice lists the cells the server names when %s', async (_name, objects) => {
+    state.objects = objects;
+    for (const cls of ['orphan_tightening_lost', 'orphan_harmless']) {
+      const dialog = await asking({ ...LOST, class: cls }, 'cleanup', [DROPPED]);
+      expect(dialog).toHaveTextContent('清理这处调整？');
+      expect(dialog).toHaveTextContent('确认之后，持有人会比现在多出：');
+      expect(dialog).not.toHaveTextContent('没有人的权限会变化');
+      expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+      cleanup();
+    }
+  });
+
+  it('a notice about a whole set says nobody\'s access changes only when the set is no longer served', async () => {
+    const whole = { class: 'orphan_harmless', type: 'permission_extension', package: CRM, requiresAcknowledgement: false };
+    expect(await asking({ ...whole, name: 'crm_old_set' }, 'cleanup', [DROPPED])).toHaveTextContent('没有人的权限会变化');
+    cleanup();
+    expect(await asking({ ...whole, name: 'crm_sales_user' }, 'cleanup', [DROPPED])).toHaveTextContent('确认之后，持有人会比现在多出：');
   });
 
   it.each([

@@ -59,11 +59,13 @@ import {
   asksConfirmation,
   findingKey,
   groupNotices,
+  isWholeRow,
   keepsRow,
   noticeActionsOf,
   noticeRowsOf,
   rowKey,
   rowNotices,
+  setCellOf,
   type AdjustmentRowRef,
   type UpgradeFinding,
   type UpgradeFindingsAnswer,
@@ -124,7 +126,7 @@ function UpgradeNotices(): React.ReactElement {
 
   const answer: UpgradeFindingsAnswer | null = read.state === 'ready' ? read.answer : null;
 
-  const objects = Array.isArray(objectItems) ? (objectItems as Array<{ name?: unknown; label?: unknown }>) : [];
+  const objects = Array.isArray(objectItems) ? (objectItems as ServedObject[]) : [];
   const labels: NoticeLabels = {
     object: (name) => label(objects.find((o) => o.name === name), name),
     set: (name) => label(setsData.sets.find((s) => s.name === name), name),
@@ -150,7 +152,10 @@ function UpgradeNotices(): React.ReactElement {
       const outcome = await runNoticeAction(f, action, io, confirmed);
       if (outcome.kind === 'confirm') {
         // The set door asks about cells the page did not ask about: ask now, for the same action.
-        askNotice(doorConfirmationOf(f, action, outcome.widened, c, labels));
+        askNotice(doorConfirmationOf(f, action, outcome.widened, c, labels, {
+          objects,
+          sets: setsData.loading || setsData.error ? null : setsData.sets,
+        }));
         return;
       }
       if (outcome.kind === 'refused') {
@@ -411,13 +416,57 @@ const DOOR_TITLE = {
   deleteAdjustment: 'confirm.deleteTitle',
 } as const;
 
+/** An object as the metadata list serves it, to a caller who manages metadata with every field. */
+interface ServedObject {
+  name?: unknown;
+  label?: unknown;
+  fields?: unknown;
+  /** Fields of a disabled package: still defined, left out of `fields`. */
+  _withheldFields?: unknown;
+}
+
+/** What is served now, for the page to tell an adjustment on something gone from one still in force. */
+export interface ServedTargets {
+  /** Empty while not loaded. */
+  objects: readonly ServedObject[];
+  /** `null` while not loaded. */
+  sets: ReadonlyArray<{ name: string }> | null;
+}
+
+const hasOwn = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
+
+/** Whether the served object no longer has the field. An object that is not served, or served without its fields, shows nothing. */
+function fieldIsGone(key: string, objects: readonly ServedObject[]): boolean {
+  const dot = key.indexOf('.');
+  const field = key.slice(dot + 1);
+  const object = objects.find((o) => o?.name === key.slice(0, dot));
+  const fields = object?.fields;
+  if (!object || !fields || typeof fields !== 'object') return false;
+  const has = Array.isArray(fields) ? fields.some((f) => f?.name === field) : hasOwn(fields, field);
+  const withheld = object._withheldFields;
+  return !has && !(withheld && typeof withheld === 'object' && hasOwn(withheld, field));
+}
+
 /**
- * The confirmation the set door asks for (objectstack#44584). An adjustment
- * the app has nothing left for does nothing, so taking it out gives nobody
- * anything, though the door asks about the cell it held; the dialog says what
- * is removed. A clean-up of a value the app now has too changes nothing this
- * set gives, only what a holder's other set may. Every answer but the first
- * lists the cells the door names.
+ * Whether what the adjustment was about is gone, so that taking it out gives
+ * nobody anything. Read from what is served now: the notice's class compares
+ * with the app as shipped, which does not say what is in use.
+ */
+function targetIsGone(f: UpgradeFinding, widened: readonly AdjustmentChange[], served: ServedTargets): boolean {
+  if (f.class !== 'orphan_tightening_lost' && f.class !== 'orphan_harmless') return false;
+  if (isWholeRow(f)) return served.sets !== null && !served.sets.some((s) => s.name === f.name);
+  const cell = setCellOf(f.cell);
+  return cell?.kind === 'field'
+    && fieldIsGone(cell.target, served.objects)
+    && widened.every((w) => w.kind === 'field' && fieldIsGone(w.target, served.objects));
+}
+
+/**
+ * The confirmation the set door asks for (objectstack#44584). Where the target
+ * is gone ({@link targetIsGone}) the dialog says what is removed, though the
+ * door asks about the cell it held. A clean-up of a value the app now has too
+ * changes nothing this set gives, only what a holder's other set may. Every
+ * answer but the first lists the cells the door names.
  */
 export function doorConfirmationOf(
   f: UpgradeFinding,
@@ -425,18 +474,19 @@ export function doorConfirmationOf(
   widened: readonly AdjustmentChange[],
   c: UpgradeNoticesC,
   labels: NoticeLabels,
+  served: ServedTargets,
 ): NoticeConfirmation {
   const subject = subjectText(f, c, labels);
   // The set door never answers 「迁到新名字」, a position's action.
   const title = c(DOOR_TITLE[action === 'moveToNewName' ? 'adopt' : action]);
-  if (f.class === 'orphan_tightening_lost' || f.class === 'orphan_harmless') {
+  if (targetIsGone(f, widened, served)) {
     return { finding: f, action, title, body: c('confirm.cleanupBody', { subject }) };
   }
   return {
     finding: f,
     action,
     title,
-    body: c(action === 'cleanup' ? 'confirm.cleanupLiftsBody' : 'confirm.widensBody', { subject }),
+    body: c(f.class === 'equal_to_app' ? 'confirm.cleanupLiftsBody' : 'confirm.widensBody', { subject }),
     widened: widened.map((change) => setCellText(change, c, labels)),
   };
 }
