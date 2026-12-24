@@ -811,9 +811,10 @@ describe('[#42922] RestServer: the draft doors naming no package of an object a 
  * pair's draft still counts beside an enabled package's (ADR-0048, the #42670
  * amendment). A package that holds only a draft of the name is no such holder.
  *
- * `job` and not `doc` stands beside `view`: a read naming no package of a
+ * `seed` and not `doc` stands beside `view`: a read naming no package of a
  * `doc` two enabled packages ship is refused naming them before it reaches a
- * draft (#34069).
+ * draft (#34069). `job` stood here until the registry read it by package
+ * (ADR-0153 D11).
  */
 describe('[#43550] RestServer: the draft doors naming no package, a draft in the pair of a disabled base, types other than object', () => {
     const BASE = 'com.qa.pair-base';
@@ -822,9 +823,9 @@ describe('[#43550] RestServer: the draft doors naming no package, a draft in the
     const THIRD = 'com.qa.third';
     const BODIES = {
         view: { name: 'qa_thing.pair_list', object: 'qa_thing', viewKind: 'list', config: { type: 'grid', columns: ['name'] } },
-        job: { name: 'pair_job' },
+        seed: { name: 'pair_seed' },
     } as const;
-    const TYPES = ['view', 'job'] as const;
+    const TYPES = ['view', 'seed'] as const;
     /** `ships` ship the item in code and `drafted` hold a draft each, all enabled; no active row is stored. */
     const arrange = async (type: typeof TYPES[number], ships: readonly string[], drafted: readonly string[]) => {
         const host = setup();

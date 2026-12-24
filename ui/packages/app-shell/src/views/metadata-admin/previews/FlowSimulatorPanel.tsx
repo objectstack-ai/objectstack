@@ -27,6 +27,11 @@ export interface FlowSimulatorPanelProps {
   nodes: SimNode[];
   edges: SimEdge[];
   variables: FlowVariableDecl[];
+  /**
+   * The flow's own `type` (objectstack#43807): a `schedule` or `api` flow is
+   * read as a run with no person even when its start node names no trigger.
+   */
+  flowType?: unknown;
   /** UI locale for the panel's labels and hints. */
   locale?: string;
   onRunStateChange?: (s: { activeNodeId: string | null; visitedNodeIds: string[]; traversedEdgeIds: string[] } | null) => void;
@@ -92,7 +97,7 @@ const STATUS_TONE: Record<SimStep['status'], string> = {
   error: 'bg-rose-100 text-rose-700',
 };
 
-export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunStateChange }: FlowSimulatorPanelProps) {
+export function FlowSimulatorPanel({ nodes, edges, variables, flowType, locale, onRunStateChange }: FlowSimulatorPanelProps) {
   const simRef = React.useRef<FlowSimulator | null>(null);
   const [snapshot, setSnapshot] = React.useState<SimState | null>(null);
   const [validation, setValidation] = React.useState<FlowValidation | null>(null);
@@ -154,11 +159,11 @@ export function FlowSimulatorPanel({ nodes, edges, variables, locale, onRunState
   }, [mocks]);
 
   const reset = React.useCallback((opts?: { ignoreStartCondition?: boolean }) => {
-    const sim = new FlowSimulator(nodes, edges, locale);
+    const sim = new FlowSimulator(nodes, edges, locale, flowType);
     simRef.current = sim;
     setValidation(sim.reset(buildSeed(), buildMocks(), opts));
     sync();
-  }, [nodes, edges, buildSeed, buildMocks, sync, locale]);
+  }, [nodes, edges, buildSeed, buildMocks, sync, locale, flowType]);
 
   const ensure = React.useCallback(() => {
     if (!simRef.current) reset();
