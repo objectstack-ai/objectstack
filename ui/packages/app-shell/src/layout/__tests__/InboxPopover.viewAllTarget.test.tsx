@@ -144,10 +144,9 @@ describe('InboxPopover "see all" drills resolve the host app (objectui#4074)', (
       expect(await clickViewAllNotifications()).toBe('/apps/crm/inbox');
     });
 
-    it('keeps the ?view=mine qualifier that scopes the list to this user', async () => {
-      // The popover shows the user's own notifications; dropping the qualifier
-      // would drill from a user-scoped list into an org-wide one.
-      expect(await clickViewAllNotifications()).toContain('?view=mine');
+    it('opens the inbox page, which reads this user\'s own rows, never the object list', async () => {
+      // The page reads the bell's own feed, so no `?view=` is needed to scope it.
+      expect(await clickViewAllNotifications()).not.toContain('sys_inbox_message');
     });
 
     it('reads the route app segment when the shell has published no current app', async () => {
