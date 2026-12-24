@@ -263,7 +263,7 @@ Both answer alike:
   (an option by its label, for example) and head it with both labels, such as
   `Account › Industry`. `json` carries it under the dotted name.
 - With no value to write, the cell is empty in `csv` and `xlsx` and `null` in
-  `json`. A related record or field the caller may not read gives the same.
+  `json`. A related record the caller may not read gives the same.
 - A related column needs the export permission of its own object, beside that of
   the exported object. A caller who may read the related object but not export it
   gets `403 EXPORT_NOT_PERMITTED` before any row is written, and no file. The
@@ -274,11 +274,14 @@ Both answer alike:
   off: the export answers what a direct export of that object does
   (`404 OBJECT_API_DISABLED` for `enable.apiEnabled: false`,
   `405 OBJECT_API_METHOD_NOT_ALLOWED` for `enable.apiMethods` without the
-  export) and names the column in `column`. A caller who may not read the
-  object gets the empty cell.
+  export) and names the column in `column`.
 - Any other dotted name answers `400 INVALID_FIELD`, before any row is written,
   and names it in `error.details.column`. That includes `account.id`, unless
   the related object declares an `id` field of its own.
+- A name the caller may not see is answered like a name that is not there: with
+  an empty column, headed by the name as written. The `400` for a name that is
+  not declared goes only to a caller who may read every field of the object it is
+  looked up on, the related object for a field and the exported one for a lookup.
 
 The export's `filter` and `orderby` do not take the dotted form.
 
