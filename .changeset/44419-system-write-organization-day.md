@@ -1,11 +1,14 @@
 ---
 '@objectstack/objectql': minor
+'@objectstack/spec': patch
 ---
 
 fix(objectql): a record written by a job or a system hook carries the organization's day, not the UTC day
 
 Clause-②: no
 Metadata-protocol: semantic
+
+<!-- adr-0087: registered system-work-names-the-organization-day -->
 
 **Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. A record saved by a signed-in user already took `today()` from that zone. The same record saved by the system, from a job, a hook under a system write or host code with a system context, took the UTC day, so for some hours of every day the two disagreed.
 

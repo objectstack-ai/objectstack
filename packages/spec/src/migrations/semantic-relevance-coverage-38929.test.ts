@@ -384,6 +384,7 @@ const FORM_VIEW = [
   'ui-form-view-subforms-retired',
 ];
 const FIELD = [
+  'system-work-names-the-organization-day',
   'field-inline-edit-boolean-retired',
   'field-inline-grid-keys-to-placing-group-retired',
   'field-title-keys-to-parent-retired',
@@ -414,6 +415,7 @@ const ARRANGEMENT = [
   'inline-grid-total-only-where-declared',
 ];
 const VALIDATION = [
+  'system-work-names-the-organization-day',
   'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
   'validation-rule-nullable-reference-hop-refused',
@@ -494,6 +496,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     site: 'hooks[]',
     stack: { hooks: [{ name: 'h' }] },
     entries: [
+      'system-work-names-the-organization-day',
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-delete-options-invalid-refused',
       'body-regexp-pattern-refused',
@@ -518,7 +521,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['body-regexp-pattern-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',
@@ -540,11 +543,13 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'publish-refuses-flows-that-save-and-do-not-run',
       'screen-field-type-closed',
       'publish-refuses-metadata-the-runtime-ignores',
+      'system-work-names-the-organization-day',
       'time-relative-window-counts-from-the-organization-day',
       'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
   },
+  { site: 'assignmentRules[]', stack: { assignmentRules: [{ name: 'ar' }] }, entries: ['system-work-names-the-organization-day'] },
   { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'sharing-rule-condition-injected-column-type-judged'] },
   { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule'] },
   { site: 'data[] (a seed dataset)', stack: { data: [seed] }, entries: SEED },
