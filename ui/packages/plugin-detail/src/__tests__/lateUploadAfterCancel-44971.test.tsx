@@ -53,10 +53,9 @@ function Body() {
       <output data-testid="draft">{JSON.stringify(inline.draft)}</output>
       <DetailSection
         section={SECTION}
-        data={RECORD}
+        data={{ ...RECORD, ...inline.draft }}
         objectSchema={OBJECT_SCHEMA}
         isEditing={inline.editing}
-        draft={inline.draft}
         onFieldChange={inline.setField}
       />
     </>
