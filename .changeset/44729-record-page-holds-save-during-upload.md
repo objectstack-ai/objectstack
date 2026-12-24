@@ -7,7 +7,7 @@
 
 fix(ui): the record page waits for a file that is still uploading before it saves
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 On a record page, Save stayed on while a file or image was still uploading. The record was then saved without
