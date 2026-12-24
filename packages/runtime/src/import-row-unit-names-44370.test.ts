@@ -130,7 +130,7 @@ describe('[#44370] an import cell names a unit', () => {
   it('the organization\'s units are read only in the scope of the organization the rows are stored under; with none named, nothing is read and a cell is a code', async () => {
     findData.mockClear();
     await importRows([{ title: 'scoped', base_unit: 'Box of 12' }]);
-    const [request] = findData.mock.calls.map(([r]: any[]) => r).filter((r) => r.object === 'sys_unit');
+    const [request] = findData.mock.calls.map(([r]: any[]) => r).filter((r: any) => r.object === 'sys_unit');
     expect(request.query.where).toEqual({ organization_id: DEFAULT_ORGANIZATION_ID });
 
     findData.mockClear();
