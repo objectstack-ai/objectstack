@@ -234,7 +234,7 @@ const en = {
     // A `type: 'api'` action whose backing service this deployment does not
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
-    serviceUnavailable: 'This action needs a service that is not available in this environment. Contact your administrator.',
+    serviceUnavailable: 'This action needs a service that is not available in this system. Contact your administrator.',
     // objectstack#42539 — a print button on a deployment that cannot print to
     // a file (no print service, or no engine): the console opens the record's
     // print page instead and says this.
@@ -668,9 +668,9 @@ const en = {
       loadFailed: 'The list could not be loaded. You can still type the name.',
       notFound: '{{name}} (not found)',
       holderPackage: '{{item}} · package {{package}}',
-      holderEnvironment: '{{item}} · defined in this environment',
+      holderEnvironment: '{{item}} · defined in this system',
       holderUnresolved: '{{name}} (several packages provide it; none named)',
-      holderNeedsPackage: 'This form names a permission set by its name only. Where several packages provide a set of one name, only the one defined in this environment can be picked here.',
+      holderNeedsPackage: 'This form names a permission set by its name only. Where several packages provide a set of one name, only the one defined in this system can be picked here.',
     },
     preferenceOption: {
       allTopics: 'All topics ({{value}})',
@@ -2876,7 +2876,7 @@ const en = {
       // ones — and deferred them to this card, which converts the screen whole.
       cryptoRefusalTitle: 'This deployment cannot encrypt secrets',
       platformManagedTitle: 'Managed by the platform',
-      platformManagedBody: 'The hosting platform provides and configures this for this environment, so it is not set here.',
+      platformManagedBody: 'The hosting platform provides and configures this for this system, so it is not set here.',
       notFoundTitle: 'This settings page does not exist',
       notFoundBody: 'No settings page is named “{{namespace}}”. Check the address, or open the page from the System Settings menu.',
       aiProviderManaged: 'The AI provider, its model and credentials are managed by the platform.',
@@ -3054,8 +3054,8 @@ const en = {
     error: {
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
-      notAnswering: 'Waited {{seconds}} seconds, and the environment is still not answering.',
-      notAnsweringStatus: 'Waited {{seconds}} seconds, and the environment is still not answering (HTTP {{status}}).',
+      notAnswering: 'Waited {{seconds}} seconds, and the system is still not answering.',
+      notAnsweringStatus: 'Waited {{seconds}} seconds, and the system is still not answering (HTTP {{status}}).',
       refusedStatus: 'The server refused the request (HTTP {{status}}).',
       unreadable: 'The server’s answer could not be read.',
     },
@@ -3202,9 +3202,9 @@ const en = {
         // environment's credits by source and by member. Credits, never tokens.
         detailsOpen: 'Usage this month',
         detailsTitle: 'AI credits this month',
-        detailsDescription: 'What this environment used since the monthly grant, in credits.',
-        detailsOrgTotal: 'Your organization used {{credits}} in all, across its environments.',
-        detailsTotal: 'Used in this environment',
+        detailsDescription: 'What this system used since the monthly grant, in credits.',
+        detailsOrgTotal: 'Your organization used {{credits}} in all.',
+        detailsTotal: 'Used in this system',
         detailsBySource: 'By source',
         detailsSearchCount: 'Searches: {{count}}',
         detailsByMember: 'By member',
@@ -4003,9 +4003,9 @@ const en = {
         networkNotAllowed: "This system does not allow sign-in from your network. Connect from an allowed network (for example your organization's office network or VPN), or ask your administrator.",
         // objectstack#32992 — `access_denied`: the identity provider refused the
         // signed-in account for this environment, with its two ways on.
-        ssoAccessDenied: "The account you signed in with does not have access to this environment. Sign in with an account that has access, or ask an administrator of this environment's organization to add you as a member.",
-        ssoAccessDeniedNotMember: "The account you signed in with is not a member of this environment's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.",
-        ssoAccessDeniedInvitationPending: "You have been invited to this environment's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.",
+        ssoAccessDenied: "The account you signed in with does not have access to this system. Sign in with an account that has access, or ask an administrator of this system's organization to add you as a member.",
+        ssoAccessDeniedNotMember: "The account you signed in with is not a member of this system's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.",
+        ssoAccessDeniedInvitationPending: "You have been invited to this system's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.",
         ssoSwitchAccount: "Switch account",
         ssoBackToConsole: "Back to console",
         ssoSwitchAccountHint: "Switch account opens your sign-in service in a new tab and signs you out there. Then sign in here again with an account that has access.",
@@ -4480,7 +4480,7 @@ const en = {
     switch: 'Switch organization',
     createTitle: 'Create an organization',
     // objectstack#39869 item 2: say that creating it also sets up its environment.
-    createDescription: 'An organization is your team\'s shared space. Creating it also sets up its environment, where your team\'s apps and data live.',
+    createDescription: 'An organization is your team\'s shared space. Creating it also sets up its system, where your team\'s apps and data live.',
     createButton: 'Create organization',
     nameLabel: 'Organization name',
     namePlaceholder: 'e.g., Acme Inc',
@@ -4689,7 +4689,7 @@ const en = {
       builtinMoves: 'A built-in tab can be moved, not hidden or renamed.',
       sourceBase: 'Original package',
       sourcePackage: 'From {{name}}',
-      sourceEnvironment: 'This environment',
+      sourceEnvironment: 'This system',
     },
     object: {
       notListed: 'This object\'s package is not listed, so its layout cannot be saved.',
@@ -5080,7 +5080,7 @@ const en = {
     reportNotFound: 'Report Not Found',
     reportNotFoundDescription: 'The report "{{name}}" could not be found. It may have been removed or renamed.',
     noAppsConfigured: 'No Apps Configured',
-    noAppsConfiguredDescription: 'No applications have been registered. Create your first app or visit System Settings to configure your environment.',
+    noAppsConfiguredDescription: 'No applications have been registered. Create your first app or visit System Settings to configure your system.',
     appNotAvailable: 'App not available',
     appNotAvailableDescription: 'This app is not available — try again in a moment.',
     appNotFound: "This app can't be opened",
@@ -5761,7 +5761,7 @@ const en = {
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
   // is the seed, an IANA id printed verbatim.
   cloudWorkspaceTimezoneNotice: {
-    seeded: 'The environment timezone was set to {{zone}} from your browser when the environment was created. You can change it in Setup → Company Settings → Language & Region.',
+    seeded: 'The system timezone was set to {{zone}} from your browser when the system was created. You can change it in Setup → Company Settings → Language & Region.',
   },
   // objectstack#30120 — the deployment notice: what a production deployment
   // keeps on its own disk because nobody set OS_DATABASE_URL, OS_AUTH_SECRET or
@@ -6183,13 +6183,13 @@ const en = {
     turnCreditExhausted: 'The AI credits ran out during this answer, so it was cut short.',
   },
   environment: {
-    setUpProduction: 'Set up your production environment',
+    setUpProduction: 'Set up your system',
     // Capacity dialog (EnvironmentEntitlementDialog). It must read in the
     // user's language — cloud#959.
     entitlement: {
-      productionLimitTitle: 'You already have your production environment',
+      productionLimitTitle: 'Your organization already has a system',
       productionLimitBody:
-        'Each organization includes exactly one production environment. Create a separate organization for another, or contact us about an Enterprise arrangement.',
+        'Each organization has exactly one system. Create a separate organization for another, or contact us about an Enterprise arrangement.',
       contactSalesCta: 'Contact sales',
     },
   },
@@ -6218,7 +6218,7 @@ const en = {
       organization: 'Organization',
       approvedBy: 'Approved by',
       runtimeId: 'Runtime ID',
-      environment: 'Environment',
+      environment: 'System',
       since: 'Since',
       privatePackages: 'Your organization\'s private packages now appear in the Marketplace under “Your organization”.',
       disconnect: 'Disconnect',
@@ -6260,7 +6260,7 @@ const en = {
     install: {
         // ADR-0141 D2 — the install refusal DEPENDENCY_MISSING, one line per unmet entry.
         dependencyMissing: {
-          heading: 'Install refused: a dependency this package declares is not satisfied in this environment, so nothing was installed.',
+          heading: 'Install refused: a dependency this package declares is not satisfied in this system, so nothing was installed.',
           absent: 'Install {{dependency}} {{range}} first.',
           outOfRange: 'Install {{dependency}} {{range}} first. Version {{installedVersion}} is installed.',
           unreadableRange: '{{packageId}} declares {{dependency}} with the version range {{range}}, which cannot be read. Fix the range and republish the package.',
@@ -7032,7 +7032,7 @@ const en = {
     positionsList: 'Positions',
     positionsFilter: 'Filter positions',
     positionsEmptyTitle: 'No positions',
-    positionsEmptyBody: 'No position is defined in this environment yet.',
+    positionsEmptyBody: 'No position is defined in this system yet.',
     positionsPick: 'Pick a position to see its holders.',
     positionsLoadFailed: 'Could not read the positions.',
     setsTitle: 'Permission Set Grants',
@@ -7040,12 +7040,12 @@ const en = {
     setsList: 'Permission sets',
     setsFilter: 'Filter permission sets',
     setsEmptyTitle: 'No permission sets',
-    setsEmptyBody: 'No permission set is defined in this environment yet.',
+    setsEmptyBody: 'No permission set is defined in this system yet.',
     setsPick: 'Pick a permission set to see its users.',
     setsLoadFailed: 'Could not read the permission sets.',
     // objectstack#32537 — a permission set more than one package holds is listed once per holder.
     setsHolderPackage: 'Package {{package}}',
-    setsHolderEnvironment: 'This environment’s own set',
+    setsHolderEnvironment: 'This system’s own set',
     noMatch: 'Nothing matches the filter.',
     notFound: '"{{name}}" is not in this list.',
     retry: 'Try again',

@@ -170,7 +170,7 @@ export function CurrencyCodePicker({
         setOpen(false)
       }}
     >
-      <Check className={cn("mr-2 h-4 w-4", current === code ? "opacity-100" : "opacity-0")} />
+      <Check className={cn("me-2 h-4 w-4", current === code ? "opacity-100" : "opacity-0")} />
       {currencyCodeLabel(code, locale)}
     </CommandItem>
   )
@@ -191,7 +191,7 @@ export function CurrencyCodePicker({
           disabled={disabled}
         >
           <span className="truncate">{current ? currencyCodeLabel(current, locale) : labels.placeholder}</span>
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[240px] p-0">

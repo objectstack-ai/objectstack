@@ -85,7 +85,6 @@ import {
 } from '@objectstack/spec/ai';
 import { DelegationScopeViolationError, PermissionDeniedError } from './errors.js';
 import {
-  resolveOwnOrganizationRow,
   rowOrganizationId,
   seedCtx as organizationScopedCtx,
 } from './organization-scope.js';
@@ -93,19 +92,6 @@ import { GRANT_SET_NAME_FIELD, grantSetNameOf } from './grant-permission-set-nam
 import { isReservedIdentityName } from './objects/reserved-identity-names.js';
 
 const SYSTEM_CTX = { isSystem: true } as const;
-/**
- * Max by-name candidates read when resolving a scope's business-unit anchor.
- *
- * `sys_business_unit.name` carries NO uniqueness — the object's only unique
- * index is `(code, organization_id)` — so under a walled posture two
- * organizations may each hold a unit called `sales`. A `limit: 1` read
- * therefore answers "whichever row the driver ordered first", which is an id
- * ordering and not an organization. The anchor read asks for a small page of
- * candidates instead and {@link resolveOwnOrganizationRow} picks the caller's
- * own row out of it; a driver that honours the tenant scope has already
- * removed most of the others.
- */
-const ANCHOR_CANDIDATE_LIMIT = 50;
 /** Max BU-tree depth walked when expanding a scope subtree (safety bound). */
 const MAX_TREE_DEPTH = 32;
 /** [ADR-0091 D3] Default self-delegation ceiling: 30 days. A "temporary"
@@ -524,6 +510,17 @@ interface ScopeViolation {
 
 function outsideScope(reason: string): ScopeViolation {
   return { reason };
+}
+
+/**
+ * A {@link ScopeViolation} for a unit or a user outside the subtree of `s`. A
+ * scope that covers no unit answers one reason, naming what to repair, whatever
+ * left it without one.
+ */
+function outsideSubtree(s: Pick<HeldScope, 'scope' | 'subtree'>, reason: string): ScopeViolation {
+  return outsideScope(s.subtree.size > 0
+    ? reason
+    : `the scope's business unit '${s.scope.businessUnit}' does not resolve to exactly one business unit of the active organization`);
 }
 
 /** The refusal for an assignment or direct-grant write the held scopes all rejected. */
@@ -1118,8 +1115,8 @@ export class DelegatedAdminGate {
     }));
 
     // Placement needs `manageAssignments` — a scope without it is an
-    // allowlist that places nobody.
-    const placing = held.filter((h) => h.scope.manageAssignments);
+    // allowlist that places nobody — and a unit to place into.
+    const placing = held.filter((h) => h.scope.manageAssignments && h.subtree.size > 0);
     const placeableBusinessUnitIds = [...new Set(placing.flatMap((h) => [...h.subtree]))];
 
     // A position is assignable when it distributes a set and at least ONE
@@ -1812,7 +1809,7 @@ export class DelegatedAdminGate {
         if (t.next) {
           if (!buId) return 'the assignment has no business_unit_id anchor — delegated assignments must target your subtree (ADR-0090 Addendum)';
           if (!s.subtree.has(String(buId))) {
-            return outsideScope(mayName(t, 'next', 'business_unit_id')
+            return outsideSubtree(s, mayName(t, 'next', 'business_unit_id')
               ? `business unit '${buId}' is outside the delegated subtree`
               : "the assignment's business unit is outside the delegated subtree");
           }
@@ -1823,7 +1820,7 @@ export class DelegatedAdminGate {
           const prevBu = t.prev.business_unit_id ?? null;
           if (!prevBu) return 'the existing assignment is unanchored (no business_unit_id) — only a tenant admin may modify it';
           if (!s.subtree.has(String(prevBu))) {
-            return outsideScope(mayName(t, 'prev', 'business_unit_id')
+            return outsideSubtree(s, mayName(t, 'prev', 'business_unit_id')
               ? `the existing assignment's business unit '${prevBu}' is outside the delegated subtree`
               : "the existing assignment's business unit is outside the delegated subtree");
           }
@@ -1856,7 +1853,7 @@ export class DelegatedAdminGate {
         if (judgesUser) {
           if (!targetUserId) return 'the assignment names no target user';
           if (![...userBUs].some((bu) => s.subtree.has(bu))) {
-            return outsideScope(mayName(t, t.next ? 'next' : 'prev', 'user_id')
+            return outsideSubtree(s, mayName(t, t.next ? 'next' : 'prev', 'user_id')
               ? `target user '${targetUserId}' is outside the delegated subtree`
               : "the assignment's target user is outside the delegated subtree");
           }
@@ -1864,7 +1861,7 @@ export class DelegatedAdminGate {
         if (fromHolder) {
           if (!fromHolder.userId) return 'the existing assignment names no target user — only a tenant admin may move it';
           if (![...fromHolder.units].some((bu) => s.subtree.has(bu))) {
-            return outsideScope(fromHolder.named
+            return outsideSubtree(s, fromHolder.named
               ? `target user '${fromHolder.userId}' is outside the delegated subtree`
               : "the assignment's target user is outside the delegated subtree");
           }
@@ -1965,7 +1962,7 @@ export class DelegatedAdminGate {
         // and one set of details for all of them, whether or not the target
         // exists or holds a membership.
         if (![...userBUs].some((bu) => s.subtree.has(bu))) {
-          return outsideScope(userNamed
+          return outsideSubtree(s, userNamed
             ? `target user '${targetUserId}' is outside the delegated subtree`
             : "the grant's target user is outside the delegated subtree");
         }
@@ -1974,7 +1971,7 @@ export class DelegatedAdminGate {
         if (fromHolder) {
           if (!fromHolder.userId) return 'the existing grant names no target user — only a tenant admin may move it';
           if (![...fromHolder.units].some((bu) => s.subtree.has(bu))) {
-            return outsideScope(fromHolder.named
+            return outsideSubtree(s, fromHolder.named
               ? `target user '${fromHolder.userId}' is outside the delegated subtree`
               : "the grant's target user is outside the delegated subtree");
           }
@@ -2037,8 +2034,10 @@ export class DelegatedAdminGate {
     if (!carried) return null;
     // NOTE: containment needs resolved subtrees — checked synchronously against
     // the pre-resolved held scopes. Grant paths compare conservatively by
-    // definition (name + flags + allowlist).
+    // definition (name + flags + allowlist). A scope that covers no unit
+    // approves nothing, so it contains no scope either.
     for (const s of held) {
+      if (s.subtree.size === 0) continue;
       if (this.definitionContainsStrictly({ ...s.scope, allowed: s.allowed }, carried, setRowOrDef.assignableHolders)) return null;
     }
     return `granting ${unnamed ?? `set '${setRowOrDef.name ?? '?'}'`} would hand out an adminScope not strictly contained by yours`;
@@ -2125,23 +2124,13 @@ export class DelegatedAdminGate {
    * BU name → covered BU-id set (root + descendants when includeSubtree),
    * resolved INSIDE the caller's own organization.
    *
-   * The name is not a unique key (`ANCHOR_CANDIDATE_LIMIT`), so two things
-   * narrow the read, and they are not redundant:
-   *
-   * 1. the read carries the caller's organization, so `applyTenantScope`
-   *    composes a predicate instead of returning early on a bare
-   *    `{ isSystem: true }`;
-   * 2. the candidates that come back are reduced to the caller's OWN row by
-   *    {@link resolveOwnOrganizationRow}. That arm is load-bearing on its own:
-   *    a driver with no native tenant scoping returns every organization's
-   *    rows, organization-less ones included (the SQL driver's NULL arm, which
-   *    also returned organization-less rows, is retired — ADR-0131 D8), and an
-   *    organization-less business unit is invalid state
-   *    (`organization-scope.ts`), so neither class may answer a delegation
-   *    boundary.
-   *
-   * Fail closed on both axes: a name that resolves to no row of the caller's
-   * own organization approves nothing, exactly as a misconfigured scope does.
+   * The name must be one unit of that organization, inactive units included:
+   * held by none or by several, it covers nothing. `sys_business_unit.name` is
+   * not a unique key, so the read asks for two rows. It names the organization
+   * in its `where` as well as in its context, so the answer is complete on a
+   * driver with no native tenant scoping too, and the row that comes back must
+   * still be stamped with it (`organization-scope.ts`). Fail closed: a read
+   * that fails covers nothing.
    * `organizationId` is required: a context that names no organization holds
    * no scope ({@link resolveHeldScopes}) and never reaches this read, so every
    * by-name read here carries the caller's organization.
@@ -2156,14 +2145,12 @@ export class DelegatedAdminGate {
     let root: any = null;
     try {
       const roots = await ql.find('sys_business_unit', {
-        where: { name: businessUnitName },
-        limit: ANCHOR_CANDIDATE_LIMIT,
+        where: { name: businessUnitName, organization_id: organizationId },
+        limit: 2,
         context: organizationScopedCtx(organizationId),
       });
-      root = resolveOwnOrganizationRow(Array.isArray(roots) ? roots : [], organizationId).own;
+      if (Array.isArray(roots) && roots.length === 1 && rowOrganizationId(roots[0]) === organizationId) root = roots[0];
     } catch { root = null; }
-    // Unresolvable, or resolvable only in another organization → approves
-    // nothing (fail closed).
     if (!root?.id) return new Set<string>();
     if (!includeSubtree) return new Set<string>([String(root.id)]);
     // The subtree is bounded to the caller's organization, the one the root

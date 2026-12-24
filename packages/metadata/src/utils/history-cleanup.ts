@@ -30,8 +30,8 @@ function executionPinnedTypes(): string[] {
 /**
  * [ADR-0150 D3/D4, #43375] The types whose versions are counted per package:
  * the types stored per `(package, name)` (`PACKAGE_SLOTTED_STORE_TYPES`), and
- * `dashboard`, `report`, `app`, `page`, `hook`, `book` and `analytics_cube`,
- * which `sys_metadata` keeps one row per package for as well. The list is the
+ * those the metadata service keeps by name (`dashboard`, `doc`, `view` and
+ * more), which `sys_metadata` keeps one row per package for as well. The list is the
  * spec's `PACKAGE_ADDRESSED_HISTORY_META_TYPES`, the types whose history and
  * rollback answer per package, ⛔ never a second one here.
  */

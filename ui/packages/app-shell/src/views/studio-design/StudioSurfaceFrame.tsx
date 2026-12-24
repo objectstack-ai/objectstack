@@ -7,13 +7,17 @@
  * Save, the title row, the right slot), the two columns — the left menu with
  * its top rows, and the page beside it in the pillars host — the strips above
  * them, the right slot's mount, the review sheet and the command palette. It
- * holds no state: every value is the surface's, and the page is `children`.
+ * holds no state: every value is the surface's (the connection notice reads
+ * the data adapter's state), and the page is `children`.
  */
 
 import * as React from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 import { cn } from '@object-ui/components';
+import { useAdapter } from '@object-ui/react';
 import { CONSOLE_FULL_HEIGHT } from '../../layout/chromeBannerHost.js';
+import { ConnectionBanner } from '../../layout/ConnectionBanner.js';
+import { useAdapterConnectionState } from '../../layout/useAdapterConnectionState.js';
 import { StudioTitleRowProvider } from './studioTitleRow.js';
 import { StudioRightSlotContext } from './studioRightSlotState.js';
 import { STUDIO_ACCENT, STUDIO_PILLARS_HOST } from './studio-tokens.js';
@@ -113,6 +117,7 @@ export function StudioSurfaceFrame({
   titleRowSave,
   children,
 }: StudioSurfaceFrameProps): React.ReactElement {
+  const connectionState = useAdapterConnectionState(useAdapter());
   const page = (
     <StudioMenuDataProvider segment={scopeSegment}>
     <SurfaceDeepLinkProvider onRequest={requestSurface}>
@@ -150,6 +155,10 @@ export function StudioSurfaceFrame({
               navigate={shellNavigate}
             />
           )}
+
+          {/* objectstack#44285 — Studio mounts outside `ConsoleLayout`, so the
+              console's connection notice is drawn here, at every width. */}
+          <ConnectionBanner state={connectionState} />
 
           {retiredLanding && (
             <StudioInterfacesRetiredNotice

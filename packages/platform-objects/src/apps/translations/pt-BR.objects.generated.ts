@@ -1784,7 +1784,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Nome",
-        help: "O nome da visualização de calendário quando o link foi criado; os aplicativos de calendário o mostram como nome do calendário."
+        help: "O nome da visualização de calendário no idioma da pessoa a quem este link pertence; os aplicativos de calendário o mostram como nome do calendário."
       },
       object_name: {
         label: "Objeto",

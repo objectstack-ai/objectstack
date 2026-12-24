@@ -983,6 +983,9 @@ importers:
       '@objectstack/observability':
         specifier: workspace:*
         version: link:../observability
+      '@objectstack/platform-objects':
+        specifier: workspace:*
+        version: link:../platform-objects
       '@objectstack/rest':
         specifier: workspace:*
         version: link:../rest
@@ -1002,9 +1005,6 @@ importers:
       '@objectstack/driver-sql':
         specifier: workspace:*
         version: link:../drivers/driver-sql
-      '@objectstack/platform-objects':
-        specifier: workspace:*
-        version: link:../platform-objects
       '@objectstack/plugin-security':
         specifier: workspace:*
         version: link:../plugins/plugin-security
@@ -3121,6 +3121,9 @@ importers:
       '@objectstack/plugin-auth':
         specifier: workspace:*
         version: link:../../plugins/plugin-auth
+      '@objectstack/service-cluster':
+        specifier: workspace:*
+        version: link:../service-cluster
       '@objectstack/spec':
         specifier: workspace:*
         version: link:../../spec
@@ -3146,9 +3149,6 @@ importers:
       '@objectstack/service-cache':
         specifier: workspace:*
         version: link:../service-cache
-      '@objectstack/service-cluster':
-        specifier: workspace:*
-        version: link:../service-cluster
       '@objectstack/service-cluster-redis':
         specifier: workspace:*
         version: link:../service-cluster-redis
