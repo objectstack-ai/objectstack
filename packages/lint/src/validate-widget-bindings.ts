@@ -8,6 +8,11 @@ import { walkFilterFieldKeys } from './filter-walk.js';
 import { judgeCompareWindowKeys, DASHBOARD_COMPARE_DATE_KEY_UNDECLARED } from './validate-widget-bindings.compare-window.js';
 import { judgeFilterFieldType } from './validate-widget-bindings.filter-field-type.js';
 import {
+  resolvesToVirtualField,
+  virtualFilterKeyAccount,
+  type VirtualFieldPath,
+} from './validate-list-view-field-refs.js';
+import {
   describeFieldPathVerdict,
   indexObjectGraph,
   isUnjudgeable,
@@ -176,6 +181,11 @@ import type { UserTextParams } from './finding-user-text.js';
  *   to no column on the bound dataset's object graph and names no dimension of
  *   that dataset — or it names one of the dataset's MEASURES, which no filter
  *   can key (#30006; {@link judgeDatasetFilterKeys}).
+ * - `widget-filter-field-virtual` (#44429) — that key resolves to a field
+ *   computed on read (`formula`). It has no column, so the dataset query
+ *   answers `400 INVALID_FIELD` (#44367) and the widget never shows a number.
+ *   `dashboard-filter-field-virtual` is the same verdict on the effective field
+ *   of a dashboard filter, whatever the filter's type.
  * - `widget-filter-field-not-included` — that key RESOLVES, but its relationship
  *   prefix is not declared in the dataset's `include`, so ADR-0021 compiles no
  *   join for it and the column is out of the query's reach.
@@ -474,6 +484,8 @@ export const WIDGET_LEGACY_ANALYTICS_UNRENDERABLE = 'widget-legacy-analytics-unr
  */
 export const DASHBOARD_WITHOUT_WIDGETS = 'dashboard-without-widgets';
 export const DASHBOARD_FILTER_FIELD_UNKNOWN = 'dashboard-filter-field-unknown';
+/** [#44429] The effective field resolves, but is computed on read (`formula`), so no query can filter by it. */
+export const DASHBOARD_FILTER_FIELD_VIRTUAL = 'dashboard-filter-field-virtual';
 export const DASHBOARD_FILTER_FIELD_UNPROVISIONED = 'dashboard-filter-field-unprovisioned';
 /**
  * [#14275] A dashboard filter's effective field resolves, but its relationship
@@ -488,6 +500,8 @@ export const DASHBOARD_FILTER_FIELD_NOT_INCLUDED = 'dashboard-filter-field-not-i
 export const DASHBOARD_FILTER_BINDING_UNKNOWN = 'dashboard-filter-binding-unknown';
 /** [#14148] A key of the widget's OWN `filter` that resolves to no column. */
 export const WIDGET_FILTER_FIELD_UNKNOWN = 'widget-filter-field-unknown';
+/** [#44429] A widget filter key that resolves to a field computed on read (`formula`). */
+export const WIDGET_FILTER_FIELD_VIRTUAL = 'widget-filter-field-virtual';
 /** [#14148] A widget filter key whose relationship prefix is not in `include`. */
 export const WIDGET_FILTER_FIELD_NOT_INCLUDED = 'widget-filter-field-not-included';
 /** [#14148] `options.sortBy` names nothing this widget selects. */
@@ -1069,6 +1083,16 @@ export type DatasetFilterKeyVerdict =
     column?: string;
     message: string;
   }
+  /** [#44429] The key resolves to a field computed on read (`formula`), which has no column to filter on. */
+  | {
+    kind: 'virtual';
+    field: string;
+    path: string;
+    /** The resolved leaf, for {@link virtualFilterKeyAccount}. */
+    resolved: VirtualFieldPath;
+    /** {@link dimensionNamesakePath}'s answer for the key. */
+    namesake?: string;
+  }
   /** The key resolves, but its relationship prefix is not in the dataset's `include`. */
   | {
     kind: 'not-included';
@@ -1083,9 +1107,10 @@ export type DatasetFilterKeyVerdict =
  * [#14148, #29900] Judge every field KEY of a filter that is ANDed into a
  * dataset's query as `runtimeFilter` — a dashboard widget's own `filter`, and a
  * report's (or a joined block's) `runtimeFilter` — against that dataset's object
- * graph. The two clauses are the dataset rule's, one level down: existence
- * (`unknown`), then joinability (`not-included`, an undeclared relationship
- * prefix the compiler's `assertDeclared` never sees).
+ * graph. The clauses are the dataset rule's, one level down: existence
+ * (`unknown`), then storage (`virtual`, a field computed on read, #44429), then
+ * joinability (`not-included`, an undeclared relationship prefix the compiler's
+ * `assertDeclared` never sees).
  *
  * [#30006] One accept set for both callers' bare keys, so the two positions
  * cannot drift: a field of the object (authored or registry-injected) first —
@@ -1158,7 +1183,20 @@ export function judgeDatasetFilterKeys(
       return;
     }
 
-    // The key RESOLVES. Second clause: ADR-0021 joins ONLY declared paths, and
+    // [#44429] The key RESOLVES to a field with no column. Before the `include`
+    // clause: declaring the prefix would not make such a field filterable.
+    if (resolvesToVirtualField(verdict)) {
+      out.push({
+        kind: 'virtual',
+        field,
+        path: at,
+        resolved: verdict,
+        namesake: dimensionNamesakePath(graph, dataset, field),
+      });
+      return;
+    }
+
+    // Third clause: ADR-0021 joins ONLY declared paths, and
     // the compiler's `assertDeclared` never sees a `runtimeFilter` — so an
     // undeclared prefix is a real defect with no runtime door in front of it.
     const cut = field.lastIndexOf('.');
@@ -1168,6 +1206,21 @@ export function judgeDatasetFilterKeys(
     out.push({ kind: 'not-included', field, path: at, object, prefix, included });
   });
   return out;
+}
+
+/**
+ * [#44429] The field path of the dataset dimension named exactly as filter key
+ * `key` is, when that path is another, stored field. The dataset door reads a
+ * bare key as the object's field first, so a formula `expires_on` beside a
+ * dimension `expires_on` over `batch.expires_on` is refused, and the path is
+ * what the author meant. The server's refusal offers the same path (#44367).
+ */
+export function dimensionNamesakePath(graph: ObjectGraph, dataset: AnyRec, key: string): string | undefined {
+  if (typeof dataset.object !== 'string') return undefined;
+  const path = recordsOf(dataset.dimensions).find((d) => d.name === key)?.field;
+  if (typeof path !== 'string' || path === key) return undefined;
+  const verdict = resolveFieldPath(graph, dataset.object, path);
+  return verdict?.kind === 'ok' && !resolvesToVirtualField(verdict) ? path : undefined;
 }
 
 /**
@@ -1546,7 +1599,27 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
               continue;
             }
 
-            // The field RESOLVES. A date filter (the built-in `dateRange`, or a
+            // [#44429] The field RESOLVES, but is computed on read: whatever the
+            // filter's type, the engine refuses the query. Before the type
+            // clauses, whose verdict ("reads zero") is not what happens here.
+            if (resolvesToVirtualField(verdict)) {
+              const target = dimensionNamesakePath(graph, dataset, field) ?? '<stored field>';
+              push({
+                severity: 'error',
+                rule: DASHBOARD_FILTER_FIELD_VIRTUAL,
+                message:
+                  `${provenance}it is a \`${verdict.meta.type}\` field with no stored column, so the engine ` +
+                  `refuses the widget's query (400 INVALID_FIELD)`,
+                hint: eff.explicit
+                  ? `Point filterBindings: { ${def.name}: '${target}' }, or opt out with ` +
+                    `filterBindings: { ${def.name}: false }.`
+                  : `Set filterBindings: { ${def.name}: false } on this widget to opt out, or re-target with ` +
+                    `filterBindings: { ${def.name}: '${target}' }.`,
+              });
+              continue;
+            }
+
+            // A date filter (the built-in `dateRange`, or a
             // `globalFilters` entry of `type: 'date'`) compares it against a
             // date window, so a leaf whose declared type holds no date (a select,
             // number or relationship column) matches no row and the widget
@@ -1692,6 +1765,20 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
             path: verdict.path,
             message: verdict.message,
             hint: measureFilterKeyFix(verdict),
+          });
+          continue;
+        }
+        if (verdict.kind === 'virtual') {
+          push({
+            severity: 'error',
+            rule: WIDGET_FILTER_FIELD_VIRTUAL,
+            path: verdict.path,
+            ...virtualFilterKeyAccount(
+              verdict.resolved,
+              verdict.field,
+              'the widget\'s query (400 INVALID_FIELD)',
+              verdict.namesake,
+            ),
           });
           continue;
         }
