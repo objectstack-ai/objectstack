@@ -40,14 +40,14 @@ Each tool's description is the authority on its arguments and reply.
 ## 2. Read what exists
 
 - `list_metadata_items` for each type you will write, then `get_metadata_item`
-  for every item you will change or name. `describe_object` reads an object's
-  fields where listed.
+  for every item you will change or name (a view's object). `describe_object`
+  reads an object's fields where listed.
 - Only an `app` item's `navigation` opens objects, boards and dashboards to a
   person. A new app needs its `app` item, whose `navigation` reaches each.
-  Adding one to an existing app: add its entry, or report that you did not.
-  A field or flow change leaves navigation alone.
+  Adding one to an existing app: add its entry, or report you did not. A
+  field or flow change leaves navigation alone.
 - Change an item by reading it whole, editing that and saving it whole.
-  Reuse the names that exist, their namespace prefix included; never guess one.
+  Reuse existing names, namespace prefix included; never guess one.
 - A save names a package: for an item you change, the one its list entry
   names. A new item's save without one is refused with the writable packages
   listed: use the only one, or ask which of several.
