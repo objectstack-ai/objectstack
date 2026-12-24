@@ -390,8 +390,8 @@ const org = await client.packages.ensureOrganizationCustomization();
 ```
 
 `ensureOrganizationCustomization()` takes no argument: the package's id, namespace and
-name are the platform's. The package takes positions and permission sets only. Its row in
-`packages.list()` and `packages.get()` serves `admittedTypes: ['position', 'permission']`
+name are the platform's. The package takes positions, permission sets and views only. Its row in
+`packages.list()` and `packages.get()` serves `admittedTypes: ['position', 'permission', 'view']`
 and `disableable: false`, `uninstallable: false`, and `disable`, `uninstall` and `duplicate`
 on it are refused `409 RESOURCE_CONFLICT`; read those verdicts from the row, never from the
 id. A save, move-in or rollback of another type into it is refused

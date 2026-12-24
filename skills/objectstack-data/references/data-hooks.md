@@ -6,8 +6,6 @@
 - [Hook Context API](#hook-context-api) · [Common Patterns](#common-patterns) · [Registration Methods](#registration-methods)
 - [Best Practices](#best-practices) · [Error Handling](#error-handling) · [References](#references)
 
-`check:skill-examples` skips the unmarked blocks: fragments and shapes.
-
 ---
 
 ## Core Concepts
@@ -54,7 +52,7 @@
 ## Hook Definition Schema
 
 Every hook must conform to `HookSchema`. Author it with `defineHook()`, not a
-bare `: Hook` literal (the same rule as `defineDatasource`): it validates when the
+bare `: Hook` literal: it validates when the
 module is imported, so constraint-level mistakes an annotation can't catch — a
 non-`snake_case` `name`, a misspelled key routed through a spread — fail while you
 author, not at deploy, and the export carries defaults already materialized.
@@ -127,9 +125,12 @@ condition: P`previous.done != true && record.done == true`
 **`beforeFind` / `afterFind` carry no row:** `record` is the read's request and
 `previous` is unbound. Only `record.ast` (the query) and `record.options` (the
 caller's options) evaluate, on any target if every event is a read event; on a
-hook also listing a write event they are judged as the object's fields. A member
-the read did not set (no limit) faults, under `!= null` too: guard it with
-`has(...)` (`has(record.ast.limit) && record.ast.limit > 1000`).
+hook also listing a write event they are judged as the object's fields. Every
+read sets `record.ast` and `record.ast.object`. Any other step, `record.options`
+too, faults when the read left it out, under `!= null` too: build and publish
+refuse it without one `has(...)` per step
+(`has(record.ast.limit) && record.ast.limit > 1000`;
+`has(record.options) && has(record.options.limit) && …`).
 Any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
@@ -286,8 +287,7 @@ token the message names, or remove the call. The rule reads a call on `ctx`,
 on a local bound once to it (`const log = ctx.log`) or on a handle bound once
 to `.object(…)`; one spelled another way **throws inside the VM** —
 `capability '<token>' not granted to hook '<name>' …` — which surfaces as a
-hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`) are
-exactly seven:
+hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`):
 
 | Token | Unlocks |
 |:-|:-|
@@ -310,7 +310,7 @@ The body's VM is **not** Node:
 - **Available:** standard JS built-ins — `Date`, `Math`, `JSON`, `Object`,
   `Array`, `String`, `Number`, `RegExp`, `Map`, `Set`, `Promise`, `parseInt`,
   `encodeURIComponent`, … — plus `ctx.*` and `await`.
-- **Not available** (verified absent from the QuickJS heap): `console` (use
+- **Not available:** `console` (use
   `ctx.log`), `fetch`, `setTimeout` / `setInterval`, `URL`,
   `TextEncoder` / `TextDecoder`, `structuredClone`, `atob` / `btoa`, `require`,
   Node modules, the filesystem.

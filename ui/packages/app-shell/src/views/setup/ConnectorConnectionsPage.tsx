@@ -253,7 +253,6 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
       busy = true;
       const closed = current.window.closed;
       void fetchConnection(current.name).then((read) => {
-        busy = false;
         if (cancelled) return;
         // The server moves `connectedAt` only when it stores a connect, and keeps it when it then
         // marks the connection `reconnect_required`: a reconnect's old refusal still reads `before`.
@@ -261,7 +260,11 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
         const connected = stored === 'connected';
         const refused = stored === 'reconnect_required';
         const expired = Date.now() > deadline;
-        if (!connected && !refused && !closed && !expired) return;
+        if (!connected && !refused && !closed && !expired) {
+          busy = false;
+          return;
+        }
+        // The wait is over. `busy` stays set: the interval runs until React cleans this effect up.
         if (!current.window.closed) current.window.close();
         setWaiting(null);
         if (connected) {
@@ -292,8 +295,12 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
         busy = true;
         const expired = Date.now() > check.until;
         const { outcome, connection, descriptor } = await checkStoredConnection(check.name, check.instanceBefore);
-        busy = false;
-        if (cancelled || (outcome === 'open' && !expired)) return;
+        if (cancelled) return;
+        if (outcome === 'open' && !expired) {
+          busy = false;
+          return;
+        }
+        // The check is settled. `busy` stays set: the interval runs until React cleans this effect up.
         applyConnection(check.name, connection, descriptor);
         setChecking((cur) => cur.filter((c) => c !== check));
         // Every other end is said by the row: "Reconnect required", or "Connected" beside why it does not work.

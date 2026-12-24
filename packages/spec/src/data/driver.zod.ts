@@ -188,10 +188,8 @@ const capRemoved = (key: string, mechanism: string) =>
  *   sends the lock request on a predicate delete's matched-row read only when
  *   the bit is set and the read runs inside a transaction.
  * - `atomicIncrement` — opt-IN for `incrementById()`: the engine sends an
- *   update's `increment` option there, on a driver that declares `lockRows` as
- *   well and in a transaction that reaches it, and otherwise refuses it:
- *   `NOT_IMPLEMENTED` / 501, or, inside a transaction of another datasource,
- *   the answers `UpdateIncrementOptions` lists. A bit and not method presence,
+ *   update's `increment` option there when the bit is set, and refuses it
+ *   (`NOT_IMPLEMENTED` / 501) when it is not. A bit and not method presence,
  *   because one class serves databases that can and databases that cannot.
  * - `zonedDateBucketing` — opt-IN for a non-UTC reference zone on a date
  *   bucket of `aggregate()` (ADR-0053 Phase 2 D2 as amended): the engine ANDs
@@ -454,9 +452,11 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * the bounds, as ONE atomic change: no other writer comes in between.
    *
    * The bit speaks for the member alone. For an update's `increment` the engine
-   * also locks the row, so that hooks and rules judge the number that is stored:
-   * it needs {@link lockRows} on this driver and a transaction that reaches it,
-   * the caller's or one the engine opens. Without them it refuses the update.
+   * also keeps the number that hooks and rules judge the one that is stored. It
+   * locks the row where the driver declares {@link lockRows} and a transaction
+   * reaches it, the caller's or one the engine opens. Elsewhere it hands the
+   * judged number to `incrementById()` as a `where`, so the member must compare
+   * and write in the same atomic change.
    *
    * ⛔ Not a way to say "the method exists": a class that serves several
    * databases inherits the method where it refuses (SQL Server and Oracle on
@@ -466,7 +466,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * Optional; absence means `false`: an update carrying `increment` is refused,
    * never turned into a read and a write.
    */
-  atomicIncrement: z.boolean().optional().describe('`incrementById()` changes a number by an amount, with bounds, as one atomic change. An update with `increment` also needs `lockRows` and a transaction (absence = false: the engine refuses that update, NOT_IMPLEMENTED / 501)'),
+  atomicIncrement: z.boolean().optional().describe('`incrementById()` changes a number by an amount, with bounds and a condition, as one atomic change. The engine locks the row as well where `lockRows` and a transaction allow it, and otherwise compares (absence = false: an update with `increment` is refused, NOT_IMPLEMENTED / 501)'),
 
   /**
    * `aggregate()` buckets a date `groupBy` item on the calendar of a named

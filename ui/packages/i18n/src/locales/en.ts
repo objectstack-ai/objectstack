@@ -1675,6 +1675,16 @@ const en = {
     readonlyTooltip: 'System view — defined in code, read-only.',
     malformedFilter: 'This view’s filter is malformed, so no records are shown: the {{subject}} condition cannot be applied.',
     exportNotPermitted: 'You don\u2019t have permission to export these records. Contact your administrator if you think you should be able to.',
+    // An export of related columns: some of their objects may be read but not exported.
+    exportColumnsLeftOut: 'The exported file leaves out {{columns}}. You don\u2019t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
+    exportColumnsNotPermitted: 'You don\u2019t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+    // The same, where the object's own settings switch its export off. Said with a file made and without one.
+    exportColumnsSwitchedOff: 'These columns can\u2019t be exported: {{columns}}. The records they come from are not open to export.',
+    // The same, where there is nothing to write: the related record has no such field any more, or it is one no export serves.
+    exportColumnsNotServed: 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can\u2019t be exported. Hide or remove these columns to stop seeing this message.',
+    exportColumnsNothingToWrite: 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can\u2019t be exported. Hide or remove them, show at least one other column, and export again.',
+    // Around the sentences above when no file was made. `reasons` is one or more of them.
+    exportNoFile: 'No file was exported. {{reasons}}',
     // objectui#11605 — an object-bound block whose node names its object in
     // neither place (no own key, no `dataSource.object`). `{{property}}` is the
     // block's object key (`objectName`), interpolated and never translated; the
@@ -3411,7 +3421,7 @@ const en = {
       connectionStalled: 'Still working…',
       connectionOffline: 'Connection lost — reconnecting…',
       unavailableTitle: 'AI assistant unavailable',
-      unavailableDescription: "This deployment doesn't have an AI assistant enabled. Everything else works as usual.",
+      unavailableDescription: "This account can't use the AI assistant: an administrator hasn't given it access, or AI isn't enabled on this system. Everything else works as usual.",
       unavailableError: "Couldn't reach the AI service. It may be temporarily offline — try again, or head back home.",
       unavailableErrorDesktop: "Couldn't reach the AI service. It may be temporarily offline — try again, or go back to the app start page.",
       unavailableRetry: 'Try again',
@@ -3706,6 +3716,7 @@ const en = {
       delete: 'Delete',
       deleteViewTitle: 'Delete view',
       deleteViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This cannot be undone.',
+      deleteDefaultViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This list opens on it by default. Without it, the list opens on "{{next}}" for everyone who has not pinned another view. This cannot be undone.',
       restoreFactory: 'Restore',
       restoreFactoryTitle: 'Restore factory version',
       restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and the name, pin and default changed here are removed.',
@@ -4797,6 +4808,33 @@ const en = {
       openListing: 'See it in the App Marketplace',
       otherWays: 'Or start another way',
       setup: 'Finish setting up your organization in System Settings',
+    },
+    // objectstack#39880 — the workbench's people directory (`WorkbenchPeoplePage.tsx`).
+    people: {
+      title: 'People',
+      search: 'Search name, department or email',
+      filterByUnit: 'Filter by department',
+      allUnits: 'All departments',
+      total: '{{count}} people',
+      total_one: '{{count}} person',
+      total_other: '{{count}} people',
+      name: 'Name',
+      unit: 'Department',
+      manager: 'Manager',
+      email: 'Email',
+      moreFailed: 'The next people could not be loaded.',
+      loadFailed: 'The directory could not be loaded.',
+      noMatch: 'Nobody matches “{{term}}”',
+      noMatchHint: 'Try another name, department or email address.',
+      empty: 'Nobody here yet',
+      notOffered: 'The directory is for colleagues only',
+      cardTitle: 'Colleague',
+      assignTask: 'Assign a task',
+      sendEmail: 'Send an email',
+      directReports: 'Direct reports',
+      reportsFailed: 'The direct reports could not be loaded.',
+      notListed: 'Not in the directory',
+      notListedHint: 'This person has left, or is not a colleague in this organization.',
     },
     // objectstack#39942 — the 「All apps」 panel's group of the platform's own apps (Setup, Studio).
     allApps: {
