@@ -4848,7 +4848,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packageAsk.continue': 'Continue',
   // objectstack#38149 — a create in an app that no package can take, said
   // instead of saving it outside every package.
-  'engine.packageAsk.systemApp.view': 'A shared view can’t be saved in a system app: it ships with the platform and has no package for your changes. Save it to My views instead, or add the view in one of your business apps.',
   'engine.packageAsk.systemApp.report': 'A report can’t be saved in a system app: it ships with the platform and has no package for your changes. Create the report in one of your business apps instead.',
   'engine.packageAsk.callerRefused': 'This can’t be saved in the app’s package for you: {reason}',
   // objectstack#38150 — the move door's console half: the "Loose" list's selection, the confirm step, the Packages page banner.

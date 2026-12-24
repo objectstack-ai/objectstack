@@ -302,19 +302,17 @@ export function usePackageCreateAsk(): {
 
 /**
  * objectstack#38149 — what a console create that no package could take says
- * (decisions Q-b of topic objectstack#37424, answered C): in a system app the
- * reason and where to go instead (My views for a view, a business app for
- * either), and for a caller the ensure door refuses, the door's own reason.
+ * (decisions Q-b of topic objectstack#37424, answered C): for a report in a
+ * system app the reason and where to go instead (a business app), and for a
+ * caller the ensure door refuses, the door's own reason. A view of a system
+ * app is saved (objectstack#42776), so only the report has the first text.
  * `null` for a cancelled ask, which says nothing.
  */
 export function runtimeCreateRefusalText(
   notSaved: { reason: 'cancelled' | 'system-app' | 'caller-refused'; message: string },
-  kind: 'view' | 'report',
   locale: string,
 ): string | null {
   if (notSaved.reason === 'cancelled') return null;
-  if (notSaved.reason === 'system-app') {
-    return t(kind === 'view' ? 'engine.packageAsk.systemApp.view' : 'engine.packageAsk.systemApp.report', locale);
-  }
+  if (notSaved.reason === 'system-app') return t('engine.packageAsk.systemApp.report', locale);
   return tFormat('engine.packageAsk.callerRefused', locale, { reason: notSaved.message });
 }
