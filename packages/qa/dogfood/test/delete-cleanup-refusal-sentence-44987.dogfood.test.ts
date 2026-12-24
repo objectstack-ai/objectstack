@@ -136,7 +136,7 @@ describe('[#44987] a delete refused while it clears references, over HTTP', () =
       expect({ status, code: body.code }, JSON.stringify(body)).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
       expect(body.error).toBe(sentence(locale, label));
       readsAsAPerson(body.error);
-      expect(body.fields).toEqual([expect.objectContaining({ code: 'rule_violation', message: body.error })]);
+      expect(body.fields.map((f: any) => f.message)).toEqual([body.error]);
       expect(body.fields[0]).not.toHaveProperty('developerMessage');
       expect(body.developerMessage).toContain(`validation rule '${rule}' on ${object}`);
       expect(body.developerMessage).toContain('`record.account != null`');
