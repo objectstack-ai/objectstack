@@ -94,7 +94,7 @@ import {
     type FlowStartRecordKeys,
 } from '../action-execution.js';
 // [#43185] The records a screen's answer names, read as the caller at resume.
-import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
+import { readPausedScreen, refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 // [#12156] ADR-0126 §7.1 clone — the whole-definition copy, the keys it must
 // not carry forward, the same-name refusal and the references notice.
 import {
@@ -5125,11 +5125,17 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // screen with, read in the caller's own scope, as the start
                 // doors read an action's: one the caller cannot read is their
                 // `404 RECORD_NOT_FOUND`. Last before the engine, so the run
-                // stays parked. A service that serves no screen declares none.
+                // stays parked. A service that serves no screen declares none;
+                // a store that cannot answer which screen it is refuses `503`.
                 if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
+                    const paused = await readPausedScreen(automationService, parts[2], deps.logger);
+                    if ('refusal' in paused) {
+                        const unread = await classifyResumeResult(deps, automationService, parts[2], paused.refusal);
+                        return { handled: true, response: deps.error(unread!.message, unread!.status, unread!.details) };
+                    }
                     try {
                         await refuseUnreadableScreenInput(
-                            await automationService.getSuspendedScreen(parts[2]),
+                            paused.screen,
                             signal.variables,
                             context?.executionContext,
                             (object, id) => callData(deps, context, 'get', { object, id }, context?.dataDriver, context?.environmentId, context?.executionContext),

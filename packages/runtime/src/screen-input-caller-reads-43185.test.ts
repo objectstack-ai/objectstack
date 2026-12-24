@@ -140,7 +140,7 @@ function boot() {
                 trigger: { type: 'manual', userId: run.ctx?.userId, object: run.ctx?.object, recordId: run.ctx?.record?.id },
             } : null;
         }),
-        getSuspendedScreen: vi.fn(async (runId: string) => {
+        getSuspendedScreen: vi.fn(async (runId: string, _options?: { strict?: boolean }): Promise<any> => {
             const run = runs.get(runId);
             return run?.status === 'paused' ? SCREENS[run.flowName] : null;
         }),
@@ -221,6 +221,25 @@ describe.each(DOORS)('[#43185] %s reads the records a screen\'s answer names as 
 
         expect(await resume(h, flow, runId, { article: MINE, note: 'x' })).toMatchObject({ status: 200 });
         expect(h.runs.get(runId)).toMatchObject({ status: 'completed', answer: { article: MINE, note: 'x' } });
+    });
+
+    it('a store that cannot say which screen the run is on is 503, and the answer never reaches the engine', async () => {
+        const h = boot();
+        const runId = await h.pause('resolve_system');
+        const read = h.automation.getSuspendedScreen.getMockImplementation()!;
+        // The engine's two readings of one outage: `null` by default, thrown under `strict`.
+        h.automation.getSuspendedScreen.mockImplementation(async (_id: string, options?: { strict?: boolean }) => {
+            if (options?.strict) throw new Error('connection refused at db.internal');
+            return null;
+        });
+
+        const refused = await resume(h, 'resolve_system', runId, { article: MINE });
+        expect(refused).toMatchObject({ status: 503, code: 'STORE_UNAVAILABLE' });
+        expect(refused.message).not.toContain('db.internal');
+        expect(h.automation.resume).not.toHaveBeenCalled();
+
+        h.automation.getSuspendedScreen.mockImplementation(read);
+        expect(await resume(h, 'resolve_system', runId, { article: MINE })).toMatchObject({ status: 200 });
     });
 
     it('a hidden record and an id naming nothing are one answer', async () => {

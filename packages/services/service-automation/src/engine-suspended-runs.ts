@@ -242,14 +242,16 @@ export class SuspendedRunsModule {
     }
 
     /** The body of `AutomationEngine#getSuspendedScreen`; the method's docblock there is its contract. */
-    async getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        let run = await this.loadSuspendedRun(runId);
+    async getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
+        const load = (id: string): Promise<SuspendedRun | null> =>
+            options?.strict ? this.loadSuspendedRunStrict(id) : this.loadSuspendedRun(id);
+        let run = await load(runId);
         // A run that waits for a run it called shows what THAT run waits on,
         // read from its own pause: the screen on this row is the one the call
         // first paused at.
         for (const seen = new Set<string>(); run?.correlation?.startsWith('subflow:') && !seen.has(run.runId); ) {
             seen.add(run.runId);
-            const called: SuspendedRun | null = await this.loadSuspendedRun(run.correlation.slice('subflow:'.length));
+            const called: SuspendedRun | null = await load(run.correlation.slice('subflow:'.length));
             if (!called) break;
             run = called;
         }

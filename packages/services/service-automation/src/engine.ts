@@ -2638,10 +2638,13 @@ export class AutomationEngine implements IAutomationService {
      * Best-effort by design: a store outage reads as "no such run" (`null`),
      * matching the 404 this backs. A caller that must distinguish "gone" from
      * "unknown" before writing anything wants {@link hasSuspendedRun}, which
-     * throws instead.
+     * throws instead, or `options.strict` here ([#43185], as {@link getRun}
+     * takes it): then the store's failure is thrown, on this run's row and on
+     * a called run's, so a resume door that reads an answer against the screen
+     * never takes an unread pause for one with no screen.
      */
-    getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        return this.suspension.getSuspendedScreen(runId);
+    getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
+        return this.suspension.getSuspendedScreen(runId, options);
     }
 
     // ── DAG Traversal Core ──────────────────────────────────

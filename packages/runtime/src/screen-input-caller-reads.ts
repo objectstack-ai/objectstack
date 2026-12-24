@@ -34,7 +34,7 @@
  * (`action-execution.ts`).
  */
 
-import type { ScreenSpec } from '@objectstack/spec/contracts';
+import type { AutomationResult, ScreenSpec } from '@objectstack/spec/contracts';
 
 import {
     actionParamCallerReads,
@@ -83,4 +83,39 @@ export async function refuseUnreadableScreenInput(
     // Every input declares its own type and object, so no field is resolved.
     const reads = await actionParamCallerReads({ params: inputs }, undefined, '', values, async () => undefined);
     refuseUndeliveredActionParams(await loadActionParamCallerReads(reads, readRecord), executionContext);
+}
+
+/**
+ * The screen `runId` is paused on, for a resume door that reads the answer
+ * against it: `null` when the pause shows none.
+ *
+ * Asked with the engine's `strict`, so a suspended-run store that cannot be
+ * read is a refusal and never "no screen", which would hand the answer's ids on
+ * unread. The refusal is the engine's own `STORE_UNAVAILABLE` result, for the
+ * door to answer through `classifyResumeResult` (`503`, the run left as it is)
+ * as it answers the same outage found by the resume itself.
+ */
+export async function readPausedScreen(
+    automation: {
+        getSuspendedScreen?(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null>;
+    },
+    runId: string,
+    logger: { error(message: string, error?: Error, meta?: Record<string, unknown>): void } | undefined,
+): Promise<{ screen: ScreenSpec | null } | { refusal: AutomationResult }> {
+    try {
+        return { screen: (await automation.getSuspendedScreen?.(runId, { strict: true })) ?? null };
+    } catch (err) {
+        (logger ?? console).error(
+            `[automation] the screen run '${runId}' is paused on could not be read, so its answer was refused; the run `
+                + 'is left as it is and the resume can be retried once the store is available',
+            err instanceof Error ? err : new Error(String(err)),
+        );
+        return {
+            refusal: {
+                success: false,
+                code: 'STORE_UNAVAILABLE',
+                error: `The screen run '${runId}' is paused on could not be read. Retry once the store is available.`,
+            },
+        };
+    }
 }

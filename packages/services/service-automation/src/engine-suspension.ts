@@ -462,8 +462,8 @@ export class SuspensionModule {
     }
 
     /** `SuspendedRunsModule#getSuspendedScreen`; the method's docblock there is its contract. */
-    getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        return this.parked.getSuspendedScreen(runId);
+    getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
+        return this.parked.getSuspendedScreen(runId, options);
     }
 
     /** `SuspendedRunsModule#suspendedMapParentOf`; the method's docblock there is its contract. */
