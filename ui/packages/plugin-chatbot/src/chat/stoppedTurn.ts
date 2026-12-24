@@ -7,6 +7,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { TURN_END_PART_TYPE } from '@objectstack/spec/ai';
+import { holdsTurnEnd, type ResumedAnswer, type SentTurn } from './conversationWindow';
 
 /**
  * objectstack#40046 — tell the host which turn the person's Stop ended, so it
@@ -38,6 +40,63 @@ export interface StoppedTurn {
    * `withTurnId` stamped. `null` when the request named none.
    */
   turnId: string | null;
+  /**
+   * Set when the request was a resume (Continue): whether `messages`, the
+   * conversation as read from the store, hold the answer THIS resume gave. A
+   * resumed turn keeps its turn id and its earlier answer, so the turn id
+   * alone finds the answer the person had before pressing Continue.
+   */
+  resumedAnswerIn?: (messages: readonly StoredMessage[]) => boolean;
+}
+
+/** A message of the conversation as read from the store, in the chat runtime's parts. */
+interface StoredMessage {
+  turnId?: string | null;
+  parts: ReadonlyArray<{ type: string; text?: unknown; data?: unknown }>;
+}
+
+/** Text to compare: the live stream and the store space and split one answer differently. */
+const wordsOf = (text: unknown): string => String(text ?? '').replace(/\s+/g, '');
+
+/** The answer a request carries on, or `undefined` for one that is no resume. */
+export function resumedAnswerOf(
+  body: Record<string, unknown> | undefined,
+  messages: ReadonlyArray<StoredMessage & { role: string }>,
+): ResumedAnswer | undefined {
+  if (typeof body?.resume !== 'object' || body.resume === null) return undefined;
+  const resumed: ResumedAnswer = { words: '' };
+  const answer = messages.slice(messages.map((message) => message.role).lastIndexOf('user') + 1);
+  for (const part of answer.flatMap((message) => message.parts)) {
+    if (part.type === 'text') resumed.words += wordsOf(part.text);
+    if (part.type === TURN_END_PART_TYPE) resumed.turnEnd = part.data;
+  }
+  return resumed;
+}
+
+/**
+ * Whether the stored conversation ends on the answer a resume gave: the turn
+ * holds an end it did not have when Continue was pressed (`holdsTurnEnd`, the
+ * rule the conversation window reads by), and that end closes words the answer
+ * did not have either. The second half is needed because the server also
+ * rewrites the end in place, on the earlier answer: when it takes the resume,
+ * and when the person stops it. An end after a tool step closes no answer.
+ */
+function holdsResumedAnswer(messages: readonly StoredMessage[], sent: SentTurn): boolean {
+  const last = messages[messages.length - 1];
+  if (!sent.resumed || !last || last.turnId !== sent.turnId) return false;
+  let words = '';
+  let ended: ResumedAnswer | undefined;
+  for (const part of last.parts) {
+    if (part.type === 'text') words += wordsOf(part.text);
+    else if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') words = '';
+    else if (part.type === TURN_END_PART_TYPE) ended = { words, turnEnd: part.data };
+  }
+  return (
+    ended !== undefined &&
+    holdsTurnEnd([{ turnId: last.turnId, turnEnd: ended.turnEnd }], sent) &&
+    ended.words !== '' &&
+    !sent.resumed.words.endsWith(ended.words)
+  );
 }
 
 /** The turn a request body names, read the way the server reads it. */
@@ -57,8 +116,10 @@ interface StoppableChat {
 }
 
 export interface StoppedTurnWiring {
-  /** Call with each request body as it is sent (`prepareSendMessagesRequest`). */
-  recordSent: (body: Record<string, unknown>) => void;
+  /** Call with each request as it is sent (`prepareSendMessagesRequest`). */
+  recordSent: (sent: SentTurn) => void;
+  /** The turn of the last request sent. */
+  sentTurnRef: { readonly current: StoppedTurn };
   /** Pass as `useChat({ onFinish })`. */
   onFinish: (event: { isAbort: boolean }) => void;
   /** The person's Stop: hand out in place of the SDK's own `stop`. */
@@ -73,15 +134,18 @@ export function useStoppedTurn(
   chatRef: { readonly current: StoppableChat | null },
   onStopped: ((stopped: StoppedTurn) => void) | undefined,
 ): StoppedTurnWiring {
-  const sentTurnRef = useRef<string | null>(null);
+  const sentTurnRef = useRef<StoppedTurn>({ turnId: null });
   const stopRequestedRef = useRef(false);
   const waitingRef = useRef<StoppedTurn | null>(null);
   const [pending, setPending] = useState(0);
   const onStoppedRef = useRef(onStopped);
   onStoppedRef.current = onStopped;
 
-  const recordSent = useCallback((body: Record<string, unknown>) => {
-    sentTurnRef.current = sentTurnOf(body);
+  const recordSent = useCallback((sent: SentTurn) => {
+    sentTurnRef.current = {
+      turnId: sent.turnId,
+      ...(sent.resumed ? { resumedAnswerIn: (messages) => holdsResumedAnswer(messages, sent) } : {}),
+    };
     // A new request: a Stop pressed before an earlier one left (which never
     // reaches `onFinish`) is not this request's, and a Stop still waiting to
     // be reported is about a thread that has moved on.
@@ -93,7 +157,7 @@ export function useStoppedTurn(
     const requested = stopRequestedRef.current;
     stopRequestedRef.current = false;
     if (!isAbort || !requested) return;
-    waitingRef.current = { turnId: sentTurnRef.current };
+    waitingRef.current = sentTurnRef.current;
     setPending((n) => n + 1);
   }, []);
 
@@ -110,7 +174,7 @@ export function useStoppedTurn(
     void chat.stop();
   }, [chatRef]);
 
-  return { recordSent, onFinish, stop, pending, reportRef };
+  return { recordSent, sentTurnRef, onFinish, stop, pending, reportRef };
 }
 
 /**

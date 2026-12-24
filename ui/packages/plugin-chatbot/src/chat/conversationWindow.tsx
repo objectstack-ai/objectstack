@@ -61,6 +61,14 @@ export interface SentTurn {
    * the store can still hold the end of an earlier run. Empty for a new turn.
    */
   endsBefore: ReadonlySet<string>;
+  /** On a resume: the answer it carries on, as it read when Continue was pressed. Absent on any other request. */
+  resumed?: ResumedAnswer;
+}
+
+/** The answer a resume carries on, as it was when Continue was pressed. */
+export interface ResumedAnswer {
+  words: string;
+  turnEnd?: unknown;
 }
 
 /** Any list that says which turn ended how: the thread's messages, or the rows of a read. */
@@ -109,14 +117,17 @@ export function afterStreamedPart(
 /** Holds {@link StreamedWindow} for one chat. */
 export function useStreamedWindow(): {
   said: StreamedWindow | null;
+  /** The last request sent, for a render to read. */
+  sent: SentTurn | undefined;
   /** Call as each request is sent, with its turn's id: the turn before it has said what it will say. */
-  recordSent: (turnId: string | null) => void;
+  recordSent: (turnId: string | null, resumed?: ResumedAnswer) => SentTurn;
   /** Call with the thread and with the rows of each read, as they come: the turn ends they show are known from then on. */
   noteTurnEnds: (rows: TurnEndRows | undefined) => void;
   /** Pass as `useChat({ onData })`, which hears the live stream only, never a restored message. */
   onData: (part: { type: string; data?: unknown }) => void;
 } {
   const [said, setSaid] = React.useState<StreamedWindow | null>(null);
+  const [sent, setSent] = React.useState<SentTurn>();
   const sentRef = React.useRef<SentTurn>({ turnId: null, endsBefore: new Set() });
   // Every end each turn was seen with. Collected as they are shown, not looked
   // up at the send: a Retry has dropped the answer, and the end on it, by then.
@@ -130,17 +141,25 @@ export function useStreamedWindow(): {
       else endsRef.current.set(turnId, new Set([key]));
     }
   }, []);
-  const recordSent = React.useCallback((turnId: string | null) => {
-    const turn: SentTurn = { turnId, endsBefore: new Set(turnId ? endsRef.current.get(turnId) : undefined) };
+  const recordSent = React.useCallback((turnId: string | null, resumed?: ResumedAnswer) => {
+    // The end on the resumed answer is one the turn had, whatever turn id the thread gives that message.
+    noteTurnEnds(resumed && [{ turnId, turnEnd: resumed.turnEnd }]);
+    const turn: SentTurn = {
+      turnId,
+      endsBefore: new Set(turnId ? endsRef.current.get(turnId) : undefined),
+      ...(resumed ? { resumed } : {}),
+    };
     sentRef.current = turn;
+    setSent(turn);
     setSaid((prev) => prev && { ...prev, open: false, turns: [...prev.turns, turn] });
-  }, []);
+    return turn;
+  }, [noteTurnEnds]);
   const onData = React.useCallback((part: { type: string; data?: unknown }) => {
     const now = Date.now();
     const turn = sentRef.current;
     setSaid((prev) => afterStreamedPart(prev, part, now, turn));
   }, []);
-  return { said, recordSent, noteTurnEnds, onData };
+  return { said, sent, recordSent, noteTurnEnds, onData };
 }
 
 /**
@@ -161,7 +180,7 @@ function turnEndKey(turnEnd: unknown): string | undefined {
  * A run that ends exactly as an earlier one did cannot be told from it, so the
  * stream's word stays, as with a read that holds no end.
  */
-function holdsTurnEnd(rows: ConversationRead['messages'], { turnId, endsBefore }: SentTurn): boolean {
+export function holdsTurnEnd(rows: TurnEndRows | undefined, { turnId, endsBefore }: SentTurn): boolean {
   if (!turnId) return false;
   const last = (rows ?? []).filter((row) => row.turnId === turnId && row.turnEnd).pop();
   const key = turnEndKey(last?.turnEnd);

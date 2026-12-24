@@ -21,13 +21,14 @@ import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
 import { withoutNarration } from './chat/roundNarration';
 import {
+  holdsTurnEnd,
   markWindowStart,
   takeRowIds,
   useStreamedWindow,
   windowInForce,
   type ConversationRead,
 } from './chat/conversationWindow';
-import { sentTurnOf, useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
+import { resumedAnswerOf, sentTurnOf, useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -298,16 +299,20 @@ export interface UseObjectChatOptions {
    */
   body?: Record<string, unknown>;
   /**
-   * Error callback.
+   * Error callback. API mode also names the turn the failed request was sent
+   * for, as {@link UseObjectChatOptions.onStopped} does: after a Continue whose
+   * stream broke off, a host takes a stored answer only when the turn's
+   * `resumedAnswerIn` says that it is the one this Continue gave.
    */
-  onError?: (error: Error) => void;
+  onError?: (error: Error, turn?: StoppedTurn) => void;
   /**
    * API mode: fired after the person's Stop ended a turn, naming that turn
    * (objectstack#40046), from the first render that shows the chat idle
    * (`isLoading` false), so a host reading its own loading state sees it so. The SDK's Stop never reaches `onError`, yet the
    * server may still store the stopped turn's answer, so a host reconciles
    * the thread with the store here too. Not fired by the stop the SDK makes
-   * itself when the chat unmounts.
+   * itself when the chat unmounts. After a Continue the turn carries
+   * `resumedAnswerIn`, which tells the answer it gave from the one before it.
    */
   onStopped?: (stopped: StoppedTurn) => void;
   /**
@@ -393,8 +398,9 @@ export interface UseObjectChatReturn {
    * streams into the same turn. Offered by the Continue control under an
    * answer whose turn end says it may be resumed. Also undefined while the
    * runtime's no-message send would write into another message than the last
-   * answer (an earlier answer still holding an answered approval), so no
-   * Continue is drawn then.
+   * answer (an earlier answer still holding an answered approval), and while
+   * the turn end on screen is older than the one the last read holds (the
+   * server took a resume whose stream broke off), so no Continue is drawn then.
    */
   resumeTurn?: (turnId: string) => void;
   /** Clear all messages */
@@ -899,7 +905,13 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   );
   // From which message on the assistant sees the conversation, as the turns
   // streamed here said it (see `chat/conversationWindow`).
-  const { said: streamedWindow, recordSent: recordWindowTurn, noteTurnEnds, onData: onStreamedData } = useStreamedWindow();
+  const {
+    said: streamedWindow,
+    sent: sentTurn,
+    recordSent: recordSentTurn,
+    noteTurnEnds,
+    onData: onStreamedData,
+  } = useStreamedWindow();
 
   // ADR-0028: the AI SDK caches the transport from the first render, so a
   // mid-session model switch in the picker would never reach the static
@@ -1005,8 +1017,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         });
         // objectstack#40245 — this client can take a round's text back.
         (req.body as Record<string, unknown>).streamRounds = true;
-        stoppedTurn.recordSent(req.body);
-        recordWindowTurn(sentTurnOf(req.body));
+        stoppedTurn.recordSent(recordSentTurn(sentTurnOf(req.body), resumedAnswerOf(req.body, messages)));
         // ADR-0028: always send the CURRENTLY selected model (see modelRef above)
         // so a mid-session picker switch routes, despite the cached transport.
         if (modelRef.current) (req.body as Record<string, unknown>).model = modelRef.current;
@@ -1073,7 +1084,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
             // just hit (ADR-0057 #8).
             emitAiUsageRefresh();
           }
-          onError?.(err);
+          onError?.(err, stoppedTurn.sentTurnRef.current);
         }
       : undefined,
   });
@@ -1203,7 +1214,14 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // A resume adds no user message: the SDK sends the conversation as it
   // stands and streams into the message it addresses (see
   // `resumeTurnRequest`). Offered only while that is the last answer.
-  const resumeAvailable = resumeAddressesLastAnswer(aiMessages);
+  // Nor while the end on that answer is from before a resume whose stream gave
+  // none, and the store has a newer one: the server's word is not this end's.
+  const lastAnswer = apiMessages[apiMessages.length - 1];
+  const resumeOvertaken =
+    sentTurn?.resumed !== undefined &&
+    holdsTurnEnd(conversationRead?.messages, sentTurn) &&
+    !holdsTurnEnd([{ turnId: sentTurn.turnId, turnEnd: lastAnswer?.turnEnd }], sentTurn);
+  const resumeAvailable = resumeAddressesLastAnswer(aiMessages) && !resumeOvertaken;
   const resumeTurn = useCallback(
     (turnId: string) => {
       void aiSendMessage(undefined, resumeTurnRequest(turnId));
