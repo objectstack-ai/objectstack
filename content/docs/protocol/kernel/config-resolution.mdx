@@ -7,7 +7,7 @@ description: How a setting resolves — the env → global → tenant → user �
 <Callout type="info">
 **This page describes the shipped contract.** Every symbol below exists in the
 repository today: the resolver is `SettingsService`
-(`@objectstack/service-settings`, ADR-0007), the store is the `sys_setting`
+(`@objectstack/service-settings`), the store is the `sys_setting`
 object, and the authoring surface is the `SettingsManifest` schema
 (generated reference: [Settings Manifest](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/system/settings-manifest.md)).
 Anything the platform does **not** do is listed once, plainly, in
@@ -241,7 +241,7 @@ Writes fail loudly rather than silently degrading:
 | A row at an upper scope has `locked=true`, or a row at the write's own scope has it and the caller is not the platform | `SettingsLockedError` | `SETTINGS_LOCKED` (`locked-by-<scope>`) |
 | Key not declared by the manifest | `UnknownKeyError` | `SETTINGS_UNKNOWN_KEY` |
 | Namespace has no manifest | `UnknownNamespaceError` | `SETTINGS_UNKNOWN_NAMESPACE` |
-| Patch would leave a visible required field empty, or violates a declared constraint | `SettingsValidationError` | per-key `FieldError` list (ADR-0114) |
+| Patch would leave a visible required field empty, or violates a declared constraint | `SettingsValidationError` | per-key `FieldError` list |
 | Cloud-managed process only (`OS_CLOUD_MANAGED=1`): the patch names a key the hosting platform manages (any `storage` key, a hidden `ai` key), a clear included; refused whole for every caller, in-process included, before any row, audit row or change event | `SettingsCloudManagedError` (`details.managedBy: 'platform'`) | none on the error; REST answers `409 RESOURCE_CONFLICT` |
 
 ### Scope is declared
@@ -282,8 +282,8 @@ OS_ALLOWED_ORIGINS=["a","b","c"]   # default is array/object → JSON.parse
 ```
 
 If the raw value cannot be parsed for the expected type, the raw string is used.
-The exception is a `json` specifier, which persists a JSON object or array
-(ADR-0007): an override whose text does not parse to one is not in force, one
+The exception is a `json` specifier, which persists a JSON object or array:
+an override whose text does not parse to one is not in force, one
 `error` line names the variable, and the key resolves from the next layer of the
 cascade. The save door refuses the same values for a `json` key with an
 `invalid_type` field error, so a client sends the parsed value, never its text.

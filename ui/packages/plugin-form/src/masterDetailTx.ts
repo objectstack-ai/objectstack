@@ -19,7 +19,7 @@ import type { BatchTransactionOperation } from '@object-ui/types';
 // `changedFields` is the ONE dirty-field comparison, shared with the edit
 // form's own record diff (objectui#10156) — see `isSameStoredValue` there.
 import { sanitizeFormData, changedFields } from './sanitize';
-import { holdsNoInput } from '@object-ui/fields';
+import { decimalSum, holdsNoInput } from '@object-ui/fields';
 
 export const idOf = (rec: any): string | undefined =>
   rec == null ? undefined : (rec.id ?? rec._id ?? rec.recordId);
@@ -256,7 +256,8 @@ export function diffRows(
 }
 
 /**
- * Sum a numeric column across rows (blanks/NaN ignored).
+ * Sum a numeric column across rows (blanks/NaN ignored), exactly
+ * (`decimalSum`): a written `totalField` has no more decimals than the amounts.
  *
  * A line the save skips (`isBlankRow`: a seeded `initialRows` line nobody has
  * edited, a line that holds only what the form filled) is skipped here too: a
@@ -266,10 +267,6 @@ export function diffRows(
  */
 export function sumRows(rows: Record<string, any>[], field: string, relationshipField?: string): number {
   if (!Array.isArray(rows)) return 0;
-  return rows.reduce((acc, r) => {
-    if (isBlankRow(r, relationshipField)) return acc;
-    const v = Number(r?.[field]);
-    return acc + (Number.isFinite(v) ? v : 0);
-  }, 0);
+  return decimalSum(rows.filter((r) => !isBlankRow(r, relationshipField)).map((r) => Number(r?.[field])));
 }
 
