@@ -2517,7 +2517,7 @@ const de = {
       connectionStalled: "Arbeitet noch…",
       connectionOffline: "Verbindung verloren — Neuverbindung…",
       unavailableTitle: "KI-Assistent nicht verfügbar",
-      unavailableDescription: "In dieser Bereitstellung ist kein KI-Assistent aktiviert. Alles andere funktioniert wie gewohnt.",
+      unavailableDescription: "Dieses Konto kann den KI-Assistenten nicht verwenden: Ein Administrator hat noch keinen Zugriff erteilt, oder KI ist in diesem System nicht aktiviert. Alles andere funktioniert wie gewohnt.",
       unavailableError: "Der KI-Dienst war nicht erreichbar. Er ist möglicherweise vorübergehend offline — versuchen Sie es erneut, oder kehren Sie zur Startseite zurück.",
       unavailableErrorDesktop: "Der KI-Dienst war nicht erreichbar. Er ist möglicherweise vorübergehend offline — versuchen Sie es erneut, oder kehren Sie zur Startseite der App zurück.",
       unavailableRetry: "Erneut versuchen",
