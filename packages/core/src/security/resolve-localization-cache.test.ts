@@ -630,6 +630,30 @@ describe('[#42463] concurrent misses share the resolution in flight', () => {
     expect(settings.counts.reads).toBe(3);
   });
 
+  it('⭐ [#44419] what a transaction reads is remembered for that transaction, and a rollback leaves none of it', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+    const values = { timezone: 'America/Los_Angeles' };
+    const settings = makeSettings(values);
+    const zone = async () => (await resolveLocalizationContext({ ql, settings, organizationId: 'o1' })).timezone;
+    // The transaction writes the zone, and reads it once however often it asks.
+    unit = { transaction: {} };
+    values.timezone = 'Asia/Tokyo';
+    expect([await zone(), await zone()]).toEqual(['Asia/Tokyo', 'Asia/Tokyo']);
+    expect(settings.counts.reads).toBe(1);
+    // It rolls back: no event says so. Another transaction and a caller outside read anew.
+    values.timezone = 'America/Los_Angeles';
+    unit = { transaction: {} };
+    expect(await zone()).toBe('America/Los_Angeles');
+    unit = undefined;
+    expect(await zone()).toBe('America/Los_Angeles');
+    expect(settings.counts.reads).toBe(3);
+    // What is remembered outside serves a transaction too, so opening one costs no read.
+    unit = { transaction: {} };
+    expect(await zone()).toBe('America/Los_Angeles');
+    expect(settings.counts.reads).toBe(3);
+  });
+
   it('⭐ three resolves that miss together pay one settings read, and each gets the answer', async () => {
     const ql = makeQl([]);
     const { settings, release } = heldSettings({ timezone: 'Asia/Tokyo' });

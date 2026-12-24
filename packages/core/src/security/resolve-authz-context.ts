@@ -1510,19 +1510,21 @@ async function memoisedDefaultOrganizationId(ql: any): Promise<string | undefine
   // they are in flight moves the generation past it, so that entry is dead on
   // arrival — the safe direction.
   const gen = writes.gen;
-  const hit = defaultOrganizationMemo.get(ql);
-  if (hit && hit.writes === writes && hit.gen === gen && hit.expiresAt > Date.now()) return hit.value;
+  const transaction = openTransactionOf(ql);
+  for (const holder of transaction ? [transaction, ql] : [ql]) {
+    const hit = defaultOrganizationMemo.get(holder);
+    if (hit && hit.writes === writes && hit.gen === gen && hit.expiresAt > Date.now()) return hit.value;
+  }
   // [#42463] A miss while the same read is on the wire under the same stamps
   // joins it: a burst of requests after the memo lapsed pays one read, not one
   // per request. An outage rejects every joiner and memoises nothing.
   const inFlight = defaultOrganizationFlights.get(ql);
-  const ownRead = insideOpenTransaction(ql);
-  if (!ownRead && inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
+  if (!transaction && inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
   const promise = readDefaultOrganizationId(ql).then((value) => {
-    defaultOrganizationMemo.set(ql, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
+    defaultOrganizationMemo.set(transaction ?? ql, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
     return value;
   });
-  if (ownRead) return promise;
+  if (transaction) return promise;
   const flight: DefaultOrganizationFlight = { promise, writes, gen };
   defaultOrganizationFlights.set(ql, flight);
   try {
@@ -4015,11 +4017,14 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   const writes = cacheable && ttlMs > 0 ? localizationWriteState(ql) : undefined;
   const writesGen = writes?.gen;
   const settingsState = localizationSettingsState(settings);
+  const transaction = openTransactionOf(ql);
 
   if (cacheable) {
-    const hit = localizationCache.get(ql)?.get(cacheKey);
-    if (hit && hit.expiresAt > Date.now() && localizationEntryIsLive(hit, writes, settingsState)) {
-      return hit.value;
+    for (const holder of transaction ? [transaction, ql] : [ql]) {
+      const hit = localizationCache.get(holder)?.get(cacheKey);
+      if (hit && hit.expiresAt > Date.now() && localizationEntryIsLive(hit, writes, settingsState)) {
+        return hit.value;
+      }
     }
   }
 
@@ -4028,9 +4033,10 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   // pays one settings read between them. Only where a success could be
   // cached: with the TTL at `0`, or on a `ql` without the write seams, every
   // call still resolves on its own (the byte-identical uncached path). A caller
-  // inside a transaction does too ({@link insideOpenTransaction}).
-  if (!cacheable || writes === undefined || ttlMs <= 0 || insideOpenTransaction(ql)) {
-    return resolveAndStoreLocalization(input, ql, cacheKey, ttlMs, writes, writesGen, settingsState);
+  // inside a transaction does too, and keeps the answer to that transaction
+  // ({@link openTransactionOf}).
+  if (!cacheable || writes === undefined || ttlMs <= 0 || transaction) {
+    return resolveAndStoreLocalization(input, transaction ?? ql, cacheKey, ttlMs, writes, writesGen, settingsState);
   }
   const flights = localizationFlights.get(ql) ?? new Map<string, LocalizationFlight>();
   localizationFlights.set(ql, flights);
@@ -4079,17 +4085,20 @@ interface LocalizationFlight {
 
 const localizationFlights = new WeakMap<object, Map<string, LocalizationFlight>>();
 
-/** The miss path of {@link resolveLocalizationContext}: resolve, then record the answer in the cache. */
+/**
+ * The miss path of {@link resolveLocalizationContext}: resolve, then record the
+ * answer under `holder`, the `ql` or the transaction the caller is inside.
+ */
 async function resolveAndStoreLocalization(
   input: ResolveLocalizationInput,
-  ql: any,
+  holder: any,
   cacheKey: string,
   ttlMs: number,
   writes: WatchedWriteState | undefined,
   writesGen: number | undefined,
   settingsState: LocalizationSettingsState,
 ): Promise<LocalizationResult> {
-  const cacheable = Boolean(ql) && typeof ql === 'object';
+  const cacheable = input.ql !== null && typeof input.ql === 'object';
   const { value: read, backendFailed, probeFailed } = await resolveLocalizationContextUncached(input);
   // [#27257] The kind travels ON the answer, and the memo stores that same
   // answer, so a hit inside the failure TTL still says the read failed.
@@ -4100,12 +4109,12 @@ async function resolveAndStoreLocalization(
     // [#27733] No read ran, so there is no value to memoise: the next request
     // asks again. Only the entry this answer superseded is dropped (no LIVE
     // one was found above), so no earlier answer outlives it either.
-    localizationCache.get(ql)?.delete(cacheKey);
+    localizationCache.get(holder)?.delete(cacheKey);
     return value;
   }
 
   if (backendFailed) {
-    putLocalizationEntry(ql, cacheKey, {
+    putLocalizationEntry(holder, cacheKey, {
       value,
       expiresAt: Date.now() + LOCALIZATION_FAILURE_CACHE_TTL_MS,
       kind: 'failure',
@@ -4114,7 +4123,7 @@ async function resolveAndStoreLocalization(
   }
 
   if (writes !== undefined && ttlMs > 0) {
-    putLocalizationEntry(ql, cacheKey, {
+    putLocalizationEntry(holder, cacheKey, {
       value,
       expiresAt: Date.now() + ttlMs,
       kind: 'success',
@@ -4127,21 +4136,28 @@ async function resolveAndStoreLocalization(
     // Nothing to store — but the entry this read just superseded must not be
     // left behind either. (Reaching here means no LIVE entry was found above,
     // so this only ever drops a dead one.)
-    localizationCache.get(ql)?.delete(cacheKey);
+    localizationCache.get(holder)?.delete(cacheKey);
   }
   return value;
 }
 
 /**
- * [#44419] True when the caller runs inside a transaction open on `ql` (the
- * engine's ambient unit, `ObjectQL`'s `txStore`). Such a caller joins no read
- * in flight and shares none of its own: a read started outside the transaction
- * may be waiting for the connection the transaction holds, a pool of one in
- * SQLite, and joining it would leave each waiting for the other. A `ql`
- * without the store answers `false`.
+ * [#44419] The transaction open on `ql` that the caller runs inside (the
+ * engine's ambient unit, `ObjectQL`'s `txStore`), `undefined` outside one or
+ * for a `ql` without the store.
+ *
+ * Such a caller joins no read in flight and shares none of its own: a read
+ * started outside may be waiting for the connection the transaction holds, a
+ * pool of one in SQLite, and joining it would leave each waiting for the other.
+ * What it reads may be a row the transaction wrote and then rolls back, so the
+ * answer is remembered under the transaction, which ends with it, and never for
+ * `ql`'s other callers. The handle is the key; one that cannot be a key is
+ * answered with a new object, so nothing is remembered.
  */
-function insideOpenTransaction(ql: any): boolean {
-  return typeof ql?.txStore?.getStore === 'function' && ql.txStore.getStore()?.transaction !== undefined;
+function openTransactionOf(ql: any): object | undefined {
+  const transaction: unknown = typeof ql?.txStore?.getStore === 'function' ? ql.txStore.getStore()?.transaction : undefined;
+  if (transaction === undefined) return undefined;
+  return (typeof transaction === 'object' && transaction !== null) || typeof transaction === 'function' ? transaction : {};
 }
 
 /**
