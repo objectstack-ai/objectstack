@@ -126,6 +126,14 @@ This is the day `today()` answers in a formula for a signed-in user of that orga
 - **An anonymous request** reads `UTC`, as `today()` does there. So does a hook that fires on a read of a platform table (`sys_*`) made by the system, since the zone itself is read from one.
 - **Known limits.** In a record that a job, or a hook under a system write, saves or reads through `ctx.api`, a formula, a default value or an autonumber that names the day still uses the UTC day. Name the day in the body and write it. An action `handler` registered in code has no `ctx.timezone`; an action `body` and an inline hook `handler` do.
 
+### Taking from or adding to a stored number
+
+For stock, points or a balance, pass the amount and not a result the body worked out. Two bodies that both read 5 and take 3 would both write 2, and 6 of 5 are sold. The bound is part of the same write, and past it nothing is written and `e.code` is `INCREMENT_OUT_OF_BOUNDS` ([all rules](/docs/kernel/contracts/data-engine#updateincrementoptions--change-a-number-by-an-amount)):
+
+```js
+await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } }); // take 3 if there are 3
+```
+
 ### Writes a body cannot run
 
 `upsert`, `updateMany`, `deleteMany` and `deleteById` are not methods a body can run on `ctx.api.object(name)`, whatever it is granted. An action or hook body that calls one is refused by `os validate`, `os build` and `os lint`, and when the action, hook or object is published (`body-unrunnable-write`). A draft still saves. A job body is not checked for these calls before it runs. At run time the call throws in any body, a job body included, and does nothing.
