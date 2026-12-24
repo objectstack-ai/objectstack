@@ -16,6 +16,8 @@
  * `packages/qa/dogfood/test/package-export-manifest-keys-43950.dogfood.test.ts`.
  */
 import { describe, expect, it, vi } from 'vitest';
+// `standalone-stack.ts` imports it dynamically; loaded here, at collection, and not inside a case's time limit.
+import '@objectstack/metadata';
 import { ObjectStackDefinitionSchema } from '@objectstack/spec';
 import { PackageExportManifestSchema } from '@objectstack/spec/api';
 import { ManifestSchema } from '@objectstack/spec/kernel';

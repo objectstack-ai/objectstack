@@ -14,6 +14,8 @@
  * `packages/qa/dogfood/test/package-export-reinstall-custom-pair.dogfood.test.ts`.
  */
 import { describe, expect, it, vi } from 'vitest';
+// `standalone-stack.ts` imports it dynamically; loaded here, at collection, and not inside a case's time limit.
+import '@objectstack/metadata';
 import { PackageExportManifestSchema } from '@objectstack/spec/api';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
