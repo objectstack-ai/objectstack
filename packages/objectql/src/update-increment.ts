@@ -25,7 +25,9 @@ import { NUMERIC_VALUE_TYPES, driverSupportsTransactions } from '@objectstack/sp
 import type { DriverIncrement, IDataDriver } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
+import { planBaseQuantities } from './base-quantity-projection.js';
 import { ConcurrentUpdateError } from './concurrent-update-error.js';
+import { planHomeAmounts } from './home-amount-projection.js';
 import { IncrementOutOfBoundsError, IncrementUnsupportedError } from './increment-out-of-bounds-error.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 import { ValidationError, buildFieldError, decimalPlacesOf, type ValidationMessageContext } from './validation/record-validator.js';
@@ -43,6 +45,21 @@ const isPlainObject = (value: unknown): value is Row =>
 function fieldsOf(schema: unknown): FieldDefs | undefined {
   const fields = (schema as { fields?: unknown } | undefined)?.fields;
   return isPlainObject(fields) ? (fields as FieldDefs) : undefined;
+}
+
+/**
+ * The fields the engine calculates from others when it writes: a home amount
+ * and its rate (ADR-0144 D5), a base quantity and its factor (ADR-0158 U7 R2).
+ * The projection puts the right number into the payload, but
+ * {@link writeIncrement} adds the amount to the stored one instead, so an
+ * increment of such a field would store a number that no longer follows its
+ * inputs. A caller's is refused as read-only later; a system write is not.
+ */
+function projectedFields(schema: unknown): ReadonlySet<string> {
+  return new Set([
+    ...planHomeAmounts(schema).flatMap((entry) => [entry.homeField, entry.rateField]),
+    ...planBaseQuantities(schema).flatMap((entry) => [entry.baseField, entry.factorUsedField]),
+  ]);
 }
 
 /**
@@ -68,6 +85,7 @@ export function judgeCallerIncrement(
   const entries = Object.entries(increment);
   if (entries.length === 0) refuse('is empty: name at least one field, or omit it.');
   const fields = fieldsOf(schema);
+  const projected = projectedFields(schema);
   const judged: Record<string, DriverIncrement> = {};
   for (const [field, change] of entries) {
     if (!isPlainObject(change)) return refuse(`takes an object for '${field}': \`{ by, min?, max? }\`.`);
@@ -85,8 +103,9 @@ export function judgeCallerIncrement(
     // Undeclared is refused on an object with no field list too: SQLite adds to a text column as if it held 0.
     if (!def) return refuse(`names '${field}', which '${object}' does not declare.`);
     const type = String(def.type);
-    if (type === 'summary' || !NUMERIC_VALUE_TYPES.has(type) || def.expression) {
-      refuse(`names '${field}', which is not a stored number the caller may write (${def.expression ? 'computed' : type}).`);
+    const computed = Boolean(def.expression) || projected.has(field);
+    if (type === 'summary' || !NUMERIC_VALUE_TYPES.has(type) || computed) {
+      refuse(`names '${field}', which is not a stored number the caller may write (${computed ? 'computed' : type}).`);
     }
     judged[field] = { by, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
   }

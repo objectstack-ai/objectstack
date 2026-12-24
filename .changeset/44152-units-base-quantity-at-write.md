@@ -27,4 +27,6 @@ quantity: { type: 'number', scale: 5, unitConfig: {
 
 Records stored before the key was added keep a blank base quantity until a write touches them. An app that does not declare the key sees no change.
 
+`increment` on an update refuses a field the engine calculates: a home amount, a base quantity, and the rate or factor beside them. Until now a system write could add to a home amount, and the stored number no longer matched its amount.
+
 `@objectstack/formula` exports the arithmetic: `baseQuantityByFactor`, `baseQuantityByRatio`, `unitRatioFactor` and `UNIT_FACTOR_PLACES`.
