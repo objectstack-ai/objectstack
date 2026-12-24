@@ -258,10 +258,10 @@ plumbing to every consumer. This is the *only* new data Phase 2 introduces.
 > and the days its window counts come from the organization's zone, as system
 > work's do (item 16).
 > **Amended 2026-12-24 (#44419, PR #44651):** the scheduled-job row is
-> overtaken for every job, not only a sweep. `sys_job.timezone` names when a
-> job runs, and the days its reads and writes name come from its
-> organization's zone (item 16). Phase 2 item 5 gives a scheduled job that
-> source.
+> overtaken for every job, not only a sweep. `sys_job.timezone` holds the
+> zone a job's cron expression is read in. The days the job's reads and
+> writes name come from its organization's zone, within item 16's limits.
+> Phase 2 item 5 gives a scheduled job that source.
 
 ### The shared DST-safe primitive
 
@@ -1127,8 +1127,8 @@ which is the layer that owns that knowledge.
 >     read of `sys_setting`, `sys_platform_setting` or `sys_organization`,
 >     which the zone is read from, no zone is resolved, so work a hook starts
 >     there keeps its context (`withoutZoneWait`). A caller inside an open
->     transaction joins no zone read in flight and reads on the transaction's
->     connection.
+>     transaction joins no zone read in flight, and a zone read of its own
+>     runs on the transaction's connection.
 > 17. **A day starts at its first instant in the zone, never at "local
 >     midnight".** Africa/Cairo, Asia/Beirut, America/Santiago, America/Havana
 >     and Atlantic/Azores skip midnight on a spring-forward day, and the
