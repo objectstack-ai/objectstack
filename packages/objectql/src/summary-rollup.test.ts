@@ -2687,7 +2687,7 @@ describe('[#44748] a roll-up onto an object the platform\'s own columns point at
     ['a lookup that holds several people', { watchers: lookup('sys_user', { multiple: true }) }, { watchers: ['ann', 'admin'] }],
     ['a relabelled updated_by', { updated_by: lookup('sys_user', { label: 'Editor' }) }],
     ['both, updated_by first', { updated_by: lookup('sys_user', { label: 'Editor' }), created_by: lookup('sys_user', { label: 'Author' }) }],
-  ])('a child with no authored link, declaring %s, counts through the column the publish check names', async (_what, fields, row = {}) => {
+  ])('a child with no authored link, declaring %s, counts through the column the publish check names', async (_what, fields, row: Record<string, unknown> = {}) => {
     const { through, admin } = await countOf('sys_user', fields, row);
     expect({ through, admin }).toEqual({ through: 'created_by', admin: 1 });
     const summary = { type: 'summary', label: 'Badges', summaryOperations: { object: 'badge', function: 'count' } };
