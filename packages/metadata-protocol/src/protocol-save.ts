@@ -55,7 +55,7 @@ import type {
 } from './stored-migration.js';
 import { droppedWithheldKeyNotices } from './protocol-credential-carry-forward.js';
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
-import { isOwnPackageItem } from './protocol-own-package-item.js';
+import { isNameHolderType, isOwnPackageItem, isOwnPackageItemType } from './protocol-own-package-item.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { flowVerdictBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
@@ -3554,7 +3554,16 @@ async function servedPackagelessSaveAddress(
     if (typeof registry?.isPackageDisabled !== 'function') return undefined;
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
     const judged = atObject ? undefined : await servedAddressJudgment(host, type, name, member);
-    if (judged?.kind === 'served') return { packageId: judged.packageId };
+    if (judged?.kind === 'served') {
+        // [#44110] An own `dashboard`, `report` or `email_template` of a
+        // disabled package is a holder the registry counts. Beside it the
+        // served holder may store no row of its own, and the read then serves
+        // the package-unbound row at that holder's address: the save edits
+        // that row, and never writes the holder a new one.
+        const editsUnbound = address.unbound && isNameHolderType(type) && !isOwnPackageItemType(type)
+            && address.candidates.some(disabled) && !address.candidates.includes(judged.packageId);
+        return { packageId: editsUnbound ? null : judged.packageId };
+    }
     if (judged?.kind === 'refused') {
         const served = judged.error.refusal.candidates
             .map((candidate) => (candidate as { packageId?: unknown }).packageId)

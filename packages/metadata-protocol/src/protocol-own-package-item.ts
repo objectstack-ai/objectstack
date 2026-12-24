@@ -43,9 +43,10 @@
  * answer is the same in every registration order. `permission` keeps its own
  * holders-meet predicate (#34226). A type that opens an environment overlay
  * (`dashboard`, `report`, `email_template`) is never sealed, so the seal and
- * the write doors never judge it; the holder count of a door naming no
- * package still does ({@link isNameHolderRow}), since its items are
- * `(package, name)` too.
+ * the write doors never judge it. Its items are `(package, name)` too, so
+ * every other reader does ({@link isNameHolderRow}): the holder count of a
+ * door naming no package, and [#44110, #44111] the registry slot, which is
+ * what a send or a render naming the package resolves over, and the lists.
  */
 
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -148,9 +149,9 @@ export function isOwnPackageItem(
  * `(package, name)`, so a stored row of one bound to a package that is no
  * shipper of the name, no shipper's pair, meets no shipper and declares no
  * `overrides` is that package's own item, a HOLDER of the name beside the
- * shipper. Only the holder count of a door naming no package asks this
- * ({@link isNameHolderRow}); the seal and every write door keep asking
- * {@link isOwnPackageItem}.
+ * shipper. The holder count of a door naming no package, the registry slot
+ * and the lists ask this ({@link isNameHolderRow}); the seal and every write
+ * door keep asking {@link isOwnPackageItem}.
  */
 const OVERLAY_PACKAGE_ITEM_TYPES: readonly PackageScopedType[] = Object.freeze(
     PACKAGE_SCOPED_TYPES.filter((type) => ProtocolWriteGatesTables.OVERLAY_ALLOWED_TYPES.has(type)),
@@ -164,8 +165,8 @@ function nameHolderType(type: string): PackageScopedType | undefined {
 }
 
 /**
- * [#42012] Is `type` (singular or plural) one whose stored rows a door naming
- * no package counts as holders of a name ({@link isNameHolderRow})? Every
+ * [#42012] Is `type` (singular or plural) one whose stored rows can hold a
+ * name beside the packages that ship it ({@link isNameHolderRow})? Every
  * type {@link isOwnPackageItemType} answers, and the package-scoped types
  * that open an environment overlay.
  */
@@ -176,9 +177,12 @@ export function isNameHolderType(type: string): boolean {
 /**
  * [#42012] Does a stored row make its package a holder of `(type, name)`
  * beside the packages that ship it: {@link isOwnPackageItemRow}'s verdict,
- * judged for {@link isNameHolderType}'s types, so the doors naming no package
- * count an own item of `dashboard`, `report` or `email_template` as they
- * count a `page`'s, whatever the registration order.
+ * judged for {@link isNameHolderType}'s types, so an own item of `dashboard`,
+ * `report` or `email_template` counts as a `page`'s does, whatever the
+ * registration order. [#44110, #44111] The doors naming no package, the
+ * registry slot ({@link takesOwnPackageSlot}) and the lists ask it alike: a
+ * holder one of them counted and another did not left the item's own package
+ * unable to render its email template, and listed the item under the shipper.
  */
 export function isNameHolderRow(
     engine: unknown,
@@ -212,7 +216,8 @@ export function isOwnPackageItemRow(
 /**
  * [#43714] Does a stored row take its OWN package's slot in the registry: the
  * hydration's one question of a bound row? It does when it is that package's
- * own item ({@link isOwnPackageItemRow}), and, for a `flow`, also when no
+ * own item ({@link isNameHolderRow}: [#44110] an own `dashboard`, `report` or
+ * `email_template` included), and, for a `flow`, also when no
  * package ships the name (#42773, ADR-0150 D4): two packages may each store
  * one, and in the one bare slot the last row read dropped the other, so one
  * of the two flows never ran. A row declaring `overrides` is no own item.
@@ -230,7 +235,7 @@ export function takesOwnPackageSlot(
     row: { package_id?: unknown; metadata?: unknown } | null | undefined,
     shippers: ReadonlySet<string>,
 ): boolean {
-    if (isOwnPackageItemRow(engine, type, name, row, shippers)) return true;
+    if (isNameHolderRow(engine, type, name, row, shippers)) return true;
     return ownPackageItemType(type) === 'flow' && shippers.size === 0
         && typeof row?.package_id === 'string' && row.package_id !== ''
         && !declaresOverride(row.metadata);

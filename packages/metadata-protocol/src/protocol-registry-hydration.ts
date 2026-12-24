@@ -69,7 +69,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
-import { isOwnPackageItemType, takesOwnPackageSlot } from './protocol-own-package-item.js';
+import { isNameHolderType, takesOwnPackageSlot } from './protocol-own-package-item.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordDeclinedViewRow, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -822,7 +822,8 @@ export class ProtocolRegistryHydrationFacet {
      *
      * A row of these three types bound to a package that ships no artifact of
      * its name (or bundle member), under a name another package ships, is not
-     * registered either ({@link declinesBorrowedEnvelope}). The artifact lookup
+     * registered either ({@link declinesBorrowedEnvelope}), unless it is that
+     * package's own item ({@link takesOwnPackageSlot}). The artifact lookup
      * falls back to the package that ships the name, so the bare entry wore
      * THAT package's envelope (`_packageId`, `_provenance: 'package'`) and the
      * per-package layer listed it as that package's own item: after a `.custom`
@@ -1132,7 +1133,7 @@ export class ProtocolRegistryHydrationFacet {
         // id falls back to; one that binds to no holder is declined. ⛔ Only
         // the types {@link judgesRowHolder} names.
         // [#34402 ruling A, #41151] A row that is its package's OWN item of
-        // the name (`isOwnPackageItemRow`: a package another package
+        // the name (`isNameHolderRow`: a package another package
         // ships the name beside, with no claim on that package) is judged by
         // no holder: it wears no shipper's envelope, takes its own package's
         // overlay slot below, and so never stands in a shipper's slot.
@@ -1264,7 +1265,7 @@ export class ProtocolRegistryHydrationFacet {
         // name, or in the slot while one did and has since been uninstalled),
         // is retired first.
         // [seat L2 7704344496 N5] Only a type an own item is judged for can hold such a slot.
-        if (rowPackage !== undefined && !takesPackageOverlaySlot(canonicalType) && isOwnPackageItemType(canonicalType)) {
+        if (rowPackage !== undefined && !takesPackageOverlaySlot(canonicalType) && isNameHolderType(canonicalType)) {
             const rowMember = bundleMemberOf(type, data);
             if (overlaySlot) {
                 const bare = registry.getItem?.(type, rowName, undefined, rowMember);
