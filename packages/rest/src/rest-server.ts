@@ -148,7 +148,7 @@ import { DataProtocol, MetadataProtocol } from '@objectstack/spec/api';
 // to `meta-item-history-routes.ts` (#23050 slice 13d), and `ListImportJobsRequestSchema`
 // to `data-action-routes.ts` (#23050 slice 1).
 // [#23183] The app item read's package-id key, spelled once in the spec — see
-// `fetchCurrentMetaDocument`, whose doors stay by-name.
+// `fetchCurrentMetaDocument`, whose doors read the `?package=` holder (#44063).
 import { isAppPackageIdKey } from '@objectstack/spec/api';
 // [commit 2a29caa53] Declared request shapes for the meta-read doors below — imported so
 // each door's request literal is compiled against the spec contract instead of
@@ -466,6 +466,9 @@ import {
     // (#23050 slice 13b) and the diff door's to `meta-item-history-routes.ts` (#23050
     // slice 13d); the event doors' refusal here still reads it (#24210).
     thrownAnswerIsBareNotFound,
+    // [#44063] `fetchCurrentMetaDocument` reads this: a `?package=`-named holder
+    // that holds no item of the name re-reads the current document by name.
+    thrownAnswerIsNotHeldByQualifier,
     // `logUnexpectedRouteError` and `applyDroppedFieldsHeader`, read only by the CRUD doors' catches
     // and their two write answers, moved with `registerCrudEndpoints`' body to `crud-routes.ts`
     // (#23050 slice 12); the header is now also set by the batch, createMany, updateMany, clone
@@ -3877,11 +3880,25 @@ export class RestServer {
         p: RestProtocol,
         withItemWriteVerdict = false,
     ): MetaItemReadGateSources {
+        const audience = this.metaReadAudienceSources(environmentId, req, withItemWriteVerdict);
         return {
-            ...this.metaReadAudienceSources(environmentId, req, withItemWriteVerdict),
+            ...audience,
             ...this.metaListSource(p, environmentId),
             serviceProbe: (caller) => this.serviceProbeFor((caller as any)?.__kernel),
             navPruneLogged: this.navPruneLogged,
+            // [#42700] The dataset arm: the REQUEST's environment's analytics
+            // service, the one its dataset query door answers from.
+            navDatasetReads: {
+                protocol: p,
+                ...(environmentId ? { environmentId } : {}),
+                resolveAnalyticsService: async () => (
+                    this.analyticsServiceProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+                ),
+                resolveSecurityService: audience.resolveSecurityService,
+                resolveDataEngine: async () => (
+                    this.objectQLProvider?.(await this.resolveRequestEnvironmentId(environmentId, req))
+                ),
+            },
             isItemOfDisabledPackage: async ({ type, name, packageId, member }) => {
                 if (typeof p.getMetaItem !== 'function') return false;
                 // [#30218] The REQUEST's environment's engine, through the
@@ -4026,16 +4043,44 @@ export class RestServer {
     private async fetchCurrentMetaDocument(
         req: any,
         p: RestProtocol,
+        packageId?: string,
     ): Promise<any | undefined> {
         if (isAppPackageIdKey(RestServer.metaTypeSingular(req.params.type), req.params.name)) return undefined;
-        const currentRequest: GetMetaItemRequest = {
+        // [#44063] The `?package=` selector the history and diff doors thread
+        // through from their own callers (`historyPackageSelector`): the
+        // CURRENT document these event doors judge is read from the NAMED
+        // holder, as the versions read already is (ADR-0150 D3/D4). Without it
+        // a name two packages hold answers 409 here — before the versions read
+        // that does take the package is reached — even though `?package=` was
+        // named. Absent (no selector, or none passed), the read is by name
+        // alone exactly as before, so two unnamed holders still refuse 409.
+        const byName: GetMetaItemRequest = {
             type: req.params.type,
             name: req.params.name,
         };
-        const envelope = await p.getMetaItem(currentRequest) as Record<string, any>;
+        const currentRequest: GetMetaItemRequest = {
+            ...byName,
+            ...(packageId !== undefined ? { packageId } : {}),
+        };
+        // [#44063] When `?package=X` names a holder that holds no item of the
+        // name while ANOTHER holder does, the precise read refuses `409
+        // not-held-by-qualifier`. The name IS held, so read again by name alone
+        // and carry on with what THAT answers — its own refusals (the ambiguous
+        // two-holder one included) included — which is exactly how `main` judged
+        // this door before the current read took the selector: by name first,
+        // finding the other holder's document. Every other refusal is rethrown.
+        let readRequest: GetMetaItemRequest = currentRequest;
+        let envelope: Record<string, any>;
+        try {
+            envelope = await p.getMetaItem(currentRequest) as Record<string, any>;
+        } catch (error: any) {
+            if (packageId === undefined || !thrownAnswerIsNotHeldByQualifier(error)) throw error;
+            readRequest = byName;
+            envelope = await p.getMetaItem(byName) as Record<string, any>;
+        }
         const current = envelope?.item ?? undefined;
         if (current !== undefined || typeof (p as any).getMetaItemLayered !== 'function') return current;
-        const layered = await (p as any).getMetaItemLayered(currentRequest);
+        const layered = await (p as any).getMetaItemLayered(readRequest);
         if (layered?.effective != null) {
             throw Object.assign(new Error('Metadata item not found or access denied.'), {
                 code: 'RESOURCE_NOT_FOUND',
@@ -4066,13 +4111,14 @@ export class RestServer {
         environmentId: string | undefined,
         req: any,
         p: RestProtocol,
+        packageId?: string,
     ): Promise<((res: any) => void) | undefined> {
         const metaType = RestServer.metaTypeSingular(req.params.type);
         const policy: MetaReadGatePolicy = { arms: 'per-caller', app: 'gate' };
         if (!RestServer.gatesPerCaller(metaType)) return undefined;
         let current: any;
         try {
-            current = await this.fetchCurrentMetaDocument(req, p);
+            current = await this.fetchCurrentMetaDocument(req, p, packageId);
         } catch (error: any) {
             if (thrownAnswerIsBareNotFound(error)) return sendMetaItemAbsent;
             throw error;

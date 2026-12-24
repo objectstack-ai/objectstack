@@ -203,7 +203,7 @@ function declare(value: string | undefined): void {
  * spelled — and that rig resolves `single`, the default. There is no memo to
  * drop: `resolveTenancyPosture()` re-reads the environment on every call.
  */
-function requestPosture(value: 'single' | 'group' | 'isolated' | undefined): void {
+function requestPosture(value: 'single' | 'isolated' | undefined): void {
   delete process.env[MULTI_ORG_ENV];
   if (value === undefined) delete process.env[POSTURE_ENV];
   else process.env[POSTURE_ENV] = value;
@@ -511,7 +511,7 @@ describe('[#11663 L5, ADR-0131 D5] a grant anchors only when the Default Organiz
     // The blocking half. Counting `usr_legacy` would wave this write through,
     // leaving a walled deployment with NO platform administrator at all: §6b
     // recognises no grant holder there, so nobody would be left.
-    for (const walled of ['group', 'isolated'] as const) {
+    for (const walled of ['isolated'] as const) {
       for (const owner of ['default-organization', 'none'] as const) {
         requestPosture(walled);
         declare(OWNER);

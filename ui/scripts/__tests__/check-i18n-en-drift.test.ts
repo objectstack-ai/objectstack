@@ -753,8 +753,13 @@ describe('the waiver ledger', () => {
  * Permission Sets entry, the Permission Set Grants entry having left Setup, in
  * `en` and all ten packs in the same change, so its waiver expired and was
  * deleted.
+ *
+ * 8 -> 9 (objectstack#43954). `calendarSubscription.warning` took the capitals
+ * of the Account menu's entry in `en`; fr, ja, ru and zh-Hant took the menu's
+ * words in the same change, and the other six already said what their menu
+ * says, so they had nothing to follow.
  */
-const WAIVER_CEILING = 8;
+const WAIVER_CEILING = 9;
 
 describe('the shipped ledger', () => {
   const ledger = readLedger(repoRoot);

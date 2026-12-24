@@ -294,6 +294,16 @@ reads it, except where the box was showing a translation: the edit is then
 stored under the author's language only, and the box says when a translation
 may still answer ahead of it.
 
+App Studio's **Customize** editor follows the same rule for an installed
+package's view, page, dataset, dashboard and report: their names and
+descriptions, and those of a dataset's dimensions and measures. The boxes show
+the text readers of the Console's language see, and a name typed there is a
+draft of `<name>_<type>_<locale>` in the pair, listed under the pending changes
+and published with the rest. The item's own page publishes or discards the item
+with its draft in the Console's language; a draft in another language stays
+under the pending changes. The **Source** tab shows the item as stored. The
+texts inside a page's blocks are the page's content and are stored as typed.
+
 Objects follow the same rule for their `label`, `pluralLabel` and
 `description`: a value that differs from the owning package's declaration (a
 label an [object extension](/docs/data-modeling/object-extensions) contributes,

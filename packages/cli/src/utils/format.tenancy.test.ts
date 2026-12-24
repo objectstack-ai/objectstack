@@ -119,14 +119,6 @@ describe('printServerReady Tenancy row (#4801, ADR-0105 D1)', () => {
       expect(tenancyLine()).toBe('Tenancy: isolated');
     });
 
-    it('prints group — the posture a boolean can only misreport', () => {
-      // `group` is why the field is not a boolean: flattened, it must print
-      // either `multi-tenant` (wrong wall shape) or `single-tenant` (no wall).
-      env('group', undefined);
-      expect(expectBannerAgreesWithResolver()).toBe('group');
-      expect(tenancyLine()).toBe('Tenancy: group');
-    });
-
     it('posture unset and boolean unset — single, the default', () => {
       env(undefined, undefined);
       expect(expectBannerAgreesWithResolver()).toBe('single');
@@ -141,7 +133,7 @@ describe('printServerReady Tenancy row (#4801, ADR-0105 D1)', () => {
   });
 
   it('prints the posture verbatim for every posture the spec defines', () => {
-    for (const posture of ['single', 'group', 'isolated'] as const) {
+    for (const posture of ['single', 'isolated'] as const) {
       lines = [];
       printServerReady({ ...base, tenancyPosture: posture });
       expect(tenancyLine()).toBe(`Tenancy: ${posture}`);
@@ -156,7 +148,7 @@ describe('printServerReady Tenancy row (#4801, ADR-0105 D1)', () => {
   it('never flattens the posture back into multi-/single-tenant wording', () => {
     // The old vocabulary is the tell that a boolean crept back in: it has no
     // spelling for `group`, so its return means the spectrum was squashed again.
-    for (const posture of ['single', 'group', 'isolated'] as const) {
+    for (const posture of ['single', 'isolated'] as const) {
       lines = [];
       printServerReady({ ...base, tenancyPosture: posture });
       // Assert the row EXISTS before asserting what it does not say — a

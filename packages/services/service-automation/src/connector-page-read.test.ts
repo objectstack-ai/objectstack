@@ -616,6 +616,25 @@ describe('[ADR-0153 D6] drift: a mapped source field the source no longer sends 
             expect((await e.pull()).drift).toBe('judged');
         });
 
+        it('the document no longer declares deletedField: refused before the call, and the marks stay', async () => {
+            const over = { provider: 'openapi', outputSchema: body(record([...ALL, 'archived'])) };
+            const e = await onEngine({ ...full, deletedField: 'archived' }, paged(() => [rec(1, { archived: true }), rec(2)]), over);
+            // Declared, a flag left out of the records is an ordinary "not deleted".
+            e.state.answer = paged(() => [rec(1), rec(2)]);
+            expect((await e.pull()).source === 'connector' && (await e.pull()).deletes).toMatchObject({ note: 'judged' });
+            e.state.answer = paged(() => [rec(1, { archived: true }), rec(2)]);
+            await e.pull();
+            expect(await e.marks()).toEqual(['c1']);
+            const calls = e.handler.mock.calls.length;
+            over.outputSchema = body(record(ALL));
+            const err = await e.refused();
+            expect(envelope(err)).toEqual(GONE);
+            for (const part of ["'archived' (the deletedField)", 'live again', "deletePolicy: 'ignore'"]) expect(err.message).toContain(part);
+            expect(err.message).not.toContain('fieldMapping');
+            expect(e.handler).toHaveBeenCalledTimes(calls);
+            expect(await e.marks()).toEqual(['c1']);
+        });
+
         it('two packages declare the connector: the document of the instance the pull reads is the one judged', async () => {
             const e = await onEngine(full, paged(() => range(1, 3)), {
                 provider: 'openapi', outputSchema: body(record(ALL)), otherPackageOutputSchema: body(record(LESS)),

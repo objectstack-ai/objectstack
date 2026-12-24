@@ -39,6 +39,7 @@ import {
   withLatestPerDirective, type LatestPerOrder,
 } from './latest-per.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { completeFilterContext } from './engine-middleware-and-context.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { collectCredentialFields, collectInternalReadFields } from './secret-fields.js';
 import { expandSearchToFilter, normalizeSearch, resolveSearchFields } from './search-filter.js';
@@ -51,7 +52,7 @@ import { assertProjectionNamesAField, refuseProjectionOfUnknownColumns } from '.
 import { PLATFORM_PROVISIONED_COLUMNS, declaredColumnSet, rowsWithDeclaredColumnsOnly, rowsWithSelectedColumnsAnswered, selectedStoredColumns, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import {
   ENGINE_FIND_OPTION_KEYS, ENGINE_QUERY_SLOTS, ENGINE_WIRE_ONLY_SLOTS, applyFormulaPlan,
-  assertOrderByIsMaterializable, assertProjectionHasNoDottedPaths, declaredDatetimeLowering, emptySearchSetError,
+  assertOrderByIsMaterializable, assertProjectionHasNoDottedPaths, declaredDatetimeLowering, emptySearchSetError, inContextDay,
   foldEngineOptionAliases, lowerWhereFilterArray, mergeReadContext, planFormulaProjection,
   refuseSearchOverrideNamingNoField, refuseSearchOverrideNamingNoSearchableField, rejectUnknownEngineOptions,
   resolveWhereFilterTokens, rowsWithoutFormulaWidening, whereResolvedTokenJudge, withFileOwnerKey,
@@ -110,7 +111,9 @@ export class FindFacet {
    * [#20802] Stage 2 of `where` admission on every verb, whole: resolve the
    * placeholders, then LOWER EACH NESTED-RELATION CONDITION
    * ({@link lowerRelationConditions}), then run the shared lowering
-   * ({@link resolveThenLowerWhere}'s second half, `lowerFilterCondition`).
+   * ({@link resolveThenLowerWhere}'s second half, `lowerFilterCondition`), a
+   * bare day read in the context's zone ({@link inContextDay}), which a context
+   * built without one is given first ({@link completeFilterContext}).
    *
    * The order is ADR-0053 D-D1 item 3's, extended by one step: tokens first,
    * so a condition on the related object carries the resolved values (one
@@ -119,12 +122,13 @@ export class FindFacet {
    * the relation step produced — including the NULL-safe `$not` over it — and
    * never a nested object whose columns belong to another object.
    */
-  static async resolveRelateThenLowerWhere<W>(this: Pick<FindHost, '_registry' | 'lowerRelationConditions'>, object: string, operation: string, where: W, execCtx: ExecutionContext | undefined, lowering: FilterLoweringOptions): Promise<W> {
+  static async resolveRelateThenLowerWhere<W>(this: Pick<FindHost, '_registry' | 'facade' | 'lowerRelationConditions'>, object: string, operation: string, where: W, callerCtx: ExecutionContext | undefined, lowering: FilterLoweringOptions): Promise<W> {
+    const execCtx = await completeFilterContext(this.facade, where, callerCtx);
     const resolved = resolveWhereFilterTokens(
       where, execCtx, whereResolvedTokenJudge(object, operation, this._registry.getObject(object)),
     );
     const related = await this.lowerRelationConditions(object, operation, resolved, execCtx);
-    return lowerFilterCondition(related, lowering);
+    return lowerFilterCondition(related, inContextDay(lowering, execCtx));
   }
 
   /**

@@ -58,7 +58,7 @@ const ENV_AND_PACKAGE: Header[] = [
   { name: 'sales_user', label: 'Sales User', packageId: 'sys_metadata' },
   { name: 'sales_user', label: 'Sales User', packageId: 'com.acme.crm' },
 ];
-const ENV = 'Sales User (sales_user) · defined in this environment';
+const ENV = 'Sales User (sales_user) · defined in this system';
 const CRM = 'Sales User (sales_user) · package com.acme.crm';
 
 function mount(field: Record<string, unknown>, onAutofill?: (patch: Record<string, unknown>) => void) {

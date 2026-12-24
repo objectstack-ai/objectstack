@@ -84,6 +84,9 @@ field, and the dataset's other records load. The check reads the key as written 
 seed, after the record's expressions resolve, so an expression that comes out empty is
 refused, while a reference the load cannot resolve yet (a person who has not signed
 up) is not blank.
+In every mode, a replay also repairs a roll-up `summary` total that an interrupted load
+left wrong: it checks the parents its rows point to, and writes only a total that differs
+from what the child records add up to.
 The unkeyed modes `insert` and `replace` are retired: see
 [Moving off `insert` and `replace`](#moving-off-insert-and-replace).
 

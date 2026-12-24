@@ -240,7 +240,10 @@ describe('declared-rule backfill: once per rule version, across every organizati
 });
 
 describe('declared-rule backfill: one organization\'s failure stays in it', () => {
-  it('reconciles every other organization, records no version, and the next boot finishes the job', async () => {
+  it.each([
+    ['one pass over every organization', undefined],
+    ['a condition that names a day, so one pass per organization', 'record.assignee_id != null && record.title > "2000-01-01"'],
+  ])('reconciles every other organization, records no version, and the next boot finishes the job: %s', async (_pass, condition) => {
     const ORGANIZATIONS = 12;
     const FAILING = 3;
     const file = await seed(ORGANIZATIONS);
@@ -256,7 +259,7 @@ describe('declared-rule backfill: one organization\'s failure stays in it', () =
         }, { object: 'sys_record_share' });
       },
     } as Plugin;
-    await withBackfilledBoot(file, { extra: failInOneOrganization }, async ({ ql, sharing }) => {
+    await withBackfilledBoot(file, { condition, extra: failInOneOrganization }, async ({ ql, sharing }) => {
       expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [], failed: [RULE] });
       const organizations = new Set((await ruleGrants(ql)).map((g) => g.organization_id));
       for (let i = 0; i < ORGANIZATIONS; i++) {
@@ -266,7 +269,7 @@ describe('declared-rule backfill: one organization\'s failure stays in it', () =
       expect(await markers(ql)).toEqual([]);
     });
     // The fault is gone: the unrecorded version runs again and completes.
-    await withBackfilledBoot(file, {}, async ({ ql, sharing }) => {
+    await withBackfilledBoot(file, { condition }, async ({ ql, sharing }) => {
       expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [RULE] });
       expect(await ruleGrants(ql)).toHaveLength(ORGANIZATIONS * 2);
       expect(await markers(ql)).toHaveLength(1);

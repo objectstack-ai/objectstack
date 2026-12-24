@@ -31,9 +31,9 @@ const ja = {
     },
     objectExtensions: {
       title: "既存のオブジェクトを変更します",
-      intro: "インストールすると、この環境に既にある次のオブジェクトが変更されます：",
+      intro: "インストールすると、このシステムに既にある次のオブジェクトが変更されます：",
       platformBadge: "プラットフォームオブジェクト",
-      platformWarning: "プラットフォームオブジェクトはこの環境のすべてのアプリで共有されています。変更すると、サインイン、ユーザープロファイル、他のアプリに影響する可能性があります。",
+      platformWarning: "プラットフォームオブジェクトはこのシステムのすべてのアプリで共有されています。変更すると、サインイン、ユーザープロファイル、他のアプリに影響する可能性があります。",
       fields: "フィールドを追加または置換",
       fieldPatches: "フィールドの表示を変更",
       validations: "入力規則を追加または置換",
@@ -64,7 +64,7 @@ const ja = {
       reopening: "再オープン中…",
       reopenedToast: "「{{set}}」の提案を再オープンしました。承認されるまで何も付与されません。",
       grantConfirmTitle: "「{{set}}」をサインイン済みの全ユーザー（Everyone ポジション）に付与しますか？",
-      grantConfirmBody: "この環境のサインイン済みの全ユーザーが、{{package}} の権限セット「{{set}}」をすぐに受け取ります。後からここで取り消せます。",
+      grantConfirmBody: "このシステムのサインイン済みの全ユーザーが、{{package}} の権限セット「{{set}}」をすぐに受け取ります。後からここで取り消せます。",
       grantConfirmAction: "全員に付与",
     },
     title: "アプリマーケットプレイス",
@@ -119,7 +119,7 @@ const ja = {
       reseedAgain: 'サンプルデータを再投入',
       purgeSampleData: 'サンプルデータを削除',
       purgeConfirm: 'このパッケージが投入したサンプルレコードを削除しますか？ユーザーが追加したレコードは削除されず、それらが依存するサンプルレコードも残ります。追加したレコードが削除されるサンプルレコードにリンクしているだけの場合、そのリンクは空になります。',
-      purgeConfirmCloud: 'このパッケージが投入したサンプルレコードを削除しますか？サンプルレコードの下にユーザーが追加したレコードも、一緒に削除されることがあります。',
+      purgeConfirmCloud: 'このアプリのサンプルデータを削除しますか？追加したレコードは残り、それらが属するサンプルレコードも残ります。',
       purgeSuccess: '{{count}} 件のサンプルレコードを削除しました。',
       purgeSuccess_one: '{{count}} 件のサンプルレコードを削除しました。',
       purgeSuccess_other: '{{count}} 件のサンプルレコードを削除しました。',
@@ -152,7 +152,7 @@ const ja = {
       purgeKept_other: '{{count}} 件のサンプルレコードは、ユーザーが追加したレコードが依存しているため残ります。',
       sampleDataBannerTitle: '「{{name}}」にはサンプルデータがあります。',
       sampleDataBannerMessage: 'アプリの動作を確認するためのデータです。本番で使い始める前に削除できます。',
-      reseedQueued: 'サンプルデータは次回の環境アクセス時に再投入されます。',
+      reseedQueued: 'サンプルデータは次回システムを開いたときに再投入されます。',
       reseedLocalSuccess: 'サンプルデータを再投入しました：{{inserted}} 件追加、{{updated}} 件更新。',
       reseedPartialErrors: '（{{count}} 件のレコードの書き込みに失敗しました）',
       reseedPartialErrors_one: '（{{count}} 件のレコードの書き込みに失敗しました）',
@@ -176,15 +176,15 @@ const ja = {
     },
     install: {
       dialogTitle: "{{name}} をインストール",
-      dialogDescCurrent: "この環境（{{host}}）にインストールします。",
-      dialogDescPicker: "このアプリをインストールする環境を選択します。ObjectOS Cloudにサインインする必要があります。",
-      environment: "環境",
-      environmentPlaceholder: "環境を選択",
+      dialogDescCurrent: "このシステム（{{host}}）にインストールします。",
+      dialogDescPicker: "このアプリをインストールするシステムを選択します。ObjectOS Cloudにサインインする必要があります。",
+      environment: "システム",
+      environmentPlaceholder: "システムを選択",
       includeSampleData: "サンプルデータを含む",
-      noEnvs: "アクティブな組織に環境が見つかりません。",
-      noPermission: "どの環境にもアプリをインストールする権限がありません。組織のオーナーと管理者のみインストールできます。組織の管理者にお問い合わせください。",
+      noEnvs: "アクティブな組織にシステムが見つかりません。",
+      noPermission: "アプリをインストールする権限がありません。組織のオーナーと管理者のみインストールできます。組織の管理者にお問い合わせください。",
       signInFirst: "最初にObjectOS Cloudにサインインしてください。",
-      success: "インストールが完了しました。環境を開いて新しいアプリを確認してください。",
+      success: "インストールが完了しました。システムを開いて新しいアプリを確認してください。",
       localSuccess: 'このランタイムに v{{version}} をインストールしました。「{{name}}」はアプリスイッチャーに表示されています。',
       localLoadsAtRestart: "このランタイムに v{{version}} をインストールしました。「{{name}}」はランタイムの次回再起動時に読み込まれ、それまではアプリスイッチャーに表示されません。",
       localManifestConflict: "{{message}}\nヒント：ローカルアプリがすでにこのmanifest_idを使用しています。最初にobjectstack.config.tsから削除してください。",
@@ -195,7 +195,7 @@ const ja = {
       deploying: "アプリをデプロイしています…",
       deployed: "アプリのデプロイが完了しました。",
       openApp: "{{name}} を開く",
-      deployTimeout: "インストールは記録されましたが、この環境ではまだアプリが提供されていません。デプロイ中の可能性があります。しばらくしてから再確認してください。表示されない場合は、パッケージが読み込まれていない、アプリが含まれていない、またはアプリにあなたが持っていない権限が必要な可能性があります。",
+      deployTimeout: "インストールは記録されましたが、このシステムではまだアプリが提供されていません。デプロイ中の可能性があります。しばらくしてから再確認してください。表示されない場合は、パッケージが読み込まれていない、アプリが含まれていない、またはアプリにあなたが持っていない権限が必要な可能性があります。",
       checkAgain: "再確認",
       // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
       progressElapsed: "経過時間: {{time}}",
@@ -210,10 +210,10 @@ const ja = {
         seed: "サンプルデータを読み込み中",
         finish: "仕上げ中",
       },
-      servedPending: "インストールしました。環境での読み込みを待っています…",
-      servedLive: "有効になりました。環境を開くと新しいアプリを確認できます。",
-      servedFailed: "インストールしましたが、環境で読み込めませんでした。",
-      servedTimeout: "インストールしましたが、環境ではまだ読み込まれていません。ビルド中の可能性があります。しばらくしてから再確認してください。",
+      servedPending: "インストールしました。システムでの読み込みを待っています…",
+      servedLive: "有効になりました。システムを開くと新しいアプリを確認できます。",
+      servedFailed: "インストールしましたが、システムで読み込めませんでした。",
+      servedTimeout: "インストールしましたが、システムではまだ読み込まれていません。ビルド中の可能性があります。しばらくしてから再確認してください。",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {
@@ -226,7 +226,7 @@ const ja = {
       },
       schemaUpgrade: {
         heading: "この更新は、すでにデータを持つフィールドを変更します",
-        intro: "以下の変更をそれぞれ確認してください。確認すると、記載どおりの変更で環境を更新します。",
+        intro: "以下の変更をそれぞれ確認してください。確認すると、記載どおりの変更でシステムを更新します。",
         reading: "この更新が保存済みフィールドに加える変更を確認しています…",
         unreadable: "この更新が保存済みフィールドに加える変更を読み取れませんでした。コントロールプレーンが確認を求めた場合、更新は停止し、このダイアログでお知らせします。",
         suspectedRename: "{{name}} が削除され、パッケージは名前の変更を宣言せずに {{added}} を追加します。削除されたフィールドが名前変更されたものである場合、新しいフィールドは空で始まり、既存の値は読み取られない列に残ります。",
@@ -276,7 +276,7 @@ const ja = {
       preview: {
         title: "{{name}} をインストールしますか？",
         reinstallTitle: "{{name}} を再インストールしますか？",
-        keepsCustomizations: "この環境での {{name}} のカスタマイズは保持されます。上書きインストールで置き換わるのはパッケージ自体のメタデータのみで、カスタマイズパッケージに保存された変更はそのまま残ります。",
+        keepsCustomizations: "このシステムでの {{name}} のカスタマイズは保持されます。上書きインストールで置き換わるのはパッケージ自体のメタデータのみで、カスタマイズパッケージに保存された変更はそのまま残ります。",
         intro: "インストールすると、このランタイムに次のものが追加されます。",
         reading: "このパッケージが追加する内容を読み込んでいます…",
         unreadable: "このパッケージが追加する内容をインストール前に読み取れませんでした。インストール結果に、読み込まれた内容が表示されます。",
@@ -309,12 +309,12 @@ const ja = {
     // this environment holds (MarketplacePackagePage).
     update: {
       dialogTitle: "{{name}} を更新",
-      dialogDescCurrent: "この環境（{{host}}）にインストール済みのアプリを更新します。",
-      dialogDescPicker: "インストール済みのアプリを更新する環境を選択します。ObjectOS Cloudにサインインする必要があります。",
+      dialogDescCurrent: "このシステム（{{host}}）にインストール済みのアプリを更新します。",
+      dialogDescPicker: "インストール済みのアプリを更新するシステムを選択します。ObjectOS Cloudにサインインする必要があります。",
       majorNotice: "メジャーバージョンの更新です（v{{fromMajor}} → v{{toMajor}}）。互換性のない変更が含まれる可能性があります。",
       releaseNotes: "v{{version}} のリリースノートを読む",
       success: "v{{version}} に更新しました。",
-      deployTimeout: "更新は記録されましたが、この環境ではまだ v{{version}} が提供されていません。デプロイ中の可能性があります。しばらくしてから再確認してください。",
+      deployTimeout: "更新は記録されましたが、このシステムではまだ v{{version}} が提供されていません。デプロイ中の可能性があります。しばらくしてから再確認してください。",
     },
     // objectui#3546 — the MarketplacePage "Your organization" strip.
     org: {
@@ -352,7 +352,7 @@ const ja = {
     },
     accessDenied: {
       title: "アプリマーケットプレイスは管理者専用です",
-      description: "この環境にアプリをインストールする権限がありません。アクセスのために組織のオーナーまたは管理者に連絡してください。",
+      description: "このシステムにアプリをインストールする権限がありません。アクセスのために組織のオーナーまたは管理者に連絡してください。",
     },
     facet: {
       businessFunction: '業務機能',

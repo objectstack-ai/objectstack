@@ -550,6 +550,8 @@ describe('DuplicatePackageResponseSchema declares the duplicate body', () => {
       copied: [{ type: 'form', name: 'crm_copy_lead.contact' }],
       notes: [
         { type: 'form', name: 'crm_copy_lead.contact', label: { en: 'Contact us', 'zh-CN': '联系我们' }, code: 'form_public_link_removed', publicLink: '/forms/contact' },
+        { type: 'webhook', name: 'crm_copy_notify', label: 'Notify', code: 'webhook_switched_off' },
+        { type: 'flow', name: 'crm_copy_remind', label: 'Remind', code: 'flow_switched_off' },
       ],
     };
     expect(DuplicatePackageResponseSchema.parse(noted)).toEqual(noted);

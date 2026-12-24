@@ -1784,7 +1784,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Nombre",
-        help: "El nombre de la vista de calendario cuando se creó el enlace; las aplicaciones de calendario lo muestran como nombre del calendario."
+        help: "El nombre de la vista de calendario en el idioma de la persona a la que pertenece este enlace; las aplicaciones de calendario lo muestran como nombre del calendario."
       },
       object_name: {
         label: "Objeto",
@@ -4885,6 +4885,100 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all: {
         label: "Todas las claves de confianza"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "Estado del ciclo de vida",
+    pluralLabel: "Estados del ciclo de vida",
+    description: "Estado del reloj de la limpieza del ciclo de vida: cuándo terminó por última vez la limpieza programada de retención en este almacén de datos. Una fila por reloj.",
+    fields: {
+      id: {
+        label: "ID del reloj",
+        help: "ID de reloj establecido. `lifecycle` es la limpieza del ciclo de vida de ObjectQL. Una fila por reloj."
+      },
+      last_swept_at: {
+        label: "Última limpieza",
+        help: "Cuándo terminó por última vez la limpieza sin errores de política en este almacén de datos. En un almacén que el proceso creó vacío, es el momento en que se encontró vacío, ya que en él no puede haber ninguna fila más antigua."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Entrada de la papelera",
+    pluralLabel: "Papelera",
+    description: "Una entrada por operación de eliminación: las filas eliminadas, conservadas hasta su fecha límite de purga para poder restaurarlas con sus ID originales.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID de la entrada. Una entrada por operación de eliminación."
+      },
+      object_name: {
+        label: "Objeto",
+        help: "El objeto al que se dirigió la eliminación: el del registro principal del conjunto en cascada."
+      },
+      record_id: {
+        label: "ID del registro",
+        help: "El ID del registro al que se dirigió la eliminación; no cambia al restaurarlo."
+      },
+      record_count: {
+        label: "Filas",
+        help: "Cuántas filas contiene la instantánea: el registro principal y sus detalles eliminados en cascada."
+      },
+      snapshot: {
+        label: "Instantánea",
+        help: "El conjunto en cascada tal como estaba al eliminarlo: primero el registro principal, después sus detalles en el orden de la cascada, más las referencias set_null que la eliminación vació. Se omiten las referencias del canal de secretos."
+      },
+      deleted_by: {
+        label: "Eliminado por",
+        help: "Quién eliminó las filas. Cada persona restaura las entradas que ha eliminado."
+      },
+      deleted_at: {
+        label: "Eliminado el",
+        help: "Cuándo empezó la eliminación, antes de recorrer la cascada: el instante en que se abrió la captura, no el instante en que se escribió la entrada."
+      },
+      retention_days: {
+        label: "Retención (días)",
+        help: "Los días de retención determinados al eliminar o, en su defecto, el valor predeterminado configurado: un número entero positivo."
+      },
+      purge_after: {
+        label: "Purgar después del",
+        help: "La fecha límite de purga, fijada al eliminar como deleted_at más retention_days. Ninguna entrada se purga antes."
+      },
+      organization_id: {
+        label: "Organización",
+        help: "La organización a la que pertenece el registro de la entrada. Al eliminar la organización se eliminan sus entradas."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Clave de semilla cargada",
+    pluralLabel: "Claves de semilla cargadas",
+    description: "Qué filas de semilla declaradas se han cargado en esta organización, una fila por clave de semilla: al repetir la carga no se vuelve a insertar una clave registrada cuya fila ya no existe.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objeto",
+        help: "El objeto con datos de semilla al que pertenece la clave."
+      },
+      seed_key: {
+        label: "Clave de semilla",
+        help: "La clave natural de la fila de semilla: los nombres de los campos externalId de su conjunto de datos con los valores con los que se identificó la fila, en JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organización",
+        help: "La organización en la que se cargó la fila de semilla. Al eliminar la organización se eliminan sus filas."
+      },
+      created_at: {
+        label: "Cargada el",
+        help: "Cuándo registró por primera vez el cargador de semillas esta clave en esta organización."
       }
     }
   },

@@ -1784,7 +1784,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "名前",
-        help: "リンク作成時のカレンダービューの名前。カレンダーアプリではカレンダー名として表示されます。"
+        help: "このリンクの持ち主の言語で表示されるカレンダービューの名前。カレンダーアプリではカレンダー名として表示されます。"
       },
       object_name: {
         label: "オブジェクト",
@@ -4885,6 +4885,100 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all: {
         label: "すべての信頼済みキー"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "ライフサイクル状態",
+    pluralLabel: "ライフサイクル状態",
+    description: "ライフサイクル清掃の時計の状態。このデータストアで定期の保持期間清掃が最後に完了した日時を示します。時計ごとに 1 行です。",
+    fields: {
+      id: {
+        label: "時計 ID",
+        help: "決められた時計 ID。`lifecycle` は ObjectQL のライフサイクル清掃です。時計ごとに 1 行です。"
+      },
+      last_swept_at: {
+        label: "最終清掃日時",
+        help: "このデータストアで清掃がポリシーエラーなしに最後に完了した日時。このプロセスが空の状態から作成したデータストアでは、空であることを確認した日時です。それより古い行は存在しないためです。"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "ごみ箱のエントリ",
+    pluralLabel: "ごみ箱",
+    description: "削除操作ごとに 1 エントリ。削除された行を消去期限まで保持し、元の ID のまま復元できるようにします。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "エントリ ID。削除操作ごとに 1 エントリです。"
+      },
+      object_name: {
+        label: "オブジェクト",
+        help: "削除操作の対象オブジェクト。カスケード対象の主レコードのオブジェクトです。"
+      },
+      record_id: {
+        label: "レコード ID",
+        help: "削除操作の対象レコードの ID。復元後も変わりません。"
+      },
+      record_count: {
+        label: "行数",
+        help: "スナップショットに含まれる行数。主レコードと、カスケードで削除された明細の合計です。"
+      },
+      snapshot: {
+        label: "スナップショット",
+        help: "削除時点のカスケード対象。最初に主レコード、続いてカスケード順の明細、さらに削除によって空になった set_null 参照が入ります。シークレットチャネルの参照は含みません。"
+      },
+      deleted_by: {
+        label: "削除者",
+        help: "行を削除した主体。自分が削除したエントリは自分で復元できます。"
+      },
+      deleted_at: {
+        label: "削除日時",
+        help: "カスケードをたどる前に、削除操作が始まった日時。取得を始めた時点であり、エントリを書き込んだ時点ではありません。"
+      },
+      retention_days: {
+        label: "保持期間（日）",
+        help: "削除時に保持期間の設定から求めた日数。求められない場合は構成の既定値です。正の整数です。"
+      },
+      purge_after: {
+        label: "消去期限",
+        help: "消去の期限。削除時に deleted_at に retention_days を加えて記録します。期限より前にエントリが消去されることはありません。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "エントリが保持するレコードの組織。組織を削除すると、そのエントリも削除されます。"
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "投入済みシードキー",
+    pluralLabel: "投入済みシードキー",
+    description: "宣言されたシード行のうち、この組織に投入済みのもの。シードキーごとに 1 行です。行がなくなっても、シードの再実行で記録済みのキーが再び挿入されることはありません。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "オブジェクト",
+        help: "キーが属するシード対象のオブジェクト。"
+      },
+      seed_key: {
+        label: "シードキー",
+        help: "シード行の自然キー。データセットの externalId 項目名と、行の照合に使った値を JSON で表します（`[[\"name\",\"Acme\"]]`）。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "シード行を投入した組織。組織を削除すると、その行も削除されます。"
+      },
+      created_at: {
+        label: "投入日時",
+        help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
       }
     }
   },

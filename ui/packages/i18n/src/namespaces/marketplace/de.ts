@@ -31,9 +31,9 @@ const de = {
     },
     objectExtensions: {
       title: "Ändert vorhandene Objekte",
-      intro: "Die Installation ändert diese Objekte, die in dieser Umgebung bereits vorhanden sind:",
+      intro: "Die Installation ändert diese Objekte, die in diesem System bereits vorhanden sind:",
       platformBadge: "Plattformobjekt",
-      platformWarning: "Plattformobjekte werden von allen Apps in dieser Umgebung gemeinsam genutzt. Änderungen daran können die Anmeldung, Benutzerprofile und andere Apps beeinträchtigen.",
+      platformWarning: "Plattformobjekte werden von allen Apps in diesem System gemeinsam genutzt. Änderungen daran können die Anmeldung, Benutzerprofile und andere Apps beeinträchtigen.",
       fields: "Fügt Felder hinzu oder ersetzt sie",
       fieldPatches: "Ändert die Anzeige von Feldern",
       validations: "Fügt Validierungsregeln hinzu oder ersetzt sie",
@@ -64,7 +64,7 @@ const de = {
       reopening: "Wird wieder geöffnet…",
       reopenedToast: "Vorschlag für „{{set}}“ wieder geöffnet: Nichts wird gewährt, bis er angenommen wird.",
       grantConfirmTitle: "„{{set}}“ allen angemeldeten Benutzern gewähren (Position „Everyone“)?",
-      grantConfirmBody: "Jeder angemeldete Benutzer in dieser Umgebung erhält ab sofort den Berechtigungssatz „{{set}}“ aus {{package}}. Sie können ihn hier später widerrufen.",
+      grantConfirmBody: "Jeder angemeldete Benutzer in diesem System erhält ab sofort den Berechtigungssatz „{{set}}“ aus {{package}}. Sie können ihn hier später widerrufen.",
       grantConfirmAction: "Allen gewähren",
     },
     title: "App-Marktplatz",
@@ -119,7 +119,7 @@ const de = {
       reseedAgain: 'Beispieldaten neu laden',
       purgeSampleData: 'Beispieldaten löschen',
       purgeConfirm: 'Die von diesem Paket erzeugten Beispieldatensätze löschen? Von Benutzern hinzugefügte Datensätze werden nie gelöscht, und ein Beispieldatensatz, von dem sie abhängen, bleibt erhalten. Verweist ein hinzugefügter Datensatz nur auf einen gelöschten Beispieldatensatz, wird dieser Verweis geleert.',
-      purgeConfirmCloud: 'Die von diesem Paket erzeugten Beispieldatensätze löschen? Datensätze, die Benutzer unter einem Beispieldatensatz hinzugefügt haben, können mit ihm gelöscht werden.',
+      purgeConfirmCloud: 'Die Beispieldaten dieser App löschen? Von Ihnen hinzugefügte Datensätze bleiben erhalten, ebenso die Beispieldatensätze, zu denen sie gehören.',
       purgeSuccess: '{{count}} Beispieldatensatz/-sätze entfernt.',
       purgeSuccess_one: '{{count}} Beispieldatensatz entfernt.',
       purgeSuccess_other: '{{count}} Beispieldatensätze entfernt.',
@@ -152,7 +152,7 @@ const de = {
       purgeKept_other: '{{count}} Beispieldatensätze bleiben erhalten, weil von Benutzern hinzugefügte Datensätze davon abhängen.',
       sampleDataBannerTitle: '„{{name}}“ enthält Beispieldaten.',
       sampleDataBannerMessage: 'Sie zeigen, wie die App arbeitet. Löschen Sie sie, sobald Sie die App wirklich nutzen.',
-      reseedQueued: 'Beispieldaten werden beim nächsten Zugriff auf die Umgebung neu geladen.',
+      reseedQueued: 'Beispieldaten werden beim nächsten Öffnen des Systems neu geladen.',
       reseedLocalSuccess: 'Beispieldaten neu geladen: {{inserted}} hinzugefügt, {{updated}} aktualisiert.',
       reseedPartialErrors: '({{count}} Datensatz/-sätze konnten nicht geschrieben werden)',
       reseedPartialErrors_one: '({{count}} Datensatz konnte nicht geschrieben werden)',
@@ -176,15 +176,15 @@ const de = {
     },
     install: {
       dialogTitle: "{{name}} installieren",
-      dialogDescCurrent: "In dieser Umgebung installieren ({{host}}).",
-      dialogDescPicker: "Wählen Sie eine Umgebung, in der Sie diese App installieren möchten. Sie müssen bei ObjectOS Cloud angemeldet sein.",
-      environment: "Umgebung",
-      environmentPlaceholder: "Umgebung auswählen",
+      dialogDescCurrent: "In diesem System installieren ({{host}}).",
+      dialogDescPicker: "Wählen Sie das System, in dem Sie diese App installieren möchten. Sie müssen bei ObjectOS Cloud angemeldet sein.",
+      environment: "System",
+      environmentPlaceholder: "System auswählen",
       includeSampleData: "Beispieldaten einschließen",
-      noEnvs: "Keine Umgebungen in Ihrer aktiven Organisation gefunden.",
-      noPermission: "Sie haben keine Berechtigung, Apps in einer Umgebung zu installieren. Nur Organisationsinhaber und Administratoren können installieren — wenden Sie sich an den Administrator Ihrer Organisation.",
+      noEnvs: "In Ihrer aktiven Organisation wurde kein System gefunden.",
+      noPermission: "Sie haben keine Berechtigung, Apps zu installieren. Nur Organisationsinhaber und Administratoren können installieren — wenden Sie sich an den Administrator Ihrer Organisation.",
       signInFirst: "Sie müssen sich zuerst bei ObjectOS Cloud anmelden.",
-      success: "Erfolgreich installiert. Öffnen Sie die Umgebung, um die neue App zu sehen.",
+      success: "Erfolgreich installiert. Öffnen Sie das System, um die neue App zu sehen.",
       localSuccess: 'v{{version}} in diesem Laufzeitsystem installiert. „{{name}}“ ist jetzt im App-Wechsler.',
       localLoadsAtRestart: "v{{version}} in diesem Laufzeitsystem installiert. „{{name}}“ wird beim nächsten Neustart des Laufzeitsystems geladen und erscheint erst dann im App-Wechsler.",
       localManifestConflict: "{{message}}\nHinweis: Eine lokale App besitzt bereits diese manifest_id. Entfernen Sie sie zuerst aus objectstack.config.ts.",
@@ -195,7 +195,7 @@ const de = {
       deploying: "App wird bereitgestellt…",
       deployed: "Die App ist bereitgestellt und einsatzbereit.",
       openApp: "{{name}} öffnen",
-      deployTimeout: "Die Installation wurde erfasst, aber diese Umgebung stellt die App noch nicht bereit. Die Bereitstellung läuft möglicherweise noch – prüfen Sie es gleich erneut. Erscheint sie nie, wurde das Paket womöglich nicht geladen, enthält keine App, oder die App erfordert eine Berechtigung, die Ihnen fehlt.",
+      deployTimeout: "Die Installation wurde erfasst, aber dieses System stellt die App noch nicht bereit. Die Bereitstellung läuft möglicherweise noch – prüfen Sie es gleich erneut. Erscheint sie nie, wurde das Paket womöglich nicht geladen, enthält keine App, oder die App erfordert eine Berechtigung, die Ihnen fehlt.",
       checkAgain: "Erneut prüfen",
       // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
       progressElapsed: "Verstrichen: {{time}}",
@@ -210,10 +210,10 @@ const de = {
         seed: "Beispieldaten werden geladen",
         finish: "Abschluss",
       },
-      servedPending: "Installiert. Warten, bis die Umgebung es lädt…",
-      servedLive: "Aktiv. Öffnen Sie die Umgebung, um die neue App zu sehen.",
-      servedFailed: "Installiert, aber die Umgebung konnte es nicht laden.",
-      servedTimeout: "Installiert, aber die Umgebung hat es noch nicht geladen. Der Build läuft möglicherweise noch – prüfen Sie es später erneut.",
+      servedPending: "Installiert. Warten, bis das System es lädt…",
+      servedLive: "Aktiv. Öffnen Sie das System, um die neue App zu sehen.",
+      servedFailed: "Installiert, aber das System konnte es nicht laden.",
+      servedTimeout: "Installiert, aber das System hat es noch nicht geladen. Der Build läuft möglicherweise noch – prüfen Sie es später erneut.",
       // ADR-0131 D6 — the install modes a package's manifest permits, and
       // what an unmanaged install answers (MarketplacePackagePage).
       mode: {
@@ -226,7 +226,7 @@ const de = {
       },
       schemaUpgrade: {
         heading: "Dieses Update ändert Felder, die bereits Daten enthalten",
-        intro: "Prüfen Sie jede Änderung unten. Mit der Bestätigung wird die Umgebung mit diesen Änderungen wie aufgeführt aktualisiert.",
+        intro: "Prüfen Sie jede Änderung unten. Mit der Bestätigung wird das System mit diesen Änderungen wie aufgeführt aktualisiert.",
         reading: "Es wird geprüft, was dieses Update an gespeicherten Feldern ändert…",
         unreadable: "Die Änderungen dieses Updates an gespeicherten Feldern konnten nicht gelesen werden. Verlangt die Control Plane eine Bestätigung, hält das Update an und dieser Dialog sagt es.",
         suspectedRename: "{{name}} wird entfernt, und das Paket fügt {{added}} hinzu, ohne eine Umbenennung zu deklarieren. Wurde das entfernte Feld umbenannt, beginnt das neue Feld leer und die vorhandenen Werte bleiben in einer Spalte, die nichts mehr liest.",
@@ -276,7 +276,7 @@ const de = {
       preview: {
         title: "{{name}} installieren?",
         reinstallTitle: "{{name}} neu installieren?",
-        keepsCustomizations: "Die Anpassungen dieser Umgebung an {{name}} bleiben erhalten: Eine Installation darüber ersetzt nur die eigenen Metadaten des Pakets, die in seinem Anpassungspaket gespeicherten Änderungen bleiben unverändert.",
+        keepsCustomizations: "Die Anpassungen dieses Systems an {{name}} bleiben erhalten: Eine Installation darüber ersetzt nur die eigenen Metadaten des Pakets, die in seinem Anpassungspaket gespeicherten Änderungen bleiben unverändert.",
         intro: "Die Installation fügt diesem Laufzeitsystem Folgendes hinzu:",
         reading: "Es wird gelesen, was dieses Paket hinzufügt…",
         unreadable: "Was dieses Paket hinzufügt, konnte vor der Installation nicht gelesen werden. Das Installationsergebnis nennt, was geladen wurde.",
@@ -309,12 +309,12 @@ const de = {
     // this environment holds (MarketplacePackagePage).
     update: {
       dialogTitle: "{{name}} aktualisieren",
-      dialogDescCurrent: "Die in dieser Umgebung installierte Kopie aktualisieren ({{host}}).",
-      dialogDescPicker: "Wählen Sie die Umgebung, deren installierte Kopie Sie aktualisieren möchten. Sie müssen bei ObjectOS Cloud angemeldet sein.",
+      dialogDescCurrent: "Die in diesem System installierte Kopie aktualisieren ({{host}}).",
+      dialogDescPicker: "Wählen Sie das System, dessen installierte Kopie Sie aktualisieren möchten. Sie müssen bei ObjectOS Cloud angemeldet sein.",
       majorNotice: "Dies ist ein Update auf eine neue Hauptversion (v{{fromMajor}} → v{{toMajor}}), das inkompatible Änderungen enthalten kann.",
       releaseNotes: "Versionshinweise zu v{{version}} lesen",
       success: "Auf v{{version}} aktualisiert.",
-      deployTimeout: "Das Update wurde erfasst, aber diese Umgebung stellt v{{version}} noch nicht bereit. Die Bereitstellung läuft möglicherweise noch – prüfen Sie es gleich erneut.",
+      deployTimeout: "Das Update wurde erfasst, aber dieses System stellt v{{version}} noch nicht bereit. Die Bereitstellung läuft möglicherweise noch – prüfen Sie es gleich erneut.",
     },
     // objectui#3546 — the MarketplacePage "Your organization" strip.
     org: {
@@ -352,7 +352,7 @@ const de = {
     },
     accessDenied: {
       title: "App-Marktplatz nur für Administratoren",
-      description: "Sie haben keine Berechtigung, Apps in dieser Umgebung zu installieren.",
+      description: "Sie haben keine Berechtigung, Apps in diesem System zu installieren.",
     },
     facet: {
       businessFunction: 'Geschäftsbereich',

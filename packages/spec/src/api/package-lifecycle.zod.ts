@@ -554,10 +554,17 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     label: I18nLabelSchema.optional().describe(
       'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
     ),
-    code: z.enum(['form_public_link_removed']).describe(
-      'What the copy does not carry over. `form_public_link_removed`: the source form names a public address, '
+    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off']).describe(
+      'What the copy changed. `form_public_link_removed`: the source form names a public address, '
       + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
-      + 'author gives it one. The source form keeps its address.',
+      + 'author gives it one. The source form keeps its address. `webhook_switched_off`: the stored source webhook '
+      + 'does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with '
+      + '`isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a '
+      + 'webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook '
+      + 'is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, '
+      + 'and its `status` does not say off, so the copied flow is stored with `status: \'obsolete\'` and does not run, '
+      + 'also when another flow or an action calls it, until its author sets it to `active`. What the flow does is '
+      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged.',
     ),
     publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
   })).optional().describe(

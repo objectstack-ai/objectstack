@@ -141,6 +141,8 @@ const BARE_ID_OBJECTS = [
   'sys_migration_journal',
   'sys_metadata_activation',
   'sys_trusted_key',
+  'sys_recycle_bin',
+  'sys_seed_landed_key',
 ];
 
 const KEPT: readonly Kept[] = [
@@ -504,6 +506,9 @@ const TRANSLATED: readonly string[] = [
   'sys_metadata_activation.label',
   'sys_trusted_key.label',
   'sys_trusted_key.fields.fingerprint.help',
+  'sys_lifecycle_state.label',
+  'sys_recycle_bin.label',
+  'sys_seed_landed_key.label',
 ];
 
 /** Every (locale, leaf) pair the ledger decides. */
@@ -514,7 +519,7 @@ const DECIDED = KEPT.flatMap((row) =>
 describe('#43554 — the ledger itself (controls before verdicts)', () => {
   it('is the size it claims, per locale, and decides no leaf twice', () => {
     const counts = Object.fromEntries(ALL.map((l) => [l, DECIDED.filter((d) => d.locale === l).length]));
-    expect(counts).toEqual({ ar: 25, de: 136, fr: 131, ko: 63, 'pt-BR': 95, ru: 59, 'zh-Hant': 64 });
+    expect(counts).toEqual({ ar: 25, de: 138, fr: 133, ko: 65, 'pt-BR': 97, ru: 61, 'zh-Hant': 66 });
     expect(new Set(DECIDED.map((d) => `${d.locale} ${d.path}`)).size).toBe(DECIDED.length);
   });
 

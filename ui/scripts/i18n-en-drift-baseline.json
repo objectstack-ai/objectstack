@@ -81,6 +81,11 @@
       "en": "Permission Set Grants",
       "reason": "zh already named the renamed Setup entry from #39204 (权限集授权 / 權限集授權); the other eight packs follow en to their own entry label in this change, so the zh heading already says what en now says.",
       "issue": "objectstack#40782"
+    },
+    "calendarSubscription.warning": {
+      "en": "This link is the key: anyone who has it can read these events. Don’t forward it. The link is shown only now. If you lose it, reset it under Account → Calendar Subscriptions.",
+      "reason": "en only took the capitals of the Account menu's own entry (Calendar Subscriptions). The six packs left unchanged already named the entry as the menu does in their language (setup-paths-in-runtime-text.pin.test.ts compares all eleven), so they had nothing to follow.",
+      "issue": "objectstack#43954"
     }
   },
   "designerWaivers": {
