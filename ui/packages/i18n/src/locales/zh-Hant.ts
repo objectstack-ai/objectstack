@@ -2879,7 +2879,7 @@ const zhHant = {
       connectionStalled: '仍在處理…',
       connectionOffline: '連線已斷開 — 正在重新連線…',
       unavailableTitle: 'AI 助手不可用',
-      unavailableDescription: '目前帳號不能使用 AI 助手：管理員尚未為此帳號開通，或系統未啟用 AI。其他功能一切正常。',
+      unavailableDescription: '當前賬號不能使用 AI 助手：管理員尚未為此賬號開通，或系統未啟用 AI。其他功能一切正常。',
       unavailableError: '無法連線 AI 服務。它可能暫時離線 — 請重試，或返回首頁。',
       unavailableErrorDesktop: '無法連線 AI 服務。它可能暫時離線 — 請重試，或返回應用起始頁。',
       unavailableRetry: '重試',

@@ -387,7 +387,7 @@ describe('objectui#3546 slice four — the console namespace', () => {
         renderHook(() => useObjectTranslation(), { wrapper: wrapperFor(lang) }).result.current.t('console.ai.unavailableDescription');
       expect(sentence('en')).toMatch(/an administrator hasn't given it access, or AI isn't enabled on this system/);
       expect(sentence('zh-Hans')).toMatch(/管理员尚未为此账号开通，或系统未启用 AI/);
-      expect(sentence('zh-Hant')).toMatch(/管理員尚未為此帳號開通，或系統未啟用 AI/);
+      expect(sentence('zh-Hant')).toMatch(/管理員尚未為此賬號開通，或系統未啟用 AI/);
     });
 
     it('the ru pack keeps ё, matching its own console neighbours', () => {
