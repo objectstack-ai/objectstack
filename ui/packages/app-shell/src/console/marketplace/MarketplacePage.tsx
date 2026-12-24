@@ -467,8 +467,10 @@ function MarketplacePageBody() {
   const [orgDeploy, setOrgDeploy] = useState<OrgDeployState | null>(null);
   // objectstack#43811 — what the control plane's install answer says the app
   // opens to callers who are not signed in, for the install `orgDeploy` shows;
-  // `openAddresses` is `null` when they were not read.
-  const [orgOpen, setOrgOpen] = useState<{ packageId: string; openAddresses?: OpenAddress[] | null } | null>(null);
+  // `openAddresses` is `null` when they were not read, and `readOnceServed`
+  // marks the read made after the environment served the app, as on the package
+  // page (objectstack#44070).
+  const [orgOpen, setOrgOpen] = useState<{ packageId: string; openAddresses?: OpenAddress[] | null; readOnceServed?: boolean } | null>(null);
   // objectstack#39183 — an org card install the door stopped for a
   // confirmation: the package, the refusal's findings and what confirms them
   // (`pending`), the confirmations the stopped request already carried
@@ -650,7 +652,7 @@ function MarketplacePageBody() {
     if (orgUnreadPackage === null || !orgServed) return;
     let cancelled = false;
     void getCloudInstallationInfo(orgUnreadPackage, getRuntimeConfig().defaultEnvironmentId ?? '').then((info) => {
-      if (!cancelled && info) setOrgOpen({ packageId: orgUnreadPackage, openAddresses: info.openAddresses });
+      if (!cancelled) setOrgOpen({ packageId: orgUnreadPackage, openAddresses: info ? info.openAddresses : null, readOnceServed: true });
     });
     return () => { cancelled = true; };
   }, [orgUnreadPackage, orgServed]);
@@ -807,7 +809,7 @@ function MarketplacePageBody() {
                 ? t('marketplace.install.deployed')
                 : t('marketplace.install.deployTimeout')}
           </div>
-          <OpenAddressesNote source={orgOpen} />
+          <OpenAddressesNote source={orgOpen} pending={!orgOpen?.readOnceServed} />
         </div>
         {orgDeployApp && appRouteSegment(orgDeployApp) ? (
           <Button size="sm" onClick={() => navigate(`/apps/${appRouteSegment(orgDeployApp)}`)}>

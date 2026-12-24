@@ -293,8 +293,10 @@ list. An upgrade lists them again and marks the added ones `new`. For as long as
 installed, `GET /api/v1/marketplace/install-local` and the app's marketplace page list the
 addresses it opens now. An endpoint the server leaves out, or whose route another package
 keeps, is not on the list. An app that opens none has no `openAddresses` key.
-`openAddresses: null` means that the server could not read the list, so the app may open
-some: the same surfaces say so, and the server log gives the reason.
+`openAddresses: null` means that the list is not known, so the app may open some, and the
+same surfaces say so: either a hosted environment has not taken the new version up yet, in
+which case nothing failed and the list appears once the app is served, or the server could
+not read the list, and its log gives the reason.
 
 ## `api` is code-only
 

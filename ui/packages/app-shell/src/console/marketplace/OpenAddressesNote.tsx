@@ -11,12 +11,14 @@ import type { OpenAddress } from './marketplaceApi.js';
  * inside an install result as `ProtocolCheckSkippedNote` is, and in a frame of
  * its own (`framed`) on an installed app's page. `null` is the server saying
  * that it could not read them, drawn as a caution, because the app may open
- * some. Nothing when there is none.
+ * some. With `pending`, `null` is an install the server answered before it ran
+ * the app (objectstack#44070): nothing failed, so the caution says that the list
+ * is not known yet and names no log. Nothing when there is none.
  *
  * Its strings are the lazy `marketplace` namespace's: a page outside the
  * marketplace route draws it only once that namespace is ready.
  */
-export function OpenAddressesNote({ source, framed }: { source: unknown; framed?: boolean }) {
+export function OpenAddressesNote({ source, framed, pending }: { source: unknown; framed?: boolean; pending?: boolean }) {
   const { t } = useObjectTranslation();
   const listed = (source as { openAddresses?: unknown } | null | undefined)?.openAddresses;
   if (listed === null) {
@@ -26,7 +28,7 @@ export function OpenAddressesNote({ source, framed }: { source: unknown; framed?
         className={`flex items-start gap-2 whitespace-normal rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground${framed ? '' : ' mt-2'}`}
       >
         <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1">{t('marketplace.install.openAddresses.unread')}</span>
+        <span className="min-w-0 flex-1">{t(pending ? 'marketplace.install.openAddresses.pending' : 'marketplace.install.openAddresses.unread')}</span>
       </p>
     );
   }
