@@ -58,7 +58,7 @@ export const COMMIT_REVERT_CONFIRMATION_REQUIRED = 'COMMIT_REVERT_CONFIRMATION_R
 /** The `source` every write of `revertCommit` records on its history row. */
 export const REVERT_COMMIT_SOURCE = 'protocol.revertCommit';
 
-/** The `source` marks of the platform's own rewrites of a stored row: the stored-form migration, and the credential move at boot. */
+/** The `source` marks of the platform's own rewrites of a stored row. One today: the stored-shape migration (`POST /meta/_migrate-stored`). */
 const PLATFORM_REWRITE_SOURCES: ReadonlySet<string> = new Set(['migrate-stored']);
 
 /** What the caller chooses for the items changed since: keep them as they are, or revert them too. */

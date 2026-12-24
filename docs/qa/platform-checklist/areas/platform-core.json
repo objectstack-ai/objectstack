@@ -5681,6 +5681,104 @@
           "ref": "#42853"
         }
       ]
+    },
+    {
+      "id": "platform-core.commit-revert-asks-when-changed-since",
+      "title": "Reverting one package commit stops and asks when an item was changed since the commit: 409 with the items, who and when, nothing written; the caller keeps the later edits or reverts them too, and a commit with no such item still reverts in one call",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded admin (admin@objectos.ai / admin123): publishes and reverts",
+        "a second author (signed up, holding a permission set with manage_metadata and studio.access): makes the later edit"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a writable probe package created in the run (POST /api/v1/packages with a manifest of type app and a namespace), the same class of fixture platform-core.package-lifecycle-enable-disable uses; the showcase's own code package is read-only",
+          "one dashboard in it, published twice (a draft PUT /api/v1/meta/dashboard/NAME?mode=draft&package=ID, then POST /api/v1/packages/ID/publish-drafts, twice with another label): the second publish is the commit to revert",
+          "for the dialog: the probe package's app open in the console while it is not published, where the bar offers the commit history and its Revert button"
+        ],
+        "knownGaps": [
+          "the store keeps no mark that tells a draft save from a live one in an item's history, so a pending draft followed by the platform's stored-shape rewrite of the live row reads as changed and the revert asks. It asks once too often and overwrites nothing",
+          "the revert of a commit that moved an item into a package is scored by its own card (#44491), not here"
+        ]
+      },
+      "steps": [
+        "as the second author save the dashboard once more (PUT /api/v1/meta/dashboard/NAME?package=ID with a third label); then as admin POST /api/v1/packages/ID/commits/COMMIT/revert with an empty body; read the answer, the dashboard and GET /api/v1/packages/ID/commits",
+        "POST the same revert with {\"laterEdits\": \"keep\", \"findingSet\": the token of the refusal}; read the answer, the dashboard and the commits",
+        "POST it again with {\"laterEdits\": \"replace\"}; read the answer, the dashboard and the commits",
+        "control: publish the dashboard once more and revert that newest commit with an empty body, nobody saving in between",
+        "in the console open the commit history of the probe app, make a later edit as in step 1 and press Revert on the commit; read the dialog, then cancel",
+        "run the pins"
+      ],
+      "acceptance": [
+        {
+          "clause": "with an item changed since and no choice, the revert writes nothing and names the item, who changed it and when",
+          "oracle": "api",
+          "verify": "409 whose error.code is COMMIT_REVERT_CONFIRMATION_REQUIRED; error.details carries commitId, findings (one entry: type, name, change 'edited', by the second author's user id, at an instant, describe one sentence), a findingSet token and confirmWith 'laterEdits'; the dashboard still holds the third label and the commit list has not grown (packages/metadata-protocol/src/protocol-commit-changed-since.ts#judgeChangedSince, packages/spec/src/api/package-lifecycle.zod.ts#CommitRevertConfirmationDetailsSchema)",
+          "evidence": "the 409 body, the dashboard read and the two commit listings"
+        },
+        {
+          "clause": "keep leaves the later edit and says so; when every item is kept nothing is written and no revert commit is recorded",
+          "oracle": "api",
+          "verify": "200 with success true, kept naming the dashboard, reverted empty and no revertCommitId; the dashboard still holds the third label; the commit list has not grown",
+          "evidence": "the answer, the dashboard read and the commit listing"
+        },
+        {
+          "clause": "replace reverts the item too and names it",
+          "oracle": "api",
+          "verify": "200 with success true, replaced naming the dashboard and a revertCommitId; the dashboard holds the first label; the commit list grew by one revert commit",
+          "evidence": "the answer, the dashboard read and the commit listing"
+        },
+        {
+          "clause": "a commit whose items were not changed since reverts in one call, as before",
+          "oracle": "api",
+          "verify": "the control answers 200 with success true and neither kept nor replaced",
+          "evidence": "the answer"
+        },
+        {
+          "clause": "the console asks before it reverts: the dialog names the item, the person and the time, and offers to keep the later edits, to revert everything, or to cancel",
+          "oracle": "screenshot",
+          "verify": "the dialog lists the dashboard with the second author's name and the time of the save and shows the three choices; cancel closes it and the dashboard is unchanged (ui/packages/app-shell/src/preview/CommitTimeline.tsx#CommitTimeline)",
+          "evidence": "one line on what the dialog showed, and the dashboard read after the cancel"
+        },
+        {
+          "clause": "the remaining cases hold: an item deleted since, one deleted and created again, a commit that records no version, the platform's own rewrite, a save between the comparison and the write, the rollback, and the form rule",
+          "oracle": "test",
+          "verify": "the pins in automated.ref report 1 test or more each and 0 failed",
+          "evidence": "the vitest summary line per file, with the subject sha"
+        }
+      ],
+      "negative": [
+        "a revert that answers success true after replacing a colleague's later save without a choice is a FAIL",
+        "a refusal that wrote any row, or recorded a commit, is a FAIL",
+        "a question for a commit whose items nobody changed since is a FAIL"
+      ],
+      "traps": ["stale-dist", "dispatcher-vs-hono-route", "wrong-panel"],
+      "automated": {
+        "kind": "integration",
+        "ref": "packages/qa/dogfood/test/package-commit-revert-changed-since.dogfood.test.ts + packages/metadata-protocol/src/protocol-commit-changed-since.test.ts + ui/packages/app-shell/src/preview/__tests__/CommitTimeline.test.tsx"
+      },
+      "source": [
+        "docs/adr/0067-commit-history-and-rollback-for-ai-authoring.md, Amendment (2026-12-24, #44256)",
+        "packages/metadata-protocol/src/protocol-commit-changed-since.ts#judgeChangedSince",
+        "packages/metadata-protocol/src/protocol-commit-changed-since.ts#compareCommitWithLive",
+        "packages/spec/src/api/package-lifecycle.zod.ts#CommitRevertConfirmationDetailsSchema",
+        "ui/packages/app-shell/src/preview/CommitTimeline.tsx#CommitTimeline",
+        "content/docs/api/metadata-api.mdx, the commit revert",
+        "#44256"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-24",
+          "change": "initial: the question a revert asks had no item. The HTTP door is read from its pin, which boots the showcase and drives the door; the dialog from its component pin. Not driven in a browser",
+          "ref": "#44256"
+        }
+      ]
     }
   ]
 }

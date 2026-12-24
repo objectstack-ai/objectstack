@@ -726,9 +726,12 @@ tell (`change: 'unknown'`), says so, and asks.
 ### The platform's own rewrites are no change since
 
 A history row the platform writes on its own, marked by its `source` (the
-stored-form migration, `migrate-stored`), is not a change a person made: an
-item with only such rows after the commit is unchanged. With a person's save
-in between, or without the mark, the item is changed.
+stored-shape migration, `migrate-stored`), is not a change a person made. An
+item is unchanged when the newest rows since the commit all carry that mark,
+the item held the commit's content right before the first of them, and the
+live row is what the last of them wrote. With a person's save in between
+that left other content, with a write after the rewrite, or without the
+mark, the item is changed.
 
 ### The rollback
 
