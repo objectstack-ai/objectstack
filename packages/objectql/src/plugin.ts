@@ -1584,7 +1584,7 @@ export class ObjectQLPlugin implements Plugin {
         // environment's own against every package of this boot, their
         // declarations with them, so a restart serves and runs the action the
         // install did (ADR-0150 D4).
-        if (this.artifactArrivedAfterActionSync) await this.settleEnvironmentActions(ctx);
+        if (this.artifactArrivedAfterActionSync) await this.settleEnvironmentActions();
         // [#34096] The same moment, for roll-ups: every package of this boot
         // is registered and schema sync has run, so the roll-ups served now are
         // the ones the stored rows were computed for. From here on an install
@@ -5099,17 +5099,24 @@ export class ObjectQLPlugin implements Plugin {
   }
 
   /**
+   * The environment's own stored actions (the ones that name no package), as
+   * the last {@link resyncAuthoredActions} that could read them bound them.
+   * Kept so {@link settleEnvironmentActions} asks the database nothing: a
+   * request waits for the boot it runs in.
+   */
+  private environmentActionRows: readonly any[] | undefined;
+
+  /**
    * [ADR-0150 D4] For the environment's own actions (the ones that name no
    * package) alone: retire the declaration and the handler of each whose key a
    * package ships. What is bound for a row that names a package, a
    * customization among them, stays as the last resync and the package's
    * arrival left it.
    */
-  private settleEnvironmentActions(ctx: PluginContext): Promise<void> {
-    const run = this.authoredActionResyncChain.then(async () => {
-      const rows = await this.readAuthoredActionRows(ctx);
-      if (!this.ql || rows === null) return;
-      this.settleEnvironmentActionDeclarations(rows.filter((row) => actionPackageOf(row) === undefined));
+  private settleEnvironmentActions(): Promise<void> {
+    const run = this.authoredActionResyncChain.then(() => {
+      if (!this.ql || this.environmentActionRows === undefined) return;
+      this.settleEnvironmentActionDeclarations(this.environmentActionRows);
       ActionsFacet.removeEnvironmentActions.call(
         this.ql as unknown as ThisParameterType<typeof ActionsFacet.removeEnvironmentActions>,
         (objectName, name) => this.isArtifactShippedAction({ objectName, name }),
@@ -5158,7 +5165,10 @@ export class ObjectQLPlugin implements Plugin {
     const bindable = Array.from(byKey.values()).filter(
       (a) => !this.isArtifactShippedAction(a) || this.declaredActionOverrides.has(a),
     );
-    if (authoredActions !== null) this.settleEnvironmentActionDeclarations(authoredActions.filter((a) => actionPackageOf(a) === undefined));
+    if (authoredActions !== null) {
+      this.environmentActionRows = authoredActions.filter((a) => actionPackageOf(a) === undefined);
+      this.settleEnvironmentActionDeclarations(this.environmentActionRows);
+    }
 
     // Full replace: tear down the package set, then re-register survivors —
     // deleting the last authored action must unregister it.
