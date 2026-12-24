@@ -62,8 +62,8 @@ function harness() {
     warn: () => {},
     error: () => {},
   };
-  const refuse = async (): Promise<never> => { throw new Error('the probe reads no record'); };
-  const ql = { find: refuse, findOne: refuse, insert: refuse, update: refuse, delete: refuse, count: refuse };
+  // The probe reads no record, so the engine is never asked.
+  const ql = {};
   return { runner: new QuickJSScriptRunner(), options: { ql, appId: 'probe', logger } as any, seen };
 }
 
