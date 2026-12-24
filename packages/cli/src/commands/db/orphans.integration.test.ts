@@ -348,8 +348,8 @@ describe('[#24964] os db orphans --delete', () => {
       }),
       expect.objectContaining({ object: 'od_tip', recordId: 't_orphan', removed: [{ object: 'od_tip', id: 't_orphan' }] }),
     ]);
-    // The roll-up on the master that does not exist cannot be recomputed; the run says so, and deleted anyway.
-    expect(payload.deleted[0].notes.join(' ')).toMatch(/od_campaign\.member_total was not recomputed for Spring Promo/);
+    // `od_campaign` totals its members, and this member's campaign does not exist: no total is stale (#44986).
+    expect(payload.deleted.flatMap((d: { notes: string[] }) => d.notes)).toEqual([]);
     expect(payload.failed).toEqual([]);
 
     expect(await idsOf(c.dbFile)).toEqual({

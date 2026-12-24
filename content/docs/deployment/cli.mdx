@@ -507,8 +507,9 @@ report again and skips an orphan whose master now exists, and it skips one whose
 now reaches a record the export does not hold. Each delete is the engine's own
 system-context delete, so a `restrict` dependent refuses it (reported as failed, with
 nothing of that orphan removed) and a `set_null` reference to a deleted row is cleared.
-A roll-up on the missing master cannot be recomputed, and the run says so. Keep the
-export until you are certain the sweep was right: it is the only copy.
+When a roll-up on a record that does exist could not be recomputed, the run names it as
+possibly stale. Keep the export until you are certain the sweep was right: it is the only
+copy.
 
 #### Console UI
 
