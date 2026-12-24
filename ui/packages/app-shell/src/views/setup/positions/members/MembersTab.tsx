@@ -203,7 +203,7 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
       parts.push(
         <span key="left" className="whitespace-nowrap text-amber-700 dark:text-amber-400">
           {' '}
-          {c('validity.left', { n: left })}
+          {c('validity.left', { count: left })}
         </span>,
       );
     }
@@ -321,7 +321,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         c,
       });
       await reloadAfterWrite();
-      if (added.length > 0) toast.success(c('add.done', { n: added.length }));
+      if (added.length > 0) toast.success(c('add.done', { count: added.length }));
       return refusal;
     },
     [adapter, c, zone, rows, activeOrganizationId, members, name, reloadAfterWrite],
@@ -523,7 +523,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
             data-testid="position-members-add"
           >
             <Plus className="h-3.5 w-3.5" />
-            {c('add')}
+            {c('action.add')}
           </Button>
         )}
       </div>
@@ -600,7 +600,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       <div>{v.grantedBy ?? c('none')}</div>
                       {v.addedOn && <div className="whitespace-nowrap">{v.addedOn}</div>}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap align-top text-right">
+                    <TableCell className="whitespace-nowrap align-top text-end">
                       <RowActions {...rowActions(v)} wrap={false} />
                     </TableCell>
                   </TableRow>
@@ -747,13 +747,13 @@ function RowActions({ view, c, onEdit, onReAdd, onMove, onRemove, wrap = true }:
   );
   return (
     <span className={cn('inline-flex justify-end gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap')}>
-      {onEdit && button('position-members-edit', c('edit'), onEdit)}
-      {onReAdd && button('position-members-re-add', c('reAdd'), onReAdd)}
-      {onMove && button('position-members-move', c('move'), onMove)}
+      {onEdit && button('position-members-edit', c('action.edit'), onEdit)}
+      {onReAdd && button('position-members-re-add', c('action.reAdd'), onReAdd)}
+      {onMove && button('position-members-move', c('action.move'), onMove)}
       {onRemove &&
         button(
           delegation ? 'position-members-end-early' : 'position-members-remove',
-          delegation ? c('endEarly') : c('remove'),
+          delegation ? c('action.endEarly') : c('action.remove'),
           onRemove,
         )}
     </span>
@@ -812,7 +812,7 @@ function RemoveMemberDialog({
               }
             }}
           >
-            {busy ? c('write.working') : delegation ? c('endEarly') : c('remove')}
+            {busy ? c('write.working') : delegation ? c('action.endEarly') : c('action.remove')}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

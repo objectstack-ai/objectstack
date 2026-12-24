@@ -276,7 +276,7 @@ export function CompareWithAppDefaultDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-compare-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('compare.title', { position: positionLabel })}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">{c('compare.intro', { app })}</p>

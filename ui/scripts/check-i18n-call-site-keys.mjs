@@ -1442,6 +1442,9 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
     'packages/app-shell/src/console/linked-accounts/',
     'packages/app-shell/src/views/setup/',
   ]),
+  // objectstack#44832: `setupAccess.*`, read by Setup's access pages through
+  // the reader and the frame in `positions/setupAccessWords.tsx`.
+  'packages/i18n/src/namespaces/setup-access/': Object.freeze(['packages/app-shell/src/views/setup/']),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */
