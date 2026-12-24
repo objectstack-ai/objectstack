@@ -232,6 +232,17 @@ holders on its **Members** tab. Holders added there carry no business-unit ancho
 anchor an assignment to a unit, open the user's record page, go to its
 **Positions** tab and choose **New**: the assignment form there takes the
 position and the business unit.
+
+An app's own positions start with no holders, so after an install some of its
+features stay closed, for you too. Open the app: while one of its positions has
+no holder, a line at the top says how many, and **Assign** lists them there.
+**Assign to me** gives you a position, and **Choose people** gives it to
+colleagues. After you assign one to yourself, the page reloads when you close the
+window, so that it shows what the position allows; with a form open on the page,
+the window offers **Reload** instead. Only a person who may assign the positions sees the
+line. **Don't show again** puts it away for you, in this browser; it returns
+when an upgrade adds a position that nobody holds.
+
 These writes are governed: tenant-level admins pass; a
 [delegated admin](/docs/permissions/delegated-administration) can only assign
 allowlisted sets inside their own subtree — self-escalation is structurally
@@ -479,6 +490,9 @@ for the **Explain** panel.
 
 **A new user sees almost nothing — broken?** No: that's the baseline working.
 Access arrives when you assign a position (Step 3).
+
+**I just installed an app and its actions are refused?** Nobody holds its
+positions yet. Open the app and use **Assign** in the line at the top (Step 3).
 
 **Department vs. team?** Department = business unit (hierarchy, visibility).
 Team = flat sharing group. If it should affect *what records people see* by

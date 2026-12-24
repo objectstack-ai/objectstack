@@ -280,7 +280,7 @@ export const SysOrganization = ObjectSchema.create({
       visible: 'features.cloudManaged != true',
       requiresFeature: 'multiOrgEnabled',
       // Names what is lost (#24021's copy half, ruling 6228318638 item 2).
-      confirmText: 'Leave this organization? You will lose access to its environments and members.',
+      confirmText: 'Leave this organization? You will lose access to its system and members.',
       successMessage: 'You have left the organization',
       refreshAfter: true,
       // ADR-0011 identity-actions note, bucket C: exposed, and the

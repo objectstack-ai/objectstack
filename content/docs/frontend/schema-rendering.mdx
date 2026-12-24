@@ -422,6 +422,19 @@ The renderer includes built-in error boundaries:
 />
 ```
 
+### A type nothing registers
+
+A node whose `type` no component is registered for is replaced, and the rest of the page
+draws. What stands in its place depends on who reads it:
+
+| Where the page is drawn | What the node shows |
+| --- | --- |
+| A published page, in a production build | One sentence in the reader's language: this part of the page can't be shown. No type and no JSON, whoever is signed in |
+| A design or preview surface (inside `PreviewModeProvider`: the Studio page canvas and the page and dashboard previews) | The error panel: the type, the registered spelling when only the case differs, and the node's JSON |
+| A development build | The same error panel, with the hint about registering the component (`OBJUI-001`) |
+
+A plugin that registers the type but does not load is told the same way.
+
 ## Render is not a validation door
 
 `SchemaRenderer` does **not** parse your document against the published Zod schema before it

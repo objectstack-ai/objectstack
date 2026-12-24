@@ -104,12 +104,16 @@ export {
 
 // [ADR-0093 D8.1, as amended] The membership rule a service door asks of a
 // person: who acts on, continues or reads what an organization holds is a
-// member of it. Read by the approvals doors, the paused-run doors and the
-// in-app inbox.
+// member of it. Read by the approvals doors, the paused-run doors, the run
+// reads and the in-app inbox.
 export {
   admitsOrganizationRecord,
   memberOrganizationsOf,
   memberOrganizationsWhere,
+  servedOrganizations,
+  servedOrganizationsWhere,
+  servesOrganization,
+  type ServedOrganizations,
 } from './organization-membership.js';
 
 // `PluginConfigValidator` / `createPluginConfigValidator` were RETIRED here on
@@ -606,10 +610,13 @@ export {
 export {
   bindCatalogNameHolderReaders,
   catalogNameHolderReaderOf,
+  positionHolderMoveRecorderOf,
   type CatalogNameHolderReader,
   type CatalogNameHolderReaders,
   type CatalogNameHolderSubject,
   type CatalogNameHolders,
+  type MovedPositionHolders,
+  type PositionHolderMoveRecorder,
 } from './catalog-name-holders.js';
 
 // ADR-0168 D3.2 — the ONE answer to "which sets does this position distribute":

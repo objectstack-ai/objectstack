@@ -287,7 +287,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "上级邮箱",
-            helpText: "可选。此人上级的邮箱地址，须是本环境中的用户。"
+            helpText: "可选。此人上级的邮箱地址，须是本系统中的用户。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出组织",
-        confirmText: "要退出该组织吗？退出后你将失去对其环境和成员的访问权限。",
+        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。",
         successMessage: "你已退出该组织"
       }
     },

@@ -2750,7 +2750,7 @@ can produce, because both supply a live one.
 | Not rewritten | Why |
 | :--- | :--- |
 | A row stored under a non-canonical metadata type (a plural or alias spelling, e.g. `fields`) | Canonicalizing bodies is an edit; rewriting a stored *type* spelling is an identity move — a new `(org, type, name, package_id)` key — which this pass is not ruled to make. Re-author the item under its canonical type and drop the old row |
-| Types with no repository write path (code-only types such as `job` and `api`) | The metadata door refuses them, so there is no write that would keep the row's history and its draft state — leaving the row to the read path is the honest answer |
+| Types with no repository write path (code-only types such as `queue` and `api`) | The metadata door refuses them, so there is no write that would keep the row's history and its draft state — leaving the row to the read path is the honest answer |
 | Rows that still fail the current schema after conversion | That is a genuine contract violation, not chain-owned history. The write path's rejection is correct; fix the row in Studio |
 | A site the conversion chain leaves as stored because no lossless rewrite exists — above all a page filter carrying `$and` / `$or` / `$not` | Flattening a combinator changes which rows the page selects, so it is never done. Each site is printed as a `TODO` line under its row — path, block, and what blocks the rewrite — whatever the row's outcome; a row with nothing but TODOs is reported `skipped`. It does not fail the run, since no run of this pass can clear it: rewrite each site by hand |
 | A stored shape protocol 18 refuses and no conversion rewrites — a `controlled_by_parent` object without exactly one master, which is one `master_detail` declared `required: true` or, with none, its only `master_detail` declared `required: false` (two masters, none, a required `lookup` only; an explicit `required: false` on the only `master_detail` is that optional master, admitted by `cbp-optional-master-admitted` and not listed), a view bound to the retired view-level API data source or a page component whose `data` prop binds it (`object-grid`, `object-map`, `object-gantt`, `object-tree`), a flow value slot carrying a `{…}` token (a `get_record` / `update_record` / `delete_record` filter operand among them) | Each would need a choice only its owner can make — which master, which page, what an absent value should do — so it is never rewritten. Each site is printed as a `TODO` line under its row, naming the step-18 entry that refuses it, the object, view, page component or flow node, and the owner's choices; a binding's request headers are withheld. Until it is rewritten by hand, the row is refused: an object registers but derives no master, a view registers under `[metadata_spec_invalid]`, a page still loads, its next save is refused at the metadata save door (422), and `os validate`, `os build` and `os lint` refuse the binding in source, and a flow is not registered |
@@ -4775,14 +4775,20 @@ the command prints that order too, and never re-sorts what the read answered.
   language. A metadata item it does not carry is named in its `leftOut` list and
   in the command's closing lines, with the reason. A datasource, for example, is
   named and not exported, because it holds the connection details of its
-  environment: set it up again in the target environment. The names are shown
-  only to an account that may read those items; the count and the reason are
-  always shown. A file from an older version has no `leftOut` list, so its
+  environment: set it up again in the target environment. The file also keeps
+  the app's type, description, languages, install modes and supported platform
+  versions. The list also names the app's code (its functions) and the settings
+  of the server its project starts, never with a value. The names of items are
+  shown only to an account that may read those items; the names of functions and
+  capabilities, the count and the reason are always shown. A file from an older version has no `leftOut` list, so its
   absence there does not mean that the file is complete.
-- **Menu entries in other apps are missing.** The entries an installed app adds
-  to another app's menu (`navigationContributions`) are not in the file, and the
-  list does not name them yet
-  ([#43950](https://github.com/objectstack-ai/objectstack/issues/43950)).
+- **Menu entries in other apps travel.** The entries an installed app adds to
+  another app's menu (`navigationContributions`) are in the file as the
+  exporting account is served them: a caller without `manage_metadata` carries
+  only the entries that account's own menu would show, and nothing in the file
+  marks one it lacks. A managed install adds them to the same app. If that app
+  is not installed on the target, the install does not say so; the entries show
+  once it is. An unmanaged install refuses an app that has such entries.
 - **A customization package keeps some work for you.** A `.custom` package names
   its translations as left out, because its install does not accept them. Its
   starting data is in the file, but the install does not load it and says so.
@@ -4794,7 +4800,13 @@ the command prints that order too, and never re-sorts what the read answered.
   read, and the command prints the runtime's refusal, which names the package,
   and writes nothing. It refuses an `--out` directory that already holds files.
 - **Who can export.** The same callers who can read a single package's export:
-  `studio.access` or `setup.access`.
+  `studio.access` or `setup.access`. Each item comes as its own read serves it to
+  that caller, so export with an account that also holds `manage_metadata`: it
+  gets every skill and every app whole. Without `manage_metadata`, an app leaves
+  with the menu that caller is served, and nothing in the file marks an entry
+  that menu lacks; without `studio.access` as well, a skill leaves without its
+  `instructions`. An item the caller may not open is not in the file; the
+  `leftOut` list counts it under the reason `not_readable`.
 
 **Options:**
 

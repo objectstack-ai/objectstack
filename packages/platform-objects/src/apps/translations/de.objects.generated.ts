@@ -287,7 +287,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "E-Mail der Führungskraft",
-            helpText: "Optional. Die E-Mail-Adresse der Führungskraft dieser Person, ein Benutzer dieser Umgebung."
+            helpText: "Optional. Die E-Mail-Adresse der Führungskraft dieser Person, ein Benutzer dieses Systems."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Organisation verlassen",
-        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihre Umgebungen und Mitglieder.",
+        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihr System und ihre Mitglieder.",
         successMessage: "Sie haben die Organisation verlassen"
       }
     },

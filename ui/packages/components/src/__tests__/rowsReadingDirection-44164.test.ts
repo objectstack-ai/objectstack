@@ -37,9 +37,8 @@ describe('rows space their icon, tick and shortcut by reading direction (objects
     expect(src.match(PHYSICAL_MARGIN) ?? []).toEqual([]);
   });
 
-  // The table's own geometry stays physical: a frozen column's offset and a
-  // resize edge are computed from the left. Its row menu, its search
-  // box and its pager follow the reader.
+  // The table's heads, frozen columns and resize edges are held by
+  // `data-table-reading-direction-44399.test.tsx`.
   it('renderers/complex/data-table.tsx: the row menu, the search box and the pager', () => {
     const src = read('renderers/complex/data-table.tsx');
     for (const icon of ['ActionIcon', 'Edit', 'Trash2']) {

@@ -287,7 +287,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "Почта руководителя",
-            helpText: "Необязательно. Адрес электронной почты руководителя этого человека — пользователя этой среды."
+            helpText: "Необязательно. Адрес электронной почты руководителя этого человека — пользователя этой системы."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Покинуть организацию",
-        confirmText: "Покинуть эту организацию? Вы потеряете доступ к её средам и участникам.",
+        confirmText: "Покинуть эту организацию? Вы потеряете доступ к её системе и участникам.",
         successMessage: "Вы покинули организацию"
       }
     },

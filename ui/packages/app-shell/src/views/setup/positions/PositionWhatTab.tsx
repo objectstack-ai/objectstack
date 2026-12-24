@@ -368,16 +368,16 @@ export function WhatTable({
         <table className={cn('w-full text-sm', fieldColumn ? 'min-w-[840px]' : 'min-w-[760px]')} data-testid="position-what-table">
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">{c('what.colObject')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colObject')}</th>
               {VERB_COLUMNS.map((col) => (
                 <th key={col.key} className="px-2 py-2 text-center font-medium">
                   {c(col.label)}
                 </th>
               ))}
-              <th className="px-3 py-2 text-left font-medium">{c('what.colReadScope')}</th>
-              <th className="px-3 py-2 text-left font-medium">{c('what.colWriteScope')}</th>
-              {fieldColumn ? <th className="px-3 py-2 text-left font-medium">{c('what.colFields')}</th> : null}
-              <th className="px-3 py-2 text-left font-medium">{c('what.colFrom')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colReadScope')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colWriteScope')}</th>
+              {fieldColumn ? <th className="px-3 py-2 text-start font-medium">{c('what.colFields')}</th> : null}
+              <th className="px-3 py-2 text-start font-medium">{c('what.colFrom')}</th>
             </tr>
           </thead>
           <tbody>

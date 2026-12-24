@@ -175,6 +175,14 @@ export function useRegisterUnsavedEdits(dirty: boolean, message: string): void {
 }
 
 /**
+ * Whether anything on screen holds unsaved edits now, for a caller that would
+ * reload the page on its own: it offers the reload instead of starting it.
+ */
+export function hasUnsavedEdits(): boolean {
+  return registrations.size > 0;
+}
+
+/**
  * Leave the page through `go` — a `navigate()`, a sign-out, an organization
  * switch — once nothing would be lost: at once when no page holds unsaved
  * edits, and otherwise only after the user confirms the registered question.

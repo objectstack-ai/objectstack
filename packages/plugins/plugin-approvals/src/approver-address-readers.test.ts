@@ -253,6 +253,12 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
       + '(#25576), the submitter exclusion note (#25573), the no-approver note or the record-deleted '
       + 'cancellation (#37531) this renders in the reader\'s language',
   },
+  'approval-service/superseded.ts · closedByNobody · recall.actor_id': {
+    count: 1,
+    role: 'attribution',
+    why: 'a presence test, no identity: a `recall` row that records no person is the platform\'s close of a request, '
+      + 'which was never a round (#42873)',
+  },
   'action-slot-backfill.ts · backfillActionSlots · actor_id: { $contains: \':\' }': {
     count: 1,
     role: 'migration',

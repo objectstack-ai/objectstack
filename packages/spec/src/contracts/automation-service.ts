@@ -575,8 +575,10 @@ export interface ScreenSpec {
  * party that holds the graph — so a client ⛔ never walks the flow itself.
  *
  * "Another screen" means another `screen` node this run can still pause on
- * and serve before it ends. A screen that never pauses (no fields and no
- * `waitForInput`) does not count. A pause that serves no screen (an approval,
+ * and serve before it ends. A screen that does not pause on this run does
+ * not count: a flat screen with `waitForInput: false`, or one with no fields,
+ * `waitForInput` unset and either no title or text or no person behind the run
+ * (an object form always counts). A pause that serves no screen (an approval,
  * a wait) may end the stretch of screens a runner draws, so a screen that can
  * only be reached past one counts as possible, never as certain.
  */
@@ -1924,9 +1926,9 @@ export interface FlowDryRunReadStep extends FlowDryRunStepBase {
  *    named user. `'allowed'` says that check admits the write, never that the
  *    write would succeed.
  *  - `'not_judged'`: every delete (the check has no delete arm), and every
- *    write when no object-level check is installed. `canWriteObject` is a
- *    method of `@objectstack/plugin-security`'s service, not of
- *    `ISecurityService`, so a kernel without that plugin has none. ⛔
+ *    write when no object-level check is installed. `canWriteObject` is an
+ *    optional member of `ISecurityService`, so a kernel with no `security`
+ *    service has none, and neither has one whose service omits it. ⛔
  *    `'not_judged'` never means allowed.
  *
  * Never reported, for any operation, whatever the answer: the refusals that
@@ -2143,8 +2145,9 @@ export interface IAutomationService {
      *  - A definition {@link registerFlow} would refuse under the definition's
      *    own `name`: throws what {@link registerFlow} throws for it. Nothing is
      *    registered.
-     *  - A `tenantId` naming an organization the named user is not a member
-     *    of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
+     *  - The named user's grants, needed but not readable (Admission, below),
+     *    then a `tenantId` naming an organization the named user is not a
+     *    member of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
      *    `refusal`, and no steps.
      *  - Then the start condition. A start node whose `condition` does not hold
      *    for the supplied `record` / `previous` answers
@@ -2217,8 +2220,16 @@ export interface IAutomationService {
      *    run starts with no action in hand, so no AI opt-in stands.
      *  - A named user missing any capability the definition's
      *    `requiredPermissions` names is refused.
-     *  - Each refusal is `code: 'PERMISSION_DENIED'` with the message the
+     *  - Each refusal above is `code: 'PERMISSION_DENIED'` with the message the
      *    by-name start answers for the same rule.
+     *  - When the call needs the named user's grants (`options.tenantId`, a
+     *    definition declaring `runAs: 'system'`, or one naming
+     *    `requiredPermissions`) and they could not be read, none of those
+     *    questions can be judged, so the dry run is refused under the same
+     *    `PERMISSION_DENIED` code with one message in all three cases, "The
+     *    named user's grants could not be read, so the dry run did not
+     *    start.", and never with a missing capability or membership as the
+     *    reason.
      *
      * **Writes: simulated, never made.**
      *  - `create_record`, `update_record` and `delete_record` write nothing, and
@@ -2429,6 +2440,36 @@ export interface IAutomationService {
      * @returns Execution log or null if not found
      */
     getRun?(runId: string): Promise<ExecutionLog | null>;
+
+    /**
+     * {@link listRunsPage} and {@link getRun} for a reader who is served the
+     * runs of exactly `organizations`. A `null` in the list stands for the runs
+     * that name no organization; without it, those are not served.
+     *
+     * Who reads a flow's runs is a member of their organization (ADR-0093
+     * D8.1), and where the organization wall stands on the active organization
+     * (`isolated`), of that one. A door that serves runs to a person reads them
+     * here, with the organizations the caller is served. The organization of a
+     * run is the one it is stored under, as {@link suspendedRunOrganization}
+     * answers it.
+     *
+     * An implementation keeps three things:
+     *  - The window is taken after the narrowing: a page holds `limit` runs
+     *    where the reader has that many, and `hasMore` speaks of the runs this
+     *    reader may be served and of no others.
+     *  - `getRun` answers `null` for a run outside `organizations`, as for an
+     *    unknown id, and for a run whose organization it cannot tell.
+     *  - An empty list serves nothing.
+     *
+     * **Optional, and its absence refuses.** A door cannot hand its caller's
+     * organizations to a service that omits this member, so with such a service
+     * the run reads are served to the system and a platform administrator
+     * alone. In-process callers that act for no reader use {@link listRunsPage}
+     * and {@link getRun}, which are not narrowed.
+     */
+    runReadsWithin?(
+        organizations: ReadonlyArray<string | null>,
+    ): Required<Pick<IAutomationService, 'listRunsPage' | 'getRun'>>;
 
     /**
      * Get the action descriptors published by registered node executors
@@ -2735,7 +2776,10 @@ export interface IAutomationService {
      *
      * **Optional, and its absence refuses.** A door cannot judge a run whose
      * organization it cannot read, so with a service that omits this member
-     * only the system and a platform administrator are admitted there.
+     * it admits only a caller the rule does not bound: the system, a platform
+     * administrator, or a context built in process that carries no membership
+     * set. Every person a door authenticates carries one, so every other
+     * person is refused, and the server log names the missing member.
      */
     suspendedRunOrganization?(runId: string): Promise<{ organizationId: string | null } | null>;
 

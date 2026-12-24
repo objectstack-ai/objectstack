@@ -434,7 +434,7 @@ export function ChangeOwnerDialog({ open, onOpenChange, objectDef, records, skip
                 aria-busy={run.phase === 'running' || undefined}
                 data-testid="change-owner-submit"
               >
-                {run.phase === 'running' && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
+                {run.phase === 'running' && <Loader2 className="me-2 size-4 animate-spin" aria-hidden="true" />}
                 {run.phase === 'running' ? t('console.changeOwner.submitting') : t('console.changeOwner.submit')}
               </Button>
             </>

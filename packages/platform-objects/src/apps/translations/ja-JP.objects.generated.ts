@@ -287,7 +287,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "上司のメールアドレス",
-            helpText: "任意。この人の上司のメールアドレス（この環境のユーザー）。"
+            helpText: "任意。この人の上司のメールアドレス（このシステムのユーザー）。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "組織から退出",
-        confirmText: "この組織から退出しますか？この組織の環境とメンバーへのアクセスを失います。",
+        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。",
         successMessage: "組織から退出しました"
       }
     },

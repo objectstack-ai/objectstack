@@ -287,7 +287,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "E-mail du responsable",
-            helpText: "Facultatif. L'adresse e-mail du responsable de cette personne, un utilisateur de cet environnement."
+            helpText: "Facultatif. L'adresse e-mail du responsable de cette personne, un utilisateur de ce système."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Quitter l’organisation",
-        confirmText: "Quitter cette organisation ? Vous perdrez l’accès à ses environnements et à ses membres.",
+        confirmText: "Quitter cette organisation ? Vous perdrez l’accès à son système et à ses membres.",
         successMessage: "Vous avez quitté l’organisation"
       }
     },

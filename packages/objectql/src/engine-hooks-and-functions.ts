@@ -48,6 +48,7 @@ import {
   type PackageScopedHolderSource,
 } from '@objectstack/core';
 import { callerlessFunctionResolution } from './package-scoped-resolver.js';
+import { runAsHookBody } from './summary-batch-current-reads.js';
 import { hookStoppedRefusal } from './summary-errors.js';
 import { startSummaryRefreshOnEnable } from './summary-enable-refresh.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
@@ -467,7 +468,7 @@ export class HooksAndFunctionsFacet {
       // [#29422] A stale-roll-up refusal a hook's own `ctx.api` write raised
       // describes THAT write, not this one: `hookStoppedRefusal`.
       try {
-        await entry.handler(context);
+        await runAsHookBody(() => entry.handler(context));
       } catch (e) {
         throw hookStoppedRefusal(e, event, context.object, entry.hookName);
       }

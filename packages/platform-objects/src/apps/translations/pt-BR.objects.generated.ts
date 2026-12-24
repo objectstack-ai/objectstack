@@ -287,7 +287,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "E-mail do gestor",
-            helpText: "Opcional. O endereço de e-mail do gestor desta pessoa, um usuário deste ambiente."
+            helpText: "Opcional. O endereço de e-mail do gestor desta pessoa, um usuário deste sistema."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Sair da organização",
-        confirmText: "Sair desta organização? Você perderá o acesso aos ambientes e membros dela.",
+        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela.",
         successMessage: "Você saiu da organização"
       }
     },
