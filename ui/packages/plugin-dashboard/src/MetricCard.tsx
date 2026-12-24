@@ -128,14 +128,14 @@ export const MetricCard: React.FC<MetricCardProps & SchemaHostProps> = ({
               <p className="text-xs text-muted-foreground flex items-center mt-1">
                 {trend && trendValue && (
                   <span className={cn(
-                    "flex items-center mr-2",
+                    "flex items-center me-2",
                     trend === 'up' && "text-green-500",
                     trend === 'down' && "text-red-500",
                     trend === 'neutral' && "text-yellow-500"
                   )}>
-                    {trend === 'up' && <ArrowUpIcon className="h-3 w-3 mr-1" />}
-                    {trend === 'down' && <ArrowDownIcon className="h-3 w-3 mr-1" />}
-                    {trend === 'neutral' && <MinusIcon className="h-3 w-3 mr-1" />}
+                    {trend === 'up' && <ArrowUpIcon className="h-3 w-3 me-1" />}
+                    {trend === 'down' && <ArrowDownIcon className="h-3 w-3 me-1" />}
+                    {trend === 'neutral' && <MinusIcon className="h-3 w-3 me-1" />}
                     {trendValue}
                   </span>
                 )}

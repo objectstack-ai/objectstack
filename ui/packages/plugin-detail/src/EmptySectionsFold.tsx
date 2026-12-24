@@ -89,7 +89,7 @@ export const EmptySectionsFold: React.FC<EmptySectionsFoldProps> = ({
   if (count === 0) return <>{children}</>;
 
   const toggle = (
-    <div className="-ml-2">
+    <div className="-ms-2">
       <Button
         type="button"
         variant="ghost"
@@ -98,9 +98,9 @@ export const EmptySectionsFold: React.FC<EmptySectionsFoldProps> = ({
         className="h-11 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
       >
         {revealed ? (
-          <EyeOff className="h-3.5 w-3.5 mr-1.5" />
+          <EyeOff className="h-3.5 w-3.5 me-1.5" />
         ) : (
-          <Eye className="h-3.5 w-3.5 mr-1.5" />
+          <Eye className="h-3.5 w-3.5 me-1.5" />
         )}
         {revealed
           ? t('detail.hideEmptyFields', { defaultValue: 'Hide empty fields' })
@@ -251,7 +251,7 @@ export const EmptyFieldsRow: React.FC = () => {
   if (!list || total === 0) return null;
   const shown = list.showEmpty;
   return (
-    <div className="-ml-2" data-empty-fields-row="" data-empty-fields-count={total}>
+    <div className="-ms-2" data-empty-fields-row="" data-empty-fields-count={total}>
       <Button
         type="button"
         variant="ghost"
@@ -260,7 +260,7 @@ export const EmptyFieldsRow: React.FC = () => {
         onClick={list.toggleShowEmpty}
         className="h-11 sm:h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
       >
-        {shown ? <EyeOff className="h-3.5 w-3.5 mr-1.5" /> : <Eye className="h-3.5 w-3.5 mr-1.5" />}
+        {shown ? <EyeOff className="h-3.5 w-3.5 me-1.5" /> : <Eye className="h-3.5 w-3.5 me-1.5" />}
         {shown
           ? t('detail.hideEmptyFields', { defaultValue: 'Hide empty fields' })
           : t('detail.showEmptyFields', { count: total, defaultValue: 'Show {{count}} empty fields' })}

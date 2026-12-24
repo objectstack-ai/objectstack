@@ -143,6 +143,7 @@
 
 import { collectActionBodies } from './validate-action-body-writes.js';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -685,7 +686,7 @@ export function validateActionBodyCapabilities(stack: AnyRec): ActionBodyCapabil
       });
     }
   }
-  recordsOf(stack.hooks).forEach((hook, index) => {
+  recordsOf(subjectCollection(stack, 'hooks')).forEach((hook, index) => {
     const body = hook.body;
     if (!isRecord(body) || body.language !== 'js') return;
     const source = body.source;

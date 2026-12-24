@@ -698,13 +698,13 @@ export function FilePreviewDialog({
   );
   const downloadButton = (
     <Button type="button" size="sm" onClick={() => void download()}>
-      <Download className="mr-2 size-4" aria-hidden="true" />
+      <Download className="me-2 size-4" aria-hidden="true" />
       {t('fields.filePreview.download')}
     </Button>
   );
   const newTabButton = (
     <Button type="button" size="sm" variant="outline" onClick={() => void openInNewTab()}>
-      <ExternalLink className="mr-2 size-4" aria-hidden="true" />
+      <ExternalLink className="me-2 size-4" aria-hidden="true" />
       {t('fields.filePreview.openInNewTab')}
     </Button>
   );
@@ -738,7 +738,7 @@ export function FilePreviewDialog({
       'converter-busy',
       <div className="flex flex-wrap justify-center gap-2">
         <Button type="button" size="sm" variant="outline" onClick={retry}>
-          <RotateCw className="mr-2 size-4" aria-hidden="true" />
+          <RotateCw className="me-2 size-4" aria-hidden="true" />
           {t('fields.filePreview.retry')}
         </Button>
         {downloadButton}

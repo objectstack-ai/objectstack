@@ -92,6 +92,7 @@
  */
 
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 export const ORG_AXIS_PERMISSION_INHERITANCE = 'org-axis-permission-inheritance';
 export const ORG_AXIS_CROSS_ORG_BU_GRANT = 'org-axis-cross-org-bu-grant';
@@ -212,7 +213,7 @@ export function validateOrgAxisRedLines(stack: unknown): OrgAxisFinding[] {
   // See the `## Scope` table above for the object-level surface that looked
   // like a second home for them and never was (#5009). The one object-level
   // policy that IS declared, an object's single `defaultRowScope`, follows.
-  const permissionSets = recordsOf(cfg.permissions);
+  const permissionSets = recordsOf(subjectCollection(cfg, 'permissions'));
   permissionSets.forEach((ps, psIndex) => {
     recordsOf(ps.rowLevelSecurity).forEach((policy, pIndex) => {
       for (const clause of ['using', 'check'] as const) {
@@ -238,7 +239,7 @@ export function validateOrgAxisRedLines(stack: unknown): OrgAxisFinding[] {
   // that reads the org parent is the same second hierarchy, so it is judged
   // the same way. It is the one object-level policy key `ObjectSchema`
   // declares — see the `## Scope` table.
-  recordsOf(cfg.objects).forEach((object, oIndex) => {
+  recordsOf(subjectCollection(cfg, 'objects')).forEach((object, oIndex) => {
     const scope = object.defaultRowScope as AnyRec | undefined;
     if (!scope || typeof scope !== 'object' || Array.isArray(scope)) return;
     for (const clause of ['using', 'check'] as const) {
@@ -270,7 +271,7 @@ export function validateOrgAxisRedLines(stack: unknown): OrgAxisFinding[] {
   // belongs at the schema's refusal, not in a consumer (Prime Directive #12).
   // The collection itself is `sharingRules`; `sharing` was the same mistake one
   // level up, and is gone with the rest of them (#5009).
-  recordsOf(cfg.sharingRules).forEach((rule, rIndex) => {
+  recordsOf(subjectCollection(cfg, 'sharingRules')).forEach((rule, rIndex) => {
     const slots: Array<{ key: string; text: string }> = [
       { key: 'condition', text: expressionText(rule.condition) },
       { key: 'sharedWith', text: JSON.stringify(rule.sharedWith ?? '') ?? '' },
@@ -296,14 +297,18 @@ export function validateOrgAxisRedLines(stack: unknown): OrgAxisFinding[] {
   // column to scope against, so the grant reaches every organization's rows.
   // Both BU recipients count — see `BU_TREE_RECIPIENT_TYPES` for why that word
   // list is two long and which three of `ShareRecipientType` it lets past.
-  const tenancyDisabledObjects = new Set(
-    recordsOf(cfg.objects).filter((o) => isTenancyDisabled(o)).map((o) => str(o.name)).filter(Boolean),
-  );
-  recordsOf(cfg.sharingRules).forEach((rule, rIndex) => {
+  // The objects are read on the first rule that needs them, so a stack with no
+  // sharing rule is judged without them.
+  let tenancyDisabledObjects: Set<string> | undefined;
+  const isTenancyDisabledObject = (name: string): boolean =>
+    (tenancyDisabledObjects ??= new Set(
+      recordsOf(cfg.objects).filter((o) => isTenancyDisabled(o)).map((o) => str(o.name)).filter(Boolean),
+    )).has(name);
+  recordsOf(subjectCollection(cfg, 'sharingRules')).forEach((rule, rIndex) => {
     // `object` is REQUIRED by `SharingRuleSchema`, so a rule that parsed always
     // has it; `objectName` is not a spelling the schema accepts (#5009).
     const target = str(rule.object);
-    if (!target || !tenancyDisabledObjects.has(target)) return;
+    if (!target || !isTenancyDisabledObject(target)) return;
     // `sharedWith` is the declared recipient key; `sharedTo` / `recipient` are
     // spelt out only in the schema's rejection message (#4984).
     const sharedWith = rule.sharedWith as AnyRec | undefined;

@@ -67,6 +67,7 @@ import { andComposeLayers } from './tenant-layer.js';
 import { delegatedOrganizationRefusal, intersectDelegatedScope, resolveDelegatorContext } from './explain-engine.js';
 import { resolveRecordDepth } from './record-depth.js';
 import type { RecordDepth } from '@objectstack/spec/contracts';
+import { externalGrantHolder, type GrantHolder } from './external-owd-grant-stamp.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 
 /**
@@ -240,21 +241,11 @@ export async function computeDelegatedReadFilter(
   const delegatorSets = await this.resolvePermissionSetsForContext(delegatorContext);
   if (delegatorSets.length === 0) return RLS_DENY_FILTER;
 
-  // Step 2.6's two depth stamps, resolved as it resolves them.
-  const meta = await this.getObjectSecurityMeta(object);
-  const delegatorDepth = await resolveRecordDepth(this, 'read', object, delegatorContext, delegatorSets, { isPrivate: meta.isPrivate });
-  const declared = this.permissionEvaluator.getDeclaredScope('read', object, permissionSets, { isPrivate: meta.isPrivate });
-  const agentLeg: RecordDepth = { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope };
-
   // Layers 5 and 6 — the sibling middleware's two calls. Resolved first, as
   // the non-delegated path resolves its one sharing layer first: a sharing
   // outage denies before any RLS layer is composed.
-  const sharingFilter = await this.resolveSharingReadFilter(object, context, permissionSets, agentLeg);
-  const delegatorSharingFilter = await this.resolveSharingReadFilter(
-    object,
-    { ...context, userId: delegatorContext.userId, onBehalfOf: undefined },
-    delegatorSets,
-    delegatorDepth,
+  const sharingLayers = await delegatedSharingReadFilter.call(
+    this, object, { sets: permissionSets, context }, { sets: delegatorSets, context: delegatorContext },
   );
 
   // Layers 1 to 4 — the security middleware's own four, in its order.
@@ -264,6 +255,33 @@ export async function computeDelegatedReadFilter(
   const delCbpFilter = this.computeControlledByParentFilter(object, 'find', delegatorContext, delegatorSets);
 
   const securityLayers = andComposeLayers(andComposeLayers(filter, cbpFilter), andComposeLayers(delFilter, delCbpFilter));
-  const sharingLayers = andComposeLayers(sharingFilter, delegatorSharingFilter);
   return andComposeLayers(securityLayers, sharingLayers) ?? undefined;
+}
+
+/**
+ * The record-sharing half of a delegated read: the sharing middleware's two
+ * calls, as the agent and as the person it acts for, each at the depth step 2.6
+ * stamps for it and with the grants it stamps ({@link externalGrantHolder}).
+ */
+export async function delegatedSharingReadFilter(
+  this: Pick<ReadFilterHost, 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveSharingReadFilter'>,
+  object: string,
+  agent: GrantHolder,
+  delegator: GrantHolder,
+): Promise<Record<string, unknown> | null> {
+  const meta = await this.getObjectSecurityMeta(object);
+  // Step 2.6's two depth stamps, resolved as it resolves them.
+  const delegatorDepth = await resolveRecordDepth(this, 'read', object, delegator.context, delegator.sets, { isPrivate: meta.isPrivate });
+  const declared = this.permissionEvaluator.getDeclaredScope('read', object, agent.sets, { isPrivate: meta.isPrivate });
+  const agentDepth: RecordDepth = { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope };
+  const holder = externalGrantHolder(meta, agent, delegator);
+  const context = { ...agent.context, positions: holder.context?.positions };
+  const agentLeg = await this.resolveSharingReadFilter(object, context, holder.sets, agentDepth);
+  const delegatorLeg = await this.resolveSharingReadFilter(
+    object,
+    { ...context, userId: delegator.context.userId, onBehalfOf: undefined },
+    delegator.sets,
+    delegatorDepth,
+  );
+  return andComposeLayers(agentLeg, delegatorLeg);
 }

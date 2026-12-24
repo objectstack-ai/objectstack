@@ -264,6 +264,8 @@ describe("security-owd-unset's fix line on an external object", () => {
     const hint = owdUnsetHint({ objects: [ext({ ownership: 'none' })] }, 'object "remote_row"');
     expect(hint).toContain(declareOwnershipColumnWayOut('created_by'));
     expect(hint).not.toContain('recommended');
+    // 'private' needs an owner, and this object's records have none
+    expect(hint).not.toContain("'private'");
   });
 
   it('words the mapped case as this rule does: only the declaration is missing', () => {

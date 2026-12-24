@@ -171,8 +171,8 @@ export async function execute(
     if (!driver.execute) {
         throw new Error('Selected driver does not implement execute()');
     }
-    // [#44239] A raw command may read a roll-up an open batch has yet to recompute.
-    await this.summaryBatchStore.getStore()?.settle();
+    // [#44239] A raw command may read a roll-up an open batch has yet to recompute, or move a rate it converts with.
+    await this.summaryBatchStore.getStore()?.beforeRawCommand();
 
     // Support both call shapes:
     //   execute('SELECT ...', { args: [...] })

@@ -97,14 +97,14 @@ export function MetadataPanel({ sections, open }: Omit<MetadataInspectorProps, '
                     {section.title}
                   </h4>
                   {isExpanded ? (
-                    <ChevronDown className="h-3 w-3 text-muted-foreground ml-2" />
+                    <ChevronDown className="h-3 w-3 text-muted-foreground ms-2" />
                   ) : (
-                    <ChevronRight className="h-3 w-3 text-muted-foreground ml-2" />
+                    <ChevronRight className="h-3 w-3 text-muted-foreground ms-2" />
                   )}
                 </button>
                 <button type="button"
                   onClick={() => handleCopy(section.data, index)}
-                  className="p-1 hover:bg-muted rounded transition-colors ml-2"
+                  className="p-1 hover:bg-muted rounded transition-colors ms-2"
                   title={t('layout.metadata.copyJson')}
                 >
                   {isCopied ? (

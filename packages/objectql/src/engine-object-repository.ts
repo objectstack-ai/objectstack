@@ -32,7 +32,7 @@
 
 import type { EngineUpdateEachEntry, EngineUpdateEachResult } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { markAppAutomationElevation } from '@objectstack/core';
+import { appAuthoredSystemContext } from '@objectstack/core';
 import { ScopedContext } from './engine.js';
 import type { ObjectRepository } from './engine.js';
 
@@ -172,10 +172,7 @@ export class ObjectRepositoryFacet {
       // The api carries the dispatched action's origin flag, so
       // `platformSystemApi` on it, and on every api derived from it, keeps
       // the mark ({@link DISPATCHED_ACTION_APIS}).
-      const executionContext: ExecutionContext = markAppAutomationElevation(
-        { ...this.context, isSystem: true },
-        'action',
-      );
+      const executionContext: ExecutionContext = appAuthoredSystemContext('action', this.context);
       return this.engine.executeAction(this.objectName, actionName, {
         ...params,
         userId: this.context.userId,

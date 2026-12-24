@@ -8,7 +8,7 @@
 
 feat(objectql,runtime,lint,spec)!: change many rows of one object in one call, each with its own values and its own condition
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: follow-up #44628
 

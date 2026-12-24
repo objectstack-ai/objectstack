@@ -1725,7 +1725,9 @@ export const CEILINGS = new Map([
   // 10119 -> 10117: the two-axes note names one walled posture; re-locked at ceil(40468 / 4).
   // 10117 -> 9933: Common Patterns names the field keys for masking a value in place of the
   // "Data Masking on Read" pattern; re-locked at ceil(39730 / 4).
-  ['skills/objectstack-data/references/data-hooks.md', 9933],
+  // 9933 -> 9931: Gotcha 1 says afterUpdate's `ctx.result` is the whole record, and its
+  // example reads it in place of a second query; re-locked at ceil(39722 / 4).
+  ['skills/objectstack-data/references/data-hooks.md', 9931],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187

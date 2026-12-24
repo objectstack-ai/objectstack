@@ -8,15 +8,17 @@
  * The run-time half lives in `@objectstack/plugin-security`
  * (`flow-system-identity-write-refusal.ts`): the data middleware refuses,
  * ahead of its `isSystem` bypass, a governed write to these four objects from
- * a system flow run, a hook that runs as system, or an action body, with
+ * a system flow run, a hook that runs as system, an action body, or a job, with
  * `PERMISSION_DENIED`. This module is the save-time half: the authoring
- * schemas (`HookSchema`, `ActionSchema`) refuse a sandboxed body that runs
+ * schemas (`HookSchema`, `ActionSchema`, `JobSchema`) refuse a sandboxed body that runs
  * elevated AND names such a write in its source, so the author meets the
- * refusal at `os validate`, `defineStack` and the metadata save door instead
- * of in a failed run.
+ * refusal at `os validate`, `defineStack` and, for a hook or an action, the
+ * metadata save door instead of in a failed run. The save door
+ * takes a job that is only a `pull`, so a job's body is judged wherever it is
+ * parsed.
  *
- * It imports nothing, on purpose: `data/hook.zod.ts` and `ui/action.zod.ts`
- * both read it, and a leaf keeps either schema's import graph unchanged (the
+ * It imports nothing, on purpose: `data/hook.zod.ts`, `ui/action.zod.ts` and
+ * `system/job.zod.ts` read it, and a leaf keeps each schema's import graph unchanged (the
  * `kernel/stored-metadata-body-objects.ts` precedent).
  */
 
@@ -82,11 +84,12 @@ export function identityAssignmentWritesNamedIn(source: string): string[] {
 }
 
 /** Which app-authored elevation the body runs under. */
-export type IdentityAssignmentBodySource = 'hook' | 'action';
+export type IdentityAssignmentBodySource = 'hook' | 'action' | 'job';
 
 const SUBJECT: Readonly<Record<IdentityAssignmentBodySource, string>> = {
   hook: "this hook runs as system (runAs: 'system')",
   action: 'an action body runs as system',
+  job: 'a job runs as system',
 };
 
 const ASSIGNMENT_PRESCRIPTION: Readonly<Record<IdentityAssignmentBodySource, string>> = {
@@ -96,6 +99,10 @@ const ASSIGNMENT_PRESCRIPTION: Readonly<Record<IdentityAssignmentBodySource, str
   action:
     "Make the grant from a flow whose runAs is 'user', which an action of type 'flow' runs as the invoking user: "
     + "the delegated-administration gate then judges that user, and records them as the grant's granted_by.",
+  job:
+    "A job acts for no user, so have a person make the grant, for example from a flow whose runAs is 'user', "
+    + "which an action of type 'flow' runs as the invoking user: the delegated-administration gate then judges that user, "
+    + "and records them as the grant's granted_by.",
 };
 
 const MEMBERSHIP_PRESCRIPTION =

@@ -315,6 +315,7 @@
     "Logger (interface)",
     "METADATA_READ_ADVISOR_SERVICE (const)",
     "METADATA_ROUNDTRIP_CASES (const)",
+    "MarkReadOptions (interface)",
     "MarkReadResult (interface)",
     "MessageObservability (interface)",
     "MetadataExportOptions (interface)",
