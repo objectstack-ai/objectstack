@@ -21,7 +21,7 @@ const EN = {
   'putAway': 'Don’t show again',
 
   'title': 'Assign the positions of {app}',
-  'subtitle': 'Nobody holds these positions yet. What a position allows applies to the people you assign to it.',
+  'subtitle': 'What a position allows applies only to the people you assign to it.',
   'loading': 'Loading…',
   'readFailed': 'The positions could not be read: {reason}',
   'readFailedNoReason': 'The positions could not be read.',
@@ -34,7 +34,7 @@ const EN = {
   'held': 'Assigned',
   'working': 'Saving…',
   'reloadOnClose': 'The page reloads when you close this window, so that it shows what your new position allows.',
-  'reloadByHand': 'This page has unsaved changes. Save them first, then reload the page to see what your new position allows.',
+  'reloadByHand': 'This page may hold something you have not saved. Save it first, then reload the page to see what your new position allows.',
   'reload': 'Reload',
   'done': 'Done',
 };
@@ -47,7 +47,7 @@ const ZH: Record<UnheldPositionsCopyKey, string> = {
   'putAway': '不再提示',
 
   'title': '指派「{app}」的岗位',
-  'subtitle': '下面的岗位还没有人担任。岗位的权限只对你指派的人生效。',
+  'subtitle': '岗位的权限只对你指派的人生效。',
   'loading': '正在加载…',
   'readFailed': '没有读到岗位：{reason}',
   'readFailedNoReason': '没有读到岗位。',
@@ -60,7 +60,7 @@ const ZH: Record<UnheldPositionsCopyKey, string> = {
   'held': '已指派',
   'working': '正在保存…',
   'reloadOnClose': '关闭这个窗口后页面会刷新，新岗位的权限随即显示出来。',
-  'reloadByHand': '页面上有还没保存的修改。请先保存，再刷新页面，新岗位的权限才会显示出来。',
+  'reloadByHand': '这个页面上可能有还没保存的内容。请先保存，再刷新页面，新岗位的权限才会显示出来。',
   'reload': '刷新页面',
   'done': '完成',
 };

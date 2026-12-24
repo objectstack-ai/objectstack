@@ -11,8 +11,8 @@
  *  - no assignment is offered before the permission sets are read, and a
  *    position that makes its holder an administrator says so before the click;
  *  - a refusal is said on the row, and the row stays assignable;
- *  - after a self-assignment, closing reloads the page, unless the page holds
- *    unsaved edits: then a Reload button is offered;
+ *  - after a self-assignment, closing reloads the page, unless the page may
+ *    hold something unsaved: then a Reload button is offered;
  *  - a delegated administrator is offered only the choice of people, with a
  *    department inside their own;
  *  - 「Don't show again」 takes one click and is kept.
@@ -46,8 +46,6 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useLocalization: () => ({ timezone: 'UTC' }),
 }));
-const toasts: string[] = [];
-vi.mock('sonner', () => ({ toast: { success: (m: string) => toasts.push(m), error: (m: string) => toasts.push(m) } }));
 
 type Row = Record<string, unknown>;
 let rows: Row[] = [];
@@ -117,6 +115,8 @@ const tenantAdmin = (): DelegableScope =>
 
 const reload = vi.fn();
 let releases: Array<() => void> = [];
+/** What the page under the notice holds. */
+const behind = document.createElement('div');
 
 beforeEach(() => {
   session.userId = 'u_1';
@@ -134,8 +134,9 @@ beforeEach(() => {
     { name: 'clerk_set', systemPermissions: [] },
     { name: 'erp_admin_set', systemPermissions: ['manage_metadata'] },
   ];
-  toasts.length = 0;
   localStorage.clear();
+  behind.innerHTML = '<main><p>A page</p></main>';
+  document.body.appendChild(behind);
   vi.spyOn(window.location, 'reload').mockImplementation(reload);
 });
 afterEach(() => {
@@ -223,25 +224,37 @@ describe('assigning', () => {
     fireEvent.click(within(rowOf('erp_admin')).getByTestId('unheld-positions-assign-self'));
     expect(await within(rowOf('erp_admin')).findByTestId('unheld-positions-held')).toHaveTextContent('Assigned to you');
     expect(adapter.create.mock.calls).toEqual([['sys_user_position', { user_id: 'u_1', position: 'erp_admin' }]]);
-    expect(toasts).toEqual(['Added 1 person, effective now']);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.queryByTestId('unheld-positions-reload')).toBeNull();
     fireEvent.click(screen.getByTestId('unheld-positions-done'));
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('with unsaved edits on the page, closing keeps the page and Reload is offered', async () => {
-    releases.push(registerUnsavedEdits('Leave?'));
+  it.each([
+    ['edits a page registered', () => { releases.push(registerUnsavedEdits('Leave?')); }],
+    ['a form on the page', () => { behind.innerHTML = '<main><form><input value="Bolt" /></form></main>'; }],
+    ['a message not sent yet', () => { behind.innerHTML = '<textarea>Which items</textarea>'; }],
+  ])('with %s, closing keeps the page and Reload is offered', async (_what, hold) => {
+    hold();
     mount();
     await openDialog();
     fireEvent.click(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self'));
     const button = await screen.findByTestId('unheld-positions-reload');
-    expect(screen.getByTestId('unheld-positions-reload-line')).toHaveTextContent('unsaved changes');
+    expect(screen.getByTestId('unheld-positions-reload-line')).toHaveTextContent('may hold something you have not saved');
     fireEvent.click(screen.getByTestId('unheld-positions-done'));
     expect(reload).not.toHaveBeenCalled();
     expect(button).not.toBeInTheDocument();
     // The line reads the counts again: one position is left.
     await waitFor(() => expect(screen.getByTestId('unheld-positions-notice')).toHaveTextContent('1 position nobody'));
+  });
+
+  it('Reload in the dialog reloads the page', async () => {
+    behind.innerHTML = '<main><form></form></main>';
+    mount();
+    await openDialog();
+    fireEvent.click(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self'));
+    fireEvent.click(await screen.findByTestId('unheld-positions-reload'));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('offers no assignment until the permission sets are read, and says which position makes an administrator', async () => {

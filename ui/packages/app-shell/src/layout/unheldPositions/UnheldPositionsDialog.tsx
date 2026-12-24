@@ -14,8 +14,8 @@
  *
  * What the console offers a person is read once per page load, so after a
  * person assigns a position to themselves the page is reloaded when the dialog
- * closes. Where the page underneath holds unsaved edits it is not: the dialog
- * says so and offers a Reload button, which asks before it drops them.
+ * closes. Where the page underneath may hold something the person has not saved
+ * it is not: the dialog says so and offers a Reload button.
  */
 
 import * as React from 'react';
@@ -34,7 +34,6 @@ import { useAuth, type DelegableScope } from '@object-ui/auth';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { useLocalization } from '@object-ui/i18n';
 import { useAdapter, useMetadata } from '@object-ui/react';
-import { toast } from 'sonner';
 import { hasUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { membershipOrganization } from '../../views/metadata-admin/organization-members.js';
 import { useMetadataClient } from '../../views/metadata-admin/useMetadata.js';
@@ -73,6 +72,19 @@ interface Row {
   administrator: boolean;
 }
 
+/**
+ * Whether a reload could drop something the person entered: edits a page
+ * registered, a form on the page (a create or edit page keeps its entry in the
+ * form and registers nothing), or a text not sent yet, such as a chat message.
+ */
+function pageMayHoldInput(): boolean {
+  return (
+    hasUnsavedEdits() ||
+    document.querySelector('main form') !== null ||
+    [...document.querySelectorAll('textarea')].some((area) => area.value.trim() !== '')
+  );
+}
+
 type Read = { state: 'loading' } | { state: 'failed'; said: string } | { state: 'ready'; rows: Row[] };
 
 function rowsOf(names: readonly string[], positions: readonly ServedPosition[], sets: readonly ServedPermissionSetUsage[]): Row[] {
@@ -108,6 +120,8 @@ export function UnheldPositionsDialog({ appLabel, names, report, onClose }: Unhe
   const [round, setRound] = React.useState(0);
   /** Who was assigned here, by position. */
   const [assigned, setAssigned] = React.useState<ReadonlyMap<string, 'self' | 'others'>>(new Map());
+  /** The page may hold unsaved input, asked when the person assigned a position to themselves. */
+  const [inputHeld, setInputHeld] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [refusals, setRefusals] = React.useState<Readonly<Record<string, string>>>({});
   /** The position people are being chosen for, and the clock as of opening its dialog. */
@@ -131,10 +145,9 @@ export function UnheldPositionsDialog({ appLabel, names, report, onClose }: Unhe
   }, [round]);
 
   const reloadOwed = [...assigned.values()].includes('self');
-  const editsHeld = reloadOwed && hasUnsavedEdits();
 
   const close = () => {
-    if (reloadOwed && !editsHeld) window.location.reload();
+    if (reloadOwed && !inputHeld) window.location.reload();
     else onClose(assigned.size > 0);
   };
 
@@ -153,8 +166,8 @@ export function UnheldPositionsDialog({ appLabel, names, report, onClose }: Unhe
       });
       if (added.length > 0) {
         const self = userId !== null && added.includes(userId);
+        if (self) setInputHeld(pageMayHoldInput());
         setAssigned((prev) => new Map(prev).set(row.name, self || prev.get(row.name) === 'self' ? 'self' : 'others'));
-        toast.success(membersC('add.done', { n: added.length }));
       }
       return refusal;
     } catch (err) {
@@ -253,6 +266,7 @@ export function UnheldPositionsDialog({ appLabel, names, report, onClose }: Unhe
                         {placeable === null && (
                           <Button
                             size="sm"
+                            variant="secondary"
                             className="h-8"
                             disabled={busy !== null}
                             aria-label={c('assignSelfOf', { position: row.label })}
@@ -294,17 +308,17 @@ export function UnheldPositionsDialog({ appLabel, names, report, onClose }: Unhe
 
         {reloadOwed && (
           <p className="text-sm text-muted-foreground" role="status" data-testid="unheld-positions-reload-line">
-            {c(editsHeld ? 'reloadByHand' : 'reloadOnClose')}
+            {c(inputHeld ? 'reloadByHand' : 'reloadOnClose')}
           </p>
         )}
         <DialogFooter className="gap-2">
-          {editsHeld && (
+          {reloadOwed && inputHeld && (
             <Button variant="outline" onClick={() => window.location.reload()} data-testid="unheld-positions-reload">
               {c('reload')}
             </Button>
           )}
           <Button
-            variant={reloadOwed && !editsHeld ? 'default' : 'outline'}
+            variant={reloadOwed && !inputHeld ? 'default' : 'outline'}
             disabled={busy !== null}
             onClick={close}
             data-testid="unheld-positions-done"
