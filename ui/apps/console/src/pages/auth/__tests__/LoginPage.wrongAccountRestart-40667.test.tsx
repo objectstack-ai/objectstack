@@ -53,7 +53,7 @@ const ON = { features: { directSignIn: true, localSignIn: 'hidden' as const } };
 const ON_SSO = { features: { directSignIn: true, localSignIn: 'hidden' as const, sso: true } };
 
 const NOT_MEMBER_SENTENCE =
-  "The account you signed in with is not a member of this environment's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.";
+  "The account you signed in with is not a member of this system's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.";
 
 /** An `access_denied` return carrying the host's reason, as the callback lands it. */
 function refusedWith(reason: string, error = 'access_denied'): string {

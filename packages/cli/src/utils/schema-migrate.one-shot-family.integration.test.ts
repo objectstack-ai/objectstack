@@ -96,6 +96,7 @@ import MigrateOrganizationOwnership from '../commands/migrate/organization-owner
 import MigratePackagelessOverlays from '../commands/migrate/packageless-overlays.js';
 import MigratePlan from '../commands/migrate/plan.js';
 import MigrateRecomputeHomeAmounts from '../commands/migrate/recompute-home-amounts.js';
+import MigrateRecordDepth from '../commands/migrate/record-depth.js';
 import MigrateRecordCurrencyCodes from '../commands/migrate/record-currency-codes.js';
 import MigrateRecordedBy from '../commands/migrate/recorded-by.js';
 import MigrateResume from '../commands/migrate/resume.js';
@@ -349,6 +350,14 @@ const CALLERS: Record<string, Caller> = {
     noWrite: [{ label: 'migrate plan', argv: ['--database-url', '@DB@', '--json'] }],
     write: [],
     note: 'the preview of `os migrate apply`: it has no writing mode',
+  },
+  'commands/migrate/record-depth.ts': {
+    run: invoke(MigrateRecordDepth),
+    // `--dev` resolves the auth secret, so the security plugin is composed and
+    // the run reaches its list instead of its refusal.
+    noWrite: [{ label: 'migrate record-depth', argv: ['--dev', '--database-url', '@DB@', '--json'] }],
+    write: [],
+    note: 'a pre-upgrade report: it has no writing mode',
   },
   'commands/migrate/recorded-by.ts': {
     run: invoke(MigrateRecordedBy),
