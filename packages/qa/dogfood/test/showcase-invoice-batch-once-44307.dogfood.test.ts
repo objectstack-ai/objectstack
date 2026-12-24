@@ -108,4 +108,45 @@ describe('[#44307] showcase: an invoice and its lines in one POST /batch', () =>
     expect(refused).toMatchObject({ status: 400, code: 'ERR_CURRENCY_CODE_REQUIRED' });
     expect((await save('once', priced)).answer).toEqual(refused);
   });
+
+  // [#44246] `increment` is an engine option with no door of its own in
+  // `/batch`, so these run in the two scopes the batch doors open, inside one
+  // transaction as they do.
+  describe('changes by an amount (`increment`) in a batch', () => {
+    type Step = (invoice: string, lines: string[]) => Promise<unknown>;
+    const by = (object: string, id: string | undefined, increment: Record<string, number>) => ql.update(object, { id }, {
+      context: SYS, increment: Object.fromEntries(Object.entries(increment).map(([field, amount]) => [field, { by: amount }])),
+    });
+    const qty = (n: number, amount: number): Step => (_invoice, lines) => by('showcase_invoice_line', lines[n], { quantity: amount });
+    const tax = (amount: number): Step => (invoice) => by('showcase_invoice', invoice, { tax_rate: amount });
+    const add = (unit_price: number): Step => (invoice) => ql.insert('showcase_invoice_line', { invoice, product, quantity: 1, unit_price, description: 'l' }, { context: SYS });
+
+    async function run(steps: Step[], scope?: { readsCurrent: boolean }) {
+      const { id } = await save('per line', newInvoice([10, 20, 30]));
+      const lines = (await ql.find('showcase_invoice_line', { where: { invoice: id }, orderBy: [{ field: 'unit_price', order: 'asc' }], context: SYS })).map((r: any) => r.id);
+      const work = async () => { for (const step of steps) await step(id, lines); };
+      const from = sql.length;
+      let refused: unknown;
+      try {
+        await ql.transaction(async () => { await (scope ? ql.deferSummaryRecompute(work, scope) : work()); });
+      } catch (error: any) { refused = error.code ?? error.message; }
+      const writes = sql.slice(from).filter((s) => /^update .showcase_invoice. /i.test(s)).length;
+      const { total, amount, amount_home, amount_rate, tax_rate } = await ql.findOne('showcase_invoice', { where: { id }, context: SYS });
+      return { answer: { refused, total, amount, amount_home, amount_rate, tax_rate }, writes };
+    }
+
+    it.each<[string, Step[], object, number[]]>([
+      ['five line quantities write the invoice twice', [qty(0, 1), qty(1, 1), qty(2, 1), qty(0, 1), qty(1, 1)], { total: 150, amount: 165 }, [5, 2, 2]],
+      ['among new lines', [add(1), qty(0, 1), add(2), qty(1, 1), add(3)], { total: 96, amount: 105.6 }, [5, 2, 2]],
+      ['the tax rate of the invoice, between its lines', [add(1), tax(10), add(2)], { total: 63, amount: 75.6, tax_rate: 20 }, []],
+      ['a line that is not there', [add(1), (invoice) => by('showcase_invoice_line', `no-${invoice}`, { quantity: 1 })], { refused: 'RECORD_NOT_FOUND', total: 60, amount: 66 }, []],
+    ])('%s', async (_name, steps, stored, writes) => {
+      const one = await run(steps);
+      const [batch, bulk] = [await run(steps, { readsCurrent: true }), await run(steps, { readsCurrent: false })];
+      expect(one.answer).toMatchObject(stored);
+      expect(batch.answer).toEqual(one.answer);
+      expect(bulk.answer).toEqual(one.answer);
+      if (writes.length > 0) expect([one.writes, batch.writes, bulk.writes]).toEqual(writes);
+    });
+  });
 });

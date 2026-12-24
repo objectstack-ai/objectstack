@@ -150,6 +150,19 @@ describe('[#44307] the showcase invoice in a batch', () => {
     expect(seen.inv[0]).toMatchObject({ total: 414 });
   });
 
+  it('a line change that names no field of the roll-up neither recomputes nor converts the invoice (#44309)', async () => {
+    const setup: Case['setup'] = ({ storeFor }) => { storeFor('sys_exchange_rate').clear(); };
+    const notes: Batch = async ({ engine }) => { for (const id of ['s0', 's1', 's2']) await engine.update('line', { id, note: 'x' }); };
+    // With no rate left, one recompute would be refused.
+    expect(await sameEveryWay({ lines: [1, 2, 3], setup }, notes)).toMatchObject({ one: 0, batch: 0, bulk: 0, refused: undefined });
+    // Nor does it stand for the conversion the next line owes.
+    expect((await sameEveryWay({ lines: [1, 2, 3], setup }, async (rig, line) => { await notes(rig, line); await line(10); await line(-10); })).refused).toBe('ERR_EXCHANGE_RATE_MISSING');
+    expect(await sameEveryWay({ lines: [1, 2, 3] }, async (rig, line) => {
+      await notes(rig, line);
+      for (const id of ['s0', 's1', 's2']) await rig.engine.update('line', { id, note: 'y', amount: 5 });
+    })).toMatchObject({ one: 3, batch: 2, bulk: 2, refused: undefined });
+  });
+
   it('an invoice in the home currency converts at 1, and is written twice', async () => {
     expect(await sameEveryWay({ header: { ...USD, currency_code: 'CNY' } }, add(1, 2, 3, 4))).toMatchObject({ one: 4, batch: 2, bulk: 2 });
   });
