@@ -1563,7 +1563,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       <Badge
                         key={fieldName}
                         variant="secondary"
-                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15"
+                        className={cn(
+                          'text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15',
+                          // A unit's muted tone is for a white cell; on the tint it is the chip's own.
+                          chipDrawsUnit && '[&_span]:text-inherit',
+                        )}
                         data-summary-chip={fieldName}
                       >
                         {/* The chip carries no visible label, so the field name

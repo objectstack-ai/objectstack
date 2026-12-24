@@ -668,14 +668,18 @@ function renderTreeCell(value: unknown, ctx: CellFormatContext, empty = ''): Rea
     label: ctx.columnLabel,
     ...(options ? { options } : {}),
   };
-  return (
+  const drawsUnit = declaresQuantityUnit(field);
+  const face = (
     <Face
       value={value}
       field={field}
       deadlineSettled={ctx.deadlineSettled}
-      {...(declaresQuantityUnit(field) ? { dependentValues: ctx.row } : {})}
+      {...(drawsUnit ? { dependentValues: ctx.row } : {})}
     />
   );
+  // On a phone the columns are narrow and a unit's name in Chinese would break
+  // after every character; the tree scrolls sideways instead.
+  return drawsUnit ? <span className="whitespace-nowrap">{face}</span> : face;
 }
 
 /**
