@@ -37,7 +37,7 @@
  */
 
 import { describe, it, expect, vi, afterEach, afterAll, beforeAll, beforeEach } from 'vitest';
-import { ObjectKernel, markAppAutomationElevation, type Plugin, type PluginContext } from '@objectstack/core';
+import { ObjectKernel, appAuthoredSystemContext, markAppAutomationElevation, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuditPlugin } from '@objectstack/plugin-audit';
@@ -258,6 +258,9 @@ const OBJECTS = [...FLOW_SYSTEM_IDENTITY_WRITE_OBJECTS];
 const HOOK_SYSTEM = markAppAutomationElevation({ isSystem: true, userId: ADMIN, tenantId: 'org_default', accessible_org_ids: ['org_default'] }, 'hook');
 /** An action body's context, invoked by a user. */
 const ACTION_SYSTEM = markAppAutomationElevation({ isSystem: true, userId: ADMIN, tenantId: 'org_default', accessible_org_ids: ['org_default'] }, 'action');
+/** A scheduled job's context, as the job binder builds it: system, for no user, as the organization it declares or as none. */
+const JOB_SYSTEM = appAuthoredSystemContext('job', { tenantId: 'org_default' });
+const JOB_SYSTEM_NO_ORG = appAuthoredSystemContext('job');
 
 describe('the predicate: isSystem AND flowRunId, the D12 gate\'s verbs, the four objects', () => {
   it('names exactly the four identity-assignment objects', () => {
@@ -388,6 +391,8 @@ describe('[#25653] the predicate also reads the app-automation elevation mark', 
   for (const [source, context, subject, prescription] of [
     ['hook', HOOK_SYSTEM, /a hook that runs as system \(runAs: 'system', a system context it inherits, or ctx\.api\.sudo\(\)\)/, /Set the hook's runAs to 'user' and leave ctx\.api\.sudo\(\) out/],
     ['action', ACTION_SYSTEM, /an action body \(an action body runs as system\)/, /a flow whose runAs is 'user'/],
+    ['job', JOB_SYSTEM, /a job \(a job runs as system\)/, /A job acts for no user, so have a person make the grant, for example from a flow whose runAs is 'user'/],
+    ['job with no organization', JOB_SYSTEM_NO_ORG, /a job \(a job runs as system\)/, /A job acts for no user/],
   ] as const) {
     for (const object of OBJECTS) {
       for (const operation of GOVERNED_OPERATIONS) {
@@ -409,6 +414,29 @@ describe('[#25653] the predicate also reads the app-automation elevation mark', 
     }
   }
 
+  for (const object of OBJECTS) {
+    it(`${object}: a job's insert, update and delete are refused through the middleware, the store does not move, and its read answers`, async () => {
+      const engine = await boot();
+      await engine.insert(object, ROWS[object]('seeded'), opts(SEEDER));
+      const before = await stored(engine, object, 'seeded');
+      for (const context of [JOB_SYSTEM, JOB_SYSTEM_NO_ORG]) {
+        for (const write of [
+          () => engine.insert(object, ROWS[object]('born'), opts(context)),
+          () => engine.update(object, EDITS[object], { where: { id: 'seeded' }, context: { ...context } } as never),
+          () => engine.delete(object, { where: { id: 'seeded' }, context: { ...context } } as never),
+        ]) {
+          const err = await refusal(write);
+          expect({ code: err?.code, status: err?.statusCode ?? err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+          expect(err.message).toMatch(/a job runs as system/);
+        }
+        const rows = (await engine.find(object, { where: { id: 'seeded' }, context: { ...context } } as never)) as any[];
+        expect(rows.map((row) => row.id)).toEqual(['seeded']);
+      }
+      expect(await stored(engine, object, 'born')).toBe(null);
+      expect(await stored(engine, object, 'seeded')).toEqual(before);
+    });
+  }
+
   it('answers a context carrying both a run and a mark as the flow', () => {
     const both = markAppAutomationElevation({ ...FLOW_SYSTEM }, 'hook');
     for (const object of OBJECTS) {
@@ -423,9 +451,9 @@ describe('[#25653] the predicate also reads the app-automation elevation mark', 
   });
 
   it('passes the mark without isSystem, reads under the mark, and other objects', () => {
-    for (const source of ['hook', 'action'] as const) {
+    for (const source of ['hook', 'action', 'job'] as const) {
       const deElevated = markAppAutomationElevation({ isSystem: false, userId: ADMIN, permissions: ['qa_tenant_admin'] }, source);
-      const elevated = source === 'hook' ? HOOK_SYSTEM : ACTION_SYSTEM;
+      const elevated = { hook: HOOK_SYSTEM, action: ACTION_SYSTEM, job: JOB_SYSTEM }[source];
       for (const object of OBJECTS) {
         for (const operation of GOVERNED_OPERATIONS) {
           expect(() => assertFlowSystemIdentityWriteAllowed({ object, operation, context: deElevated })).not.toThrow();
@@ -440,7 +468,7 @@ describe('[#25653] the predicate also reads the app-automation elevation mark', 
     }
   });
 
-  it('reads a mark value other than the two sources as no mark', () => {
+  it('reads a mark value outside the listed sources as no mark', () => {
     const forged = { isSystem: true, [Symbol.for('objectstack.core.appAutomationElevation')]: 'platform' };
     expect(() => assertFlowSystemIdentityWriteAllowed({ object: 'sys_member', operation: 'insert', context: forged as never })).not.toThrow();
   });
@@ -460,6 +488,8 @@ describe('[ruling record 6787890900] app-automation elevation does not change or
     ['flow, user-less', FLOW_SYSTEM_USERLESS, /from a flow that runs as system/],
     ['hook', HOOK_SYSTEM, /from a hook that runs as system/],
     ['action', ACTION_SYSTEM, /from an action body/],
+    ['job', JOB_SYSTEM, /from a job \(a job runs as system\)/],
+    ['job with no organization', JOB_SYSTEM_NO_ORG, /from a job \(a job runs as system\)/],
   ] as const;
 
   function expectLedgerRefusal(err: any, object: string, operation: string, subject: RegExp): void {
@@ -597,7 +627,7 @@ describe("[seat decision on the contract review] an elevated automation's delete
     expect(err.details).toMatchObject({ operation: 'delete', object: 'sys_user', referencingObject: 'sys_activity', field: 'actor_id' });
   });
 
-  for (const [label, context] of [['flow', FLOW_SYSTEM], ['hook', HOOK_SYSTEM], ['action', ACTION_SYSTEM]] as const) {
+  for (const [label, context] of [['flow', FLOW_SYSTEM], ['hook', HOOK_SYSTEM], ['action', ACTION_SYSTEM], ['job', JOB_SYSTEM]] as const) {
     it(`a ${label} elevation's delete is refused with 403, and neither the record nor the ledger row moves`, async () => {
       const engine = await boot();
       await engine.insert('sys_user', { id: 'usr_departed', name: 'usr_departed' }, opts(SEEDER));
@@ -644,6 +674,8 @@ describe('an elevated automation\'s insert into an append-only object is told, o
     const action = markAppAutomationElevation({ isSystem: true }, 'action');
     expect(warnAppAutomationAppendOnlyInsert({ ...op, context: action }, schemaOf, warn)).toBeDefined();
     expect(warn).toHaveBeenCalledTimes(2);
+    expect(warnAppAutomationAppendOnlyInsert({ ...op, context: JOB_SYSTEM }, schemaOf, warn)).toMatch(/from a job \(a job runs as system\)/);
+    expect(warn).toHaveBeenCalledTimes(3);
   });
 
   it('CONTROL: says nothing for an unelevated insert, another verb, or another object', () => {
@@ -690,6 +722,7 @@ describe("the platform's own audit and activity rows for an elevated automation'
   const ELEVATED: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
     ['an action body', markAppAutomationElevation({ ...envelope, isSystem: true }, 'action')],
     ["a hook that runs as system", markAppAutomationElevation({ ...envelope, isSystem: true }, 'hook')],
+    ['a scheduled job', appAuthoredSystemContext('job', { tenantId: ORG })],
     ["a flow that runs as system", { ...envelope, isSystem: true, actor: 'svc:flow:qa_ledger', flowRunId: 'run_ledger' }],
     // Not elevated itself: the ledger writer's own elevation must not make it one.
     ["a flow that runs as the user", { ...envelope, isSystem: false, flowRunId: 'run_ledger_user' }],

@@ -13,12 +13,15 @@
  * #14148; until this rule a report was the one consumer of the same dataset
  * query that shipped it broken.
  *
- * ## One rule, the twin's resolver
+ * ## Two rules, the twin's resolver
  *
  * - `report-filter-field-unknown` (`error`) — a key of the report's
  *   `runtimeFilter` (or of a joined block's) resolves to no column on the bound
  *   dataset's object graph, and names no dimension of that dataset — or it names
  *   one of the dataset's MEASURES, which no filter can key (#30006).
+ *
+ * - `report-filter-field-virtual` (`error`, #44429) — that key resolves to a
+ *   field computed on read (`formula`), which has no column to filter on.
  *
  * The judgement is {@link judgeDatasetFilterKeys}, the function the dashboard
  * twin calls, so the two positions accept the same keys: every authored filter
@@ -53,9 +56,12 @@
 
 import { indexServedObjectGraph, recordsOf } from './object-graph.js';
 import type { AnyRec } from './page-walk.js';
+import { virtualFilterKeyAccount } from './validate-list-view-field-refs.js';
 import { indexResolvableDatasets, judgeDatasetFilterKeys, measureFilterKeyFix } from './validate-widget-bindings.js';
 
 export const REPORT_FILTER_FIELD_UNKNOWN = 'report-filter-field-unknown';
+/** [#44429] A `runtimeFilter` key that resolves to a field computed on read (`formula`). */
+export const REPORT_FILTER_FIELD_VIRTUAL = 'report-filter-field-virtual';
 
 export interface ReportRuntimeFilterFinding {
   severity: 'error';
@@ -87,14 +93,30 @@ export function validateReportRuntimeFilters(stack: AnyRec): ReportRuntimeFilter
   if (reports.length === 0) return findings;
   const datasets = indexResolvableDatasets(stack);
   const graph = indexServedObjectGraph(stack);
+  const typeGraph = indexServedObjectGraph(stack, { tied: 'drop' });
 
   const judge = (filter: unknown, path: string, dsName: string | undefined, where: string): void => {
     if (filter === undefined || filter === null) return;
     const dataset = dsName ? datasets.get(dsName) : undefined;
     // Unbound or unresolvable: the shape rule and `chart-dataset-unknown` own it.
     if (!dsName || !dataset) return;
-    for (const verdict of judgeDatasetFilterKeys(graph, dataset, filter, path)) {
+    for (const verdict of judgeDatasetFilterKeys(graph, typeGraph, dataset, filter, path)) {
       if (verdict.kind === 'not-included') continue; // the twin's second id, not this rule's
+      if (verdict.kind === 'virtual') {
+        findings.push({
+          severity: 'error',
+          rule: REPORT_FILTER_FIELD_VIRTUAL,
+          where,
+          path: verdict.path,
+          ...virtualFilterKeyAccount(
+            verdict.resolved,
+            verdict.field,
+            'the report\'s query (400 INVALID_FIELD)',
+            verdict.namesake,
+          ),
+        });
+        continue;
+      }
       findings.push({
         severity: 'error',
         rule: REPORT_FILTER_FIELD_UNKNOWN,

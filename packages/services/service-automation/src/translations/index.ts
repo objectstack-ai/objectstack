@@ -4,10 +4,11 @@
  * AutomationTranslations — i18n bundle owned by this package (ADR-0029 D8).
  *
  * Object label and field translations for `sys_connector_connection`,
- * `sys_connector_credential` and `sys_flow_credential`. The other objects
- * `AutomationServicePlugin` registers are listed as left out, with the reason,
- * in `bundle-ownership.test.ts`. Loaded by `./contribute.ts`. Regenerate with
- * `os i18n extract` against `scripts/i18n-extract.config.ts`.
+ * `sys_connector_credential`, `sys_flow_credential`, `sys_automation_run`,
+ * `sys_flow_dispatch` and `sys_sync_run`: every object
+ * `AutomationServicePlugin` registers, which `bundle-ownership.test.ts` checks.
+ * Loaded by `./contribute.ts`. Regenerate with `os i18n extract` against
+ * `scripts/i18n-extract.config.ts`.
  */
 
 import type { TranslationBundle, TranslationData } from '@objectstack/spec/system';

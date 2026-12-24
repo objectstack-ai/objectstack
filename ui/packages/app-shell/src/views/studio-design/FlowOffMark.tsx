@@ -14,7 +14,7 @@
  */
 
 import * as React from 'react';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadata-admin/metadataClientFactory.js';
 import { Badge } from '@object-ui/components';
 import { isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
@@ -30,7 +30,7 @@ export function isFlowSwitchedOn(status: unknown, ledgerRow?: Pick<FlowRailState
 /** The engine's runtime rows, or `null` when it did not answer (offline, refused, an older backend). */
 export async function readFlowRuntimeRows(): Promise<FlowRuntimeState[] | null> {
   try {
-    const res = await createAuthenticatedFetch()('/api/v1/automation/_status', { credentials: 'include', headers: { Accept: 'application/json' } });
+    const res = await consoleApiFetch()('/api/v1/automation/_status', { credentials: 'include', headers: { Accept: 'application/json' } });
     if (!res.ok) return null;
     const payload = (await res.json().catch(() => null)) as { data?: { flows?: FlowRuntimeState[] }; flows?: FlowRuntimeState[] } | null;
     const rows = payload?.data?.flows ?? payload?.flows ?? [];

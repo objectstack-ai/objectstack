@@ -371,7 +371,7 @@ export function AgentRunsPanel({
         {state.nextCursor && (
           <div>
             <Button type="button" variant="outline" size="sm" onClick={onLoadMore} disabled={state.loadingMore}>
-              {state.loadingMore && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+              {state.loadingMore && <Loader2 className="me-1 h-3 w-3 animate-spin" />}
               {tr('engine.agentRun.runs.loadMore', locale)}
             </Button>
           </div>

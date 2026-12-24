@@ -32,6 +32,7 @@ import {
   RUN_STATUS_LIVENESS, type ApprovalRecordRun, type ApprovalResumeSurface, type ApprovalRootRun, type ApprovalService,
 } from './approval-service.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
+import { ApprovalStoppedError, StepNotJudgedError } from './approval-service/stopped-approval.js';
 
 /** Minimal surface of the automation engine this provider depends on. */
 export interface ApprovalAutomationSurface {
@@ -50,6 +51,8 @@ export interface ApprovalAutomationSurface {
        * down `approve` without a decision. Mirrors NodeExecutionResult.
        */
       branchLabel?: string;
+      /** `guard`: no `fault` edge handles the failure. Mirrors NodeExecutionResult. */
+      errorClass?: 'guard' | 'runtime';
     }>;
     /**
      * [#39032] The engine's release of a pause this node type created
@@ -333,6 +336,7 @@ export function registerApprovalNode(
           recordRun,
           // [ADR-0162 Execution item 7] A refused opening is worded in the run's locale.
           locale: typeof context?.locale === 'string' ? context.locale : undefined,
+          segment: context,
         }, {
           ...SYSTEM_CTX,
           userId: context?.userId,
@@ -377,7 +381,20 @@ export function registerApprovalNode(
         // the suspended-run record for lookup.
         return { success: true, suspend: true, correlation: request.id };
       } catch (err: any) {
-        return { success: false, error: `Approval node '${node.id}': ${err?.message ?? String(err)}` };
+        // A newer approval was decided on the record, so this one opens no
+        // further request. The run parks where nothing resumes it, so that no
+        // edge of the step is followed, and the judgement of the approval
+        // cancels it (`approval-service/stopped-approval.ts`).
+        if (err instanceof ApprovalStoppedError) {
+          logger?.info?.('[approvals] approval node opened no request: a newer approval was decided on the record', {
+            node: node.id, run: String(runId), request: err.requestId,
+          });
+          return { success: true, suspend: true, correlation: err.correlation };
+        }
+        return {
+          success: false, error: `Approval node '${node.id}': ${err?.message ?? String(err)}`,
+          ...(err instanceof StepNotJudgedError ? { errorClass: err.errorClass } : {}),
+        };
       }
     },
     // [#39032] The engine ended the run this step parked, without a decision:

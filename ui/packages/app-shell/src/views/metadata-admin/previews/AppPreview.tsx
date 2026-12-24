@@ -323,7 +323,7 @@ function findFirstLandingAcross(trees: NavItem[][], docs = false): NavItem | und
 // `min-w-0` with the path in a `truncate` span: the route is the first thing
 // to give way in a narrow canvas, never the label (objectstack#42366).
 const NAV_LINK_CLASS =
-  'ml-auto min-w-0 font-mono text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1';
+  'ms-auto min-w-0 font-mono text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1';
 
 function RuntimeLink({
   path,
@@ -447,7 +447,7 @@ export function AppPreview({ name, draft, editing, selection, onSelectionChange,
               {homeItem ? (
                 <>
                   {tr('engine.appPreview.homeFirst', locale)}
-                  <span className="ml-1.5">→ {homeItem.label}</span>
+                  <span className="ms-1.5 [unicode-bidi:isolate]">→ {homeItem.label}</span>
                 </>
               ) : (
                 <>{tr('engine.appPreview.homeNone', locale)}</>

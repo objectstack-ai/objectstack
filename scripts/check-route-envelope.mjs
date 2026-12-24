@@ -1156,6 +1156,7 @@ const DISPATCHER_DOMAINS = {
   // [ADR-0164 point 4] The door's `agent` arm: the platform-agent refusal goes
   // through `deps.error`; the declaration lookup builds no answer.
   'catalog-activation-agent.ts': { handBuilt: 0 },
+  'catalog-activation-webhook.ts': { handBuilt: 0 },
   // [#36469] The `/comments` bridge: the comments member's own JSON `Response`
   // is handed back as `result` (the `/webhooks/redeliver` shape), and every
   // answer the domain makes itself — the ordinary miss for a shape it does not
@@ -1195,6 +1196,9 @@ const DISPATCHER_DOMAINS = {
   // [#39576] The `PATCH /packages/:id` body-key check, a pure function that
   // returns the refusal sentence; `packages.ts` answers it through `deps.error`.
   'package-patch-body-keys.ts': { handBuilt: 0 },
+  // Not a domain: the move-in door's one announcement for `packages.ts`. It
+  // answers nothing.
+  'package-move-in-announce.ts': { handBuilt: 0 },
   // [#40333] Not a domain: the organization customization package's helpers
   // for `packages.ts` (ADR-0146 D3) — its `409` per refused act and its ensure
   // door's body refusal, both through `deps.error`.

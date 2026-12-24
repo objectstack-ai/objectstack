@@ -325,7 +325,6 @@ export const en: PlatformTranslationData = {
         google: { title: 'Google' },
         defaults: { title: 'Generation defaults',
           description: 'Applied when an agent or chat request does not specify its own value.' },
-        observability: { title: 'Observability' },
         embedder: { title: 'Embedder',
           description:
             'Text → vector provider used by knowledge sources and RAG. ' +
@@ -363,12 +362,9 @@ export const en: PlatformTranslationData = {
         temperature: { label: 'Temperature',
           help: '0 = deterministic, 2 = highly creative. The built-in assistant uses 0.2 until this is changed. An agent or a request with its own temperature keeps it. Some models ignore this setting, mainly those that reason before they answer.' },
         max_tokens: { label: 'Max output tokens',
-          help: 'Hard cap on tokens generated per response.' },
-        request_timeout_ms: { label: 'Request timeout (ms)' },
-        trace_enabled: { label: 'Record traces',
-          help: 'Keep a record of each AI request and its response, so a conversation can be inspected and replayed when something goes wrong.' },
-        log_prompts: { label: 'Log full prompts',
-          help: 'Include rendered prompts (not just metadata) in trace rows.' },
+          help: 'The most tokens the model may write in one call, its thinking included. A low value cuts answers short. Leave blank to use the model\'s own limit. An agent or a request with its own limit keeps it.' },
+        request_timeout_ms: { label: 'Request timeout (ms)',
+          help: 'How long one call to the model may take before it is stopped. One answer can take several calls. Leave blank to use the AI service\'s own limit.' },
         default_model: { label: 'Default model', help: 'One of the default provider\'s models. Leave blank to use its first model.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -430,10 +426,6 @@ export const en: PlatformTranslationData = {
         test_openrouter: { label: 'Test connection' },
         test_embedder: { label: 'Test embedder' },
         reset: { label: 'Reset to environment defaults' },
-      },
-      banners: {
-        log_prompts_warning: { title: 'Prompts may contain PII',
-          text: 'May leak PII — disable in regulated environments.' },
       },
     },
 

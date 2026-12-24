@@ -125,7 +125,7 @@ describe('Studio times in the workspace zone (objectstack#42972)', () => {
     } as never;
     const panel = <HistoryPanel type="object" name="a" client={client} />;
     const view = render(session(undefined, panel));
-    const timeOf = (note: string) => norm(screen.getByText(note).parentElement!.querySelector('span.ml-auto'));
+    const timeOf = (note: string) => norm(screen.getByText(note).parentElement!.querySelector('span.ms-auto'));
     await screen.findByText('note_0');
     // Drawn before the served zone arrived, then again in it.
     expect(timeOf('note_0')).toBe('12/21/2026, 9:04:05 PM');

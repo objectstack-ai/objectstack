@@ -435,7 +435,6 @@ export const ko: PlatformTranslationData = {
         openrouter: { title: 'OpenRouter', description: 'openrouter.ai/api/v1의 다중 공급자 라우터입니다. Base URL은 자동으로 채워집니다.' },
         titles: { title: '대화 제목', description: '새 대화에 짧은 요약 제목을 자동으로 만듭니다.' },
         defaults: { title: '생성 기본값', description: '에이전트나 채팅 요청이 자체 값을 지정하지 않을 때 적용됩니다.' },
-        observability: { title: '관측성' },
         embedder: { title: 'Embedder', description: '지식 소스와 RAG에 쓰는 텍스트→벡터 공급자입니다. 위의 채팅 공급자와는 별개입니다. 공급자를 저장하고 서버를 다시 시작하면 각 지식 소스가 나열한 콘텐츠 필드가 해당 소스에 맞는 모든 행에 대해 이 공급자로 전송되며, 공급자가 이에 대해 요금을 청구합니다.' },
       },
       keys: {
@@ -496,10 +495,9 @@ export const ko: PlatformTranslationData = {
         title_generation_enabled: { label: '대화 제목 자동 요약', help: '켜면 어시스턴트의 첫 응답 후 LLM에 짧은 제목 생성을 요청합니다. 토큰을 절약하려면 끄고, 사용자가 대화 이름을 직접 지정하게 하려면 제목을 비워 두세요.' },
         title_max_length: { label: '제목 최대 길이(자)', help: '생성된 제목의 하드 상한입니다. 더 긴 부분은 서버에서 잘립니다.' },
         temperature: { label: '온도', help: '0 = 결정적, 2 = 매우 창의적. 기본 제공 어시스턴트는 이 값을 바꾸기 전까지 0.2를 사용합니다. 자체 온도가 지정된 에이전트나 요청은 그 값을 유지합니다. 일부 모델, 특히 답하기 전에 추론하는 모델은 이 설정을 무시합니다.' },
-        max_tokens: { label: '최대 출력 토큰', help: '응답 하나당 생성되는 토큰의 하드 상한입니다.' },
-        request_timeout_ms: { label: '요청 시간 제한(ms)' },
-        trace_enabled: { label: '추적 기록', help: '각 AI 요청과 응답을 기록해 두어, 문제가 생기면 대화를 살펴보고 다시 재생할 수 있게 합니다.' },
-        log_prompts: { label: '전체 프롬프트 기록', help: '추적 행에 메타데이터뿐 아니라 렌더링된 프롬프트도 포함합니다.' },
+        max_tokens: { label: '최대 출력 토큰', help: '모델이 한 번의 호출에서 출력할 수 있는 최대 토큰 수이며, 사고 과정도 포함됩니다. 값이 너무 작으면 답변이 중간에 잘립니다. 비워 두면 모델 자체의 상한을 사용합니다. 자체 상한이 지정된 에이전트나 요청은 그 값을 유지합니다.' },
+        request_timeout_ms: { label: '요청 시간 제한(ms)',
+          help: '모델을 한 번 호출할 때 기다리는 최대 시간이며, 넘으면 중단됩니다. 답변 하나에 여러 번 호출할 수 있습니다. 비워 두면 AI 서비스 자체의 제한 시간을 사용합니다.' },
         default_model: { label: '기본 모델', help: '기본 공급자의 모델 중 하나입니다. 비워 두면 첫 번째 모델을 사용합니다.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -565,9 +563,6 @@ export const ko: PlatformTranslationData = {
         test_openrouter: { label: '연결 테스트' },
         test_embedder: { label: 'Embedder 테스트' },
         reset: { label: '환경 기본값으로 재설정' },
-      },
-      banners: {
-        log_prompts_warning: { title: '프롬프트에 개인 정보가 포함될 수 있습니다', text: '개인 정보가 유출될 수 있으니 규제 환경에서는 끄세요.' },
       },
     },
     knowledge: {

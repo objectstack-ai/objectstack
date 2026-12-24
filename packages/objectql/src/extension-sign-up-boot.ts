@@ -677,7 +677,9 @@ export class ExtensionSignUpBoot {
   /** What the write preview refuses of the row the sign-in library writes, on the object as it is served now. */
   private async refusedOf(object: string, row: Body): Promise<Map<string, { code: string; message: string }>> {
     try {
-      const { results } = await this.ql.validate(object, row, { mode: 'insert', context: { isSystem: true } });
+      // [#44465] `skipAutomations`: a blank an app's hook may fill is answered as
+      // a refusal here, since `tryRow` weighs the packages' hooks itself.
+      const { results } = await this.ql.validate(object, row, { mode: 'insert', context: { isSystem: true, skipAutomations: true } });
       return new Map((results[0]?.errors ?? []).map((e) => [JSON.stringify([e.field, e.code, e.message]), { code: e.code, message: e.message }]));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
