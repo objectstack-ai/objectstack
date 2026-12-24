@@ -24,7 +24,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - ⛔ PM 永不写代码、不写文件;唯一例外是维护者逐 PR 明示授权的 `.claude/` 内部工具 PR。
 - 该例外的 PR 授权原话引在正文。
 - ⛔ 永不以任一账号对受管面 PR 提交批准 review,永不合并受管面 PR。
-- ⛔ 受管面 PR 无授权批准时永不翻 ready、入队或挂 auto-merge;批准在案后席位落地。
+- ⛔ 受管面 PR 无授权批准时永不入队或挂 auto-merge;Tier H 翻 ready 须 ACCEPT 与现 head 同形 PASS 在案,只为起跑 objectstack 上 draft 不跑的 `Test Core`/`Test UI`,他仓不翻;批准在案后席位落地。
 - ⛔ 永不合自己的 PR,永不合红的或未过 L1/L2 审核的 PR,永不绕过合并队列。
 - ⛔ 永不派发 assignee 是别人的卡;⛔ 永不派发带 `needs-user-decision` 或 `pm:retriage` 的卡。
 - ⛔ 永不代维护者答产品或架构问题,⛔ 无代裁通道:席位只分析与推荐,裁决恒出自人工。
@@ -143,7 +143,6 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 - `Blocked-by:` 行是机器可 grep 的反向索引,一遍读喂三个职责,⛔ 只做第一件。
 - 三职责:上游关单放回解锁卡;按解锁扇出排序;在合并后的 ref 上重验回队卡文件面。
 - 一个标签存在当且仅当有具名读者;挡路关系由脚本读 `Blocked-by:` 行,⛔ 无挡路标签可打。
-- 挡路卡的级 = 自身与所挡 open 卡(同仓跨仓同)里最高者;人定的级 ⛔ 不动,扫描报维护者。
 - 跨仓解锁判据是消费方可安装,⛔ 不是上游已合并;探针:装上的包是否接受新键/新行为。
 - 以发布包消费上游的仓,解锁前先验修复已进可安装的发行版。
 - 未发版 ⇒ 转 `pm:on-hold`;`Restart-when:` 写安装面判据与唤醒后派发形状,⛔ 不回 `pm:queue`。
@@ -189,28 +188,28 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 
 ## 路径分叉
 
-- **ACCEPT 之后的路径分叉**:翻 ready/挂 auto-merge/入队前 `get_files` 取路径面,⛔ 不看报告自述。
+- **ACCEPT 之后的路径分叉**:翻 ready/挂 auto-merge/入队前 `get_files` 取路径面。
 - governed 面(定 Tier,非车道):`docs/adr/**`+`.claude/**`+`skills/**`+`docs/NORTH-STAR.md`+`.github/workflows/**`+`AGENTS.md`+`CLAUDE.md`+`ui/docs/adr/**`+`ui/.claude/**`+`ui/skills/**`+`ui/AGENTS.md`+`ui/CLAUDE.md`+`ui/.github/workflows/**`。
 - `GOVERNED_REPOS` 同治理、行可限仓,执行席恒随落地仓车道。
 - 恒 H:守卫仪器 `scripts/pm/check-governed-merges.mjs`+`scripts/pm/check-governed-queue-guard.mjs`+`scripts/pm/record-recognisers.mjs`+`scripts/pm/dispatch-gates.mjs`+`scripts/pm/governed-instruments.mjs`+`scripts/pm/clause2-line.mjs`+`scripts/pm/git-history.mjs`+`scripts/git-env.mjs`+`scripts/invoked-as.mjs`+`scripts/import-prerequisite.mjs`+`scripts/cli-build-prerequisite.mjs`+守卫 workflow+settings+hooks。
-- 定档 Tier H ⇒ ACCEPT 换终局四件套,混合 diff ⛔ 不按比例判,拆则 dev 另开 PR。
+- 定档 Tier H ⇒ ACCEPT 换终局四件套,拆则 dev 另开 PR。
 - 单 PR >3000 行(`landing-operations.md`)⛔ 不拆;它与申报收窄同交人审:换四件套含③,⛔ 无 Tier S 例外。
 - 例外:已裁收窄席位落地,正文申报+`Ruling-ref:`,无受管面,卡无 `security`,现 head PASS 记 `Ruling-ref-verified: yes`+`Security-touching: no`。
 - ① 席位记录落 PR 先于 `pr_ready`/入队且钉 head:速读四行+席位意见,其下 `## 席位核对`。
-- ② PR 悬着等人批,同笔挂 `pm:awaiting-merge`;人工直合即审核记录,授权批准 ⇒ 席位落地。
+- ② PR 悬着等人批,同笔挂 `pm:awaiting-merge`。
 - 指针 `ACCEPT → PR #n comment <id>`;受管/spec 面欠 ①–④,席只达档补审现 head 记录未盖处。
 - 核对六项:形态/前提实测/门禁 check-runs/接受的偏差/范围外去向+`Skills-docs:`/落地条款。
 - 终稿 = 席位照自读 diff 校正 dev 草稿、加席位意见行,置顶席位记录;维护者只读评论。
 - `pm:awaiting-merge` 只挂 PR、不入六态,与请审同为等人批清单,随获批、撤回判决或退回离开。
-- 批准后再推亦不过期;席位落地 = 过落地前检、清标、ready、auto-merge,踢出/变基同法。
-- ③ 请审 = 交棒:ACCEPT 与现 head 同形 PASS 俱在案,同轮一笔 `label-write.mjs --handoff` 交②③。
-- 作者是审批人 ⇒ `assign` 它、请其余(请它必 422);⛔ 永不请席位自身账号;Tier S 不交人。
-- `pr_create` 派不请;`pr_ready` 只补交棒漏;非例外 head 移即退回;脱中继 PR 自读请/派。
-- 速读「要你做什么」求批点名 PASS 评论 id+`Head-sha`;无 PASS ⇒ 写 contract review owed 不求批。
+- 席位落地 = 过落地前检、清标、ready、auto-merge,踢出/变基同法。
+- ③ 请审 = 交棒:objectstack 照红线翻 ready、两套现 head 皆绿,他仓凭红线两记录,才同轮一笔 `label-write.mjs --handoff` 交②③。
+- 作者是审批人 ⇒ `assign` 它、请其余;⛔ 永不请席位自身账号;Tier S 不交人。
+- `pr_create` 派不请;`pr_ready` 不请,翻 ready 时 GitHub 仍自行通知 `.github/CODEOWNERS` 各行的 code owner;非例外 head 移即退回;脱中继 PR 自读请/派。
+- 速读「要你做什么」求批点名 PASS 评论 id+`Head-sha`,请点「Merge when ready」,⛔ 不提管理员绕过;无 PASS ⇒ 写 contract review owed 不求批。
 - ④ 轮报单列 awaiting a human merge 并现读请审人;⛔ 未请审不在 chat 报「等你批」,先补请。
 - `domain:skills` 卡的 PR:纯代码面如 `scripts/pm/` 由接卡席自读(清单不减)后落地,守卫仪器除外。
-- Tier S 照 AGENTS.md 指令 14,余皆 H;达档 PASS 后 ready→入队。
-- 入队资格:每 check 绿或预期 skip,⛔ 非必查子集;名单 check-expected-skips.mjs 只判 objectstack。
+- Tier S 照 AGENTS.md 指令 14。
+- 入队资格:每 check 绿或预期 skip(draft 缺红线两套),⛔ 非必查子集;名单 check-expected-skips.mjs 只判 objectstack。
 - 非必查红是真缺陷或坏门,归 PM 入队前处置;第三种按设计而红,三条全立才可带红入队:
 - 源码自述 pushed 分支上按设计而红、不跑 `merge_group`、PR 评论记明门与因,缺一即否。
 - 本段只适用本循环派发的 dev PR;PM 自有工具 PR 留维护者。

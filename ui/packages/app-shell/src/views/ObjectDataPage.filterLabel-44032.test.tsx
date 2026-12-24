@@ -16,7 +16,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 vi.mock('@object-ui/permissions', async (importOriginal) => {
@@ -170,5 +170,18 @@ describe('a URL filter chip names its field by the declared label (objectstack#4
   ])('CONTROL: %s keeps the key', (_what, field) => {
     renderAt('en', `filter[${field}]=x`);
     expect(chipFieldText(field)).toBe(field);
+  });
+});
+
+describe('the remove button of a filter tag names the field as the tag does (objectstack#44352)', () => {
+  it.each([
+    ['a translated field', 'zh-Hans', 'f_checkboxes', '移除筛选 复选框'],
+    ['a field with a declared label only', 'en', 'f_checkboxes', 'Remove filter Checkboxes'],
+    ['a field with neither', 'en', 'f_bare', 'Remove filter f_bare'],
+  ])('%s (%s)', (_what, language, field, name) => {
+    renderAt(language, `filter[${field}]=email`, ZH_APP_BUNDLE);
+    expect(screen.getByRole('button', { name })).toBe(
+      screen.getByTestId(`object-data-remove-filter-${field}`),
+    );
   });
 });

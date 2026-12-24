@@ -17,6 +17,7 @@ import {
   NULL_GUARD_HINT,
   provenNonNullKeys,
 } from './validate-null-guards.js';
+import type { HopReference } from './validate-null-guards.js';
 
 const nullableFields = new Set(['start_date', 'end_date', 'budget', 'spent', 'score']);
 const find = (source: string) => findUnguardedNullableOperands(source, { nullableFields });
@@ -334,7 +335,7 @@ describe('nullGuardMessage', () => {
  * whichever operator reads it. Only an enclosing `conditional`'s `when` guards.
  */
 describe('findUnguardedNullableHops — a hop through a nullable reference (#41833)', () => {
-  const nullableReferences = new Map([['parent', false], ['owner_id', true]]);
+  const nullableReferences = new Map([['parent', { nullable: true, injected: false }], ['owner_id', { nullable: true, injected: true }]]);
   const hops = (source: string, presumed?: Set<string>) =>
     findUnguardedNullableHops(source, { nullableReferences, ...(presumed ? { presumed } : {}) });
 
@@ -370,6 +371,75 @@ describe('findUnguardedNullableHops — a hop through a nullable reference (#418
   });
 });
 
+/**
+ * [#43493] The operator null guard one hop out. Every row below was measured on
+ * the engine with the reference set and the related `amount` empty: the found
+ * ones refused the write as unevaluable, the silent ones judged or saved it.
+ */
+describe('findUnguardedNullableHops — an operator on a nullable field of the referenced record (#43493)', () => {
+  const target = { object: 'qa_invoice', nullableFields: new Set(['amount']) };
+  const references = new Map<string, HopReference>([
+    ['invoice', { nullable: false, injected: false, target }],
+    ['draft', { nullable: true, injected: false, target }],
+    ['elsewhere', { nullable: false, injected: false }],
+  ]);
+  const judge = (source: string, ...presumed: string[]) =>
+    findUnguardedNullableHops(source, { nullableReferences: references, presumed: new Set(presumed) });
+  const found = (source: string, ...presumed: string[]) =>
+    judge(source, ...presumed).map((f) => ('operand' in f ? `${f.operand.operator} ${f.operand.operand}` : `hop ${f.field}`));
+
+  it.each([
+    ['record.total > record.invoice.amount', ['> record.invoice.amount']],
+    ['record.invoice.amount + 1 > 5', ['+ record.invoice.amount']],
+    ['-record.invoice.amount < 0', ['- record.invoice.amount']],
+    ["record.total > record.invoice['amount']", ['> record.invoice.amount']],
+    ['has(record.invoice.amount) && record.total > record.invoice.amount', ['> record.invoice.amount']],
+    ['record.total > 1 && record.total > record.invoice.amount || record.invoice.amount != null', ['> record.invoice.amount']],
+  ])('finds %s', (source, expected) => {
+    expect(found(source)).toEqual(expected);
+  });
+
+  it.each([
+    'record.invoice.amount != null && record.total > record.invoice.amount',
+    "record.invoice['amount'] != null && record.total > record.invoice.amount",
+    '!isBlank(record.invoice.amount) && record.total > record.invoice.amount',
+    'record.invoice.amount == null || record.total > record.invoice.amount',
+    'record.total == record.invoice.amount',
+    'record.total > coalesce(record.invoice.amount, 0)',
+    'record.total > record.invoice.floor',
+  ])('CONTROL — a guard, an operator with a null answer, or a field the target always fills: %s', (source) => {
+    expect(found(source)).toEqual([]);
+  });
+
+  it('CONTROL — an enclosing `when` that proves the field; one that proves the reference alone does not', () => {
+    expect(found('record.total > record.invoice.amount', 'record.invoice.amount')).toEqual([]);
+    expect(found('record.total > record.draft.amount', 'record.draft')).toEqual(['> record.draft.amount']);
+  });
+
+  it('stays silent where the target object is not at hand', () => {
+    expect(found('record.total > record.elsewhere.amount')).toEqual([]);
+  });
+
+  it('leaves the reads the engine refuses whole, and the optional spelling no `!= null` repairs, alone', () => {
+    expect(found('record.total > record.invoice.owner.rank')).toEqual([]);
+    expect(found('record.invoice != null && record.total > record.invoice.amount')).toEqual([]);
+    expect(found('record.total > record.invoice.?amount')).toEqual([]);
+    expect(found('record.total > previous.invoice.amount')).toEqual([]);
+  });
+
+  it('an unproven nullable reference earns its own finding besides, and the message names both guards', () => {
+    const all = judge('record.total > record.draft.amount');
+    expect(found('record.total > record.draft.amount')).toEqual(['hop draft', '> record.draft.amount']);
+    const both = nullableHopMessage("validation rule 'r'", 'qa_pay', all[1]!, 'fail-closed');
+    expect(both).toContain("applies `>` to `record.draft.amount`, which 'qa_invoice' declares as nullable");
+    expect(both).toContain('`record.draft.amount != null && ...`');
+    expect(both).toContain('whose `when` is `record.draft != null`');
+    const one = nullableHopMessage("validation rule 'r'", 'qa_pay', judge('record.total > record.invoice.amount')[0]!, 'fail-closed');
+    expect(one).toContain('`record.invoice.amount != null && ...`');
+    expect(one).not.toContain('conditional');
+  });
+});
+
 describe('enclosingGuardKeys — what an enclosing `conditional` proves on each branch (#41833)', () => {
   it('`then` under `!= null`, `otherwise` under `== null`', () => {
     expect([...enclosingGuardKeys([{ whenSource: 'record.parent != null', branch: 'then' }])]).toEqual(['record.parent']);
@@ -379,7 +449,8 @@ describe('enclosingGuardKeys — what an enclosing `conditional` proves on each 
   it('CONTROL — the other branch, `has()` and a hop test prove nothing', () => {
     expect([...enclosingGuardKeys([{ whenSource: 'record.parent != null', branch: 'otherwise' }])]).toEqual([]);
     expect([...enclosingGuardKeys([{ whenSource: 'has(record.parent)', branch: 'then' }])]).toEqual([]);
-    expect([...enclosingGuardKeys([{ whenSource: 'record.parent.id != null', branch: 'then' }])]).toEqual([]);
+    // [#43493] A hop test proves the related field, never the reference.
+    expect([...enclosingGuardKeys([{ whenSource: 'record.parent.id != null', branch: 'then' }])]).toEqual(['record.parent.id']);
   });
 
   it('holds every level down the chain together', () => {

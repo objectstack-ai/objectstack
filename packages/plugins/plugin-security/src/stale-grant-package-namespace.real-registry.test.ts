@@ -116,7 +116,7 @@ describe('[#31698] a stored grant whose package no longer serves its set, over t
     expect(stored.map((r) => [r.id, r.permission_set_package]).sort()).toEqual([['g_moved', CRM], ['g_qa', CRM]]);
     expect(await granted(engine)).toEqual({
       caps: ['cap_crm', 'cap_crm_moved'],
-      addresses: [{ packageId: CRM, name: 'moved_reader' }, { packageId: CRM, name: 'qa_reader' }],
+      addresses: [{ packageId: CRM, name: 'moved_reader', posts: [{ position: null, unit: null }] }, { packageId: CRM, name: 'qa_reader', posts: [{ position: null, unit: null }] }],
     });
   });
 
@@ -124,7 +124,7 @@ describe('[#31698] a stored grant whose package no longer serves its set, over t
     const { engine, registry, warn } = await boot();
     crmDrops(registry, 'moved_reader');
     registry.registerItem('permission', set('moved_reader', 'cap_ext') as any, 'name' as never, CRM_EXT);
-    expect((await granted(engine)).addresses).toContainEqual({ packageId: CRM_EXT, name: 'moved_reader' });
+    expect((await granted(engine)).addresses).toContainEqual({ packageId: CRM_EXT, name: 'moved_reader', posts: [{ position: null, unit: null }] });
     expect((await granted(engine)).caps).toContain('cap_ext');
     const report = await collectCatalogReferences(engine as any, { catalog: securityCatalogReaderOf(engine)! });
     expect(report.organizations.flatMap((o) => [...o.staleGrantsOutsideNamespace, ...o.permissionSetGrants])).toEqual([]);
