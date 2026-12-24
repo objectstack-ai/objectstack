@@ -12,5 +12,5 @@ An agent installs and publishes on any deployment, but only the AI service of Ob
 
 It is a warning only: no install, boot, validation or publish is refused, and nothing is said on a deployment that has an AI service. An agent with `active: false` is not named.
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
