@@ -20,15 +20,14 @@ export interface QuietRead {
   rows: readonly unknown[];
   /** The records that came, went or changed. */
   changed: string[];
-  /** A changed row was left as it was because a cell of it is being edited. */
+  /** A row that changed or left was kept as it was because a cell of it is being edited. */
   kept: boolean;
 }
 
 /**
  * Settle `answer` over the `held` rows. A row with an open cell editor
- * (`isEdited`) stays the row the edit was started on: its save then sends the
- * version the reader saw, and a change made meanwhile is a conflict the reader
- * is asked about, never one written over.
+ * (`isEdited`) stays the row the edit was started on, at its place even when the
+ * answer no longer has it, so what is being typed is never taken away.
  */
 export function settleQuietRead(
   held: readonly unknown[],
@@ -55,6 +54,13 @@ export function settleQuietRead(
     changed.push(id);
     return row;
   });
-  changed.push(...heldById.keys());
+  held.forEach((row, at) => {
+    const id = idOf(row);
+    if (id === undefined || heldById.get(id) !== row) return;
+    if (isEdited(id)) {
+      kept = true;
+      rows.splice(at, 0, row);
+    } else changed.push(id);
+  });
   return { rows: sameRows(held, rows) ? held : rows, changed, kept };
 }

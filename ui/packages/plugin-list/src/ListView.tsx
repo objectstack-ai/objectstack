@@ -4255,8 +4255,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // answer changed is then said on the bus (`settleQuietRead`); a surface that
   // reads for itself is told at once, as an action's own refresh tells it.
   const quietRereadRef = React.useRef(false);
-  // A quiet read is out: a window asked for meanwhile takes its place, and
-  // reads the rows on screen again with it.
+  // A quiet read that has not answered yet.
   const quietOutRef = React.useRef(false);
   const [quietNonce, setQuietNonce] = React.useState(0);
   // What makes the read below run again: a change said on the bus, or a quiet read asked for.
@@ -4268,15 +4267,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   };
   const rowEdits = React.useMemo(createOpenRowEdits, []);
   const rowKeptRef = React.useRef(false);
+  const reread = () => {
+    if (surfaceDrawsFetchedRows) rereadQuietly();
+    // A surface that reads for itself takes its rows whole, so it is told once
+    // no cell of it is being edited.
+    else if (rowEdits.has()) rowKeptRef.current = true;
+    else notifyDataChanged({ objectName: schema.objectName! });
+  };
+  const rereadRef = React.useRef(reread);
+  React.useEffect(() => { rereadRef.current = reread; });
   React.useEffect(() => rowEdits.onClose(() => {
     if (!rowKeptRef.current) return;
     rowKeptRef.current = false;
-    rereadQuietly();
+    rereadRef.current();
   }), [rowEdits]);
-  useRereadAsked(() => {
-    if (surfaceDrawsFetchedRows) rereadQuietly();
-    else notifyDataChanged({ objectName: schema.objectName! });
-  }, listFetchesForItself && !!schema.objectName);
+  useRereadAsked(reread, listFetchesForItself && !!schema.objectName);
 
   /**
    * objectstack#36871 — a board this component hands its window to (the lanes
@@ -4468,9 +4473,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     const requestId = ++fetchRequestIdRef.current;
     // objectstack#44385 — a read over settled rows that shows nothing until its
     // answer differs from them. With no settled rows it is an ordinary read.
-    const quiet = quietRereadRef.current && !loading && !loadError;
+    // The next window asked for while one is out takes its place, as quietly.
+    const quietCutShort = quietOutRef.current && infiniteAppendSkipRef.current === fetchSkip;
+    const quiet = (quietRereadRef.current || quietCutShort) && !loading && !loadError;
     quietRereadRef.current = false;
-    const quietCutShort = quietOutRef.current;
     quietOutRef.current = quiet;
 
     // Rows handed in whole (`inlineRows`, above): no read, the search applied here.

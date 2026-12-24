@@ -163,6 +163,21 @@ describe("a list beside the assistant, when the assistant's turn is over", () =>
     expect(companies()).toEqual(['Radium Institute', 'Bletchley']);
   });
 
+  it('keeps such a row at its place while the answer no longer has it', async () => {
+    const s = await open([...LEADS, { id: 'l3', company: 'Menlo' }]);
+    const edited = shown()[1];
+    await act(async () => setEdited('l2'));
+    await turnOver();
+    await asked(s, 2);
+    await s.reads[1].answer([{ ...LEADS[0] }, { id: 'l3', company: 'Menlo' }]);
+    expect(companies()).toEqual(['Radium Labs', 'Bletchley', 'Menlo']);
+    expect(shown()[1]).toBe(edited);
+    await act(async () => setEdited(null));
+    await asked(s, 3);
+    await s.reads[2].answer([{ ...LEADS[0] }, { id: 'l3', company: 'Menlo' }]);
+    expect(companies()).toEqual(['Radium Labs', 'Menlo']);
+  });
+
   it('keeps the rows and says so when no answer comes', async () => {
     const s = await open();
     await turnOver();
@@ -177,9 +192,16 @@ describe("a list beside the assistant, when the assistant's turn is over", () =>
     const s = await open(many, {}, 60);
     await turnOver();
     await asked(s, 2);
+    await act(async () => setEdited('m0'));
+    const edited = shown()[0];
     await act(async () => { grid.onLoadMore(); });
-    await waitFor(() => expect(s.reads.length).toBeGreaterThanOrEqual(3));
-    expect(s.reads[2].params.$skip ?? 0).toBe(0);
+    await asked(s, 4);
+    expect(s.reads.slice(2).map((read) => read.params.$skip ?? 0)).toEqual([0, 50]);
+    await s.reads[2].answer([{ id: 'm0', company: 'Changed' }, ...again(many.slice(1))], 60);
+    await s.reads[3].answer(Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, company: `Next ${i}` })), 60);
+    expect(shown()).toHaveLength(60);
+    // The row being edited is still the one the edit began on.
+    expect(shown()[0]).toBe(edited);
   });
 
   it('in a tab nobody looks at, reads once when the reader is back', async () => {

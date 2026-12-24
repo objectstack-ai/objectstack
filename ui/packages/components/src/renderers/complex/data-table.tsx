@@ -145,9 +145,14 @@ function pendingRowKeyOf(row: unknown): PendingRowKey {
  * include that record (a re-read dropped it, or it sits on another server
  * page): the row's next save then hands the edit over with the row it was
  * typed on, never with the row at its old position.
+ *
+ * `startedOn` is the row as it was when the oldest of these edits began
+ * (objectstack#44385). A row read again meanwhile may hold someone else's
+ * change, which the reader did not see when the edit began.
  */
 interface PendingRow {
   row: any;
+  startedOn: any;
   changes: Record<string, any>;
 }
 type PendingChanges = Map<PendingRowKey, PendingRow>;
@@ -240,6 +245,7 @@ function stageCellChange(
   row: any,
   columnKey: string,
   value: unknown,
+  startedOn: any,
   inFlight?: Record<string, unknown>,
 ): PendingChanges {
   const current = prev.get(rowKey);
@@ -249,7 +255,7 @@ function stageCellChange(
   const rowChanges = { ...(current?.changes || {}) };
   if (unchanged) delete rowChanges[columnKey];
   else rowChanges[columnKey] = value;
-  if (Object.keys(rowChanges).length > 0) next.set(rowKey, { row, changes: rowChanges });
+  if (Object.keys(rowChanges).length > 0) next.set(rowKey, { row, startedOn: current?.startedOn ?? startedOn, changes: rowChanges });
   else next.delete(rowKey);
   return next;
 }
@@ -292,7 +298,7 @@ function removeSentEdits(
     }
     if (!removed) continue;
     next ??= new Map(prev);
-    if (Object.keys(remaining).length > 0) next.set(rowKey, { row: current.row, changes: remaining });
+    if (Object.keys(remaining).length > 0) next.set(rowKey, { ...current, changes: remaining });
     else next.delete(rowKey);
   }
   return next ?? prev;
@@ -2216,7 +2222,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const savedTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   // A commit the host confirmed is written by the newest `commitCellValue`,
   // and its answer re-renders so focus goes back to the selected cell.
-  const commitCellValueRef = useRef<(row: any, columnKey: string, value: unknown, confirmed?: boolean) => void>(() => {});
+  const commitCellValueRef = useRef<(row: any, columnKey: string, value: unknown, confirmedOn?: any) => void>(() => {});
   const [, bumpConfirmSettled] = React.useReducer((n: number) => n + 1, 0);
   useEffect(() => () => {
     for (const timer of savedTimersRef.current) clearTimeout(timer);
@@ -3027,7 +3033,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       setEditingCell(null);
       setEditValue('');
       setEditRefusal(null);
-      settleCommitConfirmation(asked, row, columnKey, valueToStage);
+      settleCommitConfirmation(asked, row, columnKey, valueToStage, editingCell.row);
       return true;
     }
 
@@ -3035,7 +3041,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // value is the one the row loaded with (objectui#11816). An updater, so a
     // save that settled since this render is not undone (objectui#12322).
     const inFlight = inFlightRef.current.get(rowKey);
-    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, valueToStage, inFlight));
+    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, valueToStage, editingCell.row, inFlight));
     clearCellError(rowKey, columnKey);
     // objectstack#35685 — the select-first model saves the commit at once.
     requestAutosave(rowKey);
@@ -3103,7 +3109,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       const rc = { ...(cur?.changes || {}) };
       if (snap.had) rc[columnKey] = snap.value;
       else delete rc[columnKey];
-      if (Object.keys(rc).length > 0) next.set(rowKey, { row: cur?.row ?? active.row, changes: rc });
+      if (Object.keys(rc).length > 0) next.set(rowKey, { row: cur?.row ?? active.row, startedOn: cur?.startedOn ?? active.row, changes: rc });
       else next.delete(rowKey);
       return next;
     });
@@ -3131,10 +3137,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * Write a confirmed value once the host's answer comes, and hand focus back
    * to the selected cell either way (the host's dialog had it meanwhile).
    */
-  const settleCommitConfirmation = (asked: Promise<boolean>, row: any, columnKey: string, value: unknown) => {
+  const settleCommitConfirmation = (asked: Promise<boolean>, row: any, columnKey: string, value: unknown, startedOn: any) => {
     void asked.then(
       (confirmed) => {
-        if (confirmed) commitCellValueRef.current(row, columnKey, value, true);
+        if (confirmed) commitCellValueRef.current(row, columnKey, value, startedOn);
         focusSelectionRef.current = true;
         bumpConfirmSettled();
       },
@@ -3183,7 +3189,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const row = heldRowOf(rowKey) ?? editingCell.row;
     const inFlight = inFlightRef.current.get(rowKey);
     setEditValue(value);
-    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, value, inFlight));
+    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, value, editingCell.row, inFlight));
     clearCellError(rowKey, columnKey);
   };
 
@@ -3275,7 +3281,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     setCellSaveState(rowKey, sentKeys, 'saving');
     try {
       await whileInFlight(sent, async () => {
-        await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row);
+        // The row the edits began on goes along only where the table has taken
+        // another since (objectstack#44385).
+        const { startedOn } = pending;
+        if (startedOn === row) await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row);
+        else await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row, startedOn);
       });
       setPendingChanges((prev) => removeSentEdits(prev, sent));
       setRowCellErrors(rowKey, null);
@@ -3351,7 +3361,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       const next = new Map(prev);
       const rest = { ...cur.changes };
       delete rest[columnKey];
-      if (Object.keys(rest).length > 0) next.set(rowKey, { row: cur.row, changes: rest });
+      if (Object.keys(rest).length > 0) next.set(rowKey, { ...cur, changes: rest });
       else next.delete(rowKey);
       return next;
     });
@@ -3755,18 +3765,21 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     waiting.run(rowIndex, colIndex);
   };
 
-  /** Write a value into a cell without an editor: the commit `saveEdit` makes. */
-  const commitCellValue = (row: any, columnKey: string, value: unknown, confirmed = false) => {
+  /**
+   * Write a value into a cell without an editor: the commit `saveEdit` makes.
+   * `confirmedOn` is the row the reader was asked about, once they said yes.
+   */
+  const commitCellValue = (row: any, columnKey: string, value: unknown, confirmedOn?: any) => {
     const rowKey = pendingRowKeyOf(row);
     const held = heldRowOf(rowKey) ?? row;
     // objectstack#35685 — a toggle or a paste is asked about as an editor's commit is.
-    const asked = confirmed ? null : commitConfirmationOf(rowKey, held, columnKey, value);
+    const asked = confirmedOn !== undefined ? null : commitConfirmationOf(rowKey, held, columnKey, value);
     if (asked) {
-      settleCommitConfirmation(asked, held, columnKey, value);
+      settleCommitConfirmation(asked, held, columnKey, value, held);
       return;
     }
     const inFlight = inFlightRef.current.get(rowKey);
-    setPendingChanges((prev) => stageCellChange(prev, rowKey, held, columnKey, value, inFlight));
+    setPendingChanges((prev) => stageCellChange(prev, rowKey, held, columnKey, value, confirmedOn ?? held, inFlight));
     clearCellError(rowKey, columnKey);
     schema.onCellChange?.(rowIndexOf(rowKey), columnKey, value, held);
     requestAutosave(rowKey);

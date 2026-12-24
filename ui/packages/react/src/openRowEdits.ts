@@ -16,8 +16,8 @@ import { createContext, useContext, useEffect, type ReactNode } from 'react';
 export interface OpenRowEdits {
   /** Say that an editor is open on a record; call the result when it closes. */
   open(recordId: string): () => void;
-  /** Is an editor open on the record? */
-  has(recordId: string): boolean;
+  /** Is an editor open on the record, or with no record named, on any? */
+  has(recordId?: string): boolean;
   /** Hear of every editor that closed. Answers the unsubscribe. */
   onClose(hear: () => void): () => void;
 }
@@ -36,7 +36,7 @@ export function createOpenRowEdits(): OpenRowEdits {
         for (const hear of Array.from(listeners)) hear();
       };
     },
-    has: (recordId) => editors.has(recordId),
+    has: (recordId) => (recordId === undefined ? editors.size > 0 : editors.has(recordId)),
     onClose(hear) {
       listeners.add(hear);
       return () => {
