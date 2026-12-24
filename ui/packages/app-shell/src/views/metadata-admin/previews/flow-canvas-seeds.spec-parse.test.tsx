@@ -51,7 +51,7 @@ import { lintFlowPatterns } from '@objectstack/lint';
 // The Zod wrapper-key vocabulary — one list, read by the `.mjs` CI gates that
 // walk the same internals (objectui#6923, ruled 2026-08-31).
 import { ZOD_WRAPPER_KEYS } from '@object-ui/test-support';
-import { loadStudioCatalogue } from '@object-ui/i18n';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { FlowCanvas } from './FlowCanvas';
 import { NODE_PALETTE, defaultNodeExtras, defaultNodeLabel } from './flow-canvas-parts';
 
