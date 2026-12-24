@@ -77,6 +77,7 @@ import {
   SETUP_POSITIONS_TYPE,
   holdsAccessDirectoryCapability,
 } from '../accessDirectory.js';
+import { HeaderAssistantGroup } from '../HeaderAssistantGroup.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
 import { positionLabelOf, setLabelOf, sourceLabel } from '../positions/positionsUi.js';
 import { adjustmentOf, sourceOf } from '../positions/positionsModel.js';
@@ -532,6 +533,7 @@ function AccessOverview(): React.ReactElement {
           <Button variant="outline" size="sm" onClick={() => setExplainOpen(true)} data-testid="access-overview-explain">
             {c('explain')}
           </Button>
+          <HeaderAssistantGroup className="flex h-9 shrink-0 items-center" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Input
