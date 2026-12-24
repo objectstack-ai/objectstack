@@ -3752,7 +3752,12 @@ const ENGINE_READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 
 interface WatchedWriteState {
   /** Advanced after each watched write settles, and on every non-`write` epoch bump. Compared, never interpreted. */
   gen: number;
-  /** The open transactions with a watched write, from its start: what such a one reads may roll back ({@link memoHolderOf}). */
+  /**
+   * The open transactions with a watched write, from its start: what such a one
+   * reads may roll back ({@link memoHolderOf}). A unit the write opens for
+   * itself is not open yet then; it ends before `gen` moves, which retires what
+   * it stored.
+   */
   readonly writers: WeakSet<object>;
 }
 
@@ -4052,7 +4057,7 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   // call still resolves on its own (the byte-identical uncached path). A caller
   // inside a transaction does too ({@link openTransactionOf}).
   if (!cacheable || writes === undefined || ttlMs <= 0 || transaction !== undefined) {
-    return resolveAndStoreLocalization(input, holder, cacheKey, ttlMs, writes, writesGen, settingsState);
+    return resolveAndStoreLocalization(input, holder, transaction, cacheKey, ttlMs, writes, writesGen, settingsState);
   }
   const flights = localizationFlights.get(ql) ?? new Map<string, LocalizationFlight>();
   localizationFlights.set(ql, flights);
@@ -4068,7 +4073,7 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
     return inFlight.promise;
   }
   const flight: LocalizationFlight = {
-    promise: resolveAndStoreLocalization(input, ql, cacheKey, ttlMs, writes, writesGen, settingsState),
+    promise: resolveAndStoreLocalization(input, ql, undefined, cacheKey, ttlMs, writes, writesGen, settingsState),
     writes,
     writesGen,
     settings: settingsState,
@@ -4103,11 +4108,13 @@ const localizationFlights = new WeakMap<object, Map<string, LocalizationFlight>>
 
 /**
  * The miss path of {@link resolveLocalizationContext}: resolve, then record the
- * answer under `holder` ({@link memoHolderOf}).
+ * answer under `holder` ({@link memoHolderOf}). `transaction` is the one open
+ * when the caller asked.
  */
 async function resolveAndStoreLocalization(
   input: ResolveLocalizationInput,
   holder: any,
+  transaction: unknown,
   cacheKey: string,
   ttlMs: number,
   writes: WatchedWriteState | undefined,
@@ -4115,7 +4122,7 @@ async function resolveAndStoreLocalization(
   settingsState: LocalizationSettingsState,
 ): Promise<LocalizationResult> {
   const cacheable = input.ql !== null && typeof input.ql === 'object';
-  const { value: read, backendFailed, probeFailed } = await resolveLocalizationContextUncached(input);
+  const { value: read, backendFailed, probeFailed, settingsFailed } = await resolveLocalizationContextUncached(input);
   // [#27257] The kind travels ON the answer, and the memo stores that same
   // answer, so a hit inside the failure TTL still says the read failed.
   const value: LocalizationResult = backendFailed || probeFailed ? { ...read, readFailed: true } : read;
@@ -4130,7 +4137,7 @@ async function resolveAndStoreLocalization(
   }
 
   if (backendFailed) {
-    putLocalizationEntry(failureHolderOf(input.ql, openTransactionOf(input.ql)), cacheKey, {
+    putLocalizationEntry(failureHolderOf(input.ql, transaction), cacheKey, {
       value,
       expiresAt: Date.now() + LOCALIZATION_FAILURE_CACHE_TTL_MS,
       kind: 'failure',
@@ -4139,7 +4146,9 @@ async function resolveAndStoreLocalization(
   }
 
   if (writes !== undefined && ttlMs > 0) {
-    putLocalizationEntry(holder, cacheKey, {
+    // A settings read that failed left the built-in answer, or the fallback's.
+    // Inside a transaction the fault may be the transaction's own.
+    putLocalizationEntry(settingsFailed ? failureHolderOf(input.ql, transaction) : holder, cacheKey, {
       value,
       expiresAt: Date.now() + ttlMs,
       kind: 'success',
@@ -4185,9 +4194,10 @@ const isWeakKey = (value: unknown): value is object =>
  * the memo's lifetime, as it could before. A handle that cannot be a key
  * remembers nothing.
  *
- * A read that FAILED inside a transaction is kept under the transaction whether
- * it wrote or not ({@link failureHolderOf}): the database may refuse every read
- * of that transaction, and answers the next caller.
+ * A read that FAILED inside a transaction, the settings service's or the direct
+ * one, is kept under the transaction whether it wrote or not
+ * ({@link failureHolderOf}): the database may refuse every read of that
+ * transaction, and answers the next caller.
  */
 function memoHolderOf(ql: object, transaction: unknown, writes: WatchedWriteState | undefined): object {
   if (transaction === undefined) return ql;
@@ -4251,11 +4261,18 @@ async function localizationFallbackReach(
 
 async function resolveLocalizationContextUncached(
   input: ResolveLocalizationInput,
-): Promise<{ value: LocalizationResult; backendFailed: boolean; probeFailed: boolean }> {
+): Promise<{ value: LocalizationResult; backendFailed: boolean; probeFailed: boolean; settingsFailed: boolean }> {
   const { ql, settings, organizationId, userId } = input;
   // ONLY the direct `sys_setting` read below sets this. The settings-service
   // legs deliberately do not — see the cache doc above (#11877).
   let backendFailed = false;
+  // A settings read threw. It decides only what the answer is remembered under
+  // inside a transaction ({@link failureHolderOf}).
+  let settingsFailed = false;
+  const refused = (): undefined => {
+    settingsFailed = true;
+    return undefined;
+  };
   try {
     if (settings && typeof settings.get === 'function') {
       // The settings service's own scope still spells the organization
@@ -4294,26 +4311,28 @@ async function resolveLocalizationContextUncached(
         } catch {
           // Settings refusal → fall through to the direct `$in` read below.
           // Not a backend fault, so it does not populate the memo (#11877).
+          refused();
         }
       } else {
         // Same rule as the batched arm above: a refused key falls through to
         // the direct `$in` read and does not populate the memo (#11877).
         [tzRes, localeRes, currencyRes] = await Promise.all([
-          settings.get('localization', 'timezone', sctx).catch(() => undefined),
-          settings.get('localization', 'locale', sctx).catch(() => undefined),
-          settings.get('localization', 'currency', sctx).catch(() => undefined),
+          settings.get('localization', 'timezone', sctx).catch(refused),
+          settings.get('localization', 'locale', sctx).catch(refused),
+          settings.get('localization', 'currency', sctx).catch(refused),
         ]);
       }
       const tz = coerceTimeZone(tzRes?.value);
       const locale = coerceLocale(localeRes?.value);
       const currency = coerceCurrency(currencyRes?.value);
       if (tz || locale || currency) {
-        return { value: { timezone: tz ?? 'UTC', locale: locale ?? 'en-US', currency }, backendFailed: false, probeFailed: false };
+        return { value: { timezone: tz ?? 'UTC', locale: locale ?? 'en-US', currency }, backendFailed: false, probeFailed: false, settingsFailed };
       }
     }
   } catch {
     // Settings service unavailable → direct read. Still not a backend fault,
     // so it does not populate the memo either (#11877).
+    refused();
   }
   // [ADR-0131 D8] The organization this read may draw on — the reach the
   // settings service itself reads with (#25226): never another organization's
@@ -4359,5 +4378,6 @@ async function resolveLocalizationContextUncached(
     },
     backendFailed,
     probeFailed,
+    settingsFailed,
   };
 }

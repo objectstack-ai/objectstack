@@ -17,7 +17,8 @@
 //   1. `SettingsService.subscribe('localization', ...)` — the primary. ⚠️ There
 //      is no module called a "settings change bus"; `subscribe()` IS the seam.
 //   2. Writes to the tables the answer is read from (`sys_setting`,
-//      `sys_platform_setting`), observed at the engine middleware seam — the
+//      `sys_platform_setting`) or that decide whose rows those are
+//      (`sys_organization`), observed at the engine middleware seam — the
 //      backstop, for writes that reach them without passing through the
 //      settings service at all. [#10757 leg 5] Until then the backstop was the
 //      engine write epoch, which every write to ANY object advances; the pins
@@ -704,6 +705,30 @@ describe('[#42463] concurrent misses share the resolution in flight', () => {
     // And the answer kept outside serves the next transaction.
     unit = { transaction: {} };
     expect((await answer()).timezone).toBe('Asia/Tokyo');
+  });
+
+  it('⭐ [#44419] so is a settings read that failed inside one, where no direct read follows', async () => {
+    // Under an organization wall a caller without an organization reads no row
+    // directly, so nothing but the settings service says that a read failed.
+    vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+    try {
+      let unit: { transaction?: unknown } | undefined;
+      const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+      const settings = makeSettings({ timezone: 'Asia/Tokyo' });
+      const getMany = settings.getMany.bind(settings);
+      settings.getMany = async (...args: Parameters<typeof getMany>) => {
+        if (unit) throw new Error('current transaction is aborted');
+        return getMany(...args);
+      };
+      const zone = async () => (await resolveLocalizationContext({ ql, settings })).timezone;
+      await resolveLocalizationContext({ ql, settings, organizationId: 'o2' });
+      unit = { transaction: {} };
+      expect(await zone()).toBe('UTC');
+      unit = undefined;
+      expect(await zone()).toBe('Asia/Tokyo');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('⭐ [#44419] transactions that write no setting pay one read between them', async () => {
