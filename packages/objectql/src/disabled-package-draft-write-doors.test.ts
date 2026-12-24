@@ -671,6 +671,12 @@ describe('[#44182] the rollback naming no package never writes a published row a
                 expect(await refused(() => d.rollback(VERSION))).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT', refusal: { reason: 'ambiguous-in-environment' } });
                 expect(await refused(() => d.rollback(VERSION, other))).toMatchObject({ status: 404, code: 'VERSION_NOT_FOUND' });
                 expect(d.stored()).toEqual(before);
+                // A position's name has one definition: while the other row holds it, naming the holder restores nothing.
+                if (type === 'position') {
+                    expect(await refused(() => d.rollback(VERSION, holder))).toMatchObject({ status: 422, code: 'NAMESPACE_CONFLICT' });
+                    expect(d.stored()).toEqual(before);
+                    continue;
+                }
                 await d.rollback(VERSION, holder);
                 expect(d.stored()).toEqual(before.map((row) => (row.endsWith(`@${holder}`) ? `active:old@${holder}` : row)).sort());
             }
