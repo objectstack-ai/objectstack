@@ -769,19 +769,22 @@ describe('a position\'s name has one definition', () => {
     });
 
     describe('a restore into the paired .custom package of the package that ships the name', () => {
-        /** The pair's own position, published twice while the name was free; the base ships the name since. */
-        async function shippedSince(h: Harness): Promise<number[]> {
+        /**
+         * The pair's own position, published twice while the name was free; the base ships the name since.
+         * `listed`: whether the registry's package-held reading lists the name, beside the shipped item.
+         */
+        async function shippedSince(h: Harness, listed: boolean): Promise<number[]> {
             await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('One'), packageId: PAIR });
             await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('Two'), packageId: PAIR });
-            h.claim(POSITION, BASE, 'position');
+            if (listed) h.claim(POSITION, BASE, 'position');
             h.engine.registry.getArtifactItem = (type: string, name: string) =>
                 (type === 'position' && name === POSITION ? { ...position('Shipped'), _packageId: BASE } : undefined);
             return h.historyRows.filter((row) => row.name === POSITION).map((row) => row.version);
         }
 
-        it('a rollback of the pair\'s row is refused, naming the package that ships it', async () => {
+        it.each([true, false])('a rollback of the pair\'s row is refused, naming the package that ships it (listed: %s)', async (listed) => {
             const h = makeProtocol();
-            const [first] = await shippedSince(h);
+            const [first] = await shippedSince(h, listed);
 
             const { error } = await attempt(() => h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: first }));
 
@@ -791,9 +794,11 @@ describe('a position\'s name has one definition', () => {
             expect(storedPositions(h)).toEqual([{ state: 'active', binding: PAIR, label: 'Two' }]);
         });
 
-        it.each([['stored', true], ['deleted', false]] as const)('a revert of the pair\'s commit is refused with its row %s', async (_row, kept) => {
+        it.each([
+            ['stored', true, true], ['stored', true, false], ['deleted', false, true], ['deleted', false, false],
+        ] as const)('a revert of the pair\'s commit is refused with its row %s (kept: %s, listed: %s)', async (_row, kept, listed) => {
             const h = makeProtocol();
-            const [first] = await shippedSince(h);
+            const [first] = await shippedSince(h, listed);
             if (!kept) await h.protocol.deleteMetaItem({ type: 'position', name: POSITION, packageId: PAIR });
             h.serveCommit({
                 id: 'c_pair', package_id: PAIR, operation: 'apply', organization_id: null, item_count: 1,

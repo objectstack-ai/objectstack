@@ -457,11 +457,13 @@ export async function permissionSetNameCollisionRefusal(
     // and at every restore but one into a paired `.custom` package's row, which
     // the store is told is no edit of the shipped item (`restoreWriteFor`,
     // `protocol-class-head.ts`) and which is therefore judged below.
+    let shippedBy: unknown;
     if (position && verb !== 'save') {
         const registry = this.engine?.registry as { getArtifactItem?: (type: string, name: string) => unknown } | undefined;
         const shipped = typeof registry?.getArtifactItem === 'function' ? registry.getArtifactItem('position', name) : undefined;
+        shippedBy = (shipped as { _packageId?: unknown } | null | undefined)?._packageId;
         const installed = installedManifestsOfEngine(this.engine);
-        const intoPair = () => [(shipped as { _packageId?: unknown })._packageId, ...registryPackageHoldersOf(registry, name, 'position')]
+        const intoPair = () => [shippedBy, ...registryPackageHoldersOf(registry, name, 'position')]
             .some((shipper) => isPairOf(owner, shipper, installed));
         if (shipped !== undefined && (verb === 'publish' || !intoPair())) return undefined;
     }
@@ -505,6 +507,9 @@ export async function permissionSetNameCollisionRefusal(
 
     const holders = new Set<string | null>(storedPackages);
     for (const packageId of registryPackageHoldersOf(this.engine?.registry, name, singularType)) holders.add(packageId);
+    // The package that ships a position holds its name, whichever names the
+    // registry's reading lists.
+    if (typeof shippedBy === 'string' && shippedBy !== '') holders.add(shippedBy);
     if (storedUnbound && residueOf === undefined) holders.add(null);
 
     const written = typeof owner === 'string' && owner !== '' ? owner : residueOf ?? null;
