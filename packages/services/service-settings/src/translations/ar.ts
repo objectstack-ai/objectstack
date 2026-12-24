@@ -502,7 +502,7 @@ export const ar: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'يستخدم نقطة النهاية /compat، لذا يُكتب النموذج بصيغة provider/model (مثل openai/gpt-4o-mini وanthropic/claude-sonnet-4.6). ملاحظة: لا يدعم Cloudflare /compat النماذج alibaba/qwen* — استخدم مزوّد DashScope لـ Qwen.',
+          description: 'يستخدم نقطة النهاية /compat، لذا يُكتب النموذج بصيغة provider/model (مثل openai/gpt-6-luna وanthropic/claude-sonnet-4.6). ملاحظة: لا يدعم Cloudflare /compat النماذج alibaba/qwen* — استخدم مزوّد DashScope لـ Qwen.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',

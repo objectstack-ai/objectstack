@@ -446,9 +446,8 @@ export class ObjectQL implements IObjectQLEngine {
    * [#22305] The {@link CascadeDeleteSet} of the by-id cascade delete in
    * progress, ambient for the same reason as {@link txStore}: the cascade
    * recurses through the public `delete()`, and each level must judge its
-   * refusals against the set its root collected. A context key would be the
-   * other carrier, and it is not used: it would turn a caller's absent context
-   * into a present one on every nested delete.
+   * refusals against the set its root collected. A context key would turn a
+   * caller's absent context into a present one on every nested delete.
    */
   private readonly cascadeDeleteSets = new AsyncLocalStorage<CascadeDeleteSet>();
 
@@ -4158,8 +4157,8 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** [#33795] `IObjectQLEngine.deferSummaryRecompute`: the body and its docblock are in `engine-summaries-and-expansion.ts`. */
-  deferSummaryRecompute<T>(callback: () => Promise<T>): Promise<T> {
-    return SummariesAndExpansionFacet.deferSummaryRecompute.call(summariesAndExpansionHost.of(this), callback) as Promise<T>;
+  deferSummaryRecompute<T>(callback: () => Promise<T>, options?: { readsCurrent?: boolean }): Promise<T> {
+    return SummariesAndExpansionFacet.deferSummaryRecompute.call(summariesAndExpansionHost.of(this), callback, options) as Promise<T>;
   }
 
   private initializeSummaryFields(object: string, record: any): any {
@@ -4294,7 +4293,7 @@ export class ObjectQL implements IObjectQLEngine {
     // [#25522 cut 20] The body moved to `engine-query-lowering.ts`, its docblock with it (see `QueryLoweringHost`).
     const readRegistry = () => this._registry;
     const host: ThisParameterType<typeof resolveWhereTokens> = {
-      get _registry() { return readRegistry(); },
+      get _registry() { return readRegistry(); }, facade: this,
       resolveRelateThenLowerWhere: (...a) => this.resolveRelateThenLowerWhere(...a),
     };
     return resolveWhereTokens.call(host, ast, execCtx, lowering, position, operation);
@@ -5362,8 +5361,7 @@ export class ObjectQL implements IObjectQLEngine {
    * tenant filter themselves, or restrict raw execution to genuinely global
    * statements (schema migrations, sys_* / control-plane tables).
    *
-   * Prefer the typed entry points (`find`, `update`, `delete`, `count`, …)
-   * whenever feasible — they auto-apply tenancy + soft-delete + audit warnings.
+   * Prefer the typed entry points (`find`, `update`, …): they auto-apply tenancy, soft-delete and audit warnings.
    */
   async execute(command: any, options?: Record<string, any>): Promise<any> {
       // [#25522 cut 7] The body moved to `engine-execute-transactions.ts` (see `ExecuteTransactionsHost`).
@@ -5373,6 +5371,7 @@ export class ObjectQL implements IObjectQLEngine {
         getDriver: (...a) => this.getDriver(...a),
         get drivers() { return readDrivers(); },
         get defaultDriver() { return readDefaultDriver(); },
+        summaryBatchStore: this.summaryBatchStore,
       };
       return execute.call(host, command, options);
   }
@@ -6017,7 +6016,7 @@ export class ObjectQL implements IObjectQLEngine {
       warnAutonumberReadersUnserved: (...a) => engine.warnAutonumberReadersUnserved(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
     middlewareAndContextHost.install((engine) => ({
-      get _registry() { return engine._registry; },
+      get _registry() { return engine._registry; }, facade: engine,
       get authzInvalidationBinding() { return engine.authzInvalidationBinding; },
       set authzInvalidationBinding(v) { engine.authzInvalidationBinding = v; },
       get authzInvalidationDetach() { return engine.authzInvalidationDetach; },
@@ -6032,6 +6031,7 @@ export class ObjectQL implements IObjectQLEngine {
       set organizationProbeMemo(v) { engine.organizationProbeMemo = v; },
       probeInstallOrganizations: (...a) => engine.probeInstallOrganizations(...a),
       resolveEnginePosture: (...a) => engine.resolveEnginePosture(...a),
+      get summaryBatchStore() { return engine.summaryBatchStore; },
       get txStore() { return engine.txStore; },
       get writeEpoch() { return engine.writeEpoch; },
     }));

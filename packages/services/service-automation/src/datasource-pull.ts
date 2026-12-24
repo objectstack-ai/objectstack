@@ -127,6 +127,7 @@ import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refu
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { DatasourceDriftJudge, mappedSourceFields, type SyncDriftNote } from './source-drift.js';
 import { syncSourceOf, syncSourceRowsOf } from './sync-source-identity.js';
+import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 
 /** [ADR-0153 D3] What one pull did about deletes: the run record's `deletes` and counts. */
@@ -246,7 +247,7 @@ export async function pullDatasourceSource(
         ? artifact.upsertKey.filter((f): f is string => typeof f === 'string' && f.length > 0)
         : [];
     if (artifact.mode !== 'upsert' || matchFields.length === 0) {
-        return invalid('upsert_key_empty',
+        return invalid(artifact.mode === 'upsert' ? 'upsert_key_empty' : 'write_mode_unhonourable',
             "a sourced mapping writes in mode 'upsert' with an upsertKey; a pull reads the same rows again on every run, "
             + 'so any other mode duplicates or drops them. Write mode: \'upsert\' and name the upsertKey.');
     }
@@ -421,6 +422,8 @@ export async function pullDatasourceSource(
     // caller handed no context (as the reads do): the provenance columns are
     // `readonly`, which only a system write keeps.
     const writeContext = stampsProvenance ? markSyncPullWrite(context ?? { isSystem: true }) : context;
+    // [ADR-0153 D8] A row that names another organization than the job's is refused.
+    const writes = writesInOrganization(protocol, target, writeContext, mapping);
     // [ADR-0153 D3] Taken before the first write: every row this run writes is stamped at or after it.
     const runStartedAt = new Date().toISOString();
     const marker = new SyncDeleteMarker({
@@ -437,6 +440,7 @@ export async function pullDatasourceSource(
     const drift = new DatasourceDriftJudge({
         mapping, object: sourceObject, source, external, datasource, readPath,
         fields: mappedSourceFields(artifact),
+        ...(deletePolicy.policy === 'mark' && deletePolicy.deletedField !== undefined ? { deletedField: deletePolicy.deletedField } : {}),
         readOne: (where) => {
             const parts = [scope, where].filter((p): p is SyncWindowQuery['where'] => p !== undefined);
             return find({ where: (parts.length === 1 ? parts[0] : { $and: parts }) as SyncWindowQuery['where'], limit: 1 });
@@ -446,6 +450,9 @@ export async function pullDatasourceSource(
     });
     const write = async (rows: Rec[]): Promise<boolean[]> => {
         await drift.judge(rows);
+        // A gone column is read as empty, so only a value, or the judgment, shows the field is there.
+        const flag = deletePolicy.deletedField;
+        if (flag !== undefined && (drift.hasDeletedField || rows.some((row) => row[flag] !== null && row[flag] !== undefined))) marker.sawDeletedField();
         const applied = applyMappingToRows(rows, artifact, { objectSchema: target, trimWhitespace });
         if (!applied.ok) {
             return refuse(applied.code, applied.status, 'mapping_apply_refused', `Mapping "${mapping}": ${applied.error}`);
@@ -463,7 +470,7 @@ export async function pullDatasourceSource(
             : applied.rows;
         return run.exclusively(async () => {
             const ran = await runImport({
-                p: protocol,
+                p: writes,
                 objectName: targetObject,
                 environmentId,
                 context: writeContext,
@@ -493,6 +500,7 @@ export async function pullDatasourceSource(
             } finally {
                 // Counted also where the marking stopped part-way: those rows stay marked.
                 run.progress.marked = marker.marked;
+                run.progress.cleared = marker.cleared;
             }
             return written;
         });
@@ -530,9 +538,11 @@ export async function pullDatasourceSource(
         } finally {
             // Counted also where the marking stopped part-way: those rows stay marked.
             run.progress.marked = marker.marked;
+            run.progress.cleared = marker.cleared;
         }
         note = 'judged';
     }
+    note = marker.noteOf(note);
 
     return {
         source: 'datasource',

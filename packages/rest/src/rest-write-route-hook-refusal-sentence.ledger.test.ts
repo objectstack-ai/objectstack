@@ -242,6 +242,10 @@ function boot(error: () => Error, protocol: Record<string, Fn> = {}): Booted {
             // ledger reads. A rejecting stand-in would read as a walled posture.
             getService: (name: string) => {
                 if (name === 'tenancy') throw new Error(`service '${name}' is not registered`);
+                // The publish route reads the stored version first, to keep what a
+                // served manifest withheld. That read finds none here, so the
+                // refusal is the write's.
+                if (name === 'package') return rejecting('service:package', calls, error, { get: async () => null });
                 return rejecting(`service:${name}`, calls, error);
             },
             logger: { debug() {}, info() {}, warn() {}, error() {} },

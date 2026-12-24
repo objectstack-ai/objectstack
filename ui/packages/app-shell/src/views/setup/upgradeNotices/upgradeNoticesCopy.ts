@@ -83,6 +83,7 @@ const EN = {
 
   'banner.set': 'The app’s upgrade touched this set’s adjustment: {n} {n|notice|notices}.',
   'banner.position': 'The app’s upgrade touched this position’s adjustment: {n} {n|notice|notices}.',
+  'banner.renamed': 'The app’s upgrade renamed this position. The tightening you set under its old name is not in force here.',
   'banner.object': '{n} upgrade {n|notice|notices}',
   'banner.open': 'Open upgrade notices',
 };
@@ -148,6 +149,7 @@ const ZH: Record<UpgradeNoticesCopyKey, string> = {
 
   'banner.set': '应用升级碰到了这个权限集的调整：{n} 条提示。',
   'banner.position': '应用升级碰到了这个岗位的调整：{n} 条提示。',
+  'banner.renamed': '应用升级时给这个岗位改了名，你在旧名字下做的收紧在这里没有生效。',
   'banner.object': '{n} 条升级提示',
   'banner.open': '查看升级提示',
 };

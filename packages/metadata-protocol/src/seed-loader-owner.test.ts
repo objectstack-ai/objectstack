@@ -152,7 +152,9 @@ describe('[#44126] a seed load with an owner', () => {
       expect(refused[0].owner_id).toBeUndefined();
       expect(result.summary).toMatchObject({ totalInserted: 3, totalErrored: 0 });
       expect(result.results[0]!.insertedIds).toHaveLength(3);
-      expect(logger.error).not.toHaveBeenCalled();
+      // [#44379] Without `insertMany` the array insert keeps A and throws at R: A stays once, and its hooks are said not to have run.
+      expect(e.store.deal.map((r) => r.name)).toEqual(['A', 'C', 'R']);
+      expect(logger.error.mock.calls.map((c) => c[0])).toEqual(batch ? [] : [expect.stringContaining('1 deal row(s) were stored by a batch insert that failed')]);
       expect(loader.insertsWithoutOwner()).toEqual([{ object: 'deal', insertedIds: [refused[0].id] }]);
       expect(e.store.deal.filter((r) => r.name !== 'R').every((r) => r.owner_id === 'usr_installer')).toBe(true);
     });

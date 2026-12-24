@@ -23,8 +23,9 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import type { CrudHost } from './sql-driver-crud.js';
-import { orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
+import { orderAtPresentedInstant, presentedInstantColumns, type InstantOrderKey } from './sql-driver-instant-order.js';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
+import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-option-order.js';
 
 /**
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
@@ -66,7 +67,7 @@ export type ReadStatementHost = Pick<CrudHost, 'applyFilters' | 'applyTenantScop
 /** A read, ready to run. */
 export interface ReadStatement {
   /** The whole ORDER BY: the caller's keys, then what the driver added, as remote columns. */
-  readonly orderColumns: ReadonlyArray<{ field: string; column: string; direction: 'asc' | 'desc' }>;
+  readonly orderColumns: readonly InstantOrderKey[];
   /** Those of them ordered at the presented millisecond. */
   readonly instantColumns: Awaited<ReturnType<typeof presentedInstantColumns>>;
   /** The statement without its SELECT list, once more: `find`'s recovery rebuilds it without a clause that failed. */
@@ -100,8 +101,12 @@ export async function readStatement(this: ReadStatementHost, object: string, que
   const orderKeys = this.orderKeysFor(object, query, { singleRowLookup });
   // [#42844, #42900] The instant keys to order at the millisecond a read
   // presents, the grain a cursor's filter compares at.
-  const orderColumns = orderKeys.map((key) => ({
+  // [#43735] …and the option fields to order as their options are declared,
+  // when the engine handed the codes.
+  const optionOrder = optionOrderDirectiveOf(query);
+  const orderColumns: InstantOrderKey[] = orderKeys.map((key) => ({
     field: key.field, column: this.remoteColumn(object, key.field, this.mapSortField(key.field)), direction: key.direction,
+    codes: optionOrder?.get(key.field),
   }));
   const instantColumns = await presentedInstantColumns(this, object, orderColumns, options);
   // [latest per group] One row per group, when the engine handed the window
@@ -123,7 +128,7 @@ export async function readStatement(this: ReadStatementHost, object: string, que
     if (latestPer !== undefined) {
       b.whereIn(
         this.remoteColumn(object, 'id', 'id'),
-        latestPerIdSubquery.call(this, object, query.where, latestPer, options),
+        latestPerIdSubquery.call(this, object, query.where, latestPer, options, optionOrder),
       );
     }
 
@@ -134,7 +139,10 @@ export async function readStatement(this: ReadStatementHost, object: string, que
       return lockRowsIfAsked(orderAtPresentedInstant(this.knex, b, orderColumns, instantColumns, query, wholeRead, options), object, options);
     }
     if (withOrderBy) {
-      for (const key of orderColumns) b.orderBy(key.column, key.direction);
+      for (const { column, codes, direction } of orderColumns) {
+        if (codes !== undefined) orderByDeclaredOption(b, column, codes, direction);
+        else b.orderBy(column, direction);
+      }
     }
     // PAGINATION
     if (this.isMssql) {

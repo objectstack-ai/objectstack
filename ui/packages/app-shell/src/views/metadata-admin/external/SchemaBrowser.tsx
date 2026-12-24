@@ -138,12 +138,12 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Search className="absolute start-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={tr('engine.externalDatasource.browser.filter', locale)}
-            className="w-full rounded border bg-background pl-7 pr-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
+            className="w-full rounded border bg-background ps-7 pe-2 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={state === 'loading'}>
@@ -205,7 +205,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
       )}
 
       {filtered.length > 0 && (
-        <div className="rounded border bg-background overflow-hidden">
+        <div className="rounded border bg-background overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>
@@ -217,7 +217,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
                     aria-label={tr('engine.externalDatasource.browser.selectAll', locale)}
                   />
                 </th>
-                <th className="px-2.5 py-1.5 text-left font-medium">
+                <th className="px-2.5 py-1.5 text-start font-medium">
                   {tr('engine.externalDatasource.browser.colTable', locale)}
                 </th>
                 <th className="px-2.5 py-1.5 text-right font-medium">

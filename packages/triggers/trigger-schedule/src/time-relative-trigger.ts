@@ -19,7 +19,7 @@ import {
     type ScheduledWorkTriggerOptions,
 } from './schedule-trigger.js';
 import type { ScheduledRunOwnership } from '@objectstack/types';
-import { isFederatedObject, wallClockToUtcMs } from '@objectstack/core';
+import { calendarPartsInTzOrUtc, isFederatedObject, wallClockToUtcMs } from '@objectstack/core';
 // [#18378] The ONE resolver for "which organization does this record BELONG
 // to" — the WALL question (`tenancy.enabled: false` ⇒ nothing, then a declared
 // `tenancy.tenantField`, then the kernel's `organization_id`), shared with the
@@ -64,9 +64,10 @@ export interface TimeRelativeDataEngine {
              * `ExecutionContext` keys the engine's `find` already accepts
              * (`EngineQueryOptions.context` is `ExecutionContextSchema.partial()`),
              * so naming `tenantId` here widens no contract; it declares the
-             * slice of one this trigger uses.
+             * slice of one this trigger uses. `timezone` is a third such member:
+             * the zone the engine reads the window's days in.
              */
-            context?: { isSystem?: boolean; tenantId?: string };
+            context?: { isSystem?: boolean; tenantId?: string; timezone?: string };
         },
     ): Promise<Array<Record<string, unknown>> | undefined>;
     /**
@@ -129,38 +130,35 @@ const MS_PER_DAY = 86_400_000;
  */
 const LOCAL_CLAIM_TTL_MS = 48 * 60 * 60 * 1000;
 
-/** A closed, inclusive instant window `[gte, lte]` as ISO-8601 strings. */
+/**
+ * A closed, inclusive window of calendar days, `[gte, lte]`, each a bare
+ * `YYYY-MM-DD`. The engine reads a bare day in the sweep's zone: on a
+ * `datetime` field the window runs from the first instant of `gte` to the last
+ * of `lte` there, and a `date` field is compared as the day itself.
+ */
 export interface DateWindow {
-    /** Lower bound (inclusive), ISO-8601. */
+    /** First day (inclusive), `YYYY-MM-DD`. */
     gte: string;
-    /** Upper bound (inclusive), ISO-8601. */
+    /** Last day (inclusive), `YYYY-MM-DD`. */
     lte: string;
 }
 
-// ─── Pure window math (day-granular, UTC) ───────────────────────────
+// ─── Pure window math (whole calendar days) ─────────────────────────
 
 /**
- * `d`'s UTC calendar day as parts. [#20599] Both bounds below are built from
- * them by core's `wallClockToUtcMs`, never `Date.UTC`, which reads a year from
- * 0 to 99 as 1900 + year: an offset that reaches 0001..0099 keeps its year.
+ * The calendar day `now` falls on in `timezone`, as the UTC midnight that
+ * spells it (ADR-0053 D1, the form `today()` returns). No zone is UTC.
+ * [#20599] Built by core's `wallClockToUtcMs`, never `Date.UTC`, which reads a
+ * year from 0 to 99 as 1900 + year: an offset that reaches 0001..0099 keeps
+ * its year.
  */
-function utcDayParts(d: Date): { year: number; month: number; day: number } {
-    return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+function calendarDay(now: Date, timezone?: string): Date {
+    return new Date(wallClockToUtcMs(calendarPartsInTzOrUtc(now, timezone)));
 }
 
-/** Start of `d`'s UTC calendar day (00:00:00.000Z). */
-function startOfUtcDay(d: Date): Date {
-    return new Date(wallClockToUtcMs(utcDayParts(d)));
-}
-
-/** End of `d`'s UTC calendar day (23:59:59.999Z) — inclusive upper bound. */
-function endOfUtcDay(d: Date): Date {
-    return new Date(wallClockToUtcMs({ ...utcDayParts(d), hour: 23, minute: 59, second: 59, millisecond: 999 }));
-}
-
-/** `d`'s UTC day shifted by `n` whole days (exact in UTC — no DST drift). */
-function addUtcDays(d: Date, n: number): Date {
-    return new Date(startOfUtcDay(d).getTime() + n * MS_PER_DAY);
+/** `day` shifted by `n` whole days, as `YYYY-MM-DD` (exact: a calendar day has no DST). */
+function dayText(day: Date, n = 0): string {
+    return new Date(day.getTime() + n * MS_PER_DAY).toISOString().slice(0, 10);
 }
 
 /**
@@ -171,9 +169,8 @@ function addUtcDays(d: Date, n: number): Date {
  * - `withinDays` → one range window: `[today, today + N]` when N ≥ 0 (upcoming),
  *   or `[today − |N|, today]` when N < 0 (overdue lookback). Always includes today.
  *
- * Day-granular and computed in UTC. The upper bound is the *end* of its day
- * (`23:59:59.999Z`), so a `datetime` field matches for the whole day and a
- * `date` field (compared as `YYYY-MM-DD` after the driver truncates) is inclusive.
+ * Whole calendar days, counted from `now`'s UTC day. A caller with a reference
+ * zone passes that zone's day as a UTC midnight, as the sweep does.
  */
 export function computeDateWindows(desc: TimeRelativeDescriptor, now: Date): DateWindow[] {
     return computeWindowClaimScopes(desc, now).map((s) => s.window);
@@ -206,24 +203,46 @@ export interface WindowClaimScope {
  * derivation for both so the matching rule and the dedup key can never drift.
  */
 export function computeWindowClaimScopes(desc: TimeRelativeDescriptor, now: Date): WindowClaimScope[] {
-    const today = startOfUtcDay(now);
+    const today = calendarDay(now);
 
     if (desc.offsetDays && desc.offsetDays.length > 0) {
         return desc.offsetDays.map((offset) => {
-            const day = addUtcDays(today, offset);
-            const window = { gte: startOfUtcDay(day).toISOString(), lte: endOfUtcDay(day).toISOString() };
-            return { window, scope: `${window.gte.slice(0, 10)}:offset${offset}` };
+            const day = dayText(today, offset);
+            return { window: { gte: day, lte: day }, scope: `${day}:offset${offset}` };
         });
     }
 
     const n = desc.withinDays ?? 0;
-    const sweepDay = today.toISOString().slice(0, 10);
+    const sweepDay = dayText(today);
     const window: DateWindow =
         n >= 0
-            ? { gte: startOfUtcDay(today).toISOString(), lte: endOfUtcDay(addUtcDays(today, n)).toISOString() }
+            ? { gte: sweepDay, lte: dayText(today, n) }
             // Negative: window extends into the past, still anchored to (and including) today.
-            : { gte: startOfUtcDay(addUtcDays(today, n)).toISOString(), lte: endOfUtcDay(today).toISOString() };
+            : { gte: dayText(today, n), lte: sweepDay };
     return [{ window, scope: `${sweepDay}:within${n}` }];
+}
+
+/**
+ * The slot `@objectstack/objectql`'s `context-timezone.ts` declares
+ * (`CONTEXT_TIMEZONE_SLOT`), named by its `Symbol.for` key: a runtime import of
+ * that package is not one this plugin has.
+ */
+const CONTEXT_TIMEZONE_SLOT = Symbol.for('objectstack.objectql.contextTimezone');
+
+/**
+ * The zone the engine gives system work in `context`'s organization (ADR-0053
+ * D-D1 item 16): the organization's own setting, else the deployment's default.
+ * Asked through the engine's own step, so a sweep's window and its `filter`
+ * name one day. `undefined` is UTC: that zone, or an engine without the step.
+ */
+async function engineTimezone(
+    engine: TimeRelativeDataEngine,
+    context: { isSystem: true; tenantId?: string },
+): Promise<string | undefined> {
+    const complete = (engine as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT];
+    if (typeof complete !== 'function') return undefined;
+    const completed = await (complete as (c: typeof context) => Promise<{ timezone?: string }>)(context);
+    return completed.timezone;
 }
 
 /**
@@ -612,7 +631,14 @@ export class TimeRelativeTrigger implements FlowTrigger {
             return;
         }
 
-        const scopes = computeWindowClaimScopes(desc, this.now());
+        // The zone goes on every query too, so the engine reads the window's
+        // days, and any day the author's `filter` names, in the zone that named
+        // them.
+        const timezone = await engineTimezone(engine, {
+            isSystem: true,
+            ...(organization !== null ? { tenantId: organization } : {}),
+        });
+        const scopes = computeWindowClaimScopes(desc, calendarDay(this.now(), timezone));
         const seenIds = new Set<unknown>();
         const matched: Array<{ record: Record<string, unknown>; claimKey: string | null; legacyKey: string | null }> = [];
         const holder = this.dispatchHolder(flowName);
@@ -666,7 +692,11 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     // the ruling's words are that the sweep's own query carries
                     // no scope, and the spelling that cannot be misread as
                     // "scoped to nothing" is the one that omits the key.
-                    context: { isSystem: true, ...(organization !== null ? { tenantId: organization } : {}) },
+                    context: {
+                        isSystem: true,
+                        ...(organization !== null ? { tenantId: organization } : {}),
+                        ...(timezone ? { timezone } : {}),
+                    },
                 })) ?? [];
             for (const row of rows) {
                 const id = (row as { id?: unknown }).id;

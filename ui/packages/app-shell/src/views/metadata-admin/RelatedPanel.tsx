@@ -188,12 +188,12 @@ export function RelatedPanel({
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Search className="absolute start-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search related…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-8 h-8 text-sm"
+            className="ps-8 h-8 text-sm"
           />
         </div>
         <div className="text-xs text-muted-foreground">
@@ -291,10 +291,10 @@ export function RelatedPanel({
                   <table className="w-full text-sm border-t">
                     <thead>
                       <tr className="bg-muted/30 text-[10px] uppercase tracking-wider text-muted-foreground">
-                        <th className="text-left font-medium px-3 py-1.5 w-[45%]">
+                        <th className="text-start font-medium px-3 py-1.5 w-[45%]">
                           Name
                         </th>
-                        <th className="text-left font-medium px-3 py-1.5">
+                        <th className="text-start font-medium px-3 py-1.5">
                           Label
                         </th>
                         <th className="w-8" />
@@ -340,7 +340,7 @@ export function RelatedPanel({
                           <td className="px-3 py-1.5 text-xs text-muted-foreground truncate max-w-0">
                             {it.label && it.label !== it.name ? it.label : ''}
                           </td>
-                          <td className="px-3 py-1.5 text-right">
+                          <td className="px-3 py-1.5 text-end">
                             <ExternalLink className="h-3.5 w-3.5 text-muted-foreground inline" />
                           </td>
                         </tr>

@@ -905,6 +905,7 @@ const TYPE_COUNT: Readonly<Record<string, (t: Translate, count: number) => strin
   // (`allowRuntimeCreate` in the spec's metadata type registry), so a publish
   // can carry it; without a row each read as its raw type name. The rows are
   // held to that registry by `DraftChangesPanel.typeCount.test.tsx`.
+  job: (t, count) => t('preview.changes.typeCount.job', { count, defaultValue: '{{count}} background jobs' }),
   mapping: (t, count) => t('preview.changes.typeCount.mapping', { count, defaultValue: '{{count}} field mappings' }),
   seed: (t, count) => t('preview.changes.typeCount.seed', { count, defaultValue: '{{count}} seed data sets' }),
   external_catalog: (t, count) =>

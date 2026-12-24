@@ -7,7 +7,7 @@ import type {
   CubeMeta,
   DatasetSelection,
 } from '@objectstack/spec/contracts';
-import { percentScaleOf, referenceTargetOf, AggregationFunction, type Cube, type FilterCondition, type FixedReadLeaf } from '@objectstack/spec/data';
+import { isVirtualSearchField, percentScaleOf, referenceTargetOf, AggregationFunction, type Cube, type FilterCondition, type FixedReadLeaf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { Dataset } from '@objectstack/spec/ui';
 // [#6761] The ONE shared `I18nLabel → string` resolver (#6765, maintainer
@@ -114,7 +114,7 @@ import {
 import { findCrossFieldComparand, isFieldReference } from './comparand-shape.js';
 import { compileDataset, unbackedRelationshipPath, type CompiledDataset, type RelationshipResolver } from './dataset-compiler.js';
 import { amountCurrencyOf, measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
-import { bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
+import { authoredFilterKey, bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
 import { drillWindowBounds } from './drill-window.js';
 import {
   DatasetExecutor,
@@ -5766,7 +5766,10 @@ export class AnalyticsService implements IAnalyticsService {
       const object = hops[hops.length - 1].object;
       const fieldNames = probe(object);
       if (!fieldNames || fieldNames.length === 0) continue;
-      if (new Set<string>([...fieldNames, 'id', 'created_at', 'updated_at']).has(field)) continue;
+      if (new Set<string>([...fieldNames, 'id', 'created_at', 'updated_at']).has(field)) {
+        if (param === 'where') this.assertFilterFieldStored(cube, member, object, field);
+        continue;
+      }
       const err = invalidMemberError(
         `${RELATIONSHIP_MEMBER_NOUN[param]} '${member}' on cube '${cube.name}' reads field '${field}' through ` +
           `relationship path '${segments.slice(0, -1).join('.')}', which object '${object}' does not have. ` +
@@ -5940,7 +5943,14 @@ export class AnalyticsService implements IAnalyticsService {
       const { key, source } = resolveMemberSource(cube, member, 'any');
       if (source && !known.has(source)) invalid.add(key);
     }
-    if (invalid.size === 0) return;
+    if (invalid.size === 0) {
+      // [#44367] Every field exists; a formula field still has no column.
+      for (const member of members) {
+        const { source } = resolveMemberSource(cube, member, 'any');
+        if (source) this.assertFilterFieldStored(cube, member, object, source);
+      }
+      return;
+    }
     const usable = declaredDimensions.filter((d) => !invalid.has(d));
 
     for (const member of members) {
@@ -5963,6 +5973,43 @@ export class AnalyticsService implements IAnalyticsService {
       err.member = member;
       throw carryWithheldDisclosure(err, withheldFieldDisclosure(this.getWithheldExtensionFields, `Filter member '${member}' in 'where' on cube '${cube.name}' constrains`, source, object));
     }
+  }
+
+  /**
+   * [#44367] Refuse a filter member whose `field` the `object` declares VIRTUAL
+   * (the spec's `isVirtualSearchField`, today `formula`) — `INVALID_FIELD` /
+   * 400, in the words of the engine's own refusal (`filter-comparand-shape.ts`,
+   * #8296), so that the native strategy and the draft preview answer as the
+   * ObjectQL strategy does. Before, the native strategy compiled the field as a
+   * column (`DATABASE_ERROR` / 500, or no rows on a SQLite that reads an
+   * unknown quoted name as text), and the preview served no rows or a total of
+   * `0`.
+   *
+   * The sentence names the key the author wrote, never the member the dataset
+   * door minted for it ({@link authoredFilterKey}). A declared dimension of that
+   * name is what an author usually meant, so its own path is offered. A host
+   * that wires no {@link AnalyticsServiceConfig.sourceFieldMeta}, or cannot
+   * answer for the field, is not judged.
+   */
+  private assertFilterFieldStored(cube: Cube, member: string, object: string, field: string): void {
+    const type = this.sourceFieldMeta?.(object, field)?.type;
+    if (!type || !isVirtualSearchField({ type })) return;
+    const key = authoredFilterKey(member, field);
+    const namesake = key === member ? undefined : cube.dimensions[key]?.sql;
+    const err = invalidMemberError(
+      `Filter member '${key}' on cube '${cube.name}' filters on '${field}', a virtual ${type} field on '${object}' — ` +
+        `a ${type} value is computed on read, so no driver materialises a column to filter on. The query was NOT run. ` +
+        (typeof namesake === 'string'
+          ? `A dimension is also named '${key}', but a filter key names the object's field first. To filter by the ` +
+            `dimension, write its path '${namesake.trim()}', or rename the dimension and filter by the new name. To filter ` +
+            `by the ${type}, denormalise`
+          : 'Denormalise') +
+        ` the value onto '${object}' (a stored field, written when the source changes) and filter that.`,
+      { member: key, param: 'where', cube: cube.name },
+    ) as Error & { field?: string; object?: string };
+    err.field = field;
+    err.object = object;
+    throw err;
   }
 
   /**

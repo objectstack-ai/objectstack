@@ -7,7 +7,9 @@
  *
  * The control plane says them twice as `openAddresses`: on its install answer
  * (`new: true` on the ones an upgrade added) and on its installation read. A
- * list, `null` when they were not read, no key when the app opens none.
+ * list, `null` when they were not read, no key when the app opens none. A
+ * `null` reads "not known yet" until the environment serves the app
+ * (objectstack#44070), and "could not be read" only from the read made then.
  *
  * `marketplaceApi` is NOT mocked: one stubbed `fetch` answers by path, so what
  * the page draws crossed the wire. The sentences are the real `en` pack's, and
@@ -53,7 +55,10 @@ import '@objectstack/formula/eval-permissions';
 const INTAKE = { kind: 'endpoint', method: 'POST', path: '/api/v1/apps/psa/intake', name: 'psa_intake', packageId: 'com.acme.psa' };
 const STATUS = { kind: 'endpoint', method: 'GET', path: '/api/v1/apps/psa/status', name: 'psa_status', packageId: 'com.acme.psa' };
 const OPENS_ONE = 'This app opens 1 address that anyone can call without signing in:';
-const UNREAD = /^The app is installed, but which of its addresses anyone can call without signing in could not be read\. It may open some\./;
+const UNREAD = /^The app is installed, but which of its addresses anyone can call without signing in could not be read\. It may open some\..* and the server log gives the reason\.$/;
+/** An install answered before the app runs (objectstack#44070): the whole sentence, so a word about a log or a failure is red. */
+const PENDING = /^The app is installed, but which of its addresses anyone can call without signing in is not known yet\. It may open some\. The app’s marketplace page lists them once the app is running\.$/;
+const PENDING_ZH = /^应用已安装，但现在还不知道它开放了哪些不用登录就能访问的地址，它可能开放了一些。应用启动后，它的市场页面会列出这些地址。$/;
 
 /** The runtimes the page meets, as each serves `/runtime/config`. */
 const RUNTIMES = {
@@ -72,6 +77,9 @@ const server = {
   /** What the install answers, and what the installation read answers from then on. */
   installAnswer: {} as Record<string, unknown>,
   installationAfter: {} as Record<string, unknown>,
+  /** What the installation read waits for before it answers, and the status it answers with. */
+  readHeld: Promise.resolve() as Promise<void>,
+  readStatus: 200,
   localInstalls: [] as unknown[],
   localAnswer: {} as Record<string, unknown>,
 };
@@ -104,6 +112,8 @@ async function boot(runtime: keyof typeof RUNTIMES) {
     }
     if (pathname === '/api/v1/cloud-connection/installation' || /^\/api\/v1\/cloud\/environments\/[^/]+\/installations\//.test(pathname)) {
       installationReads.push(pathname);
+      await server.readHeld;
+      if (server.readStatus !== 200) return answer(server.readStatus, { success: false, error: { code: 'INTERNAL_ERROR', message: 'no' } });
       return ok(server.installation
         ? { installed: true, installationId: 'inst_1', version: '2.0.0', withSampleData: false, ...server.installation }
         : { installed: false });
@@ -148,7 +158,7 @@ const notes = () => [...screen.queryAllByTestId('open-addresses'), ...screen.que
 beforeEach(() => {
   gate.opened = new Promise<void>((resolve) => { gate.open = resolve; });
   installationReads = [];
-  Object.assign(server, { installation: null, installAnswer: {}, installationAfter: {}, localInstalls: [], localAnswer: {} });
+  Object.assign(server, { installation: null, installAnswer: {}, installationAfter: {}, readHeld: Promise.resolve(), readStatus: 200, localInstalls: [], localAnswer: {} });
 });
 
 afterEach(() => {
@@ -196,7 +206,7 @@ describe('a hosted install says which addresses the app opens without a sign-in 
     renderPage();
     const dialog = await installHosted();
 
-    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING));
     expect(notes()).toHaveLength(1);
     const readsBefore = installationReads.length;
 
@@ -215,8 +225,43 @@ describe('a hosted install says which addresses the app opens without a sign-in 
     renderPage();
     const dialog = await installHosted(/^Update/, 'Update');
 
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING));
+    expect(notes()).toHaveLength(1);
+  });
+
+  it('still not read once served: "not known yet" holds until that read answers, then the list could not be read', async () => {
+    server.installAnswer = server.installationAfter = { openAddresses: null };
+    await boot('hosted');
+    renderPage();
+    const dialog = await installHosted();
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING));
+    const readsBefore = installationReads.length;
+
+    let answerRead = () => {};
+    server.readHeld = new Promise<void>((resolve) => { answerRead = resolve; });
+    await serveNow();
+    expect(await within(dialog).findByText('The app is deployed and ready.')).toBeInTheDocument();
+    await waitFor(() => expect(installationReads).toHaveLength(readsBefore + 1));
+    expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING);
+
+    await act(async () => { answerRead(); });
     await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
     expect(notes()).toHaveLength(1);
+    expect(installationReads).toHaveLength(readsBefore + 1);
+  });
+
+  it('a read once served that fails: the list could not be read, and is not asked for again', async () => {
+    server.installAnswer = server.installationAfter = { openAddresses: null };
+    await boot('hosted');
+    renderPage();
+    const dialog = await installHosted();
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING));
+    const readsBefore = installationReads.length;
+
+    server.readStatus = 500;
+    await serveNow();
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
+    expect(installationReads).toHaveLength(readsBefore + 1);
   });
 
   it('not read yet, and read as none once served: the caution goes', async () => {
@@ -251,7 +296,7 @@ describe('a hosted install says which addresses the app opens without a sign-in 
     renderPage('en', { getClient: () => ({}) });
     const dialog = await installHosted();
 
-    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
+    await waitFor(() => expect(within(dialog).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING));
     expect(within(dialog).getByTestId('install-served-status')).toHaveAttribute('data-phase', 'waiting');
     installationReads = [];
     server.installation = { openAddresses: [INTAKE] };
@@ -272,11 +317,14 @@ describe('an app installed in the hosted environment keeps its addresses on its 
     expect(notes()).toHaveLength(1);
   });
 
-  it('a list that was not read: the caution', async () => {
+  it.each([
+    ['en', PENDING],
+    ['zh', PENDING_ZH],
+  ] as const)('a list that is not there yet, in %s: said, with no word of a failure', async (language, sentence) => {
     server.installation = { openAddresses: null };
     await boot('hosted');
-    renderPage();
-    await waitFor(() => expect(screen.getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
+    renderPage(language);
+    await waitFor(() => expect(screen.getByTestId('open-addresses-unread')).toHaveTextContent(sentence));
     expect(notes()).toHaveLength(1);
   });
 
@@ -321,6 +369,24 @@ describe('a self-hosted runtime\'s own install is unchanged (objectstack#43415)'
     expect(await screen.findByText('POST /api/v1/apps/psa/intake')).toBeInTheDocument();
     await waitFor(() => expect(installationReads).toHaveLength(1));
     expect(screen.queryByText('GET /api/v1/apps/psa/status')).toBeNull();
+    expect(notes()).toHaveLength(1);
+  });
+
+  it('a list its own listing could not read: could not be read, with the server log', async () => {
+    server.localInstalls = [{ ...LOCAL, openAddresses: null }];
+    await boot('selfHosted');
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
+    expect(notes()).toHaveLength(1);
+  });
+
+  it('a list its install answer could not read: could not be read, with the server log', async () => {
+    server.localAnswer = { openAddresses: null };
+    await boot('selfHosted');
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+    fireEvent.click(await screen.findByTestId('install-preview-confirm'));
+    await waitFor(() => expect(screen.getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
     expect(notes()).toHaveLength(1);
   });
 
