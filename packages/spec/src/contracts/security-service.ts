@@ -1650,18 +1650,21 @@ export interface ISecurityService {
    * that must know the answer without making the write. There is no delete
    * arm.
    *
-   * **`true` means "not refused by the checks named here", never "the write
-   * will succeed".** It is the engine middleware's own answer for these, in
-   * its order: the `isSystem` bypass, the ADR-0103 engine-owned write guard,
-   * the ADR-0090 D12 delegated-administration gate, the ADR-0096 D5 refusal of
-   * a context that carries no principal, the ADR-0056 D2 deny baseline for a
-   * caller that resolves no permission set, the refusal on an unresolvable
-   * object posture, the ADR-0066 D3 `requiredPermissions` capability AND-gate,
-   * the `allowCreate` / `allowEdit` grant for the operation asked, and the
-   * ADR-0090 D10 delegator intersection for an on-behalf-of caller. With
-   * `data` (the caller's raw payload, one row or an array) it also asks the
-   * field-level write gate over the keys that payload names and the ADR-0123
-   * D2 organization wall; without `data` neither is asked.
+   * **`true` means "none of the refusals named here applies", never "the
+   * write will succeed".** Each is a refusal the engine middleware makes too;
+   * the list is not the order it makes them in: the ADR-0103 engine-owned
+   * write guard, the ADR-0090 D12 delegated-administration gate, the ADR-0096
+   * D5 refusal of a context that carries no principal, the refusal on an
+   * unresolvable object posture, the ADR-0066 D3 `requiredPermissions`
+   * capability AND-gate, and the `allowCreate` / `allowEdit` grant for the
+   * operation asked (a caller that resolves no permission set holds none, the
+   * ADR-0056 D2 deny baseline). For an on-behalf-of caller, ADR-0090 D10 also
+   * asks the delegator: they must resolve, hold the same capabilities and
+   * grant, and, where organizations are walled, be a member of the one the
+   * write runs in. With `data` (the caller's raw payload, one row or an
+   * array) it also asks the field-level write gate over the keys that payload
+   * names and, when the context names a user, the ADR-0123 D2 organization
+   * wall; without `data` neither is asked.
    *
    * It is handed no stored row, so it says nothing about which records the
    * caller may change: row-level and post-image rules, controlled-by-parent,
@@ -1673,8 +1676,12 @@ export interface ISecurityService {
    * implementations return `false` when they cannot resolve the answer, and
    * callers must treat a throw as `false`. An update whose answer depends on
    * the stored row is answered on its refusing side, so `false` can refuse an
-   * update the middleware would admit for a particular row. A system context
-   * returns `true`.
+   * update the middleware would admit for a particular row. An empty object
+   * name is `false` for every caller.
+   *
+   * **A system context returns `true` for any named object**, with none of
+   * the above asked. The write itself still refuses a few system writes, so
+   * this `true` is no promise either.
    *
    * **OPTIONAL, and absence means "nobody judged this", never "allowed".** A
    * service that omits the member is still a legal implementation, and a
