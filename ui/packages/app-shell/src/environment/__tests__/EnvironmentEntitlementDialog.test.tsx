@@ -71,7 +71,7 @@ describe('EnvironmentEntitlementDialog — no server URL, no CTA (objectui#10437
 
   it('a 403 without contact_url opens the dialog with no anchor', async () => {
     renderSpec(entitlementDialogFromError({ error: { code: 'PRODUCTION_ENV_LIMIT', details: { current: 1, limit: 1 } } }));
-    expect(await screen.findByText('You already have your production environment')).toBeTruthy();
+    expect(await screen.findByText('Your organization already has a system')).toBeTruthy();
     expect(screen.queryByTestId('entitlement-cta-primary')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
   });
@@ -80,7 +80,7 @@ describe('EnvironmentEntitlementDialog — no server URL, no CTA (objectui#10437
     renderSpec(
       entitlementDialogFromError({ error: { code: 'PRODUCTION_ENV_LIMIT', details: { contact_url: SERVER_CONTACT_URL } } }),
     );
-    expect(await screen.findByText('You already have your production environment')).toBeTruthy();
+    expect(await screen.findByText('Your organization already has a system')).toBeTruthy();
     expect(screen.getByTestId('entitlement-cta-primary').getAttribute('href')).toBe(SERVER_CONTACT_URL);
   });
 });

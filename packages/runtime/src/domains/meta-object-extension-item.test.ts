@@ -639,14 +639,14 @@ describe('[#33216] the publish door judges the one-hop leaf through a lookup the
         fields: { daily_hours: { name: 'daily_hours', label: 'Daily Hours', type: 'number' } },
     };
     const MANAGER = { manager__c: { type: 'lookup', label: 'Manager', reference: 'crm_contact' } };
-    /** A rule reading `record.manager__c.LEAF`, gated on the reference as the traversal check prescribes. */
+    /** A rule reading `record.manager__c.LEAF`, gated on the reference as the traversal check prescribes and on the leaf as the null guard does. */
     const ruleBody = (leaf: string) => ({
         extend: TARGET,
         fields: { ...MANAGER },
         validations: [{
             name: 'long_day__c', type: 'conditional', message: 'Refused.',
             when: 'record.manager__c != null',
-            then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} > 12`, message: 'Refused.' },
+            then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} != null && record.manager__c.${leaf} > 12`, message: 'Refused.' },
         }],
     });
     const formulaBody = (leaf: string) => ({

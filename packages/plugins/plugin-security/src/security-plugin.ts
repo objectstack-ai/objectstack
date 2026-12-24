@@ -40,7 +40,7 @@ import {
 } from './access-upgrade-report.js';
 import { ACCESS_UPGRADE_CHECK_SERVICE, createAccessUpgradeCheck } from './access-upgrade-check.js';
 import type { ExplainDecision } from '@objectstack/spec/security';
-import type { II18nService, IMetadataService, IObjectQLEngine } from '@objectstack/spec/contracts';
+import type { II18nService, IMetadataService, IObjectQLEngine, RecordDepth } from '@objectstack/spec/contracts';
 
 import {
   readAcceptedDefaultPermissionSetsOption,
@@ -2812,21 +2812,25 @@ export class SecurityPlugin implements Plugin {
     context: any,
     resolvedSets?: PermissionSet[],
     /**
-     * [ADR-0090 D10] The depth to stamp instead of the one `getEffectiveScope`
+     * [ADR-0090 D10] The depth to stamp instead of the one `resolveRecordDepth`
      * answers for `resolvedSets` — what step 2.6 stamps on a DELEGATED read,
      * where the agent leg carries the intersected depth and the delegator leg
      * its own ({@link computeDelegatedReadFilter}). Absent on every
      * non-delegated call, which resolves the depth here as before.
      */
-    depth?: string,
+    depth?: RecordDepth,
   ): Promise<Record<string, unknown> | null> {
     // [#25223 cut 10] The body moved to `security-plugin-sharing-verdicts.ts` (see `SharingVerdictsHost`).
+    const readLogger = () => this.logger;
     const readPermissionEvaluator = () => this.permissionEvaluator;
+    const readQl = () => this.ql;
     const readResolveKernelService = () => this.resolveKernelService;
-    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'resolveKernelService' | 'resolvePermissionSetsForContext'> = {
+    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext'> = {
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+      get logger() { return readLogger(); },
       get permissionEvaluator() { return readPermissionEvaluator(); },
+      get ql() { return readQl(); },
       get resolveKernelService() { return readResolveKernelService(); },
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
     };
@@ -2891,12 +2895,16 @@ export class SecurityPlugin implements Plugin {
     object: string,
     context: any,
     resolvedSets?: PermissionSet[],
-  ): Promise<string | undefined> {
+  ): Promise<RecordDepth | undefined> {
     // [#25223 cut 10] The body moved to `security-plugin-sharing-verdicts.ts` (see `SharingVerdictsHost`).
+    const readLogger = () => this.logger;
     const readPermissionEvaluator = () => this.permissionEvaluator;
-    const host: Pick<SharingVerdictsHost, 'getObjectSecurityMeta' | 'permissionEvaluator' | 'resolvePermissionSetsForContext'> = {
+    const readQl = () => this.ql;
+    const host: Pick<SharingVerdictsHost, 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext'> = {
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+      get logger() { return readLogger(); },
       get permissionEvaluator() { return readPermissionEvaluator(); },
+      get ql() { return readQl(); },
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
     };
     return resolveWriteScopeForSharing.call(host, object, context, resolvedSets);

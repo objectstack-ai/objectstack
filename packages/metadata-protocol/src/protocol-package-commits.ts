@@ -652,10 +652,11 @@ export class ProtocolPackageCommitsFacet {
             // The stored seam yields no item of this row (ADR-0160 D7: a stored
             // action row of the retired type): the copy carries nothing for it.
             if (item === undefined) continue;
-            // [#43598, #43631] A form without its public link, a webhook switched
-            // off. Off the SOURCE body, before the rename: the rename follows an
-            // object's name into any text, so a link spelled with it would be
-            // noted as an address the source form does not hold.
+            // [#43598, #43631, #43947] A form without its public link, a webhook or
+            // a flow that starts by itself switched off. Off the SOURCE body, before
+            // the rename: the rename follows an object's name into any text, so a
+            // link spelled with it would be noted as an address the source form does
+            // not hold.
             const changed = besideOriginal({ type: row.type, name: newName, body: item });
             // [#39358] A seed is data: its records are copied as stored, and
             // only its `object` and `dependsOn` follow the copied objects

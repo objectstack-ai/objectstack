@@ -108,7 +108,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "Unidade de negócios",
-        help: "Âncora de UN no nível da atribuição: onde esta atribuição de cargo se aplica. Âncora de profundidade para readScope/writeScope, limite da administração delegada e fato de auditoria. Nulo = sem âncora (legado / todo o locatário); administradores delegados DEVEM ancorar as atribuições dentro da sua subárvore."
+        help: "Âncora de UN no nível da atribuição: onde esta atribuição de cargo se aplica. Âncora de profundidade para readScope/writeScope, limite da administração delegada e fato de auditoria. Nulo = sem unidade: a profundidade se aplica nas unidades de negócios às quais a pessoa pertence; administradores delegados DEVEM ancorar as atribuições dentro da sua subárvore."
       },
       organization_id: {
         label: "Organização",
@@ -152,6 +152,64 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       reserved_identity_position: {
         message: "\"position\" não pode usar um nome de identidade integrada reservado pelo framework (platform_admin, org_owner, org_admin, org_member, org_external). Esses nomes são identidades integradas: a plataforma os projeta em current_user.positions a partir das próprias fontes de verdade, e uma linha que usa um deles não é uma atribuição dessa identidade. Escolha outro nome."
+      }
+    }
+  },
+  sys_audience_binding_suggestion: {
+    label: "Sugestão de vínculo de público",
+    pluralLabel: "Sugestões de vínculo de público",
+    description: "A sugestão de um pacote de conceder um de seus conjuntos de permissões a todos que entram, e a decisão tomada.",
+    fields: {
+      id: {
+        label: "ID da sugestão",
+        help: "UUID desta sugestão."
+      },
+      package_id: {
+        label: "Pacote",
+        help: "O pacote que traz o conjunto de permissões sugerido."
+      },
+      permission_set_name: {
+        label: "Conjunto de permissões",
+        help: "Nome do conjunto de permissões sugerido (procurado no catálogo de segurança na hora de confirmar)."
+      },
+      permission_set_package: {
+        label: "App do conjunto de permissões",
+        help: "O app de onde vem o conjunto de permissões sugerido. Preenchido pela plataforma."
+      },
+      anchor: {
+        label: "Âncora de público",
+        help: "O cargo de âncora de público ao qual o pacote sugere vincular o conjunto.",
+        options: {
+          everyone: "Todos",
+          guest: "Convidado"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "Pendente = aguardando uma decisão; Confirmada = o cargo \"Todos\" contém o conjunto (aceito, ou já presente na configuração de base); Dispensada = recusada ou revogada.",
+        options: {
+          pending: "Pendente",
+          confirmed: "Confirmada",
+          dismissed: "Dispensada"
+        }
+      },
+      deployment_decision: {
+        label: "Decisão para a implantação",
+        help: "True quando alguém com manage_metadata aceitou ou dispensou a sugestão para toda a implantação. Só uma linha aceita com esta marca amplia o cargo \"Todos\"; uma linha resolvida sem ela foi observada pelo sistema, ou decidida por um administrador do locatário antes de a aceitação valer para toda a implantação, e é reaberta a menos que a configuração de base já inclua o conjunto."
+      },
+      resolved_by: {
+        label: "Resolvida por",
+        help: "Quem aceitou ou dispensou a sugestão. Vazio em uma linha confirmada significa que o conjunto já estava no cargo \"Todos\" (a configuração de base da implantação), e não que foi aceito pelo aviso."
+      },
+      resolved_at: {
+        label: "Resolvida em",
+        help: "Quando a sugestão deixou de estar pendente."
+      },
+      created_at: {
+        label: "Criado em"
+      },
+      updated_at: {
+        label: "Atualizado em"
       }
     }
   }
