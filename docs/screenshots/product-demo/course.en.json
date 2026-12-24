@@ -364,7 +364,7 @@
             {
               "style": "line",
               "y": 1240,
-              "at": "@In this lesson"
+              "at": 1.2
             }
           ],
           "tail": 1.8,
@@ -807,7 +807,7 @@
           "tail": 1.2,
           "text": {
             "en": {
-              "say": "Table two: purchase requests. The amount is a currency field. The status is a picklist with three options: draft, in approval, approved.",
+              "say": "Table two: purchase requests. The amount is a currency field. The status is a picklist with three options. Draft. In approval. Approved.",
               "headline": "Table two: **Purchase request**",
               "line": "Amounts, dates and statuses each get the right type"
             }
@@ -1323,7 +1323,7 @@
             {
               "style": "line",
               "y": 1240,
-              "at": "@Two spreadsheets"
+              "at": 1.2
             }
           ],
           "tail": 1.4,
@@ -1555,7 +1555,7 @@
           "tail": 0.7,
           "text": {
             "en": {
-              "say": "Add a view. Choose Kanban, and group it by status.",
+              "say": "Next, add a view. Choose Kanban, and group it by status.",
               "headline": "Add a view: **Kanban**",
               "line": "Grouped by Status: Draft, In approval, Approved"
             }
@@ -1780,7 +1780,7 @@
             "en": {
               "say": "Add a calendar, and you can see which day each item is needed.",
               "headline": "Add a calendar: **what is needed when**",
-              "line": "Placed by Needed by"
+              "line": "Placed on the date each item is needed"
             }
           }
         },
@@ -2078,7 +2078,7 @@
             {
               "style": "line",
               "y": 1240,
-              "at": "@Let the system"
+              "at": 1.2
             }
           ],
           "tail": 1.4,
@@ -2711,7 +2711,7 @@
             {
               "style": "line",
               "y": 1240,
-              "at": "@Draw the rule"
+              "at": 1.2
             }
           ],
           "tail": 1.4,
@@ -2917,7 +2917,7 @@
           "tail": 1.8,
           "text": {
             "en": {
-              "say": "Then add a decision. Anything over ten thousand also goes to finance.",
+              "say": "Now add a decision. Anything over ten thousand also goes to finance.",
               "headline": "Over 10,000? **Finance approves too**",
               "line": "Condition: Amount greater than 10,000"
             }

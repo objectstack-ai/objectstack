@@ -376,8 +376,8 @@ export async function captureCourse({ browser, base, storyboard, text, dir, log 
       await page.keyboard.press('Escape');
       await s.settle();
       await page.mouse.move(1, 899);
-      const [ax, ay] = await s.box(cards.getByText(t('金额'), { exact: true }).last(), 'the column "金额"');
-      await s.shoot([], { amounts: [ax - 120, ay - 12, 176, 360] });
+      const [ax, ay, width] = await s.box(cards.getByText(t('金额'), { exact: true }).last(), 'the column "金额"');
+      await s.shoot([], { amounts: [ax - 120, ay - 12, width + 148, 360] });
       await nameView(t('按金额看'));
       await createView();
 
@@ -650,7 +650,7 @@ export async function captureCourse({ browser, base, storyboard, text, dir, log 
       const row = theirs.page.getByRole('row').filter({ hasText: storyboard.trial.name });
       const [rx, ry, , rh] = await theirs.box(row, `the request "${storyboard.trial.name}"`);
       if (!(await row.innerText()).includes(t('已批准'))) throw new Refusal(4, 'the request is not approved after both steps');
-      await theirs.shoot([], { row: [rx, ry, 1090, rh] });
+      await theirs.shoot([], { row: [rx, ry, 1190, rh] });
       await theirs.context.close();
     },
   };
