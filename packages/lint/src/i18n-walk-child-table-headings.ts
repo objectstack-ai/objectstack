@@ -41,12 +41,19 @@
  * takes every child a group places (`attachInlineSubforms`), whatever the
  * child's `enable` says.
  *
- * Known gaps. Which of two groups comes first is read from the groups in the
- * order given: an extension's group comes after the object's own, wherever its
- * `after` / `before` anchor puts it. The registry computes those positions
- * (`applyExtensionPlacements` in `@objectstack/objectql`), and this package
- * cannot import a runtime. A page authored as source (`kind: 'html' | 'react'`)
- * is not read for blocks, as in every walk over {@link walkPageComponents}.
+ * [#43696] Which of two groups placing one child table comes first is the
+ * group the page heads the table with, so it is the key to ask for. The served
+ * order lists the owner's groups first and an extension's placed groups after,
+ * whatever their `after` / `before` anchors say; {@link fieldGroupPlacement}
+ * re-derives the page order with the pure splice the registry itself uses
+ * (`inPlacementOrder` / `placeInRounds` / `placementAnchorOf`, moved to
+ * `@objectstack/metadata-core` by #44306 so lint reuses the rule instead of a
+ * runtime). The one position lint does not model is the registry's package-id
+ * tie-break between two equal-priority extensions: it keeps the fold's
+ * registration order, as every other placement read here does.
+ *
+ * A page authored as source (`kind: 'html' | 'react'`) is not read for blocks,
+ * as in every walk over {@link walkPageComponents}.
  *
  * Where the stack cannot answer (the child, or the parent, is another
  * package's object), the heading counts as drawn: the group's label is the
@@ -63,7 +70,14 @@ import {
   relatedListNameCovers,
   resolveCrudAffordances,
 } from '@objectstack/spec/data';
-import { objectsAsServed, recordsOf } from './object-graph.js';
+import {
+  inPlacementOrder,
+  placeInRounds,
+  placementAnchorOf,
+  type PlacementJob,
+  type PlacementSlot,
+} from '@objectstack/metadata-core';
+import { objectExtensionsByTarget, objectsAsServed, recordsOf } from './object-graph.js';
 import { walkPageComponents } from './page-walk.js';
 import { injectedColumnDefsFor } from './system-fields.js';
 
@@ -126,6 +140,9 @@ export function childTableHeadings(config: any): ChildTableHeadings {
   });
   const screenForms = objectsOpenedByAScreen(config?.flows);
   const blocksOf = masterDetailBlocks(config?.pages);
+  // [#43696] The page order of each object's served field groups, so the group
+  // a page heads a child table with is the one the walk asks a heading for.
+  const placement = fieldGroupPlacement(config);
 
   /** The tables `list` names on `parent`, each `child.field`; `undefined` when the stack does not know the child. */
   const tablesOf = (parent: string, list: string): string[] | undefined => {
@@ -151,7 +168,9 @@ export function childTableHeadings(config: any): ChildTableHeadings {
       const headed: string[] = [];
       // The groups whose table the record page draws too.
       const onRecordPage = new Set<string>();
-      for (const group of parent.fieldGroups as AnyRec[]) {
+      // Read the groups in the page's placement order: of two groups placing
+      // one child table, the one placed first heads it ([#43696]).
+      for (const group of placement.order(parent.name, parent.fieldGroups as AnyRec[])) {
         const list = placedList(group);
         if (list === undefined || typeof group.key !== 'string' || labels.has(group.key)) continue;
         const free = (tablesOf(parent.name, list) ?? [list])
@@ -179,6 +198,105 @@ export function childTableHeadings(config: any): ChildTableHeadings {
       const list = placedList(group);
       const owner = list === undefined ? undefined : declaredBy.get(childOf(list));
       return owner !== undefined && owner !== carrier;
+    },
+  };
+}
+
+/** Reorders an object's served field groups into the page's placement order. */
+interface FieldGroupPlacement {
+  /**
+   * The served groups of `objectName` in the order the page places them. An
+   * object whose groups a `.custom` arrangement states whole is returned as
+   * given (the arrangement fixes the order itself).
+   */
+  order(objectName: string, servedGroups: readonly AnyRec[]): AnyRec[];
+}
+
+/**
+ * [#43696] The page's placement order of each object's served field groups —
+ * the position `servedFieldGroupsByObject` leaves uncomputed (it lists the
+ * owner's groups first and the placed ones after). Replays the registry's own
+ * pure splice (`applyExtensionPlacements` in `@objectstack/objectql`, whose
+ * ordering moved to `@objectstack/metadata-core` for lint to reuse, #44306):
+ * seed the owner's declared groups, then splice each extension's placed group
+ * at its `after` / `before` anchor, the extensions in placement order. Only the
+ * ORDER is taken from here; which groups are served is
+ * `servedFieldGroupsByObject`'s answer, intersected in by key.
+ */
+function fieldGroupPlacement(config: any): FieldGroupPlacement {
+  // The owner's own `fieldGroups` keys per object, first declaration, in order.
+  const ownKeys = new Map<string, string[]>();
+  const readOwnGroups = (objects: unknown): void => {
+    for (const obj of recordsOf(objects)) {
+      const name = typeof obj.name === 'string' ? obj.name : undefined;
+      if (name === undefined || ownKeys.has(name)) continue;
+      ownKeys.set(name, (Array.isArray(obj.fieldGroups) ? obj.fieldGroups : [])
+        .map((group: any) => (group && typeof group === 'object' && typeof group.key === 'string' ? group.key : undefined))
+        .filter((key: unknown): key is string => key !== undefined));
+    }
+  };
+  if (Array.isArray(config?.packages)) {
+    for (const entry of config.packages) readOwnGroups((entry as AnyRec)?.manifest?.objects);
+  } else {
+    readOwnGroups(config?.objects);
+  }
+
+  // Per target: the groups its extensions place, in placement order with their
+  // anchors; and whether a `.custom` arrangement replaces the groups whole.
+  const placedByTarget = new Map<string, Array<{ key: string; after?: string; before?: string }>>();
+  const arranged = new Set<string>();
+  for (const [target, exts] of objectExtensionsByTarget(config)) {
+    if (exts.some((ext) => ext.fieldGroupArrangement !== undefined)) arranged.add(target);
+    // `objectExtensionsByTarget` hands them in fold order (priority, then
+    // registration); `inPlacementOrder` is the registry's own sort, a stable
+    // no-op over that order once package-id is left unmodelled, as here.
+    const placing = inPlacementOrder(exts.map((ext) => ({ priority: ext.priority, packageId: undefined as string | undefined, ext })));
+    const placed: Array<{ key: string; after?: string; before?: string }> = [];
+    for (const { ext } of placing) {
+      // A `place` entry that adds a group, as it sits in `relatedListEntries`
+      // (`[...relatedLists, ...place]`): it carries `group.key` and the entry's
+      // `after` / `before`; a list or `{ field, group }` placement has no `group`.
+      for (const entry of ext.relatedListEntries) {
+        const group = (entry as AnyRec).group;
+        if (!group || typeof group !== 'object' || typeof group.key !== 'string') continue;
+        placed.push({ key: group.key, ...placementAnchorOf(entry as AnyRec) });
+      }
+    }
+    if (placed.length > 0) placedByTarget.set(target, placed);
+  }
+
+  return {
+    order(objectName, servedGroups) {
+      const placed = placedByTarget.get(objectName);
+      if (placed === undefined || arranged.has(objectName)) return [...servedGroups];
+      const servedKeys = new Set(
+        servedGroups.map((group) => (typeof group?.key === 'string' ? group.key : undefined)).filter((key): key is string => key !== undefined),
+      );
+      // Seed the slots with the owner's served groups in declared order; splice
+      // each served placed group at its anchor, in placement order.
+      const owner = (ownKeys.get(objectName) ?? []).filter((key) => servedKeys.has(key));
+      const slots: PlacementSlot<true>[] = owner.map((name) => ({ name, value: true }));
+      const queued = new Set<string>(owner);
+      const jobs: PlacementJob<true>[] = [];
+      for (const { key, after, before } of placed) {
+        if (!servedKeys.has(key) || queued.has(key)) continue;
+        queued.add(key);
+        jobs.push({ slots, name: key, value: true, after, before, endIndex: () => slots.length, placed: () => {} });
+      }
+      placeInRounds(jobs);
+      const rank = new Map(slots.map((slot, index) => [slot.name, index] as const));
+      // A group with no computed rank (none should remain) keeps its position.
+      return servedGroups
+        .map((group, index) => ({ group, index }))
+        .sort((a, b) => {
+          const ra = rank.get(typeof a.group?.key === 'string' ? a.group.key : '');
+          const rb = rank.get(typeof b.group?.key === 'string' ? b.group.key : '');
+          if (ra !== undefined && rb !== undefined) return ra - rb;
+          if (ra !== undefined) return -1;
+          if (rb !== undefined) return 1;
+          return a.index - b.index;
+        })
+        .map(({ group }) => group);
     },
   };
 }

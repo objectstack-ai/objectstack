@@ -145,6 +145,47 @@ describe('collectExpectedEntries: the child-table heading a master-detail block 
     });
   });
 
+  describe('two field groups place one child table: the walk asks for the group the page places FIRST (#43696 shape 2)', () => {
+    // An extension of the owner places a group of its own over the SAME child
+    // table as the owner's `lines`. The page heads the table with whichever of
+    // the two it places first; `servedFieldGroupsByObject` lists the owner's
+    // group first and the placed one after, so before this fix the walk asked
+    // for the owner's key whatever the anchor said.
+    const EARLY = { key: 'early', label: 'Early Lines', relatedList: 'order_line' };
+    const EARLY_HEADING = ['early', 'Early Lines'];
+    const placing = (anchor: Record<string, unknown>) => ({
+      objects: [OPEN, LINE],
+      objectExtensions: [{ extend: 'order', place: [{ group: EARLY, ...anchor }] }],
+    });
+
+    it('the extension anchors its group before the owner group: its heading is the one asked for', () => {
+      expect(headings(placing({ before: 'lines' }))).toEqual([MAIN, EARLY_HEADING]);
+    });
+
+    it('anchored after the owner group, the owner group stays first and keeps the heading', () => {
+      expect(headings(placing({ after: 'lines' }))).toEqual([MAIN, LINES]);
+    });
+
+    it('with no anchor the placed group falls after the owner group, which keeps the heading', () => {
+      expect(headings(placing({}))).toEqual([MAIN, LINES]);
+    });
+
+    it('asks for the first-placed group\'s key where the parent offers no form, on its record page', () => {
+      // A closed object draws the table on its record page; the same ordering
+      // decides which group's heading the page reads.
+      const closed = {
+        objects: [{ ...OPEN, userActions: { create: false, edit: false }, fieldTabs: [{ key: 'items', groups: ['early'] }] }, LINE],
+        objectExtensions: [{ extend: 'order', place: [{ group: EARLY, before: 'lines' }] }],
+      };
+      expect(headings(closed)).toEqual([MAIN, EARLY_HEADING]);
+    });
+
+    it('asks for a key os validate accepts', () => {
+      const translations = [{ 'zh-CN': { objects: { order: { _sections: { early: { label: '明细' } } } } } }];
+      expect(validateTranslationReferences({ ...placing({ before: 'lines' }), translations } as any)).toEqual([]);
+    });
+  });
+
   it('asks for no heading the block does not draw', () => {
     const FEE = { name: 'fee', label: 'Fee', fields: { order: { type: 'lookup', reference: 'order' } } };
     // It lists another child, no child at all, or an entry that names none.
