@@ -127,6 +127,7 @@ async function boot(dir: string, opts: { protocolEnvironmentId?: string; channel
   await plugin.start(ctx);
 
   const protocol = new ObjectStackProtocolImplementation(engine as any, () => services as any, opts.protocolEnvironmentId, opts.channel ?? 'package-author');
+  protocol.registerMutationProjector('job', async () => undefined);
   services.set('protocol', protocol);
 
   let destroyed = false;
@@ -157,6 +158,7 @@ const KERNELS: ReadonlyArray<readonly [string, string | undefined]> = [['environ
 
 /** What a type's create seed lacks of a valid body. */
 const EXTRA: Record<string, Row> = {
+  job: { schedule: { type: 'interval', intervalMs: 60000 }, pull: { mapping: 'orders_pull' } },
   action: { objectName: 'qa_obj_a' },
   analytics_cube: { sql: 'qa_obj_a', measures: { n: { label: 'N', type: 'count', sql: 'id' } }, dimensions: { d: { label: 'D', type: 'string', sql: 'id' } } },
   book: { groups: [] },

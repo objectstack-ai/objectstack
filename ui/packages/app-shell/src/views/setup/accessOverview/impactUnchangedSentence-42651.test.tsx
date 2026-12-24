@@ -83,7 +83,7 @@ describe('[#42651] an unchanged person: "no change" and what follows it', () => 
     expect(await line(locale, [byPosition])).toBe('Wei —— 没有变化。还担任「sales_manager」，那个岗位也带这份权限集。');
     cleanup();
     expect(await line(locale, [byPosition, byBaseline])).toBe(
-      'Wei —— 没有变化。还担任「sales_manager」，那个岗位也带这份权限集；仍能查看account，来自全体成员的「crm_readonly」。',
+      'Wei —— 没有变化。还担任「sales_manager」，那个岗位也带这份权限集；仍能查看 account，来自全体成员的「crm_readonly」。',
     );
   });
 });

@@ -693,13 +693,13 @@ describe('objectui#3546 slice seven — the ratchet residue', () => {
     expect(at(builtInLocales['zh-Hans'], 'common.edit')).toBe('编辑');
     expect(at(builtInLocales['zh-Hans'], 'common.editInStudio')).toBe('在应用搭建中编辑');
 
-    // `on this instance` — ru and ar both render instance/deployment with their
-    // own environment word, and have done so consistently.
+    // `on this instance` — ru renders instance/deployment as "this system", ar as
+    // "this deployment". Until objectstack#44163 ru used its environment word here.
     // objectui#12600 renamed the row "Local development instance"; the en word
     // is still "instance", and ru/ar still use their environment word.
     expect(at(builtInLocales.en, 'auth.login.devAdminHint.title')).toBe('Local development instance');
-    expect(at(builtInLocales.ru, 'approvalsInbox.recallUnavailable')).toBe('Отзыв недоступен в этой среде.');
-    expect(at(builtInLocales.ru, 'workspace.multiOrgDisabled')).toContain('в этой среде');
+    expect(at(builtInLocales.ru, 'approvalsInbox.recallUnavailable')).toBe('Отзыв недоступен в этой системе.');
+    expect(at(builtInLocales.ru, 'workspace.multiOrgDisabled')).toContain('в этой системе');
     // The Connect an AI Assistant page rewrote this title in plain words; it keeps the word.
     expect(at(builtInLocales.ar, 'connectAgent.disabled.title')).toContain('في هذا النشر');
     expect(at(builtInLocales.ar, 'workspace.multiOrgDisabled')).toContain('في هذا النشر');

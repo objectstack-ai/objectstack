@@ -258,7 +258,7 @@ describe('useConsoleActionRuntime — authenticated handlers', () => {
 
     // …and the shared entitlement dialog is now open with the limit title.
     render(<>{result.current.dialogs}</>);
-    expect(await screen.findByText('You already have your production environment')).toBeTruthy();
+    expect(await screen.findByText('Your organization already has a system')).toBeTruthy();
   });
 
   it('apiHandler does NOT open the entitlement dialog for the retired flat error shape', async () => {
@@ -293,7 +293,7 @@ describe('useConsoleActionRuntime — authenticated handlers', () => {
       error: 'Each organization includes exactly one production environment.',
     });
     render(<>{result.current.dialogs}</>);
-    expect(screen.queryByText('You already have your production environment')).toBeNull();
+    expect(screen.queryByText('Your organization already has a system')).toBeNull();
   });
 
   // objectstack-ai/cloud#3487 D retires the development environment type, and

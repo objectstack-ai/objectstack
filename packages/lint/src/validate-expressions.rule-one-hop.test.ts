@@ -15,6 +15,9 @@
 import { describe, expect, it } from 'vitest';
 import { ObjectStackSchema } from '@objectstack/spec';
 
+import { applyInjectedSystemColumns } from '@objectstack/metadata-core';
+import { runAuthoringRules } from './authoring-rules.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { validateStackExpressions } from './validate-expressions.js';
 
 const MANIFEST = { id: 'com.example.rule-hop', name: 'rule_hop', version: '1.0.0', type: 'app' } as const;
@@ -31,7 +34,8 @@ function specValid(stack: Record<string, unknown>): Record<string, unknown> {
   return result.data as unknown as Record<string, unknown>;
 }
 
-const account = { name: 'hop_account', label: 'Account', fields: { status: { type: 'text', label: 'Status' } } };
+// `status` required: an operator on a nullable related field is a verdict of its own (#43493).
+const account = { name: 'hop_account', label: 'Account', fields: { status: { type: 'text', label: 'Status', required: true } } };
 const order = (condition: string, reference = 'hop_account') => ({
   name: 'hop_order',
   label: 'Order',
@@ -216,4 +220,75 @@ describe('[#41833] a validation rule reads through a nullable reference', () => 
     expect(errors).toHaveLength(1);
     expect(errors[0]!.message).toContain('is read BOTH through the relationship');
   });
+});
+
+/**
+ * [#43493] An ordering or arithmetic operator on a nullable field of the
+ * referenced record. The engine hydrates the related row with the empty column
+ * as `null`, the operator has no overload for it, and the write is refused as
+ * unevaluable, exactly as on an own field. `os build` and the two object doors
+ * give one verdict; the doors read the target as the registry serves it.
+ */
+describe('[#43493] an operator on a nullable field of the referenced record', () => {
+  const invoice = {
+    name: 'hn_invoice', label: 'Invoice', sharingModel: 'private',
+    fields: { amount: { type: 'number', label: 'Amount' }, floor: { type: 'number', label: 'Floor', required: true } },
+  };
+  const payment = (validations: unknown[], reference = 'hn_invoice') => ({
+    name: 'hn_payment', label: 'Payment', sharingModel: 'private',
+    fields: {
+      total: { type: 'number', label: 'Total', required: true },
+      paid_at: { type: 'datetime', label: 'Paid at', required: true },
+      invoice: { type: 'lookup', label: 'Invoice', reference, required: true },
+      draft: { type: 'lookup', label: 'Draft', reference },
+    },
+    validations,
+  });
+  const script = (condition: string) => ({ name: 'cap', type: 'script', severity: 'error', message: 'x', condition });
+  const gated = (when: string, condition: string) => ({ name: 'g', type: 'conditional', severity: 'error', message: 'x', when, then: script(condition) });
+  type Verdict = { rule?: string; severity?: string; where: string; path?: string; message: string };
+  const served = applyInjectedSystemColumns(invoice);
+  const doors: Array<[string, (rule: unknown, reference?: string) => Verdict[]]> = [
+    ['os build', (rule, reference) => {
+      const stack = { objects: [invoice, payment([rule], reference)] };
+      return runAuthoringRules('build', { normalized: stack, parsed: stack }).filter((f) => f.rule === 'expression-invalid');
+    }],
+    ['the object door', (rule, reference) => runRuntimeAuthoringRules({
+      type: 'object', item: payment([rule], reference), context: { objects: [served] },
+    }).errors],
+    ['the object_extension door', (rule, reference) => runRuntimeAuthoringRules({
+      type: 'object_extension', item: { extend: 'hn_payment', validations: [rule] },
+      context: { objects: [served, applyInjectedSystemColumns(payment([], reference))] },
+    }).errors],
+  ];
+
+  for (const [door, judge] of doors) {
+    it(`⭐ LIT — ${door}: refused under the own-field rule and level, naming the target object and the guard`, () => {
+      for (const [rule, operand] of [
+        [script('record.total > record.invoice.amount'), 'record.invoice.amount'],
+        [gated('record.draft != null', 'record.total > record.draft.amount'), 'record.draft.amount'],
+        [script('record.invoice.amount * 2 > 10'), 'record.invoice.amount'],
+      ] as const) {
+        const errors = judge(rule);
+        expect(errors.map((e) => [e.rule, e.severity]), JSON.stringify(errors)).toEqual([['expression-invalid', 'error']]);
+        expect(errors[0]!.message).toContain(`\`${operand}\`, which 'hn_invoice' declares as nullable`);
+        expect(errors[0]!.message).toContain(`\`${operand} != null && ...\``);
+      }
+    });
+
+    it(`⭐ CONTROL — ${door}: the guard it names, a required field and a stamped column pass`, () => {
+      for (const rule of [
+        script('record.invoice.amount != null && record.total > record.invoice.amount'),
+        gated('record.draft != null', 'record.draft.amount != null && record.total > record.draft.amount'),
+        gated('record.invoice.amount != null', 'record.total > record.invoice.amount'),
+        script('record.total > record.invoice.floor'),
+        script('record.paid_at < record.invoice.created_at'),
+      ]) expect(judge(rule), JSON.stringify(rule)).toEqual([]);
+    });
+
+    it(`⭐ CONTROL — ${door}: a target it cannot resolve is not judged`, () => {
+      expect(judge(script('record.total > record.invoice.amount'), 'hn_elsewhere')
+        .filter((e) => e.message.includes('declares as nullable'))).toEqual([]);
+    });
+  }
 });

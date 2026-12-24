@@ -569,7 +569,7 @@ const NAV_PRUNE_LOGGED = new Set<string>();
  * protocol's own judge, handed through when it has one, as `RestServer` hands
  * it.
  */
-function metaItemReadGateSources(
+export function metaItemReadGateSources(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     protocol: MetaDomainProtocol | undefined,

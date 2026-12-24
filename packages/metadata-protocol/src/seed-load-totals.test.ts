@@ -56,6 +56,23 @@ describe('SeedLoadTotals', () => {
     expect(report).not.toHaveBeenCalled();
   });
 
+  it('a row the load stored without its parents\' totals is asked for beside the found ones, and is never handed over as a parent', async () => {
+    const totals = noted();
+    // Counted as inserted by the dataset, as `l3` is; one with an authored id, one without any.
+    totals.noteStored('line', { id: 'l3', name: 'L3', ord: 'o2' }, HOME);
+    totals.noteStored('line', { name: 'L5', ord: 'o3' }, AWAY);
+    totals.noteStored('extra', { id: 'x1', ord: 'o4' }, HOME);
+    const repairStaleSummaries = vi.fn(async (_request: any) => ({ failures: [], unchecked: [] }));
+    await totals.repair({ repairStaleSummaries }, vi.fn());
+    expect(repairStaleSummaries.mock.calls.map(([r]) => [r.childObject, r.context, r.rows.map((x: any) => x.name ?? x.id)])).toEqual([
+      ['extra', HOME.context, ['x1']],
+      ['line', HOME.context, ['L1', 'L3']],
+      ['line', AWAY.context, ['L2', 'L5']],
+      ['ord', HOME.context, ['O1']],
+    ]);
+    expect(repairStaleSummaries.mock.calls[0]![0].stored('extra', 'x1')).toBeUndefined();
+  });
+
   it('reports wrong and unchecked totals apart, and an entry that throws as unchecked, without throwing', async () => {
     const wrong: SeedTotalFailure = { parentObject: 'ord', parentId: 'o1', field: 'total', error: new Error('no write') };
     const unread: SeedTotalFailure = { parentObject: 'ord', parentId: 'o1', field: 'count', error: new Error('no read') };

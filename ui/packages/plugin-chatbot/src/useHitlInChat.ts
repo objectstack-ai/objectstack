@@ -47,6 +47,7 @@
  * cookies included.
  */
 import * as React from 'react';
+import { announceActionWrite } from '@object-ui/core';
 import { SchemaRendererContext } from '@object-ui/react';
 import type { ChatbotEnhancedMessage as ChatMessage, ToolDecisionState } from './ChatbotEnhanced';
 import type { ApproveOutcome, RejectOutcome } from './usePendingActions';
@@ -481,6 +482,10 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         const message = err instanceof Error ? err.message : String(err);
         setDecision(toolCallId, { state: 'error', message, decision: approved ? 'approved' : 'rejected' });
       } finally {
+        // An approved call writes on the server by this request, outside any
+        // turn, and one that failed or lost its answer may have written first
+        // (objectstack#44165). A rejected one writes nothing.
+        if (approved) announceActionWrite();
         inflightRef.current -= 1;
         if (inflightRef.current <= 0) {
           inflightRef.current = 0;

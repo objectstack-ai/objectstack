@@ -440,6 +440,33 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "Stand der Reihum-Zuweisung",
+    pluralLabel: "Stände der Reihum-Zuweisung",
+    description: "Bei welchem Mitglied die Reihum-Zuweisung zuletzt angekommen ist, je Eintrag einer Zuweisungsregel.",
+    fields: {
+      rule: {
+        label: "Zuweisungsregel",
+        help: "Der Name der Zuweisungsregel."
+      },
+      rule_package: {
+        label: "App der Zuweisungsregel",
+        help: "Die App, aus der die Zuweisungsregel stammt."
+      },
+      entry: {
+        label: "Regeleintrag",
+        help: "Der Name des Regeleintrags, zu dem diese Reihenfolge gehört."
+      },
+      last_user_id: {
+        label: "Zuletzt zugewiesener Benutzer",
+        help: "Das Mitglied, dem dieser Eintrag zuletzt einen Datensatz zugewiesen hat."
+      },
+      version: {
+        label: "Version",
+        help: "Erhöht sich bei jeder Zuweisung um eins; eine gleichzeitige Zuweisung, die einen älteren Wert gelesen hat, wird wiederholt."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",
