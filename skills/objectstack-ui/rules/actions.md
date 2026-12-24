@@ -48,12 +48,12 @@ name draws nothing.
 - `visible` — a bare CEL predicate over the current record (prefer the `P\`...\`` template; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped — see `objectstack-formula`); when false it is **hidden**.
 - `disabled` — `boolean` or a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
 - `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omitted: the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
-- `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact (the reader's vote) is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
+- `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
 - `confirmText` — set for any destructive or irreversible operation; the confirm dialog of a param-less action. It gates no AI call: an `ai.exposed` one also sets `ai.requiresConfirmation: true`. A registered action is refused it beside a non-empty `params` (put the question on `description`); a view's `bulkActionDefs` entry pairs the two by its own contract.
 - `submitText` — the verb on the param dialog's submit button ("Send", "Log Call") in place of "Confirm": an I18nLabel, refused blank and refused without a non-empty `params` (no dialog opens); `submitLabel` / `confirmLabel` are refused naming this key.
 - `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params` (no dialog opens).
 - `preflight` — `{ read: { url }, path?, fields?, seed? }`: one `GET` (no body or credentials), shown above `params`, to a same-origin API path (one leading `/`), holes only `${param.NAME}`, `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects its sub-tree (`data`); `fields` rows are `resultDialog.fields`' (else JSON). Each `seed: [{ param, path }]` fills a param, read-only: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, in no hole; `required` holds Confirm, optional and empty is not drawn. A param in no hole may read `preflight` in `visible` (null until the answer arrives and if the read fails): `has(preflight.x) && size(preflight.x) > 0`; keep it optional: the server checks `required`, never `visible`. Refused without `params` and beside `execution: 'aggregate'`. The endpoint still checks seeds.
-- `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone (`Asia/Singapore`), sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. A misspelling (`${ctx.timezone}`, `${ctx.tz}`) fails `os validate`, page blocks too.
+- `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone, sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. A misspelling (`${ctx.timezone}`) fails `os validate`, page blocks too.
 - `resultDialog` — a one-shot dialog showing the server answer in place of the success toast (so no `successMessage`): `{ title?, description?, acknowledge?, format?, fields? }`. `fields: [{ path, label?, format? }]`, `path` a dot path into `result.data` (omitted: the whole answer as JSON); `format` is one of `qrcode`, `code-list`, `secret`, `text`, `json`, `datetime` (an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and display language; any other value draws as `json`), or `table` with `columns: [{ path, label?, format? }]` (a row per element of the array at `path`, a cell per column; required with `table`, refused beside any other format). The dialog-level `format` (default `json`) and a cell's (default `text`) take all but `table`. A `text`, `code-list` or `datetime` cell has no copy control; `secret` and `qrcode` keep theirs.
 - `successMessage` / `errorMessage` — toast copy; without `successMessage` the UI shows "Action completed".
 - `outcomeMessages` / `outcomeSeverity` — on a registered `api` or `script` action (not a page button's inline `action`) whose handler answers a top-level `outcome`, the toast's sentence and tone per snake_case outcome: `outcomeMessages: { delivered: 'Test delivered.', not_delivered: 'Not delivered: {{ result.error }}', sending: 'No answer yet.' }`, `outcomeSeverity: { not_delivered: 'error', sending: 'info' }`. A tone is `info`, `success`, `warning` or `error`; an outcome with none shows as `success`. Any other, or an entry naming no `outcomeMessages` entry, is refused at validate and publish; so are both keys beside `resultDialog`. Style only: the action still succeeded (`refreshAfter`, `onSuccess` and Undo run); when the work was not done the handler refuses (`errorMessage`).
@@ -117,30 +117,31 @@ export const AddToCampaignAction = defineAction({
 
 ### Action body context (`ctx`)
 
-A `body` or registered `handler` receives `ctx`: `input` (the dialog params), `record` (the row a
-`recordId` names), `api` (cross-object CRUD) and the caller. Read
-the active organization as `ctx.user?.organizationId ?? ctx.session?.organizationId`.
+A `body` or registered `handler` receives `ctx`: `input` (dialog params), `record` (the
+`recordId` row), `api` (cross-object CRUD) and the caller. Active organization:
+`ctx.user?.organizationId ?? ctx.session?.organizationId`.
 Bodies execute **trusted** (`ctx.api` /
-`ctx.engine` bypass RLS/FLS); an identity-assignment write is refused
-(objectstack-automation → Elevation stops at identity assignment).
+`ctx.engine` bypass RLS/FLS); a write of `sys_user_position`, `sys_user_permission_set`,
+`sys_invitation` or `sys_member` is refused. A button granting a position or permission set is
+a `type: 'flow'` action whose flow runs `runAs: 'user'`, writing with the caller's rights
+(an administrator's or a covering `adminScope`;
+objectstack-automation → Elevation stops at identity assignment).
 `recordId`, `_selectedIds` and each id a reference param carries are read as the caller first:
 one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`), so the body adds only
 the app's stricter rule (ownership). `checkAsCaller: false` on that param
 exempts it: the body then owns the check, as for an id in any other input (a `text` param, a
 handler's custom key). `ctx.session.positions` (absent when the caller holds none) is
-**not an authorization input** — ask the security service for privilege (ADR-0095).
+**not an authorization input** — ask the security service for privilege.
 
 ### Refusing by code (`refusals`)
 
 `throw new Error('…')` answers every caller in the author's language. A `type: 'script'` action
 with a `js` body (an inline `target` function is lowered to one; any other action is refused the
 key) declares `refusals` and throws the code, as `crm_add_invoice_line` below: the catalogue,
-throws and checks are a hook's (objectstack-data → Lifecycle Hooks → Declared refusals). The
-sentence is answered as `userMessage`, translated at
+throws (several `reasons` too) and checks are a hook's (objectstack-data → Lifecycle Hooks →
+Declared refusals). The sentence is answered as `userMessage`, translated at
 `objects.<object>._actions.<action>.refusals.<CODE>.message` (objectstack-i18n); the console's
-failure toast shows it unless the action sets `errorMessage`. For several reasons throw
-`reasons: [{ reason, params? }, …]`, not `reason`: `userMessage` is one line per reason, then
-the code's `message`.
+failure toast shows it unless the action sets `errorMessage`.
 
 ### Writing in the organization's language (`texts`)
 
@@ -171,7 +172,7 @@ auth (the tab carries no in-app session):
 > A printable document is a page declaring `print`: [Print pages](./pages.md#print-pages).
 
 > `params` are user input, never tab behavior:
-> `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
+> `{ name: 'newTab', type: 'checkbox' }` draws a checkbox.
 
 ## Action Parameter Patterns
 
@@ -226,7 +227,6 @@ export const AddInvoiceLineAction = defineAction({
 });
 ```
 
-Lines written past the action (API, an agent, an import; one with
-automations off skips hooks) are priced by a `beforeInsert` hook on the
-line (objectstack-data → Lifecycle Hooks), `runAs: 'system'` when the
-writer cannot read it.
+Lines written past the action (API, an agent, an import) are priced by a
+`beforeInsert` hook on the line (objectstack-data → Lifecycle Hooks),
+`runAs: 'system'` when the writer cannot read it.
