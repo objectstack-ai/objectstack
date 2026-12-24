@@ -890,6 +890,7 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
     ctx.engine.registry.registerObject(SysUnit as any);
     await ctx.engine.syncSchemas();
     await installDefaultOrganization(ctx.engine);
+    (ctx.rest as any).resolveExecCtx = async () => ({ userId: 'test-user', timezone: 'UTC', tenantId: DEFAULT_ORGANIZATION_ID });
     const rows = (body: Array<Record<string, unknown>>) => importRows(ctx.importRoute, 'spare_part', { format: 'json', rows: body });
     return { ...ctx, rows };
   }
@@ -952,7 +953,7 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
     ['zh-CN', zhCN, 'KGM 或 千克'], ['zh-Hant', zhHant, 'KGM 或 公斤'], ['fr', fr, 'KGM or kilogramme'], ['zh-CN', undefined, 'KGM 或 kilogram'],
   ] as const)('the unit name the sheet shows is one the same caller\'s import reads: %s', async (locale, bundle, shown) => {
     const { get, rows, rest } = await bootParts();
-    (rest as any).resolveExecCtx = async () => ({ userId: 'test-user', timezone: 'UTC', locale });
+    (rest as any).resolveExecCtx = async () => ({ userId: 'test-user', timezone: 'UTC', tenantId: DEFAULT_ORGANIZATION_ID, locale });
     if (bundle) {
       const t = (key: string) => (bundle.messages as Record<string, string>)[key.replace('messages.', '')] ?? key;
       (rest as any).resolveI18nService = async () => ({ t });

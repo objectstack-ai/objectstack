@@ -1070,23 +1070,23 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       }))),
     });
 
-  // [#44370] The organization's own units, read once and as the caller, when a
-  // unit cell is no standard code. Scoped to the organization the rows are
-  // stored under: in `group` mode a caller reads several, and only that one's
-  // units may be stored. A host without the object has none. A caller who may
-  // not read them answers `undefined`, and any other failure is the row's own:
-  // in neither case may a name that fits an unseen unit pass for the standard one.
+  // [#44370] The units of the organization the rows are stored under, read once
+  // and as the caller, when a unit cell is no standard code. `undefined` when
+  // they are not known: no such organization is named here, so nothing is asked,
+  // or the caller may not read them. Any other failure is the row's own. A name
+  // that fits an unseen unit never passes for the standard one.
   const readOrganizationUnits = async (): Promise<Array<Record<string, any>> | undefined> => {
     const units: Array<Record<string, any>> = [];
     try {
       const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, context);
+      if (!scope) return undefined;
       for (;;) {
         const page = findRows(await p.findData(findArgsBase({
           object: ORGANIZATION_UNIT_OBJECT,
           query: {
             object: ORGANIZATION_UNIT_OBJECT,
             fields: ['id', 'code', 'label', 'dimension', 'retired'],
-            ...(scope ? { where: { [scope.field]: scope.organization } } : {}),
+            where: { [scope.field]: scope.organization },
             orderBy: [{ field: 'id', order: 'asc' }],
             limit: ORGANIZATION_UNIT_PAGE,
             offset: units.length,
@@ -1097,7 +1097,6 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       }
     } catch (e) {
       const { code, status, statusCode } = (e ?? {}) as { code?: unknown; status?: unknown; statusCode?: unknown };
-      if (code === 'OBJECT_NOT_FOUND') return [];
       if (code === 'PERMISSION_DENIED' || status === 403 || statusCode === 403) return undefined;
       throw e;
     }

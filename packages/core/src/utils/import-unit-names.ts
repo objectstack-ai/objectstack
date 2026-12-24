@@ -20,9 +20,9 @@
  * Only units the column can hold are candidates: not a retired one, and, on a
  * column bound to a dimension, only that dimension's. Two units answer
  * `ambiguous` with both codes. None answers nothing, and the cell goes on
- * unchanged for the engine to judge. A caller who may not read the
- * organization's units gets no name or symbol read at all: the cell may be a
- * code or a label they cannot see.
+ * unchanged for the engine to judge. Where the organization's units are not
+ * known, no name or symbol is read at all: the cell may be a code or a label
+ * of one of them.
  *
  * Names and symbols are compared in Unicode's NFKC form, so a full-width
  * `ｋｇ` is `kg` and `m2` is `m²`.
@@ -65,8 +65,8 @@ function translatedName(code: string, locale: string | undefined, translate: Val
 
 /**
  * A {@link UnitResolver} for one import. `readOrganizationUnits` answers the
- * organization's `sys_unit` rows, or `undefined` when the caller may not read
- * them; it is called at most once, at the first cell that is no standard code.
+ * organization's `sys_unit` rows, or `undefined` when they are not known; it is
+ * called at most once, at the first cell that is no standard code.
  */
 export function createUnitResolver(opts: {
   locale?: string;

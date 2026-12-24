@@ -31,6 +31,7 @@ const ITEM = {
 
 let engine: ObjectQL;
 let unitReadError: Error | undefined;
+let tenantId: string | undefined = DEFAULT_ORGANIZATION_ID;
 let findData: ReturnType<typeof vi.spyOn>;
 let call: (path: string, body: unknown) => Promise<{ status: number; body: any }>;
 
@@ -63,7 +64,7 @@ beforeAll(async () => {
     return read(request);
   });
   const rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
-  (rest as any).resolveExecCtx = async () => ({ userId: 'test-user', tenantId: DEFAULT_ORGANIZATION_ID });
+  (rest as any).resolveExecCtx = async () => ({ userId: 'test-user', tenantId });
   rest.registerRoutes();
   call = async (path, body) => {
     const res: any = { header: () => res, status: (c: number) => { res._status = c; return res; }, json: (b: any) => { res._json = b; return res; } };
@@ -123,6 +124,22 @@ describe('[#44370] an import cell names a unit', () => {
       [true, undefined], [true, undefined], ...Array(3).fill([false, 'ERR_UNIT_CODE_UNKNOWN']),
     ]);
     const stored = await engine.find(OBJECT, { where: { title: 'refused read' } });
+    expect(stored.map((r: any) => r.base_unit).sort()).toEqual(['H87', 'ROLL']);
+  });
+
+  it('the organization\'s units are read only in the scope of the organization the rows are stored under; with none named, nothing is read and a cell is a code', async () => {
+    findData.mockClear();
+    await importRows([{ title: 'scoped', base_unit: 'Box of 12' }]);
+    const [request] = findData.mock.calls.map(([r]: any[]) => r).filter((r) => r.object === 'sys_unit');
+    expect(request.query.where).toEqual({ organization_id: DEFAULT_ORGANIZATION_ID });
+
+    findData.mockClear();
+    tenantId = undefined;
+    const report = await importRows(['ROLL', 'H87', 'piece'].map((base_unit) => ({ title: 'no scope', base_unit })));
+    tenantId = DEFAULT_ORGANIZATION_ID;
+    expect(unitReads()).toBe(0);
+    expect(report.results.map((r: any) => r.ok)).toEqual([true, true, false]);
+    const stored = await engine.find(OBJECT, { where: { title: 'no scope' } });
     expect(stored.map((r: any) => r.base_unit).sort()).toEqual(['H87', 'ROLL']);
   });
 

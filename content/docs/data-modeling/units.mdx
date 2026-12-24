@@ -46,8 +46,9 @@ An import is more forgiving about how a person writes the unit: a cell may hold 
 the unit's name (in English or in the importing person's language, or the label the
 organization gave its own unit) or a standard unit's published symbol (`kg`, `m²`), and the
 code is stored. A name that fits two units the field may hold fails the cell with
-`unit_ambiguous`, naming both codes. A person who may not read the organization's units
-(`sys_unit`) writes codes only: a name could be one of the units they cannot see.
+`unit_ambiguous`, naming both codes. The organization's own units are those of the
+organization the rows are stored under. When the person may not read them (`sys_unit`), or the
+import names no organization, a cell is a code only: a name could be one of those units.
 
 ## Converting a field that already holds rows
 
