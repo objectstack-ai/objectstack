@@ -27,7 +27,9 @@
  *
  * The transaction is short on purpose. The `beforeUpdate` hooks run before it,
  * and the `afterUpdate` hooks and the parent's roll-up after its commit, as
- * they do for a write that opens none: no hook runs while the row is held here.
+ * they do for a write that opens none: neither runs while the row is held here.
+ * A rule or a row check that reads a related record does run that object's
+ * find hooks inside it.
  *
  * Where no lock can be held the row is still read again, unlocked: a driver
  * without row locks or transactions (memory, MongoDB, remote libSQL), a
@@ -35,13 +37,24 @@
  * `DriverCapabilities.lockRows`), and an object whose write runs outside a
  * transaction that is open on another datasource. That closes the time the
  * hooks take, and leaves the moment between this read and the statement.
+ *
+ * An `increment` has read its row again already and is never read here. Where
+ * it could not lock that row (`incrementGuard`, `compare`), its statement
+ * compares the inputs of the expressions it stores as well as the number it
+ * changes ({@link expectingInputsAsRead}), so it is refused as a concurrent
+ * update instead of storing an old result.
  */
 
-import { driverSupportsTransactions } from '@objectstack/spec/data';
+import {
+  NON_TEXT_STORED_VALUE_TYPES, REFERENCE_VALUE_TYPES, SINGLE_OPTION_TYPES, STRING_VALUE_TYPES,
+  driverSupportsTransactions, isMultiValueField,
+} from '@objectstack/spec/data';
 import type { DriverOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IDataDriver } from '@objectstack/core';
+import { selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
+import { provisionedNoOperatorObjectColumn } from './no-operator-object-door.js';
 import { storedExpressionsReading } from './engine-top-level.js';
 import type { FormulaPlanEntry } from './engine-top-level.js';
 import type { PendingSecretRow } from './engine-secret-internal-fields.js';
@@ -136,4 +149,49 @@ export function enrolSecretRows(
   const transaction = driverOptions?.transaction;
   if (rows.length === 0 || transaction === undefined || engine.getDriverForObject('sys_secret') !== driver) return rows;
   return rows.map((row) => ({ ...row, driverOptions: { ...(row.driverOptions as DriverOptions | undefined), transaction } }));
+}
+
+/** The declared types whose column holds one plain value a condition can compare. The rest are JSON or file columns. */
+const COMPARABLE_TYPES: ReadonlySet<string> = new Set([
+  ...NON_TEXT_STORED_VALUE_TYPES, ...STRING_VALUE_TYPES, ...SINGLE_OPTION_TYPES, ...REFERENCE_VALUE_TYPES, 'autonumber',
+]);
+
+/**
+ * `precondition` for a statement that writes `payload` on a row it could not
+ * lock, plus the inputs of every expression the write stores, as `row` held
+ * them: another writer that moved one makes the statement match nothing. An
+ * input the payload writes itself is not compared, its new value is the one
+ * the expression was worked out from.
+ *
+ * An instant is compared within its millisecond, as in `expect`
+ * (`update-precondition.ts`). ⛔ An input of a JSON or file column has no
+ * equality every database agrees on, so it is not compared.
+ */
+export function expectingInputsAsRead(
+  precondition: Row | undefined,
+  plan: FormulaPlanEntry[],
+  payload: Readonly<Row>,
+  row: Readonly<Row>,
+  schema: unknown,
+): Row | undefined {
+  if (!storesAnExpression(plan, payload)) return precondition;
+  const written = new Set(Object.keys(payload));
+  const stored = new Set(storedExpressionsReading(plan, written));
+  for (const entry of plan) if (written.has(entry.name)) stored.add(entry);
+  const computed = new Set(plan.map((entry) => entry.name));
+  const fields = (schema as { fields?: Record<string, { type: string; multiple?: boolean } | undefined> } | undefined)?.fields;
+  const inputs: Row = {};
+  for (const name of selectedStoredColumns(schema as { fields?: unknown } | undefined, undefined) ?? []) {
+    if (name === 'id' || written.has(name) || computed.has(name)) continue;
+    const field = fields?.[name] ?? provisionedNoOperatorObjectColumn(name);
+    if (!field || !COMPARABLE_TYPES.has(field.type) || isMultiValueField(field)) continue;
+    const value = row[name];
+    if (value === undefined || (typeof value === 'object' && value !== null)) continue;
+    if (!storedExpressionsReading(plan, new Set([name])).some((entry) => stored.has(entry))) continue;
+    const ms = field.type === 'datetime' && value !== null ? Date.parse(String(value)) : NaN;
+    inputs[name] = Number.isFinite(ms) ? { $gte: new Date(ms).toISOString(), $lt: new Date(ms + 1).toISOString() } : value;
+  }
+  if (Object.keys(inputs).length === 0) return precondition;
+  // Both may name one field, so neither is merged into the other.
+  return precondition && Object.keys(precondition).length > 0 ? { $and: [precondition, inputs] } : inputs;
 }

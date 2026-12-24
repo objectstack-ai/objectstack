@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DriverOptions } from '@objectstack/spec/data';
 import { planStoredExpressions } from './engine-top-level.js';
-import { enrolSecretRows, onFreshRow, storesAnExpression, type FreshRowWrite } from './stored-expression-fresh-row.js';
+import { enrolSecretRows, expectingInputsAsRead, onFreshRow, storesAnExpression, type FreshRowWrite } from './stored-expression-fresh-row.js';
 
 const cel = (source: string) => ({ dialect: 'cel', source });
 const PLAN = planStoredExpressions({
@@ -38,6 +38,47 @@ describe('[#44638] which payload stores a computed value', () => {
   it('any where the inputs cannot be named', () => {
     const plan = planStoredExpressions({ fields: { n: { type: 'number', expression: { dialect: 'other', source: '?' } } } });
     expect(storesAnExpression(plan, { title: 'x' })).toBe(true);
+  });
+});
+
+describe('[#44638] what the statement of an `increment` compares where the row is not locked', () => {
+  const schema = {
+    fields: {
+      title: { type: 'text' },
+      counted: { type: 'number' },
+      system: { type: 'number' },
+      closed_at: { type: 'datetime' },
+      tags: { type: 'tags' },
+      extra: { type: 'json' },
+      live: { type: 'formula', expression: cel('record.counted') },
+      difference: { type: 'number', expression: cel('record.counted - record.system') },
+      state: { type: 'text', expression: cel("record.closed_at == null && size(record.tags) == 0 && record.extra == null && record.live == null ? 'open' : string(record.difference)") },
+      other: { type: 'text', expression: cel('record.title') },
+    },
+  };
+  const plan = planStoredExpressions(schema);
+  const row = { id: 'l1', title: 'Bolt', counted: 97, system: 100, closed_at: null, tags: ['a'], extra: 'x', difference: -3, state: '-3', other: 'Bolt' };
+  const compared = (payload: Record<string, unknown>, over: object = {}, precondition?: Record<string, unknown>) =>
+    expectingInputsAsRead(precondition, plan, payload, { ...row, ...over }, schema);
+
+  it('the inputs of what it stores, also through another expression, and nothing else', () => {
+    expect(compared({ counted: 98 })).toEqual({ system: 100, closed_at: null });
+    expect(compared({ counted: 98, difference: -2, state: '-2' }), 'nor a computed field').toEqual({ system: 100, closed_at: null });
+    expect(compared({ counted: 98, system: 101 }), 'nor an input it writes').toEqual({ closed_at: null });
+  });
+
+  it('an instant within its millisecond', () => {
+    expect(compared({ counted: 98, system: 101 }, { closed_at: '2026-12-24T08:00:00.123Z' }))
+      .toEqual({ closed_at: { $gte: '2026-12-24T08:00:00.123Z', $lt: '2026-12-24T08:00:00.124Z' } });
+  });
+
+  it("beside the caller's own condition, neither merged into the other", () => {
+    expect(compared({ counted: 98 }, {}, { system: 99 })).toEqual({ $and: [{ system: 99 }, { system: 100, closed_at: null }] });
+  });
+
+  it('nothing for a payload that stores no computed value', () => {
+    expect(expectingInputsAsRead(undefined, planStoredExpressions({ fields: { counted: { type: 'number' } } }), { counted: 98 }, row, schema)).toBeUndefined();
+    expect(compared({ id: 'l1' }, {}, { system: 99 })).toEqual({ system: 99 });
   });
 });
 

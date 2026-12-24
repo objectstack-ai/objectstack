@@ -200,6 +200,121 @@ for (const cell of CELLS) {
   );
 }
 
+/**
+ * An `increment` never reads its row a second time. On the default datasource
+ * it holds the row; on another one its statement compares, the inputs of the
+ * expression included, so the late one is refused and nothing old is stored.
+ */
+for (const cell of CELLS) for (const locked of [true, false]) {
+  const config = cell.config();
+  describe.skipIf(!config)(
+    `[#44638] an \`increment\` of an input — ${cell.label}, ${locked ? 'row lock' : 'second datasource, compare'}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
+    () => {
+      const ITEM = 'rest_fresh_row_increment_44638';
+      const AT = '2026-12-24T08:00:00.123Z';
+      let engine: ObjectQL;
+      let driver: SqlDriver;
+      const held = new AsyncLocalStorage<ReturnType<typeof gate>>();
+      const dropTable = async () => {
+        if (cell.id !== 'sqlite') await driver.execute(`drop table if exists ${ITEM}`).catch(() => {});
+      };
+      const numbers = (row: any) => [row.counted, row.system, row.difference].map(Number);
+      const stored = async () => (await engine.findOne(ITEM, { where: { id: 'l1' } } as never)) as Data;
+      const update = (data: Data) => engine.update(ITEM, { id: 'l1', ...data }, SYS as never);
+      const increment = (data: Data = {}) => engine.update(ITEM, { id: 'l1', ...data }, { ...SYS, increment: { counted: { by: 1 } } } as never);
+
+      beforeAll(async () => {
+        driver = new SqlDriver(config as any);
+        await dropTable();
+        engine = new ObjectQL();
+        if (locked) {
+          engine.registerDriver(driver as never, true);
+        } else {
+          engine.registerDriver(new SqlDriver(CELLS[0]!.config() as any) as never, true);
+          Object.defineProperty(driver, 'name', { value: 'second' });
+          engine.registerDriver(driver as never);
+        }
+        await engine.init();
+        const text = (source: string) => ({ type: 'text' as const, expression: cel(source) });
+        engine.registry.registerObject({
+          ...OBJECT, name: ITEM, ...(locked ? {} : { datasource: 'second' }),
+          fields: {
+            ...OBJECT.fields,
+            // Inputs of the other column types a condition compares, set and empty.
+            rate: { name: 'rate', type: 'number' as const },
+            unit: { name: 'unit', type: 'select' as const, options: [{ label: 'Box', value: 'box' }] },
+            active: { name: 'active', type: 'boolean' as const },
+            due: { name: 'due', type: 'date' as const },
+            seen: { name: 'seen', type: 'datetime' as const },
+            note: { name: 'note', type: 'text' as const },
+            line: { name: 'line', ...text("string(record.counted) + ' ' + string(record.rate) + ' ' + record.unit + ' ' + string(record.active) + ' ' + string(record.due) + ' ' + string(record.seen) + ' ' + (record.note == null ? '-' : record.note)") },
+          },
+        } as any);
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        engine.registerHook('beforeUpdate', async () => { await held.getStore()?.pass(); }, { object: ITEM, packageId: PACKAGE });
+      });
+
+      beforeEach(async () => {
+        await engine.delete(ITEM, { where: { id: { $ne: '' } }, multi: true, ...SYS } as never);
+        await engine.insert(ITEM, { id: 'l1', title: 'Bolt', counted: 97, system: 100, rate: 0.1, unit: 'box', active: true, due: '2026-12-31', seen: AT, note: null } as never, SYS as never);
+      });
+
+      afterAll(async () => {
+        await dropTable();
+        try { await engine?.destroy(); } catch { /* noop */ }
+      });
+
+      it('goes through when nobody else writes, whatever the types of the inputs', async () => {
+        const before = String((await stored()).line);
+        expect(before).toContain('97');
+        const row = (await increment()) as Data;
+        expect(numbers(row)).toEqual([98, 100, -2]);
+        expect((await stored()).line).toBe(before.replace('97', '98'));
+        expect(numbers(await increment({ system: 105, note: 'late' }))).toEqual([99, 105, -6]);
+        expect(numbers(await increment())).toEqual([100, 105, -5]);
+      });
+
+      it('beside a plain update of another input, the stored row agrees with itself', async () => {
+        for (let round = 0; round < 25; round += 1) {
+          await update({ counted: 97, system: 100 });
+          const [first, second] = await Promise.allSettled([increment(), update({ system: 101 })]);
+          const [counted, system, difference] = numbers(await stored());
+          expect(difference).toBe(counted! - system!);
+          expect([second!.status, system]).toEqual(['fulfilled', 101]);
+          if (first!.status === 'rejected') expect(first!.reason).toMatchObject({ code: 'CONCURRENT_UPDATE', status: 409 });
+          expect(counted).toBe(first!.status === 'fulfilled' ? 98 : 97);
+          if (locked) expect(first!.status).toBe('fulfilled');
+        }
+      });
+
+      // The locked one holds the row while its hook waits, so nothing can overtake it.
+      it.skipIf(locked)('held in its hook while the other commits, it is refused and stores nothing', async () => {
+        for (const other of [{ system: 105 }, { rate: 0.2 }, { active: false }, { due: '2027-01-01' }, { seen: '2026-12-24T08:00:00.124Z' }, { note: 'late' }]) {
+          const g = gate();
+          const first = held.run(g, () => increment()).then(() => 'stored', (e: any) => e.code);
+          await g.at;
+          await update(other);
+          g.open();
+          expect([await first, Object.keys(other)[0]]).toEqual(['CONCURRENT_UPDATE', Object.keys(other)[0]]);
+        }
+        const row = await stored();
+        expect(numbers(row)).toEqual([97, 105, -8]);
+        expect(String(row.line)).toContain('late');
+      });
+
+      it.skipIf(locked)('a field no expression reads does not refuse it', async () => {
+        const g = gate();
+        const first = held.run(g, () => increment());
+        await g.at;
+        await update({ title: 'Nut' });
+        g.open();
+        expect(numbers(await first)).toEqual([98, 100, -2]);
+      });
+    },
+  );
+}
+
 describe('[#44638] what runs after the write', () => {
   it('the after hook, the event and the roll-up see the row as this write stored it', async () => {
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any);

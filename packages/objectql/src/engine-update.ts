@@ -51,7 +51,7 @@ import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { recordNotFoundError } from '@objectstack/core';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
-import { enrolSecretRows, onFreshRow, storesAnExpression } from './stored-expression-fresh-row.js';
+import { enrolSecretRows, expectingInputsAsRead, onFreshRow, storesAnExpression } from './stored-expression-fresh-row.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { UpdateHookResultNotWriteShapeError, isUpdateResultShape } from './verb-hook-result-shape.js';
 import { DuplicateRecordError } from './duplicate-record-error.js';
@@ -1964,7 +1964,9 @@ export class UpdateFacet {
                    result = noOpUpdate
                      ? { ...priorRecord }
                      : increment
-                     ? await writeIncrement(driver, object, hookContext.input.id as string, increment, columns, precondition, driverOptions, guard!.by === 'compare' ? lockedRow! : undefined)
+                     ? await (guard!.by === 'compare'
+                       ? writeIncrement(driver, object, hookContext.input.id as string, increment, columns, expectingInputsAsRead(precondition, storedExpressionPlan, columns, lockedRow!, updateSchema), driverOptions, lockedRow!)
+                       : writeIncrement(driver, object, hookContext.input.id as string, increment, columns, precondition, driverOptions))
                      : precondition && Object.keys(precondition).length > 0
                      ? await this.updateByIdExpecting(driver, object, hookContext.input.id, columns, precondition, driverOptions)
                      : await driver.update(object, hookContext.input.id as string, columns, driverOptions);
@@ -1978,7 +1980,8 @@ export class UpdateFacet {
                }
                };
                // [#44638] An `increment` has read this row again already
-               // (`lockedRow`, locked or compared by its statement), and a no-op stores nothing: both keep their row.
+               // (`lockedRow`): it is locked, or the statement above compares
+               // the number and the inputs with it. A no-op stores nothing.
                if (!lockedRow && !noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>)) {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,

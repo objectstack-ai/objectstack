@@ -755,6 +755,11 @@ is stored at that moment, so `difference` agrees with both fields.
   on a remote libSQL database, and for an external object, it is read again
   without a lock, so two saves within the same few milliseconds can still
   disagree.
+- An update with `increment` holds the record in the same way. Where it cannot
+  (an object on a second datasource, a remote libSQL database), its statement
+  compares the fields the expression reads. If one of them changed in between,
+  the update stores nothing and answers `CONCURRENT_UPDATE` (409): try it again.
+  A field that holds a list, a JSON value or a file is not compared.
 - An update of many records by a condition (`multi: true`) computes from the
   records as it first read them.
 
