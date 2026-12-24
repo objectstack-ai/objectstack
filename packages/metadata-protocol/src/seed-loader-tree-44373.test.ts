@@ -29,7 +29,10 @@ function loaderOver(definition: Record<string, unknown>, rows: Array<Record<stri
   const engine = {
     getSchema: vi.fn((name: string) => (name === definition.name ? definition : undefined)),
     find: vi.fn(async (_object: string, query?: { where?: Record<string, unknown> }) =>
-      rows.filter((row) => Object.entries(query?.where ?? {}).every(([k, v]) => row[k] === v))),
+      rows.filter((row) => Object.entries(query?.where ?? {}).every(([k, v]) => {
+        if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+        return row[k] === v;
+      }))),
   } as unknown as IDataEngine;
   return new SeedLoaderService(engine, metadata, logger());
 }
