@@ -3292,7 +3292,15 @@ export class SharingRuleService implements ISharingRuleService {
     return 1;
   }
 
-  /** Write `level` onto the grants `grantIds` names that still stand. */
+  /**
+   * Write `level` onto the grants `grantIds` names that still stand.
+   *
+   * It writes without reading a grant's level again, and still cannot raise
+   * one: every caller names grants that stood ABOVE `level`, and the vocabulary
+   * has two levels (`access-level.ts`), so the only level with one above it
+   * is the lowest. ⛔ A third level breaks that: this write must then also
+   * select on the stored level. `access-level.test.ts` holds the two.
+   */
   private async lowerGrants(grantIds: readonly string[], level: unknown): Promise<void> {
     await this.engine.update(
       'sys_record_share',

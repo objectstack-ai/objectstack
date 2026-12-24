@@ -292,6 +292,7 @@ export async function backfillRuleGrants(
       await ruleService.evaluateRule(key, { isSystem: true } as any);
       reconciled += 1;
     } catch (err: any) {
+      if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
       logger?.warn?.('SharingServicePlugin: boot rule backfill failed for rule', {
         rule: rule.name ?? rule.id,
         error: err?.message,
