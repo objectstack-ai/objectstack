@@ -252,6 +252,7 @@ describe('the related tab is the child object\'s full list (objectstack#35892)',
     act(() => grid().props.onBulkDelete(ROWS.slice(0, 2)));
     expect((await screen.findByRole('alertdialog')).textContent).not.toContain('cannot be undone');
     view.unmount();
+    h.byType = {};
     // A platform object (`recordDelete.entersRecycleBin`) keeps the sentence.
     render(<Tab dataSource={dataSourceFor()} onRowDelete={vi.fn()} object="sys_quote" />);
     await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
