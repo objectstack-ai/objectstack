@@ -2,9 +2,9 @@
   "number": 44422,
   "kind": "pull_request",
   "title": "fix(plugin-security): the upgrade notice no longer calls a switched-off action or flow of your own a leftover",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-24T01:07:06Z",
-  "updated_at": "2026-12-24T01:36:17Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-24T03:56:21Z",
+  "closed_at": "2026-12-24T03:56:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T03:56:19Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/44422",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #44069\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：升级后的提醒不再把管理员自己写的、自己关掉的动作或流程说成「开关已无对象」。\n- 为什么做：东西还在，开关也确实在起作用，那句提醒是错的，照着清理会让它重新开启。\n- 出错会怎样：只影响这条提醒的文字；可以直接撤回。\n- 要您做什么：无。\n\n## What changes\n\nAfter a start, the upgrade notice lists switches that cover nothing any more. It no longer lists a switched-off action or flow that the environment wrote itself:\n\n- an action that belongs to no object, or a flow, whether it is in no package, in a customization package, or in one that is disabled;\n- an action on an object while its customization package is disabled.\n\nA switch whose package was uninstalled is still listed, in the same words and under the same notice key. Every other finding is unchanged.\n\n## Why\n\nThe report asked which package ships the name. For an action on an object it also took one the environment wrote; for an action on no object, and for a flow, it did not. It now also asks the registry whether it holds the name, a disabled package's items included, as it already did for shipped names.\n\nA row that raises a suspected re-enablement stays in the finding set as before: the notice does not show it, and removing it would change the notice's key and send the same text again.\n\n## Verification\n\n- New cases in the unit file and in the wiring test with the real registry, SQL driver and protocol hydration: 4 kinds of item × 5 places. With the fix taken away, 13 of the 112 tests of the two files fail; at this head, `main` merged, all pass.\n- The notice keys of unchanged finding sets are pinned to the values `main` gives.\n- One existing unit test expected the old answer (a stored own flow of the switched name is a leftover) and now expects none. It pinned this defect.\n- plugin-security upgrade, access-upgrade and translation suites before the merge of `main`: 429 passed. Type check and eslint are clean.\n- Not measured: a browser, \"uninstalled\" after a second start, `check:dual-build-cjs-loads`, `check:i18n` and `check:type-check-debt` (full build).\n\n## Acceptance notes\n\n- A deployment whose last notice held such a wrong line next to a real finding gets one more notice, with the shorter list.\n- An own flow held off by the switch of a removed shipped flow of the same name can only be cloned under a new name; the toggle refuses it. That is unchanged.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"

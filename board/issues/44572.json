@@ -1,0 +1,33 @@
+{
+  "number": 44572,
+  "kind": "pull_request",
+  "title": "fix(plugin-sharing): a rule that names a day follows a change of the organization's time zone",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:28:40Z",
+  "updated_at": "2026-12-24T06:33:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44572",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #43957\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no skill says what happens to a rule's shares when the time zone changes\nChangeset-correction: .changeset/42999-bare-day-in-organization-zone.md — it said a later change of time zone does not evaluate the rules again, which this PR makes false\n\n## 维护者速读\n共享规则的条件里写了日期（如“开始时间早于 3 月 10 日”或 `{today}`）时，按组织时区算这一天。\n以前组织改了时区，已经写下的共享授权仍按旧时区：自建规则要等下次重启才纠正，应用自带的规则要有人手动评估才纠正。\n现在保存新时区后，后台自动重算这些规则，先收回不该再有的授权。不带日期的规则不动。\n最坏情况：规则很大时，要等几分钟授权才全部跟上；服务中途停了，下次启动会接着补完。\n不改共享规则的计算本身，也没有新接口。请在 #44507 之后合并。\n\n## What changes\n\n- When the `localization.timezone` setting of an organization, or of the deployment, is saved with another value, the active sharing rules that name a day are evaluated again without a restart. An organization's change touches that organization only; the deployment's touches all of them.\n- The pass runs in the background on the queue the other sharing recomputes use, so the save does not wait. Packaged rules withdraw before anything is granted.\n- A packaged rule's recorded version is removed when the zone is saved, and written back only when its pass completed. If the server stops half-way, the next start evaluates the rule as it does after an upgrade.\n- New module `packages/plugins/plugin-sharing/src/zone-change-recompute.ts`. `sharing-plugin.ts` binds and stops it; `declared-rule-backfill.ts` exports the two version helpers.\n- The unreleased changeset and semantic entry of #43902 said the rules follow the zone only at an upgrade. Both are corrected.\n\n## Why\n\nSince #43902 a day in a rule's criteria is the organization's day, but the grants are stored rows. After a change of zone, a record within a day of the bound stayed shared with someone who should not see it, or hidden from someone who should. On `main`, in a real boot, neither kind of rule moved on the change; after a restart the stored rule moved and the packaged rule stayed on the old day.\n\nTwo facts shaped the route. A write hook on the settings row knows the organization but still reads the old cached zone. The settings change event comes after the cache is dropped but names no organization, and it fires on every replica. So the hook notes the organization, and the event on that same process starts the pass.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-sharing exec vitest run src/zone-change-recompute.test.ts`.\n\nRead first: `onSettingWrite`, `onChangeAnnounced` and `run` in `zone-change-recompute.ts`.\n\n- `organization-day-sharing-rule-walled.dogfood.test.ts` (4 passed, one new): a real boot with two walled organizations that swap zones through the settings door. A packaged rule and a stored rule move in both directions, the rule without a day is not evaluated, the version is recorded again, and a restart changes nothing.\n- `zone-change-recompute.test.ts` (10 passed).\n- `@objectstack/plugin-sharing`: the whole package, 2144 passed; its typecheck passes.\n- `dispatch-gates.mjs --commands` derives 106 commands. 105 of them exit 0, the two `check-empty-changeset` forms with this body as input. `check:query-options-erasure` had not finished when this was opened and is left to CI.\n\n## Acceptance notes\n\n- Land after #44507, which edits other sentences of the same changeset and semantic entry.\n- #44458 binds its own pass at the same place in `sharing-plugin.ts`. That pass does not read the zone, so neither replaces the other. This branch merges `main` once after it lands.\n- A zone pinned by the deployment's environment changes only at a restart, with no settings write to hear. Stored rules follow at that start. A packaged rule keeps the old day until it is evaluated. This is read from the code, not run.\n- Between the save and the end of the pass, grants still follow the old zone.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBS74GZCLcZwoA9RpV\n"
+}

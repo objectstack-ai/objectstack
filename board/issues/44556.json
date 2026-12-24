@@ -1,0 +1,35 @@
+{
+  "number": 44556,
+  "kind": "issue",
+  "title": "os validate accepts a related record's field on a board or gallery card, which then shows nothing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:05:53Z",
+  "updated_at": "2026-12-24T07:22:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44556",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44\n\nFiling gate: ① a public door says yes to something that draws nothing · named landing: `packages/lint/src/rule-explanations/list-view-field-refs.ts` and the rule `list-view-field-dotted` beside it · Source: fleet (review 8019828304 of PR #44433)\nreach: public door: `os validate`, and an author of a board, a gallery or a tree view\nSuggested-grade: priority:p3 · Area: area:build · Domain: domain:cli-build · Type: Bug\nIf-never-done: customer-visible — a board card or a gallery card misses a value that the author asked for, and nothing says why.\nRelated: #44059, #43833, #44475\n\n## What happens\nOnly a grid draws a column that names a field of a related record (`account.industry`). `os validate` answers \"Validation passed\" with no warning for the same name in the `columns` or `kanban.columns` of a board and in `gallery.visibleFields` (measured on 2026-12-24, exit 0). The card reads the name as a flat key and shows nothing (`ObjectKanban.tsx`, `ObjectGallery.tsx`; `ObjectTree.tsx` reads the same way; read in the code).\n\n## Done when\n- `os validate` says of such a name in a board, a gallery and a tree that only a grid draws it. A warning, or an error: triage decides, since a refusal narrows what an author may write.\n- A `columns` list that a grid of the same view also uses gives no false warning.\n- Tests for each view type.\n\nDedupe: \"list-view-field-dotted kanban\", \"related column board card shows nothing\", \"visibleFields dotted\": none about this.\nReader who acts: triage, then the seat that holds area:build."
+}

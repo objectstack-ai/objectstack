@@ -1,0 +1,37 @@
+{
+  "number": 44514,
+  "kind": "pull_request",
+  "title": "fix(service-settings): the AI settings page no longer prefills OpenAI models that stop on 2027-01-14",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:06:24Z",
+  "updated_at": "2026-12-24T05:09:58Z",
+  "closed_at": "2026-12-24T05:09:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T05:09:54Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44514",
+  "body": "Fixes #43873\n\nClause-②: no\nMetadata-protocol: none\nChangeset-correction: .changeset/43665-ai-settings-current-model-names.md — it is still unreleased and says the OpenAI, Cloudflare and OpenRouter prefills are unchanged; this PR changes those three, so that sentence now names only DashScope and SiliconFlow.\n\n## 维护者速读\n\n- 用户能看到什么变化：在 AI 设置页选 OpenAI、Cloudflare 或 OpenRouter 时，预填的模型换成 `gpt-6-luna`。\n- 为什么做：OpenAI 在 2027-01-14 停用 `gpt-4o` 和 `gpt-4o-mini`，之后照着默认值用的客户每条消息都会失败。\n- 出错会怎样：从没保存过模型的环境会改用新模型，费用和速度可能不同；已保存的模型不变，可以直接撤回。\n- 要你做什么：无。需要在 2027-01-14 之前随版本发布。\n\n## What changes\n\n| Provider | Prefill before | Prefill now |\n|:---|:---|:---|\n| OpenAI | `gpt-4o` | `gpt-6-luna` |\n| Cloudflare AI Gateway | `openai/gpt-4o-mini` | `openai/gpt-6-luna` |\n| OpenRouter | `openai/gpt-4o-mini` | `openai/gpt-6-luna` |\n\n- The Cloudflare help text gives a model as its example. It names the new one in the manifest and in the seven languages that carry the example (ar, de, fr, ko, pt-BR, ru, zh-Hant).\n- The test's list of retired names gains `gpt-4o` and `gpt-4o-mini`. The match is by substring, so the prefixed `openai/…` spellings are caught too.\n- `environment-variables.mdx`: the two OpenAI rows follow. In the same table, the `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` and `AI_GATEWAY_MODEL` rows named models that are retired or end on the same day, and now name current ones.\n\n## Why\n\n- [OpenAI's deprecations page](https://developers.openai.com/api/docs/deprecations) ends both models on 2027-01-14 and names `gpt-6-luna` as the replacement. [Cloudflare](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/) and [OpenRouter](https://openrouter.ai/openai/gpt-6-luna) each have a page for `openai/gpt-6-luna`.\n- The hosted runtime's own defaults already use these names, and its seat answered on the card (7995305780) that the runtime can drive them, tool calls included. That answer rests on documentation and stub tests: no provider was called, there or here.\n- **A saved model stays as it is. An environment that never saved one follows the new prefill.** The changeset says both.\n\n## Verification\n\n- `vitest run` in `service-settings`, in two shards: 94 files, 1796 tests passed. `typecheck` passes. The commits after that run touch one comment and the docs page.\n- With the old manifest put back in a scratch copy, 3 of the 56 cases in `ai.manifest.test.ts` fail: the retired-names case names all three prefills and the Cloudflare help text.\n- The repository gates derived for this diff ran locally beside this PR; the result goes to the seat, and CI runs them too.\n\n## Acceptance notes\n\n- Not in this PR: DashScope's `qwen-plus`, which ends on 2027-03-01. It is the remaining half of the card.\n- `gpt-4o` still appears in places that do not name this prefill: the chatbot plugin docs and README, `common-patterns.mdx`, the `os explain` sample agent, spec conversion fixtures and tests.\n- No screenshot: only a model name inside a field and a help text changes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DnpzixQDtNfFVzcUvs\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->"
+}

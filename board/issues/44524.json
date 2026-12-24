@@ -1,0 +1,34 @@
+{
+  "number": 44524,
+  "kind": "pull_request",
+  "title": "fix(lint)!: a sharing rule's condition is judged with the types of the columns the platform adds",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:17:48Z",
+  "updated_at": "2026-12-24T08:12:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44524",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — `skills/objectstack-formula/SKILL.md` already teaches that the build refuses a date ordered against a number, with no exception for a column the platform adds\n\n## 维护者速读\n\n- 用户能看到什么变化:应用开发者写共享规则时,如果拿「创建时间」「更新时间」这类平台自带的日期去和一个数字比大小,检查和构建现在会拒绝,并给出改法。\n- 为什么做:开发者自己声明的日期字段早就这样检查,平台自带的列应当用同一把尺子。\n- 出错会怎样:可能多拦下一条原来能构建的共享规则,作者把数字换成日期即可;已部署的规则不受影响,可直接撤回。\n- 要你做什么:这是收紧规则,需要你批准。\n\n## What changes\n\nA sharing rule's `condition` is judged with the types of the columns the platform adds to an object, as a hook, flow or validation condition already is. The rule gets the finding a declared field of the same type gets.\n\n- **Refused now** (`expression-invalid`): `created_at` or `updated_at`, and `_sync_pulled_at` / `_sync_deleted_at` on a synced object, ordered against a number.\n- **A warning now**: `queue`, and the text `_sync_` columns, ordered against a number. That is the grade a declared text field has. Also a date column the platform adds ordered against a text field (`record.created_at > record.name`), beside the refusal that shape already had.\n- **Unchanged**: every verdict on a declared field; a date column ordered against a date written as text; equality.\n\n**BREAKING** for a package that carries a refused rule: `os validate`, `os lint` and `os build` fail until it is rewritten, FROM `record.created_at > 5` TO `record.created_at > '2026-01-01'`. A number that stood for an instant is written as that instant's text. Nothing stored is rewritten, and an artifact that is already built boots as it did. The commands that run the build check on the source refuse the rule as `os build` does: `os dev`, `os verify`, `os deploy`, and `os start` when it compiles the config.\n\nThe code change drops the one exception that kept this site on the declared types. The upgrade guide gains one entry, and the sentence in `injected-column-field-type-judged` that said a sharing rule is not judged on these columns now points at it.\n\n### One point for the reviewer: the whole type index, not the date verdict alone\n\nA condition the sharing-rule check already refused (date arithmetic, a function call, a comparison of two columns of different types) can now carry this finding beside that one, as a declared field's does. No condition outside the first bullet is newly refused. No sharing rule in this repository's packages, examples, dogfood tests or QA material changes its verdict, apart from the one test pin that recorded the old answer.\n\n## Tests\n\n- `validate-expressions.injected-column-types-41977.test.ts`: the pin that held the old answer is replaced by 14 cases over nine columns. Each compares the finding with the one its declared twin gets. Without the change 9 are red; with it all 42 cases of the file pass.\n\n<details><summary>Local readings</summary>\n\n- `packages/lint` 303 files, 12170 tests; `typecheck` exit 0. `packages/plugins/plugin-sharing` 101 files, 2134 tests. `packages/spec/src/migrations` 7 files, 277 tests.\n- The authoring and sharing tests of `metadata-protocol` (20 files), `runtime` (57), `mcp` (5) and `cli` (26): all pass.\n- `os validate --json` on `app-crm`, `app-multi-package`, `app-showcase`, `app-starter` and `app-todo`, with and without the change: the same output apart from the duration.\n- Derived gates: 73 of 96 run, 72 exit 0. `check-empty-changeset.mjs --correction-only` exits 1: it judges a `skip-changeset` correction, and this PR adds a changeset (the plain run exits 0).\n- NOT MEASURED, left to CI: the 17 self-tests, and `check:type-check-debt`, `check:query-options-erasure`, `check:slot-lookup`, `check:dual-build-cjs-loads`, `check:registry-log-declared`, `check-comment-mask-corpus`, reason: slow on a shared box or in need of a full build.\n\n</details>\n\n## Acceptance notes\n\n- The dogfood battery was not run locally.\n\n## Verification\n\nRead first: the `fieldTypes` line in `check`, `packages/lint/src/validate-expressions.ts`.\n\nAfter building the dependencies, run `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-expressions.injected-column-types-41977.test.ts` and expect 42 passing tests.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM -->"
+}

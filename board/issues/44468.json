@@ -1,0 +1,37 @@
+{
+  "number": 44468,
+  "kind": "pull_request",
+  "title": "fix(rest): the import template says what a unit, a currency and an address column accept",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:34:28Z",
+  "updated_at": "2026-12-24T04:06:03Z",
+  "closed_at": "2026-12-24T04:06:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T04:06:01Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44468",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao1eFAemY5juX7GvqCyfr79k)_\n\nPart of #44370\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:下载的导入模板现在会说明单位、币种、地址这三种列怎么填,单位和币种还带一个能直接导入的示例值;以前只写「文本」,示例值「示例」一导入就被拒绝。\n- 为什么做:用表格录入主数据的人看着模板填,却整行被拒,只能去问人;进销存应用导入物料和客户时遇到的。\n- 出错会怎样:只影响模板里的说明文字和示例值,不影响哪些行能导入;可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\nThe import template's instructions, in English and in Chinese, now say what three kinds of column accept:\n\n- **A unit code column** asks for the code, not the unit's name, and shows one of its own dimension: `KGM` for mass, `XBX` for packages, `H87` when no dimension is declared. A column bound to a dimension also lists that dimension's standard codes. The text says where the organization's own units are listed.\n- **A currency code column** asks for the ISO 4217 code, shows `USD`, and quotes three spellings that are refused.\n- **A code column beside a quantity or an amount** says that a row filling that value needs the code too. It names only columns that are in the template, so a field the caller may not write is not named.\n- **An address column** says to leave the cell blank and has no example. It names the parts (`mailing_address.street` and so on) that a saved import mapping fills.\n\nWhat the import accepts is unchanged.\n\n## Why\n\nThe template described all three as \"Text.\" and put the word \"Sample\" in the example row of the first two. The write door refuses that.\n\nAn address has no one-cell form. Plain text and a JSON string were both tried, and both are refused where the deployment enforces value shapes. So the sheet does not promise one.\n\n## Tests\n\n- `import-template.test.ts`: each quoted currency code, unit code and address part is checked against the predicate that the write door or the mapping door asks. The Chinese unit names and the Setup entry are checked against the platform's own bundles.\n- `import-template-route.test.ts`, over a real engine and SQLite with value shapes enforced: the example row of an object with a unit, a quantity, an amount and an address imports in both languages with no refused row. Every listed code is stored, every spelling the sheet refuses is refused on the right field, and an address imports through a saved mapping in the named parts.\n- Reverse check: with the unit branch disabled, 5 tests fail.\n\n## Acceptance notes\n\n- The unit half of the column reading mirrors the engine's `unitCodeSources`, because `@objectstack/objectql` is only a dev dependency of this package. The route test holds the two together through the import door.\n- Known limits: a text column with a time zone or a country domain, and a `location` column, are still described as plain text. The card names three kinds only.\n- Parts 2 (a unit's name is accepted) and 3 (the wizard maps address parts) follow in their own PRs. Part 2 changes the unit sentence.\n\n## Verification\n\nRead first: `packages/rest/src/import-template.ts`, then `packages/rest/src/import-template-route.test.ts`.\n\nTwo-minute check: open an object that has a unit column, start an import, download the template, and read the \"How to fill it\" column of the second sheet. Then import the file as it is: the example row is created.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxoT7tLW43xfq46DCA\n"
+}

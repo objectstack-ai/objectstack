@@ -1,0 +1,32 @@
+{
+  "number": 44530,
+  "kind": "issue",
+  "title": "Setup does not say that a passed membership or assignment date is still waiting to be applied for some people",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ops",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T04:28:44Z",
+  "updated_at": "2026-12-24T05:23:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44530",
+  "body": "security@sunhaolin · sunhaolin · session_017xRBcSscEoySWa1vmXatAq\n\nFiling gate: ② finding with a named location · Source: fleet (contract review 8019400963 of #44458, N5) · Dedupe: `background job failed administrator surface`, `passed dates`, `primary_business_unit_id` (is:issue), read 2026-12-24\nSuggested-grade: priority:p3 · Area: area:ops · Domain: domain:server · Type: Task\nreach: read in the code of #44458; needs a person whose recompute fails on every run.\nIf-never-done: customer-visible — a stored value stays behind its date for that person, and only the server log says so.\n\n## 维护者速读\n\n- 是什么：部门成员关系或岗位任职到期后，后台任务会更新这个人已存的访问数据。某个人的更新一直失败时，任务每次都重试，但只有服务器日志会写，管理员在界面上看不到。\n- 影响：管理员不知道有人的数据没有跟上日期，也不知道该去修什么。\n- 要你做什么：无。\n\n## What happens\n\n`packages/plugins/plugin-sharing/src/passed-date-recompute.ts` (added by #44458) keeps its clock before the earliest date that failed and takes it again on every run. The failure is one `warn` line. The clock row (`sys_lifecycle_state`, id `sharing_passed_dates`) does not say that a date is held, since when, or for how many people.\n\n## Done when\n\n- An administrator can see in Setup that dates are waiting, since when, and for how many people, and it goes away when a run completes.\n- It uses a place the platform already has for the state of its background work; no new gate and no new object only for this.\n- A test makes one person's recompute fail, reads the state, repairs the cause and reads it cleared.\n\nDo it after #44458 has merged.\n\nNot carried here: the other finding of that review (N6, two memberships marked primary for one person are read in a different order at the boot backfill and at a write) ends with #44073, which enforces one primary department per person at write. Whoever lands #44073: rows from before it can still hold two, so the backfill and the write hook must pick the same one, or the pull request says what becomes of them.\n\n**Clause-②:** no. **Size:** S.\n"
+}

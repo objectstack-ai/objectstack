@@ -1,0 +1,37 @@
+{
+  "number": 44531,
+  "kind": "pull_request",
+  "title": "perf(runtime): a hook, action or job body goes on as soon as its data call answers",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:30:26Z",
+  "updated_at": "2026-12-24T05:36:51Z",
+  "closed_at": "2026-12-24T05:36:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T05:36:49Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44531",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoHMPQWgPMqbYcAU34VvgUWK)_\n\nFixes #44391\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：脚本里一条接一条读写数据时更快。在 PostgreSQL 上连续更新 500 条，从约 2.0 秒降到约 1.5 秒；只调用一次的脚本感觉不到差别。\n- 为什么做：HotERP 的长单据保存慢。脚本等数据库时会小睡几毫秒，数据已经回来了还要睡完才继续。\n- 出错会怎样：最多是等待时多占一点处理器，或回到原来的速度；卡死的调用仍按原来的时限截断。能直接撤回。\n- 要你做什么：无\n\n## What changes\n\nWhile a body waits for `ctx.api`, the loop in `packages/runtime/src/sandbox/quickjs-runner.ts` passes four times at once and then sleeps 1, 2, 4 and 8 ms at a time (#3233). Nothing ended a sleep when the call settled. Now the settling call does.\n\n- Every host call of a run already went into one set of deferred promises, kept for the teardown. That set is now a small class, `HostCalls`, which also holds the sleep. No call site changes.\n- The timer stays with the same back-off. It is what brings a call that never settles back to the CPU budget and the wall-clock limit.\n- Nothing is remembered between sleeps, so a call that settles before a sleep starts leaves no wake behind.\n\n## Measured on PostgreSQL\n\nLocal PostgreSQL 16.16, fsync on, 4 cores. One-row calls in sequence from an action body, the runner before and after in turns, median ms.\n\n| Body | Runs | Before | After | Change | The same calls from host code |\n|:--|--:|--:|--:|--:|--:|\n| 1 update | 100 | 10.4 | 10.0 | inside the noise | 3.3 |\n| 10 updates | 60 | 53 | 42 | -20 % | 28 |\n| 100 updates | 15 | 435 | 319 | -26 % | 244 |\n| 500 updates | 7 | 2,017 | 1,467 | -27 % | 1,215 |\n| 100 reads by id | 15 | 170 | 121 | -29 % | 82 |\n| 500 reads by id | 7 | 840 | 629 | -25 % | 396 |\n| 500 updates, 25 in one `Promise.all` | 9 | 410 | 360 | -12 % | not measured |\n| 100 inserts, a hook with 3 calls each | 7 | 1,935 | 1,708 | -12 % | not measured |\n\n**For the reader of #44290:** at 500 updates, host code alone takes 870 to 1,140 ms in the first two measurements and 1,215 ms in this one. That part is the engine and the database, and this pull request does not touch it.\n\nOne idle second of waiting uses 36 ms of CPU before and 28 ms after (median of 9), which is no real difference.\n\nOn SQLite a call answers before the first sleep, so nothing changes there.\n\n## Tests\n\nIn `quickjs-runner.test.ts`:\n\n- **A settled call ends the sleep.** The loop's own sleeps never run out in this test, so only the settling call can end one, by an answer or by a rejection. On the old loop the body is still asleep after 3 s.\n- **A call that never settles is still cut** by the wall-clock limit, here after ten calls that settled and beside one that settles.\n- **No stale wake.** The same case counts the passes of the loop in that second of waiting: under 250, where an idle second takes about 130.\n\n## Acceptance notes\n\n- NOT MEASURED: a database over a network, MySQL, and the gain for a job on its worker thread. A job runs the same loop there.\n\n## Verification\n\nOn `main` at 74e9da44, with every dependency of the runtime rebuilt:\n\n- `quickjs-runner.test.ts`, `body-timezone.integration.test.ts` and `app-plugin.jobs.test.ts`: 101 passed.\n- `tsc --noEmit` exit 0; ESLint clean on both changed files.\n- Of the 74 derived gates, 69 pass. `check-empty-changeset --correction-only` answers 1 and does not apply here; `check-plugin-teardown-shape --self-test` answers 3, NOT MEASURED. Three passed a 400 s limit on a loaded box and are left to CI: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`.\n\nThe same commit before it moved to this `main`: all of `src/sandbox` and `app-plugin.jobs.test.ts`, 61 files, 738 passed, 2 skipped. With the old sleep put back, the first new test fails.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibve7jy1gzpvG6qPZau\n"
+}

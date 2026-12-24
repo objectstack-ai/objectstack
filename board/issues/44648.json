@@ -1,0 +1,32 @@
+{
+  "number": 44648,
+  "kind": "issue",
+  "title": "Hook, action and job code: a wrong object, field or option name is a type error",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T08:09:24Z",
+  "updated_at": "2026-12-24T08:20:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44648",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-24T08:00:22Z, decision card in the HotERP code-style thread, verbatim: 「同意,按新方案做」, on 「同意 hook、操作、任务都用 handler 引用 logic/ 里的函数,由平台打包吗?」; the option said 「重开 #13718,平台按类型、报错位置、打包的顺序实现,再转换 HotERP 和 HotCRM。」)\nPlan the answer approved: https://claude.ai/artifact/DWuns2nPZc42Bu92FL224o\nGrade: area:data · Feature · priority:p2 · step 1 of the three platform steps; needs nothing from #13718.\nPart of #44151\n\n## Today\nRead on `main` at 6c6b6276d5:\n- `ctx.api` in a hook is typed (`IScopedContext`, #18163), but `object(name: string)` takes any name, and a `where`, a read field or a written key is not checked against the object.\n- There is no exported context type for the code of an action or a job.\n- `os generate types` writes record types, and none of the three apps (HotCRM, HotERP, HotSRM) uses it. HotCRM keeps a hand-written `_hook-api.ts` of 266 lines.\n\nHotERP planted six wrong names in the code of its bodies on 19.0.0. `tsc`, `os validate`, `os lint --strict` and `os build` all passed.\n\n## Asked\n- `HookContext` takes an object name, and there are matching types for an action (object and parameters) and a job. A test holds each against what the runner really hands in.\n- They read a map of the app's objects that `os generate types` writes, with separate types for what is read and what is written.\n- Without the generated map, code that compiles today still compiles.\n\n## Acceptance\nEach of these is a `tsc` error in an app that generated its types: a wrong object name; a wrong field in a `where`; a wrong field read from a record; a wrong key in an insert; a value that is no option of a select field. The docs state the known limit: a row built with a spread is not checked.\n\nNot here: `tsc` run by `os build` goes with #13718, because the plan leaves the default of `os build` for today's code unchanged.\n\n**If never done.** A misspelled field name in a hook is found by a user, or by a test that happens to run that line.\n**Acts on it.** This seat, first of the three.\n**Dedupe.** REST search, is:issue, open and closed: `HookContext generate types`, `ActionContext`, `ctx.api typed hook`: #18163 (closed, the untyped `ctx.api`) is the step before this one; no open card."
+}

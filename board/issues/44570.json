@@ -1,0 +1,34 @@
+{
+  "number": 44570,
+  "kind": "issue",
+  "title": "Moving a loose position into a package on SQLite never answers, and the whole server stops answering until a restart",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:27:01Z",
+  "updated_at": "2026-12-24T07:59:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44570",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\n## What happens\n\nAn administrator moves one loose position (one that belongs to no package) into a package, with `POST /api/v1/packages/:id/move-in`. On SQLite the request never answers. From then on every request that needs the database gets no answer either, for every user. The dry run of the same move answers `would_move`.\n\n## Measured, 2026-12-24\n\n| Build | Database | Item moved | The move | The next `GET /data/sys_user` |\n|---|---|---|---|---|\n| published 19.0.0 (npm) | SQLite | position | no answer in 15 s | no answer in 8 s |\n| published 19.0.0 (npm) | SQLite | permission set | 200 `moved` | 200 |\n| `main` 1afb2f924 | SQLite, first write after boot | position | no answer in 125 s | no answer |\n| `main` 1afb2f924 | SQLite, after a draft was saved and published | position | no answer in 125 s | no answer |\n| `main` 1afb2f924 | SQLite | flow, permission set | 200 `moved` | 200 |\n| `main` 1afb2f924 | PostgreSQL 16 | position | 200 `moved` in 0.8 s | 200 |\n\nOn `main` the server was watched for 160 s after the move and did not recover: other queries fail with \"Timeout acquiring a connection. The pool is probably full.\" The readings are on the test harness of `@objectstack/verify`, whose SQLite is the WebAssembly one. The native SQLite driver also has one connection by its code; it was not run.\n\n## Cause, read in the code\n\n1. The move saves every item that is not an object inside one `engine.transaction()` (`packages/metadata-protocol/src/protocol-package-move-in.ts`). On SQLite this transaction holds the only connection.\n2. A position saved straight to active announces itself and waits for the answer (`emitMetaItemPublished`, `packages/metadata-protocol/src/protocol-save.ts`). No other type does.\n3. The announcement becomes `metadata:reloaded`, and that hook waits for a schema sync of every object (`packages/objectql/src/plugin.ts`), which asks for a connection of its own.\n\nEach waits for the other. The duplicate and the unmanaged install save positions through the same door and are left out of the announcement by name; the move is not.\n\n## Acceptance\n\n- A loose position moves into a package on SQLite and the answer is `moved`; the next request answers.\n- The move announces after its transaction, once for the whole move, so that the holders of a renamed position are still carried.\n- A refused move of a position rolls back and announces nothing that did not happen.\n- A test on the default SQLite that moves a position, alone and beside a permission set, and then reads a record. It fails without the fix.\n- A look at the other callers that save a position inside a transaction; name them in the pull request, or say there is none.\n\n## Meanwhile\n\nOn SQLite, leave positions out of a move; other types move normally. If a server hangs this way, restart it. The move was not committed, so by the code nothing was moved; check the item after the restart.\n\nIf-never-done: customer-visible — one normal act of an administrator stops the server for everyone until a restart."
+}

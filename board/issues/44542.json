@@ -1,0 +1,31 @@
+{
+  "number": 44542,
+  "kind": "issue",
+  "title": "objectql: the engine opens a short transaction for three callers, and never reports a lost COMMIT as rolled back",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T04:47:57Z",
+  "updated_at": "2026-12-24T06:16:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44542",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ④ · Child of topic #32500 · Source: topic, milestone M4 (the maintainer approved the design and its task list on 2026-12-23).\nType: Feature · area:cloud\nBlocked-by: #44244\n\n## Problem\n#44244 gives the remote Turso driver a short write transaction that no caller can reach. Three things in the engine stand in the way:\n- The engine opens a transaction only where `driverSupportsTransactions` is true. That stays false on the remote arm (ADR-0119 D4-R2).\n- The begin/commit/rollback trio in `engine-scoped-context.ts`, which runs every sandboxed action body, finds its driver through `txDriver()`. On the remote arm that is `undefined`, so `commitTransaction` would skip the commit without an error: the action reports success and stores nothing.\n- All three commit sites turn any COMMIT error into \"rolled back\" and drop the work queued for after the commit. With a lost reply the data may be stored.\n\n## Expected\n- `supports.shortTransactions` in `DriverCapabilitiesSchema`, with its first reader. `TursoDriver` answers it from a constructor option, default false, remote arm only.\n- Three callers may open a short unit: `POST /batch`, `batchData` with `atomic: true`, `ctx.api.transaction`. Each names itself through an engine-internal entry, not through a key on the published `EngineTransactionOptions`.\n- An open ambient unit is joined, as today. Ordinary drivers behave as today.\n- Commit and rollback of the trio take the driver from the scope recorded for the handle. A handle the trio opened with no driver found throws.\n- The gate in `runAtomicBatch` becomes caller-specific. `updateManyData` and `deleteManyData` with `atomic` keep 501 on Turso.\n- One unit at a time per database and process, in a queue. A caller that has waited 8 s, or finds 10 waiting, is refused as busy. A pending first request is never aborted; if its caller was already answered, the unit is rolled back when it opens.\n- An unknown COMMIT outcome is its own error through all three sites. Settling it is the next card.\n- Error classes and ledger entries: `ERR_TRANSACTION_BUSY`, `ERR_TRANSACTION_TIME_LIMIT`, `ERR_TRANSACTION_ENDED` (409), `ERR_TRANSACTION_OUTCOME_UNKNOWN` (500). None answers 404, 405 or 501.\n\n## Acceptance\n- With the option off, every existing test passes unchanged and no caller gets a short unit.\n- With it on, against a local libSQL server: a sandboxed action that throws after two writes leaves nothing; one that finishes has stored both. The same for `ctx.api.transaction` with a callback, `POST /batch` and atomic `batchData`.\n- Sign-in, publish, restore and storage do not enter a short unit.\n- A dropped COMMIT reply reads \"unknown\" at all three sites.\n- Eleven callers at once: the queue holds, and the refused one is told busy.\n\n## Files\n`packages/objectql/src/engine-transactions-section.ts`, `engine-scoped-context.ts`, `transaction-errors.ts`; `packages/metadata-protocol/src/protocol-batch-data.ts`; `packages/spec` (driver capabilities, error ledger); `packages/drivers/driver-turso`.\n\nDedupe: #44244 (the driver part, does not open it to callers), #32481 (closed, the question).\nReader: the receipt card of this topic, and #44151 (HotERP)."
+}

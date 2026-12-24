@@ -1,0 +1,32 @@
+{
+  "number": 44630,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the access check says a row rule still applies beside View All",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:32:14Z",
+  "updated_at": "2026-12-24T07:34:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44630",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5HZHsurRJB6DhvKKRLrQrr)_\nPart of #42846\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在「访问总览」里用「查某个人能否访问」时，如果这个人有「查看全部」、同时又受行级规则限制，回答从「全部（查看全部）」改为「只有行级规则放行的记录」。\n- 为什么做：属于 19.1.0 发版测试发现的一批小问题；原来的回答说能看全部，实际测试成员在 19 张发票里一张也看不到。\n- 出错会怎样：只影响这句说明文字，不改任何人实际能看到或修改的记录，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nOne line of the batch card: \"Access Overview says all of them (View All) for a View All set with a row rule\" (QA record #42715, finding 1).\n\n- **View and export.** `reachSentence` returned at the View All bypass before it looked at the row rules. A new `rowRulesOf` reads the `rls` layer and the filter the server publishes for a read (`readFilter`), and the row rule is said first: \"only the ones the row rules let them see (they have View All, but the row rules still apply)\". A set is named only where the answer names one.\n- **The organization wall is not a row rule.** The `rls` layer reads `narrows` for it too. A filter that holds nothing but `organization_id` keeps \"all of them (View All)\" and the default sentence.\n- **Edit, delete and create.** The server publishes no filter and names no set for these, and the same `narrows` also stands for the platform's ownership floor, which does not stop a Modify All holder. So the answer adds a possibility: \"Row rules may leave fewer; choose a specific record to check it all the way down.\"\n- A read that a rule narrows with no set named (an object's own default row scope) no longer reads as the default visibility.\n- Texts are in `accessOverviewCopy.ts` (English and Chinese); no published key.\n\nThe case of #42628 (a set named on a plain read) and the record-level answer are unchanged.\n\n**Not in this pull request:** the JSON quotes in an action's preflight and result panels. The defect repeats in the app, but the contract says a missing `format` is `json`, so it needs a decision (reported on the card).\n\n## Tests\n\n- `ExplainAccessDialog.test.tsx`: 5 new tests in a new `describe`, with a control for View All without a rule and for the organization wall alone. On the base source 4 of them fail; the fifth is the control.\n- `packages/app-shell/src/views/setup/accessOverview/`: 5 files, 123 tests passed, after `main` was merged in. Type check of `@object-ui/app-shell`: exit 0.\n\n<details><summary>Undone one by one (ablation-replace, restored, git diff HEAD empty)</summary>\n\n- the published filter not read: 3 of 34 red\n- the organization wall not told apart: 2 of 34 red\n- the caveat on a write removed: 1 of 34 red\n</details>\n\n<details><summary>In the running showcase (fresh database, single organization)</summary>\n\n- Member with the contributor and auditor positions, invoices: reads 1 of 15 (their own); 14 edits by id answer 404.\n- Member with the contributor and operations positions, announcements (Modify All): `rls` reads `narrows`, and 2 of 2 edits answer 200. That is why a write says \"may\".\n</details>\n\n## Screenshots\n\nLight theme, Chinese interface, showcase with seeded data. Folder: `/mnt/project-files/seat-39410-12-22/em-build4/42846-dialogs/` (each `before-` has its `after-`).\n\n- 1440 wide, invoices, View, View All with a row rule: `before-desktop-view.png`, `after-desktop-view.png`\n- 390 wide, the same: `before-phone-view.png`, `after-phone-view.png`\n- 1440 and 390 wide, invoices, Edit: `before-desktop-edit.png`, `after-desktop-edit.png`, `before-phone-edit.png`, `after-phone-edit.png`\n- 1440 and 390 wide, announcements, Edit with Modify All: `before-desktop-modifyall-edit.png`, `after-desktop-modifyall-edit.png`, `before-phone-modifyall-edit.png`, `after-phone-modifyall-edit.png`\n- 1440 and 390 wide, unchanged answers, after only: `after-desktop-named-view.png`, `after-phone-named-view.png` (a named set), `after-desktop-viewall-only.png`, `after-phone-viewall-only.png` (View All alone)\n\nA change of wording in an existing dialog: the sentence wraps to a second line and nothing is clipped at either width; the layout is as it was.\n\n## Acceptance notes\n\n- With several organizations walled off from each other, every Edit or Delete answer on an organization's object carries the \"may\" sentence, because the server's answer does not tell the wall from a rule there. It is true, but it says less than it could.\n- Why no set is named: `explain-engine.ts` collects the sets for a read only when View All is not held (`!vamaEffective`), and never for a write (`rowRuleSetsApply`). On an ordinary object the read door keeps the row rules beside View All, so the first guard is too wide. When the server names a set there, this dialog names it with no further change.\n\n## Verification\n\nRead first:\n1. `ExplainAccessDialog.tsx`, `rowRulesOf`: when the answer is certain and when it is only possible.\n2. `ExplainAccessDialog.tsx`, `reachSentence`: the row rule now comes before the bypass.\n\nTwo-minute check: on a showcase, run `node scripts/qa/qa-fixture.mjs contributor-member --position showcase_auditor`, then Setup, Access Overview, \"Check if someone can access\", that person, Invoice, View. Expect \"only the ones the row rules let them see (they have View All, but the row rules still apply)\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d16eTNWqQc22YHxS2D\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D -->"
+}

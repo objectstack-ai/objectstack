@@ -1,0 +1,32 @@
+{
+  "number": 44608,
+  "kind": "issue",
+  "title": "The record page beside the chat keeps the old value after the assistant changed that record",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T06:37:59Z",
+  "updated_at": "2026-12-24T08:15:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44608",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ① a product defect, measured in the Console · Source: fleet (the developer of #44385, PR #44605)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: a record page with the chat drawer open beside it.\nIf-never-done: customer-visible — the assistant says that the change is done, and the page beside it shows the old value until it is loaded again.\n\n## 维护者速读\n- 是什么：打开一条记录，在旁边让 AI 助手改它的字段。助手说改好了，页面上还是旧值，要重新加载才变。\n- 影响：用户以为没改成，会再改一次，或者照旧值做决定。列表的同样问题由 #44385 修好。\n- 要你做什么：无，等分诊定级。\n\n## What happens\n\nOpen a record, open the chat drawer beside it, and ask the assistant to change a field of that record. The chat says it is done. The page keeps the old value until it is loaded again.\n\nMeasured in the CRM example in the Console, 1280 px, on the code of PR #44605 (which changes lists only): a turn that changed `company` of the open lead sent 0 reads from the page, and it still showed \"Old Company\". Picture: project folder `seat-39410-12-22/card-44385/evidence/followup-record-page-old-value.png`. The page answered the chat's HTTP routes itself (no AI service in the open repository) and wrote the record through the real data API.\n\n## Why it was not done with the list (#44385)\n\nThe read itself is one line: `useRereadAsked(notifyViewChanged, !!objectName)` in `ui/packages/app-shell/src/views/RecordDetailView.tsx`. Measured with that line: the new value shows, and a turn that changed nothing causes no DOM change in the page.\n\nBut it loses the assistant's change in one case. Start a turn, double-click the field, type, and let the turn write the same field. The page reads the record again under the open editor, `InlineEditSaveBar` takes `If-Match` from the record as it is now, and the save answers `200`: the draft goes over the assistant's value with no question and no notice. The full Edit form is safe (`409`, \"Save conflict\").\n\n## Wanted\n\n- After a turn, or an approved write, that changed the open record, the page shows the new value without a reload. A turn that changed nothing moves nothing.\n- A field edit open at that moment stays as typed, and saving it over a changed record asks the reader, as the list does.\n- One round of reads a turn; none in a hidden tab.\n\nOne way: give the record page an `OpenRowEditsContext`, let `FieldInPlaceEditor` (`plugin-detail`) call its `open(recordId)` when it opens and release it once its save has settled (not when the editor closes), and hold the read back until then. Both come with PR #44605. A version fixed when the editor opens is not enough on its own: going from one field straight to the next would then conflict with the reader's own save.\n\nCost to weigh: one refresh of the page is about ten requests (record, lock, approvals, three permission checks, page, field access, audit log, user), the same as after an action. A turn that changed nothing would send them too, unless the record is read first and the rest only when it differs.\n\n## Done when\n\nEach with a test that was red first, and seen in the browser: the new value shows; a read-only turn moves nothing; an open field edit survives, and its save meets the conflict question.\n\nDedupe: `record page stale after assistant`, `RecordDetailView chat turn`, `useRereadAsked`, `field edit overwrites assistant` (is:issue), read 2026-12-24: only #44385, which covers lists.\n\nBlocked-by: #44385"
+}

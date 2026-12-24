@@ -1,0 +1,31 @@
+{
+  "number": 44486,
+  "kind": "issue",
+  "title": "A stored action beside two switched-off apps is judged by one action per app, not by the object it is on",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:06:55Z",
+  "updated_at": "2026-12-24T03:29:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44486",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `actionKeyHoldersOf`, `packages/metadata-protocol/src/protocol-withheld-row-holder.ts`; reach: the metadata reads of an action) · Source: fleet (os-dev report 8013363725 on #43762, confirmed by reading in the contract review 8015081886)\nGrade (proposed): area:package · Bug · needs two switched-off apps that share an action name · rare → priority:p3\nRelated: #43762\nIf-never-done: customer-visible — an action the environment stored stays in the lists although every app it stands beside is switched off, or leaves them although one is on\n\n## What happens (by reading, not run)\n\nAn app may ship two actions of one name on two objects (#43762 keeps both). `actionKeyHoldersOf` asks which apps hold the name on the object of a stored action. It reads one action per app, the one the by-name read answers (`getArtifactItem('action', name, id)`). An app whose action on that object is the other of its two is not counted.\n\n## Expected\n\nAn app counts as a holder when any of its actions of the name is on that object: read them with `getPackageOwnActions` (new in PR #44384). Measure first, with two apps switched off and on, both orders.\n\nSize: S. Wait for PR #44384.\nBusiness reason: switching an app off takes what belongs to it out of sight, and nothing else.\nReader: the seat that claims the next card on switched-off apps.\nDedupe: searched (REST search, is:issue, open and closed) `actionKeyHoldersOf`; only #43762 is near.\n\n**Dedupe words:** actionKeyHoldersOf, disabled package, action, object, two actions of one name"
+}

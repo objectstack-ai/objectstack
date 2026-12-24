@@ -1,0 +1,33 @@
+{
+  "number": 44618,
+  "kind": "pull_request",
+  "title": "fix(service-automation): two flows of one name, each with its own webhook, both keep answering",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:08:22Z",
+  "updated_at": "2026-12-24T07:37:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44618",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #44498\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：两个应用包里有同名流程、各带自己的外部调用密钥时，两边现在都能正常接收调用。以前保存第二个流程后，两边都会停。\n- 为什么做：新增一个流程，不应该切断已经在用的外部连接。\n- 出错会怎样：最坏是这类同名流程又收不到调用；可以直接撤回。\n- 要您做什么：无。\n\n## What changes\n\nA package ships a flow with an inbound webhook, and a flow of the same name with its own webhook is saved in a package of another namespace. Both flows now register.\n\n- `engine-connector-doors.ts`: a flow registering under a name two packages hold is judged by the same rule whether one or both are registered already. Before, while only the first was registered, the second was judged by what the first one's package holds, and was refused.\n- Arming a webhook and every post still ask for the flow's own package. No address, method or signature rule changes.\n\n## Why\n\nThe save answered `200`, but both webhooks answered `401` at every address, also after a restart, and deleting the second flow did not bring the first back at once.\n\n| State | Before | After |\n|---|---|---|\n| Both flows, each with its own secret, either order, live and restarted | both `401` | each answers at its namespace address with its own secret |\n| Second flow deleted | first stays `401` until a restart | first answers at once |\n| Other flow's secret, a wrong one, none | `401` | `401` |\n| Bare address while two packages hold the name | `401` | `401` (ADR-0150 D5) |\n| One flow alone; a customized shipped flow; an installed second flow; a second flow with `config.secretRef` | answers | unchanged |\n\n## Verification\n\n- New: 13 unit cases and 4 over HTTP (real boot, SQLite on disk, restarts). With the change taken away 5 and 3 of them fail.\n- service-automation, whole suite: 335 files, 5381 tests. Dogfood, 12 files on hooks, flow credentials and flow names: 145 tests. All pass, taken at `a530fbefef`, before the merge of `main` (no conflict; `main` changed none of these files).\n- Type checks and eslint exit 0; the derived gates exit 0, except `check-empty-changeset --correction-only` (does not apply), and three not measured locally: `check:dual-build-cjs-loads` (needs a full build), `check:changeset-gate-self-tests` and the self-test of `check-adr-0087-registration` (time limit).\n\n## Acceptance notes\n\n- A flow saved with a webhook and no secret is refused by the save (`422`), before and after. A flow the engine refuses for another reason is still saved with `200` and only a server log line; that needs the save door to ask the engine first and is not in this pull request.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

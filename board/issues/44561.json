@@ -1,0 +1,36 @@
+{
+  "number": 44561,
+  "kind": "pull_request",
+  "title": "fix(automation)!: a batch goes on only past an item it could read",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:13:54Z",
+  "updated_at": "2026-12-24T06:45:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44561",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsSBYqEtoqHEWhff7chfTMwZ)_\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no published skill states what a resume at a `map` step answers; `content/docs/automation/flows.mdx` carries the rule and is updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：平时没有变化。数据库读不出来的那一刻，继续一个停在「逐项处理」（`map`）步骤上的批量流程会被拒绝，什么都不改，数据库恢复后把同一个请求再发一次即可。\n- 为什么做：批量流程只能越过它读得到的那一项。\n- 出错会怎样：调用方收到 503 或 409，流程仍停在原处；改动可以直接撤回，不改已有数据。\n- 要你做什么：检查和复审都通过后，请在 GitHub 上批准这个 PR，合并队列需要你的批准。\n\n## What changes\n\nA run parked on a `map` step goes on only past an item it could read.\n\n- **One judgement on a chain that was read.** `refuseTakenPause` (`run-resume.ts`) reads the chain of a `map:` pause with the strict walk, `resolveSuspensionChainForCancel`, and judges it with `judgeSuspensionChain`, the same judgement the gate at the door uses.\n- **A link that cannot be read** answers `STORE_UNAVAILABLE`. **An own pause that has changed since it was loaded** answers `RESUME_IN_PROGRESS`, as a lost claim does. In both cases nothing is taken, and the same resume can be sent again.\n- **A batch that another flow called** answers the same way through the calling run: both stay parked.\n- The ordinary paths are unchanged: an item that ends and hands its result up, a still paused item (`RESUME_CHILD_PENDING`), and a cancelled item, which keeps its marker in its slot. No store read is added.\n- `flows.mdx` gains one sentence, and the docblock of the strict walk names both of its callers.\n\n## Why\n\nA `map` step records each item it passes, so the run needs that item's state before it goes on.\n\n## Verification\n\n- `map-cancelled-item-resume.test.ts`: 18 of 18. Four of the new cases let every single store read of a resume, and every pair of them, fail in turn: item paused or cancelled, batch resumed by its own id or by the run that called it. A refused resume leaves the store's content as it was, and the same resume lands once the store answers. All four are red with `run-resume.ts` and `engine-suspension.ts` of `main`. Two more change the batch's own pause between the reads of one resume: only the pause that was loaded is taken.\n- `@objectstack/service-automation` in full, four shards, with `main` at 383c7f245 merged: 338 files, 5437 tests, all pass. `typecheck` passes.\n- Gates, before that merge: 100 of the 106 families `dispatch-gates.mjs --commands` derives are green here, and `check-empty-changeset --correction-only` answers that no existing changeset is corrected, which is the case.\n- NOT MEASURED, left to CI: `check:query-options-erasure`, `check:changeset-gate-self-tests`, `check-adr-0087-registration --self-test` (slow here), `check-plugin-teardown-shape --self-test` (shallow clone), `check:skill-examples` and `check:dual-build-cjs-loads` (need every package built).\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/map-cancelled-item-resume.test.ts`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes on the touched files.\n- [x] 4. One branch, one pull request; `main` at 383c7f245 is merged in.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTq4DmSbADzQyEc8Dd\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTq4DmSbADzQyEc8Dd -->\n"
+}

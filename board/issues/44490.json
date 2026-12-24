@@ -1,0 +1,33 @@
+{
+  "number": 44490,
+  "kind": "pull_request",
+  "title": "fix(runtime): a flow the stack itself ships is reached at the stack's namespace",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T03:09:18Z",
+  "updated_at": "2026-12-24T08:15:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44490",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\n\nFixes #44415\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：由多个包组成的应用，它自己带的流程现在可以用「命名空间 + 流程名」调用。以前这个地址一直报错；别的包有了同名流程后，就没有任何地址能调到它。\n- 为什么做：流程由谁提供，地址规则都应该一样。\n- 出错会怎样：这类流程的新地址会失败，原来的短地址不受影响；可以直接撤回。\n- 要您做什么：无。\n\n## What changes\n\nA stack with `packages[]` can hold flows at its own top level. They are registered under the stack's own id, which has no package record, so no namespace address reached them.\n\n- `SchemaRegistry#getNamespaceAddressOwners(namespace, item?)` (new, read-only): the packages of the namespace, then each stack that declares it for its own items. Asked for one item, it leaves the stacks out where a package of the namespace holds the name, a disabled package included. `getNamespaceOwners`, which the install rules read, is unchanged.\n- The `/automation` address reader, the hosted inbound hook and the mounted inbound hook read it for the item they are asked for. The rule is in the registry because the hook doors hand an owner list to the engine's and core's judges, which cannot tell a stack from a package.\n- The connection door shares the address reader, so a connector the stack holds itself is reached the same way.\n- The bare address and `_env` keep their answers.\n\n## Why\n\nADR-0150 D5 gives a flow name that two packages hold one lasting address: its namespace. For a stack's own flow that address answered `404` (`409` when one of the stack's packages shares the namespace).\n\n| Address of the stack's own flow | Before | After |\n|---|---|---|\n| `/automation/NS/FLOW`, `/trigger`, `/runs`, `/toggle`, `/automation/trigger/NS/FLOW` | 404 or 409 | 200 |\n| `/automation/hooks/NS/FLOW/HOOK_ID` | 401 | 202 |\n| bare, one holder / two holders | 200 / 409 | unchanged |\n\nNothing that answered is refused. Where a boot finds one name in the stack and in a separate package of its namespace, every address above, the connection address and a tool record bound to that package's flow serve the package's item, as before. While that package is disabled they refuse, as before.\n\n## Verification\n\n- New: 8 registry cases, 10 over HTTP, 1 trigger-api case, 3 dogfood cases (real engine, live install, restart).\n- The answers in the shared-namespace state were taken on the base commit and on `153ab1cb8b`, on a real boot, in six states (live, after a restart, switched off, disabled, enabled again, withdrawn): identical.\n- With the shared-name rule taken away, one case fails in each of objectql, runtime and dogfood; with a door not asking per name, one or two fail.\n- Related suites pass: objectql 971, runtime 1432, trigger-api 75, service-automation 10, core 4, dogfood 3 (at `153ab1cb8b`, before the merge of `main`, which had no conflict).\n- Type checks and eslint exit 0. Of 85 derived gates 83 exit 0; `check-empty-changeset --correction-only` does not apply; `check:type-check-debt` is not measured (timed out locally).\n\n## Acceptance notes\n\n- Doors with the same gap for a stack's own item, not in this pull request:\n  - `/actions`, which also needs the install to refuse an object named like the stack's namespace, or a bare action call with a record id could be read as an address (#44492);\n  - `/meta/flow/NS/NAME` (#44492);\n  - the declared-webhook switch, `/security/_activation/webhook/NS/NAME`;\n  - the tool record door: it finds no package record for a stack, so a flow name that is shared goes to the bare address and answers `409`, although a namespace address now exists.\n- A name that one of the stack's own packages declares too is that package's flow.\n- Two ordinary packages of one namespace that hold one name still answer `409` naming both, as before.\n- When the other package stops shipping the name or is uninstalled, the stack's own flow answers at the address.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->"
+}

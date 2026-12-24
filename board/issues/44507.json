@@ -1,0 +1,34 @@
+{
+  "number": 44507,
+  "kind": "pull_request",
+  "title": "feat(service-automation): today() in a flow is the organization's day",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T03:47:24Z",
+  "updated_at": "2026-12-24T07:44:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44507",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #44135\n\nClause-②: yes (widening)\nMetadata-protocol: semantic\nSkills-docs: none — the skills teach `today()`, `daysFromNow()` and `daysAgo()` without naming whose day they are, and their flow examples mean the organization's day\nChangeset-correction: .changeset/42999-bare-day-in-organization-zone.md — this PR makes its last exception false; it now reads: \"`today()` in a flow's conditions and CEL value envelopes names that day too (#44135).\"\n\n## 维护者速读\n流程表达式里的 `today()` 以前取 UTC 的“今天”，现在取组织时区的“今天”，和同一流程筛选条件里的 `{today}` 一致。\n时区是 UTC 的组织没有变化；要保留 UTC 日期，改写成 `isoDate(now())`，升级说明里有对照表。\n最坏情况：每天在两边日期不同的时段运行的流程，升级后第一次会漏掉或重复一天；对方要 UTC 日期的外部系统，每天有几个小时会差一天。\n改了 ADR-0053 的说明，需要治理审批；另一半 #44462 已合并。\n\n## What changes\n\n- `today()`, `daysFromNow(n)` and `daysAgo(n)` in a flow's CEL name the day in the organization's effective time zone: its own setting, else the deployment's default. This covers start, edge and decision conditions and every CEL value envelope.\n- A run asks the engine's own step for the zone (`CONTEXT_TIMEZONE_SLOT`, #43902), as the system in the run's organization, when it starts and again on each resumed segment. A run with no user reads the organization's day too.\n- `AutomationContext.timezone` carries it. The engine sets it; no request body does.\n- `POST /api/v1/automation/_record-starts` judges a start condition in the caller's zone, as the save does.\n- A screen field's `visibleWhen` keeps the UTC day at submit (`refuseInvalidScreenInput`). The browser judges it with no zone, and a server that read another day would demand a field the user was never shown.\n- With no such step, or an effective zone of UTC, a flow answers as before. If the step throws, the run uses the UTC day and logs a warning.\n- ADR-0053 has dated amendments: the flow row and the scheduled-job row of Phase 2, and D-D1 item 16.\n- The refusal of a `{TODAY()}` macro (`flow-value-slot-template.ts`) said `isoDate(today())` is on the UTC calendar. It now says whose day each spelling names.\n- The unreleased changeset and semantic entry of #43902 said `today()` in a flow is the UTC day. Both are corrected.\n\n## Why\n\nThe CEL functions are documented as days of the business time zone, and a flow gave them no zone. In Asia/Shanghai a flow that ran at 01:00 took yesterday for today, while `{today}` in a filter of the same flow already named the right day.\n\nA flow that runs daily in the hours where the two calendars differ shows the change once, at its first run after the upgrade: ahead of UTC it passes over one day, behind UTC it names one day twice. The changeset and the semantic entry `flow-cel-days-in-the-organization-zone` say so.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run src/flow-time-zone.test.ts`.\n\nRead first: `seedTimezone` in `packages/services/service-automation/src/engine-evaluation.ts`, then `celScope` in `dag-traversal.ts`.\n\n- `flow-organization-day.dogfood.test.ts` (4 passed): a real boot with the zone set through the settings door. It covers runs as a member, as the system and for nobody; a start condition fired by a member's write and by a system write; the preview; and a run parked at a screen while the setting changes.\n- `flow-time-zone.test.ts` (12 passed): each function, the fallback to UTC, a resolver that throws, a resumed segment, a submit that leaves out a field the browser hid (red with the run's zone in that check), and the spellings the upgrade note gives for keeping the UTC day.\n- Ablation: with `celScope` passing no zone, 6 of the 10 cases of the first commit and 3 of those 4 go red.\n- `@objectstack/service-automation`: 5348 passed in 334 files, with the submit fix in.\n- `packages/spec` `src/automation` and `src/migrations`: 2260 passed at the second commit. Its repository-wide project (`test:repo`): 1815 passed at the last commit. The runtime preview file: 13 passed.\n\n<details><summary>Gates</summary>\n\nAt the first commit `dispatch-gates.mjs --commands` derived 135 commands for the diff, and all exit 0. `check:facade-delegation-only` was red once there, because `engine.ts` stood 9 lines over its ceiling; the new method's contract is now on `FlowEvaluation#setTimezoneResolver`.\n\nFor the files changed since, it derives 126 commands, and 125 exit 0. `check:changeset-gate-self-tests` ran over the local time limit beside the others: two of its three self-tests passed in that run, and the third passes on its own. The two `check-empty-changeset` forms are given this body, whose `Changeset-correction:` line they read. The last two commits change only the ADR note, two changesets and one docblock; the ADR, citation, registration, changeset, doc-authoring and docblock-anchor gates were run on them.\n\n</details>\n\n## Acceptance notes\n\n- #44462, the other half of the card, has merged. The ADR's scheduled-job note describes what it does.\n- `today()` is still the UTC day in three expressions, which the ADR note, the changeset and `flows.mdx` name: the condition on an AI agent's record trigger (#44509), an approval step's `expression` approver (#44541), and a screen field's `visibleWhen` (#44540), where the browser and the server have to change together.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBEMcXMqDnAb5JFYY4\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBEMcXMqDnAb5JFYY4 -->\n"
+}

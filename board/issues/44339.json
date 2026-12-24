@@ -2,7 +2,7 @@
   "number": 44339,
   "kind": "pull_request",
   "title": "fix(metadata-protocol,app-shell): a duplicated package's flows that start by themselves arrive switched off, and the answer names them",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -20,10 +20,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-23T20:57:11Z",
-  "updated_at": "2026-12-24T01:12:04Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-24T02:32:30Z",
+  "closed_at": "2026-12-24T02:32:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T02:32:27Z",
   "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/44339",

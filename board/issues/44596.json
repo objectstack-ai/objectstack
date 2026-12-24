@@ -1,0 +1,37 @@
+{
+  "number": 44596,
+  "kind": "pull_request",
+  "title": "fix(runtime): ctx.api.transaction in a job body opens a database transaction",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:14:35Z",
+  "updated_at": "2026-12-24T07:41:55Z",
+  "closed_at": "2026-12-24T07:41:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:41:54Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44596",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoHMPQWgPMqbYcAU34VvgUWK)_\n\nFixes #44521\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：定时任务的脚本把几次写入放进一个事务后，中途出错会全部撤回，不再留下前一半。两台服务器同时抢一条记录时，后来的会等前一个做完。\n- 为什么做：HotERP 的预留、计划和设备任务要一起写多条记录，现在失败会留下半截数据；而且下个版本里，要求\"必须有事务\"的任务会直接停掉。\n- 出错会怎样：任务在事务里会占住数据库连接，和操作脚本一样，写得久就让别人多等；事务里写到别的数据源会被拒绝。能直接撤回。\n- 要你做什么：无\n\n## What changes\n\nA job body's api was built from its execution envelope alone and answered `object()` only, so `ctx.api.transaction` found no `beginTransaction`. Nothing was opened, a throw kept what was written, and `{ require: true }` was refused on every database.\n\n- `buildSandboxApiSource` (`body-runner.ts`) now hands on the engine's scoped context for that envelope, whole, as a hook and an action already get it. The job keeps `{ isSystem: true, tenantId }` inside the transaction, and the refusals of a body's api (stored metadata, permanent delete) wrap the transaction's context as well.\n- The fix sits there rather than in the job's own builder because one other caller had the same gap: an action that host code runs through `engine.executeAction` with an execution context and no api.\n- The worker needed no change. Its host side already served begin, commit and rollback, and rolls back what a stopped run left open.\n- A body that gets no transaction and did not ask for one with `require` is told so by one `warn` line. It says it once for each body, since a hook may run for every record of a large write; a job on its worker says it once per run.\n- A run that ended while its begin was still waiting for a connection got that connection later and never gave it back. On the server's own thread, that is every action and hook, and a job where no worker can start. It is now rolled back when it comes.\n\n## Behaviour to know\n\n- Inside a job's transaction, a write to an object on another datasource than the default is refused, as in an action body. Until now it ran, because there was no transaction.\n- A job holds a connection while its transaction is open. On SQLite there is one, so everybody else waits.\n\n## Tests\n\n`job-body-transaction-44521.integration.test.ts`: a real engine and driver, on SQLite and on PostgreSQL where `OS_TEST_POSTGRES_URL` names a server, each on the job's worker thread and on the server's own thread.\n\n- Commit under the system envelope and the job's organization, also with `{ require: true }`.\n- A throw leaves no row, with and without `require`.\n- A conditional write makes a second server wait, and only one of the two gets the row. On PostgreSQL that is a second engine with its own connections; on SQLite the same engine asks again, since a second one would block the test's own process.\n- A driver with no transactions: `require` refuses before a write, and without it the rows stay and one line says so.\n- A job stopped by its time limit inside the transaction, or while it waits for a connection, leaves no row and no open connection.\n\nWith the old api source, 29 of the 33 cases that run fail. Without the late give-back, the last case fails on the server's own thread.\n\n## Acceptance notes\n\n- Known limit: a job cut by its time limit while a statement of its transaction waits for a row lock ends only when that lock is released (measured: limit 0.5 s, lock held 3 s, ended after 3.1 s). It leaves no row and no connection. An action behaves the same.\n- NOT MEASURED: MySQL, and two servers in two processes.\n- The PostgreSQL half does not run in CI: the live-database job selects other files of this package by name. It ran locally on 16.16.\n\n## Verification\n\nOn `main` at 383c7f24, with every dependency of the runtime rebuilt:\n\n- The new file on SQLite and live PostgreSQL 16.16: 33 passed.\n- `src/sandbox`, `src/action-execution*` and `app-plugin.jobs.test.ts`: 71 files, 999 passed, 2 skipped.\n- `tsc --noEmit` exit 0; ESLint clean on the changed files.\n- Of the 77 derived gates, 75 pass. `check-empty-changeset --correction-only` answers 1 and does not apply here; `check-plugin-teardown-shape --self-test` answers 3, NOT MEASURED.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibve7jy1gzpvG6qPZau\n"
+}

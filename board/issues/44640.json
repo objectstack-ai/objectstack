@@ -1,0 +1,33 @@
+{
+  "number": 44640,
+  "kind": "pull_request",
+  "title": "fix(ui): Studio's menus, lists and tables follow the reading direction (#44164, part 5)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:58:15Z",
+  "updated_at": "2026-12-24T07:59:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44640",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5i3C4pfSbMGm9kTTiGkAME)_\n\nPart of #44164\n\nClause-②: no\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-uc4zb7`\n\n## 维护者速读\n- 用户能看到什么变化：界面语言是阿拉伯语时，应用设计器和元数据页面的菜单图标、搜索框、折叠箭头站到正确的一边，权限矩阵的表头和内容对齐。\n- 为什么做：这些地方写死了左右，阿拉伯语从右往左读，图标、对勾和说明就站错了边。\n- 出错会怎样：只影响显示，可以直接撤回；英语界面改前改后截图逐像素相同。\n- 要你做什么：无\n\n## What changes\n\nThe fifth part of the card: Studio and the metadata admin in `@object-ui/app-shell`. Class names only.\n\n- Icons of the item, flow and permission set menus, of the palettes and of the buttons: `mr-*` to `me-*`. Counts, types and hints at the far end: `ms-auto`.\n- Magnifier of the package list: `start-*` with `ps-*`.\n- Arrows of closed groups and of a package move: `rtl:rotate-180`.\n- Table heads and rows: `text-left` to `text-start`, dividers `border-l` to `border-s`.\n- A note in a line of text, such as an API name after a label, gets `[unicode-bidi:isolate]` beside its `ms-*`. Two left-to-right texts side by side are one run in a right-to-left page, and without the isolate the gap falls on the outer edge.\n\nSides left as they are, on purpose:\n\n- `PermissionMatrixEditor.tsx`, the pinned columns (`sticky left-0`, `right-0`, `left-12`): the pane measures `data-scrolled-x` from the left. Turning them is a change of the pane, not of a row.\n- `DataPillar.tsx`, `border-l-0`: it takes back the `border-l` of `StudioInspector`, which this card does not name.\n- `previews/flow-canvas-parts.tsx`: a canvas with left-to-right coordinates.\n- `DatasourceResourcePage.tsx` and `AgentBatchPanel.tsx` are in other cards' claims. They go into the last part.\n\n## Tests\n\n- `rowsReadingDirection.studio-44164.test.ts`: the changed files hold no left or right side but the pinned columns, and the isolated notes are counted.\n- Four tests follow the new class names. They also load what the components load on demand before their cases, as `check:test-source-alias` asks of an edited test.\n- The 327 test files that name a changed component pass. ESLint passes. Type check and full suites are left to the checks on this PR.\n\n## Screenshots\n\nBefore and after, at 390 and 1280 px, in Arabic and English. Taken in the console on the showcase app: package list, permission matrix and its menu, the tabs menu of an object, the menu of a flow. Files are in the project folder, `seat-39410-12-22/card-44164/shots/part5-studio/`. The English pictures are pixel for pixel the same before and after.\n\n## Acceptance notes\n\n- In Arabic the matrix's first and last columns do not stay in view while it scrolls. It was so before. Reported to the seat.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyNYscKiQCp8d3CSCj\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyNYscKiQCp8d3CSCj -->\n"
+}

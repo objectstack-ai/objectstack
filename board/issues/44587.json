@@ -1,0 +1,37 @@
+{
+  "number": 44587,
+  "kind": "pull_request",
+  "title": "fix(runtime): list_actions lists a flow's list input as an array and its object input as an object",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:52:11Z",
+  "updated_at": "2026-12-24T07:03:35Z",
+  "closed_at": "2026-12-24T07:03:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:03:34Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44587",
+  "body": "Fixes #43314\n\n## What changes\n\nA flow action that declares no `params` lists its flow's inputs over MCP. An input of type `list` or `object` that no screen field collects was listed as `string`. The run takes the value as it is sent, so an AI caller that followed the listing sent text, and the flow failed.\n\n- `list_actions` now lists such a `list` input as `array` and an `object` input as `object`. What the list or the object holds is not described, because a flow variable does not declare it.\n- `FlowInputParamSummary` and `McpActionParamSummary` can now carry the type word `'object'`.\n- The comments that recorded the old limit are corrected.\n\nUnchanged: an input that a screen field with a type collects is listed by that field's type, which is also what the run checks a screen answer against. An action's own declared `params` are read as field types, as before.\n\n## How\n\n`list` and `object` are words of a flow variable's type and of no field type. They are read in a small function beside `summarizeFlowInputParams`, and `jsonTypeOf` is not touched, because declared action params go through it too.\n\n## Verification\n\n- Reproduced first on a booted showcase through `/mcp` (scratch run, not committed): a flow action with no `params`, whose flow loops over a `list` input and reads a key of an `object` input. Before, both inputs were listed as `string`. Sending text for the list answered `FLOW_FAILED` with \"collection evaluated to a string, not a list\", and sending a real list with text for the object answered `FLOW_FAILED` with \"No such key: prefix\".\n- After, the inputs are listed as `array` and `object`, and the call built from the listing completes with the expected outputs.\n- New tests: all five documented variable types, a collecting screen field with and without a type, a declared param as control, and the same two rows through the MCP bridge.\n- `@objectstack/runtime` full suite: 784 files, 18519 tests passed, 42 skipped, 0 failed. `@objectstack/mcp` full suite: 91 files, 1747 tests passed, 0 failed. `typecheck` passes in both packages, and ESLint passes on the changed files.\n- Those full runs were on `64f9f30f`. After the rebase onto `383c7f24`, which touches none of these files, the changed test files, the MCP action tool tests, `typecheck` and ESLint passed again.\n- The local gates `dispatch-gates` lists for this diff pass, with these exceptions. Left to CI: `check:dual-build-cjs-loads` and `check:published-readme-exports` need more packages built, `check:changeset-gate-self-tests`, `check-comment-mask-corpus` and `check-issue-citations --census` ran past my 200 s limit, and the gates that read a pull request had none yet. `check:fetch-history` failed one self-test case here (\"healthy clone reads an older blob on demand\"), which no file in this diff feeds. The checker self-tests were not run.\n\n**Left for cloud.** The in-app assistant reads the same function. `flowInputSchema` in `packages/service-ai/src/tools/action-tools.ts` gives every `array` row `items: { type: 'string' }`, so at the next pin a `list` input would be offered as a list of texts there, even where the flow expects a list of objects.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` is not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (run on the changed files).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Lint and tests ran on the changed files and packages, not on the whole repository.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Dkz4rtsdq3GJft9Tze\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->\n"
+}

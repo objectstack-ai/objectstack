@@ -1,0 +1,32 @@
+{
+  "number": 44551,
+  "kind": "issue",
+  "title": "driver.zod.ts lockRows comment still says a predicate delete is the engine's only sender",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "documentation",
+    "domain:spec",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-24T04:58:34Z",
+  "updated_at": "2026-12-24T07:20:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44551",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ② (named by the dev report of #44389, draft PR #44548)\nSource: #44389 dev report 8021148912\nIf-never-done: wrong-guidance — a driver author reading the contract thinks only predicate deletes ask for row locks and leaves updates unlocked\n\n## 维护者速读\n- **问题**：#44389 之后，条件批量更新也会在加锁下重读匹配行；但驱动契约里 lockRows 的注释还写着「引擎唯一的调用方是条件删除」。\n- **做完的判据**：注释写明条件更新与条件删除都会请求行锁。\n\n## What\nThe `supports.lockRows` doc comment in `packages/spec/src/data/driver.zod.ts` says the engine's one sender is a predicate delete. After #44389 (PR #44548) a predicate update with several matched rows also re-reads the ids under the lock. Comment only.\n\n## Direction\nName both senders in the comment. The file is held by sunhaolin's #44246 (PR #44383); edit after it lands.\n\nBlocked-by: #44389"
+}

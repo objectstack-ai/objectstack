@@ -1,0 +1,33 @@
+{
+  "number": 44585,
+  "kind": "issue",
+  "title": "os validate accepts a null test written as isBlank(record.?field), and the rule then stops the save",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:51:36Z",
+  "updated_at": "2026-12-24T07:20:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44585",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① a public door says yes to a rule that then stops a save, measured by the developer of #44269 (report 8021058925) with the lint and the rule evaluator · Source: fleet\nType: Bug · area:build · Suggested-grade: p3 (the optional spelling is rare; it loses no data, it refuses a write)\nIf-never-done: customer-visible — a validation rule that passes every check stops people from saving a record whose field is empty.\nreach: `os validate`, `os build` and publish, for a rule that tests a field with `isBlank(record.?field)`.\nDedupe: `isBlank optional read null guard lint`, `record.? nullable`, open and closed: #44269 credits the plain spelling only and names this one as out of scope.\nReader: the seat that takes area:build cards for `packages/lint`.\n\n## 维护者速读\n- 是什么：校验规则用一种少见写法判断字段为空时，检查说没问题，用户保存空字段的记录却会被挡住。\n- 影响：规则作者以为写对了，使用的人存不进去。\n- 要你做什么：无。\n\n## What happens\n- `!isBlank(record.?a) && record.a > 1`, `a` empty: no finding, and the write is refused with `no such overload: dyn<null> > int`.\n- `when: !isBlank(record.?inv)`, `then: record.inv.n == 'x'`, `inv` empty: no finding, and the write is refused.\n\n## Cause\n`fieldOf` in `packages/lint/src/validate-null-guards.ts` reads `.?` as a plain read. The optional value itself is not blank, so the test is true for an empty field. PR #44546 adds the switch `plainReads` and uses it at one site.\n\n## Expected\nThe optional spelling proves nothing at any site, and the finding names the plain one. This refuses more than today: a declared narrowing, so it owes a contract review and a person's approval. Measure first how many shipped rules use it.\n\nSize: XS.\nBlocked-by: #44269"
+}

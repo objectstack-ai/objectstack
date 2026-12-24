@@ -1,0 +1,37 @@
+{
+  "number": 44480,
+  "kind": "pull_request",
+  "title": "fix(driver-turso): on remote Turso an object that drops its external block stops reaching the old table when its DDL fails",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:53:03Z",
+  "updated_at": "2026-12-24T05:04:37Z",
+  "closed_at": "2026-12-24T05:04:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T05:04:35Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44480",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43956\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:远程 Turso 数据源上,对象去掉外部表声明后,如果建自己的表失败,新记录不再悄悄写进原来的外部表;读写都落在对象自己的表名上(没有表时数据库会拒绝写入)。\n- 为什么做:数据专区;本地路径在 #43780 已修好,远程 Turso 的三个同步入口还没有。\n- 出错会怎样:只影响远程 Turso 上\"先绑定外部表、再去掉\"的对象;建表成功时行为不变。改动可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`TursoDriver`'s three remote schema doors (`syncSchema`, `initObjects`, `syncSchemasBatch`) replaced an object's table binding only after their DDL succeeded (`completeRemoteSchemaSync` → `registerRemoteFieldMetadata` → `registerExternalObject`). When the DDL failed, the earlier external binding stayed, and `remoteTableFor` kept sending reads and writes to the old external table, with no error on an insert.\n\n- `turso-driver.ts`: a private `bindRemoteObjectsToOwnTables(objects)`, called by all three doors right before their DDL, after the schema-mode gate and the rename refusal (so a refused call still changes nothing). For an object bound somewhere other than its own table (another table, a schema or a column map) it runs the same `registerExternalObject({ name, fields, tenancy })` call the post-DDL step runs, which releases the old binding first (`releaseExternalBinding`, #43047 / #43780) and binds the object to its own name.\n- An object with no such binding is not touched, so a first sync whose DDL fails still registers nothing (the existing pin in `turso-remote-batch-door-registration.test.ts` holds unchanged). The object is not recorded as a table this driver created before its DDL succeeds, so the paging tie-breaker and the backfills are unchanged.\n- With the DDL succeeding, the post-DDL registration runs the same call again and its release deletes nothing: behaviour is unchanged.\n- No `@objectstack/driver-sql` change: no new export and no `sql-driver.ts` line (the card's two alternatives are not needed).\n\n## Tests\n\nNew `src/turso-43956-remote-external-release.test.ts`: a `libsql://` driver with an injected `@libsql/client` over a `file:` database holding the external table `custx`, the object `fed_cust` bound to it, then each door synced without the `external` block.\n- DDL fails (a view named `fed_cust`): the binding is the object's own name; `create`, `updateMany` and `deleteMany` are refused by the database, and `custx` is unchanged.\n- DDL succeeds: reads and writes go to the own table, `custx` is untouched.\n\n<details><summary>Readings at 2d4caed85 (main 815d00e43)</summary>\n\n- New file: 6 passed.\n- Ablation (helper made a no-op, tests kept): 3 failed, 3 passed. Red: the three DDL-fails cells; green as controls: the three DDL-succeeds cells.\n- `@objectstack/driver-turso` full suite: 113 files passed, 1 skipped; 2784 tests passed, 36 skipped.\n- `@objectstack/driver-turso` typecheck: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- In flight on `turso-driver.ts`: #44246 (PR #44383, its only hunk there is the capability bits near line 2012) and #43735 (PR #44470, which does not touch the file). This PR's hunks sit near the remote doors and their post-DDL helper, with no textual overlap.\n"
+}

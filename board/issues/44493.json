@@ -1,0 +1,36 @@
+{
+  "number": 44493,
+  "kind": "pull_request",
+  "title": "fix(console): the first-run checklist bar gives each step its own line where one line does not fit",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T03:12:55Z",
+  "updated_at": "2026-12-24T04:28:26Z",
+  "closed_at": "2026-12-24T04:28:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T04:28:24Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44493",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5HZHsurRJB6DhvKKRLrQrr)_\n\nFixes #44400\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在手机或较窄的窗口上打开首页时，「完成初始设置」现在第一行是标题和关闭按钮，下面每个步骤各占一行、按钮在行尾；以前步骤名称一个字一行，还压在按钮下面。\n- 为什么做：这是新客户的管理员第一天在手机上最先看到的内容，之前读不清。\n- 出错会怎样：最多是这一条的排版不合适，不影响任何设置和数据，可以直接撤回；1440 宽的中英文界面与原来逐像素相同。\n- 要你做什么：无。\n\n## What changes\n\nOnly the one-line branch of `FirstRunChecklist.tsx`, by layout classes; no text, no script width, no second copy of the bar.\n\n- **Narrow bar:** a two-column grid. The title with its count and the close button share the first line. Each step has its own line, with its button at the end. \"Show completed\" is last.\n- **Wide bar:** the wrapping row as before.\n- **Where it changes:** a container query on the bar's own width, `@5xl` (1024px), as other screens of the app do. The longest English bar needs about 1027px for one line. A first try at `@3xl` (768px) still squeezed the English, German, French and Russian names in a 784px bar.\n- **Finger targets:** the step buttons are `h-11 sm:h-7`, as the app's other small buttons are; the close button and \"Show completed\" are 44px high below `sm`.\n- **Right to left:** the bar's side paddings are logical now. In Arabic the two were swapped, so there the bar's content moves by 10px at 1440 too.\n\n**Tab order.** The DOM order is unchanged: steps, \"Show completed\", close. On a narrow bar the close button is placed on the first line by the grid, so it is seen there and reached last. That is what the app's dialogs do with their X, and it keeps the first Tab on the first step. A test pins this order.\n\n## Tests\n\n- `FirstRunChecklist.test.tsx` (two new cases) and `firstRunChecklistKeptAnswers-42699.test.tsx`: 159 passed. `ui/scripts`: 5282 passed, 2 skipped. `type-check` of `@object-ui/console`: exit 0. ESLint on the two files: 0 errors, and one warning on a line this change does not touch.\n- Ablations, one at a time, restored to an empty `git diff HEAD`: the list as a wrapping row again, 1 of 125 fails; no `@container` on the wrapper, 1 of 125 fails. Both red in the new layout case.\n\n**The real layout, read in Chromium** from the running console, before the merge of `main` (which does not touch this file). \"Covered\" counts the step names whose text boxes meet a button or the \"Optional\" mark. The bar shows at most two steps; with three left the full card is drawn, as before.\n\n| Width | Language | Steps left | Before: lines per name, covered, bar height | After |\n|---|---|---|---|---|\n| 390 | zh | 2 | 6 and 4, 2 covered, 254 | 1 and 1, 0 covered, 212 |\n| 390 | en | 2 | 2 and 2, 2 covered, page wider than the screen, 134 | 1 and 1, 0 covered, 212 |\n| 390 | ar | 2 | 3 and 3, 2 covered, 174 | 1 and 1, 0 covered, 212 |\n| 390 | zh / en / ar | 1 | 6 / 2 / 3, 1 covered, 168 / 88 / 108 | 1, 0 covered, 162 |\n| 768 | zh | 2 | 1 and 1, 0 covered, 80 | 1 and 1, 0 covered, 136 |\n| 768 | en | 2 | 1 and 3, 0 covered, 112 | 1 and 1, 0 covered, 136 |\n| 768 | ar | 2 | 1 and 2, 0 covered, 92 | 1 and 1, 0 covered, 136 |\n| 768 | zh / en / ar | 1 | 1, 0 covered, 46 | 1, 0 covered, 102 |\n| 1440 | zh / en | 1 or 2 | 1, 0 covered, 46 | the same, pixel for pixel |\n| 1440 | ar | 1 or 2 | 1, 0 covered, 46 | the same, moved by 10px |\n\nAt 1440 the full-page pictures before and after were compared pixel by pixel: no difference in 6 of 6 (zh and en, three states each). German, French and Russian were read as well: at 320 their first name wraps by words onto 2 lines; at 768, 1024, 1088 and 1280 every name is on one line. No name is covered at any of these widths.\n\n<details><summary>Derived gates</summary>\n\n`dispatch-gates.mjs --commands` lists 39 commands; all ran to a verdict on 36dc0581a and 38 ended 0. `check-empty-changeset.mjs --correction-only` ended 1: it answers only for a pull request that edits an existing changeset. The same script without that flag ended 0. Two slow ones were stopped at 300 seconds in the first pass and ended 0 with more time; `check:changeset-gate-self-tests` was run as its three parts, each 0.\n\n</details>\n\n## Screenshots\n\nLight theme, `deviceScaleFactor` 2. The relay cannot upload images; they are in `/mnt/project-files/seat-39410-12-22/em-build4/44400/`, each as `before-…` and `after-…`:\n\n- 390 wide, two steps left: `before-zh-390.png`, `after-zh-390.png`, `before-en-390.png`, `after-en-390.png`, `before-ar-390.png`, `after-ar-390.png`\n- 768 wide, two steps left: `before-zh-768.png`, `after-zh-768.png`, `before-en-768.png`, `after-en-768.png`\n- 1440 wide, two steps left: `before-zh-1440.png`, `after-zh-1440.png`, `before-en-1440.png`, `after-en-1440.png`\n\nThe app list was answered empty and some steps were answered as done in the browser, so that the bar is drawn; the rest is the showcase app's real server.\n\nQuality lines: 1 passes, the bar is a card. 2 passes, each button is on its step's line; on a tablet it stands at the far end, as in the full card. 3 passes, one row per step. 4 passes, \"Optional\" stays a badge. 5 does not apply, the page below is unchanged. 6 passes, no size or color is new.\n\n## Acceptance notes\n\n- With one step left at 768, one line would still fit. It stacks too, because a container query cannot see how many steps are left or how long their names are.\n- A bar between 1024 and about 1027px wide, and longer languages up to 1120px, wrap the second step onto a second line as they did before; the names stay on one line.\n- On a phone this bar is drawn only while the person has no app at all; with apps, Home shows the app list. That is unchanged.\n\n## Verification\n\nRead first: the branch under \"One line only where the bar has the room for it\" in `FirstRunChecklist.tsx`.\n\nTwo minutes: open Home as an administrator with no app, with the mail set up and a colleague added, and narrow the window to 390px. Expect the title and the X on one line, then each step with its button at the end.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d16eTNWqQc22YHxS2D\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D -->\n"
+}

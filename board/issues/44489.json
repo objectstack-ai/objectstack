@@ -1,0 +1,34 @@
+{
+  "number": 44489,
+  "kind": "issue",
+  "title": "A duplicated package's positions keep naming the source's permission sets instead of the copy's",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:08:04Z",
+  "updated_at": "2026-12-24T08:18:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44489",
+  "body": "security@sunhaolin · sunhaolin · session_017xRBcTtLvL2x1z3sPEFA3n\n\nFiling gate: ① a product defect with a repro · Source: fleet · Dedupe: `duplicate package position \"permission sets\"`, `duplicatePackage position`, `duplicated package positions` over open and closed cards, first page of each read: no card on `permissionSets`. Same class, closed: #38644 (dashboards, pages, reports), #38595 (flows), #23527 (a permission set's `fields`).\nGrade: area:package · Bug · p2 (the duplicate answers success and stores a wrong reference; the way around is to edit each copied position by hand)\nIf-never-done: customer-visible — the people who hold the copy's position get the source package's set, so what the copy's author changes in the copy's own set reaches nobody\nreach: `POST /api/v1/packages/:id/duplicate`, measured on a booted showcase in the single and the isolated posture\n\n**Rule:** a duplicated package's positions name the copy's permission sets.\n\n**Repro**\n\n1. In a writable package with the namespace `dupsrc`, save a permission set `dupsrc_set` and a position `dupsrc_lead` with `permissionSets: ['dupsrc_set']`.\n2. `POST /api/v1/packages/<source>/duplicate` with `targetNamespace: 'dupdst'`.\n3. The answer lists both `dupdst_set` and `dupdst_lead` under `copied`.\n4. Read `dupdst_lead`: its `permissionSets` is `['dupsrc_set']`. Expected: `['dupdst_set']`.\n\n**Where:** `packages/metadata-protocol/src/package-namespace-rename.ts` rewrites names at the sites of `REFERENCE_SITES` (`reference-sites.ts`). `position.permissionSets` (`packages/spec/src/identity/position.zod.ts`) carries no reference declaration, so the copy keeps the names it had. Read, not traced in a debugger.\n\n**Acceptance**\n\n- A copied position names the copied set wherever the set was copied under a new name.\n- A set the copy did not rename (a platform set, another package's set) keeps its name in the copied position.\n- The refusal of a position the copy cannot rename stays as it is.\n\n**Second line, same area:** deleting a position with no package named, where a package and the environment both store the name, removes the package's definition and does not say which one it removed. The answer should name the definition it removes, and there should be a way to name the environment's.\n\n**Domain:** server. **Clause-②:** no. **Size:** S, 1 PR."
+}

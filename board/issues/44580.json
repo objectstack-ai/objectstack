@@ -1,0 +1,32 @@
+{
+  "number": 44580,
+  "kind": "issue",
+  "title": "Flaky test: connector-page-read \"the source changes between the two reads\" fails by a few milliseconds on CI",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:41:59Z",
+  "updated_at": "2026-12-24T06:20:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44580",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\n## What happens\n\n`packages/services/service-automation/src/connector-page-read.test.ts` › `[ADR-0153 D6] drift … › at most 10000 records are held › the source changes between the two reads: the position stays at or before the first read, so the next pull asks for the change` failed on CI for PR #44536, which touches no file in service-automation:\n\n```\nAssertionError: expected 1798090066000 to be less than or equal to 1798090065986\n ❯ src/connector-page-read.test.ts:640:52\n```\n\nJob: https://github.com/objectstack-ai/objectstack/actions/runs/51516578468/job/159211952122 (Test Core 11/14, 2026-12-24 05:34Z; 335 of 336 files passed).\n\n## Reading\n\nThe case was added today by #44478 (3342d36e3, merged 04:09Z). The two numbers are 14 ms apart and the larger one is a whole second (…066000), which looks like a position rounded up to the second (or taken from a later clock read) being compared with a raw `Date.now()` from the first read. Under CI load the two reads fall on either side of a second boundary. Not reproduced locally; read from the log only.\n\n## Wanted\n\nMake the assertion independent of wall-clock timing (fake timers, or compare at the precision the position is stored at), without weakening what it pins: the committed position never passes the first read."
+}

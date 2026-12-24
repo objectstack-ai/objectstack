@@ -1,0 +1,37 @@
+{
+  "number": 44484,
+  "kind": "pull_request",
+  "title": "fix(ui): a record page's link action opens the right address before the record has loaded",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:57:04Z",
+  "updated_at": "2026-12-24T04:36:27Z",
+  "closed_at": "2026-12-24T04:36:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T04:36:25Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44484",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5HZHsurRJB6DhvKKRLrQrr)_\n\nFixes #44417\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 在记录页还没加载完时就点“打开单据”这类按钮，以前会打开缺少编号的地址、看到“页面不存在”；现在直接打开这条记录的正确页面。\n- 为网络慢或用手机的人解决“第一下点击偶尔打不开”的问题。\n- 如果地址要用到记录里的某个字段而记录还没到，点击不会打开任何页面，只提示“此记录仍在加载，请稍后重试。”；有问题可以直接撤回。\n- 无\n\n## What changes\n\n- **The page's own id from the first moment.** The context `RecordDetailView` hands to `ActionProvider` now carries `recordId`, the id in the page's address. A target with `${ctx.recordId}` opens this record even while the record's read is in flight.\n- **A sign that the record is not there yet.** The same context carries `recordPending: true` until the record it holds is this page's record. The runner cannot tell this from `record` alone: a loaded record may have empty fields, and after a step to another record `record` is still the one left behind.\n- **A target that reads a field of the record opens nothing until then.** The runner refuses the navigation and tells the person through its ordinary error toast: \"This record is still loading. Try again in a moment.\" (new key `actions.recordStillLoading`, 11 languages; no existing sentence said it). This holds for `url`, its `navigation` alias, and both ways of opening (`openIn`).\n- **The step to another record.** The header hands the page's record as the dispatch's row, so during a step that row is the record left behind and `${ctx.recordId}` opened the old record. The runner now sets such a row aside for a navigation, recognised by the same id and the same values. Every other row is read as before.\n- **A call that brings its own record** (a related row's action) drops the page's `recordId` and `recordPending`, so the page's state never reaches it.\n\nA record that HAS loaded and whose field is empty keeps today's behaviour: the hole becomes an empty text. That is a question about the author's address, not about a slow page.\n\nThe refusal sits in the runner's early check, not inside `navigateTo`. A host builds a new runner when the record lands, so a param dialog opened before that would retry on the old runner and be refused for ever. The early check also runs before the confirmation.\n\n## Tests\n\n`RecordDetailView.harness.test.tsx` (block `actionTargetWhileLoading-44417`) presses the real buttons with the record's read held back. `ActionRunner.recordPending-44417.test.ts` holds the runner's edges.\n\n| Pressed while the record loads | Before | After |\n|---|---|---|\n| target with `${ctx.recordId}` | `/apps/a/slip/` | `/apps/a/slip/D-1` |\n| target with `${ctx.record.code}` | `/apps/a/code?c=` | nothing opens, the toast says why |\n| the same after a step from D-1 to D-2 | `/apps/a/code?c=C-D-1` (the wrong record) | nothing opens, the toast says why |\n| a related row's action | the row's address | the row's address |\n\nThe same in the running console (showcase app with two temporary actions, not committed; the page request held with Playwright), at 1440 and 390:\n\n- before: `…/showcase_account/record/page/statement` and `…/showcase_project?q=`\n- after: `…/showcase_account/record/E7e_3zjwskB1RTZW/page/statement`, and for the field target the page stays and the toast shows\n- once loaded, both open the right address, before and after.\n\n<details><summary>Suites, types, ablation, runner builds</summary>\n\n- Final commit: `9a1dd7e8d`.\n- `packages/core/` + `packages/i18n/`: 390 files, 7364 passed, 58 skipped.\n- `RecordDetailView` action suites, related-row bridge, `packages/react/src/context`, core actions: 100 files, 1330 passed. `ActionRunner.rowTargetContext.test.ts` is green, unchanged.\n- `type-check` of app-shell, core and i18n: exit 0.\n- Ablation, one line each: without `recordId` 3 cases red; without `recordPending` 2 red; with the left-behind row kept 2 red. Each was restored to the committed blob.\n- Runner builds counted on `ActionProvider`: opening a record 2 before and 2 after; a step to another record 2 before, 3 after. The page's id changes at the step, and the context has to change with it.\n\n</details>\n\n## Screenshots\n\nLight theme, Chinese, record request held back, just after pressing 「按名称查看项目」. In `/mnt/project-files/seat-39410-12-22/em-build4/44417/`:\n\n- 1440, before, the list opened with an empty search: `before-field-while-loading-1440.png`\n- 1440, after, the sentence: `after-field-while-loading-1440.png`\n- 390, before: `before-field-while-loading-390.png`\n- 390, after: `after-field-while-loading-390.png`\n\nOnly a sentence in the existing toast is new; the layout is unchanged. The text fits on one line at both widths.\n\n## Acceptance notes\n\n- An `api` header action is unchanged. On a first load the declared action is right already: the click sends `recordId` from the page's address and the server fills the target. During a step to another record it still sends the id of the record left behind; reported to the seat, not changed here.\n- A `form` header action pressed while the record loads opens the form without `recordId` (a blank create form), and during a step it opens the form of the record left behind (`executeForm`). Reported to the seat, not changed here.\n- `onSuccess.navigate` reads its holes after the action ran and is not refused.\n- An action's own `errorMessage` still replaces the sentence, as it does for every failed action.\n- `recordPending` is a key of the runner's open context bag, not a declared member of a type.\n\n## Verification\n\nFiles to read first: `ui/packages/core/src/actions/ActionRunner.ts` (`readsPendingRecord`, `withoutRecordLeftBehind`), then the `ActionProvider` context in `ui/packages/app-shell/src/views/RecordDetailView.tsx`. The hunk to weigh is `withoutRecordLeftBehind`.\n\nTwo minutes: `pnpm --dir ui exec vitest run packages/app-shell/src/views/RecordDetailView.harness.test.tsx -t actionTargetWhileLoading-44417`. Expect 5 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d16eTNWqQc22YHxS2D\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D -->\n"
+}

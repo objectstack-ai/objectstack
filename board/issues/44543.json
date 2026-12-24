@@ -1,0 +1,31 @@
+{
+  "number": 44543,
+  "kind": "issue",
+  "title": "objectql: a receipt per short transaction, so a save sent twice is stored once and a lost COMMIT can be settled",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T04:49:02Z",
+  "updated_at": "2026-12-24T05:25:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44543",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ④ · Child of topic #32500 · Source: topic, milestone M4 (the maintainer approved the design and its task list on 2026-12-23).\nType: Feature · area:cloud\nBlocked-by: #44542\n\n## Problem\nWhen the reply to COMMIT is lost, nobody knows whether the document was saved. A person who presses Save again can create it twice. On Turso Cloud a plain read gave the wrong answer in 4 of 18 cases; a write on the same key was right in 36 of 36 (#44249).\n\n## Expected\n- Platform object `sys_write_receipt`: system-owned, no API, no audit, no hooks, kept 7 days through the existing `lifecycle` declaration. Fields: `id` (hash of organization, user and key), `state` (`done` or `void`), `fingerprint` (hash of route, object and canonical body), `result` (object, id and action per operation, no field values), `created_at`.\n- The first statement of a unit is one upsert on the receipt: insert `done`; or turn `void` into `done` with the new fingerprint; or change nothing when `done` is there. Nothing changed means the save already landed: the unit rolls back at once and the caller gets the first result, or `ERR_IDEMPOTENCY_KEY_REUSED` (422) when the content differs.\n- The ids are written as the last statement, with COMMIT where the driver can.\n- Settling an unknown COMMIT: upsert `void` on the same key, do nothing on conflict, then read. `done`: success, and the work queued for after the commit runs. `void`: rolled back. No answer within 15 s: `ERR_TRANSACTION_OUTCOME_UNKNOWN`. The unit's place in the queue is freed only then.\n- A unit without a caller's key, and every action, uses a random one.\n- If the table is missing, `supports.shortTransactions` reads false and one error is logged, because DDL is refused in a unit.\n- Which id stands for \"user\" for an API key or an agent is written down in the object's description.\n- Ordinary drivers write no receipt.\n\n## Acceptance\nAgainst a local libSQL server with a proxy that cuts connections:\n- COMMIT cut before and after the server ran it: the caller is told the truth each time, and after-commit work runs exactly when the data is there.\n- The same key twice, one after the other and at the same time: one document, both answers name it.\n- The same key with other content: 422, nothing written. After a `void`, other content is accepted.\n- A failing unit leaves no `done` receipt.\n- An environment created before this change gets the table at start; without it the capability reads false.\n- At most one extra request per save.\n\n## Files\n`packages/platform-objects`, `packages/objectql` (transaction section), `packages/drivers/driver-turso`.\n\nDedupe: searched \"idempotency\" and \"receipt\" in the framework: seeds, queues and triggers have their own keys, no write door has one.\nReader: the `/batch` card of this topic."
+}

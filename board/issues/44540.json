@@ -1,0 +1,32 @@
+{
+  "number": 44540,
+  "kind": "issue",
+  "title": "A flow screen's visibleWhen still reads today() as the UTC day, in the console and at submit",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T04:47:23Z",
+  "updated_at": "2026-12-24T05:24:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44540",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ② (gap named by L1 record 8020656452 on PR #44507, #44135 part A)\nSource: L1 record 8020656452, S1; PR #44507 keeps both sides on UTC so they agree\nIf-never-done: wrong-data — a screen field shown \"from today\" appears or hides on the wrong day for organizations away from UTC\n\n## 维护者速读\n- **问题**：#44135 之后流程里的 today() 按组织时区取日，但流程界面（screen）字段的 visibleWhen 仍按 UTC：浏览器端的求值器不带时区，提交时服务端为了和浏览器一致也保持 UTC。\n- **做完的判据**：浏览器显示与提交校验同时改为组织时区的日子，两边始终一致，并有一条东八区 17:00 UTC 的用例。\n\n## What\nA screen field's `visibleWhen` is evaluated in the console by `evalFieldPredicate` (no zone) and at submit by `refuseInvalidScreenInput` in `engine-resume-admission.ts`. PR #44507 keeps the submit on UTC so the two agree; both still name the UTC day, unlike the rest of a flow's CEL (ADR-0053 item 16).\n\n## Direction\nGive the console evaluator (core evaluator and ScreenView) the organization's zone and switch the admission's judgement at the same time, so the two never disagree.\n\nBlocked-by: #44135"
+}

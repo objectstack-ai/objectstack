@@ -1,0 +1,37 @@
+{
+  "number": 44571,
+  "kind": "pull_request",
+  "title": "perf(objectql): an update that can move no roll-up neither recomputes it nor writes the parent",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:27:50Z",
+  "updated_at": "2026-12-24T07:07:30Z",
+  "closed_at": "2026-12-24T07:07:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:07:28Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44571",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #44309\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n改明细行上与合计无关的内容（发货数量、备注、状态）时，不再重新汇总，也不再改写所属单据；以前每改一行都要多做一遍，实测耗时是现在的两倍多。\n为什么做：替所有「单据加明细加合计」的应用提速，过账、发货这类一次改几百行明细的操作受益最大。\n出错会怎样：最坏是某张单据的合计没有跟着变；没有数据结构变化，可以直接撤回，再改一次相关明细就会重算。\n要你做什么：无。\n\n## What changes\n\nEvery update of a child ran each roll-up `summary` over it and wrote the parent row, whatever the update changed. An update now recomputes only the summaries it can move.\n\n| The update writes | Before | After |\n|---|---|---|\n| the summed field, the relationship field, or a field the summary's `filter` reads | recomputed | recomputed |\n| a field that one is computed from (a stored `expression`) or converted from (a home amount: the amount, its currency, its date) | recomputed | recomputed |\n| anything else | recomputed, parent row written | no aggregate, no parent write |\n| anything, when the `filter` reads through a reference, holds a placeholder (`{today}`, `$now`) or cannot be read; when the summary reads a formula field or `updated_at`; or when the child is an external object | recomputed | recomputed |\n\nIt holds by id, by predicate and in a deferral scope (a batch).\n\n- `summary-batch-accumulation.ts`: `summaryKeysMoved` answers the foreign keys of the summaries the final payload can move. `summaryKeyRows` cuts the rows handed to `recomputeSummaries` down to those keys, so a deferral scope records only those parents too. There is no new parameter and `engine-summaries-and-expansion.ts` is not touched.\n- `engine-update.ts`: both branches ask it after hooks, strips, computed fields and home amounts have settled the payload. With no key left, the recompute is not called, and a predicate update does not read its rows for it.\n- `fields.mdx`: which child updates recompute a summary, and how to put a wrong total right.\n\n**Judged on the fields the write names, never on whether their value changed.** The row read before the write is not locked, so another writer may have moved it since. And a request sent again after `ERR_SUMMARY_RECOMPUTE` writes the values the line already holds, and must still repair the parent.\n\n**Read first**: `summaryKeysMoved` and the two helpers above it. The hunk with the most risk is `withCalculatedNames`: a column missed there is a total that does not move.\n\n## Tests\n\n500 updates of a field no total reads, 100,000 lines in 1,000 orders, PostgreSQL 16, median of 3 rounds. The same object with and without the summary, in ms:\n\n| | Before: with / without | After: with / without |\n|---|---|---|\n| By id, one by one | 4,416 / 1,851 (2.39) | 1,709 / 1,659 (1.03) |\n| By id, one transaction | 3,925 / 1,582 (2.48) | 1,331 / 1,337 (1.00) |\n| By id, in a deferral scope | 3,747 / 1,748 (2.14) | 1,522 / 1,514 (1.01) |\n| One predicate update of 500 rows | 1,828 / 19 (95) | 18 / 19 (0.94) |\n\nAfter the change the driver calls are the same in number and kind with and without the summary, in all four.\n\n- `summary-update-cannot-move.test.ts` (new, 33 tests): a write that moves nothing, the computed amount, the relationship field and the filter field, each through all three doors; the cases that always recompute; a hook that writes an input; a second currency, by id, by predicate and in a batch; a retry after `ERR_SUMMARY_RECOMPUTE`; a summary over a summary.\n- Switched off one at a time, then restored: always recompute, 16 fail; judge without the calculated columns, 5 fail; hand over whole rows, 4 fail.\n- Two controls in `engine-update-all-dropped-noop-34746.test.ts` wrote a `label` and expected their `count` to recompute. That is the behaviour this change removes, so they now write the relationship field.\n\n## Acceptance notes\n\nWhat an app can notice: when no summary can move, the parent row is not written. Its `updated_at` stays, and its `afterUpdate` hooks, record-triggered flows, audit entry and change event do not run. An app that relied on \"any edit of a line touches the order\" should put that hook or flow on the line's own object. The changeset says so.\n\nA total that is already wrong (a direct database change, a failed recompute) used to be repaired by any edit of a line. Now it is repaired by a write of a field the total depends on, even with the value it already has, and by adding or deleting a line.\n\nInserts and deletes are unchanged.\n\n`skills/objectstack-data/rules/relationships.md` still says a summary is recomputed on every child update. Follow-up via the skills pack.\n\n#44548 edits `engine-update.ts` as well, in a different hunk; the second to land merges `main` once.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/objectql exec vitest run src/summary-update-cannot-move.test.ts` (after `pnpm --filter '@objectstack/objectql^...' build`). Expect 33 passed.\n\n<details><summary>Suites and gates run locally, at 7ef8c871</summary>\n\n- objectql `local` suite, 4 shards: 695 files, 16,306 tests, all passed. `tsc --noEmit`: clean.\n- dogfood, the roll-up, record-currency, home-amount and master-detail batch files: 89 passed, 47 skipped.\n- eslint on the changed files: clean.\n- 102 derived gates: 98 passed. `check-empty-changeset --correction-only` answers exit 1 \"does not apply\" (no existing changeset is corrected).\n- NOT MEASURED, left to CI: `check:skill-examples` and `check:dual-build-cjs-loads` (each needs builds this container does not have), `check-plugin-teardown-shape --self-test` (needs a commit outside this shallow clone).\n- NOT MEASURED here: the `test:repo` layer, the full dogfood battery.\n- Full suites of 23 other packages, against this head's build, all passed: plugin-audit, plugin-approvals, plugin-security, plugin-sharing, plugin-email, plugin-webhooks, plugin-pinyin-search, organizations, trigger-record-change, service-automation, service-storage, service-messaging, service-settings, service-knowledge, service-queue, service-mailbox, service-segmenter, service-datasource, mcp, verify, scenarios, client, rest.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH96sMk8RoYciqVYgWw\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH96sMk8RoYciqVYgWw -->"
+}

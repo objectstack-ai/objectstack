@@ -1,0 +1,36 @@
+{
+  "number": 44553,
+  "kind": "pull_request",
+  "title": "feat(studio): the list of flows marks the ones that are switched off",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:00:35Z",
+  "updated_at": "2026-12-24T06:16:13Z",
+  "closed_at": "2026-12-24T06:16:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T06:16:11Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44553",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5MbFEsQxED3aaie8naBswq)_\nFixes #44357\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在应用搭建的流程列表里,停用的流程名称旁边多了「已停用」三个字;以前要一个个点开才知道哪些没在运行。手机上过长的流程名现在以省略号结尾,不再被边缘切断。\n- 为什么做：复制一个应用后,会自动启动的流程都是停用状态,需要本人逐个打开;列表现在直接告诉他是哪几个。\n- 出错会怎样：最多是标记不对或不出现,不影响流程本身运行;可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nIn Studio's list of flows, a flow that is switched off carries a quiet badge with the word \"Switched off\" (「已停用」, the existing `engine.studio.auto.off`) beside its name. A flow that is on, or a `draft`, carries none.\n\n- **One decision for the list and the open flow.** `isFlowSwitchedOn` in the new `FlowOffMark.tsx` is used by the badge and by the header in `AutomationsPillar.tsx`, which also shares the `_status` read now. The header draws what it drew before.\n- **A flow of a writable package** is read from its own `status` in the list's answer. No new request. A flow the customization package adds to a read-only app is one of these.\n- **A flow of a read-only package** is read from its row of `GET /api/v1/automation/_status`: one request for all rows, sent only when a drawn row needs it, dropped when the list closes, so the next open asks again. Until it answers, and when it fails, there is no mark.\n- **No jump when the answer is late.** The table sizes its columns by their content, and a late badge moved them by 9px in the first version. On a wide screen a read-only package's flow therefore keeps the badge's room, invisible and hidden from a screen reader. On a phone nothing stands beside the badge, so no room is kept.\n- The name cell is bounded (`max-w-full`), so a long name ends with an ellipsis and the word stays whole. This also ends the cut-off name of an item of any other type on a phone.\n\n## Tests\n\nNew: `ResourceListPage.flowOffMark-44357.test.tsx`, 10 cases on the real list page and the real flow designer: own status; the bounded cell; open, switch on, back, reload; a refused switch; the engine's row against the status, with the count of reads; `_status` late, refused, unreachable; the cross-package list; no mark for another type.\n\nAt 5f8bae4ffe9: that file 10 passed; `AutomationsPillar.*`, `StudioDesignSurface.flow*` and `StudioMetadataArea.flowCopyArrival` 21 files, 143 passed; `ResourceListPage.*` 24 files, 202 passed; `type-check` of `@object-ui/app-shell` exit 0; eslint on the four files exit 0.\n\n<details><summary>One-line ablations, each through ablation-replace, landed and restored</summary>\n\n| Line changed | Cases that go red |\n|:---|:---|\n| The badge's line in the list | 9 of 10 (the control stays green) |\n| The `type === 'flow'` condition opened to every type | the control, another type |\n| The engine's row ignored in `isFlowSwitchedOn` | read-only package; late; cross-package |\n| A pending answer read as known | late; refused; unreachable |\n| The answer not dropped when the list closes | read-only package (second open); late; refused; unreachable |\n| Every mark sends its own read | read-only package (count of reads); late |\n| `max-w-full` taken off the cell | the bounded cell |\n\n</details>\n\n**Running app** (server and console built from this branch): a package with three flows, two scheduled, was duplicated through the server's duplicate door. The list of the copy marks the two and sends no `_status` read. A refused save (403 put in at the browser): back in the list, both marks stand. Switched on: back in the list its mark is gone, and the same after a reload. A flow of the installed showcase app, switched off through the activation door, is marked with one read; with the answer held back there is no mark, and column widths (458, 108, 458) and row height (43) are the same before and after it lands. With `_status` answering 503 there is no mark and the list works.\n\n## Screenshots\n\nLight theme, Chinese, `deviceScaleFactor: 2`, in `/mnt/project-files/seat-39410-12-22/em-ux2/44357/`:\n\n- 1280, the duplicated package, two flows off, one with a long name: `after-1280-writable-package.png` (before: `before-1280-writable-package.png`)\n- 390, the same, the long name cut with an ellipsis and the word whole: `after-390-writable-package.png` (before: `before-390-writable-package.png`)\n- 1280, installed app, one flow off through the activation door: `after-1280-installed-app.png` (before: `before-1280-installed-app.png`)\n- 390, the same: `after-390-installed-app.png` (before: `before-390-installed-app.png`)\n- 1280, the copy after one flow was switched on and the list reloaded: `after-1280-switched-on-and-back.png`\n\nThe six quality lines, judged on each picture: ① in the table or card, yes; ② the mark stands beside the name it speaks of, yes; ③ the list is the existing table and card blocks, yes; ④ the state is a badge, yes; ⑤ no new empty area, yes; ⑥ `text-xs` and the `neutral` tone, both on the scale, yes.\n\n## Acceptance notes\n\n- The read is tied to the marks on screen. A search that leaves no read-only flow on screen, then cleared, asks once more.\n- The installed app's list marks two flows more than the one switched off for the test, `showcase_approver_bindings` and `showcase_exchange_rate_sync`: the app ships both with `status: 'obsolete'`, so they are off.\n- Where the engine answers without a row for a read-only package's flow, the flow's own `status` decides, as in the open flow's header.\n- The before pictures were taken on main b03b3a5431 with the same state written by hand, not through Duplicate.\n\n## Verification\n\nRead first: `FlowOffMark.tsx` (the lifetime of the shared read, `subscribe`), then the two lines in `ResourceListPage.tsx`.\n\nTwo minutes: open Studio on a writable package, open a flow, switch it off, go back. The flow's row says \"Switched off\"; switch it on again and the word is gone.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyX2MuBssN3uGe2Y44\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44 -->"
+}

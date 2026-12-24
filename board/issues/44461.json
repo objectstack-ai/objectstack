@@ -14,17 +14,19 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "finding"
+    "finding",
+    "pm:queue",
+    "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-24T02:13:32Z",
-  "updated_at": "2026-12-24T02:13:32Z",
+  "updated_at": "2026-12-24T03:18:40Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44461",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① product defect, reproduced in the running app by the developer of #44351 (report 8017106826) · Source: fleet\nType: Bug · area:ux · Suggested-grade: p3 (the next step of the keyboard path #44351 mends; nothing is saved or lost)\nIf-never-done: customer-visible — a person who works by keyboard loses their place when they change their mind in the name dialog.\nreach: showcase app in Chinese, a list: \"Save as my view\", then Escape, at 1440 and 390 px. Renaming a view of one's own, then Escape, at 390 px.\nDedupe: `PersonalViewNameDialog focus`, `rename view escape focus`, open and closed: #44351 covers the save that succeeds, #44279 the record form. None covers this dialog's cancel.\nReader: the seat that takes area:ux.\n\n## 维护者速读\n- 是什么：用键盘打开「另存为我的视图」，按 Esc 取消后，焦点回到页面最开头，要重新一路 Tab 回来。\n- 影响：用键盘操作的人。\n- 要你做什么：无。\n\n## What happens\nAfter Escape `document.activeElement` is the page body. `PersonalViewNameDialog` opens without a trigger, so the dialog has no control to give focus back to. The console's `useActionDialogReturnFocus` solves this for action dialogs and is not used here.\n\n## Expected\nAfter a cancel, focus is on the control that opened the dialog, or on the list's toolbar where that control is gone.\n\nSize: XS."

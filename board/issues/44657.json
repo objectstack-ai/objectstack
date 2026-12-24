@@ -1,0 +1,28 @@
+{
+  "number": 44657,
+  "kind": "issue",
+  "title": "Approval activity stream: a reassignment writes no entry — the record's 动态 should say 「审批已由 A 转给 B」",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "enhancement"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:16:01Z",
+  "updated_at": "2026-12-24T08:16:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44657",
+  "body": "repo:hotcrm#1 · huangyiirene · session_01J8VVAk8tegvAi1ECkgCFfc\n\nFiling gate ① (user-visible gap with a named site) · Source: maintainer — Irene, HotCRM test thread, 「现在合并并另提平台单 按这个」 (2026-12-24T06:40Z), on the hotcrm#2972 decision (merge the approver write-back now, file the activity line on the platform). · Type: Feature (approvals / activity) · Grade: left to objectstack triage.\n\nreach: HotCRM main on `@objectstack/*` 19.0.0, expense report / travel request approvals.\n\n## What happens\n\nAn administrator (or the approver) reassigns a pending step (转签) from A to B. The record's 动态 (activity stream) shows the submit and later the decision, but nothing about the handover, so readers cannot tell that B decided because the step was reassigned, or who A was. The approval's own history has the `reassign` action row; the record's stream does not.\n\n## Site\n\n`packages/plugins/plugin-approvals/src/approval-activity-feed.ts` — `APPROVAL_ACTIVITY_STEPS` lists submit / approve / reject / recall / revise / resubmit / cancel / restore; its doc says \"a kind not listed (a reminder, a reassignment, …) writes no entry\".\n\nAn app cannot add it: on HotCRM's source boot there is no `ctx.activity` for a hook, and a `runAs: system` flow on `sys_approval_action` has no org to write a `sys_activity` row in (tried for hotcrm#2972, WIP abandoned).\n\n## Expected\n\n- `reassign` gets an entry: 「审批已由 A 转给 B」 / \"Approval reassigned from A to B\", with the step name when the request has steps, by display names (never ids), translated in the four console locales like the other lines.\n- Who reassigned it (admin vs. the approver themselves) is named when it is not A.\n- Same reader narrowing as the other entries.\n\n## Reader\n\nThe objectstack seat owning `plugin-approvals` (triage assigns). HotCRM change after it ships: none expected.\n\nDedupe: searched objectstack-ai/objectstack for `reassign approval activity feed`, `reassign timeline history 转签` (open and closed). Related: #35723 (approval steps on the activity stream — this kind was left out), #40531 (reassign refusal wording), #39801 (reassign picker). No issue asks for the reassign entry."
+}

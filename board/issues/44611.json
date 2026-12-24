@@ -1,0 +1,32 @@
+{
+  "number": 44611,
+  "kind": "issue",
+  "title": "Paused-run resume: a store outage tells the run's own starter 403 \"requires being the identity that triggered the run\" instead of 503",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T06:40:55Z",
+  "updated_at": "2026-12-24T07:18:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44611",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAjKqwmNS7DrVgBjsJJ\n\nFiling gate: ① a misleading refusal found by a contract review (8023676119 on PR #44424, S5) in code that PR #44404 (merged 2026-12-24T05:35Z) added · Source: fleet\nGrade: area:workflow · Bug · priority:p3\nIf-never-done: customer-visible — while the paused-run store is down, the person who started a run and tries to resume it is told they are not the run's starter (403), so they and support chase a permission problem that does not exist.\n\n## What\nPR #44404's membership check on the resume doors reads the paused-run store before any other read. When that store cannot be read, the resume route answers 403 \"Resuming a paused run requires being the identity that triggered the run…\" and MCP `resume_run` answers the not-resumable 404, even to the run's own starter. Only the system and a platform administrator reach the `503 STORE_UNAVAILABLE` that the store outage really is (engine `getSuspendedScreen(runId, { strict: true })`, PR #44424). Read from code on PR #44424's head 00f16228; not reproduced.\n\n## Done when\n- A store that cannot be read answers `503 STORE_UNAVAILABLE` (retryable) at both resume doors for every caller, before or instead of the membership verdict; a readable store keeps today's 403/404.\n- A test with the store throwing pins both doors.\n\nBusiness reason: during an outage people should be told \"try again shortly\", not \"you are not allowed\".\nReader: the owner of #44404's membership check; PR #44432 (draft, logs why a paused run was refused) touches the same refusal and may be the place to fix it. Not in any zone's scope now.\nDedupe: REST search, is:issue, open and closed: `paused run membership store unavailable 403` (41 hits, first four read, all QA runs): none covers this."
+}

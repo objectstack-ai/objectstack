@@ -1,0 +1,33 @@
+{
+  "number": 44589,
+  "kind": "issue",
+  "title": "Create form leaves a computed default (today(), month end) empty until save; show it, and work it out again when a field it reads changes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T06:03:35Z",
+  "updated_at": "2026-12-24T08:14:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44589",
+  "body": "### Version\n\n19.0.0. The code is the same on `main` at `383c7f2457`.\n\n### What happened / What you expected\n\nA field whose default is computed (`today()`, a month end from another field, `NOW()`) opens **empty** on a create form, under the hint \"Set automatically when saved.\" A static default beside it opens filled in. The person sees one half of the defaults and has to trust the other half.\n\nOn a quote, people expect the quote date to read today and the expiration date to read the end of the month before they save. An empty box reads as \"nothing is set\". This is an improvement request, not a blocker: there is a way to do it today, below.\n\nExpected on a create form:\n\n1. A computed default is shown as the form opens, as a static one is.\n2. When a field its expression reads changes, the default is worked out again: here, `period` from monthly to quarterly moves the expiration date to the end of the quarter.\n3. A value the person typed is never replaced.\n4. What the form shows is what the save stores.\n\n### Steps\n\n```ts\nperiod: Field.select({ defaultValue: 'monthly', options: [/* monthly, quarterly */] }),\nquote_date: Field.date({ required: true, defaultValue: cel`today()` }),\nexpiration_date: Field.date({\n  required: true,\n  defaultValue: cel`addDays(addMonths(addDays(record.quote_date, -date(record.quote_date).getDayOfMonth()), 1), -1)`,\n}),\n```\n\n1. Open New on the object in the Console.\n2. `period` reads Monthly. Both dates are empty, with \"Set automatically when saved.\"\n3. Save without touching them: both are stored correctly.\n\n### Where it comes from (read in the code)\n\n- `ui/packages/plugin-form/src/schemaDefaults.ts`: only static defaults are seeded; runtime tokens and CEL envelopes are skipped, `current_user` being the one that is resolved. The reason given there is that seeding `NOW()` literally submits the text. Resolving the value first does not have that problem.\n- The objectui#4069 ruling chose \"leave it empty and drop the required mark\" and left showing the value as possible later work. We found no open issue for it. This asks for that work, and for item 2.\n- `sys_work_calendar` already opens with this year's dates, through a branch for that object in the same file (#40331), so the need exists on the platform's own forms too.\n\n### What works today\n\nCorrection: this issue first said that no metadata gives this on the standard New form, and that it blocks use. Both were wrong. `lookupAutofill` also runs for the value a create form opens with (#35050), so this works on 19.0.0:\n\n- make `period` a lookup, with a static default, to a small object of two records;\n- give that object read-time formula fields for today and for the last day of the period;\n- fill both dates from them with `lookupAutofill`, `overwrite: true` on the expiration date.\n\nThe form then opens with both dates, and picking the other period fills the expiration date again at once.\n\nWhat it does not cover:\n\n- a date field with a computed default and no lookup beside it still opens empty;\n- the fill reads the picked record only, so changing `quote_date` on the form does not move the expiration date;\n- it takes an extra object and two formula fields to show a default the field already declares.\n\n### Points to settle\n\n- Which day `today()` is: it must be the organization's day, as the server resolves it, not the browser's or UTC's.\n- Whether the client evaluates the expression, or the server returns the resolved defaults. A default the client cannot evaluate can keep today's hint.\n"
+}

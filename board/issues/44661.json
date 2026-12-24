@@ -1,0 +1,29 @@
+{
+  "number": 44661,
+  "kind": "issue",
+  "title": "Data skill still says a dynamic default is not shown on a create form",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "domain:skills",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:18:19Z",
+  "updated_at": "2026-12-24T08:18:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44661",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ② finding with a named location, the skill follow-up that PR #44652 owes · Source: fleet (#44589)\nSuggested-grade: priority:p3 · Area: area:data · Domain: domain:skills · Type: Task\nreach: an AI that writes an app with the published data skill.\nIf-never-done: wrong-guidance — the AI tells the customer that a computed default appears only after saving, while the form shows it at once.\n\n## 维护者速读\n- 是什么：#44589 合并后，新建表单会先显示能算出来的默认值，比如「今天加 90 天」。对外发布的数据技能还写着「表单里不会先显示」，要改成一致。\n- 影响：AI 照旧说明写应用时，会告诉客户错误的行为。\n- 要你做什么：改动属于对外技能，写好后请批准。\n\n## Wanted\n- `skills/objectstack-data/SKILL.md`, the bullet on a dynamic default (\"resolves when the record is SAVED with the field empty, not as a pre-filled form\").\n- `skills/objectstack-data/rules/field-types.md`, last bullet of \"Choosing a type\" (\"Whether a create form pre-displays it is a client capability you cannot promise\").\n- Both say what the merged code does: which defaults the create form shows as it opens, and which only the server fills in at the save. Read PR #44652 for the list, and keep the rule that a person or a time stamp the form cannot work out is filled in at the save.\n- The eval case in `skills/objectstack-data/evals/hooks-security-seeds-datasources.json` that expects the SAVE-time wording for `current_user` is checked against the same behaviour.\n\n## Done when\nThe two texts and the eval agree with the merged form behaviour.\n\nDedupe: `dynamic default pre-filled skill` (is:issue, open), read 2026-12-24: none.\n\nBlocked-by: #44589"
+}

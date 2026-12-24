@@ -23,11 +23,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-24T00:40:08Z",
-  "updated_at": "2026-12-24T01:19:39Z",
+  "updated_at": "2026-12-24T08:18:46Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44415",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product defect · Source: fleet (zone osw-package-c, while reviewing the repair of #44079) · `reach:` the flow doors of a server that runs a stack made of several packages with flows of its own beside them\nGrade (proposed): area:package · Bug · a flow of an ordinary package has a namespace address, a flow of the stack itself has none → priority:p3\nRelated: #44079 (comes after this one), #43608 (the same missing namespace at the install, done)\nIf-never-done: customer-visible — a caller of such a flow has no address that keeps working once another package holds a flow of the same name\n\n## Problem\n\nA stack that carries `packages[]` can also hold flows of its own at the top level. The stack's own id has no package record, so its namespace is not found there. When packages of two namespaces hold a flow of one name, the bare address answers `409` and the caller uses the namespace address (ADR-0150 D5). For the stack's own flow that address answers `404`, before and after the second flow exists. So no address reaches the flow once another package holds the name, and a caller cannot move to a lasting address early.\n\nWhere: the readers of `getNamespaceOwners` in `packages/runtime/src/domains/automation-address.ts`, `packages/runtime/src/domains/automation-hooks.ts` and `packages/triggers/trigger-api/src/plugin.ts`. PR #43861 records the namespace of such an owner in the registry (`recordResidualOwnerNamespace`, `packages/objectql/src/registry-bare-names.ts`) for the check at the install.\n\n## Expected\n\nThe namespace address reaches the stack's own flow as it reaches a flow of an ordinary package, at every flow door that takes a namespace, before and after another package holds the name. The bare address stays as ADR-0150 D5 has it. The install rules keep their own reading of who owns a namespace.\n\nMeasure the actions door too: it reads the same list.\n\nSize: S.\nBusiness reason: one address rule for a flow, whoever ships it.\nDedupe: REST search, is:issue, open and closed: `flow address stack namespace`, `residual owner namespace flow address`, first titles read. None on this."

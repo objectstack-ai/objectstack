@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T09:49:48Z",
-  "updated_at": "2026-12-24T01:59:58Z",
+  "updated_at": "2026-12-24T07:14:01Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43916",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `SEALED_SIBLING_TYPES`, `packages/metadata-protocol/src/protocol-leftover-doc-heal.ts`, and `protocol-registry-hydration.ts`; reach: `GET /api/v1/meta/form/NAME?package=APP`) · Source: fleet (os-dev report 7987704159 on #43611, out-of-scope finding 1)\nGrade (proposed): area:package · Bug · two doors of one form disagree · rare → priority:p3\nRelated: #43611\nIf-never-done: customer-visible — a form an app ships opens as an old stored copy, while Studio shows the app's own form as the one in force\n\n## What happens\n\nOne app ships a `form`. The environment also has a stored form of that name bound to no package. `GET /api/v1/meta/form/NAME?package=APP` answers the stored form, stamped with the app's id. The layered read of the same name shows the app's own form as effective. Measured in process with one installed app, on both kernels, before and after PR #43912.\n\nReads decline such a row as sealed for the other types of its kind (ADR-0131 D6). For `form` the hydration registers it under the envelope of the first app that ships the name, because the closed list that hands such a row back does not name `form`.\n\n## Expected\n\nThe read naming the app and the layered read give one answer. First settle which: if a stored form bound to no package is a customization of the app's form, the layered read is wrong; if it is sealed, the plain read is.\n\nSize: S to M.\nBusiness reason: the form a person fills in is the form the administrator sees in force.\nReader: the seat that claims the next card on stored metadata beside a package's items.\nDedupe: searched (REST search, is:issue, open and closed) `form package-less row envelope`, `form layers effective stored row`; #43611 is the parent, #38437 (closed) speaks of old-shape forms.\n\n**Dedupe words:** form package-less row envelope, form sealed leftover hydration, form stored row layers effective, SEALED_SIBLING_TYPES form"

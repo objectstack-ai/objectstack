@@ -1,0 +1,32 @@
+{
+  "number": 44541,
+  "kind": "issue",
+  "title": "An approval step's expression approver still reads today() as the UTC day",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T04:47:54Z",
+  "updated_at": "2026-12-24T05:25:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44541",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ② (gap named by L1 record 8020656452 on PR #44507, #44135 part A)\nSource: L1 record 8020656452, S3\nIf-never-done: wrong-data — an approver chosen by a date rule is picked by the wrong day for organizations away from UTC\n\n## 维护者速读\n- **问题**：#44135 之后流程里的 today() 按组织时区取日，但审批步骤里用表达式选审批人（type: 'expression'）时，求值不带时区，today() 仍是 UTC 的日子。\n- **做完的判据**：表达式审批人里的 today() 按组织时区取日，有一条东八区用例。\n\n## What\n`resolveExpressionApprovers` (`packages/plugins/plugin-approvals/src/approval-service/approver-resolver.ts`, near line 214) evaluates an approval step's expression approver with no zone. The fix touches approval-node.ts, approval-service.ts, approver-directory.ts and approver-resolver.ts; it changes who is asked to approve near midnight.\n\n## Direction\nPass the organization's zone from the flow run into the approver resolution, as #44135 does for the rest of a flow's CEL.\n\nBlocked-by: #44135"
+}

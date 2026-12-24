@@ -1,0 +1,34 @@
+{
+  "number": 44584,
+  "kind": "issue",
+  "title": "Setup says that people gain access when an administrator restricts a field or cleans up a restriction that no longer applies",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:50:37Z",
+  "updated_at": "2026-12-24T07:49:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44584",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① product defect, seen in the running app by the developer of #44321 (report 8021477045) · Source: fleet\nType: Bug · area:ux · Grade: p2\nIf-never-done: customer-visible — an administrator who tightens access is told that people gain access, and may cancel a restriction they wanted.\nreach: Setup, a permission set, 调整, 限制一个字段, 保存; and Setup, 应用升级提示, 清理 on a restriction that no longer applies.\nDedupe: `upgrade notices cleanup confirm dialog wider`, `field restriction confirm widening dialog`, open and closed: #44321 lists the notice and leaves the dialog alone. None covers either sentence.\nReader: the seat that takes area:ux; first act is the Re-check.\n\n## 维护者速读\n- 是什么：在权限集里把一个字段改成不可编辑，保存时弹窗却说「这次改动让持有人比现在多出：可编辑 允许 → 不允许」，按钮写「确认放宽并保存」。在应用升级提示页清理一条已失效的限制，弹窗说「应用的值『不允许』比你的设置『不允许』更宽，相关的人马上会多出这些权限」。两句都不对。\n- 影响：管理员在收紧权限，系统却说在放宽，可能因此取消，或者以后不再看这个提醒。\n- 要你做什么：无。\n\n## What happens\n1. **Restricting a field.** On an app's permission set with no entry for the field, restrict Account.Website to read-only and save. The dialog lists 「客户 · 官网 × 可编辑」允许 → 不允许 under \"this change gives holders more than now\", and the button says \"confirm the widening and save\".\n2. **Cleaning a lost restriction.** The set's door answers 400 `confirmWidening`, and the page opens the \"adopt the app's default?\" dialog with the app's value 不允许 called wider than the customer's 不允许. The field is gone; nobody gains anything.\n\nPictures: `finding-widening-dialog-1440-light-zh.png` and `finding-cleanup-dialog-1440-light-zh.png` in `/mnt/project-files/seat-39410-12-22/em-build3/44321/`.\n\n## Cause, by reading\n- The server asks on purpose in case 1: a first entry for a field also states that it can be read (`firstEntryVotesRead`, `permission-set-adjustment-diff.ts`). The dialog (`permissionSetAdjustmentUi.tsx`) shows the edit change under that heading and never names the read one.\n- In case 2 `run()` in `UpgradeNoticesPage.tsx` answers every request to confirm with the text for adopting the app's value.\n\n## Expected\nThe dialog names what widens and only that. A change that only restricts is listed as a restriction, and the button says so. Cleaning up an entry that does nothing says what is removed. The server keeps asking where it asks today.\n\n## Re-check\nBoth paths above: no sentence says that people gain what they do not gain. A change that does widen is still listed and still asks.\n\nSize: S to M."
+}

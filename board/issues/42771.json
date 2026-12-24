@@ -2,8 +2,8 @@
   "number": 42771,
   "kind": "issue",
   "title": "feat(metadata-protocol,runtime): a new shared view of Users or Organizations is stored in the organization customization package at every door",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,23 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:blocked",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-22T00:28:37Z",
-  "updated_at": "2026-12-24T02:06:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T06:08:51Z",
+  "closed_at": "2026-12-24T06:08:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42771",
-  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — Yibo Wang (os-wangyibo), 2026-12-24T00:01Z, a tap on 「开始，存进组织定制」, recorded as 8013899317 on #42761. ⛔ Not a claim.\nParent: #38172 · interface stage · card S1. Analysis: 8016685861 on #42761; \"question N\" and N1 to N6 below are its own. Rulings on the fields: #42783.\nRewritten from the first version of 2026-12-22, whose searches stand; that version described a second fixed package, which is not built.\nGrade: area:package · Feature · p3 (the topic's grade; no named customer) · read at `origin/main` `b03b3a54`, nothing run; sizes are estimates\nIf-never-done: customer-visible — an administrator's shared view of Users is refused, with a pointer to a business app\nBlocked-by: #44446\n\n- **Files:** `packages/metadata-protocol/src/protocol-organization-customization-package.ts` (the view target judge); `protocol-save.ts` (near `:604` and `:1109`); `protocol-history-and-publish.ts` (near `:1097`, on the draft body); `protocol-authoring-gate.ts` (restore); `protocol-package-commits.ts` (near `:1912`, `:2461`); `protocol-package-move-in.ts` (near `:383`); `protocol-packageless-create.ts:135-155`; `packages/runtime/src/domains/mcp-authoring.ts:1912-1924`; `packages/cloud-connection/src/marketplace-install-local-plugin.ts:7343-7358` (type gate at install); pins in `packages/runtime/src/domains/packages-ensure-customization.test.ts`.\n- **Scope:** admit a new `view` whose object is on the allow-list. Refuse a view on any other object and any view body with `overrides`. Name the seam where each door holds the body.\n- **Acceptance:**\n  - A view on `sys_user` saved naming the package answers 200 and survives draft, publish, export and install into a fresh environment.\n  - A member with no administrative capability finds it in `GET /api/v1/meta/view?object=sys_user` (the probe of question 2).\n  - Negative, each 4xx with no new `sys_metadata` row: a view on `sys_session`; a view on a business object; a view on an environment-made object with no package; a view with `overrides`; a `report`; a `dataset`; a `mapping`; a `flow`.\n  - A package-less create of a view on `sys_user` is refused with a list that names this package first; for a view on a business object the list does not name it.\n  - Ablation: removing the target question at any one door turns that door's case red.\n- **Domain:** server. **Clause-②:** yes (a door widens). **Metadata-protocol:** added. **Size:** M, 1 PR. **Governed:** no.\n\nLine numbers are at `b03b3a54`; the builder reads them again on `main`.\n"
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — Yibo Wang (os-wangyibo), 2026-12-24T00:01Z, a tap on 「开始，存进组织定制」, recorded as 8013899317 on #42761. ⛔ Not a claim.\nParent: #38172 · interface stage · card S1. Analysis: 8016685861 on #42761; \"question N\" and N1 to N6 below are its own. Rulings on the fields: #42783.\nRewritten from the first version of 2026-12-22, whose searches stand; that version described a second fixed package, which is not built.\nGrade: area:package · Feature · p3 (the topic's grade; no named customer) · read at `origin/main` `b03b3a54`, nothing run; sizes are estimates\nIf-never-done: customer-visible — an administrator's shared view of Users is refused, with a pointer to a business app\nBlocked-by: #44446\n\n- **Files:** `packages/metadata-protocol/src/protocol-organization-customization-package.ts` (the view target judge); `protocol-save.ts` (near `:604` and `:1109`); `protocol-history-and-publish.ts` (near `:1097`, on the draft body); `protocol-authoring-gate.ts` (restore); `protocol-package-commits.ts` (near `:1912`, `:2461`); `protocol-package-move-in.ts` (near `:383`); `protocol-packageless-create.ts:135-155`; `packages/runtime/src/domains/mcp-authoring.ts:1912-1924`; `packages/cloud-connection/src/marketplace-install-local-plugin.ts:7343-7358` (type gate at install); pins in `packages/runtime/src/domains/packages-ensure-customization.test.ts`.\n- **Scope:** admit a new `view` whose object is on the allow-list. Refuse a view on any other object and any view body with `overrides`. Name the seam where each door holds the body.\n- **Acceptance:**\n  - A view on `sys_user` saved naming the package answers 200 and survives draft, publish, export and install into a fresh environment.\n  - A member with no administrative capability finds it in `GET /api/v1/meta/view?object=sys_user` (the probe of question 2).\n  - A shared view that names `requiredPermissions` is listed for their holders only.\n  - Negative, each 4xx with no new `sys_metadata` row: a view on `sys_session`; a view on a business object; a view on an environment-made object with no package; a view with `overrides`; a `report`; a `dataset`; a `mapping`; a `flow`.\n  - A package-less create of a view on `sys_user` is refused with a list that names this package first; for a view on a business object the list does not name it.\n  - Ablation: removing the target question at any one door turns that door's case red.\n- **Domain:** server. **Clause-②:** yes (a door widens). **Metadata-protocol:** added. **Size:** M, 1 PR. **Governed:** no.\n\nLine numbers are at `b03b3a54`; the builder reads them again on `main`.\n"
 }

@@ -1,0 +1,37 @@
+{
+  "number": 44536,
+  "kind": "pull_request",
+  "title": "fix(security, runtime): describe_object_access names permission sets and positions as Setup shows them",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:41:52Z",
+  "updated_at": "2026-12-24T06:29:32Z",
+  "closed_at": "2026-12-24T06:29:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T06:29:30Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44536",
+  "body": "Fixes #43451\n\n## What changes\n\nAn assistant asked \"who can delete accounts?\" reads `describe_object_access`. The rows carried machine names only, so it worded names of its own that an administrator could not find in Setup.\n\n- Every permission-set row and every position row now carries `label`, the name Setup's lists show the person who asked. It is the definition's label, translated into the request's language by the translators `GET /meta/permission` and `GET /meta/position` use, and the machine name where there is no label.\n- When the object name passed is not an available object, the answer still says `registered: false` and now also carries `hint`: a sentence that says so and sends the assistant to the object list. It names no other object, so it discloses nothing the caller may not read.\n- The tool's description tells the assistant to answer with `label`, and what `hint` is for.\n\nUnchanged: machine names, verbs, counts, who may ask, and what `explain` is asked.\n\n## How\n\n- `packages/spec`: `label: string` on `ObjectAccessPermissionSet` and `ObjectAccessPosition`.\n- `plugin-security` resolves the label in `context.locale`. The translation already existed for the upgrade check's sentences; it moved to `security-catalog-labels.ts` and both callers use it. A translation service that throws costs the language, never the answer.\n- `runtime` passes the request's locale to the read, for the MCP door and for the in-process assistant. It was not passed before.\n- The hint names both `list_objects` and `list_metadata_items`: a `metadata:write` token has no `list_objects`, and an in-app assistant's first turn may carry this read without `list_metadata_items`.\n\n## Verification\n\n- On a booted showcase, through `/mcp` with a real OAuth token (`metadata:write data:read`): for `showcase_task`, `showcase_project` and `sys_user`, in `zh-CN`, `en` and `fr`, every row's label equals what `GET /meta/permission` or `GET /meta/position` serves the administrator in that language. For example `admin_full_access` reads 「管理员 — 完全访问」. Asking for `task` answers `registered: false` with the hint. This was a scratch run and is not committed.\n- New tests: the translated, authored, unlabelled and throwing-service cases in `plugin-security`; in `runtime`, the locale handed over, the hint and every name quoted in it, and over the real security service, agreement with `translateMetaList`.\n- `@objectstack/plugin-security` full suite: 346 files, 9986 tests passed, 0 failed. `@objectstack/runtime` full suite: 785 files, 20613 tests passed, 0 failed. `typecheck` passes in both packages, and ESLint passes on the changed files.\n- `check:generated` in `packages/spec` passes. Of the 106 commands `dispatch-gates --commands` lists, 103 pass here. `check:dual-build-cjs-loads` needs a build of every package and is left to CI. `check-plugin-teardown-shape --self-test` did not reach its verdict in this shallow clone. `check-empty-changeset --correction-only` does not apply, because this change adds a changeset.\n\n**Not shown:** no model was asked. Whether replies now use these names, and name every granting set, is the card's last item: cloud reruns its six access cards once its pin carries this.\n\nThe published skill `objectstack-mcp-build` names the tool but not the shape of its rows, so it is not edited here.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (run on the changed files).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (`check:generated` passes with none stale.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Lint and tests ran on the changed files and packages, not on the whole repository.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Dj5XEaCrWBaD8UiK14\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->\n"
+}

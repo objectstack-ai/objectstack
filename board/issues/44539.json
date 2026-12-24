@@ -1,0 +1,31 @@
+{
+  "number": 44539,
+  "kind": "issue",
+  "title": "A stored roll-up total and the realtime event are computed from the stored row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T04:44:44Z",
+  "updated_at": "2026-12-24T07:26:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44539",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj\n\nFiling gate: ① a product defect with a reproduction · named landing: `packages/objectql/src/engine-insert.ts`, `packages/objectql/src/engine-update.ts` · Source: fleet (measured beside #44439)\nSuggested-grade: priority:p2 · Area: area:data · Domain: domain:server · Type: Bug\nIf-never-done: wrong-data — a parent's total can be stored wrong and stays wrong until another write recomputes it.\nWho benefits: every app that sums child records.\nReader: the seat that takes `area:data`.\n\n## 维护者速读\n- 是什么：上级记录里存下的合计，以及发出的实时事件，要按数据库里实际保存的值计算。\n- 为什么：现在有的情况下不是这样，存下的合计会错。\n- 影响谁：有合计字段的应用。\n- 要你做什么：无，等分诊定级。\n\n## The rule\nA stored roll-up total and a realtime event are computed from the stored row.\n\n## Done when\n1. The roll-up holds the rule for create, update, delete, batch and bulk.\n2. The realtime event carries the stored row, for the same writes.\n3. What the caller is answered does not change.\n4. The docs say the same.\n5. The `__search` column does not enter the event.\n\nMeasured on insert, on a real engine over SQLite; update and delete were read in the code. #44439 adds `storedHookRow` in `packages/objectql/src/hook-stored-row.ts`, which may serve here.\n\nDedupe: open and closed cards on roll-up totals and realtime events: only #44439, which covers the audit entry.\n\nBlocked-by: #44549\n"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 44582,
+  "kind": "issue",
+  "title": "service-automation: a restore right after a successful resume can read the older failed run row and re-arm the finished run",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:43:59Z",
+  "updated_at": "2026-12-24T08:04:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44582",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmmhkgpMCZQojB5kDV\n\nFiling gate: ① product defect with a named location (`packages/services/service-automation/src/run-history.ts`, the terminal write `this.store.recordTerminal(record)` near line 926, which the run does not wait for; read by `restoreOneConsumedSuspension` in `consumed-suspension-restore.ts`) · Source: fleet (noticed by the #44287 card thread while building PR #44564; not touched by that PR)\nGrade: area:workflow · Bug · grade per triage (suggested p3)\nIf-never-done: customer-visible: an operator who restores a run just after it resumed and completed can re-arm a run that already finished, so a later restart runs its remaining steps again. That can mean duplicate notices or duplicate record writes.\n\n## What happens (reproduced in a scratch probe only)\nA resume that completes writes the run's terminal row without waiting for the write. A restore issued in that gap reads the run's older failed row, finds it restorable, and re-arms the paused step of a run that has already completed. This happens even in one process. It was reproduced only with `recordTerminal` held on the in-memory store. It has not been read through a public door.\n\n## Done when\n- First, a reproduction through a public door (the restore route after a resume), or a reading showing why no door reaches the gap. If neither door reaches it, the card closes with that reading.\n- If it reproduces: a restore never re-arms a run whose latest resume completed, measured on SQLite and PostgreSQL, with a pin test.\n\nDedupe: REST search, is:issue, open and closed: `recordTerminal` (20 hits read by title; none covers a restore reading a stale terminal row), `restore after completed resume`, `stale failed row re-arm` (none).\nRelated: #44287 (restore vs an in-flight resume across processes, PR #44564)."
+}

@@ -1,0 +1,34 @@
+{
+  "number": 44583,
+  "kind": "issue",
+  "title": "On a phone no bulk action opens its dialog: select rows, More, any action, and nothing happens",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:44:39Z",
+  "updated_at": "2026-12-24T07:53:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44583",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ① a product defect with a reproduction · Source: fleet (developer report 8022281427 on #44500, PR #44578)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: any object list in the console at phone width (390 px); measured in the running showcase with the action Mark Done, with and without PR #44578.\nIf-never-done: customer-visible — on a phone a person selects records, taps an action, and nothing happens and nothing says why.\n\n## 维护者速读\n- 是什么：手机上在列表里勾选多条记录，点「更多」里的任何批量操作，菜单收起后什么都没发生，也没有提示。\n- 影响：手机上批量操作用不了，只能一条一条做；电脑上正常。\n- 要你做什么：无，等分诊定级。\n\n## What happens\n1. Open an object list of the showcase at 390 px and select two rows.\n2. Tap More in the selection bar, then any bulk action.\n3. The menu closes. No dialog opens within 4 s, nothing is sent, nothing is said.\n\n`ui/packages/plugin-grid/src/ObjectGrid.tsx` returns its card layout for narrow screens before the `BulkActionDialog` element is mounted, so the state that opens the dialog has nothing to draw it.\n\n## Done when\n- At 390 px a bulk action opens its dialog, asks its inputs, runs, and shows its result, as on a desktop.\n- The dialog fits the phone's width, and the selection behaves as on a desktop afterwards.\n- A test at phone width that is red first, and a picture at 390 px.\n\nDedupe: `phone bulk action dialog`, `card layout BulkActionDialog`, `bulk action mobile nothing happens` (is:issue), read 2026-12-24. #44500 is about which records run, on every width.\n\nBlocked-by: #44500 (the same function; PR #44578)"
+}

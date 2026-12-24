@@ -2,8 +2,8 @@
   "number": 44239,
   "kind": "issue",
   "title": "driver-turso, /batch: save a document in fewer round trips (write and read together, roll-up once per batch)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:cloud",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T17:42:24Z",
-  "updated_at": "2026-12-23T21:56:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T06:18:19Z",
+  "closed_at": "2026-12-24T06:18:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 8,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44239",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ③ · Source: topic #32500. The maintainer (hotlong) chose 「批准，立卡开工」 on the decision card 「批准按这份设计开工并立卡？」 on 2026-12-23T17:37Z, for the design document 「设计：托管环境的业务单据事务（Turso）」 and its ten-task list.\nType: Feature · area:cloud\n\n## Problem\nOn a hosted environment, saving one order costs one HTTP round trip per statement. A master-detail save of 1 header and 10 lines took 106 round trips and 2.5 s in a prototype without the audit plugin (local libSQL server, 20 ms added per request). A write is followed by a separate read of the same row, and `POST /batch` recomputes the master's roll-up after every line.\n\nIt also decides how long a short transaction would hold the database (the driver card of this topic), so it comes first.\n\n## Expected\n- The remote arm of `@objectstack/driver-turso` sends a write and the read of the row it wrote in one request. What the caller gets back is the same as today, including a row that vanished or was fenced.\n- `POST /batch` uses the existing `deferSummaryRecompute` path, so each parent's roll-up is recomputed once, before the batch answers.\n- Hooks and action bodies that read a roll-up in the middle of their own work still see the current value. Nothing is deferred for them.\n\n## Measured in the prototype (10 lines, 20 ms per request, 3 runs each)\n| | round trips | time |\n|:--|:--|:--|\n| today | 106 | 2.48–2.51 s |\n| write and read together | 75 | 1.74–1.77 s |\n| roll-up once | 70 | 1.62–1.68 s |\n| both | 48 | 1.12–1.13 s |\n\n## Acceptance\n- A test counts requests for 1 header + 10 lines through `POST /batch`: at most 50 without the audit plugin.\n- Stored rows, answers, roll-up values and `updated_by` on the master are the same as before, on local SQLite and on the remote arm.\n- A failure in the middle leaves the roll-up right for the rows that did land.\n\n## Files\n`packages/drivers/driver-turso/src/remote-transport.ts` (create, update, upsert), `packages/rest/src/batch-routes.ts`, `packages/metadata-protocol/src/protocol-batch-data.ts` (reader of the same flag). UPSTREAM reading: #33795 did the grouped recompute for `createMany`.\n\nDedupe: \"round trips turso\", \"roll-up summary recompute\", open and closed: #33795 (closed) covers `createMany`, not `/batch`.\nReader: the driver short-transaction card."

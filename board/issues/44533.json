@@ -1,0 +1,31 @@
+{
+  "number": 44533,
+  "kind": "issue",
+  "title": "skills(objectstack-automation): the notify step section names the optional dedupKey from #44393",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-24T04:33:50Z",
+  "updated_at": "2026-12-24T05:23:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44533",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmmhkgpMCZQojB5kDV\n\nFiling gate: ① shipped text that the merge of #44393's PR makes incomplete (`skills/objectstack-automation/SKILL.md`, the notify step section) · Source: fleet (PR #44532's `Skills-docs:` line, zone hy-workflow-2)\nGrade: area:workflow · Task · priority:p2 (the grade of #44393)\nIf-never-done: shipped-text — once PR #44532 merges, the automation skill still says nothing of the notify step's key, so an AI author building a repeating reminder (low stock, overdue invoice) builds its own dedup object again, or sends the same notice at every run.\nBlocked-by: #44393\n\n## What\nAfter PR #44532 (#44393) merges, the notify step section of `skills/objectstack-automation/SKILL.md` says, briefly:\n- the notify step takes an optional `dedupKey`, a template like its title and message;\n- a second send with the same key, in the same organization, flow and notify step, is skipped, so one notice goes out per key;\n- a skipped send is named on the run;\n- without a key nothing changes.\nWording follows the merged `content/docs/automation/flows.mdx` text, and claims nothing beyond what the PR made true. Within the skills token ratchet (cut a restatement to pay). Sweep the skill's `evals/*.json` for a case that should exercise the key or that teaches a hand-built dedup object.\n\nBusiness reason: the skill is what AI authors read; if it lags the platform, they rebuild by hand what the platform now does.\nReader: the area:workflow seat's zones once #44393 merges.\nDedupe: REST search, is:issue, open and closed: `dedupKey notify skill` (2 hits: #24751 closed, #41803 closed, neither about this)."
+}

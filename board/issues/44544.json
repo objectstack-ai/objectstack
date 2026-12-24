@@ -1,0 +1,31 @@
+{
+  "number": 44544,
+  "kind": "issue",
+  "title": "rest, client: POST /batch and atomic batch take an Idempotency-Key, and discovery says where a save can safely be sent again",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T04:49:40Z",
+  "updated_at": "2026-12-24T05:25:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44544",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ④ · Child of topic #32500 · Source: topic, milestone M4 (the maintainer approved the design and its task list on 2026-12-23).\nType: Feature · area:cloud\nBlocked-by: #44543\n\n## Problem\nThe receipt protects a save only if the caller can name it. And a client that repeats a save by itself needs to know that the server honours the key: an older server ignores it, answers success and stores a second document.\n\n## Expected\n- `POST /batch` and `POST /data/:object/batch` with `atomic: true` read the header `Idempotency-Key` (8 to 128 visible ASCII characters, else 400). Without it nothing changes.\n- A repeat answers `results` with the `id` per operation, in order, and a response header that marks it as a repeat.\n- `/discovery`: `transactionalBatch` is true where `engineCanRollBack` or `supports.shortTransactions` is; `engineCanRollBack` itself is unchanged. New `idempotentBatch`, true only where the receipt is really written.\n- The texts that name `transactionalBatch` as the probe for `options.atomic` (`batch.zod.ts`, `protocol-batch-data.ts`) say that `updateMany` and `deleteMany` stay 501 on Turso.\n- The refusals of the two cards before keep their code and status at this door, with `retryable` and `retryAfterSeconds` in the body, where the SDK reads them.\n- Where units are short, a lower operation limit answers the existing `400 BATCH_TOO_LARGE`. The number is set from the staging readings.\n- SDK: `data.batchTransaction(operations, { idempotencyKey })`, on both clients. Its documentation says to repeat only where `idempotentBatch` is true.\n\n## Acceptance\n- With short transactions on, no path of the two doors answers 404, 405 or 501.\n- With them off, and on SQLite and PostgreSQL, `idempotentBatch` is false and responses are as before.\n- One test per refusal, over HTTP, checks status, code, `retryable` and `retryAfterSeconds`.\n\n## Files\n`packages/rest/src/batch-routes.ts`, `packages/metadata-protocol` (discovery, batch), `packages/spec/src/api` (discovery, batch, capability keys), `packages/client`.\n\nDedupe: none open. #3298 (closed) introduced `transactionalBatch`.\nReader: the console card of this topic."
+}

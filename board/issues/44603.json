@@ -1,0 +1,37 @@
+{
+  "number": 44603,
+  "kind": "pull_request",
+  "title": "fix(console,service-settings): the Temperature slider moves by 0.1 and its help text says who it applies to",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:25:42Z",
+  "updated_at": "2026-12-24T07:51:05Z",
+  "closed_at": "2026-12-24T07:51:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:51:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44603",
+  "body": "Fixes #44527\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：AI 设置页的「温度」滑块以前只能停在 0、1、2，现在每次移动 0.1，可以选 0.3、0.5 这样的值。说明文字也写清了三点：没改过时内置助手用 0.2；自带温度的智能体或请求仍用自己的值；部分模型会忽略这个设置。11 种语言都改了。\n- 为什么做：配套的 cloud 改动（objectstack-ai/cloud#5206）让这个设置真正生效，而助手默认是 0.2，原来最小的一步是直接调到 1。\n- 出错会怎样：只影响滑块的手感和一段说明文字，保存规则和默认值都没变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **The slider.** `SettingsField` moved a slider with no declared `step` by 1. It now moves by the largest power of ten that gives the range at least five steps, and never by more than 1: 0 to 2 moves by 0.1, while 0 to 5, 1 to 10 and 0 to 100 still move by 1. A declared `step` still wins.\n- **The save is untouched.** Temperature declares no `step` on purpose, because the save door enforces a declared one and would refuse 0.15. It still declares none, and the existing test for 0.15 passes.\n- **The help text**, in the manifest and the eleven language packs: \"0 = deterministic, 2 = highly creative. The built-in assistant uses 0.2 until this is changed. An agent or a request with its own temperature keeps it. Some models ignore this setting, mainly those that reason before they answer.\"\n- **The default stays 0.7**: an agent whose author declared no temperature uses it. The 0.2 on an untouched row comes from the cloud half, objectstack-ai/cloud#6299.\n\nTemperature is the only settings slider in this repository. A plugin's own slider with a range under 5 and no declared `step` moves more finely too; one that means whole numbers declares `step: 1`.\n\n## Screenshots\n\nA licensed Enterprise app with this branch's console and texts, zh-CN, light. The app itself runs the cloud half (cloud#6299) on cloud's pinned framework. In `/mnt/project-files/evidence/objectstack-44527/`:\n\n- `untouched-zh-CN-1440.png` · 1440 · nobody set it: 0.2\n- `moved-zh-CN-1440.png` · 1440 · set to 0.5 on the slider and saved\n- `moved-zh-CN-390.png` · 390 · the same on a phone\n- `reset-zh-CN-1440.png` · 1440 · after 「恢复默认」: 0.2\n\nIn the same run the arrow keys took it from 0.2 to 0.3 and to 0.1, and clicks on the track gave 0.3, 0.5 and 0.8.\n\n## Verification\n\n- `service-settings`: 94 files, 1,808 tests passed; `typecheck` passes.\n- Console settings pages: 60 files, 678 tests passed; the console's `type-check` and `vite build` pass; eslint is clean on the touched directories.\n- With the old `?? 1` put back, 3 of the 16 new slider tests fail.\n- Repository gates for this diff: run locally beside this PR, and CI runs them too. `check:dts-closure` needs every package built, which this worktree does not have, so it is left to CI; the gate scripts' own self-tests, which this diff does not touch, are left to CI as well.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Dj6PZvDPWs87vVKc5v\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->"
+}

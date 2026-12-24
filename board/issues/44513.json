@@ -1,0 +1,38 @@
+{
+  "number": 44513,
+  "kind": "pull_request",
+  "title": "fix(service-automation): connector connection, connector credential and flow credential read in every language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:04:51Z",
+  "updated_at": "2026-12-24T06:08:38Z",
+  "closed_at": "2026-12-24T06:08:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T06:08:36Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44513",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nPart of #44311\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在权限集里和应用搭建中选对象时，「连接器连接」「连接器凭据」「流程凭据」三个系统对象的名称、字段和说明以前是英文，现在按十种语言显示。\n- 为什么做：共有十个系统对象没有译文，第一部分做了四个，这是第二部分的三个；还剩三个放在后面的部分。\n- 出错会怎样：只影响显示的文字，功能不变，可以直接撤回。译文没有母语者读过。\n- 要你做什么：无。\n\n## What changes\n\n`sys_connector_connection`, `sys_connector_credential` and `sys_flow_credential` are translated into the ten shipped languages: names, fields, options and help texts. Three objects of `@objectstack/service-automation` stay English until a later part: `sys_automation_run`, `sys_flow_dispatch` and `sys_sync_run`. All six at once would pass the 3,000-line limit.\n\n- **The bundle:** built the way part 1 (#44407) built it for cloud-connection: extract config, generated bundles, source hashes, index.\n- **`plugin.ts`:** one import and one call. The plugin registers its objects in two places, and both run before `kernel:ready`, when the bundle loads, so one call covers both. The call sits in `start()` after the inert return (`armRuntime: false`), because a migration process serves no console.\n- **A new check:** a system object this package registers must be translated, or be on a list of left-out objects with a reason. If not, the test fails and names the object. A row for an object that is no longer registered fails too.\n- **`@objectstack/rest`** is a new dev dependency: the test reads the objects through the real route. That is the whole lockfile change, three lines.\n\nThe new names:\n\n| Language | Connector Connection | Connector Credential | Flow Credential |\n|---|---|---|---|\n| `ar` | اتصال موصل | بيانات اعتماد الموصل | بيانات اعتماد التدفق |\n| `de` | Konnektor-Verbindung | Konnektor-Anmeldedaten | Flow-Anmeldedaten |\n| `es-ES` | Conexión de conector | Credencial de conector | Credencial de flujo |\n| `fr` | Connexion de connecteur | Identifiants de connecteur | Identifiants de flux |\n| `ja-JP` | コネクタ接続 | コネクタ認証情報 | フロー認証情報 |\n| `ko` | 커넥터 연결 | 커넥터 자격 증명 | 플로우 자격 증명 |\n| `pt-BR` | Conexão de conector | Credencial de conector | Credencial de fluxo |\n| `ru` | Подключение коннектора | Учётные данные коннектора | Учётные данные потока |\n| `zh-CN` | 连接器连接 | 连接器凭据 | 流程凭据 |\n| `zh-Hant` | 連接器連線 | 連接器憑證 | 流程憑證 |\n\nThe words for connector, connection, credential and flow are those of the Setup menu. The status words are those of the Connector Credentials and Connector Connections pages.\n\n## Why\n\nA person meets the three objects by name and by field in the permission matrix, and by name in Studio's object pickers.\n\n## Tests\n\nThe showcase app, `GET /api/v1/meta/object/NAME` as admin, in Simplified Chinese:\n\n| Object | Before | After |\n|---|---|---|\n| `sys_connector_connection` | Connector Connection | 连接器连接 |\n| `sys_connector_credential` | Connector Credential | 连接器凭据 |\n| `sys_flow_credential` | Flow Credential | 流程凭据 |\n\nIn English the three read as before.\n\n- A test boots a real kernel and reads the three objects in Chinese through that address, once with the full composition and once with `suspendedRunStore: 'memory'`. A third case loads the bundle twice.\n- Control: without the load call, both compositions fail. With one row taken off the left-out list, the new check fails and names `sys_sync_run`. With a row for an object that does not exist, it fails and names that one.\n- service-automation, whole suite: 336 files, 5405 passed. Type check: exit 0.\n\n## Screenshots\n\nIn the project folder `/mnt/project-files/card-44311/`, the files named `part2-`: the permission matrix in Simplified Chinese before and after, for the three objects.\n\n## Acceptance notes\n\n- No native speaker has read the wording of any of the ten languages.\n- On the showcase only Simplified Chinese and English were read.\n- The German Setup menu says \"Konnektor\", the page it opens says \"Connector\". In Traditional Chinese the menu says 連接器, the page 聯結器. This change follows the menu.\n- The translated help texts are plainer and often shorter than the English source, which cites internal decision records.\n\n## Verification\n\nRead first: the names above, then `packages/services/service-automation/src/plugin.ts` (one call) and `src/translations/bundle-ownership.test.ts`. The risk is wording, not behaviour.\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run src/translations`. Expect 37 passed.\n\n<details><summary>Local gates</summary>\n\nAt b3a5500b80, 102 gates derived for this diff: 96 exit 0, the i18n gates, `check:test-source-alias`, `check:type-check-coverage` and `check:published-files` among them. `check-empty-changeset --correction-only` exits 1, as it does whenever no earlier changeset is corrected.\n\nLeft to CI, five: `check-comment-mask-corpus`, `check:query-options-erasure`, `check:changeset-gate-self-tests` and the self-test of `check-adr-0087-registration` ran past the time limit here in part 1; `check:type-check-debt` was not run.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the full `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, except the full `pnpm lint` and full test run, which are left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->\n"
+}

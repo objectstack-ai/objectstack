@@ -1,0 +1,37 @@
+{
+  "number": 44546,
+  "kind": "pull_request",
+  "title": "fix(lint): accept a validation rule whose enclosing conditional already tests the field for null",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:51:12Z",
+  "updated_at": "2026-12-24T07:12:55Z",
+  "closed_at": "2026-12-24T07:12:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:12:53Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44546",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5w8NE3v39Z7DnXEE8PMQM4)_\n\nFixes #44269\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no skill or docs page tells authors to repeat the test inside `then`; `skills/objectstack-data/rules/validation.md` lines 37-38 ask for a `!= null` test that guards the operator, which stays true\n\n## 维护者速读\n写校验规则的人，先判断金额不为空、再判断金额大小，这样的规则现在能通过检查和发布；以前会被拒绝。\n平台自己的说明就教人这样写，以前写对了也被拦，只好把同一个判断再写一遍。\n如果放行错了，会有一条规则在金额为空时挡住用户保存；仍会出问题的写法照旧拒绝，可直接撤回。\n无\n\n## What changes\nA `conditional` rule with `when: record.amount != null` and `then: record.amount < 1` was refused at `os validate`, `os build` and publish, though the engine never runs `then` while `amount` is empty. The null check for the record's own fields now reads what the enclosing `when`s prove, as the check for a field of the referenced record beside it already did.\n\n- **Accepted now:** `then` under `!= null` or `!isBlank()`, `otherwise` under `== null`, a test joined with `&&`, two levels, and an inner `when`.\n- **Still refused:** a `when` on another field, the wrong branch, a test under `||`, `has()`, a `when` that does not parse or is itself unguarded, two levels that prove nothing, and `record.a` tested for `previous.a` or the reverse.\n- **One spelling is kept out on purpose:** `!isBlank(record.?a)`. On the engine it is true for an `a` that holds null, so the comparison below it still faults. Passing the existing proofs straight through would have accepted that rule.\n- **Insert-time `previous`:** for `when: previous.a != null` with `then: previous.a > 1`, an insert faults in `when`. It is told once, there. The branch no longer repeats it, and the insert check does not pick it up a second time.\n\nOnly the validation-rule site changes. Flow, hook, action and field rules are as before.\n\n## Tests\n**Public doors**, one probe app and one server, before and after:\n\n| Door | before | after |\n|:---|:---|:---|\n| `os validate`, `os build` with the rule | exit 1, `expression-invalid` | exit 0 |\n| `PUT /api/v1/meta/object/NAME`, `then` under `!= null` | 422 | 200 |\n| the same, `otherwise` under `== null` | 422 | 200 |\n| the same, `then` under `has()` | 422 | 422 |\n\nWrites on the two published objects: `amount` absent or null 201, `amount` 0 refused with the rule's own message (400 `VALIDATION_FAILED`), `amount` 5 201. No fault.\n\n**Lint against the engine**, 25 rule shapes by 6 writes. Every shape that lost its finding has no write that faults in the branch.\n\n- New: each accepted and refused shape at `os validate`, `os build`, the `object` door and the `object_extension` door; the insert-time `previous` cases; the engine half in `@objectstack/objectql`.\n- `@objectstack/lint`: 38 related files, 1537 tests pass. `tsc` exits 0 for lint and objectql, test layers included.\n- One old test used this very shape as its example of a refused rule. It now uses `has()`, which is still refused. One fixture drops the repeated test it needed until now.\n\n<details><summary>Gates at 2f750c000f</summary>\n\n- 72 derived gates: 63 exit 0. ESLint on the touched files exits 0.\n- `check-empty-changeset --correction-only` exits 1 because no existing changeset is corrected here; the full check passes.\n- NOT MEASURED: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:slot-lookup`, reason: timed out on the shared machine. `check:dts-closure`, `check:dual-build-cjs-loads`, `check:type-check-debt`, reason: they need a full build. The whole lint suite and the `repo` test project. All are left to CI.\n\n</details>\n\n## Screenshots\nNone: no screen changes.\n\n## Acceptance notes\n- The claim declared `Metadata-protocol: none`. The diff makes a rule publishable that was refused, which AGENTS.md calls an accepted value, so this says `added` and the changeset is `minor`, as #43493 was `narrowed` for the opposite direction.\n- `!isBlank(record.?a) && record.a > 1` in one predicate is accepted by the null check, today and after this change, although the engine faults on a null `a`. Refusing it narrows what is accepted, so it is not touched here.\n- The same spelling in a `when` is still credited for a reference (`!isBlank(record.?invoice)`): the check has no finding, and the engine runs the branch with `invoice` empty and refuses the write. Not changed, for the same reason.\n\n## Verification\nRead first: `enclosingGuardKeys` in `packages/lint/src/validate-null-guards.ts`, then `enclosingProofs` in `packages/lint/src/validate-expressions.ts`. The risk is the second one: an operand that is proven has no finding but is still handed to the insert check.\n\nAfter building the dependencies of `@objectstack/lint`, run `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-expressions.rule-one-hop.test.ts src/validate-validation-rule-insert-reads.test.ts` and expect every test to pass.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwitgLAG3ZRiFKB7za)_\n"
+}

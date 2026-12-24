@@ -1,0 +1,28 @@
+{
+  "number": 44656,
+  "kind": "issue",
+  "title": "Check once that a hosted environment runs the sandboxed code of an app (hooks, actions, jobs)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-24T08:14:28Z",
+  "updated_at": "2026-12-24T08:15:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44656",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-24T08:00:22Z, decision card in the HotERP code-style thread, verbatim: 「同意,按新方案做」, on 「同意 hook、操作、任务都用 handler 引用 logic/ 里的函数,由平台打包吗?」; the option said 「重开 #13718,平台按类型、报错位置、打包的顺序实现,再转换 HotERP 和 HotCRM。」)\nPlan the answer approved: https://claude.ai/artifact/DWuns2nPZc42Bu92FL224o\nThe plan's second step: 「在托管云上实测一次沙箱代码。结果出来之前,本方案只对私有部署有把握。」\nGrade: area:cloud · Task · Suggested-grade: priority:p2 (triage routes and grades it; the reading needs the cloud repository and a hosted environment, which this seat does not have)\nPart of #44151\n\n## Why\nHotSRM forbids code in its app because nobody knows whether a hosted environment runs it. A restriction profile with `allowSandboxedJs: false` refuses all 25 bodies of HotERP, and packaged scheduled work is off by default on a deployment (`packages/types/src/env.ts`). Nobody on the app side has read the real profile of a hosted environment.\n\n## Asked\n1. The restriction profile that hosted environments really use.\n2. `os validate --target` with that profile on HotCRM, HotERP and HotSRM.\n3. One hook, one action and one job of a small app, run in a hosted test environment.\n\n## Acceptance\nThe three answers stand on this card, each with the date and the version of the environment. If one of the three slots is refused, the card says by which rule and whether that is meant to stay.\n\n**If never done.** Three apps are written on a guess about the hosted edition.\n**Acts on it.** The cloud lane triage names.\n**Dedupe.** REST search, is:issue, open and closed: `hosted cloud sandboxed bodies`, `restriction profile`: #31344, #31354 and #31382 (closed) are about a profile's vocabulary and the job policy, not about this reading."
+}

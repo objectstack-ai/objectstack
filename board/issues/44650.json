@@ -1,0 +1,32 @@
+{
+  "number": 44650,
+  "kind": "issue",
+  "title": "An error thrown in a hook, action or job body names the file and the line",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T08:10:11Z",
+  "updated_at": "2026-12-24T08:20:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44650",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-24T08:00:22Z, decision card in the HotERP code-style thread, verbatim: 「同意,按新方案做」, on 「同意 hook、操作、任务都用 handler 引用 logic/ 里的函数,由平台打包吗?」; the option said 「重开 #13718,平台按类型、报错位置、打包的顺序实现,再转换 HotERP 和 HotCRM。」)\nPlan the answer approved: https://claude.ai/artifact/DWuns2nPZc42Bu92FL224o\nGrade: area:build · Feature · priority:p2 · step 2 of the three platform steps; useful for today's text bodies too.\nPart of #44151\n\n## Today\nThe sandbox's engine gives a stack, and `formatErr` in `packages/runtime/src/sandbox/quickjs-runner.ts` keeps only the name and the message (read on `main` at 6c6b6276d5). When a body of 20 KB fails, the log says what failed and not where.\n\n## Asked\n1. The runtime keeps the stack for the server log. It never goes into an API answer or a message a user sees.\n2. The test kit and `os dev` show the line of the body's source.\n3. The way a stack of a bundled body is turned into the file and line of the source: the build writes the source map to a file the developer keeps, named by the body's checksum, never into the artifact (the map of a 20.7 KB body is 39.9 KB and holds the source), and a command reads the two. This part needs bodies that are bundled, so it lands with or after #13718; parts 1 and 2 do not wait.\n\n## Acceptance\n- In the real runner, a throw in a text body is logged with its line, for a hook, an action and a job, with a wrong name (`ReferenceError`), a thrown error and a refusal by the platform.\n- An API answer and a stored run report show no stack.\n- After #13718: a throw in a shared file two imports deep is reported in the test kit with that file's name and line, and the artifact has the same size as without the map.\n\n**If never done.** Each failing body is searched by hand; an AI author guesses.\n**Acts on it.** This seat, second of the three.\n**Dedupe.** REST search, is:issue, open and closed: `sandbox stack line`, `\"source map\" sandbox`, `formatErr`: no card asks this."
+}

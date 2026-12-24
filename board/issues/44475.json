@@ -1,0 +1,38 @@
+{
+  "number": 44475,
+  "kind": "issue",
+  "title": "os validate calls a lookup unused when a list column shows a field through it",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "finding",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T02:43:48Z",
+  "updated_at": "2026-12-24T08:19:59Z",
+  "closed_at": "2026-12-24T08:00:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44475",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44\n\nFiling gate: ① a wrong answer at an authoring door, measured · named landing: `packages/lint/src/validate-field-consumers.ts` · Source: fleet (work of #44059, report 8015933704)\nreach: public door `os validate`\nSuggested-grade: priority:p3 · Area: area:build · Domain: domain:spec · Type: Bug\nIf-never-done: customer-visible — `os validate` calls a lookup unused while a column of the list reads through it, and tells the author to remove it.\nRelated: #43828, #20929\n\n## What happens\nA list may show one field of a related record: `{ field: 'account.industry' }` (#43828). When such a column is the only use of the lookup `account`, `os validate` passes and warns `field-no-consumers`: 'object \"deal\" · field \"account\": declared, but nothing in this stack displays or reads it (inert)', with the advice to add it to a view or to remove the declaration. Removing it breaks the column.\n\n## Measured\n`os validate` of `main` b03b3a5431 on a small stack: objects `account` and `deal`, one list on `deal` with `name` and `account.industry`.\n\n## Done when\n- A column `<lookup>.<field>` counts as a reader of the lookup on the listed object, and of the field on the related object.\n- A test holds both.\n- A lookup and a field that nothing names are still reported.\n\nDedupe: \"field-no-consumers related column lookup\" 14 hits, closed ones included. #20929 is the same fault for inline grid columns (closed); none names a dotted list column.\nReader who acts: triage, then the seat that holds area:build."
+}

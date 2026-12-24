@@ -1,0 +1,33 @@
+{
+  "number": 44642,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol,runtime): moving a loose position into a package answers on SQLite",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:59:53Z",
+  "updated_at": "2026-12-24T08:01:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44642",
+  "body": "Fixes #44570\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员在 SQLite 上把一个散落的岗位移进软件包,以前请求永远没有应答,现在马上完成。\n- 为什么做:以前这一步会让整个服务对所有人停止应答,直到重启;已发布的 19.0.0 也有这个问题。\n- 出错会怎样:移动本身的存储方式没有变,最坏是岗位改名后的持有人要等下次重启才跟过去;可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nMoving a loose position into a package (`POST /packages/:id/move-in`) never answered on a database with one connection (SQLite, the default), and neither did any later request that needs the database, until a restart. It answers now, alone and beside other items.\n\n- The save the move makes no longer announces a position. The move already marks that save (`carriesDefinitionOver`, server code only), so no new request key is needed.\n- The route announces the positions it moved once, after the move has committed, as `metadata:reloaded` with `changed: ['position/NAME', …]`. This is how the publish-drafts, install, enable and disable routes announce a package. The holders of a renamed position are still carried before the route answers.\n- A refused or failed move announces nothing. A position moved as a draft is not announced either: it is live nowhere.\n- On PostgreSQL the answer is the same, with one announcement for the move instead of one per position, and none before the commit.\n\n## Why\n\nThe move saves its items inside one `engine.transaction()`, which holds SQLite's only connection. The save door announced each position from inside it and waited. `ObjectQLPlugin` answers that announcement with a schema sync that asks for a connection of its own. Each waited for the other.\n\nSkipping the schema sync for positions was not taken: the other subscribers would still read inside an open transaction, for a write that can still roll back.\n\n**Other callers that save a position inside a transaction: none found.** Read for this in objectstack:\n\n- The save, delete and publish doors open a transaction around the row write only, and announce after it has closed.\n- The stored-form migration's transaction writes forms only.\n- Duplicate, the unmanaged install, revert and rollback open no transaction around the save door.\n- The move's own delete step cannot announce: it states `heldNameExemption: 'move-in'`, and the delete door only looks for a rename to announce without it. `protocol-diff-delete-load.ts` is therefore unchanged, and a test moves such a position.\n\n## Verification\n\n- **Reproduced first** on `c028a68c` through a booted stack (WebAssembly SQLite): a permission set moved in 0.2 s, a position gave no answer in 30 s, and the next `GET /data/sys_user` gave none in 10 s.\n- **The native driver hangs too**, which the card had not measured: the same wait on `better-sqlite3`, in the runtime test below.\n- **After**, on `06eefb46` (merged with main `b6976f8c`): the position moves and the next read answers.\n- **Tests fail without the fix.** With only the new condition in `protocol-save.ts` removed, the new dogfood case and the first new runtime case, run alone, fail with \"never answered\", and the new unit case fails.\n- New tests:\n  - `package-move-in.dogfood.test.ts`: a position alone, then beside a permission set, each followed by a read.\n  - `packages-reload-announce.test.ts`, real kernel with better-sqlite3: one announcement for several positions, the holder of a renamed one carried, a refused move rolled back with nothing announced, a move with no position, and a subscriber that throws.\n  - `protocol.publish-item-rebind-announce.test.ts`: the move's save emits nothing.\n- On the commit before the rebase: the full `@objectstack/metadata-protocol` suite (468 files, 25362 passed, 72 skipped) and 135 `@objectstack/runtime` files on packages, positions and active saves (5717 passed). `typecheck` passes in metadata-protocol, runtime and dogfood. After the rebase, the changed test files (83 tests with the move door's own) and ESLint on the changed files passed again.\n- Gates `dispatch-gates` lists for this diff pass, after one line was added to `scripts/check-route-envelope.mjs`, which wants every file under `domains/` declared.\n- NOT MEASURED, left to CI: `check:type-check-debt`, `check:dual-build-cjs-loads`, `check:query-options-erasure` (heavy); `check:slot-lookup`, `check:changeset-gate-self-tests` and `check-adr-0087-registration --self-test` (over the local time limit); `check-plugin-teardown-shape --self-test` (needs a full clone); the rest of the runtime suite; a move of a position on PostgreSQL after the change.\n\n**Two-minute check:** `pnpm --filter @objectstack/runtime exec vitest run src/domains/packages-reload-announce.test.ts`. Expect 15 passed. Read first: `packages/metadata-protocol/src/protocol-save.ts` (one condition) and `packages/runtime/src/domains/package-move-in-announce.ts`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed files.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is in Chinese, as the dev contract asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Lint and tests ran on the changed files and packages, not on the whole repository.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DmCdRJLrHKY8yNCDJ3\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmCdRJLrHKY8yNCDJ3 -->\n"
+}

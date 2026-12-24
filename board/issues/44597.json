@@ -1,0 +1,35 @@
+{
+  "number": 44597,
+  "kind": "issue",
+  "title": "Connector connections: a connection the vendor refuses a few seconds after sign-in stays on screen as Connected, with the success notice",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T06:17:10Z",
+  "updated_at": "2026-12-24T07:26:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44597",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (PR #44594, card #44436)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: reproduced in a running console with a real server and a stand-in vendor that signs the person in and answers 403 after 4 seconds. `main` does the same.\nIf-never-done: customer-visible — an administrator reads \"Connected\", leaves the page, and the service was never usable.\n\n## 维护者速读\n- 是什么：在「系统设置 → 连接器连接」里连接一个服务，对方过几秒才拒绝授权时，页面已经提示「已连接」并停止刷新。\n- 影响：管理员以为连好了就离开；其实这个连接不能用，要刷新页面才看得到「需要重新连接」。\n- 要你做什么：无。\n\n## What happens\nCompleting a connect stores the connection as `connected` and then starts a pass that materializes the connector and asks the vendor (`packages/services/service-automation/src/plugin.ts`, `completeConnectorConnection`). Only when the vendor refuses does the row move to `reconnect_required`. The page (`ui/packages/app-shell/src/views/setup/ConnectorConnectionsPage.tsx`) reads the state every two seconds while it waits and stops at the first `connected`. When a read falls between the two, the page closes the sign-in window, says \"Connected NAME.\" and never asks again.\n\nThe faster refusal, where the page never sees `connected`, is #44436.\n\n## Done when\n- A connection that is refused shortly after it was stored is shown as \"Reconnect required\" without a refresh, and the success notice does not stay beside it.\n- While the vendor has not answered yet, the page does not say more than it knows.\n- A connection the vendor accepts still shows \"Connected\" without a noticeable delay.\n- A test for each. The PR says whether the answer comes from the server (the state tells that the check is still running) or from the page (it reads on for a short time), and why.\n\nBlocked-by: #44436\nDedupe: `connector connect stored then refused`, `Connected notice reconnect_required` (is:issue), read 2026-12-24: nearest #44436, the refusal the page never sees as connected. None covers this."
+}

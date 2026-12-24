@@ -2,9 +2,9 @@
   "number": 44454,
   "kind": "pull_request",
   "title": "fix(lint)!: the i18n tools ask for the texts an object extension patches onto a base field",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -13,6 +13,7 @@
   "labels": [
     "documentation",
     "needs:dogfood-battery",
+    "pm:awaiting-merge",
     "size/m",
     "tests",
     "tooling"
@@ -23,11 +24,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-24T01:59:33Z",
-  "updated_at": "2026-12-24T02:04:31Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-24T04:03:47Z",
+  "closed_at": "2026-12-24T04:03:45Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-24T04:03:45Z",
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/44454",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67x6NYVLEsVFGe5AragZfigCR)_\n\nFixes #44273\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no published skill says which extension texts the translation tools read\n\n## 维护者速读\n\n- 用户能看到什么变化：做扩展包的团队改了别人字段的显示名、帮助文字或选项名以后，翻译工具会把这些文字列为待翻译，漏翻时会提醒；以前它一声不响，其他语言的用户看到的一直是原文。\n- 为什么做：扩展别人的对象给自己的用户用时，非源语言的界面会半中半英，而本该提醒的工具没有提醒。\n- 出错会怎样：默认只多几条提醒；打开了严格检查的项目，如果这类文字没翻译，升级后检查会不通过，补上翻译即可；可以直接撤回。\n- 要你做什么：这会让严格检查变严，需要维护者批准合并。\n\n## What changes\n\nRead first: `packages/lint/src/i18n-walk-field-patches.ts` (the fold; the hunk to judge is what gets no key), then the two calls in `packages/lint/src/i18n-walk.ts`.\n\n- **The shared walk reads `objectExtensions[].fieldPatches`.** `os i18n extract`, `os i18n check` and `os lint --i18n-strict` now ask for the `label`, the `help` (from `inlineHelpText`) and each option label a patch writes, at the field's own address, `objects.TARGET.fields.FIELD.…`, whether or not the stack defines the target.\n- **The fold follows the registry's order**: per entry, `fields` replace a field whole, then `fieldPatches` write over what stands, in ascending priority. On an object the stack defines, the key it already had is now seeded with the patched text, the one readers see.\n- **What gets no key**: a patch the registry does not apply (an unknown field or option, an option of a picklist-bound field); on an object the stack does not define, any text the patch does not write; a patched `placeholder`, which no read translates.\n- `extensionFieldsOf` moves out of `i18n-walk.ts` into the new module, because a patch and a whole-field replacement have to be folded together.\n\n### The card's second half is not done, on a measurement\n\nThe premise is corrected on the card (comment 8016963190), and its *Done when* now names the `fieldPatches` half only. As filed, the card also asked for keys for the extension's own object `label` and `pluralLabel`. Those are served, but no translation of them is ever read, so such a key would ask a translator for text no screen shows. Measured at `9453dfe6da` with a real `SchemaRegistry` and the `/meta` item and list exits, the extending package shipping zh-CN translations for every key:\n\n| Text the extension writes | Served in zh-CN |\n|:---|:---|\n| patched field `label`, `inlineHelpText`, `description`, option label | the extending package's translation |\n| patched `placeholder` | as written |\n| own `label` \"Client\", `pluralLabel` \"Clients\" | as written, \"Client\" / \"Clients\", also when the extender is the base's `.custom` pair |\n\nThe cause is `translateObject` (`packages/spec/src/system/i18n-resolver.ts:5658`): a scalar that differs from the owner's declaration skips the catalog (the ruling recorded at #8284), and `patchBundles` covers fields only. `content/docs/ui/translations.mdx` documents it (\"is served as written\"). Serving a translation for such a name would be a runtime change with its own decision.\n\n## Why\n\nA package that relabels another package's field is told to translate the new text in its own package (`content/docs/data-modeling/object-extensions.mdx`, \"Translate it in your own package\"), and the runtime reads that translation. Only the tools that should ask for it did not.\n\n## Tests\n\n- New `i18n-walk.extension-patches-44273.test.ts`, 8 cases on one fixture, an extension that patches base texts and names itself.\n- Ablation (restored from `HEAD`, blob equal): with the patch loop emptied, 6 of the 8 fail; the 2 left are the \"asks nothing\" cases.\n- `@objectstack/lint`, whole package: 304 files, 12,078 passed; `typecheck` exit 0, test layer included. This includes the tests of #42420, #43379 and #43696 on the same walk.\n- `@objectstack/cli`, unit project, the i18n files: 49 files, 486 passed.\n- Real commands, built CLI, a stack that only extends another package's object, one patched label translated and two patched texts not:\n\n| Command | Result |\n|:---|:---|\n| `os i18n check` | exit 0, both gaps listed as warnings |\n| `os i18n check --strict` | exit 1, naming `objects.crm_account.fields.industry.help` and `objects.crm_account.fields.type.options.customer` |\n| the same with both translated | exit 0, 100% |\n| `os i18n extract --json` | writes the three patched keys, and none for the extension's own label |\n\n## Acceptance notes\n\n- `description` patched on an object the stack does not define is not asked for. `help` translates it only when the owner's field has no `inlineHelpText`, which this stack cannot see. The docs tell authors to translate it, so this gap stays silent.\n- Where one stack carries both packages and the owner has translated the field, the key counts as translated even if the patching package ships nothing: the coverage report reads one merged catalog, not one per package.\n- `help` and option labels go beyond the card's word \"label\". They are the same defect in the same slot, read by the same code, and the docs list them together.\n- No example or platform package in this repository uses `fieldPatches`; `check:i18n-coverage` is unchanged (16 configs, none new).\n- #43696 shares `i18n-walk.ts`. Its PR #44161 is merged and in this base; its claim branch no longer exists, so there is nothing further to compare against.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run src/i18n-walk.extension-patches-44273.test.ts`, and expect 8 passed.\n\nLocal gates at `3a2da09a` (`dispatch-gates --commands`, 70 derived commands): 67 exit 0. `check-empty-changeset --correction-only` exits 1, the route-0 probe CI runs inside an `if` (\"route 0 does not apply\"). NOT MEASURED, left to CI: `check-plugin-teardown-shape --self-test` (exit 3) and `check:dual-build-cjs-loads` (exit 3, needs a full workspace build). `check:i18n-coverage` is not derived and was run too, exit 0.\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` is CI's run.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAkptxP3zcNnnFqBddR\n\n<!-- signed: repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAkptxP3zcNnnFqBddR -->"

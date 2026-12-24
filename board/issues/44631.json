@@ -1,0 +1,34 @@
+{
+  "number": 44631,
+  "kind": "pull_request",
+  "title": "fix(import): the import template can be imported through a saved mapping",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:36:32Z",
+  "updated_at": "2026-12-24T08:03:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44631",
+  "body": "Fixes #44464\n\n## What was wrong\n\nThe import template writes the header of a required column with a mark, `Code *`. A saved import mapping looks its source columns up by their exact names, so it did not find `Code` in the platform's own template.\n\n- **The import door** refused every row with \"Code is required\", although the code was typed in.\n- **The import wizard** (since #43731, not yet published) left the mapping out without a word. The rows were created without the mapping's transforms, write mode and match key. Picked by hand, the mapping held Next with \"no Code column\".\n\n## What changes\n\n- A saved mapping reads `Code *` as its source `Code` when the file has no column named `Code`.\n  - The exact name always wins.\n  - A mapping whose own source ends in ` *` reads that column as before, and no other source takes it.\n- The wizard matches such a header the same way, so it applies the only mapping to a filled template by itself, and a mapping picked by hand no longer holds Next.\n- The mark has one definition, `IMPORT_REQUIRED_HEADER_MARK` in `@objectstack/spec/data`. The template writes it; the door and the wizard read it.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## Tests\n\n- `import-template-route.test.ts`: the real template route, one row filled, the real import door on SQLite. English and Chinese, with and without a mapping; a mapping whose own sources end in the mark; and a control whose source names are other ones, still refused.\n- `import-mapping.test.ts`: every transform reads the marked column; the exact name wins, a blank cell included; other spellings (`A*`, `a *`) are not read.\n- `savedMapping.test.ts` and `ImportWizard.savedMappingColumns-43731.test.tsx`: the only mapping is applied by itself to the template, and one picked by hand no longer holds Next.\n- With the two reader files put back to `main`: 11 cases fail (6 core, 2 rest, 3 wizard), and every control stays green.\n- Whole suites: core 4539 passed; rest 10568 passed, 424 skipped; plugin-grid 3179 passed; the pull and drift tests of service-automation, which use the same mapping code, 233 passed.\n\n## In the running app\n\nShowcase, English template from the wizard's own button, one row filled (company `Acme`, source left as `Webform`), its one mapping has `uppercase` on the company and a value map on the source:\n\n| | `main` | this change |\n|---|---|---|\n| mapping applied by itself | no, \"Map columns manually\" | yes |\n| stored row | `Acme` / `Webform`, a plain insert | `ACME` / `website` |\n| mapping picked by hand | \"no Name column\", \"no Email column\", \"no Message column\"; Next held | nothing missing; Next free; `ACME` / `website` |\n\nFor the check only, the mapping's source columns were renamed to the English labels and `company` got the `uppercase` transform; neither is in this change. The value map is the example's own.\n\nLocal gates: 101 derived, 100 run, 0 unrun. `check-empty-changeset --correction-only` exits 1 by design on a pull request that adds a changeset. `check:changeset-gate-self-tests` is longer than the foreground limit here as one command; its three members ran one by one and each passed.\n\n## Acceptance notes\n\n- Where a mapping's source names differ from the column labels (a Chinese template and English source names), the mapping is still not applied to the template. The wizard matches those columns by itself and the row is imported, in both languages. A template that carries the mapping's own names is not part of this change.\n- The import door still matches letter case exactly, so a source named `code` does not read `Code *` there. The wizard matches it, as it already did for `Code`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwSZF6rR34AeXxbSsm\n"
+}

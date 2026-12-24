@@ -1,0 +1,33 @@
+{
+  "number": 44598,
+  "kind": "pull_request",
+  "title": "feat(ui): filter a list by a field of the related record",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:20:34Z",
+  "updated_at": "2026-12-24T07:52:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44598",
+  "body": "Part of #43834\n\nClause-②: yes (widening)\nMetadata-protocol: none\nSkills-docs: none — an authored view still cannot name a dotted filter field, so the skill's text stays true\n\n## 维护者速读\n\n- 用户在列表的筛选里点开「所属客户」，就能直接按「行业 是 科技」筛选联系人，以前只能按联系人自己的字段筛。\n- 这是「列表带出关联字段」六张卡里的第三张，让人不用先去客户列表查一遍再回来找联系人。\n- 若关联字段被删或对某人不可见，那个人的列表会不带这条条件打开并说明；整个改动可以直接撤回，不动数据。\n- 无。\n\n## What changes\n\n- **Offer.** The filter panel, on the list page, on a phone and in a record page's related lists, offers the fields \"Add column\" offers for a lookup, by the same readers. Operators and value control are those of the related field's own type.\n- **Save and send.** A row keeps the path `account.industry`. `lowerRelatedConditions` (`@object-ui/core`) writes it in the nested form the server reads. A nested condition in a view's own filter reads back as the same row, operators included.\n- **Records without a related one.** \"Is none of\", \"does not contain\" and \"is empty\" say such records are left out and offer \"Show only records with no Account\", which is \"is empty\" on the lookup.\n- **Gone field.** A condition whose related field was deleted, or is hidden from this reader, is marked and left out of the query, and the list says so. Both read the same, and neither the field nor the value is named.\n\n`ListConditionControls.tsx` was shared with #44477 by consent; that PR landed first, `main` is merged here, and both changes are kept.\n\n### Left for the rest of the card\n\n- The column menu's \"Filter by this column\": the menu is drawn in `@object-ui/components`, outside this change's files.\n- A sentence of its own when more than 1,000 related records match, and for a database that cannot serve such a filter: the server's answer carries `INVALID_FILTER` and a sentence, and nothing a program can tell apart. Today the general \"query was rejected\" panel shows and the filter stays editable.\n- Not offering related fields where the database cannot serve them: nothing the console reads says so.\n- An unsaved related filter is dropped on reload, and a saved personal view shows its related condition locked, because the page's address reader accepts the object's own fields only. The saved view does filter.\n- A shared view with such a condition is refused at the save (`list-view-field-dotted`).\n\n## Tests\n\n<details><summary>Unit tests, typecheck, lint</summary>\n\n- `packages/plugin-list` and `packages/core/src/utils`: 348 files, 4797 passed, 6 skipped. `packages/i18n` passed.\n- `tsc --noEmit` for core, plugin-list and i18n: exit 0. ESLint on the changed files: 0 errors.\n- New: `filter-related-condition-43834.test.ts` (sent and read back per operator, saved round trip, leaving out), `ListView.relatedConditions-43834.test.tsx` (20 tests).\n- Each rule switched off once turned its tests red: lowering 24, reading operators back 15, leaving a gone field out 6, the note 5, hidden field 1, deleted field 3, holding the first read 3, the gone chip 2, offering only what \"Add column\" offers 1.\n\n</details>\n\n<details><summary>In the running CRM example, SQLite, Chinese</summary>\n\n34 contacts: 14 with a technology customer, 8 finance, 4 retail, 3 whose customer has no industry, 5 with no customer.\n\n| Condition | Rows | Count shown |\n|---|---|---|\n| 是 科技 | 14 | 14 |\n| 不是 科技 | 15 | 15 |\n| 为空 | 3 | 3 |\n| 没有所属客户 | 5 | 5 |\n\n- An ordinary member, after 60 more technology contacts: 74, 15, 3, 5. A member who may not read the industry is not offered it.\n- Select all 74 matching and change the owner: exactly those 74 records changed, the other 20 did not.\n- An `afterFind` hook on the customer object and 1,010 matches: the server refuses, the panel shows, the filter opens and a narrower value lists its records.\n- The related field removed from the object: a saved view opens with all 94 records, one marked condition and one line that says so; removing the condition clears both.\n\n</details>\n\n## Screenshots\n\nLight theme, 1280 and 390 px, Chinese and English, at device scale 2, handed to the reviewing seat beside this PR: `1-field-list`, `2-value-panel-note`, `3-no-customer-chip` (1280 px), `4-chip`, `5-limit-today`, `6-gone-field`.\n\nUI quality lines: ① content sits in the panel, pass. ② the note and its button sit under the values they concern, pass. ③ the list stays a table or cards, pass. ④ the gone condition is a marked chip, not punctuation, pass. ⑤ no large empty area added, pass. ⑥ text uses the existing sizes and tokens, no new title or nested card, pass. In English a long chip (\"Account › Industry: is none of Tech…\") is cut at the existing chip width, as an own field's is.\n\n## Acceptance notes\n\n- A filter on a grid placed directly on a page (not through the list) still sends a dotted name as written, and the server refuses it as before. noted, not filed: carrier: none\n- NOT MEASURED: a database that cannot serve the filter (MongoDB), reason: none in this environment.\n\n## Verification\n\n- Read first: `ui/packages/core/src/utils/filter-converter.ts` (`lowerRelatedConditions`), `ui/packages/plugin-list/src/conditions/ListConditionControls.tsx` (`useRelatedConditions`, where a gone field is decided), `ui/packages/plugin-list/src/ListView.tsx` (`buildEffectiveFilter`).\n- Two minutes: `cd ui && pnpm exec vitest run packages/plugin-list/src/__tests__/ListView.relatedConditions-43834.test.tsx` prints 20 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nhttps://claude.ai/code/session_016WV4d1TGCXQjyYpyBt2AgJ\n"
+}

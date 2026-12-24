@@ -1,0 +1,38 @@
+{
+  "number": 44482,
+  "kind": "issue",
+  "title": "Studio list: after a list fails to load, the items of the type opened before stay on screen as items of the new type",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T02:54:49Z",
+  "updated_at": "2026-12-24T08:00:26Z",
+  "closed_at": "2026-12-24T08:00:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44482",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (PR #44394, card #44285)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: seen in a running console; it takes one failed list read after another type was open.\nIf-never-done: customer-visible — a builder opens Reports, the read fails, and three dashboards stand there as reports, with a made-up format.\n\n## 维护者速读\n- 是什么：在「应用搭建」里先打开仪表盘列表，再点「报表」，如果报表没读出来，页面上方报错，下面却还列着刚才的仪表盘，当成报表显示。\n- 影响：看的人会以为那就是报表，点进去是错的内容。\n- 要你做什么：无。\n\n## What happens\n`DefaultMetadataList` in `ui/packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx` is one instance for every type. Its load effect sets the error when a read fails and never clears `items`, so the rows of the type that was open before stay under the error. They are drawn with the new type's columns: a dashboard reads \"Report format: Tabular\".\n\nRead at `main` 815d00e43644; the picture is `opentab-list-2-failed-en-1440.png` of PR #44394. The item page had the same fault, and that pull request mends it there.\n\n## Done when\n- When another type is opened, the rows of the former one leave the list before the new read; a failed read shows the error and no row.\n- A re-read of the same type keeps its rows on screen until the answer lands, as today.\n- A test for each.\n\nBlocked-by: #44285\nDedupe: `ResourceListPage items not cleared`, `list page stale rows failed type Studio` (is:issue), read 2026-12-24: nearest #44285 and #44111 (another package's id on a list). None covers this."
+}

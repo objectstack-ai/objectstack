@@ -1,0 +1,32 @@
+{
+  "number": 44613,
+  "kind": "issue",
+  "title": "Upgrade plan counts no matched rows for a seed dataset whose externalId is a reference field",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T06:45:57Z",
+  "updated_at": "2026-12-24T07:18:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44613",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ② (named by the card thread of #44373, PR #44537)\nSource: #44373 card thread leftover, read in source after PR #44537 merged\nIf-never-done: wrong-guidance — an operator reading the upgrade plan sees zero matched rows for such a dataset and expects every seed row to be inserted again\n\n## 维护者速读\n- **问题**：种子数据集的 `externalId` 若是引用字段(lookup 或 tree)，应用升级计划显示匹配行数为 0；只读源码得出，未实测。\n- **做完的判据**：实测确认；若属实，升级计划按存储值解析引用后计数，并有测试钉住。\n\n## What\nRead in `package-upgrade-environment.ts`: the upgrade plan matches existing rows by the dataset's `externalId` value as written in the seed (a name), while a reference column stores the target's id, so the count of matched rows is zero. This held for `lookup` before #44373 and now also for `tree`. Not run; the premise must be checked first.\n\n## Direction\nReproduce with a seed whose `externalId` is a lookup. If it holds, resolve the reference the same way the seed loader does before counting, and pin it."
+}

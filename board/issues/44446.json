@@ -2,8 +2,8 @@
   "number": 44446,
   "kind": "issue",
   "title": "feat(metadata-core,metadata-protocol): one predicate for the customer's layer of an object, and a type gate that asks type and target",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,22 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:blocked",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-24T01:54:12Z",
-  "updated_at": "2026-12-24T02:18:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T06:10:00Z",
+  "closed_at": "2026-12-24T06:10:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44446",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — Yibo Wang (os-wangyibo), 2026-12-24T00:01Z, a tap on 「开始，存进组织定制」, recorded as 8013899317 on #42761. ⛔ Not a claim.\nParent: #38172 · interface stage · card S0. Analysis: 8016685861 on #42761; \"question N\" and N1 to N6 below are its own. Rulings on the fields: #42783.\nDedupe: cut from the table of #38172, which held this work as a row without a card; the searches on #42766 and #42783 of 2026-12-22 stand.\nGrade: area:package · Feature · p3 (the topic's grade; no named customer) · read at `origin/main` `b03b3a54`, nothing run; sizes are estimates\nIf-never-done: blocks #42771 — without the gate the package would take a type on any target\nBlocked-by: #42766\n\n- **Files:** new `packages/metadata-core/src/customer-layer.ts` and test; `packages/metadata-core/src/index.ts`; `packages/metadata-core/src/organization-customization-package.ts` (the sentence, by type and by target); `packages/metadata-protocol/src/protocol-organization-customization-package.ts` (the type gate admits a targeted type; a new body-level target question that refuses both targeted types until #42771 and S2 fill them); `packages/runtime/src/domains/packages-writable-verdict.test.ts` (pin: `admittedTypes` unchanged).\n- **Scope:** the predicate; the two-step gate; no door admits anything new.\n- **Acceptance:**\n  - The predicate is true for a business app's pair on its object, true for the installed organization package on each of the two objects, and false for that package on `sys_session` and on a business object.\n  - False for a hand-installed package under the same id with another namespace.\n  - Negative: after this PR alone, a `view` on `sys_user` and an `object_extension` on `sys_user` saved into the package are both still refused, and no row is written.\n  - The package row still serves `admittedTypes` with two types.\n- **Domain:** server. **Clause-②:** no. **Metadata-protocol:** none. **Size:** S, 1 PR. **Governed:** no.\n\nLine numbers are at `b03b3a54`; the builder reads them again on `main`."

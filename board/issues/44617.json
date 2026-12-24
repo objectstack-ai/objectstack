@@ -1,0 +1,33 @@
+{
+  "number": 44617,
+  "kind": "pull_request",
+  "title": "fix(ui): in Arabic, an arrow icon points the way the person moves, and the left and right keys follow it",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:04:01Z",
+  "updated_at": "2026-12-24T08:09:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44617",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D3tMSiBJMM8nsfoRRTAMpeE)_\n\nPart of #44399\n\nClause-②: no\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-h7cf9r`\n\n## 维护者速读\n- 用户能看到什么变化：界面语言是阿拉伯语时，“上一页、下一页、返回”的箭头图标指向真正要去的方向；键盘左右键、拖动记录详情栏的宽度也跟着屏幕方向走。\n- 为什么做：阿拉伯语从右往左读，箭头图标还按英语画，全部指反了。\n- 出错会怎样：只影响显示和左右键，可以直接撤回；英语界面 16 张截图改前改后逐像素相同。\n- 要你做什么：无\n\n## What changes\n\nThe third of the card's points: arrows. They sit in about a hundred files, so one rule in the shared stylesheets turns them, and no call site changes.\n\n| Place | Before, in Arabic | After |\n|:--|:--|:--|\n| Icons of left and right chevrons, double chevrons and arrows, everywhere | point as in English: \"next\" to the right | point the way the person moves |\n| Left and right keys in a table, on a record's tab row, between records, in the file preview | the right key goes to the cell, tab, record or file on the left | the key goes to its own side |\n| Edge of a record's details column, by drag and by key | outward makes it narrower | outward makes it wider |\n| Heads of the compact list | at the far end of the column | over their columns |\n\n**What the rule does not turn**\n\n- An icon that has its own `rtl:rotate-180` is turned once: both set the same property.\n- An open chevron still points down: the rule is in the base layer, so `rotate-90` wins.\n- Icons that name a side of the screen (align, panel) are not listed, nor is the \"opens elsewhere\" arrow.\n- A box with `dir=\"ltr\"` inside an Arabic page keeps its arrows.\n- A carousel, whose buttons stand on fixed sides.\n- An arrow written as a text character (\"old → new\"). See the acceptance notes.\n\n\"Move left\" and \"Move right\" of a record's tab do turn. They mean before and after, and the Arabic labels already say \"to the right\" for before, so the icon now agrees with its label.\n\n**Who loads the rule:** the console, through `@object-ui/app-shell/styles.css`, and every page that loads `@object-ui/components/style.css`. `@object-ui/runner` loads neither sheet, so its arrows stay as they were. A browser without `:dir()` (Chrome before 120) keeps the old arrows too.\n\n## Tests\n\n- `arrowIconsReadingDirection-44399.test.ts`: both sheets hold the same rule in the base layer, and no arrow is mirrored on top of it.\n- `data-table-reading-direction-44399`, `recordPageReadingDirection-44399`, `RecordTabRow-27524`, `FilePreviewDialog-36442`: the keys and the drag in both directions.\n\n<details><summary>Local runs</summary>\n\n- On the current main, 62 test files around the changed ones: 602 tests pass. Type check of `components`, ESLint on the changed files: pass. The full suites and the other type checks are left to the checks here.\n- The compiled `dist/index.css` of `components` holds the rule unchanged.\n- Derived gates: `check-empty-changeset --correction-only` exits 1, as on every pull request that is not a correction. Left to the checks here: `check:type-check-debt` (ran out of time), `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `vitest run scripts/`. The others pass.\n\n</details>\n\n## Screenshots\n\nA page that draws the shipped components with Arabic and English text, before and after, 8 scenes at 390 and 1280 px. Files are in the project folder, `seat-39410-12-22/card-44399/shots/part3-arrows/`: `ar-1280-icons.png` (each icon by name), `ar-1280-pages.png`, the same at 390, and the same four in English.\n\nAll 16 English pictures are the same before and after, byte for byte.\n\n## Acceptance notes\n\n- A carousel in Arabic still runs left to right, arrows included, as before.\n- `CornerDownRight` in the approval steps still bends to the right in Arabic: it needs a mirror, not a turn. Left for a later part.\n- Arrows written as text still point as in English. Left for a later part: \"old → new\" in a record's history (`FieldChangeItem.tsx`, `HistoryTimeline.tsx`, `fieldChangeText.ts`), \"View all →\" (`ar.ts`) and the source link in `RecordActivityTimeline.tsx`, and the same character in other places such as previous and next of `DocPage.tsx`.\n- Left and right keys that still follow English, left for a later part: the tiles of `WorkbenchAllAppsPanel`, the rows of the Gantt chart, the width of the Studio dock (`studioRightSlotState.ts`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyHxnSCr8bPKxkMHeg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyHxnSCr8bPKxkMHeg -->\n"
+}

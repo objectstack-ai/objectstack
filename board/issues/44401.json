@@ -2,8 +2,8 @@
   "number": 44401,
   "kind": "issue",
   "title": "Studio still says HTTP 503 for customizations and packages while the system wakes up",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "domain:ui",
     "finding",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-24T00:21:12Z",
-  "updated_at": "2026-12-24T01:17:43Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T06:14:51Z",
+  "closed_at": "2026-12-24T06:13:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44401",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (PR #44394, card #44285)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: seen in a running console, English and Chinese, during the wait.\nIf-never-done: customer-visible — while Studio says the system is waking up, a line below it says \"Couldn't read customizations: HTTP 503\".\n\n## 维护者速读\n- 是什么：系统唤醒期间，「应用搭建」顶部已经写着「系统正在唤醒」，列表上方却还有一行灰字「无法读取定制：HTTP 503」。\n- 影响：两句话说法不一，灰字像是出了错；唤醒后点「重试」会消失。\n- 要你做什么：无。\n\n## What happens\nPR #44394 lets every read of `MetadataClient` wait for a starting system. Three reads of Studio do not go through that client and fail at once: the package customizations (`ui/packages/app-shell/src/views/studio-design/packageCustomizations-io.ts`), the package list (`packages-io.ts` beside it) and the deployment notice.\n\n## Done when\n- These reads wait and are sent again as the others are, through the same shared fetch; a write is still sent once.\n- During the wait Studio shows the waking line and no HTTP status.\n\nBlocked-by: #44285\nDedupe: `packageCustomizations 503`, `starting environment Studio packages 503` (is:issue), read 2026-12-24: nearest #44285, whose pull request leaves these three out. None covers this."

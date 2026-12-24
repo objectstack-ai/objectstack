@@ -2,7 +2,7 @@
   "number": 44406,
   "kind": "pull_request",
   "title": "docs(ui): the page examples use blocks and properties the console draws",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-24T00:28:30Z",
-  "updated_at": "2026-12-24T02:18:50Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-24T03:11:08Z",
+  "closed_at": "2026-12-24T03:11:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T03:11:06Z",
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/44406",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5w8NE3v39Z7DnXEE8PMQM4)_\n\nFixes #44381\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n照着页面文档第一个示例写的首页，打开后能看到一个金额数字和一张商机列表；以前是两块红色报错；同页「React 页面默认开启」的错话也改成默认关闭。\n这是文档教人写页面的第一步，客户和 AI 都从这里照抄，抄错就全错。\n只改了文档的示例和一句说明，产品本身没动，可直接撤回。\n无\n\n## What changes\nOne file, `content/docs/ui/pages.mdx`.\n\n- **Basic Structure.** `metric_card` and `list_view` are registered by no renderer. They become `object-metric` (`objectName`, `aggregate: { field, function }`, `currency`) and `list-view` (its object, saved view and limit in the node's `dataSource`). One sentence under the example says that the object, the field and the saved view must already exist. The `os:check` marker stays.\n- **Components.** The chart example named the raw-data `chart` block with keys it does not read, and drew an empty frame. It is now `object-chart` with an aggregation. `events.onClick` is replaced by `drillDown`, because no renderer reads a component's `events`. The height moves from `style`, which had no effect on `object-chart`, to the chart's own `height`.\n- **Complete Example.** `actionNames: ['edit', 'delete', 'clone']` was refused by `os validate`, because each name must be an action the object declares. It now uses two action names an app would declare, with one comment line.\n- **Page Properties, the `kind` row.** It said the `react` mode is on by default and is turned off with `OS_PAGE_REACT=off`. It now says what the code does and what \"Authoring modes\" on the same page says: off, and turned on per deployment with `OS_PAGE_REACT_ENABLED=true`. No other sentence of the page, and no other page under `content/docs`, says the opposite.\n- The other examples of the page name blocks and keys that exist.\n\nRead first: the two hunks at \"Basic Structure\" and \"Components\".\n\n## Tests\n- The first example, copied unchanged from the page into a project outside the repository with an `opportunity` object, five rows and the view `recent_open`: `os validate` passes and prints nothing about its blocks. Its one line is about a missing `manifest.namespace`, which is the project's own. The opened page draws the number (US$517,500.00) and the four rows of the view.\n- The chart example, copied without its `visibleWhen` line (the test user does not hold that position): it draws, at 400 px, and a click on a point opens that point's record.\n- The complete example, beside an `account` that declares the two actions: `os validate` passes. Before, it failed with three `action-name-undefined` errors. This example was not opened in a browser.\n- `os validate` also passed on the old first example, so it does not catch the unknown names today. The evidence for this fix is the opened page.\n- Two UI tests that read this page's examples and table: 108 passed.\n\n<details><summary>Gates at bf4eb36609</summary>\n\nAll 44 derived commands exit 0, `check:skill-examples` (the `os:check` gate, 368 examples) included. Of the UI documentation gates, `spec-symbols`, `doc-types`, `doc-json`, `doc-fences` and `doc-example-readers` exit 0.\nThe pictures and the opened pages above were taken at b827a20b34; the later change is one table cell.\nNOT MEASURED: `ui check:doc-snippets` and `ui check:doc-examples`, reason: each needs a build of the whole UI tree; left to CI.\n\n</details>\n\n## Screenshots\nReal app, light theme, Chinese interface. Files under `/mnt/project-files/seat-39410-12-22/em-build3/44381/`.\n\n- `before-1440.png`, desktop 1440: the first example as published, two red \"Unknown component type\" panels\n- `before-390.png`, phone 390: the same\n- `after-1440.png`, desktop 1440: the number card and the list of four deals\n- `after-390.png`, phone 390: the same\n- `chart-before-1440.png`, `chart-before-390.png`: the component example as published, an empty chart frame\n- `chart-after-1440.png`, `chart-after-390.png`: the component example now, a line with its axes\n\nQuality lines: no user interface changed; the pictures show what the examples draw. On the phone the four columns of the capped list are cut with an ellipsis, which is how that block draws a view with four columns.\n\n## Acceptance notes\n- No changeset: the diff is under `content/` only and no package publishes it, so the pull request carries `skip-changeset`.\n- The list does not draw its `label` as a heading. The block uses `label` for the export file and the record panel.\n- The page's table still lists `events` as \"Event handlers\", and the spec accepts the key, but no renderer reads it. Reported on the card.\n\n## Verification\nCopy the first example into a project that has the object and the saved view, run `os dev`, and open the page `sales_home`: one amount card, one table, no red panel.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwitgLAG3ZRiFKB7za)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za -->"

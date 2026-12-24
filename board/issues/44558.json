@@ -1,0 +1,34 @@
+{
+  "number": 44558,
+  "kind": "issue",
+  "title": "An autonumber counter behind the stored numbers refuses every save inside a transaction: POST /batch answers 409 each time and nothing repairs it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:06:14Z",
+  "updated_at": "2026-12-24T08:17:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44558",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTvkXUKowJYK36UhBC\n\nFiling gate: ① a reproduced product defect · Source: fleet (found while designing #44244, topic #32500)\nType: Bug · area:data\nSuggested-grade: priority:p1. Saving a document with its lines is a core feature that end users use daily; the error names no way out; with an aborting after hook on the object there is none. Triage sets it.\nIf-never-done: customer-visible — after an import that keeps its numbers, people cannot save a document with lines, and the message blames a number they never typed\n\n## Problem\n\nA record number (`autonumber`) comes from a counter row. When the counter is behind the stored numbers, a create outside a transaction repairs it: it reads the highest stored number, sets the counter and tries again (#5495). Inside a caller's transaction it does not. The save is refused, the counter stays where it was, and every further try is refused the same way.\n\nreach: `POST /batch` and `engine.transaction`, measured on `main` at 64f9f30f, SQLite and PostgreSQL 16, with the real engine and REST route.\n\nCounter at 1, numbers `INV-0002` to `INV-0006` stored:\n\n| Save | Answer |\n|:--|:--|\n| `POST /batch`, 3 tries | 409 `UNIQUE_VIOLATION` each time, \"A record with this value already exists\", field `code` |\n| `engine.transaction`, one row or two, 3 tries | 409 `DUPLICATE_RECORD` each time; the counter stays at 1 |\n| one `POST /data/:object` | 201, `INV-0007`; after it the batch works again |\n| `POST /data/:object` on an object with an after hook that can abort, 3 tries | 409 each time, because that save runs in a unit of its own; nothing heals it |\n\n**How a counter falls behind**, each measured, once the object has saved one record: a system write that brings its own number, an import that keeps numbers (`preserveAudit`), a `beforeInsert` hook that sets the number, a system update of the number, a row restored by SQL. An ordinary user's own number is dropped, so that does not do it. Neither does an import before the first save.\n\n## Expected\n\nA save inside a transaction gets a free number, as one outside a transaction does.\n\n## Where\n\n`packages/drivers/driver-sql/src/`: `sql-driver-crud.ts` (267), `sql-driver-bulk-operations.ts` (256), `sql-driver-sequence-semantics.ts` (671) and `sql-driver-autonumber.ts` (354) skip the repair when a transaction handle is present. `packages/objectql/src/engine-defaults-and-autonumbers.ts` (793) only passes the refusal on.\n\n**A fix that was tried locally** (not pushed): in `fillAutoNumberFields`, inside a caller's transaction, look whether the number exists before the write; if it does, set the counter from the stored maximum on that same transaction and issue again. It needs no savepoint on PostgreSQL, and every case above passed with it. It costs one more statement per number (10 to 11 for one save); a field with `unique: false` has no index for that read.\n\n**It reverses a choice.** Three tests from #5495 and #6943 pin that a caller's transaction path stays exactly as it was. Say in the pull request why that no longer holds: the reason there was that a refused statement ends a PostgreSQL transaction, and a look before the write avoids it.\n\nNot run: MySQL, MongoDB, remote Turso.\n\n## Acceptance\n\n- The four rows of the table save at the first try, on SQLite and PostgreSQL, and MySQL if the suite has it.\n- Two callers at once still get different numbers.\n- A save with a healthy counter costs at most one statement more per number.\n\nReader: triage; `repo:objectstack@sunhaolin` has the probe and the prototype and can take the card.\nDedupe: searched issues, open and closed, for \"autonumber stale counter batch\", \"autonumber UNIQUE_VIOLATION transaction counter\", \"counter behind import autonumber\" and `fillAutoNumberFields`: #5495 and #6943 (closed) made the repair outside a transaction; none is about a save inside one."
+}

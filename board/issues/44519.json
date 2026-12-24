@@ -1,0 +1,37 @@
+{
+  "number": 44519,
+  "kind": "pull_request",
+  "title": "fix(i18n): zh-Hant calls an HTTP delivery 傳送; a resubmit test row gets its own title",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:13:47Z",
+  "updated_at": "2026-12-24T05:35:58Z",
+  "closed_at": "2026-12-24T05:35:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T05:35:56Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44519",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xUqS5VAyP7up25AATUKDjGQ)_\n\nPart of #39770\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：繁体中文界面里，Webhook 页面的相关列表改叫「最近傳送」，几处帮助文字与记录标题「HTTP 傳送」用同一个词；其余用户无感。\n- 为什么做：流程与自动化区本周扫尾卡的三行小改动，替繁体中文用户统一用词。\n- 出错会怎样：最坏是某处繁体文字读起来别扭；只改文字，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nRows of the sweep card this PR closes (three; the card stays open, other rows roll):\n\n1. **zh-Hant 投遞 vs 「HTTP 傳送」** (plugin-webhooks, service-messaging). Every zh-Hant leaf that names an HTTP delivery now says 傳送, as the record title 「HTTP 傳送」 does: the webhook page's related list `sys_http_delivery.webhook_id` (最近投遞 to 最近傳送); the help of `sys_webhook` fields `url`, `headers_secret` (reworded to 每次傳送時附帶的額外 HTTP 標頭, so 傳送 is not doubled) and `signing_secret`; the help of `sys_http_delivery` fields `event` and `status` in service-messaging. Translated-locale values are hand-written per AGENTS.md (Documentation Guardrails, translations row); none of the six paths has an entry in its `zh-Hant.source-hashes.generated.ts`, so no hash file changes. Left as they are: the five 投遞 in service-messaging that name a **notification** delivery (`sys_inbox_message`, `sys_notification_receipt`, `sys_notification_delivery`), which are not HTTP deliveries.\n2. **approvals.mdx, `registerDecisionAdmission`: scope of \"nothing is recorded\"** — **no diff, already true on main**. Commit 95aea0d6 (PR #44253, merged 2026-12-23) rewrote that paragraph: it says \"the door that was asked records nothing and notifies no one\" (approvals.mdx:981-983) and adds \"Some routes to the door leave a trace of their own around a refused decision\" with the action link, the SLA sweep and the action call (approvals.mdx:992-1002), matching ADR-0019's 2026-12-20 addendum, \"What the routes leave behind\" (docs/adr/0019-approval-as-flow-node.md:1018-1029). Ticked with no diff.\n3. **plugin-approvals `batch-item-recall-resumes-batch.test.ts`**: the `it.each` row \"is not there\" ran under a title ending \"and can be sent again\", while its refusal (approval-runs.ts:617-618) says sending again does not help and a recall ends it. The title tail moved into each row, so that row now reads \"...while the stored flow is not there, and the refusal says a recall ends it; once the flow is back, a send resumes\". Title text only; no assertion changed.\n\nChangeset: `patch` for `@objectstack/plugin-webhooks` and `@objectstack/service-messaging` (the translations ship in both).\n\n## Tests\n\n<details><summary>Targeted runs on 1d669288</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/batch-item-recall-resumes-batch.test.ts`: VERDICT command-exit 0, Tests 62 passed (62); verbose run shows both new titles.\n- `pnpm --filter @objectstack/plugin-webhooks test`: Test Files 34 passed, Tests 431 passed.\n- `pnpm --filter @objectstack/service-messaging exec vitest run --maxWorkers=2 src/translations`: Tests 2 passed.\n- `pnpm check:i18n` (after building its prerequisite closure): exit 0, \"all bundles in sync, no undeclared authoring keys\".\n- `pnpm check:i18n-stale-fill`: exit 0. `pnpm check:nul-bytes`: exit 0.\n- Ablation not applicable: wording and a test title only.\n</details>\n\n## Acceptance notes\n\n- service-messaging zh-Hant still says 投遞 for a notification delivery whose record is titled 通知傳送 (`sys_notification_delivery` and the fields pointing to it). Outside this row, which names the HTTP delivery; noted, not filed.\n- Local gates were narrowed to the i18n, changeset, citation and nul-byte families plus the touched tests; the other derived families are CI's.\n\n## Verification\n\nRead first: `packages/plugins/plugin-webhooks/src/translations/zh-Hant.objects.generated.ts` (the headers_secret rewording), then the `it.each` hunk of the test.\nTwo-minute check: `grep -n '投遞' packages/plugins/plugin-webhooks/src/translations/zh-Hant.objects.generated.ts` prints nothing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAmj5jmMPFAft5K8xnd\n"
+}

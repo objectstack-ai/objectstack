@@ -1,0 +1,30 @@
+{
+  "number": 44647,
+  "kind": "issue",
+  "title": "[PM seat] repo:objectstack@hotlong — 🟢 hotlong · 由 hotlong 账户的项目负责 · area:ux",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "hotlong"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:08:53Z",
+  "updated_at": "2026-12-24T08:08:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44647",
+  "body": "repo:objectstack@hotlong · hotlong · session_01Q4EjjPCSzwXSAiKXqMKTf5\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@hotlong`** (the whole-repo lane). 由 hotlong 账户的项目负责. Only what another account must read lives here; posture and ledger live in the holder's fleet project (姿态台账住项目).\n- Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here).\n- This account's earlier tenure in the lane, `repo:objectstack#6` on #35381, was vacated on 2026-12-03 and never renamed, so it has no row in `scripts/pm/seat-numbers.mjs`.\n\n## Current PM — 🟢 hotlong\n\n- **Account:** `hotlong` · **Session:** `session_01Q4EjjPCSzwXSAiKXqMKTf5` · **Seated:** 2026-12-24T08:08Z, on the maintainer's summon in this account's fleet project, verbatim: 「再开一个 objectstack 座位」 (2026-12-24T08:02:56Z). `check-harness-current.mjs` CURRENT.\n- **Intake:** `area:ux` (the maintainer, verbatim: 「接 area:ux」, 2026-12-24T08:03:09Z), including what `repo:objectstack@os-elon-musk` handed over in 8025962103 on #39410. p1 and p2 first. ⛔ Not taken: cards another seat holds (assignee, or a `Claim:` not followed by `Release:`), #44545 (topic #32500), cloud cards, security advisories, `needs-user-decision` / `pm:retriage` cards.\n- **Concurrency:** 3 running units.\n- **Landing:** non-governed PRs land after L1 ACCEPT and green checks; governed (Tier H) PRs wait for an authorised approval.\n- **Mailbox:** PR #44646 (subscribed; head `claude/project-thread-7fzd4c`, which `--close` leaves for a person to delete). **Patrol:** `trig_019aYxnvUNeS3Qw8hafnNk4E` · `23 * * * *` (UTC), bound to this session.\n- **Session tier:** default judgement tier (`execution-duties.md` 〈定档〉).\n\n## Leases\n\nNo zone is open: fewer than 15 claimable cards. The seat claims card by card; each claim names its files (`File surface:`) and passes `check-handover.mjs --inflight` and `overlap-check.mjs`.\n\n## Hot-file serial queue\n\n- none.\n\n## Notes\n\n- Write path: the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs`, `mailbox-open.mjs`). ⛔ No GitHub MCP writes.\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act."
+}

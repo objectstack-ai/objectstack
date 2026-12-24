@@ -1,0 +1,32 @@
+{
+  "number": 44491,
+  "kind": "issue",
+  "title": "Reverting the commit that moved a loose item into a package deletes the item",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:10:55Z",
+  "updated_at": "2026-12-24T04:20:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44491",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product defect, measured · Source: fleet (step 0 of #44256, zone osw-package-c) · `reach:` the revert of a move-in commit, over HTTP or the client, on any environment that moved loose items into a package\nGrade (proposed): area:package · Bug · the item is gone and the answer is a success → priority:p2\nRelated: #44256 (what a revert does with later edits; same function, another defect), #38150 (the move-in)\nIf-never-done: wrong-data — an administrator who takes back \"move into package\" loses the item itself\n\n## Problem\n\nAn item that belongs to no package can be moved into one. The move writes a commit. Reverting that commit should make the item loose again; it deletes it.\n\nMeasured on a booted showcase, `main` 30801b8dc3, SQLite, through the HTTP doors, with no edit in between:\n\n1. A dashboard is saved with no package.\n2. It is moved into a writable package. It answers under that package.\n3. The move's commit is reverted: `200`, `success: true`.\n4. The dashboard answers `404`, and no live row of it is left, with or without a package.\n\nWhere: `packages/metadata-protocol/src/protocol-package-move-in.ts`, near 560. The commit's plan says `existedBefore: false` for each item, so `revertCommit` treats it as one that the commit created.\n\n## Expected\n\nThe revert puts the item back where it was: loose, with the content it had, its draft and an object's records untouched. If that cannot be done for some type, the revert refuses before any write and says why; it never deletes.\n\nTo measure: an object with records, an item with a draft, a bundle, several items in one move, and a rollback over such a commit. Commits recorded before the repair carry the wrong plan too, so the revert has to recognise them.\n\nSize: M.\nBusiness reason: taking back a move must not cost the thing that was moved.\nDedupe: REST search, is:issue, open and closed: `revert move-in deletes item`, `adopt package commit revert item gone`, first titles read. None on this."
+}

@@ -1,0 +1,26 @@
+{
+  "number": 44662,
+  "kind": "issue",
+  "title": "Flake: the Redis fence-counter test reads a mock clock that can run backwards",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:19:54Z",
+  "updated_at": "2026-12-24T08:19:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44662",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM\n\nFiling gate: ③ 「每个测试失败都应该派  p1 任务吧？」 (the maintainer, on test failures that a change does not cause itself) · Source: fleet\nType: Bug · area:build · domain:server · Suggested-grade: p1, as #43488 was\nDedupe: `lock-fence.real-redis`, open and closed: no card on this file. #43488 (closed) is the sibling flake in `redis.contract.test.ts`, with another cause.\nIf-never-done: Test Core goes red now and then, and stops pull requests that do not touch the lock.\nReader: the seat that takes area:build p1 cards.\n\n## 维护者速读\n- 是什么：集群锁的一个测试拿模拟 Redis 的时钟做比较，而这个模拟时钟偶尔会倒退，测试就误报失败。\n- 影响：会挡住不相关的 PR，已经挡了一次。产品的锁没有问题。\n- 要你做什么：无。\n\n## Reading\n- PR #44524, head `2b73ffee`, Test Core (14/14), 2026-12-24: `lock-fence.real-redis.test.ts`, \"every distinct key leaves a counter that expires, and none remains after it does\", redis(mock): `expected 1798097582997001 to be less than or equal to 1798097582000001` at line 95. That pull request does not touch the lock.\n\n## Cause\n`ioredis-mock` 8.13.1 answers `TIME` with `Math.round(Date.now() / 1000)` as the seconds and `process.hrtime()[1] / 1000` as the microseconds. The two parts come from different clocks and wrap at different moments. When the microseconds wrap before the seconds step, the mock's clock goes back by up to a second. The test (and the test at line 108) puts two such readings in order. A real server's `TIME` has no such step. Read in the installed package; not reproduced by a loop.\n\n## Done when\n- The mock leg reads one clock that does not run backwards (for example a `TIME` built from one `Date.now()` in the test's client), or the ordering assertions run on the real-server leg alone.\n- The real-server leg keeps its assertions as they are.\n- A run that steps the mock clock across a second boundary is green."
+}

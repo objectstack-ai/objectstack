@@ -1,0 +1,32 @@
+{
+  "number": 44641,
+  "kind": "pull_request",
+  "title": "docs(adr-0164): D4 note — the deployment's own warning is the loud signal (#42545)",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:59:31Z",
+  "updated_at": "2026-12-24T08:19:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44641",
+  "body": "Refs #42545\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感。读「客户自建 AI 员工」设计记录的人,会在「运行入口」和「后果」两处各看到一条带日期的补注。\n- 为什么做:你在 2026-12-21 定了「只警告，不拦截」,功能已由 #44602 合并。设计记录还写着由测试面板告知「不会运行」,补注写明现在由部署自己的提醒告知:每次启动时一条,安装时一条。\n- 出错会怎样:只改文档、不改程序,撤回这次合并即可恢复原样。\n- 要你做什么:这是受管的设计记录,需要你审阅后批准合并。\n\n## What changes\n\nOne file, `docs/adr/0164-customer-agents.md`, +4 / -0. No existing line of the record is edited.\n\n1. **One dated Note under D4**, after the Note of 2026-12-20. On a deployment with no AI service, the loud signal ADR-0078 asks for is the deployment's own warning, not the test panel. It records the ruling (`7914604711`), what the warnings name at boot and at install, what they do not refuse, when they are silent, and how the deployment is read as having an AI service.\n2. **One pointer Note under the matching Consequences line**, in the form the Note of 2026-12-20 uses there.\n\nThe Notes describe PR #44602, merged as `b595f375`, which is the base of this branch. They cite no code anchor.\n\n## Tests\n\nDocs only: no package is touched, so no build, type check or test run is owed.\n\n- The two Chinese quotations match the ruling record `7914604711`.\n- `node scripts/pm/dispatch-gates.mjs --commands` lists 20 commands for this diff. All 20 ran at `53c077f3`, each exit 0.\n- `overlap-check.mjs`: `VERDICT clean exit 0`.\n\n## Acceptance notes\n\n- The unlicensed Enterprise image is stated in the Note as PR #44602 gives it. That case was tested with a stand-in service; no such image was run.\n- The Status line is not edited, as with the Note of 2026-12-20.\n\n## Verification\n\nRead the hunk after the D4 Note of 2026-12-20 against ruling `7914604711`. Two-minute check: `pnpm check:adr-links`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DmRKu9oyCb6ib61E1U\n"
+}

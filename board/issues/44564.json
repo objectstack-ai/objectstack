@@ -1,0 +1,37 @@
+{
+  "number": 44564,
+  "kind": "pull_request",
+  "title": "fix(automation): refuse a restore while another process is resuming the run",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:18:23Z",
+  "updated_at": "2026-12-24T06:33:28Z",
+  "closed_at": "2026-12-24T06:33:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T06:33:26Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44564",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67x2n8L3ugMaBeBuSwrvN6dFm)_\nFixes #44287\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：多台服务器的部署里，一台正在继续跑某个流程时，运维在另一台上点\"恢复\"，以前会成功并留下一个多余的暂停点，现在会被告知\"正在继续运行，结果未定\"，什么都不改。\n- 为什么做：工作流自动化的可靠性，替多台服务器部署里做恢复操作的运维解决\"已经跑完的流程又被跑一遍\"的问题。\n- 出错会怎样：最坏情况是一次本该成功的恢复被拒绝，运维稍后再点一次即可；改动可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`restoreOneConsumedSuspension` refused `RESUME_IN_PROGRESS` off `resuming`, a set in one engine. A run that stranded once keeps its `failed` history row, with the consumed pause on it, while it is put back and resumed again. While that resume runs in process A, process B reads \"no pause stored\" and \"a consumed pause to put back\", parks the pause a second time, and the pause outlives the run.\n\nIt reproduces. Two `ObjectKernel`s, two `SqlDriver` connections, one better-sqlite3 file, one shared `MemoryKV`: A strands the run, restores it, resumes it and is held inside the node after the pause; B restores and answers `restored: true`; A completes. In a scratch probe over a shared store, resuming the leftover pause in B then ran the node after the pause again (one run in A, one in B).\n\nThe resuming engine already keeps a mark for the run in the cluster KV (`advancing-run-registry.ts`), which only `getRun` read across processes. Now the restore reads it too:\n\n- `consumed-suspension-restore.ts`: after the strict read finds no pause and before the history row is read, a live mark from another engine refuses with the existing `RESUME_IN_PROGRESS`, and nothing is written. The order matters: the mark is written once the resume has taken the pause, and a mark already withdrawn means that resume is over, so the row read next says how it ended.\n- A KV that cannot be read refuses with the existing `STORE_UNAVAILABLE`, the posture this verb has for its two database reads: whether a resume is in flight is then unknown. A re-issued restore works once the KV answers.\n- `engine-consumed-suspension.ts`: one line, handing the engine's existing `advancingRuns` to the restore body.\n\nNo new refusal code, no exported name, no spec change. With no KV attached (no cluster service, or the in-process `memory` driver) there is no mark to read and the verb behaves as before.\n\n## Tests\n\n<details><summary>New file, 6 cases, and the full package suite</summary>\n\n`consumed-suspension-restore-44287.test.ts`, against the card's Done-when list:\n\n| Done when | Case |\n|---|---|\n| A resume in flight in A, a restore in B: refused, nothing written | `RESUME_IN_PROGRESS`, no stored pause during or after, B lists none, the node after the pause ran once in all |\n| A restore after A's resume ended is judged on the store | resume completed: `RUN_COMPLETED`; resume failed again: restored, and the run then resumes to its end |\n| A single restore answers as today | full result equality, and the run resumes |\n\nPlus: an unreadable KV (`STORE_UNAVAILABLE`, nothing written, the same call restores once the KV answers), and no KV attached (restores off the store alone).\n\n- Red before the fix, at 43209a274 (main 0caacc9d9): `Tests 2 failed | 2 passed (4)`, `expected { restored: true, …(5) } to match object { restored: false, …(2) }`.\n- Full `@objectstack/service-automation` suite at e6797fcdb, two shards: `Test Files 168 passed (168)` + `168 passed (168)`, `Tests 2954 passed (2954)` + `2438 passed (2438)`.\n- `pnpm --filter @objectstack/service-automation typecheck` exit 0 at e6797fcdb.\n</details>\n\n<details><summary>Ablations at e6797fcdb (scripts/ablation-replace.mjs, restored to the HEAD blob)</summary>\n\n- The refusal on a live mark disabled: `Tests 2 failed | 4 passed (6)`, both cases with a resume in flight.\n- The strict KV read made a default read: `Tests 1 failed | 5 passed (6)`, the unreadable-KV case.\n</details>\n\n## Acceptance notes\n\n- **One window is left open, and it is reachable.** The mark is written just after the resume takes the pause, so for the length of one KV write the pause is gone and the mark is not there yet. With that write held in a scratch probe, a restore in B still re-armed the run. `advancing-run-registry.ts` documents this window and why the write cannot come before the claim. No mechanism is added for it here.\n- **A neighbouring gap, not touched.** A run's terminal row is written unawaited, so a resume can return, and its marks clear, before that row lands. With the terminal write held in a scratch probe, a restore issued right after a successful resume read the older `failed` row and re-armed the finished run, in one process as well as in another. Reproducible defect, filed #44582.\n- A deployment of several processes with no shared cluster KV keeps the old behaviour: nothing there tells one process what another is resuming.\n- Not measured: postgres, mysql, mongodb, turso, and a networked KV (redis). The KV here is one `MemoryKV` both engines hold.\n\n## Verification\n\nRead first: `consumed-suspension-restore.ts` (the block between the live-pause read and the history read), then the new test file.\n\nTwo minutes: `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/consumed-suspension-restore-44287.test.ts`, expect `6 passed`.\n\nGates at e6797fcdb: 72 derived, 68 run, 4 NOT MEASURED (over the local time cap: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:type-check-debt`; needs a full build: `check:dual-build-cjs-loads`). `check-empty-changeset --correction-only` exits 1 by design here (this PR adds a changeset rather than correcting one).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAmf1QypzCtMEJhemg7\n\n<!-- signed: repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmf1QypzCtMEJhemg7 -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 44501,
+  "kind": "issue",
+  "title": "Pending approver cannot open the record under review when they hold the object's read grant but sharing or the controlled_by_parent master hides the row (#39485 admission is skipped)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:37:46Z",
+  "updated_at": "2026-12-24T05:49:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44501",
+  "body": "repo:hotcrm#1 · huangyiirene · session_01J8VVAk8tegvAi1ECkgCFfc\n\nFiling gate ① (user-visible defect with a named site) · Source: maintainer — Irene, HotCRM test thread, 「按B改」 (2026-12-24T03:33Z), choosing the platform route so an approver can open the request they are asked to approve without a wider position. · Type: Bug (security / approvals) · Grade: left to objectstack triage.\n\nreach: HotCRM main (invoicing, hotcrm#3057 / #3060) on `@objectstack/*` 19.0.0.\n\n## What happens\n\nHotCRM's invoice request (`crm_invoice_request`, `sharingModel: 'controlled_by_parent'` under `crm_account`) goes through a three-level approval: the requester's manager, then that manager's manager (a `field` approver), then Accounts Receivable. The level-2 approver is often a sales rep or manager by permission set: they **hold** `allowRead` on `crm_invoice_request`, but they cannot read the requester's account. While their step is pending:\n\n- `GET /api/v1/data/crm_invoice_request/<id>` → 404; the account → 404.\n- A list filtered on the request's approver field is empty, although that field names them.\n\nThey can only decide from the approval Inbox snapshot. The same holds for the red reversal request (`crm_invoice_reversal`, controlled_by_parent under `crm_invoice`).\n\n## Why (site)\n\n`packages/plugins/plugin-security/src/security-plugin-read-filter.ts` (getReadFilter, around lines 160–190 on main):\n1. `pendingApproverReadAdmission` (#39485, PR #39518) is consulted **only** when `checkObjectPermission('find', …)` fails — i.e. only for an approver with no object grant. An approver who holds the grant but whom row sharing hides gets nothing.\n2. Even when consulted, its `id IN <vouched ids>` scope is AND-composed with `computeControlledByParentFilter`, so a controlled_by_parent detail whose master the approver cannot read still yields zero rows.\n\nThe app cannot work around it: plugin-sharing refuses every sharing rule on a controlled_by_parent object (`'<object>' is controlled by its parent (master-detail); share the master record instead`, `sharing-service.ts` ~2206), and sharing the account would expose the whole account.\n\n## Expected\n\nThe #39485 ruling (the pending approver reads the one record they are asked to approve, read only, for the life of the step) holds whatever the approver's grants and the object's sharing model:\n- the vouched-ids scope is OR-ed into the sharing / controlled_by_parent answer for those ids (still read only, still closed with the step, nothing else of the object or its master opened);\n- it also applies when the approver already holds the object grant;\n- attachments and comments of that record follow, as #39518 does today.\n\n## Reader\n\nThe objectstack seat owning `plugin-security` read admission (triage assigns). HotCRM change after it ships: none expected (the docs in hotcrm#3060 then drop the \"decide from the Inbox\" note).\n\nDedupe: searched objectstack-ai/objectstack for `controlled_by_parent share detail`, `approver read access record under approval` (open and closed). Related, closed: #39485 / PR #39518 (admission for an approver with no object grant — this card is the case it skips), #33250 (controlled_by_parent write opt-in). No open issue covers it."
+}

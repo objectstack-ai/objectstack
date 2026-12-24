@@ -1,0 +1,40 @@
+{
+  "number": 44478,
+  "kind": "pull_request",
+  "title": "feat(service-automation): a starting server leaves the pulls and purges other servers run, and a pull holds at most 10,000 records in memory",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "protocol:data",
+    "protocol:system",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:48:45Z",
+  "updated_at": "2026-12-24T04:36:26Z",
+  "closed_at": "2026-12-24T04:36:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T04:36:25Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44478",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgErTUSueEgPsEYQy9LsGCzC)_\n\nRefs #32062\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到的变化:多台服务器共用一个数据库时,一台重启不再把别的服务器正在跑的同步或清除标成「失败(中断)」,清除还没做完时也就不会有同步插进来。\n- 接口来源一直没发某个映射字段时,同步最多在内存里攒 1 万条;超过后不再保存,继续往后读;后面出现了这个字段,就从头再读一遍并写入。\n- 同步的运行记录和定时任务的运行记录一样,不进审计日志:它本身就是这次运行的记录。\n- 出错会怎样:只影响同步任务的运行记录和内存占用,可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n- **A starting server leaves live runs (ADR-0153 D7).** At start the automation plugin closes the `sys_sync_run` rows a stopped server left `running`. Every pull and purge holds a lease on the cluster lock from before its row is written until after it is closed (#44184), so a start now asks for that lease: a row whose lease is free is closed, one whose lease is held, or whose lock does not answer, is left and judged again after the lease's life (45 s). A server restarted at once still closes its own. With no cluster driver nothing changes. New `interrupted-sync-runs.ts`.\n- **Bound the pages a pull holds (D6).** A full pull of a `rest` connector holds its pages until every mapped field has been seen. It holds at most 10,000 records; past them it reads on without keeping any, and reads the source again from its start once the field turns up. The position is capped at the start of the first read, so a change between the two reads is asked for by the next pull.\n- **Purge.** `setup.write`'s description names it, in the capability list and in the eleven UI language packs, and `jobs.mdx` says how long its check takes before it answers.\n- **Docs.** With `full: true`, `watermark.field` may be an integer or date column that never changes, so a table with no change-time column can be pulled; `jobs.mdx` names the hazard of a source that is emptied and reloaded. Two tests pin it.\n- **Audit.** `sys_sync_run` joins `plugin-audit`'s skip list beside `sys_job_run`: it is run telemetry, and is itself the record of the run.\n- **Conformance kit (D1).** `plugin-driver-conformance.ts` gains nine `window` cases, the reads a pull makes from a plugin driver.\n- **Refusal reason.** `write_mode_unhonourable` for a mapping whose mode the source cannot be pulled in; `upsert_key_empty` now means only that.\n- **Text.** The reason of a `degraded` run says when a full pull of a `connectorSource` clears refused rows. The `job.pull` describe names both causes of `degraded`, and its comment no longer says that only a `connectorSource` runs.\n\n## Limits\n\n- A purge reads every row of the mapping inside the request, for references that would refuse the delete. Measured at 100,000 rows, with one and then five referencing objects of 100,000 rows each: SQLite 4.6 s and 7.0 s, PostgreSQL 9.4 s and 16.4 s, MySQL 1.3 s and 4.0 s. Moving it to the background would change the `409` that names the blocking rows, so it stays and the docs state the limit.\n- A server of an earlier version holds no lease, so during a rolling upgrade a start still closes its live runs, as today; their own end writes them again.\n- The second read calls the source a second time for every page.\n- A number or text watermark has no clock to compare with: its position is the highest value written, as before.\n\n## Tests\n\n5383 tests in `service-automation` (the whole suite), 176 in `plugin-audit`, 188 in `runtime`, 98 in `spec`, and the plugin-driver kit in `objectql` (351) and `driver-odata` (588) pass. The live file of #44411, with its two assertions that need #44408, passes 30 of 30 on this change on SQLite, PostgreSQL 16 and MySQL 8; those two assertions follow in a later change, once #44411 is on `main`. New: another server boots while a pull runs and while a purge's batch is in flight; a server restarts before its old lease lapses; a lock that does not answer; more than 10,000 records, with the field turning up late, in time and never; the source changing between the two reads.\n\n| Guard off | Failed tests |\n|---|---|\n| A held lease counts as a stopped run | 8 |\n| A lock that does not answer counts as a free lease | 1 |\n| The boot's judge not called by the plugin | 4 |\n| The lease of a purge of the rows with no source | 1 |\n| No second judgment after the lease's life | 2 |\n| The boot keeps the leases it took | 1 |\n| No cap on held records | 3 |\n| No second read of the source | 2 |\n| Position not capped at the start of the first read | 8 |\n| The old refusal reason on a datasource source | 1 |\n| `sys_sync_run` off the skip list | 1 |\n\n## Verification\n\n`tsc` clean. The 107 gates run here of those `dispatch-gates` selects exit 0. `check:fetch-history`, `check:pm-dispatch-gates` and the gate scripts' self-tests are left to CI: on this machine the first fails on `main` too and the second does not end in time.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZ2nH3mY2SgWerVda6\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZ2nH3mY2SgWerVda6 -->\n"
+}

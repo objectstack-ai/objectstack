@@ -1,0 +1,32 @@
+{
+  "number": 44497,
+  "kind": "pull_request",
+  "title": "chore(fleet): register objectstack-ai/hoterp in the governed register, with its lane pointer",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T03:28:10Z",
+  "updated_at": "2026-12-24T04:14:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44497",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DS6dzD9miXYias3Urxtvzwh)_\n\nPart of #44180\n\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\nRuling-ref: 「接入,立登记卡」, the maintainer's choice of 2026-12-23 in the os-tesla seat thread, recorded on card #44180 and in its triage comment 8000094862\n\n## 维护者速读\n\n- 用户能看到什么变化：产品用户无感；车队从此把 ERP 应用仓当成自己管理的第七个仓库来审计和登记。合并后，写入服务会接受把卡转到 hoterp 仓。\n- 为什么做：您 12 月 23 日选了把这个仓库接入车队，由常设座位来设计、测试和开发；没登记的仓库没有合并审计，也没有座位。\n- 出错会怎样：最坏是审计清单多一行「这个仓库没审到」，不影响其他仓库的结果；可以直接撤回。\n- 要你做什么：只批准，不要排队。合并会重新部署车队的写入服务，而一项对比测量要跑到今晚；座位会在台北时间 22:00 之后自己合并。\n\n## What changes\n\nItems 1 and 3 of the card. Item 2, installing the fleet App on `objectstack-ai/hoterp`, is an organization owner's act and stays open there, so this pull request leaves the card open.\n\n- **Register.** `GOVERNED_REPOS` gains `hoterp`. The scoped `workflows` row does not gain it, like `mobile`: widening that row needs the maintainer's word. A pin holds that beside `objectos` and `mobile`.\n- **Prose of the same file.** It counted \"six\" repositories in several places. Those counts are now \"every governed repo\", so the next registration edits only the row and its pins.\n- **Pointer.** `lanes/hoterp.md`, one line in the form of `lanes/hotcrm.md`, to hoterp's own `AGENTS.md`.\n- **`cross-repo-coordination.md`.** `hoterp` joins the single-lane list and the dependency line (+22 bytes). Paid by deleting the clause that said where hotcrm's charter lives (-63); `lanes/hotcrm.md` says it.\n- **Byte ratchet.** That gate requires a row for every lane file, so `check-skill-line-ratchet.mjs` gains the pointer (132 bytes, ordered by the choice quoted above) and lowers the other file from 4922 to 4881. The claim did not list this script; the order allows an index of the lane files to follow.\n\nWhat each reader of the register accepts now, with no edit of its own:\n\n| Reader | Now |\n|:---|:---|\n| fleet write service (`ops.mjs`, `validate.mjs`) | `objectstack-ai/hoterp` is a legal target of an issue transfer. A write there still fails until the App is installed |\n| `post-stamped.mjs` | a reference spelled `objectstack-ai/hoterp#N` on read-back is the fleet's own |\n| `check-owed-reviews.mjs` | `--repo objectstack-ai/hoterp` is taken instead of refused |\n| `dispatch-gates.mjs` | `--tier --repo objectstack-ai/hoterp` answers as for a sister repository |\n| `check-half-states.mjs`, the queue guard | hoterp resolves to its rows: `docs/adr`, `.claude`, `skills`, `AGENTS.md`, `CLAUDE.md`, the North Star, all Tier H |\n| the merge audit | one more row, see below |\n\n**A repository the audit cannot read.** hoterp gets the words `cloud` gets: named `UNAUDITED`, never clean. In a real run here (exit 2, before and after, because five siblings were already unaudited) the list gained exactly this line, and objectstack stayed `audited`:\n\n`UNAUDITED objectstack-ai/hoterp — [no-checkout] no git checkout at /home/user/hoterp`\n\nOne consequence: a machine that has all six other checkouts used to exit 0 and now exits 2 until it has hoterp too, as with every row of the register. CI runs only the self-test.\n\n## Tests\n\n- Self-tests green: the register (1071 assertions), the queue guard (746), `validate` (555), `post-stamped` (906), `check-owed-reviews` (147), `check-half-states` (5607), `fleet-roster` (163), `blocked-liveness` (35), `dispatch-gates` fast tier (3108), the byte ratchet (124) and its live run.\n- The derived gates: 69 of 72 ran green at `78efd34d0`.\n- No pin outside the register file had to move.\n\n<details><summary>The three gates not measured here</summary>\n\n- NOT MEASURED: `node scripts/check-self-test-workflow-commands.mjs`, reason: its nested `check-adr-0087-registration` self-test timed out on this machine, twice. This diff does not touch it.\n- NOT MEASURED: `pnpm --filter @objectstack/lint run check:doc-formula-expressions` and `pnpm check:i18n-coverage`, reason: prerequisite not met, the packages are not built in this worktree (exit 3).\n\nCI reads all three.\n\n</details>\n\n## Acceptance notes\n\n- **`DEFAULT_REPOS` in `fleet-roster.mjs` must not gain hoterp yet.** Measured with `--repos` naming hotcrm and hoterp: an account without access gets exit 3, \"a read failed, nothing was written\", so the whole roster stops. `--health` names the gap and exits 4.\n- **`BLOCKED_LIVENESS_BOARDS` is milder:** the gap is named and the run exits 4; the other boards are still judged. The order for both: access and the App first, then the labels, then a seat post, then these two lists.\n- `decision-analysis.md` line 75 lists the app repositories and does not name hoterp. Not in this card's files.\n\n## Verification\n\nRead first: the row and its comment in `scripts/pm/check-governed-merges.mjs`, then `lanes/hoterp.md`.\nTwo minutes: `git fetch origin main`, then `node scripts/pm/check-governed-merges.mjs --repos objectstack,hoterp`. Expected without a hoterp checkout: objectstack `audited`, hoterp `UNAUDITED`, exit 2.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cw9WExYqxQwREcUeCC)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cw9WExYqxQwREcUeCC -->"
+}

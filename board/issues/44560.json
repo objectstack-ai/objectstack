@@ -1,0 +1,37 @@
+{
+  "number": 44560,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Upgrade Notices keeps listing a restriction lost in an app upgrade after its set is saved again",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:07:36Z",
+  "updated_at": "2026-12-24T07:09:33Z",
+  "closed_at": "2026-12-24T07:09:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:09:31Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44560",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5w8NE3v39Z7DnXEE8PMQM4)_\n\nFixes #44321\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n管理员在「应用升级提示」页和权限集页上，会一直看到「这处收紧在新版本里不再生效」，直到清理；以前改了同一份权限集的别处并保存，这条提示就消失了。\n应用升级把字段改名后，原来的收紧会失效，这一页是管理员处理它的地方；这次让它和升级通知用同一条规则。\n出错最多是这一页多列或少列一条提示，权限本身不受影响，可以直接撤回。\n无\n\n## What changes\n\n- **The page lists by the rule of the upgrade notification** (`isOwedAccessAdjustment`, #44012). A row saved or kept on the installed version now drops only the findings about a value in force: wider, narrower, equal, and the app's added set. An orphan and an unreadable row stay listed until the row no longer holds them. A cell the upgrade did not touch stays off the page, as before.\n- **The other readers follow**: the banner on a permission set's or position's page, the line in Access Overview, the message on a renamed position's page, the row blocks. 「保持我的设置」 is still offered only where every notice of the row is about a value in force.\n- **A finding of a class the console does not know is listed**, last in its group. Before, the reader dropped it. It names the setting and offers no action, because no sentence on the page would be true of it. No new wording.\n\n**A local list, pinned, not the shared function.** The console has no dependency on `@objectstack/core`: that is a server package whose entry point loads Node modules, and a browser-safe entry for it would be a new published export. So the model keeps one list of four classes (it already had it, for the keep button). A test imports the server's function from its source and compares the two rules over every class, row version, `unchanged` mark and installed version, and compares the class lists. It fails when the two part, and `Test UI` runs on changes under `packages/core`.\n\n## Tests\n\n- `upgradeNoticesModel.test.ts`: for each class and an unknown one, a row stamped with the installed version, with another version, without `basedOn`, `unchanged`, and an unknown installed version; the comparison with the server's function; the saved row with a lost tightening; the cleaned one; the renamed position's page.\n- `UpgradeNoticesPage.test.tsx`: the notice on a saved row, its 清理, no 保持, and the empty page after the clean-up.\n- With the two source files put back to the base, 11 of the 72 tests in the folder fail. With the change, all 72 pass.\n- All tests under `views/setup` and `console/security`: 1168 passed. `ui/scripts` tests: 5287 passed, 2 skipped. Type-check of the package, tests included: passed.\n- **Running app** (showcase, the example CRM installed as a package at 4.0.0, then a local 4.1.0 fixture that renames Account's Website field with `renamedFrom`; every save made in Setup):\n\n| Step | Before | After |\n|:--|:--|:--|\n| Tighten Account.Website to read-only, upgrade | listed | listed |\n| Untick Lead × Create in the same set, save | page and banner say nothing | the lost restriction is listed, the banner counts 1 |\n| 清理, confirmed | (no button to press) | the notice and the banner are gone |\n\n**The card's open question: a save in Setup does send the orphan entry back.** The request carried `\"fields\": {\"crm_account.website\": {\"editable\": false}}`, and the stored row keeps it beside the new cell, now with `basedOn: \"4.1.0\"`.\n\n<details><summary>Gates at a0cd254e92</summary>\n\n40 commands derived; 34 exit 0. `check-empty-changeset --correction-only` exits 1 because no earlier changeset is corrected here; the plain run exits 0. Also run: `check-ci-filter-parity` and the UI's `check:test-path-roots`, both exit 0; ESLint of the folder: 0 errors.\n\nNOT MEASURED, left to CI: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, reason: stopped at a 170 s cap on a shared container. `check:type-check-debt`, reason: not started, it is over the time limit here.\n\n</details>\n\n## Screenshots\n\nReal app, light theme, Chinese interface. Files under `/mnt/project-files/seat-39410-12-22/em-build3/44321/`. All were taken after Lead × Create was saved on the upgraded app.\n\n- `before-page-1440-light-zh.png`, `before-page-390-light-zh.png`: 应用升级提示 does not mention the lost restriction\n- `after-page-1440-light-zh.png`, `after-page-390-light-zh.png`: it is listed first, under 需要处理, with 清理\n- `before-set-banner-1440-light-zh.png`, `before-set-banner-390-light-zh.png`: the permission set's page, no banner\n- `after-set-banner-1440-light-zh.png`, `after-set-banner-390-light-zh.png`: the banner, 1 notice\n- `after-cleanup-page-1440-light-zh.png`, `after-cleanup-page-390-light-zh.png`: after 清理, the notice is gone\n- `after-cleanup-set-banner-1440-light-zh.png`, `after-cleanup-set-banner-390-light-zh.png`: the banner is gone\n\nQuality lines: ① content in cards, yes. ② the button stands beside its notice, yes. ③ notices are card rows, yes. ④ the app's name is a badge, yes. ⑤ the list is as short as the page's data; no layout was changed. ⑥ sizes and colours are the page's own; none was added.\n\n## Acceptance notes\n\nTwo dialogs met on the way say something untrue. Both were there before and are not changed here; both are in the report on the card.\n\n- 清理 on the lost field restriction opens 「采用应用默认？」 and says that the app's value 「不允许」 is wider than yours 「不允许」. Picture: `finding-cleanup-dialog-1440-light-zh.png`.\n- Restricting a field to read-only in Setup is confirmed as giving people more: 「这次改动让持有人比现在多出：…允许 → 不允许」. Picture: `finding-widening-dialog-1440-light-zh.png`.\n\n`upgradeNoticesText.ts` is outside the claimed files. The in-flight check found no claim on it; the change is the case for a class without a sentence.\n\n## Verification\n\nRead first: `isOpenNotice` and `KEEPABLE_CLASSES` in `upgradeNoticesModel.ts`, then the test \"is the server's rule\".\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/setup/upgradeNotices/` gives 72 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwitgLAG3ZRiFKB7za)_\n"
+}

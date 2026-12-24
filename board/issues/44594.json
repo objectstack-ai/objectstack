@@ -1,0 +1,36 @@
+{
+  "number": 44594,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a connector connection the vendor refuses at once ends the wait after Connect",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:12:01Z",
+  "updated_at": "2026-12-24T07:24:54Z",
+  "closed_at": "2026-12-24T07:24:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:24:51Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44594",
+  "body": "Fixes #44436\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在「系统设置 → 连接器连接」里连接一个服务，登录成功但对方随即拒绝授权时，以前页面一直显示「请在打开的窗口中完成登录」；现在几秒内变成「需要重新连接」并说明该怎么做，登录窗口自动关闭，其他服务的「连接」按钮马上可用。\n- 为什么做：管理员以前看不出连接已经失败，也没法先去连接别的服务，要关掉窗口或等十分钟。\n- 出错会怎样：最多是等待结束得过早或过晚，刷新页面就能看到真实状态；已保存的连接不受影响，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nAfter Connect, the page reads the connection again every two seconds. It ended that wait only on `connected`. When the vendor signs the person in and its server then refuses the fresh token, the server stores the connection and moves it to `reconnect_required`, so the wait never ended.\n\nThe wait now also ends on `reconnect_required`, but only with a `connectedAt` that is not the one from before the connect.\n\n**Why `connectedAt` tells the two apart.** In `service-automation`, `ConnectorConnectionStore.connect` writes a new `connected_at` each time it stores a connect. `markReconnectRequired` writes only the status, its reason and the emptied refresh token, so the date stays. `describeConnection` answers the date in both states. A Reconnect that starts from an old refusal therefore keeps reading the old date until its own result is stored.\n\nWhen the wait ends on a refusal:\n\n- the sign-in window closes, as on success;\n- the row shows \"Reconnect required\", its sentence and Details, unchanged from #44434;\n- the other rows' buttons work at once;\n- there is no notice at the top. The row already says what happened and what to do, and a second message would repeat it. No text is added.\n\nA success, a closed window, an expired wait and a failed read behave as before.\n\n## Tests\n\n- The page's file: 36 passed, 4 of them new. All of `views/setup`: 56 files, 1150 passed.\n- Type check of `@object-ui/app-shell`, its test program included: exit 0. eslint on both files: exit 0.\n\n| New case | Page as on `main` | If any `reconnect_required` ended the wait |\n|:---|:---|:---|\n| a first connect is refused | red | green |\n| the other row can be connected again at once | red | green |\n| a Reconnect waits on the old refusal, then lands | green | red |\n| a Reconnect waits on the old refusal, then is refused again | red | red |\n\nThe third case is green on `main` by design: it guards the wait against ending on the old status.\n\n<details><summary>Derived gates, at 9e70985f6a3</summary>\n\n`dispatch-gates.mjs --commands` lists 40 commands. All ran, 39 ended 0. `check-empty-changeset.mjs --correction-only` ended 1: it answers only for a PR that edits an existing changeset; without the flag it ended 0.\n\n</details>\n\n## Screenshots\n\nFour pictures at device scale 2, light theme, 1440 wide, in the project files under `seat-39410-12-22/44436/`: `before-refused-LOCALE-1440.png` and `after-refused-LOCALE-1440.png`, in English and Chinese. Before is 12 seconds after the sign-in, after is when the wait has ended.\n\nIn the running console, with the real server and a local stand-in vendor that signs in and answers 403:\n\n| Step | Before | After |\n|:---|:---|:---|\n| First connect, refused | still waiting after 12 s, other buttons disabled, window open | ended in 1.8 to 2.4 s, other buttons work, window closed |\n| Reconnect from the old refusal | not run | still waiting after 7 s, then refused again and ended |\n| Reconnect, the vendor now accepts | not run | still waiting after 5 s, then \"Connected\" |\n| Window closed before the sign-in | not run | wait ended, no notice |\n\n**What was made up:** the three connectors and the vendor, in a small local app that is not in this diff. No request was intercepted.\n\nUI quality lines ① to ⑥: hold as judged in #44434; this change draws nothing new, it shows that row sooner.\n\n## NOT MEASURED\n\n- CI on this head: not read.\n- Phone width and dark theme: no picture; layout and colours are not touched.\n- In the browser: an expired wait and a failed read. The code for both is the same, apart from the expired notice, which a refused connect skips.\n\n## Acceptance notes\n\n- **A slow refusal is still shown as a success.** The connection reads `connected` from the moment it is stored until the vendor refuses it. When a read falls in between, the page says \"Connected\" and stays so until it is refreshed. Seen with the stand-in answering 403 after 4 seconds. `main` does the same; this PR leaves the success path as it is.\n- If someone else reconnected the same connector after this page was loaded and was refused, the date the page holds is out of date, and a Reconnect here ends its wait on that other refusal. The wait for `connected` already compares with the same date. A refresh before reconnecting avoids it.\n- After a second refusal the row reads the same as before it; only the \"Connected\" date is new.\n\n## Verification\n\nRead first: the wait's effect in `ConnectorConnectionsPage.tsx`, from the comment \"A begun connect\".\n\nTwo minutes: `pnpm --dir ui exec vitest run packages/app-shell/src/views/setup/ConnectorConnectionsPage.test.tsx`; expect 36 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg -->\n"
+}

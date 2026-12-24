@@ -1,0 +1,31 @@
+{
+  "number": 44604,
+  "kind": "issue",
+  "title": "spec, i18n: the setup.write capability description also names starting a sync now that \"sync now\" requires it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:spec",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-24T06:26:35Z",
+  "updated_at": "2026-12-24T07:17:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44604",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmmhkgpMCZQojB5kDV\n\nFiling gate: ① shipped text that the merge of #44188's PR makes incomplete (`packages/spec/src/security/capabilities.ts` line 54, the `setup.write` entry: \"Save changes to tenant/Setup settings pages.\", and its translations in every `ui/packages/i18n/src/locales/*.ts`) · Source: fleet (os-bill's hand-over \"Left over\" list for #44188, letter 8020938413; L1 8023374103 on PR #44575)\nGrade: area:workflow · Task · priority:p3 (suggested; triage sets the grade)\nIf-never-done: customer-visible: an administrator assigning capabilities reads that `setup.write` only saves settings pages, and does not learn that it also lets a person start a sync on demand (`POST /api/v1/automation/_sync-run`).\nBlocked-by: #44188\n\n## What\nAfter PR #44575 (#44188) merges, the `setup.write` description says it also starts a sync job on request. Its translation in each locale pack says the same. Wording follows the merged `content/docs/automation/jobs.mdx` text. No capability, scope or check changes.\n\nDedupe: REST search, is:issue, open and closed: `setup.write description` and `capability description sync` (none)."
+}

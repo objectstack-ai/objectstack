@@ -1,0 +1,33 @@
+{
+  "number": 44621,
+  "kind": "pull_request",
+  "title": "fix(lint): warn when a board, gallery or tree names a related record's field it cannot show",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:21:57Z",
+  "updated_at": "2026-12-24T07:24:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44621",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5w8NE3v39Z7DnXEE8PMQM4)_\n\nFixes #44556\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：搭应用的人和 AI 在看板、画廊、树这类卡片上写了\"关联记录的字段\"（例如客户的行业），校验时会得到一句提醒，说明只有表格能显示它、卡片上会是空的，并告诉他怎么改；以前校验说一切正常，页面上却缺一格。\n- 为什么做：看板和画廊最常被这样写，写错了没有任何提示，只能靠人发现卡片少了内容。\n- 出错会怎样：只是提醒，不拦保存也不拦发布；最坏是多一句不该有的提醒，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`list-view-field-dotted` warns where a layout other than a grid shows a field but reads the name as a flat key of the row. The sentence says that only a grid draws a related record's field, what the reader sees instead, and the way out. Severity is `warning` at every door; nothing accepted today is refused.\n\nWhat each renderer does, read in the code (`ui/packages/plugin-*`):\n\n| Layout | Position | How it is read | With `account.industry` | Now |\n|---|---|---|---|---|\n| Kanban | `kanban.columns` | `item[f]` | the line is left off the card | warns |\n| Kanban | `kanban.titleField` | `item[explicitTitleField]` | the record's own name | warns |\n| Gallery | `gallery.visibleFields` | `item[field]` | the line is left off the card | warns |\n| Gallery | `gallery.titleField` | `getRecordDisplayName` (flat) | the record's own name | warns |\n| Gallery | `gallery.coverField` | `item[coverField]` | no cover | warns |\n| Tree | `tree.fields` | `node.record[f]` | empty cells | warns |\n| Tree | `tree.labelField` | `node.record[labelField]` | a dash | warns |\n| Calendar | `calendar.titleField` | `getRecordDisplayName` (flat) | the record's own name | warns |\n| Timeline | `timeline.titleField` | `recordDisplayValueAt` (flat) | no title | warns |\n| Map | `map.titleField` | `getRecordDisplayName` (flat) | the record's own name | warns |\n| Map | `map.descriptionField` | `recordDisplayValueAt` (flat) | no description | warns |\n| Gantt | `gantt.titleField`, `tooltipFields`, `quickFilters` | `resolvePath`, walks dots | read off the embedded record | silent |\n| Any but a grid | the view's own `columns` | a kanban (first two columns, when it has no card list) and a tree (when it has no `fields`) read them flat; gallery, calendar, timeline, gantt and map draw none | nothing | warns, only if no reader can open the view as a grid |\n\n\"As a grid\" means the view's `type` (absent is a grid) or a member of `appearance.allowedVisualizations`. The calendar, timeline and map rows are rows of the same table, so they are included.\n\nNo false warning: a `columns` list a grid of the same view draws, a view whose switch offers a grid, a field declared under the whole dotted name, and a name another finding already covers (an error on the same column, an unknown head, or the same name already told on the card).\n\nThe new positions and the layout test live in a new sibling module, `packages/lint/src/list-view-flat-names.ts`, because the rule file is far over 1,000 lines; the rule file only calls it. `os explain list-view-field-dotted` names the new positions.\n\n## Tests\n\n- `@objectstack/lint` suite: 305 files, 12474 tests passed; `typecheck` and ESLint on the package pass.\n- New tests for each position and each layout, the grid cases, one finding per name, and the doors: `os validate`, `os build` and the save door (`runRuntimeAuthoringRules`) answer no error and the warning.\n- One older pin listed `calendar.titleField` and `gallery.coverField` as unjudged; those two now warn, so they left that list. The rest of the list is unchanged.\n- Ablation: with the grid test removed, 8 tests fail (the accepted related columns); with the call removed, 22 fail; restored, 59 of 59 pass.\n\n<details><summary>Every view this repository ships</summary>\n\n177 `*.view.ts`, `*.object.ts` and `objectstack.config.ts` files: 234 objects, 29 view files' views, 255 list views (223 grid, 13 kanban, 4 calendar, 4 chart, 3 tree, 2 each of gallery, timeline, gantt, map). Hits: 0. Dotted column names in them: 0. A probe gallery added to the same input gives 1 hit, so the scan can fire. `os validate` in the five example apps: exit 0, no `list-view-field-dotted`.\n\n</details>\n\n## Screenshots\n\nNone owed: no interface change. Looked at once in the running showcase app with `project.name` written into the board's card list and the gallery's visible fields: both cards draw their other fields and nothing for it, and `os validate` on that same app prints the two warnings and exits 0.\n\n## Acceptance notes\n\n- Same flat read, not judged here because the key places, colours, groups or sums a record rather than showing a field: `kanban.groupByField`, `kanban.summarizeField`, the date and colour fields of calendar, timeline and gantt, `calendar.allDayField`, `timeline.groupByField`, the map's coordinate fields, `tree.parentField`.\n- A list page can borrow a view's `columns` and draw them as a grid (`interfaceConfig.sourceView` with its own `appearance`). The check reads the view alone, so a kanban view used that way still warns about its own layouts.\n- List blocks placed on a page (`list-view`, `object-kanban`, `object-gallery`) are other rules' ground and are not judged here.\n- The published skill page on list views is not touched.\n\n## Verification\n\nRead first: `packages/lint/src/list-view-flat-names.ts` (the table and `offersGrid`, where a false warning would come from), then `checkFlatNames` in `validate-list-view-field-refs.ts`.\n\nTwo minutes: in `examples/app-showcase/src/ui/views/task.view.ts`, put `'project.name'` into the board's `kanban.columns` and run `os validate` there. Expected: one `list-view-field-dotted` warning at that entry, exit 0. The same name in the default grid's `columns` gives none.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwitgLAG3ZRiFKB7za)_"
+}

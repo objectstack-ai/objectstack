@@ -2,8 +2,8 @@
   "number": 43956,
   "kind": "issue",
   "title": "On remote Turso, an object that stops being external stays on the old table when creating its own table fails",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T10:58:54Z",
-  "updated_at": "2026-12-23T11:20:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T05:05:44Z",
+  "closed_at": "2026-12-24T05:04:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43956",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① a product defect, reproduced at the driver · Source: fleet (found while building #43780)\nType: Bug · area:data · Grade: p3 — needs a failing DDL on a remote Turso datasource after an object drops its external block\nIf-never-done: wrong-data — records written after that save go into the old external table with no error on the write\nreach: an administrator saves an external object again without its `external` block on a remote Turso datasource, and the DDL for its own table fails\nDedupe: #43780 fixed the same on every SqlDriver face; this is the remote Turso doors only.\nBlocked-by: none (#43888 and #43821 merged)\n\n## 维护者速读\n- 是什么：远程 Turso 上，一个对象去掉外部表声明后，如果建自己的表失败，读写仍落在原来的外部表上。\n- 为什么：远程 Turso 的三个同步入口在建表成功后才改登记，失败时旧登记还在。\n- 影响谁：用远程 Turso 数据源、改过外部对象的管理员；条件少见。\n- 要你做什么：无。\n\n## What happens\nThe remote doors of `TursoDriver` (`syncSchema`, `initObjects`, `syncSchemasBatch`) register an object only in `completeRemoteSchemaSync`, after their DDL has succeeded. When the DDL fails, the earlier external registration stays, and `remoteTableFor` still answers the old table. On every other face `SqlDriver` registers before the DDL, so #43780 fixed those.\n\n## Measured\nAt main d769a667 with the #43780 fix (since merged as PR #43888); `TursoDriver` on a `libsql://` url with an injected `@libsql/client` over a `file:` database. No real Turso server was used. The object `fed_cust` was bound to `custx`; a view named `fed_cust` made the CREATE TABLE fail.\n\n| After the sync without `external` | DDL succeeds | DDL fails |\n|---|---|---|\n| Local face: read | own table | the view |\n| Local face: insert | own table | refused by the database |\n| Remote face: read | own table | the row of `custx` |\n| Remote face: insert | own table | **succeeds, and the row is in `custx`** |\n\nThe table is at the driver. The save door was not measured on this face. The probe was a local test file, not committed.\n\n## Ask\nBefore the DDL, each remote door releases what an earlier external registration recorded for its objects (`releaseExternalBinding` in `sql-driver-schema-sync.ts`, from #43780). `driver-sql` does not export that function today, so the route has to choose between an export and a protected method on `SqlDriver`; `sql-driver.ts` is close to its line ceiling.\n\n## Done when\n- With the DDL failing, reads and writes on the remote face no longer reach the old table.\n- With the DDL succeeding, nothing changes.\n- A test pins both for all three doors."

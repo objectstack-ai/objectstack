@@ -1,0 +1,35 @@
+{
+  "number": 44591,
+  "kind": "pull_request",
+  "title": "fix(plugin-sharing)!: a sharing rule that names an unknown object, recipient or criteria field is refused at save",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:07:58Z",
+  "updated_at": "2026-12-24T08:03:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44591",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nRefs #42847\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — skills teach only the `sharingRules` a package declares, which this check does not judge\n\n## 维护者速读\n\n- **用户能看到什么变化**：保存共享规则时，如果写了不存在的对象、岗位、团队、业务单元、队列、接收人字段或条件字段，现在会直接报错并指出是哪一个名字。以前会显示保存成功，但规则一条记录都不共享。\n- **为什么做**：19.1.0 发版测试发现这类规则能存进去，管理员以为已经授权，实际没有人能看到数据。\n- **出错会怎样**：最坏情况是一条本来有效的规则被误拒，管理员会马上看到报错。已经存下的规则不受影响，仍然可以改名或停用。可直接撤回。\n- **要你做什么**：这是收紧行为的改动，需要批准后才能合并。\n\n## What changes\n\nA sharing rule that names something the deployment does not have was saved with `201`, listed as active, and shared nothing. Both save doors now answer `400 VALIDATION_FAILED` and name the value: `POST /api/v1/sharing/rules` and the data door on `sys_sharing_rule`, which Setup's form uses. This is the refusal #33912 and #38254 made for `user` recipients, extended to every other reference.\n\n| The rule names | Accepted when |\n| :--- | :--- |\n| object | the registry has it |\n| position | the security catalog defines it, or it is a membership role, or somebody in the rule's organization holds it |\n| team | it belongs to the rule's organization, or one of its members does |\n| business unit, both kinds | it belongs to the rule's organization |\n| queue | a package declares it, or it belongs to the rule's organization |\n| recipient field | the object has it and it holds users |\n| criteria | every field it names is on the object |\n\nEach row follows what the evaluator reads, so a rule that shares something today is not refused. Being switched off or having no members is not a reason to refuse.\n\nAn update is judged only on what it changes, so a rule whose team is gone can still be renamed or switched off. Moving the rule to another object judges its criteria and recipient field again, and moving it to another organization judges its recipient again. Only an organization the write itself names is a move, so an administrator's own organization does not move a rule stored without one. System writes pass, and rules a package declares are not judged. A recipient of another organization gets the same sentence as one that does not exist.\n\nSecond, smaller refusal: a share link whose `emailAllowlist` is an object, a number or a boolean answers 400. The value was dropped with a `201`, which left an `email` link nobody could open.\n\nRead first: `ruleReferenceRefusal` in `packages/plugins/plugin-sharing/src/rule-reference-refusal.ts`. Both doors call it.\n\n## Tests\n\n- On main `f3ed39f2` all seven kinds of unknown reference were saved without a warning.\n- `rule-reference-refusal.test.ts` (new, 42 cases) runs both doors on a real engine and SQLite. Seventeen unknown references are refused with one sentence at both doors, and fourteen known ones are stored. The rest cover updates, moves, multi-row updates, system writes and a caller with no organization.\n- `share-link-create-shape.test.ts` gains the refused `emailAllowlist` shapes.\n- `sharing-rule-recipient-guard.test.ts` gains one multi-row update for the `user` recipient guard.\n- `sharing-rule-criteria-required.dogfood.test.ts` saved a rule for a position the showcase does not have. It now names a real one.\n\n## Acceptance notes\n\n- Two refusals go past the card's line, and are in the claim: a recipient field that exists but holds no users, and the `emailAllowlist` shapes.\n- `SharingService.organizationScopeRequired` loses its `private`, so both doors read the same tenancy answer.\n- `rule-reference-refusal.ts` and `sharing-rule-service.ts` import each other. An ADR anchors `fieldHoldsUsers` in the service file, so it stays there. Neither module calls the other while loading.\n- A multi-row update is judged too. The review asked whether one that sends `recipient_id` without `recipient_type` slips past the guards. It does not: the engine reads the matched rows and runs `beforeUpdate` once per row with `previous` set (`engine-update.ts`, `dispatchPerRowBeforeHooks`), and `POST /data/:object/updateMany` writes row by row (`updateManyData` in `protocol-batch-data.ts`). No code changed for it; both guards now have a test.\n- Left on the card: the import with an unknown `includeColumns` (waits for #32064) and the two registry log lines.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-sharing exec vitest run src/rule-reference-refusal.test.ts`, expect 42 passed.\n\nAt `61e8f788`: all of `plugin-sharing`, 2196 passed, 24 skipped, 103 files. `tsc` on the package and `eslint` on the files changed since: exit 0.\n\nAt `43837c18`, before the review changes to one guard and three test files:\n\n- The migration tests in `spec`: 277 passed. The HTTP-door tests in `runtime`: 15 passed. Seven dogfood files that touch sharing rules pass, three of them before a last refactor that changed no behaviour.\n- `tsc` on `plugin-sharing` and `eslint` on the changed files: exit 0.\n- 107 repository checks derived for these paths, self-test rows left out: 102 exit 0, nine of them on a second run, two of those after a fix. `check-empty-changeset --correction-only` does not apply here. NOT MEASURED: `check:dual-build-cjs-loads` and `check:skill-examples`, reason: they need `client-react`, which is not built here. `check:type-check-debt` and `check:changeset-gate-self-tests`, reason: stopped at 400 s.\n- MySQL and PostgreSQL were not run; the new reads are single-table lookups by equality or `$in`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHADfR7UvEB111pVexX\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHADfR7UvEB111pVexX -->\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 44592,
+  "kind": "pull_request",
+  "title": "fix(ui): the console's menus, search and dialogs follow the reading direction (#44164, part 4)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:08:08Z",
+  "updated_at": "2026-12-24T07:55:33Z",
+  "closed_at": "2026-12-24T07:55:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:55:31Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44592",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5i3C4pfSbMGm9kTTiGkAME)_\n\nPart of #44164\n\nClause-②: no\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-uc4zb7`\n\n## 维护者速读\n- 用户能看到什么变化：界面语言是阿拉伯语时，搜索面板、搜索页、工作区、收件箱、成员、附件和新建视图这些菜单与弹窗里的图标、放大镜、说明和返回箭头站到正确的一边。\n- 为什么做：这些地方写死了左右，阿拉伯语从右往左读，图标、对勾和说明就站错了边。\n- 出错会怎样：只影响显示，可以直接撤回；英语界面改前改后截图逐像素相同。\n- 要你做什么：无\n\n## What changes\n\nThe fourth part of the card: the menus, the search and the dialogs of `@object-ui/app-shell`. Class names only.\n\n- Icons of menu rows: `mr-*` to `me-*`. Notes at the far end: `ml-auto` to `ms-auto`.\n- Magnifier of the search page and of the design menu: `left-*` with `pl-*` to `start-*` with `ps-*`.\n- Back arrows and the arrows of closed groups: `rtl:rotate-180`.\n- A note in a line of text, such as an API name after a label, gets `[unicode-bidi:isolate]` beside its `ms-*`. Two left-to-right texts side by side are one run in a right-to-left page, and without the isolate the gap falls on the outer edge.\n\nSides left as they are, on purpose:\n\n- `RecordReaderDrawer.tsx`: the drawer opens from one side in every language, and its resize edge is its inner edge.\n- `ActivityFeed.tsx`, `ChatTitleBarActions.tsx`, `InboxPopover.tsx`: the dot on the corner of an icon belongs to the icon.\n- `CommitTimeline.tsx`, `MarketplacePackagePage.tsx`, `AccessOverviewPage.tsx`, `PermissionSetPage.tsx`, `permissionSetAdjustmentUi.tsx` are in other cards' claims. They go into the last part.\n\n## Tests\n\n- `rowsReadingDirection-44164.test.ts`: the changed files hold no left or right side, and the isolated notes are counted.\n- The 134 test files that name a changed component: 1218 tests pass. ESLint passes. Type check and full suites are left to the checks on this PR.\n\n## Screenshots\n\nBefore and after, at 390 and 1280 px, in Arabic and English. Taken in the console on the showcase app: search palette empty and typed, search page, new view. Files are in the project folder, `seat-39410-12-22/card-44164/shots/part4-console/`. The English pictures are pixel for pixel the same before and after.\n\n## Acceptance notes\n\n- none\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyNYscKiQCp8d3CSCj\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyNYscKiQCp8d3CSCj -->\n"
+}

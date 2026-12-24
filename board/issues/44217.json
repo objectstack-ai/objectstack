@@ -14,18 +14,20 @@
     "area:build",
     "documentation",
     "domain:spec",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T17:04:22Z",
-  "updated_at": "2026-12-23T20:16:59Z",
+  "updated_at": "2026-12-24T06:40:48Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44217",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① published docs that turn false when PR #44147 (#44030) merges; found by its contract review, 8001145642 · Source: fleet\nType: Documentation · area:build · Grade: p2\nIf-never-done: customer-visible — the guide tells an author that a wrong column only warns, and the save refuses the page.\nreach: the published page on validating metadata, which `os validate` users and agents read.\nDedupe: `validating-metadata page field advisory`, `related list columns advisory docs`, open and closed: none covers it.\nReader: the seat that takes area:build cards; first act is the Re-check once #44147 is merged.\n\n## 维护者速读\n- 是什么：校验说明文档里写着“相关列表的列和筛选写错字段只提醒”。#44147 合并后，这类错误会直接拦下保存，文档就不对了。\n- 影响：照文档写页面的人和 AI 会以为只是提醒。\n- 要你做什么：无。\n\n## What is wrong\n`content/docs/deployment/validating-metadata.mdx`, read at main e9ce6a08:\n- Section 5 calls a related list's `columns` and `filter` \"Advisory, like form-layout field references\", since \"every consumer degrades\". After #44147 a name the object lacks is an error there, because the server refuses the block's read.\n- Section 5 calls the page sort \"the exception\". After #44147 it is one case of the general rule.\n- The table of which check runs at which door says that page-component field bindings run on a flow write only. After #44147 they run on a page write too.\n\n## Expected\nSection 5 states the one rule: a name is an error where the server refuses the block's read, and a warning where the block still draws. It gives the blocks and properties of each grade in short, from the table `PAGE_BLOCK_FIELD_SLOTS` in `packages/lint/src/validate-page-field-bindings.ts`. The door table lists the page write. The react page sentence keeps saying what that surface does: warnings.\n\n## Why it is its own card\nThe file is held by the claims of #43656, #43647, #42920 and #42755. The text must land in the same release as #44147.\n\n## Re-check\nRead section 5 and the door table beside `PAGE_BLOCK_FIELD_SLOTS`: no sentence contradicts it.\n\nSize: XS.\n\nBlocked-by: #44030"

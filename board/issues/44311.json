@@ -24,11 +24,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T19:40:32Z",
-  "updated_at": "2026-12-24T02:10:17Z",
+  "updated_at": "2026-12-24T06:59:12Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44311",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · L1's note on PR #44294 (8006224134)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:server · Type: Bug\nIf-never-done: customer-visible — an administrator who meets one of these records (a list, a permission row, a lookup) reads its name and fields in English in a console of another language.\nWho benefits: administrators who work in a language other than English.\nReader: the seat that takes `area:ux` for translated text.\nDedupe: searched `sys_automation_run translation`, `system objects translation bundle English every language` and `sys_connector_connection label language` (open and closed). #43681 covers objects of platform-objects only.\n\n## What happens\nTen system objects outside `packages/platform-objects` have no translation in any language:\n- service-automation: `sys_automation_run`, `sys_connector_connection`, `sys_connector_credential`, `sys_flow_credential`, `sys_flow_dispatch`, `sys_sync_run`\n- plugin-sharing: `sys_assignment_cursor`\n- plugin-security: `sys_audience_binding_suggestion`\n- cloud-connection: `sys_cloud_binding_credential`, `sys_unmanaged_copy`\n\nRead in the code by comparing the object definitions with the Simplified Chinese bundles. Not yet seen in a console.\n\n## First step\nFind out where a person can meet each object: Setup lists, the permission matrix, the object picker. All ten are system objects and some may never be shown; those need no translation, and the card says which.\n\n## Done when\n- Each object that a person can meet has its name, plural and fields in every language that the package's other objects have, the way #43681 did it.\n- A check compares the system objects a package registers with its bundles, or the list of those left out is written down with a reason.\n"

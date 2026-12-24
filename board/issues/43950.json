@@ -2,8 +2,8 @@
   "number": 43950,
   "kind": "issue",
   "title": "An app moved by package export loses the menu entries it adds to other apps, and nothing says so",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T10:52:49Z",
-  "updated_at": "2026-12-24T01:21:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T07:55:33Z",
+  "closed_at": "2026-12-24T07:55:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43950",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product defect with a reproduction · Source: fleet (os-dev of #43792, PR #43948) · `reach:` `GET /api/v1/packages/ID/export`, measured once with the wrong result\nGrade (proposed): area:package · Bug · an administrator who moves an app that adds menu entries to another app → priority:p3\nRelated: #43792 (metadata items of a package; navigation contributions are not items)\nIf-never-done: customer-visible — an app moved to another environment by export loses the menu entries it adds to other apps, and nobody is told\n\n## Problem\n\nA package can add entries to another app's navigation with `navigationContributions`. Install such a package, then read `GET /api/v1/packages/ID/export`: the key is not in the answer, and the answer does not say so. Installed elsewhere from that file, the app works but its menu entries in the other app are missing.\n\nPR #43948 makes the export name every metadata item it leaves out. A navigation contribution is not a metadata item, so that list does not cover it.\n\n**By reading only, not measured:** `functions`, `requires`, `i18n`, `description`, `engines`, `type` and `installModes` of an installed package's manifest are not written either. Without `type` and `installModes`, the file must be edited by hand before an unmanaged install accepts it.\n\n## Expected\n\n1. The export carries `navigationContributions` as the package's manifest declares them.\n2. For every other manifest key that an install reads: it is carried, or named as left out with a reason. Code (`functions`) cannot travel and is named.\n3. A test over the manifest schema's keys, so a key added later is not lost in silence.\n\nWhere: `assemblePackageManifest`, `packages/runtime/src/domains/packages.ts`; the list of what is left out, `packages/runtime/src/package-export-content.ts` (new in PR #43948).\n\nRe-check: install a package with one navigation contribution, export it, install the file on a second server, open the other app: the entry is there.\nSize: S. Start after PR #43948.\nDedupe: REST search, is:issue, open and closed: `navigationContributions export` (36), `export manifest installModes engines` (1), `package export navigation missing` (239, first titles read). None on this. #30072 (closed) is about contributions of a package made in the running server."

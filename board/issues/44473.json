@@ -1,0 +1,37 @@
+{
+  "number": 44473,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a single permission added on a position shows no advice for the author of a set",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:38:05Z",
+  "updated_at": "2026-12-24T03:46:21Z",
+  "closed_at": "2026-12-24T03:46:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T03:46:19Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44473",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #44018\n\n## 维护者速读\n\n- 在岗位页「添加权限」或移除单项权限后，不再弹出一大段给权限集作者看的英文建议，只留一句「已给「审计员」加上 项目 · 查看」。\n- 为什么做：页面把单项权限存进一个辅助权限集，检查只看这一个集合，给出的建议带机器名，管理员在这里用不上。\n- 出错会怎样：只影响这两个操作后的提示，不改权限、检查结果和保存内容。带有面向用户说明的提示照常显示。\n- 要你做什么：无。这是卡上最后一点，前五点在 #44198。\n\n## What changes\n\n`addSinglePermission` and `removeSinglePermission` (Setup's position page) run inside `withHeldSaveAdvisories` with its `step` option, which #44195 added. The findings of the helper set's draft and publish wait until the whole change ends. Then:\n\n- a finding with a `userMessage`, the rule's sentence for the person who saved, is announced once, also when the set landed and the position then refused it;\n- a finding without one is not announced.\n\nEvery other save keeps its findings, the permission set editor included. The door's answer and the advisory event still carry every finding; only the toast changes.\n\n## Why\n\nThe position page keeps the added permissions in a helper set that holds only those objects. The authoring check judges that set alone, so it cannot see what the position's other sets give. On the showcase, adding read on 项目 to 高管 showed two `security-rollup-source-unreadable` findings, with machine names and advice on editing the set's `fields`.\n\n## Screenshots\n\nNew `examples/app-showcase` database, console from this branch, seeded admin, zh-CN. All under `/mnt/project-files/objectstack-seat-os-yushun/card-44018/`. The server returned the findings in every run. The pictures were taken on main at 07649f9d, before #44204 changed where the helper set is stored; this change does not depend on that place.\n\n| State | Desktop 1440 | Phone 390 |\n|---|---|---|\n| Before (`positionWrites.ts` as on main) | `44018-07-before-1440-add.png` | |\n| After, one added | `44018-07-after-1440-add.png` | `44018-07-after-390-add.png` |\n| After, one of two removed | | `44018-07-after-390-remove.png` |\n\n## Verification\n\n- Vitest, `views/setup/positions/` and `saveAdvisoryToast.test.ts`: 13 files, 419 passed on main at 4c2cbaad. New cases in `positionWrites.test.ts` raise the finding at both doors, for an add and a remove, for a finding with a sentence, for a refused reference, and for the permission set editor's own save.\n- `tsc` over the package's sources and its tests: clean at 07649f9d; no local error in the changed files after the rebase. ESLint over the two files: 0 errors.\n- Gates run clean: `check:new-line-citations`, `check:vi-mock-inherit`, `check:changeset-claims`, `check:doc-authoring`, `check:test-source-alias`, `check:adr-0087-registration`, `ui-style-ratchet`.\n\nClause-②: no\nMetadata-protocol: none\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8JzLSFhEEf1QaxLNP\n"
+}

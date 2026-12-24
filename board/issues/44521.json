@@ -1,0 +1,36 @@
+{
+  "number": 44521,
+  "kind": "issue",
+  "title": "In a job body, ctx.api.transaction opens no transaction, so a job that fails half way keeps the first half",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T04:14:09Z",
+  "updated_at": "2026-12-24T07:54:47Z",
+  "closed_at": "2026-12-24T07:41:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44521",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, measured on published 19.0.0 with PostgreSQL 16)\n\n**Today.** `ctx.api.transaction` in a job body opens no database transaction. A job that inserts a row in the transaction and then throws leaves the row: 62 of 62 runs did, also with `{ require: true }`. The statement log of PostgreSQL shows no BEGIN around the writes. So a job that fails half way keeps the first half, and a conditional write in it holds no lock for the statements after it: two servers both passed a check that the row lock should have made one after the other. The same call in an action body works.\n\n**On main, read by the seat, not run.** `buildJobSandboxContext` in `packages/runtime/src/sandbox/body-runner.ts` gives `buildSandboxApi` an execution context only. `buildSandboxApiSource` then answers an object with `object()` alone, so `__txBegin` in `quickjs-runner.ts` finds no `beginTransaction`. Since #42989, `{ require: true }` refuses there. So on the next release a job that asks for a guaranteed transaction stops altogether, and one that does not ask goes on without a transaction and without a word.\n\n**Asked.** A job body's `ctx.api.transaction` opens a real transaction where the driver has them, as an action body's does.\n\n**Who is helped.** Every app whose jobs write more than one record that belong together. HotERP's reserving, planning and equipment jobs need it.\n\n**If never done.** A nightly job that fails half way leaves half of its records, and nothing says so.\n\n**Acceptance.** On SQLite and PostgreSQL, with the job on its worker thread: a throw in the transaction leaves no row; a conditional write in it makes a second server wait; `{ require: true }` passes where the driver has transactions and refuses where it has none. A body without `require` that gets no transaction is told so in the log. A job stopped by its time limit in a transaction leaves no row and no open connection.\n\n**Acts on it.** A developer of `packages/runtime`. #44391 changes `quickjs-runner.ts` and goes first.\n\nDedupe: searched issues, closed included, for \"job transaction\", \"api.transaction job body\", \"beginTransaction sandbox\", \"TransactionUnsupportedError\". #42989 (closed) made `require` refuse in a body; #6406 (closed) made a body join an open transaction. Neither gives a job one."
+}

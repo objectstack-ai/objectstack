@@ -1,0 +1,33 @@
+{
+  "number": 44636,
+  "kind": "pull_request",
+  "title": "fix(plugin-security): the write check asked without a write reads a field permission's day in the organization's zone",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T07:48:02Z",
+  "updated_at": "2026-12-24T08:15:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44636",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #44528\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：流程试跑和保存前的校验预览，在按日期锁定字段时，结论与真正保存一致；以前组织不在 UTC 时区时，可能说「不能改」而保存却成功，或者相反。\n为什么做：日期统一按组织时区理解之后，这个「先问能不能写」的检查漏改了，仍按 UTC 算。\n出错会怎样：只影响写入前的预判，真正保存的权限判断没有动；可以直接撤回。\n要你做什么：无。\n\n## What changes\n\nRead first: `packages/plugins/plugin-security/src/security-plugin-object-admission.ts` (the one statement), then the `canWriteObject` docblock in `packages/spec/src/contracts/security-service.ts`.\n\n- **`canWriteObject` completes a context that carries no time zone** with the organization's, by the engine's own step (`withEngineTimezone`), before it judges anything. A bare day in a field permission's `when` is then the day the write reads.\n- **One statement, both doors.** The `security` service's member and the engine's write-gate probe (`ObjectQL.validate()`) call this one body. The card's proposed line, in the service's registration, would have left the probe wrong: `validate()` hands the probe the caller's context as it came (`engine-validate.ts`, traced for the card's third item).\n- **Contract text.** The sentence that said such a context is judged in UTC and \"the two can differ\" is false after this fix, so it now says what is read. No signature changes.\n\n## Why\n\nSince #43902 the write reads a bare day in the organization's zone. A check asked instead of the write has to read the same day. Ruling carried out: ADR-0053 D-D1 item 16; nothing in it is reopened.\n\n## Tests\n\nOne new case in `organization-day-zone-sqlite.test.ts` (real engine, real `SecurityPlugin`, SQLite). A field is locked by `when` on one bare day; four instants around it are asked of the insert, the service and the preview, for three callers: no zone with the deployment on Shanghai, no zone with the organization on New York, and an explicit `UTC`. Admits and refusals occur in every row.\n\n- Before the fix, measured on `d2a348ab` with no zone and Shanghai: at `2026-07-28T21:40Z` the service answered `false`, the preview was invalid and the insert was admitted; at `2026-07-27T18:00Z` the service answered `true`, the preview was valid and the insert was refused `PERMISSION_DENIED`.\n- Ablation (statement removed, restored, blob equal to `HEAD`): the new case fails, the other 9 pass.\n- `@objectstack/plugin-security`, the 14 test files that touch the write check, the preview or this rule: 634 passed. The whole package suite was not run locally.\n- `packages/spec/src/contracts`: 59 files, 524 passed. `typecheck` of both packages: exit 0, test layers included.\n\n## Acceptance notes\n\n- Not covered: `validate()` also judges `today()` in a validation rule on the UTC day for a caller with no zone, where the write uses the organization's. It is in `engine-validate.ts`, which other cards hold; it goes to its own card.\n- A caller with no zone now costs one read of the localization setting per check, as it does on the neighbouring members. A signed-in request carries its zone and reads nothing.\n- No door in this repository calls the flow dry run yet, so there is no screen to drive; the engine test is the proof.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-security exec vitest run src/organization-day-zone-sqlite.test.ts`, and expect 10 passed.\n\nLocal gates at `c2132c82` (`dispatch-gates --commands`, 99 derived): every one that was run to a verdict exits 0, except `check-empty-changeset --correction-only`, exit 1, the route-0 probe (\"route 0 does not apply\"). NOT MEASURED locally, left to CI: `check-plugin-teardown-shape --self-test` (needs a full clone), `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:type-check-debt`, `check:dts-closure`, `check:dual-build-cjs-loads`, `check:i18n`.\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` is CI's run.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are checked; none moved.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHC3EeyGGrowUGj11Az\n"
+}

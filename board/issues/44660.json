@@ -1,0 +1,29 @@
+{
+  "number": 44660,
+  "kind": "issue",
+  "title": "Wizard create form refuses to save when a visibleWhen reads a field nobody has touched; the plain form saves",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "domain:ui",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:17:38Z",
+  "updated_at": "2026-12-24T08:17:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44660",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ① a product defect with a reproduction · named landing: `ui/packages/plugin-form/src/WizardForm.tsx` · Source: fleet (the developer of #44589, report 8026213804)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: a create form with steps, on an object where a field's `visibleWhen` reads a text field that the person left alone. Measured in a component test at the head of PR #44652, on an object without any default; `main` itself was not run.\nIf-never-done: customer-visible — the person fills the steps, presses Create, and no record can be made until they type something into a field that is optional.\n\n## 维护者速读\n- 是什么：分步的新建表单里，某个字段「满足条件才显示」，而条件读的是一个用户没填的可选文本字段，点「创建」就存不了。同一个对象用普通表单可以存。\n- 影响：用户填完每一步却建不了记录，也不知道该补哪一栏。\n- 要你做什么：无，等分诊定级。\n\n## What happens\n- The final submit judges every field of every step (`gateFinalSubmit`). From reading, not proven: a field nobody touched has no key in the merged record, so the rule fails to evaluate and counts as a faulted `visibleWhen`, which stops the save.\n- The code shows a notice for that case (`form.visibleWhenFaulted`). The test saw no message; whether a browser shows it is not checked. If it does, it blames the rule, and the rule is right.\n- The plain form saves the same input.\n\n## Done when\n1. The wizard saves what the plain form saves, for a `visibleWhen` and a `requiredWhen` that read an untouched field, on create.\n2. A rule that is really broken is still refused, and named.\n3. A test that is red first, and one look in a running console.\n\nFirst step: reproduce it on `main` in a browser; if it does not happen, close the card with the reading.\n\nDedupe: `wizard create visibleWhen untouched field`, `wizard form Create silent` (is:issue, open and closed), read 2026-12-24: none. Nearest: #30220, closed, on edit wizards."
+}

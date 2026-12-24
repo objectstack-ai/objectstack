@@ -1,0 +1,37 @@
+{
+  "number": 44578,
+  "kind": "pull_request",
+  "title": "fix(plugin-grid): ask an action's disabled once per selected record",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:38:41Z",
+  "updated_at": "2026-12-24T07:04:35Z",
+  "closed_at": "2026-12-24T07:04:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:04:33Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44578",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DNrXF7J8ggCe6UHna6VzSW1)_\n\nFixes #44500\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：勾选多条记录执行操作时，不能执行的那几条会被跳过并告知数量，其余照常执行；全部不能执行时按钮变灰并说明原因。\n- 为什么做：以前只要勾了多条，要么全部被拒绝，要么连已锁定的记录也一起执行了。\n- 出错会怎样：最坏是批量操作多跳过或少跳过几条记录，单条操作不受影响，撤回本次改动即可恢复。\n- 要你做什么：不用做什么，复审通过后由座位合并。\n\n## What changes\n\nAn action's `disabled` is now asked once per selected record when it runs from the selection bar, with that record in scope.\n\n- The rule is the row menu's own. It is extracted as `isRowActionDisabled` in `RowActionMenu.tsx`; `useRowActionDisabled` and the bulk fold both call it.\n- `partitionBulkRows` leaves out the records `disabled` holds for and counts them as skipped, as it does for `visible`. An `execution: 'aggregate'` call carries only the records that passed.\n- When `disabled` holds for every record `visible` left in, the button is grey with the action's `disabledReason`. So are its item in More and in the selection's context menu, and its command palette entry.\n- The bulk dispatchers drop a record-reading `disabled` from the action they hand to the runner, so it is not judged again against the page's record. `ActionRunner` itself is unchanged.\n- A `disabled` that reads no record stays on the dispatch and the runner answers it as today. New: while it is TRUE in the bar's scope the button is already grey. If it cannot be evaluated there (a key only the page binds), the button stays live and the runner decides.\n\n`content/docs/ui/actions.mdx` gains one paragraph saying this. No export of `@object-ui/plugin-grid` or `@object-ui/core` changes.\n\n## Why\n\nThe runner judged `disabled` once per dispatch against the page's context. On a plain list there is no record, so every record was refused. On a page with its own record, that record decided for every selected row.\n\n## Tests\n\nNew `bulkActionDisabled-44500.test.tsx` drives the real grid through a real `ActionProvider`. Before the fix 11 of its 16 tests failed; the other 5 passed before and after (4 controls and the `visible` + `disabled` count).\n\n| Selected: one locked, one not | Before | After |\n|:---|:---|:---|\n| plain list | nothing sent, 2 failed | the unlocked one sent, 1 skipped |\n| page record not locked | both sent | the unlocked one sent, 1 skipped |\n| page record locked | nothing sent, 2 failed | the unlocked one sent, 1 skipped |\n| aggregate, the same three pages | refused, or sent with both ids | one call with the unlocked id |\n| `disabled` reads no record and is TRUE | live button | grey button |\n\nAlso added: the palette report in `selectionBar.drawnActions-43809.test.tsx` and the \"does it read the record\" table in `bulkEligibility.test.ts`.\n\n## Screenshots\n\nRunning showcase app on this branch, light theme. A temporary action \"Send reminder\" with `disabled: 'record.done == true'` was added to tasks for the pictures and is not in the diff. Files are in `/mnt/project-files/seat-39410-12-22/card-44500/screens/`:\n\n- 1280 px, one done and one open task selected, before (both refused): `before-mixed-result-1280.png`\n- 1280 px, the same selection, after: `after-mixed-confirm-1280.png` (1 skipped), `after-mixed-result-1280.png` (1 / 1)\n- 1280 px, two done tasks selected: `before-all-disabled-1280.png` (live), `after-all-disabled-1280.png` (grey, with the reason)\n- 390 px, two done tasks selected, More open: `before-all-disabled-390.png` (live), `after-all-disabled-390.png` (grey, with the reason)\n\nQuality lines: ① the content sits in the existing bar, menu and dialog; ② the action sits with its selection; ③ no new list; ④ off is shown by the control's own disabled state, and the reason by the existing tooltip or second line; ⑤ no new empty area; ⑥ no new type size or colour. All six hold.\n\n## Acceptance notes\n\n- With `has(record.done) && record.done == true`, the plain list used to run the done task too (\"Succeeded 2 / 2\" in the running app) instead of refusing both. The same change fixes it.\n- The two rows with a page record are covered by tests, not in a browser.\n- With \"select all matching\", the button is greyed from the loaded page's rows, the same reading `visible` has. The run asks every record.\n- Not fixed here, there before this change: at 390 px no bulk action opens its dialog, because the card layout returns before the dialog is mounted. \"Mark Done\" behaves the same.\n\n## Verification\n\n- `vitest run` over the 51 test files that touch bulk or row actions: 613 passed. The full UI suite is left to CI.\n- `pnpm --filter @object-ui/plugin-grid run type-check`: exit 0. ESLint on the changed files: no errors.\n- Derived gates run locally: exit 0, except four that ran past the 90 s limit set for each (`check-comment-mask-corpus`, `check:engine-double-contract`, `check:query-options-erasure`, `check:registry-log-declared`), left to CI. Self-tests and the `packages/spec` checks were not run locally.\n- `overlap-check.mjs`: clean against `main`, #44319 and `claude/issue-43834-wip`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint passes on the changed files (full `pnpm lint` is CI's).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cx5VRn9zNTo7zjWowW\n"
+}

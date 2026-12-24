@@ -1,0 +1,34 @@
+{
+  "number": 44515,
+  "kind": "issue",
+  "title": "Setup → AI: five settings save and change nothing (temperature, max output tokens, request timeout, record traces, log full prompts)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T04:06:28Z",
+  "updated_at": "2026-12-24T08:05:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44515",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ① a reproduced failure with a named place · Source: fleet\nGrade: p2 — customer-visible: an administrator changes a setting, sees it saved, and nothing changes. No leak found.\n\nIf-never-done: customer-visible — an administrator changes a setting, sees it saved, and the assistant behaves as before.\n\n## 维护者速读\n- 是什么：「AI 设置」页有五个设置能改、能保存，但没有任何代码读取它们：温度、最大输出 tokens、请求超时、记录请求追踪、记录完整提示词。\n- 影响：私有部署的管理员五个都看得到，云上看得到后两个。改了没有效果，页面也不提示。\n- 不涉及泄露：追踪记录里本来就没有提示词和回复原文，两个开关怎么设都一样。\n- 要你做什么：温度跟 cloud#5206 一起定；其余四个按下面的方向（删掉，或只在管理员存过值时生效），同意即可开工。\n\n## What happens\n`packages/services/service-settings/src/manifests/ai.manifest.ts` declares `temperature`, `max_tokens`, `request_timeout_ms`, `trace_enabled` and `log_prompts`. No code in objectstack or cloud reads any of the five from the `ai` namespace (searched objectstack `47f0a38e` and cloud `2add2eb`).\n\nreach: run, 2026-12-24, on cloud `2add2eb` at pin `0bd4be1a`. The real `SettingsService` with the shipped `ai` manifest, the real `AIServicePlugin` and OpenAI SDK, SQLite, and a stand-in model server. Requests were `AIService.chat` calls that name no value of their own, which is the case the page says these defaults apply to. Not run in the browser.\n\n| Saved | What happened |\n|:--|:--|\n| `trace_enabled: false` | One `ai_traces` row per call, as with `true` |\n| `log_prompts: true` | The row holds neither the prompt nor the reply, as with `false` |\n| `temperature: 0`, `max_tokens: 50` | The request to the model carried neither |\n| `request_timeout_ms: 1000` | A 4-second answer was awaited and returned |\n| Control: the request names temperature 0 and 50 tokens | Both reached the model |\n| Control: `openai_model` changed on the same page | The next request used it |\n\nAn `ai_traces` row held the model, token counts, latency, status, organization, and a cost marker. The help text of 「记录请求追踪」 says a conversation can be replayed from it, which is not true either. A failed call's row also stores the provider's error text; what that text can contain was not measured.\n\n## Direction (proposed, not ruled)\n- **`temperature`**: make it work, under cloud#5206.\n- **`trace_enabled`, `log_prompts`**: remove. The rows carry cost and usage and no conversation text, so a working off switch would mostly lose the cost record.\n- **`max_tokens`, `request_timeout_ms`**: remove, or honour them only when an administrator saved a value. ⛔ Do not start honouring the manifest defaults (4096 tokens, 60 seconds): every install would get shorter answers and more timeouts.\n\n## Done when\n- Every setting on the page either changes behaviour, pinned by a test that reads the outgoing request, or is gone from the manifest, the translations and the docs.\n- A stored row, or an `OS_AI_*` variable, of a removed key does not break the page or the boot.\n- `CLOUD_MANAGED_HIDDEN_SETTINGS` and `CLOUD_MANAGED_SERVED_AI_KEYS` follow.\n\nSize: S to M, in both repositories.\n\nDedupe: issues in both repositories, open and closed, searched for `request_timeout_ms`, `Generation defaults`, `trace_enabled`, `log_prompts`, `OS_AI_TRACE_ENABLED`, `OS_AI_LOG_PROMPTS`, `AI settings no effect`. Nearest: cloud#5206 (open; the assistant's fixed 0.2, and it says the page has no temperature, which is wrong) and #31960 (closed; the provider shown while AI is off).\n\n`temperature` is not started from this card until the maintainer answers cloud#5206.\n\nReader: the area:ai seat of objectstack at triage; the cloud half (`CLOUD_MANAGED_*` lists) rides with it or a cloud card it files."
+}

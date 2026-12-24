@@ -13,18 +13,20 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-24T00:45:52Z",
-  "updated_at": "2026-12-24T01:20:13Z",
+  "updated_at": "2026-12-24T08:17:18Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44419",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: the card thread of #44366, measured on `main` at 36e4f79e (a real engine on SQLite); child of the HotERP topic #44151\nGrade: area:data · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain)\n\n**Today.** A field default and a formula field with `isoDate(today())` follow the time zone of the write's context. A signed-in request carries its organization's zone. A write made as the system carries none, so it gets the UTC day. In the measured case a context with the zone `Pacific/Pago_Pago` gave 12-23 where the write without a zone gave 12-24. Two ways into this state were read:\n- a job body: `buildJobSandboxContext` in `packages/runtime/src/sandbox/body-runner.ts` names no zone;\n- a hook that is fired by a system write: its `ctx.api` is built by the engine on the same context.\n\nA dated autonumber is expected to follow the same rule; it was not measured.\n\n**Beside it.** PR #43902 (open) completes a context without a zone from its organization, and says in `engine-middleware-and-context.ts` that a system operation \"is left as it came\", except for a filter that names a day. So after it, one job can filter by the organization's day and write a default with the UTC day. #44135 (open) is the same question for a flow's own CEL.\n\n**Asked.** A default, a formula and a dated autonumber that name the day use the organization's day in a system write too, by the same cascade as `context-timezone.ts` of PR #43902. An anonymous request stays on UTC.\n\n**Who is helped.** Every app outside UTC with a nightly job or a system hook that creates dated records: documents, attendance, invoices.\n\n**If never done.** For some hours of every day, records that a job creates carry the neighbouring day, and their numbers fall into the neighbouring day's series.\n\n**Acceptance.** On both sides of UTC, a record written by a job, by a hook under a system write and by a signed-in request in the same minute carries the same day in a default, in a formula and in a dated autonumber.\n\n**Order.** After PR #43902, which adds the step this needs. It changes the meaning of `today()` in system work, so it is `Metadata-protocol: semantic`.\n\nDedupe: searched issues, closed included, for \"today() UTC\", \"default today system\", \"timezone job\", \"autonumber zone\", \"today() organization\". #44135 is about a flow's expressions, #44023 (closed) about validation rules, #44366 gives a body the zone's name. None covers a system write's defaults."

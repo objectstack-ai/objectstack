@@ -1,0 +1,29 @@
+{
+  "number": 44659,
+  "kind": "issue",
+  "title": "Grid cell editor: a typed value that makes another field required is saved without the fill-in dialog",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "domain:ui",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:17:38Z",
+  "updated_at": "2026-12-24T08:17:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44659",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ② finding with a named location · Source: fleet (the developer of #44385, seen in a test beside PR #44605)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: a list with inline editing, on an object with a `requiredWhen` rule that reads a text field. Seen in a component test and read in the code; not run in a browser, and not run on `main`.\nIf-never-done: customer-visible — the person gets an error from the server after the save, where picking a value or pasting it opens a dialog that asks for the missing field.\n\n## 维护者速读\n- 是什么：在列表单元格里打字改一个值，如果这个值让别的字段变成必填，应该弹出补填框，现在没有弹，直接保存，由服务器退回。选下拉或粘贴时会正常弹出。\n- 影响：用户看到保存失败，而不是当场补填。数据不会错，服务器仍会检查。\n- 要你做什么：无，等分诊定级。\n\n## What happens\n#35956 put the fill-in dialog into the list cell. In `ui/packages/components/src/renderers/complex/data-table.tsx`:\n- `stageEdit` writes each keystroke of an injected text editor into `pendingChanges`.\n- At the commit, `commitConfirmationOf` compares the value with the staged one. They are equal, so it reads the value as unchanged and asks nothing.\n- A toggle, a picker and a paste stage nothing before the commit, so they are asked about.\n\n## Done when\n1. A value typed in a text, number or multi-line cell opens the same dialog as a picked one, with a test that is red first.\n2. Going back to the stored value, and a commit without a change, ask nothing.\n3. Seen in a running console.\n\nFirst step: reproduce it in the browser; if it does not happen, close the card with the reading.\n\nDedupe: `confirmCommit`, `requiredWhen grid inline edit prompt` (is:issue, open and closed), read 2026-12-24: only #35956, closed, which built the dialog."
+}

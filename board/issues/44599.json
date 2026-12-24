@@ -1,0 +1,32 @@
+{
+  "number": 44599,
+  "kind": "issue",
+  "title": "Board cards, the compact list, hover cards, the tree and record header chips show a pointed-at unit as its code",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T06:20:42Z",
+  "updated_at": "2026-12-24T07:17:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44599",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ① a product defect, read and pictured · Source: fleet (L1 review 8023243642 of PR #44581, card #44374)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: any record with a quantity whose unit is a record of the unit table, seen on a board, in a compact list, in a hover card, in a tree, or in the chips of the record page's header.\nIf-never-done: cosmetic — the reader sees BOX_12 or KGM where the table beside it says the unit's name.\nRelated: #44374 (tables, related lists, phone cards and record pages; PR #44581), #44586 (the editor of such a field in a list)\n\n## 维护者速读\n- 是什么：数量的单位如果来自单位表，列表和记录页会显示名称（如「12 瓶装箱」），但看板卡片、紧凑列表、悬停卡片、树形视图和记录页头的摘要标签仍显示代码（BOX_12）。\n- 影响：同一条记录在不同地方单位写法不同，业务人员看不懂代码。\n- 要你做什么：无，等分诊定级。\n\n## Done when\n- The five places draw the unit's name by the rule of PR #44581 (`organizationOf`: a row of a known organization never shows another organization's unit).\n- A unit that cannot be read stays as it is drawn today.\n- A test per place, and pictures at 1280 px and 390 px.\n\nDedupe: `unit code board card`, `KGM kanban`, `BOX_12 hover card`, `unit name summary chip` (is:issue), read 2026-12-24: only #44374 and #44586.\n\nBlocked-by: #44374"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 44523,
+  "kind": "pull_request",
+  "title": "perf(driver-sql): bulkUpdate writes a batch in one statement on PostgreSQL",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:16:53Z",
+  "updated_at": "2026-12-24T05:36:00Z",
+  "closed_at": "2026-12-24T05:35:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T05:35:58Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44523",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoYQM3w1D7UmLJ5oLFzVEBhY)_\n\nPart of #44290\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n一次改很多行库存时，数据库层现在把整批改动一次发出去，不再一行一行来回。1,000 行从约 0.26 到 0.87 秒降到约 0.04 秒。\n为什么做：单据过账要改几百上千行余额，逐行等数据库是慢的主因之一，这些行在此期间一直锁着，别人只能等。\n出错会怎样：数据库拒绝其中一行时，整批撤回，再按原来的逐行办法走一遍，报的错和以前一样；可以直接撤回这次改动。\n要你做什么：无。应用能用上它的入口是下一个改动，这一个只是底层。\n\n## What changes\n\nFirst of the three pull requests on the card (claim amendments 8019518106 and 8020119227). It is the SQL driver alone; no engine code calls `bulkUpdate` yet.\n\n`SqlDriver.bulkUpdate` ran `update` once for each entry: an UPDATE and a read for every row. On PostgreSQL it now sends one UPDATE and one read for up to 500 entries that write the same columns:\n\n```sql\nupdate \"stock\" set \"on_hand\" = \"v\".\"c0\", \"updated_at\" = CURRENT_TIMESTAMP\n  from (select \"id\" as \"k\", \"on_hand\" as \"c0\" from \"stock\" where false\n        union all select $1, $2\n        union all select $3, $4) as \"v\"\n where \"id\" = \"v\".\"k\"\n```\n\nThe first branch answers no row. It gives the parameters their column types, so a value is converted as `set \"on_hand\" = $1` converts it.\n\n- Same rules for each entry: `formatInput`, the `updated_at` stamp, the organization scope, the read-back, the order of the answer, a missing row left out.\n- When PostgreSQL refuses a value, a constraint or a name, the statement is rolled back and the old loop runs, so the error is the one a single `update` gives. A lost lock is answered at once and not run again.\n- The loop still runs on every other database, for an external or rotated object, for a single entry, and when an id is named twice, is a number, or is changed by its own entry.\n\n**Read first**: the header of `sql-driver-update-each.ts`, then the 12 lines in `bulkUpdate`.\n\n## Tests\n\n`sql-driver-update-each.test.ts`, 30 cases on SQLite and live PostgreSQL 16. Every comparison is against `update` itself on a second object with the same fields: answers, stored rows and errors.\n\n- Column types: every declared kind, null in every entry, `jsonb`, `bigint` beyond a double, `numeric(38,10)`, `uuid`, `int[]` and `text[]`, `timestamp`.\n- An id named twice, the order of the answer, a missing row, entries with different columns, another organization's row, a refusal in the caller's own transaction, a unique value handed from one row to the next, a lost lock.\n- Taken out one at a time, each of these turns the file red: the fallback to the loop (6 cases), the value conversion (1), the check for an id named twice (1), the organization scope (1), the typed first branch (5).\n\nMeasured, driver alone, 1,000 rows, PostgreSQL 16 on the same machine, six rounds:\n\n| | ms |\n|:--|--:|\n| one `update` for each row, in one transaction | 262 to 874 |\n| `bulkUpdate` | 34 to 48 |\n\nOn a table of 1,000,000 rows, with and without statistics, the statement reads each of its 500 rows by the primary key (7 ms).\n\n## Acceptance notes\n\n- One batch may now be accepted that was refused: an entry takes a unique value that another entry gives up later in the list. The unique index still holds for what is stored. The changeset says so.\n- The doc comment of `bulkUpdate` in `sql-driver.ts` still says that no single statement can carry different values for each row. That file is held by #44383, so the comment is corrected in the second pull request of this card.\n- `check-tenant-chokepoint.mjs` gets one line: it wants every `sql-driver-*.ts` module named.\n- MySQL keeps the loop. It was not measured.\n\n## Verification\n\n- `driver-sql` package tests on SQLite and live PostgreSQL 16: all pass but `sql-driver-37095-pgvector-extension.test.ts`, whose extension is not installed here. `tsc --noEmit` passes.\n- Of the 73 derived gates, all that ran pass. NOT MEASURED: `check:dual-build-cjs-loads` and `check:lean-entry-closure`, reason: they need a full build; `check:slot-lookup`, `check:type-check-debt`, `check:changeset-gate-self-tests` and `check-adr-0087-registration.mjs --self-test`, reason: over the time limit on this machine. NOT MEASURED: live MySQL. All of them are left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxBn292JKt2fzXHmM7\n"
+}

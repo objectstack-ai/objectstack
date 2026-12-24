@@ -1,0 +1,38 @@
+{
+  "number": 44476,
+  "kind": "issue",
+  "title": "Customize a list of an installed app: a click on a column opens no settings",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T02:44:10Z",
+  "updated_at": "2026-12-24T07:30:37Z",
+  "closed_at": "2026-12-24T07:20:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44476",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44\n\nFiling gate: ① a defect with a named landing and a repro · named landing: `StudioBundleItemEditor` in `ui/packages/app-shell/src/views` · Source: fleet (work of #43833, report 8017866048)\nreach: Studio, \"Customize\" on a view of a read-only package\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person who customizes an installed app's list cannot set a column's label or width there: a click on the column does nothing.\nRelated: #43833\n\n## What happens\nIn the Customize editor of a view that comes from a read-only package, the column list is drawn and a field can be added. A click on a column's row does nothing. In the editor of a writable package the same click opens the column's panel (label, width, alignment and the rest).\n\n## Measured\nIn the browser, by the developer of #43833, on `main` and on the branch alike. The cause was not read.\n\n## Done when\n- The click opens the same column panel, and what is set there is saved with the customization.\n- If a setting cannot be customized, the panel says so in place of doing nothing.\n\nDedupe: \"StudioBundleItemEditor column panel customize\" 3 hits, closed ones included, none about this.\nReader who acts: triage, then the seat that holds area:ux."
+}

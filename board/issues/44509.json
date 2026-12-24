@@ -1,0 +1,32 @@
+{
+  "number": 44509,
+  "kind": "issue",
+  "title": "An AI agent's record trigger condition still reads today() as the UTC day",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:55:11Z",
+  "updated_at": "2026-12-24T04:22:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44509",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ② (gap named by the dev report of #44135 part A, draft PR #44507)\nSource: #44135 dev report 8019591172, out_of_scope_findings\nIf-never-done: wrong-data — an agent triggered \"when a record's date is today\" fires on the wrong day for organizations east or west of UTC\n\n## 维护者速读\n- **问题**：#44135 之后，流程里的 today() 按组织时区取日。但 AI 员工的记录触发条件在流程运行之外求值，today() 仍是 UTC 的日子，不在 UTC 的组织会在错的一天触发或不触发。\n- **做完的判据**：AI 员工记录触发条件里的 today() 与流程一致，按记录所属组织的时区取日，并有一条东八区的测试。\n\n## What\n`packages/triggers/trigger-record-change/src/agent-record-trigger.ts` evaluates an AI agent's record-trigger condition outside any flow run, so `today()` there names the UTC day. ADR-0053 item 16 (amended by #44121, implemented for flows by #44135) says a flow names the organization's day. The ADR note in PR #44507 names this trigger as the one place left.\n\n## Direction\nEvaluate the condition with the same organization-day context the flow runtime now passes (#44135), from the record's own organization.\n\nBlocked-by: #44135"
+}

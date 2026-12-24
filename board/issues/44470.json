@@ -1,0 +1,40 @@
+{
+  "number": 44470,
+  "kind": "pull_request",
+  "title": "feat(objectql)!: a list sorted by a select or radio field follows the order its options are declared in",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "protocol:data",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:35:41Z",
+  "updated_at": "2026-12-24T06:33:28Z",
+  "closed_at": "2026-12-24T06:33:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-24T06:33:26Z",
+  "comments": 11,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44470",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #43735\n\nThis is PR B of three. PR A (#43928) taught the drivers the order; this one turns it on. PR C covers the console's own client-side sorts, so the card stays open.\n\nClause-②: yes (narrowing)\nMetadata-protocol: semantic\nSkills-docs: follow-up #44474\nRuling-ref: 7986059903 「所有地方都按选项定义顺序」 (decision card, 2026-12-23T08:41:48Z)\n\n## 维护者速读\n\n用户能看到什么变化：列表按「优先级」「阶段」这类单选字段排序时，按选项定义的先后排，不再按代码的字母排；已停用的选项和空值总是排在最后。\n为什么做：以前「高、低、普通」这样的顺序没人看得懂，现在和下拉框里的顺序一致。\n出错会怎样：只影响记录的先后，不改数据；只取前几条的列表或流程，可能取到不同的记录。选项顺序不对时，调整选项的顺序即可。\n要你做什么：需要有权限的审批人批准，因为有一种少见的外部数据源配置，按单选字段排序会从「能用但顺序不对」变成报错。\n\n## What changes\n\nA sort on a `select` or `radio` field that holds one value follows the declared order of its options, its own or its shared picklist's. Ascending is the dropdown, descending its reverse. A code no option lists comes after every listed one, and an empty value after those, in both directions and on every built-in driver.\n\n- **The engine** (`option-order.ts`, called in `find` and `findOne`) puts the declared codes of each sorted option field on the final query, after the middleware chain and `beforeFind`. So every caller gets the same order: list views, the Data API, MCP, flows and hooks, and a sort that a hook wrote. The key is a symbol, so no request can carry it.\n- **Remote Turso** builds its own SQL, and now ranks by the codes as `driver-sql` does.\n- **Latest row per group**: the order that picks each group's row follows the declared order too, so \"the furthest stage per account\" answers the furthest stage.\n- **Text**: the `orderBy` description, a migration entry, and the query, query-syntax and OData pages.\n\n**The narrowing.** On a plugin OData datasource with `schemaMode: 'managed'` (the default when the key is left out), a sort by an option field now answers `400 INVALID_SORT`. The service can only sort by the stored code, and the engine does not order the rows on such a datasource. The documented setup, `schemaMode: 'external'`, refuses nothing. The refusal came with PR A; this PR makes it reachable. The quoted ruling chose the declared order; the OData refusal was put beside it as a default and is not in the ruling's quoted words.\n\nUnchanged: `$gt`, `$lt` and `$between` compare the stored code (the docs now say to page such a sort by offset), multi-value choice fields, a dashboard's `sortBy`, and the order of an aggregation.\n\n## Tests\n\n- `packages/runtime/src/option-order-real-driver.integration.test.ts`: the data API's `findData` to the rows, on SQLite and on the remote Turso face. Both directions, a shared picklist with an extension, a filter with paging, `findOne`, and a range filter that still compares the code. With the Turso change taken out, its 4 order tests fail.\n- `packages/objectql/src/option-order.test.ts`: what the engine hands a driver, and when it hands nothing.\n- `packages/drivers/driver-odata/src/odata-driver.floor.test.ts`: the engine in front of the OData driver. `external` answers the declared order in both directions; `managed`, written or left out, answers `INVALID_SORT` / 400 with nothing sent.\n- `driver-sql`: the option-order and latest-per tests on live PostgreSQL 16, MySQL 8.0, SQL Server 2022, Oracle 23 and SQLite, 81 passed.\n- Whole suites: `driver-turso` 2778 passed. `driver-sql` on those servers 9006 passed, 12 failed in two files. `objectql` 16273 passed, 15 failed in one file.\n- These runs were made before the last merge of `main`, which touches no driver; the new `objectql` and `runtime` tests ran again after it and pass.\n- The failures, by file: `disabled-package-draft-write-doors.test.ts` (15) fails the same with `main`'s `engine-find.ts`. `sql-driver-42787-insert-key-form.test.ts` (12, SQL Server and Oracle only, which CI does not run) fails the same with `main`'s `driver-sql` sources. `sql-driver-37095-pgvector-extension.test.ts` needs an extension the local image lacks.\n\n## Acceptance notes\n\n- Dev report: comment 8017847215.\n- Two files beyond the claimed list, both in `driver-sql` and both for the latest-per window: `sql-driver-option-order.ts` (the rank expression is now a function of its own) and one argument in `sql-driver-read-statement.ts`. The SQL of an ordinary sort is unchanged.\n- A plugin driver other than OData on a `managed` datasource is handed the codes, does not know them, and keeps the stored-code order. The entry, the changeset and the docs say so. Teaching the driver contract the key is #44479.\n- Two sorts in this repository's own metadata change order: the Business Unit \"By Kind\" list, and app-todo's Due Today view, where descending priority now starts at Urgent.\n- An index on the field does not serve this sort. Not measured: timings on MySQL, SQL Server, Oracle, MongoDB and remote Turso.\n- The console re-sorts some loaded rows in the browser by the stored code. That is PR C.\n\n## Verification\n\nRead first, by risk:\n\n1. `packages/objectql/src/option-order.ts` and its two calls in `engine-find.ts`\n2. `buildSelectSQL` in `packages/drivers/driver-turso/src/remote-transport.ts`\n3. `packages/drivers/driver-sql/src/sql-driver-latest-per.ts`\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run src/option-order-real-driver.integration.test.ts` answers 10 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH9hYgnsTFoskTWESkQ\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH9hYgnsTFoskTWESkQ -->\n"
+}

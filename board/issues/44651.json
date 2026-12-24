@@ -1,0 +1,33 @@
+{
+  "number": 44651,
+  "kind": "pull_request",
+  "title": "fix(objectql): a system write names the organization's day, not the UTC day",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:10:25Z",
+  "updated_at": "2026-12-24T08:19:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44651",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #44419\n\nClause-②: no\nMetadata-protocol: semantic\nSkills-docs: none — no published skill says which day a system write names\nChangeset-correction: .changeset/44023-rule-today-in-reference-zone.md — its last sentence says a background job's write stays on the UTC day; this PR makes that false\nChangeset-correction: .changeset/44366-organization-time-zone-in-bodies.md — its last sentence says a record a job saves still uses the UTC day; this PR makes that false\n\n## 维护者速读\n\n- 以前后台任务和系统钩子保存记录时，“今天”按 UTC 算，和用户自己保存时差一天。\n- 现在同一时刻，任务、钩子和登录用户写入的默认日期、公式和带日期的编号是同一天。\n- 校验规则、钩子条件和分配规则在系统写入时也按组织的日期判断。\n- 没设时区的部署不受影响。\n\n## What changes\n\n`executeWithMiddleware` skipped every system operation when it completed a context without a time zone. It now completes a system operation too, when that operation can evaluate something that names a day: a default, a formula, a dated autonumber, a rule or field condition of the object, the `condition` of a hook it fires, or an assignment rule that may route the row. Any other system operation keeps its context and reads no setting.\n\nDocs: `hook-bodies.mdx` drops the known limit this removes, and row 62c of `system-context.mdx` names the symbols that now hold the `isSystem` reads.\n\nThe zone itself is read by system reads of `sys_setting`, `sys_platform_setting` and `sys_organization`. A hook on `*` fires on those reads, and an operation its handler starts would wait for the zone that waits for the handler. No zone is resolved under those reads, so neither hangs.\n\nLimits: with several organizations, a system write that names its organization only in the row uses the deployment's default zone. An anonymous request stays on UTC, and a context that carries a zone keeps it.\n\n## Not in this draft yet\n\n- The ADR-0053 item 16 note, the semantic migration entry and its two relevance rows wait for #44507 to merge. This PR lands after it.\n\n## Tests\n\n- `packages/runtime/src/sandbox/system-write-day.integration.test.ts` (new, 8 cases): real engine, SQLite, settings service and job sandbox. Job, hook under a system write, system write and person, in a zone at each end of the calendar.\n- `packages/objectql/src/context-timezone.test.ts`: `objectNamesADay`.\n\n## Acceptance notes\n\nAt any moment at least one of the two zones is on another day than UTC, not always both. The local runs were between 07:20 and 08:00 UTC, when only the western one was, so the eastern cases could not fail there.\n\n## Verification\n\n- 228 `objectql` test files that touch time zones, system contexts, autonumbers or middleware: 6121 tests pass.\n- Ablation, with `objectql` rebuilt each time: without the engine step 5 of the 8 cases fail; without the guard on the zone's own reads the hook-on-every-object case times out; restored, 8 pass.\n- Derived gates: 71 run, three of them again after a fix (`check:engine-double-contract`, `check:query-options-erasure`, `check:system-context-census`): 66 pass. The two `check-empty-changeset.mjs --base` runs were red locally for want of the correction lines this body carries. Not measured here, for want of a full build or full history: `check:dts-closure`, `check:dual-build-cjs-loads`, `check-plugin-teardown-shape --self-test`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHCATEzUEGMqmofRFyw\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHCATEzUEGMqmofRFyw -->\n"
+}

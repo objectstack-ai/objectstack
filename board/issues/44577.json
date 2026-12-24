@@ -1,0 +1,37 @@
+{
+  "number": 44577,
+  "kind": "pull_request",
+  "title": "fix(lint): a list column of the related record counts as a reader of its lookup and of the related field",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:38:33Z",
+  "updated_at": "2026-12-24T08:00:27Z",
+  "closed_at": "2026-12-24T08:00:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T08:00:24Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44577",
+  "body": "Fixes #44475\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在列表里放一列「关联记录的字段」(例如商机列表显示客户的行业)之后,检查命令不再提示把这两个字段删掉。\n- 为什么做:以前按提示删掉字段,这一列就坏了;这是「列表可以显示关联记录字段」上线后留下的误报。\n- 出错会怎样:只是一条提醒对不对的问题,不拦保存、不拦发布,可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`field-no-consumers` now counts a list column `<lookup>.<field>` (`account.industry` on a deal list) as a reader of two fields: the lookup on the listed object and the field on the object it points at. A lookup or a field that nothing names is still reported.\n\n- **One judge of the form.** `relatedColumnRefusal` in `validate-list-view-field-refs.ts` (the judge behind `list-view-field-dotted`) is exported and reused, and `creditColumnPath` in the same file credits each hop. There is no second path parser. A list follows one relationship, so two fields are credited.\n- **A dotted column the console does not request** (two hops, a person, a list of records, an unknown tail) reads nothing. The fields it names are carriers, as for a refused analytics path.\n\nSurfaces covered, each with a test. Both spellings (`'account.industry'` and `{ field: 'account.industry' }`):\n\n- a view's `list` and `listViews`, a stored view item, a flattened list overlay\n- an object's own `listViews`\n- a list page's `interfaceConfig`\n- the page blocks `object-grid`, `list-view` and `record:related_list`\n\nPlain names only, as their schemas say:\n\n- `kanban.columns` and `gallery.visibleFields`\n- an object's `relatedLists[].columns` and a placing field group's `tableColumns`\n\n**Fixed in place, same defect and same file.** Two of these surfaces credited even their plain columns to the wrong object, so a related column could not be right there either:\n\n- `interfaceConfig` columns are now read against its `source`. Before, a page with no `object` of its own credited nothing.\n- `fieldGroups[].tableColumns` are now read against the child whose rows the table lists. Before, they were read against the parent.\n\n**Not covered:** `<ListView columns={[…]}>` inside a React page's `source`. That is program text to this rule. The lookup is credited there, the related field is not.\n\n## Why\n\nThe rule read the column as text. It took `industry` for a field of the listed object, so it warned on `deal.account` and `account.industry` and hid an unused `deal.industry`. Its advice, to remove the declaration, breaks the column.\n\nA warning can now newly appear on a field that was only covered by that accident. The rule stays a warning, and nothing new is refused.\n\n## Tests\n\n- Reproduced first on `64f9f30f89` by calling the rule: the lookup is reported `inert` on every surface above, and so is the related field unless the related object's name equals the lookup's.\n- New `describe` in `validate-field-consumers.test.ts`, 18 cases. With `validate-field-consumers.ts` put back to `main`: 17 fail, 1 passes (the baseline). With the change: the file is 238 of 238.\n- `@objectstack/lint` whole suite: 305 files, 12209 passed, 5 skipped. `pnpm --filter @objectstack/lint typecheck` passes. `eslint --no-inline-config` on the three source files passes.\n\n## Acceptance notes\n\n- File surface: the claim names `validate-field-consumers.ts`. The one line outside it is the `export` on `relatedColumnRefusal` (plus its comment), needed to reuse the resolver.\n- `related-list-column-unknown` accepts a `relatedLists` column of two hops when the path resolves, while `columnRequestField` in `@object-ui/core` requests nothing for it. Read in the code, not run. After this change the consumer rule names such fields as carriers.\n- Columns an object extension carries in its own `place: [{ list, columns }]` are not scanned by this rule, as before.\n\n## Verification\n\nRead first: `creditRelatedColumn` and `isListColumnSlot` in `packages/lint/src/validate-field-consumers.ts`. The risk is a string wrongly taken for a list column; the slot is limited to `objects`, `views` and `pages`.\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-field-consumers.test.ts -t 44475`. Expect 18 passed.\n\n<details><summary>Local gates at 7d381269c6</summary>\n\nOf the 71 commands `dispatch-gates.mjs --commands` derives, 59 exited 0. NOT MEASURED here, left to CI:\n\n- time limit on a shared box: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:engine-double-contract`, `check:query-options-erasure`, `check:registry-log-declared`, `check:slot-lookup`, `check:type-check-debt`, `check:changeset-gate-self-tests`\n- needs a wider build: `check:docs-transcript-drift`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`\n- `check-empty-changeset --correction-only` does not apply: this pull request corrects no existing changeset\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `eslint` passes on the changed files (the full `pnpm lint` is CI's).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\nrepo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM\n"
+}

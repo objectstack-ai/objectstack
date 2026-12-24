@@ -1,0 +1,31 @@
+{
+  "number": 44488,
+  "kind": "issue",
+  "title": "The action switch refuses a shared name with advice that cannot always be followed",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:07:33Z",
+  "updated_at": "2026-12-24T03:30:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44488",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: the refusal text in `packages/runtime/src/domains/actions.ts`; reach: `POST /api/v1/actions/_activation/OBJECT/NAME`) · Source: fleet (contract review 8015083951 on PR #44403, finding S4)\nGrade (proposed): area:package · Bug · an administrator is told to do what the server refuses · rare → priority:p3\nRelated: #43761 #43414\nIf-never-done: customer-visible — an administrator who wants one of two same-named actions off finds no way in the message\n\n## What happens\n\nTwo owners have an action of one name, and an administrator switches one off. The answer is `409 RESOURCE_CONFLICT`: \"To switch one of them alone, give the actions distinct machine names.\" When the second owner is the environment and the first an installed app, saving and deleting the environment's action are both refused while the app is installed (measured for #43761, both kernels). So neither name can be changed from there.\n\n## Expected\n\nThe message names a way that works for the owners it lists. For the environment's action beside an app's: switch the app off, then change or switch the action. For two apps: the app's author changes the name. No change to when the door refuses.\n\nSize: S. After PR #44403, which makes this answer the lasting one.\nBusiness reason: an administrator can act on the message.\nReader: the seat that claims the next card on the action switch.\nDedupe: searched (REST search, is:issue, open and closed) `switch distinct names action environment refusal`; nothing near is open. #43414 (closed) added the refusal.\n\n**Dedupe words:** _activation, distinct machine names, RESOURCE_CONFLICT, refusal text, environment action"
+}

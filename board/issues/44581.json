@@ -1,0 +1,37 @@
+{
+  "number": 44581,
+  "kind": "pull_request",
+  "title": "fix(ui): a unit reads by its name on every list, phone card and record page",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:43:04Z",
+  "updated_at": "2026-12-24T07:09:33Z",
+  "closed_at": "2026-12-24T07:09:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:09:31Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44581",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5w8NE3v39Z7DnXEE8PMQM4)_\n\nFixes #44374\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n看单据明细的人，在关联列表、对象自己的列表、手机卡片和记录页上，单位都显示名称：以前有的地方显示「KGM」「BOX_12」，现在显示「千克」「12 瓶装箱」。手机卡片上的重量也补上了单位，以前只有数字「8.40」，现在是「8.40 千克」。\n单位名称这项功能之前漏了三种情况：公司自己建的单位、数量旁边的单位字段、手机卡片。这次补齐。\n只改显示，存的数据不变，排序、筛选、复制和导出不变；已停用的单位和不认识的代码仍显示代码。出问题可以直接撤回。\n无\n\n## What changes\n\n| Case | Cause, proven on `main` at `b78a8bbc4b4` | Fix |\n|---|---|---|\n| 1. The organization's own unit | A list with derived columns, and the record page, ask for `organization_id` expanded. The row then holds the organization's record, and `organizationOf` read only text, so the row counted as having no organization and no own unit matched. The same data with a text id drew the name. | `organizationOf` reads the `id` of an expanded record. |\n| 2. The unit field a `record` quantity points at | Only the form asked which fields a quantity points at. | One question in `@object-ui/core`, `withObjectUnitCode(field, name, objectFields)`. Each read face asks it before it draws. |\n| 3. The phone card | The related list's phone card copies a field's settings by hand and left `unitConfig` out. | It copies `unitConfig` and hands the cell its row. |\n\n- **Where it is asked:** the grid's columns (table and phone card), the related list, its phone cards, the record page's fields and highlight strip, and the line under the title of a record page on a phone.\n- **What a code displays as** is still decided once, in `resolveQuantityUnit`. No surface has its own rule.\n- **The organization rule is kept.** A row that does not say its organization shows a name only when exactly one readable unit answers. An expanded record with no `id` counts as not saying.\n- **The read:** a shown unit column that is a unit only by a quantity's pointer now brings `organization_id` with it, as a declared one did.\n- **Not touched:** `ListView.tsx` and `ObjectGrid.tsx`, held by #44319. The merge with that head is clean.\n\nFirst files to read, by risk: `ui/packages/core/src/utils/unit-display.ts` (`organizationOf`: a wrong answer shows one organization's unit on another's record), `ui/packages/plugin-list/src/ObjectGallery.tsx`, `ui/packages/app-shell/src/views/recordPhoneHeader.ts` (the subtitle can now be a node, not only text).\n\n## Tests\n\n- New cases per surface: core, grid (table and phone card, from column objects, column names and derived columns), list view, related list, record fields, highlight strip, phone card, phone record header. Each covers a standard unit, an own unit, a pointed-at field, expanded and text `organization_id`, two organizations with the same code, a retired unit and an unknown code; the list view and phone header cover a part of these.\n- The 6 edited test files: 82 passed.\n- Reverse checks, each file put back to `main` and restored: grid 6 failed, detail and related list 7 failed, phone card 7 failed, phone header 1 failed. With only the expanded-organization line reverted, 15 failed across all of them.\n- Related existing suites of the touched packages: 216 files, 1625 passed. `ui/scripts`: 5287 passed, 2 skipped.\n- `type-check` of core, plugin-detail, plugin-grid, plugin-list and app-shell: exit 0. ESLint on the changed files: 0 errors.\n\n<details><summary>Checked: what still uses the stored code</summary>\n\n- Sort, filter and select: the request URLs of the same screens before and after are identical.\n- Copy on the object's own list: `BOX_12` and `JIN1`, before and after.\n- Inline edit: the pointed-at unit field still edits its code. The declared unit keeps its picker; on the record page the picker's button read \"BOX_12\" and now reads \"12 瓶装箱\".\n- Export is built on the server, which this does not touch (read, not run).\n\n</details>\n\n## Screenshots\n\nA delivery note with three lines: standard units, an own unit, a pointed-at unit field. All Chinese, light. Folder `seat-39410-12-22/em-build3/44374/` in the project files; each name exists with `before-` and `after-`.\n\n| Screen | 1440 | 390 |\n|---|---|---|\n| Related list on the details tab | `inline-1440-light-zh.png` | `inline-390-light-zh.png` |\n| Related list on its own tab | `related-1440-light-zh.png` | `related-390-light-zh.png` |\n| The object's own list | `list-1440-light-zh.png` | `list-390-light-zh.png` |\n| Record page, own units | `record-1440-light-zh.png` | `record-390-light-zh.png` |\n| Record page, standard units | `record-standard-1440-light-zh.png` | `record-standard-390-light-zh.png` |\n\nBefore: the pointed-at unit is a code (KGM, GRM, JIN1) on every screen; the own unit is a code (BOX_12, \"15.00 JIN1\") in the related list; the phone cards of the details tab show H87, MTR, BOX_12 and a weight with no unit. After: every unit on the ten pictures is a name (件, 米, 12 瓶装箱, 千克, 克, 斤).\n\nInterface quality, the same verdict for all ten after pictures, since only the text of the units changed: ① content sits in sections, tables or cards: pass. ② actions sit beside their object: pass. ③ lists are tables at 1440 and cards at 390: pass. ④ no status field on these screens: not applicable. ⑤ blank area at 1440 below three rows of sample data, as before: pass. ⑥ sizes, colours and the one title are unchanged: pass.\n\n## Acceptance notes\n\n- **A visible change beyond the names:** a quantity on the related list's phone card had no unit (\"8.40\") and now has it (\"8.40 千克\"), the same text as the table at 1440.\n- Two files outside the claim's file surface, both free when checked: `ObjectGallery.tsx` (it is the phone card of the related list) and `recordPhoneHeader.ts`.\n- Not fixed here, reported on the card: editing a pointed-at unit field in the grid or on the record page is a text box for the code, where the form has a picker.\n- Read, not reproduced: the kanban card, the compact list, the hover card, the tree and the summary chips of the detail header do not ask the pointer question. A column of a related record (#43833) has the same gap.\n- NOT MEASURED locally, left to CI: `check:query-options-erasure`, `check:type-check-debt`, `check:changeset-gate-self-tests` and the ADR-0087 self-test (time budget); `check:skill-examples` (`packages/client-react` not built).\n\n## Verification\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/plugin-detail/src/__tests__/quantityUnitRelay-35490.test.tsx`. Expect 12 cases to pass.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwitgLAG3ZRiFKB7za)_\n"
+}

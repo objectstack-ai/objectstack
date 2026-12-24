@@ -1,0 +1,34 @@
+{
+  "number": 44498,
+  "kind": "issue",
+  "title": "Saving a flow with a webhook secret of its own, under a name another package ships, stops the webhooks of both flows",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:32:08Z",
+  "updated_at": "2026-12-24T07:38:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44498",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product defect, measured · Source: fleet (zone osw-package-c, while reviewing the repair of #44079) · `reach:` the inbound webhook addresses of two flows of one name in packages of different namespaces\nGrade (proposed): area:package · Bug · every call is refused, nothing is let in; it needs a person who may change metadata → priority:p3\nRelated: #44415 (PR #44490), #44414\nIf-never-done: customer-visible — two outside connections stop at once, and the first one does not come back at once when the second flow is deleted\n\n## Problem\n\nA package ships a flow with an inbound webhook. Somebody saves a flow of the same name in another package of another namespace, with a webhook and a secret of its own. The save answers `200`, but the new flow does not register, and from then on both webhooks answer `401` at every address, also after a restart.\n\n## Expected\n\nEach of the two flows registers, and each webhook answers at its namespace address with its own secret, live and after a restart, in either order of creation. The bare address stays as ADR-0150 D5 has it. Deleting the second flow leaves the first as it was, at once.\n\nIf a flow cannot register, the save says so.\n\nSize: S.\nBusiness reason: adding a flow must not cut a connection that works.\nDedupe: REST search, is:issue, open and closed: `inbound hook address shared name`, `save flow same name webhook 401 both`, first titles read. None on this."
+}

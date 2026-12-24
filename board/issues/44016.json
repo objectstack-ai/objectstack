@@ -2,8 +2,8 @@
   "number": 44016,
   "kind": "issue",
   "title": "Permission set 调整记录 computes old entries from the app version installed now, so an upgrade rewrites or empties what was recorded",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T12:12:07Z",
-  "updated_at": "2026-12-24T01:32:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T02:37:31Z",
+  "closed_at": "2026-12-24T02:33:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44016",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `ui/packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustment.ts`, `loggedCellChanges`; reach: walked by hand in the running console) · Source: the console check of phase 2 for the last acceptance line of #41807, made for the maintainer on 2026-12-23\nGrade (proposed): area:ux · Bug → priority:p2\nIf-never-done: customer-visible — the record of who changed access gives a different answer after each upgrade, and for some entries no answer at all\nRelated: #41801 (closed: the page and its log); #41807 (scenario S42, who changed what)\n\n_Measured on 2026-12-23 at main 11090b801d: examples/app-showcase as code, CRM installed as a package at 4.0.0 and upgraded with local fixtures to 4.1.0 and 4.2.0, new SQLite database, Chinese interface. Access was read back with each person's own session._\n\n## What happens\n\n- On CRM 4.0.0 (客户 × 导出 allowed by the app) the administrator turns it off and saves.\n- After the upgrade to 4.1.0, where the app also turns it off, the entry reads only 「Dev Admin：保存了调整。」. What was changed is gone.\n- After the upgrade to 4.2.0, where the app allows it again, the same entry reads 「客户 × 导出」允许 → 不允许.\n- Cause, read in the code: a cell missing from the row before is filled with the app value of the version installed now, and an entry whose two sides are then equal is dropped. An app that changes a value the other way would show a direction that never happened.\n\n## Expected\n\nAn entry reads the same after any upgrade: the cell, the value set, and the value before as it was at that time. Where the earlier value is not known, the entry still names the cell and the value set.\n\n## Direction\n\nThe stored row carries `basedOn`, and the event names the cells in its message. The simplest correct reading: a cell that first appears in a version is always listed with the value set, and a \"from\" value is shown only when it comes from the previous stored row or was recorded at the save. Recording the app value at the save is the fuller answer; the seat decides.\n\n## Re-check\n\nAdjust a cell, install a version whose app value equals the adjusted value, open 调整记录.\n\nSize: S.\nBusiness reason: this tab is the only place in Setup that answers who changed an app's access and how.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `permission set adjustment log`: 27 hits, first titles read, none covers this.\n\n**Dedupe words:** loggedCellChanges, adj.history.noCells, 调整记录, adjustment history, audit"

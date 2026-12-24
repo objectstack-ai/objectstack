@@ -14,18 +14,20 @@
     "area:build",
     "bug",
     "domain:skills",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-24T01:07:16Z",
-  "updated_at": "2026-12-24T01:20:26Z",
+  "updated_at": "2026-12-24T06:45:23Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44423",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAjKqwmNS7DrVgBjsJJ\n\nFiling gate: ① product defect with a named location (`skills/objectstack-ui/rules/actions.md`, the `AddInvoiceLineAction` example under \"Action Parameter Patterns\") · Source: fleet (noticed and not touched by PR #44386 for #42758; dev note on that PR, L1 delta 8015481433)\nGrade: domain:skills · Bug · priority:p3\nIf-never-done: shipped-text — the published skill teaches \"The body still applies the filter's rule.\" and its own example right below does not, so an agent copying the example ships an action that adds a line in another currency when the call skips the picker (API, MCP, an agent).\nBlocked-by: #42758\n\n## What is wrong (read from the file, not run)\nThe example's `product` param declares `lookupFilters: [{ field: 'currency', operator: 'eq', value: { $record: 'currency' } }]`, which only narrows the dialog's picker. The paragraph above the example says the body still applies the filter's rule. The body reads the product and refuses on `!product.is_active` alone, so a product in another currency passes. Eval case 18 in `skills/objectstack-ui/evals/views-apps-actions-pages.json` asks for this same action and does not mention currency.\n\n## Done when\nOne of the two, chosen by the dev and said in the PR:\n- the body also refuses a product whose `currency` differs from the invoice's (read the invoice once; a declared `refusals` code), and eval case 18 names that check; or\n- the example drops `lookupFilters` and the paragraph's rule moves to a smaller example that keeps its body honest, with case 18 unchanged.\nEither way the file stays inside its skills token ratchet (it is at 4470/4470 after PR #44386, so the new words are paid for in the same file), and `os:check` still passes on the block.\n\nBusiness reason: the skill is what agents copy when they build a customer's invoice button; the example must be safe as written.\nReader: the zone that picks domain:skills p3 cards, after PR #44386 merges.\nDedupe: REST search, is:issue, open and closed: `AddInvoiceLineAction` (0 hits) and `lookupFilters action param body example` (19 hits, first six read). Near, not this: #40212 (caller-scoped read API, closed), #42077 (lint of a param's lookupFilters field refs, closed)."

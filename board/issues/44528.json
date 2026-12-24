@@ -1,0 +1,34 @@
+{
+  "number": 44528,
+  "kind": "issue",
+  "title": "Security service: canWriteObject judges a field permission's bare day in UTC while the write it stands for judges it in the organization's zone",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T04:20:45Z",
+  "updated_at": "2026-12-24T08:15:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44528",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAjKqwmNS7DrVgBjsJJ\n\nFiling gate: ① product defect with a named location (`packages/plugins/plugin-security/src/security-plugin-security-service.ts`, the served `canWriteObject`, ~line 474) · Source: fleet (noticed and not touched by PR #44435 for #34555; merge-only contract review 8020266117, S4)\nGrade: Bug · priority:p2\nIf-never-done: wrong-data — a flow dry run (and any caller whose context carries no time zone) can be told an insert is refused that the real write admits, or admitted that the real write refuses, in an organization whose zone is not UTC.\n\n## What is wrong (read from source, not reproduced)\nSince #43902, a bare day in a field permission's `when` is the day of the context's zone. The engine completes a context that carries no zone at the head of its middleware chain (`withContextTimezone` in `packages/objectql/src/engine-middleware-and-context.ts`), and the same commit served the row-judging security members through `await zoned(context)` (`getReadFilter`, `getRecordFieldAccess`, `checkAuthoredRowWrite`, `getAuthoredRowWriteFilter`, `checkControlledByParentWrite`, `explain`, `explainOperations`). `canWriteObject` is served beside them with the context as handed. With `data` on an insert, its field-level write gate judges each row against those `when` conditions in UTC, where the write reads the organization's day. The flow dry run is such a caller: `service-automation` names no time zone and hands the member its run context.\n\n## Done when\n- A pin: a field permission whose `when` names a bare day, an organization whose zone is not UTC, a payload value between the two day starts; `canWriteObject` with `data` and a zone-less context answers what the write answers (both doors, admit and refuse), red when the fix is removed.\n- The fix: serve the member as its neighbours are (`this.canWriteObject(object, operation, await zoned(context), data)`), one line.\n- The engine's write-gate probe (`security-plugin.ts`, `registerWriteGateProbe`) calls the same method with the caller's context: trace whether `validate()` hands it a completed context; pin it either way, fix it the same way if not.\n\nBusiness reason: a dry run must answer what the real save will answer; a \"would be refused\" that the save then accepts (or the reverse) is a wrong answer to the person or agent checking first.\nReader: the zone that picks it up (area:workflow consumer, plugin-security owner).\nDedupe: REST search, is:issue, open and closed: `canWriteObject timezone` (0 hits); near, not this: #43902 (the change that zoned the neighbours), #34555 (declares the member's contract)."
+}

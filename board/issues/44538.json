@@ -1,0 +1,30 @@
+{
+  "number": 44538,
+  "kind": "issue",
+  "title": "Platform hooks outside the audit log act on an app hook's answer instead of the stored row",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:44:43Z",
+  "updated_at": "2026-12-24T04:46:30Z",
+  "closed_at": "2026-12-24T04:46:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44538",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj\n\nWithdrawn by its author. The list on this card came from reading the code, and it was filed before it was measured. It is closed until there is a measurement; a new card is filed then, with what was measured.\n"
+}

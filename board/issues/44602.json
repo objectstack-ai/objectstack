@@ -1,0 +1,37 @@
+{
+  "number": 44602,
+  "kind": "pull_request",
+  "title": "feat(runtime): warn which AI agents a deployment with no AI service will not run",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:25:28Z",
+  "updated_at": "2026-12-24T07:51:06Z",
+  "closed_at": "2026-12-24T07:51:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:51:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44602",
+  "body": "Fixes #42545\n\n## What changes\n\nAn agent installs and publishes on any deployment, but only the AI service of ObjectOS Cloud or Enterprise runs one. On a deployment without it, nothing said so. Now two warnings do:\n\n- **At boot**, one log line names every published agent, with its package, that will not run, and the missing AI service.\n- **At install**, `POST /api/v1/marketplace/install-local` logs one line naming the agents the package delivers. A managed install also answers one `agent-without-ai-service` element (`severity: 'warning'`) in its existing `advisories`, which `os package install` already prints.\n\nWhat the operator reads, from a real server:\n\n```text\n[Dispatcher] this deployment has no AI service, so 2 AI agents will not run here: 'rigd_triage' (com.rig.desk), 'rigk_answer' (com.rig.kb). They stay installed and nothing else is affected, but neither a test run nor a record change starts them. AI service: Provided by @objectstack/service-ai in ObjectOS Cloud/Enterprise — no implementation ships in the open framework.\n```\n\nNothing is refused, no gate or manifest key is added, and `os validate` and publish say nothing.\n\n## Why\n\nThe ruling on the card (comment 7914604711): warn only, on the deployment that runs the package, at install and at boot. Studio hides the agent pages on a deployment with no AI service, so an installed package's agents were valid and silently inert there (ADR-0078).\n\n## How\n\n- The new `packages/runtime/src/agents-without-ai-service.ts` holds the one reading and the one sentence. The dispatcher plugin calls it once at `kernel:bootstrapped`, after installed packages are restored. The install-local door uses the same functions.\n- \"Has an AI service\" is the reading the `/ai/*` `501` uses: a serveable `ai` service that published its routes. A registered agent-run dispatcher also counts. So an AI service mounted with both its routes and its background runs off counts as none, which is how an Enterprise image with no licence mounts it.\n- The dispatcher plugin says the boot line because it is the plugin that answers that `501`. An `os migrate` boot does not mount it, so it cannot report a missing AI service there.\n- An agent with `active: false` is not named: no deployment runs it.\n\n## Verification\n\n- On a booted `os dev` server with no AI service: the boot line names the app's agent; `os package install` of a second package prints the advisory and the server logs the install line; after a restart the one boot line names both agents.\n- New tests: the reading (no service, routes published, dispatcher only, routes and dispatcher off, a declared stub, an async factory), the sentence, and a real kernel boot with and without an AI service. At install-local: managed, multi-package, paired, unmanaged, refused, and silent with an AI service or with no agent switched on.\n- `@objectstack/runtime` full suite before merging `main`: 789 files, 20773 tests passed, 0 failed. After the merge: this change's test and the dispatcher plugin's, 24 files, 216 tests passed.\n- `@objectstack/cloud-connection` full suite after the merge: 119 files, one failure in this PR's own new pair test, whose fake protocol lacked the pair install's new judge. It is fixed, and that file passes (50 tests).\n- `typecheck` passes in both packages, and ESLint passes on the changed files.\n\n**Not shown:** no run against the real AI service, which is not in this repository. The silent case is pinned with a stand-in service. A person installing an unmanaged copy or a pair does not see the advisory in the answer; those installs log it only.\n\nThe ADR-0164 D4 note the ruling asks for comes in its own PR.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (run on the changed files).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Lint and tests ran on the changed files and packages, not on the whole repository.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DmRKu9oyCb6ib61E1U\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->\n"
+}

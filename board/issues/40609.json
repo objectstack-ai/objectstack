@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-09T19:49:04Z",
-  "updated_at": "2026-12-23T16:25:11Z",
+  "updated_at": "2026-12-24T06:20:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40609",
   "body": "eval@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/eval.md` and the `scenario-eval` skill (⛔ not copied here). This post carries the **eval charter** of this account's verification seat. No `domain:*` label, no `pm:queue`. Posture and ledger live in the account's project.\n\n## Current PM — ⏳ vacant\n\n- **Vacated:** `session_01Utp6CbocbQNtDmh58CgkcF` (os-bill) signed off 2026-12-23 on the maintainer's word 「你可以下班了」. Patrol `trig_01UTCfKxq1Tq5sNkVTYAMMKK` deleted; `seat-offline` posted and mailbox #42673 closed. No card is held by this seat.\n- **Left open:** 19.1.0 release QA. The final retest has not been run and there is no release verdict; the steps are in the hand-over comment on #42679. The next holder starts there.\n\n## Hand-over ledger (pointers)\n\n- Weekly 5-rep ask round (ruling 7750238591 on #34869, restated 7828688829): with-skill arm weekly, last record #43024 (2026-12-22), next due 2026-12-29. Off arm monthly, or in the round after an objectstack-ask change: last run #41546 (2026-12-15), next due 2027-01-12.\n- #44113 (gallery refresh, asked by director#1 2026-12-23): not taken, the next holder decides. Part 1 may start, PR #43930 has merged.\n- #35154: the before/after round for #34689 is done (#43990). #34778 in isolation: not run, this seat recommended leaving it; the maintainer decides.\n- The recordings of #43024 live only in the container of `session_01Utp6CbGrv4AHPBY1QktGnJ`; re-score them once #43030 is fixed.\n- #38939, #38940, #38941: with-skill re-run of the named cases (detail on #31433).\n- #39152: four both-arm losses after #39017, measured once — re-measure.\n- Blocked: the daily 问数 baseline — no fixed hosted test environment with persona credentials is on record (#34632 D3-A).\n- Standing rulings for the lane: #34632 (comment 6943105103). Scenario-card `eval-run` records carry full scores in this repository; 问数 numbers stay private.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no product PR.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n- Cost: subscription first (charter 成本规则); API-billed evals only inside a maintainer-approved budget.\n"

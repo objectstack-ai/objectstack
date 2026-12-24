@@ -1,0 +1,32 @@
+{
+  "number": 44576,
+  "kind": "issue",
+  "title": "Flow object-form step: Save stays after a retryable resume refusal, so pressing it again can save a second record",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:33:11Z",
+  "updated_at": "2026-12-24T06:19:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44576",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAjKqwmNS7DrVgBjsJJ\n\nFiling gate: ① a defect a contract review named outside its PR (delta review 8022071512 on PR #44424, line \"One corner is left as it was\") · Source: fleet\nGrade: area:workflow · Bug · priority:p3 (read from code, not reproduced)\nIf-never-done: wrong-data — a person fills an object-form step in a screen flow, the record is saved, the resume answers a retryable refusal (a `503`), the console keeps Save, and pressing it again saves the same record a second time.\n\n## What\nIn the console's flow runner (`ui/packages/app-shell/src/views/FlowRunner.tsx`, with `flowResponse.ts`), an object-form step saves its record first and then resumes the run. When the resume answers a refusal that `flowResponse.ts` reads as retryable (for example `503`), `terminal` stays false (it needs `retryable === false`), so Save stays offered. The record is already saved; a second press saves another. `reconcileWithRun` helps only when it can read where the run is, which a store outage often prevents. Read from code on main and on PR #44424's head 2505c248; main behaves the same before that PR.\n\n## Done when\n- After an object-form step's save succeeds, a failed resume of any kind never offers a second save of a new record: either the retry resumes with the id already saved, or Save is withdrawn with a stated reason.\n- A test reproduces the double save first (object-form step, save answers an id, resume answers `503`, press Save twice → one record).\n\nBusiness reason: a person retrying after a hiccup should not end up with two copies of the same customer or order.\nReader: the area:workflow seat's zone once triaged in; not in any zone's scope now.\nDedupe: REST search, is:issue, open and closed: `FlowRunner retryable second record` (4 hits; #36831 closed is a different two-step input bug), `object form step resume 503 save again` (71 hits, first four read), `reconcileWithRun` (1 hit, #36831): none covers this."
+}

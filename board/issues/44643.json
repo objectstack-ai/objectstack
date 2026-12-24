@@ -1,0 +1,33 @@
+{
+  "number": 44643,
+  "kind": "pull_request",
+  "title": "fix(studio): run an agent over existing records when two packages hold its name",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:00:47Z",
+  "updated_at": "2026-12-24T08:14:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44643",
+  "body": "Fixes #43769\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no skill teaches the batch routes; `content/docs/ai/agents.mdx` does, and it is updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：复制一个应用后，两个应用里会有同名的 AI 员工。以前两边的「对已有记录运行」都不能用；现在各自能选记录、启动、查看进度和停止，互不混淆。\n- 仍有的限制：同名的两个 AI 员工要轮流运行。另一个应用里的那个正在运行时，启动会被拒绝，页面会说明是谁在运行。\n- 还没解决的：同一页上方的「后台运行状态」在复制后仍然读不到，也不能绑定账号，这是另一张卡 #44632。所以复制之前没绑定过账号的 AI 员工，要等那张卡完成才能批量运行。\n- 出错会怎样：只影响这一块的请求地址和一句提示，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **Contract.** `AiAgentBatchQuerySchema` is the closed query of the five batch routes: the run routes' optional `package`. `AiAgentBatchSchema` gains an optional `packageId`. The docblock paragraph that said the routes take no `?package=` is replaced. It says a name two packages hold is refused without `package`, and names no status code, because objectstack-ai/cloud#6310 changes it from 503 to 409.\n- **Console.** The batch section sends the package holding the agent on the preview, the start, the list, the read and the stop. It is the same holder the run and runs calls already use. The start button is no longer held back by a shared name.\n- **`batch_running`.** The host runs one batch at a time for each agent name. When a start is refused for that, the console reads this package's list again. If the name is shared and the list shows none running, it says that the other package's agent is running one. Otherwise the old sentence stays.\n- **Docs.** One line in `content/docs/ai/agents.mdx`.\n\nA batch started before objectstack-ai/cloud#6146 has no package on record, so the list of an agent that a package holds no longer shows it.\n\n`added` is the wire schema's two new keys, which the `authorable-surface` baseline records; no key an app's metadata can carry changes.\n\nGenerated files, all from `check:generated --fix`: the reference pages, the `api.json` baselines, and `docs/audits/2026-07-unknown-key-strictness-ledger.counts/api.md`. `ui/eslint-rules/no-read-once-after-find.baseline.js` loses the entry of a test line this PR removes.\n\n## Acceptance\n\n- [x] Schema tests: the query takes `package` and refuses an empty one and an unknown key; a batch parses with and without `packageId`.\n- [x] With two packages holding one agent name, the start button is on and all five requests carry the package (unit tests, and the real page below).\n- [x] Checked against a cloud build that has cloud#6146: cloud `main` at e31a4c5, on a local hosted stack. The second app was made with the product's own copy door, `POST /packages/:id/duplicate`.\n\n## Screenshots\n\nThis branch's console on that environment, light. In `/mnt/project-files/evidence/objectstack-43769/`:\n\n- `before-zh-CN-desktop.png` · 1440 · the pinned console: the button is off\n- `after-zh-CN-desktop.png` · 1440 · the button is on\n- `after-confirm-zh-CN-desktop.png` · 1440 · the numbers to confirm\n- `after-running-zh-CN-desktop.png` · 1440 · the copy's own batch running\n- `after-other-running-zh-CN-desktop.png`, `-zh-CN-phone.png`, `-en-US-desktop.png` · 1440 and 390 · refused while the original app's agent runs a batch\n\nThe line above the section, \"读不到后台运行状态\", is #44632. `doors-before.txt` holds what each route answers with and without `?package=`.\n\n## Verification\n\n- `packages/spec`: the batch and alias-pin suites pass (18 tests); `tsc` and `check:generated` pass.\n- Console: `AgentBatchPanel` 30 tests and `ResourceEditPage.agentTabs` 12 tests pass; `AgentBackgroundPanel` and `AgentItemTabs` pass; `app-shell` type-checks, tests included; eslint reports no error on the touched files.\n- With `?package=` taken out of the calls, two of these tests fail: one on the panel, one on the page.\n- Repository gates for this diff, 99 commands run locally: 96 pass. The other three did not measure anything here and are left to CI: `check:changeset-gate-self-tests` hit my 400-second limit, `check-plugin-teardown-shape.mjs --self-test` needs history this shallow clone lacks, and `check-empty-changeset.mjs --correction-only` does not apply, because this PR adds its changeset. `check:dual-build-cjs-loads` was not run: it needs every package built.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Dn9yhJEBTa6MjC2qjG\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U -->\n"
+}

@@ -2,8 +2,8 @@
   "number": 44374,
   "kind": "issue",
   "title": "A record page's related list shows unit codes (BOX_12, KGM, H87) where the unit's name belongs, in three cases",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T23:07:57Z",
-  "updated_at": "2026-12-24T00:09:24Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T07:13:21Z",
+  "closed_at": "2026-12-24T07:09:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44374",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: fleet (found in the running showcase app while #44333 was built, report 8012293914; not a maintainer order)\nGrade: area:ux · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain)\n\n**Today.** The related list on a record page shows a standard unit by its name (\"piece\"). In three cases it shows the raw code. Seen on a local build of main at 141272c6, administrator, light theme, 1440 and 390 px:\n\n1. **An organization's own unit.** A line whose unit is the organization's \"Box of 12\" reads `BOX_12`, and the edit form of the same record reads \"Box of 12\". Cause, read by the seat and not proven by a run: the list's read expands `organization_id` to a record, and `organizationOf` in `ui/packages/core/src/utils/unit-display.ts` accepts only a text id. The organization then counts as none, so no own unit matches.\n2. **The unit field that a quantity points at.** With a quantity in `unitMode: 'record'` and `unitField: 'weight_unit'`, the quantity reads \"12 kilogram\" and the column beside it reads `KGM`. The form draws such a field as a unit field (`withUnitCodePointer`). Outside the form nothing asks that question.\n3. **The phone card.** At 390 px a unit field with `unitMode: 'code'` reads `H87`, and the table on a wide screen reads \"piece\".\n\n**Expected.** Wherever a list, a card or a record page shows a unit field, it shows the unit's name, as the form does. A retired or unknown unit stays the code.\n\n**Who is helped.** Everyone who reads an order, a delivery or a stock document with lines. The codes mean nothing to them.\n\n**If never done.** The name is right in one place and a code in the next, for the same line on the same page.\n\n**Acceptance.** One document with three lines, a standard unit, an own unit and a pointed-at unit field: the related list shows three names at 1440 and at 390 px. The object's own list view and the record page are checked for the same three cases.\n\n**Acts on it.** A developer of the console's lists.\n\nDedupe: searched issues, closed included, for \"related list unit code raw\", \"related list phone card unit\", \"organization unit label bare code\", \"unit code list column name shown\". #44333 is the editable line grid, #44341 is reports. None covers the related list."

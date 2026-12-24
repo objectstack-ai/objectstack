@@ -1,0 +1,35 @@
+{
+  "number": 44614,
+  "kind": "pull_request",
+  "title": "fix(approvals): a record is put back only by the process that owns the put-back",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "security",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:49:39Z",
+  "updated_at": "2026-12-24T08:08:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44614",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs7z2qDcroLiPJgPQLvS7w1x)_\n\nPart of GHSA-546h-76r4-xf4g.\n\nNo card: a fix the seat ordered.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：几乎没有。审批没有批准就结束时，单据只由负责这件事的进程还原一次；还原时单据已经被别的审批写过，就不再动它。\n- 为什么做：单据由谁还原、什么时候还原，规则写在设计记录 ADR-0019 和 ADR-0162，这里照它们做。\n- 出错会怎样：单据可能多锁一段时间，或停在还原前的状态，需要人工处理一次；可以直接撤回，不涉及数据迁移。\n- 要你做什么：无。\n\n## What changes\n\nA record of an approval that ends with no decision is put back once, by the process that owns the put-back (ADR-0019 R8, ADR-0162 D5).\n\n- **Its own put-back.** `recall`, the release of a dead run and the reconciler's `finishPutBack` go through one method, `putBackRecord`. The status is written only while the request's mark is still the process's own and, in the same write, while the field reads what it was judged on. The marks are cleared and waiting approvals are judged only where the put-back was made.\n- **The sweep over a long list.** `returnedRequestsToSweep` walks over the marked requests with a cursor, a page each sweep, as the reconciler does, and reads the returned requests on their records page by page. A run found gone in one sweep is remembered until a sweep looks at that request again.\n- **One reading of \"open\".** `hasOpenRequest` asks the rule of `superseded.ts`, so a returned request is open for as long as its revise window is, whatever its run opened since. The service, the sweep and the reconciler use it. The outcome of an older approval waits for such a request and the record is held, as for any returned request.\n- **The timeline line and the notice** of an abandoned approval are left by the reconciler where the process stopped before them, once.\n- **A put-back that is tried again** leaves the status to another approval only where an outcome of one landed on that field.\n\nFirst read: `putBackRecord` and `stillPutsBack` in `approval-service.ts`, then `hasOpenRequest` in `approval-service/overlapping-approvals.ts`.\n\n## Tests\n\n`approval-late-outcome.integration.test.ts`, on the real kernel, engine and automation service over a file SQLite:\n\n- every door that makes a put-back, interleaved with another process at each engine call;\n- the sweep with more rows than one read takes, by marks and by returned requests;\n- one case for each of the other three points.\n\n## Acceptance notes\n\n- For a record with one approval and no process that stopped, nothing changes.\n- `approvals.mdx`: how long the sweep takes where more requests are marked than one sweep reads.\n- Cost: a put-back reads its request once more before it writes the status. The sweep reads more than before only where at least 500 requests stand sent back.\n- \"Two processes\" in the tests are two interleaved calls in one process. PostgreSQL and MySQL were not run.\n\n## Verification\n\n- Whole package `@objectstack/plugin-approvals`, four shards: 186 files, 3783 tests pass, 13 skipped (9 need a PostgreSQL server, 4 run on one object only).\n- With `src/approval-service*` of `main`, 13 of the new cases are red.\n- The package's `typecheck` script (test files included) and `eslint` on the changed files: green.\n- Gates: 93 of the 107 commands `dispatch-gates.mjs --commands` derives are green here, and `check-empty-changeset --correction-only` answers that no existing changeset is corrected, which is the case.\n- NOT MEASURED, left to CI: the slow ones and those that need every package built (`check:query-options-erasure`, `check:changeset-gate-self-tests`, `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check-plugin-teardown-shape --self-test`, `check:slot-lookup`, `check:type-check-debt`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:i18n`, `check:i18n-stale-fill`, `check:skill-examples`, `check:docs`).\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/approval-late-outcome.integration.test.ts`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `eslint` passes on the touched files.\n- [x] 4. One branch, one pull request, cut from `main`.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSbNvXJKtn3wRv5nn8\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVxp7LuR1qnLfsFBU1 -->\n"
+}

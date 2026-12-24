@@ -2,7 +2,7 @@
   "number": 44408,
   "kind": "pull_request",
   "title": "feat(service-automation)!: a pull refuses when its deletedField is gone, and writes rows of its job's organization only",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -24,10 +24,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-24T00:34:28Z",
-  "updated_at": "2026-12-24T01:11:27Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-24T02:40:16Z",
+  "closed_at": "2026-12-24T02:40:14Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-24T02:40:14Z",
   "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/44408",

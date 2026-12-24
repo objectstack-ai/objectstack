@@ -1,0 +1,32 @@
+{
+  "number": 44492,
+  "kind": "issue",
+  "title": "An action the stack itself ships, and the metadata read of its flow, have no address with the stack's namespace",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:11:03Z",
+  "updated_at": "2026-12-24T04:20:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44492",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product defect, measured · Source: fleet (#44415, zone osw-package-c) · `reach:` the actions door, the MCP tool `run_action` and `GET /meta/flow/NS/NAME` on a server that runs a stack made of several packages with actions or flows of its own beside them\nGrade (proposed): area:package · Bug · a rare layout, and the bare address works until another package holds the name → priority:p3\nRelated: #44415 (the flow doors, PR #44490), #43608\nIf-never-done: customer-visible — once another package holds an action of the same name, no address reaches the stack's own\n\n## Problem\n\nPR #44490 gives a flow that a stack with `packages[]` ships at its own top level an address with the stack's namespace. Two readers beside it keep the gap. Measured over HTTP on `main` 30801b8dc3 with that change, the stack's namespace being `suite`:\n\n| Address | Answer |\n|---|---|\n| `/actions/suite/global/ACTION`, MCP `run_action` with `namespace: suite` | 404 |\n| the bare action, once another package holds the name | 409 |\n| `/meta/flow/suite/FLOW` | 409 |\n| `/meta/flow/FLOW?package=ID` | 200 |\n\n`list_actions` gives the stack's action no `namespace` either.\n\nWhere: `packages/runtime/src/domains/actions.ts` near 713, `packages/runtime/src/action-dispatch.ts` near 1453, `packages/runtime/src/action-execution.ts` near 5699, `packages/metadata-protocol/src/protocol-exact-qualifier.ts` near 962.\n\n## Expected\n\nBoth answer the stack's own item at the stack's namespace, as for an ordinary package.\n\nOne step comes first for the actions door. The install refuses an object named like an installed namespace, but not one named like a stack's own namespace (`packages/objectql/src/registry-packages.ts` near 505). Without that check, a working call `/actions/suite/ACTION/RECORD_ID` on an object `suite` would be read as a namespace address. The check refuses something accepted today, so it is a narrowing.\n\nMeasure `packages/runtime/src/domains/catalog-activation.ts` near 303 (switching a declared webhook) as well.\n\nSize: S to M.\nBusiness reason: one address rule for an item, whoever ships it.\nDedupe: REST search, is:issue, open and closed: `actions door stack namespace address`, `meta flow namespace address stack own item`, first titles read. None on this."
+}

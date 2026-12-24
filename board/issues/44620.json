@@ -1,0 +1,32 @@
+{
+  "number": 44620,
+  "kind": "issue",
+  "title": "validate() judges today() in a validation rule on the UTC day for a caller with no time zone",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T07:20:15Z",
+  "updated_at": "2026-12-24T08:19:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44620",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ② (measured by the card thread of #44528, outside that card's surface)\nSource: #44528 pre-claim reading, measured on SQLite at main d2a348ab\nIf-never-done: customer-visible — a flow's dry run or a form preview says a record passes or fails a date rule opposite to what the real save answers, for some hours of every day\n\n## 维护者速读\n- **问题**：调用方没有时区时，`validate()` 预检里校验规则的 `today()` 按 UTC 日判断，而真正保存按组织的日判断，两者在每天的部分时段给出相反答案。\n- **做完的判据**：预检与保存对同一规则给出同一答案，测试用当下处于另一日的时区钉住。\n\n## What\n`validate()` in `packages/objectql/src/engine-validate.ts` evaluates a validation rule's `today()` with the caller's zone, which is empty for a caller with no time zone, so it falls back to UTC; the write itself completes the context with the organization's zone. Same family as #44528 (field permissions), whose fix covers the security admission body only.\n\n## Direction\nComplete the context with the organization's zone before `validate()` judges rules, as the write path does. The file is held by #44465 and #43730; build after #44465 lands.\n\nBlocked-by: #44465"
+}

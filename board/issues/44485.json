@@ -1,0 +1,31 @@
+{
+  "number": 44485,
+  "kind": "issue",
+  "title": "After an app is uninstalled, the form list still names it on a form the environment stored",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:06:54Z",
+  "updated_at": "2026-12-24T03:29:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44485",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: the list reads of `packages/metadata-protocol`; reach: `GET /api/v1/meta/form`) · Source: fleet (os-dev report 8018038342 on #43916, escalated in the contract review 8016855957)\nGrade (proposed): area:package · Bug · two reads of one form disagree · rare → priority:p3\nRelated: #43916\nIf-never-done: customer-visible — Studio lists a form under an app that is no longer there\n\n## What happens\n\nAn app of the artifact the server starts from ships a form. The environment stores a form of the same name that is bound to no app. The app is uninstalled on the running server. Then `GET /api/v1/meta/form` lists the stored form with the uninstalled app's id; the read of that form by name does not name the app. Measured in process on PR #44438's head decb2960, both kernels; the same before that pull request.\n\n## Expected\n\nThe list names the app only while the app is installed; the two reads agree.\n\nSize: S.\nBusiness reason: an uninstalled app leaves no trace in the lists.\nReader: the seat that claims the next card on uninstall.\nDedupe: searched (REST search, is:issue, open and closed) `form list package id uninstalled booted app`; #43916 is the card this was found on, nothing else is near.\n\n**Dedupe words:** form list, _packageId, uninstall, booted app, stored form"
+}

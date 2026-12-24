@@ -1,0 +1,30 @@
+{
+  "number": 44654,
+  "kind": "issue",
+  "title": "Run one hook, action or job from the command line, and warn about helpers copied between bodies",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T08:13:25Z",
+  "updated_at": "2026-12-24T08:15:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44654",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-24T08:00:22Z, decision card in the HotERP code-style thread, verbatim: 「同意,按新方案做」, on 「同意 hook、操作、任务都用 handler 引用 logic/ 里的函数,由平台打包吗?」; the option said 「重开 #13718,平台按类型、报错位置、打包的顺序实现,再转换 HotERP 和 HotCRM。」)\nPlan the answer approved: https://claude.ai/artifact/DWuns2nPZc42Bu92FL224o\nGrade: area:build · Feature · priority:p3 · the last platform step of the plan.\nPart of #44151\nIf-never-done: customer-visible — a developer who changes one function runs the whole test suite (nine minutes for HotERP) to see it work, and copied helpers drift apart unseen.\nBlocked-by: #13718\n\n## Asked\n1. A command that runs one hook, action or job of the app in the real sandbox against a development database, with a given input and user, and prints the result, the refusal and the log. It refuses a production database unless told otherwise.\n2. A lint warning for a run of five or more equal lines of code in the source files of the app's code. HotCRM has 1,740 repeated lines of 7,733 in its hook, action and flow files (22.5%), and 52 copies of one helper.\n\n## Acceptance\n- 1 runs a hook, an action and a job of the showcase app, one of them refused, and leaves the database as asked.\n- 2 reports HotCRM's copies before its conversion and none after it.\n\n**Acts on it.** This seat, after #13718 has merged.\n**Dedupe.** REST search, is:issue, open and closed: `run function sandbox command cli`, `os exec`, `duplicate helper lint`: no card."
+}

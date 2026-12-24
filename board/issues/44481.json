@@ -1,0 +1,32 @@
+{
+  "number": 44481,
+  "kind": "issue",
+  "title": "The connection door answers \"not connected\" for a connector its provider can never serve, so Connect is offered and cannot help",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T02:54:25Z",
+  "updated_at": "2026-12-24T03:37:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44481",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (contract review 8016332126 of PR #44434, S1)\nSuggested-grade: priority:p3 · Area: area:ai · Domain: domain:server · Type: Bug\nreach: read in the code on `main`; only a plugin's own provider can meet it, no shipped provider does.\nIf-never-done: customer-visible — an administrator connects such a service, signs in at the vendor, and nothing changes; the page gives no reason.\n\n## 维护者速读\n- 是什么：某个插件自带的连接器类型如果没有声明支持授权登录，这个连接其实永远用不了，但「连接器连接」页只显示「未连接」和「连接」按钮。\n- 影响：管理员点了连接、登录成功，也没有用，而且看不到原因。目前平台自带的连接器不会遇到。\n- 要你做什么：无。\n\n## What happens\n`packages/services/service-automation/src/plugin.ts` asks `oauth2NotServableReason` twice, with two answers to the same question:\n\n- When it brings the instance up, it passes `engine.providerAppliesCredentialHandle(provider)`. A provider registered without `credentialHandle: true` gives a reason, and the instance is held `degraded`.\n- At the connection door it passes `true`. So the read is not refused and answers `not_connected`, and a connect is let through.\n\nRead at `main` 815d00e43644.\n\n## Done when\n- The door asks the same question as the bring-up, and refuses with the same reason for such an instance, on read and on connect.\n- A test registers a provider without `credentialHandle: true` and reads the refusal at the door.\n\nDedupe: `oauth2NotServableReason`, `credentialHandle connection door not_connected` (is:issue), read 2026-12-24."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 44477,
+  "kind": "pull_request",
+  "title": "fix(ui): the metric drill and the list's filter tags read a bare day as the organization's day",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:44:22Z",
+  "updated_at": "2026-12-24T04:53:29Z",
+  "closed_at": "2026-12-24T04:53:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T04:53:27Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44477",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nCloses #42999, after the ADR-0053 amendment (#43655) and the server change (#43902).\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 改了什么:控制台跟上服务端\"一天是组织时区的一天\"。看板数字下钻不再把同一个时间范围列两遍;列表的筛选标签把按天的条件显示成日期;两篇查询文档改成新规则;加一个验收测试。\n- 为什么改:#43902 合并后,服务端答的范围是组织时区的时刻,控制台仍按 UTC 零点比较,非 UTC 组织里带环比的数字一点开就出现重复条件。标签原来写成\"≤ 12 月 24 日 0:00\",实际圈的是整天。\n- 风险与回滚:只改显示和重复条件的合并,查出的记录不变。回滚即 revert,没有数据迁移。\n- 先看:`metricDrill.ts` 的 `startsDay`,再看 `conditionDates.ts`。\n- 发版:这个 PR 合并前不宜在 #43902 之后切版本。\n\n## What changes\n\n- **Metric drill** (`metricDrill.ts`). `isRangeWindow` compares a bare day with the answer's instant at that day's start in the display time zone, which is the organization's. It read the day as midnight UTC, so since #43902 the widget's range and the answer's range no longer matched outside UTC, and the drill listed both.\n- **Filter tags** (`conditionDates.ts`). A bare day bounding a date-time field is shown as the day. \"Created At: ≤ Dec 24, 2026, 12:00 AM\" selected the whole of December 24; it now reads \"≤ Dec 24, 2026\". Under equals, not equals, in and not in, the server compares with midnight UTC (D-D1 item 12), and the tag shows that moment in the display time zone.\n- **Docs.** `queries.mdx` and `query-syntax.mdx` state the rule per operator, where the zone comes from, and that equality stays on midnight UTC.\n- **Acceptance test** (`organization-day-dashboard.dogfood.test.ts`). A number, its drill, a dashboard filter and the same list answer the same records over REST in Shanghai, New York and UTC. The preset `today` equals the day it names, in a zone that is on another day than UTC.\n- `drillDateRangeOnce-42903.test.tsx` (app-shell): its stub server cut a bare day at midnight UTC, the rule before #43902. It now cuts at Shanghai's midnight, and the expected tags read 12:00 AM.\n- `calendarWindow.ts`: comment only.\n\n## Why\n\nThe ruling on the card (comment 7957674183) and ADR-0053 D-D1 items 11 to 20.\n\n## Acceptance notes\n\n- When the range cannot be matched for certain, the drill keeps both conditions, as before: the records are still right and the range reads twice. That can happen in a zone whose clock change skips midnight, on that day. It also happens on a host that shows each viewer their own time zone (`viewerTimeZone`), when that is not the organization's.\n- The header table of `packages/spec/src/data/calendar-day.ts` still states the UTC day. #43185 holds that package, so the comment is left out here and needs a carrier.\n- Two tags for one range on a compared number still show a time (\"before Dec 25, 2026, 12:00 AM\"): those bounds are instants the server answered, not bare days.\n- `today()` in a flow's CEL expression still names the UTC day: #44135.\n- No published skill states the old reading, so none changes here (the follow-up #43902 named).\n\n## Verification\n\n- `plugin-list` and `plugin-dashboard`: 4555 passed, 12 skipped. The 70 test files elsewhere in `ui` that name the drill, the dashboard, the filter tags or a 12:00 AM: 1278 passed, 21 skipped. Type checks pass (these two packages and app-shell) and ESLint reports no error on the changed files.\n- The acceptance test: 4 of 4. With the engine's zone step removed (`inZoneDay` returning the lowering unchanged), Shanghai and New York turn red and UTC stays green. Restored and rebuilt afterwards.\n- In a real console, showcase app, organization in Asia/Shanghai: the drill of a number with `compareTo` listed four date tags for one range before and two after, with the same 2 records. That number's `compareTo` was added for the check only. The drill of \"Active Projects\" read \"≤ Dec 24, 2026, 12:00 AM\" before and \"≤ Dec 24, 2026\" after.\n- The repository checks derived for these files pass locally. The ones that need a pull request or a workflow's environment are left to CI. One case of `check:fetch-history` (\"healthy clone reads an older blob on demand\") fails in this local environment; this change touches no file it reads.\n\nNOT MEASURED: other SQL dialects than SQLite for the acceptance test; the filter tags in a browser for equality conditions (unit tests cover them).\n\n## Screenshots\n\nShowcase app, organization in Asia/Shanghai, light theme, 1360 px wide, deviceScaleFactor 2, before and after this change. Files under `objectstack-seat-os-yushun/card-42999/shots/`.\n\n- `before-drill.png`, `after-drill.png`: the drill of a number under the dashboard's date range; the filter tags show a day instead of 12:00 AM\n- `before-cmp.png`, `after-cmp.png`: the drill of a number that compares with the previous period; four date tags become two\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (ESLint on the changed files; the whole-repo run is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer digest is in Chinese.)\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBay6ib4acnaVU1sac\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBay6ib4acnaVU1sac -->\n"
+}

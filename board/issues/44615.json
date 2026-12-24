@@ -1,0 +1,37 @@
+{
+  "number": 44615,
+  "kind": "pull_request",
+  "title": "fix(console): a record locked by its status is labelled \"Locked\" and no longer \"Closed\"",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:53:58Z",
+  "updated_at": "2026-12-24T08:02:46Z",
+  "closed_at": "2026-12-24T08:02:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T08:02:45Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44615",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao5E9A5mjCY3hQkmydH1MVbT)_\n\nFixes #44310\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：单据被当前状态锁住时，单据页上的标签从“已关闭”改成“已锁定”，悬停提示和列表里的说明改成“此记录在当前状态下不能修改或删除”。\n- 为什么做：已确认、已付款的单据并没有关闭，旧标签会让人以为它是另一个状态。\n- 出错会怎样：只换了界面文字，哪些单据能改、哪些不能改都没变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nPull request 2 of 2. #44347 changed the sentences the server sends; this one changes the Console's own words, in all eleven languages. Text only.\n\n| Where | Before | Now |\n|---|---|---|\n| Label beside the record's title | Closed | Locked |\n| Its tooltip, the greyed Edit, the notice on an edit form | This record is closed, so it can't be changed. | This record can't be changed or deleted in its current status. |\n| Why a list cell does not open | This record is closed, so it can't be changed. | This record can't be changed or deleted in its current status. |\n\n- The three keys keep their names, so a deployment's own translation of them still wins: `detail.lockedClosed`, `detail.lockedClosedTooltip`, `grid.readOnlyReason.closedLocked`.\n- The English fallbacks in `closedAffordanceNotice.tsx`, `RecordDetailView.tsx` and `objectGridTranslations.ts` follow the pack.\n- Comments that use \"closed\" as the feature's name stay.\n\n## Why\n\nAn app can lock a document in any status, such as a confirmed order. \"Closed\" told people the document had a status that it does not have.\n\n## Tests\n\n- New `locked-by-status-wording-44310.test.ts`: in each language, none of the three texts uses its word for \"closed\", and both sentences name the current status. With the old packs put back, all 22 cases fail.\n- One pin on the record page said that the page shows no word \"status\". It now reads the page without the sentence, because the sentence itself says \"status\". It still proves that neither the state field nor its value is shown.\n- A test line quoted the old sentence and was listed in the baseline of `object-ui/no-read-once-after-find`, which knows a line by its text. The line now waits as that rule asks, and its baseline entry is gone.\n- The i18n package: 2262 passed, 13 skipped. The four other test files that quote the sentence pass. Type check of the four packages exits 0; ESLint on the changed files reports no error.\n\nLocal gates: 46 derived, 46 run. 45 exit 0; `check-empty-changeset.mjs --correction-only` exits 1, a route for pull requests that add no changeset of their own, and this one adds one.\n\n## Screenshots\n\nShowcase app, light theme. The file is in the project folder `/mnt/project-files/card-44310/`.\n\n| State | 1280 | 390 |\n|---|---|---|\n| A line of a paid invoice, pointer on Edit | `console-locked-label-1280.png` | not captured |\n\nIn Chinese the same page showed 已锁定 and 此记录在当前状态下不能修改或删除。\n\n## Acceptance notes\n\n- A line has no status of its own: its document's status locks it. The tooltip still says \"its current status\" there. The old text had the same looseness.\n- The showcase invoice's own page at 1280 is an authored document page, which draws no lock label, before and after this change. That is why the picture shows an invoice line.\n\n## Verification\n\nRead first: the three keys in `ui/packages/i18n/src/locales/`. The risk is a translation that reads wrongly.\n\nTwo minutes: in the showcase app open Invoice Lines, then a line of a paid invoice, and point at Edit. Expect the label and the tooltip in the table above.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint on the changed files reports no error.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, with both declaration lines.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the maintainer summary is Chinese by rule).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxkmQMYfA3QZL1Sdb5\n"
+}

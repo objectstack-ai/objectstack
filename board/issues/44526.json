@@ -1,0 +1,37 @@
+{
+  "number": 44526,
+  "kind": "pull_request",
+  "title": "fix(ui): in Arabic, table heads stand over their columns and frozen columns hold their edge",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T04:19:26Z",
+  "updated_at": "2026-12-24T05:36:51Z",
+  "closed_at": "2026-12-24T05:36:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T05:36:49Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44526",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D3tMSiBJMM8nsfoRRTAMpeE)_\n\nPart of #44399\n\nClause-②: no\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-h7cf9r`\n\n## 维护者速读\n- 用户能看到什么变化：界面语言是阿拉伯语时，表头对齐到自己那一列的内容上面，左右滚动宽表时勾选框、第一列和行操作一直留在屏幕上，“后面还有列”的阴影画在左边，往外拖列边会把列拉宽。\n- 为什么做：表格写死了左右。阿拉伯语从右往左读，表头就站到了列的另一头，固定列滚走了，阴影盖住勾选框，往外拖列边反而变窄。\n- 出错会怎样：只影响显示，可以直接撤回；英语界面 36 张截图改前改后逐像素相同。\n- 要你做什么：无\n\n## What changes\n\nThe first of the card's three points: tables. Input boxes and arrows follow in their own pull requests.\n\n| Place | Before, in Arabic | After |\n|:--|:--|:--|\n| Heads of the shared table and of the tables other packages draw themselves | `text-left`: at the far end of the column | the start side |\n| Head over figures (`align: 'right'`) | its flex row ends left, the figures stand right | over the figures. Figures stay on the right in every language |\n| Check box cells | `pr-0`: the box touches the table's edge | `pe-0` |\n| Frozen columns, the row's actions, the calendar's hours, the first column of a table in a chat answer | `sticky left-0` / `right-0`: they scroll away | `start-0` / `end-0`; measured offsets are written as `insetInlineStart` / `insetInlineEnd` |\n| Dragging a column's edge | outward makes it narrower, and the handle is on the wrong edge | outward makes it wider, handle at the column's end |\n| \"More columns\" shadow and the tab strip's fade | on the right, over the check boxes. `scrollLeft` counts down from zero there, so it never went away | on the left, gone at the far end |\n| A column's menu opened from its head | hangs outward from the head's far corner | from the corner the head is read from |\n| Tree rows | children not indented | indented from the start |\n| Calendar bars over several days | the gap and the resize handle are on the first day's side | on the last day's side |\n\nWhat is computed from a pointer or a rect reads the direction in one small file, `dataTableDirection.ts`.\n\n**A trap, for the next parts:** `text-start` on a `<tr>`, `<thead>` or `<table>` centres its plain `<th>`s in every language, because the browser's own style centres a `<th>` whose parent computes to `start`. Measured in Chromium. There the pair is `text-left rtl:text-right`; the new test holds it.\n\n`ui/table.tsx` comes from the shadcn registry and has no registry fixture, so its edit is recorded in `shadcn-components.json` and held by a test, as `menubar` and `command` are.\n\nLeft for a later part of this card. Their heads still stand on the left in Arabic, as before:\n\n- Another card holds the file: `DatasetWidget.tsx` (every dashboard table and matrix) and `DatasetReportRenderer.tsx` (#44460), `RelatedList.tsx` (#44374), `AgentRunsPanel.tsx` (#44115), `PackageOwdOverviewPanel.tsx` (#44476), `ObjectGrid.tsx` (the notes and pager inside a group), `PermissionMatrixEditor.tsx` with `MatrixScrollPane.tsx`, `ApprovalsInboxPage.tsx`.\n- Listed by the card thread of #44164 for its next parts: `positionsUi.tsx`, `SchemaForm.tsx`, `AgentBatchPanel.tsx`, `metadata-admin/widgets.tsx`, `AccessOverviewPage.tsx`, `permissionSetAdjustmentUi.tsx`.\n- Found in review: `ListViewCompact.tsx`.\n\n## Tests\n\n- `data-table-reading-direction-44399.test.tsx`: the drag in both directions, a negative `scrollLeft`, the menu's corner, the head over figures, the shared head and cell.\n- `tableHeadsReadingDirection-44399.test.ts`: 22 files hold no head fixed to the left, and no `text-start` a plain `<th>` would inherit.\n- `horizontal-overflow-12708` and `page-tabs-overflow-cue-27521`: cases for a right-to-left box.\n- Ten more test files follow the new spelling. `ResourceListPage.declaredSharingRules-12982` also loads three modules up front, as `check:test-source-alias` asks of an edited test.\n\n<details><summary>Local runs</summary>\n\n- Type check of `components`, ESLint on the changed files: pass. The other packages' type checks are left to the checks here.\n- Tests: `renderers/complex` of `components`, all of `plugin-calendar`, `plugin-tree`, `plugin-timesheet` and `plugin-report`, and the test files beside the other changed files: pass. The full suites are left to Test UI.\n- Derived gates: 40 of 45 pass. `check-empty-changeset --correction-only` exits 1, as on every pull request that is not a correction. Four did not finish here and are left to the checks on this pull request: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`. Of `vitest run scripts/` only the shadcn patch test was run (passes).\n- In a real browser a column dragged 60 px outward goes from 190 to 250 px, in Arabic and in English.\n\n</details>\n\n## Screenshots\n\nA page that draws the shipped components with Arabic and English text, before and after, 18 scenes at 390 and 1280 px. Files are in the project folder, `seat-39410-12-22/card-44399/shots/part1-tables/`: `ar-1280-grid.png`, `ar-1280-table.png`, `ar-1280-other.png`, the same at 390, and the same six in English.\n\nAll 36 English pictures are the same before and after, byte for byte.\n\n## Acceptance notes\n\n- The grid's arrow keys still move by column order, so in Arabic the right arrow key goes to the cell on the left. It was so before; reported to the seat, not changed here.\n- The previous and next arrows of the calendar and the time sheet still point the wrong way. They are the card's third point.\n- `ApprovalsInboxPage.tsx` still pins its actions to the right until its own part, so in Arabic they are not pinned there, as before.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyHxnSCr8bPKxkMHeg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyHxnSCr8bPKxkMHeg -->\n"
+}

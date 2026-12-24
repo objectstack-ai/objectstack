@@ -1,0 +1,33 @@
+{
+  "number": 44655,
+  "kind": "pull_request",
+  "title": "fix(import): \"Validate data\" no longer refuses a blank that a hook of the app fills when the row is saved",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T08:13:27Z",
+  "updated_at": "2026-12-24T08:15:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44655",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoHMPQWgPMqbYcAU34VvgUWK)_\n\nFixes #44465\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：导入前点「校验数据」，应用保存时会自动补的空白（比如单位、必填的库位）不再算错误，导入按钮包含这些行，下面多一行字写明哪些字段可能由应用补上。\n- 为什么做：HotERP 的期初库存导入里，校验说有一行被拒绝，按钮变成\"导入 1 行\"，可是真正导入两行都能保存。照着校验去改的人会改掉本来正确的行，或者只导入一部分。\n- 出错会怎样：校验只能说\"可能\"会补，应用没有补的行，导入时仍会被拒绝并列出原因。填错的值照旧在校验时拒绝。能直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe write runs its `before` hooks and then validates. The preview runs no hook, so it judged a row that is never written and called the blank a refusal.\n\n- `ObjectQL.validate` (`engine-validate.ts`): where a hook the app declares would run for this write, a finding that a field is blank moves from the row's `errors` to its `warnings`, under the same code, and the row is valid. The codes are `required`, `ERR_UNIT_CODE_REQUIRED` and `ERR_CURRENCY_CODE_REQUIRED`. The other checks go on, so a wrong value in the same row is still a refusal.\n- \"Would run\" is the line `triggerHooks` already draws: a hook bound from metadata on `beforeInsert` for a create or `beforeUpdate` for an update, for the object or `*`, with automations not skipped. A hook registered in code does not count, because platform stamps and guards sit there on every object. No hook body or `condition` is read.\n- The import's dry run already copies `warnings` onto an accepted row, so it needed no change.\n- The wizard reads them: such a row is offered, its own \"This field is required\" on that cell gives way to the server's answer, and one line under the result names the fields the app may fill.\n- No schema gains a member. The descriptions of `ValidateDataResponse` and of the import row's `warnings` name the third kind of entry. A value shape that a warn-first deployment admits is the precedent: the same finding, with the strict code, in the other list.\n\n## Other callers of the preview\n\n- `extension-sign-up-boot.ts` weighs the packages' hooks itself and needs the blank as a refusal, so it asks with `skipAutomations: true`. Its answers do not change.\n- `validate` of `@objectstack/verify`: a test that expects `valid: false` for a blank field of an object with a `before` hook now gets `valid: true` and the field in `warnings`. The changeset says so.\n\n## Tests\n\n- `validate-blank-before-hook-44465.test.ts`: which hooks count (another object, the other write, an `after` hook, a hook in code and a write without automations each keep the refusal) and which findings move (unit, currency, `requiredWhen`, document date), with a wrong value beside each kind that can have one. No hook runs and nothing is written.\n- `import-dryrun-blank-before-hook-44465.test.ts`: dry run and import through the import door on SQLite, for insert, update and an upsert file with a matched and a new row.\n- `ImportWizard.appMayFill-44465.test.tsx`: the count on the button, the line, the cell.\n\n## Acceptance notes\n\n- What a hook itself refuses stays unknown to a check that runs no hook, so the two counts can differ there. The docs page says so.\n- An author's own rule (\"the unit must not be empty\") stays a refusal: the engine cannot see that it is about a blank.\n- The wizard's mapping step still asks for a column for a required field, also when a hook fills it.\n- Known limits: a row whose document date is blank and may be filled is not checked for a missing exchange rate of another amount, and a row whose blank field is required by its `requiredWhen` shows no advisory rule hits.\n\n## Verification\n\nRebased on `main` at 5448a40e18; the runs below are on b6976f8c, ten commits earlier, with the dependencies of `packages/rest` rebuilt.\n\n- `packages/objectql`: the preview, sign-up, unit, currency, home amount and validation files, 50 files, 2086 passed.\n- `packages/rest` import files: 39 files, 630 passed, 39 skipped. `packages/core` import runner: 22 files, 310 passed. `packages/verify` handle: 24 passed.\n- `ui`: the wizard, the import helpers and the i18n tests, 158 files, 2579 passed, 13 skipped.\n- `tsc --noEmit` exit 0 for objectql, core, rest and spec; ESLint clean on the changed files.\n- 130 derived gates: 128 pass. `check-empty-changeset --correction-only` answers 1 and does not apply here; `check-plugin-teardown-shape --self-test` answers 3, NOT MEASURED.\n- `overlap-check`: clean with `main`, #44607, #44517, #44383 and #43063. #43960 (draft) conflicts in `engine-validate.ts`, in three places of a few lines.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibve7jy1gzpvG6qPZau\n"
+}

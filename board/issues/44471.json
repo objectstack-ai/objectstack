@@ -1,0 +1,37 @@
+{
+  "number": 44471,
+  "kind": "pull_request",
+  "title": "fix(ui): the field pickers' searchable lists follow the reading direction (#44164, part 2)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:36:06Z",
+  "updated_at": "2026-12-24T03:58:31Z",
+  "closed_at": "2026-12-24T03:58:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T03:58:29Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44471",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5i3C4pfSbMGm9kTTiGkAME)_\n\nPart of #44164\n\nClause-②: no\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-uc4zb7`\n\n## 维护者速读\n- 用户能看到什么变化：界面语言是阿拉伯语时，选人、选记录、选单位、选时区这些字段的搜索列表里，放大镜和对勾站到文字正确的一边，翻页和图片预览的箭头指向正确的方向。\n- 为什么做：这些地方写死了左右，阿拉伯语从右往左读，图标、对勾和说明就站错了边。\n- 出错会怎样：只影响显示，可以直接撤回；英语界面改前改后截图逐像素相同。\n- 要你做什么：无\n\n## What changes\n\nThe second part of the card: the searchable lists in `@object-ui/fields`. Class names, each from a side to an end of the row, plus the key handling of one viewer.\n\n- Tick of a chosen row (language tag, time zone, unit, registered item, a cell's option): `mr-2` to `me-2`, `ml-auto` to `ms-auto`.\n- Magnifier and its box (record picker, people picker, a cell's option list): `left-*` with `pl-*` to `start-*` with `ps-*`.\n- Pager arrows of the record picker: `rtl:rotate-180`.\n- Image preview: the previous and next buttons stand at the start and the end, their arrows turn, and in a right-to-left page the left arrow key shows the next image.\n\nSides left as they are, on purpose:\n\n- `RecordPickerDialog.tsx`, the column resize handle at `right-0`: table geometry.\n- `LookupField.tsx` has the same rows and is in another card's claim. It goes into the last part.\n\n## Tests\n\n- `rowsReadingDirection-44164.test.ts`: the changed files hold no left or right margin, padding or text side.\n- `ImageLightbox.test.tsx`: the arrow keys in a right-to-left page.\n- `inCellOptionBadges-40007.test.tsx`: its class follows the new spelling.\n- The 33 test files of the changed widgets: 353 tests pass. Type check of `fields` and ESLint pass. Full suites are left to Test UI.\n\n## Screenshots\n\nBefore and after, at 390 and 1280 px, in Arabic and English. A page that draws the shipped components, 7 scenes. Files are in the project folder, `seat-39410-12-22/card-44164/shots/part2-fields/`. The English pictures are pixel for pixel the same before and after.\n\n## Acceptance notes\n\n- Main moved the unit list into `UnitCodeList` while this part waited, and the line grid now draws it too. The new list has the new spelling.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyNYscKiQCp8d3CSCj\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyNYscKiQCp8d3CSCj -->\n"
+}

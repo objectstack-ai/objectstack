@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T19:47:38Z",
-  "updated_at": "2026-12-24T00:01:26Z",
+  "updated_at": "2026-12-24T08:17:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44315",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/runtime/src/domains/catalog-activation.ts`; reach: HTTP `POST /api/v1/security/_activation/webhook/:name`) · Source: fleet (review of PR #43943)\nGrade (proposed): area:package · Bug · an administrator switches a webhook on, is told that it worked, and nothing is ever sent → priority:p3\nRelated: #43823, #43631\nIf-never-done: customer-visible — the other system waits for notices that never come, and only the server log says why\n\n## Problem\n\nSince #43823 a webhook without a trigger event cannot be saved as active: `422`, with the reason and an example. The activation switch does not look at it. Measured on 2026-12-23 at `main` a3285a81 (with #43943 on top), over HTTP on the CRM example:\n\n| Webhook without triggers, stored switched off | Save as active | Activation switch |\n|---|---|---|\n| in a package made in the environment | 422 `webhook/without-triggers` | 200, `enabled: true` |\n| shipped by an installed app | not possible, its text is the app's | 200, `enabled: true` |\n\nAfter the switch, the read of the webhook says `_diagnostics.valid: true`, because its own text still says `isActive: false`. The diagnostics list has no entry. The only word is a warning in the server log. A record that should send a notice sends none.\n\n## Expected\n\nSwitching such a webhook on answers the refusal that the save gives, with the same reason, and writes nothing. Switching it off always works. For a webhook an app ships, the answer says that the trigger is missing in the app.\n\n`content/docs/automation/webhooks.mdx` describes today's behaviour in one sentence (added by #43943); that sentence changes with this card.\n\n## Re-check\n\nThe two rows of the table: the switch answers a refusal that names the missing trigger, and the ledger has no new row. A webhook with a trigger switches on as before.\n\n**Dedupe words:** activation webhook triggers, catalog-activation without-triggers, webhook never fires switched on\n\nSize: S.\nReader: the seat that takes area:package cards."

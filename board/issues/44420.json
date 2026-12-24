@@ -2,7 +2,7 @@
   "number": 44420,
   "kind": "pull_request",
   "title": "fix(driver-sql): on MySQL a list filter over a decimal column reaches only the rows it names",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-24T01:04:33Z",
-  "updated_at": "2026-12-24T01:41:16Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-24T02:35:33Z",
+  "closed_at": "2026-12-24T02:35:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T02:35:31Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/44420",

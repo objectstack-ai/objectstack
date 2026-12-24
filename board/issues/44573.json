@@ -1,0 +1,31 @@
+{
+  "number": 44573,
+  "kind": "issue",
+  "title": "service-automation: a notify step with a dedupKey that loses the unique race inside the caller's open transaction aborts that transaction",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:31:18Z",
+  "updated_at": "2026-12-24T06:18:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44573",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmmhkgpMCZQojB5kDV\n\nFiling gate: ① product defect with a named location (the dedup insert of the notify step's `dedupKey`, `packages/services/service-automation/src/builtin/notify-dedup-key.ts`, added by PR #44532, against the unique `sys_notification.dedup_key`) · Source: fleet (contract review 8022031287 of PR #44532; measured by the #44393 card thread on PostgreSQL 16)\nGrade: area:workflow · Bug · priority:p3 (suggested; triage sets the grade)\nIf-never-done: customer-visible: a before-save flow, or any caller that wraps a flow run in its own transaction, whose notify step loses the same-key race fails the caller's whole save instead of skipping the second notice.\nBlocked-by: #44393\n\n## What happens (measured, PostgreSQL 16)\nTwo runs send a notice with the same `dedupKey` at the same moment. Outside a caller's transaction, one notice goes out and the other run reports the skip, as #44393 intends. When the losing run executes inside the caller's open unit of work, its insert hits the unique constraint. On PostgreSQL that aborts the surrounding transaction, and the engine then refuses the commit with its own message. The caller's write is lost, not just the duplicate notice.\n\nNot affected: record-change (after-save) flows, which run after the commit.\n\n## Done when\n- A same-key race inside a caller's open transaction skips the second notice and leaves the caller's transaction usable. On PostgreSQL this means the insert is isolated, for example by a savepoint or an insert that does not raise. Measured on PostgreSQL and SQLite.\n- The run that skipped still names the reason, as it does outside a transaction.\n- A pin test reproduces the race inside an open unit.\n\nDedupe: REST search, is:issue, open and closed: `dedupKey transaction`, `notify unique race` returned no hit on this."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 44638,
+  "kind": "issue",
+  "title": "A stored expression can disagree with its row: a by-id update works it out from the row as it was before another update committed",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T07:53:47Z",
+  "updated_at": "2026-12-24T08:18:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44638",
+  "body": "repo:hoterp@os-tesla · os-tesla · session_01L9qibxN4eLkuXgj97RGgYR\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; found by the review of objectstack-ai/hoterp#52, measured on published 19.0.0 with PostgreSQL 16)\n\n**Today.** A by-id update works out a stored expression (a number field with `expression`) from the row as it was read before the update, plus the patch. That row is read before the `beforeUpdate` hooks and without a lock. When another update of the same row commits in between, the expression is worked out from the old value of a field that the row no longer has, and it is written only where it differs from that old row. The row then holds inputs and a result that do not belong together, and nothing corrects it until one of the inputs changes again.\n\n**Measured.** HotERP's count line has `counted_quantity`, `system_quantity` and a stored `difference` = counted − system. The line holds 97, 100, −3. Two updates wait in a `beforeUpdate` hook that locks the parent count. The first sets `counted_quantity: 98`; the second sends the item it already has. Afterwards the line holds 98, 100 and −3 instead of −2. Not reproduced without a hook that waits; without one the gap is only shorter.\n\n**In the code, read, not run.** 19.0.0, `@objectstack/objectql` `dist/index.js`: 26929 to 26937 and 18972 to 18975 work from `{...priorRecord, ...patch}`. Main has the same in `packages/objectql/src/engine-top-level.ts`, near line 3533.\n\n**Asked.** After a by-id update a stored expression agrees with the row as it is stored, also when another update of that row committed while this one waited or ran.\n\n**Who is helped.** Every app with a stored total, difference or balance on a record that two people can edit.\n\n**If never done.** A stored total is now and then wrong with no trace, and each app writes its own second reading in a hook. HotERP does this for one object until then (hoterp#52).\n\n**Acceptance.** On PostgreSQL: two by-id updates of different inputs of one stored expression at the same moment, in both orders, with and without a `beforeUpdate` hook that waits: the expression agrees with the stored inputs every time. The same through REST and through `ctx.api` in a body. The number of reads of an update that touches no input of an expression does not grow.\n\n**Acts on it.** A developer of `packages/objectql`.\n\nDedupe: searched issues, closed included, for \"stored expression concurrent update\" and \"stored formula stale previous update\". #38788 and #34465 (closed) are about updates of many rows by a predicate; #41708 (closed) is a conditional by-id update. None is about this."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 44624,
+  "kind": "issue",
+  "title": "Saving an action by name answers 200 without effect when an app ships it only inside its object",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T07:23:28Z",
+  "updated_at": "2026-12-24T08:20:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44624",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: the save door for a package-less row of a sealed type, `packages/metadata-protocol/src/protocol-save.ts`; reach: `PUT /api/v1/meta/action/NAME`) · Source: fleet (os-dev report on #43761)\nGrade (proposed): area:package · Bug · an administrator is told a change was saved that does nothing · rare → priority:p3\nRelated: #43761\nBlocked-by: #43761\nIf-never-done: customer-visible — the answer says saved, and the button keeps doing what the app ships\n\n## What happens\n\nAn app may ship an action only inside its object's `actions`, not in the list of standalone actions. `PUT /api/v1/meta/action/NAME` that names no app, for such an action on the same object, answers `200` and stores a row. The app's action is still the one that runs, so the save has no effect. `GET /api/v1/meta/action/NAME` with no app named still answers the stored row.\n\nFor an action the app ships as a standalone one, the same save is refused.\n\n## Expected\n\nOne answer for both ways of shipping the action: the save is refused with the refusal the standalone one gets, and the refusal says what works. The read by name agrees with what runs.\n\nSize: S to M. Wait for PR #44403, which settles which action is served on that object.\nBusiness reason: a save that is answered as done has done something.\nReader: the seat that claims the next card on saving actions.\nDedupe: searched (REST search, is:issue, open and closed) `PUT meta action object actions no effect 200` and `embedded action save 200 without effect`; nothing near.\n\n**Dedupe words:** embedded action, object actions, PUT /meta/action, stored action saved not served, package-less row"
+}

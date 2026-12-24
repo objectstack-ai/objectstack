@@ -15,18 +15,20 @@
     "bug",
     "domain:server",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-24T00:21:16Z",
-  "updated_at": "2026-12-24T01:18:38Z",
+  "updated_at": "2026-12-24T08:16:16Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44402",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaV1tBwBmfbS949cSW\n\n## What happens\n\nOn a deployment that keeps its organizations apart (`OS_TENANCY_POSTURE=isolated`), the platform operator imports a remote table as an object in Studio. The import answers `201` and reports nothing to review. The object then reads as empty for everyone, and the next restart of the server is refused.\n\nEvery external object must say which organization its rows belong to (ADR-0015 §10, `content/docs/data-modeling/virtual-objects.mdx`). The boot enforces that. The doors that create the object do not ask for it, so the operator learns about it at the restart, when the server is already down.\n\n## Steps\n\n1. Start a deployment under `isolated` with an external datasource.\n2. As the platform operator: `POST /api/v1/datasources/<name>/external/tables/<table>/import` with `{ \"name\": \"<object>\" }`, which is what Studio's import sends. It answers `201`, `review: []`. The stored object has no `organization_id` field, no `tenancy` and no `systemFields`.\n3. Read the object: `200`, zero rows. The server log has one `WARN` that names the missing declaration.\n4. Restart. The boot is refused:\n\n   > [security] under the 'isolated' tenancy posture every external object states its organization scope, and one registered external object states none that the organization wall can enforce. Stating nothing: '…'. Declare one of three on each: …\n\nExpected: the door that creates the object refuses it, or asks for the declaration, while the server is running.\n\n## Measured\n\n- Main at 34b7990e2 plus three unmerged automation changes, in the dogfood harness with two organizations; the restart is a second boot over the same database file. Not measured with `os serve`.\n- The same object saved again with `tenancy: { enabled: false }` restarts. A host with nothing imported restarts.\n- `PUT /api/v1/meta/object/<name>`, with and without `?mode=draft`, and publishing the draft accept such an object too, so the import is not the only door.\n- Only the platform operator can write these objects under `isolated`; the other callers tried were refused with `403`.\n- Way out today: declare the scope before restarting. After a refused boot, starting once under `single`, deleting the object and starting under `isolated` again worked in the harness.\n\n## Options\n\n1. **Refuse at the door (recommended).** Under a posture that keeps organizations apart, the import, an active save and a publish refuse an external object that states no scope, with the sentence the boot uses. One reading of the declaration exists already (`externalOrganizationScopeOf` in `@objectstack/core`). This narrows what those doors accept, so it needs a narrowing declaration. A draft may still be saved.\n2. **Ask in the import.** The import takes the scope as an input: shared by every organization, or the remote column that holds the organization. Studio's dialog asks for it under such a posture. Without option 1 the other doors stay open; with it, this is what lets an operator finish the import in Studio.\n3. **Warn only.** The import's `review` and the publish answer carry the notice, and nothing is refused. The restart still fails for someone who does not act on it.\n\nSuggested: 1 and 2 together. With 1 alone, an import in Studio under `isolated` can only be refused, because the import has no way to state the scope.\n\nNot suggested: letting the boot pass over the object, or reading a missing declaration as \"shared\". ADR-0015 §10 decided against the second.\n\n## Done when\n\n- Under `isolated`, an external object with no scope is refused at the import, the active save and the publish, and the refusal names the three declarations.\n- An import that states the scope answers `201`, its rows read as declared, and the server restarts.\n- Under `single` nothing changes."

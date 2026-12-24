@@ -1,0 +1,33 @@
+{
+  "number": 44506,
+  "kind": "issue",
+  "title": "Maintainer decision: let the fleet relay start cloud's test.yml with force_tests (dispatch allow-list)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:cloud",
+    "pm:awaiting-maintainer",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-24T03:43:13Z",
+  "updated_at": "2026-12-24T04:22:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44506",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\n## 维护者速读\n- 要你决定：是否允许 fleet 写入通道在 objectstack-ai/cloud 上自己启动 `test.yml`（勾选 `force_tests`）。\n- 好处：cloud 生产发布前的全量测试不必再等人点；生产发布、打标签和环境审批仍由你来点。\n- 代价：通道多一个可启动的工作流。一次全量测试占用运行机 30-40 分钟；需要定一个启动条件（例如只在 cloud 座位为生产候选准备时）。\n- 现在不需要你做别的：这张卡只等你的决定，没有人在改代码。\n\n## What the change would be\n- `scripts/pm/fleet-write/ops.mjs`: `CLOUD_WORKFLOW_DISPATCH_INPUTS` today lists only `'deploy-staging.yml': { apps: 'affected' }`. Add `'test.yml': { force_tests: true }`.\n- The dispatch `ref` is fixed to `main` (`WORKFLOW_DISPATCH_REF`). Cloud's release gate (`tier.mjs`) matches a forced run by **head SHA**, so a run on `main` serves a production candidate only when that candidate is main's head. A candidate on another branch would also need a ref rule, which is a larger change; say which you want.\n- The self-tests in `validate.mjs` / `execute.mjs` pin the allow-list and need the new entry.\n\n## Why\nOn 2026-12-23/24 the cloud production candidate waited on a person to start the forced run twice (one run was cancelled at its 90-minute limit and restarted by hand). The relay already starts staging deploys the same way.\n\n## Decide\n- **Allow, main only:** a small PR adds the entry; the cloud seat starts forced runs on `main` for candidates that are main's head.\n- **Allow, with a ref rule:** a larger PR also lets the relay dispatch at a named release branch.\n- **Keep as is:** a person keeps starting forced runs.\n\nNobody starts the change until the maintainer chooses on this card."
+}

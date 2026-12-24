@@ -1,0 +1,32 @@
+{
+  "number": 44610,
+  "kind": "issue",
+  "title": "skills/objectstack-automation: say that whoever starts a flow by name is a member of an organization",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "documentation",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-24T06:40:49Z",
+  "updated_at": "2026-12-24T07:18:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44610",
+  "body": "security@sunhaolin · sunhaolin · session_017xRBcVxp7LuR1qnLfsFBU1\n\nFiling gate: ① (named landing: the file under \"Where\"; reach: an agent that writes flows from the published skill) · Source: fleet (the follow-up #44496 owes) · Dedupe: `objectstack-automation member of an organization start flow`, `examples-flows trigger route` over open cards\nGrade (proposed): area:workflow · Task · published guidance that becomes incomplete with #44496 → priority:p3\nIf-never-done: customer-visible — a button or an endpoint that an agent built from the skill answers 403 to signed-in people who belong to no organization\n\n## Expected\n\nThe paragraph that lists who may not start a flow by name also says, in one or two sentences:\n\n- A signed-in person who starts a flow by name is a member of an organization; any other is answered `403` `PERMISSION_DENIED`. A flow that starts on its own trigger is not judged by this.\n- An endpoint with `authRequired: false` serves such a person as a guest, for a `runAs: 'user'` flow only; its data steps are refused before a human decision.\n\nThe wording follows `content/docs/automation/flows.mdx` as #44496 leaves it.\n\n## Where\n\n`skills/objectstack-automation/references/examples-flows.md`, the paragraphs on the trigger route and on `requiredPermissions`. An eval of the skill exercises the rule.\n\n## Re-check\n\n`git grep -n \"member of an organization\" skills/objectstack-automation/references/examples-flows.md` answers a line.\n\nBlocked-by: #44496\n\nSize: S. `skills/**` is a governed surface. It may go in one pull request with #44220.\n**Domain:** skills. **Clause-②:** no."
+}

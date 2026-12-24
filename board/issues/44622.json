@@ -1,0 +1,31 @@
+{
+  "number": 44622,
+  "kind": "issue",
+  "title": "A `_lock` on one of two same-named actions of an app also refuses customizing the other one",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T07:23:21Z",
+  "updated_at": "2026-12-24T08:19:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44622",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `artifactLockLayerAt`, `packages/metadata-protocol/src/protocol-artifact-lookup.ts`; reach: save and delete of an action's customization) · Source: fleet (contract review 8023738240 on PR #44384, finding S1)\nGrade (proposed): area:package · Bug · needs an app with two same-named actions, one of them locked · rare → priority:p3\nRelated: #43762\nBlocked-by: #43762\nIf-never-done: customer-visible — an administrator cannot change an action its author left open\n\n## What happens\n\nAn app may ship two actions of one name on two objects, or on an object and on none; PR #44384 serves both. When one of them carries a `_lock` that forbids the write, saving a customization of the other, or removing one, answers `403 ITEM_LOCKED`, also when the request names the app and the object. The lock layer reads a lock by type and name, and it takes the locks of both actions. Before PR #44384 only one of the two was kept, so the save was accepted.\n\n## Expected\n\nThe lock of an action binds that action only. The address the lock layer is asked with carries the action's object (`ItemAddress` in `item-lock.ts`), and the save, the delete, the reads and the lists that ask it give the object they act on. A request that names no object, where the two differ in lock: decide and pin the answer.\n\nPin: both orders of declaration, the lock on either side, save and delete, and `lock` / `editable` in the by-name read and the list. An item of any other type answers as before.\n\nMay ride along (review nit N4): registering an equal body of such a pair again rewrites its by-name slot, so the unchanged-registration shortcut does not hold and the caches are dropped on each reload (`placePackageAction`, `packages/objectql/src/registry-items.ts`). Read from the code, not measured.\n\nSize: M: the lock address is shared by every type and by saves, deletes, reads and lists. Wait for PR #44384.\nBusiness reason: an app's author locks one action, not its namesake.\nReader: the seat that claims the next card on locks or on same-named actions.\nDedupe: searched (REST search, is:issue, open and closed) `artifactLockLayerAt` and `_lock two actions same name ITEM_LOCKED`; #21803 (closed) made the layer read every app that ships the name, and none is about two actions of one app.\n\n**Dedupe words:** _lock, ITEM_LOCKED, artifactLockLayerAt, two actions of one name, object, customization"
+}

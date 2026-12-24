@@ -1,0 +1,37 @@
+{
+  "number": 44566,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): sweep run 17 — explain with lockRows keeps find's order, header card numbers, dotted table name docs",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:22:07Z",
+  "updated_at": "2026-12-24T07:51:05Z",
+  "closed_at": "2026-12-24T07:51:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:51:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44566",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nRefs #39764\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:几乎没有。对\"带行锁的分页读\"做执行计划分析时,看到的计划就是实际运行的语句;外部数据源文档补上\"表名带点不能绑定\"的说明;一处代码注释的卡号改正。\n- 为什么做:数据清扫卡第 17 轮,三条小行。\n- 出错会怎样:只影响 `explain` 的输出;读写本身不变。可直接撤回。\n- 要你做什么:无。\n\n## Rows\n\n- [x] **`explain` with `lockRows` shows the plan of another statement** (7991798226). `QueryPlanFacet.analyzeQuery` built its statement from a copy of the options with `lockRows: false`, so on a page whose first sort key is presented at the millisecond, `wholeRead` was false and the plan showed the windowed shape of #42844, while `find` with `lockRows` reads that page whole in the plain order. `readStatement` takes one more optional argument, `forPlan`: the statement is built from the caller's options as they are, and only the row lock (`lockRowsIfAsked`) is left out, so the plan still needs no transaction and still waits for none.\n- [x] **Two card numbers swapped in the header of `sql-driver-read-statement.ts`** (7974378249, second half). #6792 is the tenant chokepoint (`sql-driver-tenant-scope-read-doors.test.ts`), #6577 is `limit: 0` (`sql-driver-limit-zero-presence.test.ts`).\n- [x] **A remote table with a dot in its own name** (7982771959). `external-datasources.mdx` now says such a table is listed under its real name, drafting it is refused with `400 EXTERNAL_DATASOURCE_ERROR` and importing it with `400 EXTERNAL_IMPORT_ERROR`, both with the reason `table_name_dotted` (`dottedTableNameError`), and the remedy is renaming it in the remote database.\n- [x] **`revokeMcpGrant` deletes a connection's refresh tokens one by one** (7999820404). Nothing to do: on main (9cf116444, the merged form of #44109) `revokeMcpGrant` deletes the refresh family with two `deleteMany` calls over `in` lists (access tokens by `refreshId`, then the refresh tokens by `id`), at most `REFRESH_FAMILY_PASSES` times. Only the grant's consent rows are deleted one at a time, and a grant (client, user, organization) has one in practice.\n\n## Tests\n\n`sql-driver-42902-explain-statement.test.ts` gains one case per dialect cell: `find` with `lockRows` in a transaction on a page sorted by a datetime, then `explain` with `lockRows` and no transaction. The plan's statement is `find`'s, with the lock clause removed, and the same bindings. On PostgreSQL the case also checks that a plain read of that page takes the other (windowed) shape, which is what the plan showed before.\n\n<details><summary>Readings at 575899907 (main 9256dc9d0)</summary>\n\n- The explain test file on SQLite and a live PostgreSQL 16 (server zone Asia/Shanghai, `TZ=America/New_York`): 25 passed, 2 skipped (unprovisioned cells).\n- Ablation (`query-plan.ts` back to the `lockRows: false` copy, tests kept): 1 failed, the new PostgreSQL case; its SQLite cell stays green, because SQLite presents no instant column and the two shapes are one.\n- The 20 driver-sql files that name `lockRows` or `explain`, same live PostgreSQL: 354 passed, 17 skipped.\n- `@objectstack/driver-sql` full suite (no live env, as Test Core): 317 files passed, 18 skipped; 5183 tests passed, 382 skipped. Typecheck exit 0.\n\n</details>\n\n## Acceptance notes\n\n- Our own #43735 / PR #44470 also edits `sql-driver-read-statement.ts`, at `@@ -128` only (the `latestPerIdSubquery` call). This PR's hunks are the header, the `lockRowsIfAsked` and `readStatement` signatures and the three `lockRowsIfAsked` calls, with no textual overlap. It lands after #44470.\n"
+}

@@ -2,8 +2,8 @@
   "number": 44409,
   "kind": "issue",
   "title": "Merge queue: Live E2E UI on a very slow machine holds the queue for 45 minutes, then takes an innocent pull request out",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,22 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:dispatched",
+    "lean-close",
     "priority:p1"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-24T00:35:12Z",
-  "updated_at": "2026-12-24T01:42:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T07:21:58Z",
+  "closed_at": "2026-12-24T07:21:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44409",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ · Source: maintainer, standing rule: 「每个测试失败都应该派  p1 任务吧？」 — a check that takes an unrelated pull request out of the merge queue gets a p1 card at its first hit.\nGrade: area:fleet · Task · priority:p1 · domain:devx\nIf-never-done: customer-visible, later — each time a very slow machine is met, the whole queue waits up to 45 minutes and then starts again, and every fix behind it lands later.\nDedupe: searched open issues: `\"Live E2E\" slow`, `merge queue job 45 minutes limit`, `slow runner timeout`. #44261 is the same kind of loss in the Dogfood shards; its repair, more shards, does nothing for this job. #43306 is about a machine that loses contact. This one kept working, only far too slowly.\nReader: the seat that takes `area:fleet`.\n\n## 维护者速读\n- 是什么：合并队列里的界面联调检查碰上一台特别慢的机器，光构建就用了 39 分钟，平时约 6 分钟，最后到 45 分钟上限被强制结束。没有测试失败。\n- 影响：排头的 #44329 没有问题却离开了队列。后面 15 个 PR 全部重新检查，其中 13 个本来已经通过。从 00:05 到它离开的 23 分钟里，队列没有合并任何 PR。\n- 建议：构建明显过慢时提前停下，自动换一台机器重跑，不要等满 45 分钟。\n- 要你做什么：改动在工作流文件里，修复 PR 需要你批准。\n\n## What happened\n- Run 51465891051, group of #44329, 2026-12-23. `Live E2E UI` (job 159042993032) ran from 23:43 to 00:28Z on 2026-12-24 and was cancelled at its `timeout-minutes: 45`. The specs had run for 78 seconds. No test had failed.\n- The step \"Build the workspace backend and the @objectstack packages objectui consumes\" took 38 min 47 s. In run 51468840970, the same step took 5 min 46 s, with the same image and about the same cache misses.\n- #44329 was the first group, so nothing could merge from 00:06Z until it left. It changes `objectql` and `rest`, and nothing in the job had read it as wrong.\n\n## How rare it is\nThe note above the job in `ci.yml` gives 3,205 successful runs with a maximum of 13.7 minutes. In 20 passed queue runs read tonight, the job took 8 to 12 minutes. So a job that is not through after about 20 minutes is on a bad machine, and the other 25 minutes only hold the queue.\n\n## Directions\n- **A (proposed).** Put a limit of its own on the build step, for example 15 minutes, and give the job a second attempt on another machine when that limit is hit. Only a failure of the build step by time may start the second attempt; a failed spec must stay red. The required name `Live E2E UI` must go on carrying the result, so the ruleset does not change.\n- **B.** Only lower the job's limit, for example to 25 minutes. It shortens the wait, but the innocent pull request is still taken out.\n- The other jobs of the queue that build the workspace first have the same weak point. Read which of them need the same, and say so on this card.\n- ⛔ Not a longer limit.\n\n## Done when\n- A build step that is made artificially slow is stopped early, the job runs again on another machine, and the group passes.\n- A failing spec still turns the check red, with no second attempt.\n\nTier H: `.github/workflows/**` needs the maintainer's approval.\nSize: S to M."

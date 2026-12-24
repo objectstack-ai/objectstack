@@ -2,9 +2,9 @@
   "number": 44443,
   "kind": "pull_request",
   "title": "fix(console): a hosted install says its open addresses are not known yet, and no longer points at a server log",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-24T01:50:39Z",
-  "updated_at": "2026-12-24T01:52:54Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-24T05:53:50Z",
+  "closed_at": "2026-12-24T05:53:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T05:53:48Z",
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/44443",
   "body": "Fixes #44070\n\nClause-②: yes (widening)\nMetadata-protocol: none\nChangeset-correction: .changeset/43811-hosted-install-open-addresses.md — its sentence said the page reports the addresses as \"could not be read\" while the environment is still loading; the page now says that they are not known yet\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在托管系统里装好或更新应用后，页面以前说「没能读取开放的地址，原因见服务器日志」；现在说「现在还不知道，它可能开放了一些，应用启动后会列出」。\n- 为什么做：那时应用只是还没启动，并没有出错，日志里也没有内容，管理员会白找一趟。\n- 出错会怎样：只影响这一句提示，安装和数据都不受影响，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n| `openAddresses: null` | Before | After |\n| --- | --- | --- |\n| Hosted, before the app is served, and on a page load | \"could not be read … the server log gives the reason\" | \"not known yet. It may open some. The app's marketplace page lists them once the app is running.\" |\n| Hosted, still not read once the app is served | \"could not be read … the server log gives the reason\" | the same |\n| Self-hosted | \"could not be read … the server log gives the reason\" | the same |\n\n- `OpenAddressesNote` takes an optional `pending`. Both marketplace pages pass it for a hosted answer, unless the answer came from the one read made after the environment served the app. So the sentence does not flip between \"deployed\" and that read's answer.\n- If that read fails, the list counts as one that could not be read. Before, the failure was ignored.\n- One new key, `marketplace.install.openAddresses.pending`, in all eleven languages. zh-Hant is generated.\n- The docs sentence on `openAddresses: null` covers both meanings.\n- The pending release note of #43811 said \"could not be read\" for the loading state. It is corrected here.\n\n## Tests\n\n- The two hosted open-addresses test files, 35 cases: the new sentence in English and Chinese on both pages; today's sentence after a re-read that is still `null` or fails, and only once that read has answered; today's sentence on a self-hosted runtime.\n- Ablation: without the `pending` branch 11 cases are red; without the flag 4 are.\n- All marketplace, PackagesPage and i18n tests: 3262 passed, 13 skipped, before the rebase onto `main`; the two files passed again after it. Type checks of both packages pass.\n\n## Screenshots\n\nThe real console with stubbed network answers, both pages and the install dialog, English and Chinese, at 1280 and 390 px. They are in the project's files, folder `osw-platform-44070`.\n\n## Acceptance notes\n\n- On a plain page load the page cannot tell a loading environment from a list that cannot be read, so it says \"not known yet\" in both cases.\n- The nine texts other than English and Chinese were not checked by a native speaker.\n- NOT MEASURED locally, left to CI: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`.\n\n## Verification\n\n- Read first: `OpenAddressesNote.tsx`, then the re-read effect in `MarketplacePackagePage.tsx`.\n- Two minutes: from `ui/`, run `pnpm exec vitest run hostedOpenAddresses-43811` and expect 35 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgYToFfWhJko5d9J8R\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R -->\n"

@@ -1,0 +1,32 @@
+{
+  "number": 44502,
+  "kind": "issue",
+  "title": "Deleting a position that names no package removes the package's definition where the environment stores the name too, and the answer does not say so",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:38:19Z",
+  "updated_at": "2026-12-24T04:22:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44502",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nFiling gate: ① product defect, reported · Source: fleet (the \"second line\" of #44489, filed by security@sunhaolin; its claim 8018904318 leaves this part to a card of its own)\nGrade (proposed): area:package · Bug → priority:p3\nRelated: #44489, #44202 (the same question for an override in a customization package)\nIf-never-done: customer-visible — somebody who deletes a position cannot tell which of the two definitions went\n\n## Problem\n\nA package and the environment both store a position of one name. A delete of the position that names no package removes the package's definition, and the answer does not say which one it removed.\n\n## Expected\n\n- The answer names the definition the delete removes.\n- There is a way to name the environment's own definition in the delete.\n\nRead the state on `main` first: #44052 gave positions versions per package, and other types already refuse a request that names no package where more than one holder has the name.\n\nSize: S.\nBusiness reason: a delete must not leave the administrator guessing what is left.\nDedupe: `delete position package`, `position names no package` over open and closed cards, first titles read: #44489 and #44202 only."
+}

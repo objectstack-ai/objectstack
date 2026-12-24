@@ -1,0 +1,34 @@
+{
+  "number": 44612,
+  "kind": "pull_request",
+  "title": "fix(runtime)!: switching on a webhook that names no trigger is refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-wangyibo",
+    "id": 318092878,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T06:44:57Z",
+  "updated_at": "2026-12-24T08:19:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44612",
+  "body": "Fixes #44315\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no page under `skills/**` teaches the activation switch; `content/docs/automation/webhooks.mdx` is updated here\n\n## 维护者速读\n\n- **用户能看到什么变化**：管理员打开一个没有选触发事件的 webhook 时，现在会被拒绝，并提示先选一个事件；以前显示「已启用」，但它永远不会发送。关闭、以及打开选了事件的 webhook，都和以前一样。\n- **为什么做**：保存时早就会拒绝这种 webhook，只有开关漏掉了，管理员会以为它在工作。\n- **出错会怎样**：最坏是某个能用的 webhook 打不开；已经打开的不受影响，也不改任何已存的数据，可以直接撤回。\n- **要你做什么**：批准本 PR。它让一个以前成功的请求改为被拒绝。\n\n## What changes\n\n`POST /api/v1/security/_activation/webhook/:name`, also with `?package=` and as `webhook/:ns/:name`:\n\n| Request | Before | After |\n| --- | --- | --- |\n| Switch on a webhook with no `triggers`, or an empty list | `200`, `enabled: true`, a ledger row; it never sends | `422 INVALID_METADATA`, no ledger row; `error.details.issues` holds the `webhook/without-triggers` finding, as the save answers it |\n| Switch off any webhook | `200` | `200` |\n| Switch on a webhook that names a trigger | `200` | `200` |\n\nIt holds for a webhook that an installed app ships and for any other. The message differs: for an app's webhook the fix is a new version of the app; for any other, name an event and then switch it on.\n\nThe check is in `packages/runtime/src/domains/catalog-activation-webhook.ts`. The error-code ledger and the envelope census gain one line each, because two gates ask for them. The docs page says the new answer.\n\n## Why\n\nA webhook that names no trigger never sends anything. Its save as active is refused since #44022, but the switch answered success, and only the server log said that the webhook never fires.\n\n## Tests\n\n- `catalog-activation-webhook-triggers.test.ts`: both kinds of package, the three addresses, no row written, off still allowed.\n- `webhook-activation-without-trigger.dogfood.test.ts`: the same through a booted stack.\n- Run locally on the same two code commits before they were pushed: the four activation test files, 166 passed; the dogfood file, 2 passed; the error-code ledger, 27 passed. `check:docs` is in sync. On `83d9efe98`, CI ran the three test files of this diff five times each, and all passed. The commit after it changes one sentence of the docs.\n\n## Acceptance notes\n\n- A webhook that is already on without a trigger stays as it is stored, and still never sends.\n- `OS_ALLOW_UNLINTED_METADATA_WRITES=1` does not open this door.\n- Seen, not changed: comments in `webhook.zod.ts` and `declared-webhooks.ts` still say that the row overrides `isActive` either way.\n- Shared files: the holders of #44246, #43185 and #44188 agreed to the ledger and census lines (8017197122, 8017219101, 8017235339).\n\n## Verification\n\nRead `catalog-activation-webhook.ts` first, then the dogfood file.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran. (`pnpm lint` is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. The changeset carries both declaration lines, as above.\n- [x] 6. `packages/spec` touched: its generated artifacts are in sync.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is in Chinese, as the fleet's rule asks.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgYToFfWhJko5d9J8R\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R -->\n"
+}

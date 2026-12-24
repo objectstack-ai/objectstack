@@ -1,0 +1,34 @@
+{
+  "number": 44574,
+  "kind": "issue",
+  "title": "Studio: flow status, publish history, sharing rules and other reads still fail at once while the system wakes up",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T05:31:38Z",
+  "updated_at": "2026-12-24T07:58:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44574",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ② a finding with named locations · Source: fleet (review 8022014207 of PR #44559, card #44401)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: read in source by the developer of #44401; not driven in a running console.\nIf-never-done: ux-paper-cut: while a system wakes up, these parts of Studio show an error or stay empty until they are opened again, beside a notice that says the system is starting.\n\n## 维护者速读\n- 是什么：系统休眠后被唤醒时，「应用搭建」里还有一批读取不会等待，会马上报错或显示为空，例如流程开关状态、流程运行记录、发布历史、共享规则。\n- 影响：要重新打开那一处才正常；数据不受影响。\n- 要你做什么：无，等分诊定级。\n\n## What happens\n#44285 and #44401 let the reads of `MetadataClient`, the package list, customizations and the deployment notice wait for a starting system. The reads below have a fetch of their own that goes past the adapter, so they fail at the first 503:\n\n| Read | File |\n|:---|:---|\n| flow states (`/api/v1/automation/_status`) | `AutomationsPillar.tsx` |\n| a flow's runs | `FlowRunsPanel.tsx` |\n| node types and connectors | `useFlowNodePalette.ts`, `connector-input-fields.ts`, `FlowReferenceField.tsx` |\n| the switches of packaged actions and flows | `catalog-activation.ts` |\n| publish history | `preview/commitHistory.ts` |\n| suggested access | `suggestedBindingsApi.ts` |\n| sharing rules | `sharing-rule-catalog.ts` |\n| agent runs | `agent-run-api.ts`, `agent-batch-api.ts` |\n| the page preview's sample record | `PagePreview.tsx` |\n| datasources | `DatasourceResourcePage.tsx`, `external/api.ts` |\n| knowledge index state | `knowledgeRetrieval.ts` |\n| a package's access count | `packageAccessCensus.tsx` |\n\n## Done when\n- Each read above goes through the console's shared fetch (`consoleApiFetch()` in `metadataClientFactory.ts`, from PR #44559), so it waits as the others do; no second loop and no second rule.\n- A write in these files is still sent once.\n- After the wait has run out, Retry reads them again, or the card says for which of them it does not.\n- A test per file that is red first.\n\nDedupe: `starting system 503 Studio reads`, `consoleApiFetch`, `automation _status starting` (is:issue): #44401 and #44285, whose scope leaves these out.\n\nBlocked-by: #44401"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 44623,
+  "kind": "issue",
+  "title": "A stored form of a shipped name, bound to another app, is answered at the public address for a booted app and not for an installed one",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T07:23:22Z",
+  "updated_at": "2026-12-24T08:19:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44623",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `BORROWED_ENVELOPE_DECLINED_TYPES`, `packages/metadata-protocol/src/protocol-package-bindings.ts`; reach: an app's public form address) · Source: fleet (found while building #43916)\nGrade (proposed): area:package · Bug · needs two apps and a stored form of one name · rare → priority:p3\nRelated: #43916\nIf-never-done: customer-visible — the same two apps answer one address in two ways, by how the first one arrived\n\n## What happens\n\nBeside an app that ships a form, a stored form of the name bound to another app is answered at the app's public address when the app came in the booted artifact, and is not when the app was installed on the running server.\n\n## Expected\n\nOne rule must hold for both.\n\nSize: S. Read PR #44438 first: it changes the same address for a stored form bound to no package.\nBusiness reason: an app behaves the same whether it is started with the server or installed later.\nReader: the seat that claims the next card on public forms.\nDedupe: searched (REST search, is:issue, open and closed) `BORROWED_ENVELOPE_DECLINED_TYPES` and `stored form public address booted installed app`; only #43916 is near, and it is about a stored form bound to no package.\n\n**Dedupe words:** BORROWED_ENVELOPE_DECLINED_TYPES, stored form, public address, booted artifact, installed app"
+}

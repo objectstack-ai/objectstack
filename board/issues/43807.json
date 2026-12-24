@@ -2,8 +2,8 @@
   "number": 43807,
   "kind": "issue",
   "title": "A flow screen that holds only text stops and waits by default",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:workflow",
     "domain:server",
     "enhancement",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T07:07:35Z",
-  "updated_at": "2026-12-24T02:16:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T04:27:32Z",
+  "closed_at": "2026-12-24T04:26:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43807",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `packages/services/service-automation/src/builtin/screen-nodes.ts` (`wantsPause = cfg.waitForInput === true || (hasFields && cfg.waitForInput !== false)`; the same rule again where screens are counted) and the setting's label and help in Studio; reach: measured by hand in the running console) · Source: maintainer, in the seat's direct chat on 2026-12-23, after the design and the mockups were discussed: 「都按建议，立卡」\nGrade (proposed): area:workflow · Feature → priority:p2\nIf-never-done: customer-visible: a confirmation the author wrote is never shown and the data is saved\nRelated: #15705 (closed; its ruling stays: a screen the caller already answered does not pause).\n\n_Measured on 2026-12-22 and 2026-12-23, local build of `main` 69ac64eb76, Chinese interface. The code was read on `origin/main` b9259687ad._\n\n## What happens\n\n- A flow asks for the hours of a visit, then has a screen \"确认一下\" (\"Please confirm\") with the text \"用时 2 小时，保存吗？\" (\"2 hours. Save?\") and no field, then saves.\n- Unless the author finds and ticks \"等待输入\" (\"Wait for input\"), the confirm screen is never shown and the record is saved. Nothing warns the author.\n- The help text explains it as \"服务端直通\" (\"server pass-through\"), which an author who is not a developer cannot read.\n\n## Expected\n\nA screen with a title or a text is shown, and the flow waits for the user. An author who wants it skipped says so.\n\n## Direction\n\nRuled 2026-12-23 on the mockup. Now: https://raw.githubusercontent.com/objectstack-ai/objectstack/275300b5701e7224985f687b152a73a84efd0646/design-20261223/flow-page-now.jpg · Proposed: https://raw.githubusercontent.com/objectstack-ai/objectstack/275300b5701e7224985f687b152a73a84efd0646/design-20261223/flow-page-proposed.jpg.\n- With no field and no `waitForInput`, a screen with a title or a text pauses. `waitForInput: false` still skips it. Screens with fields are unchanged.\n- It applies to runs that a person started from the interface. A run with no person behind it (record change, schedule, webhook) keeps passing through, so that no run hangs.\n- It applies to existing flows too: a screen somebody wrote was meant to be read. Name it in the upgrade notes with the way back.\n- A headless caller (`run_action` over MCP) needs a stated answer: it must not be left with a run that it cannot resume. Settle it in the card and write the rule in `content/docs/automation/flows.mdx`.\n- In Studio the setting reads \"停下来等用户确认\" (\"Stop for the user to confirm\"), ticked by default, with the help \"默认开启。关闭后，只有文字的页面会直接跳过，用户看不到。\" (\"On by default. When off, a text-only page is skipped and the user never sees it.\").\n- Step counts (`stepCount`) must count such a screen. A Back button is not part of this card.\n\n## Re-check\n\nThe flow above without the setting: the confirm screen shows, Cancel saves nothing. With `false`: skipped. The same flow started by a record change ends without waiting. Through MCP: the documented answer. Count \"Step 2 of 2\" on the confirm screen.\n\nSize: S to M.\nBusiness reason: authors write a confirmation to prevent mistakes, and the platform drops it in silence.\nReader: the seat that takes area:workflow cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `flow message screen skipped waitForInput default`: 4 hits, first five titles read, none covers this.\n\n**Dedupe words:** message-only screen skipped, waitForInput default, confirm screen not shown, screen node pass-through"

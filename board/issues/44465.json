@@ -1,0 +1,33 @@
+{
+  "number": 44465,
+  "kind": "issue",
+  "title": "\"Validate data\" in the import reports errors for rows that the import then saves, because the check runs no hooks",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T02:24:46Z",
+  "updated_at": "2026-12-24T08:13:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44465",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, measured on published 19.0.0 in a browser in its card 11)\n\n**Today.** Opening stock is imported into document lines. The unit may stay empty, because a `beforeInsert` hook fills in the item's base unit. **Validate data** says \"Insert … was REFUSED … unit code field 'unit' is blank\", and the button changes to \"Import 1 Row\". The import itself saves both rows.\n\n**On main, read by the seat, not run.** The preview runs no write hook, and `packages/objectql/src/engine-validate.ts` says so in its comments. So it judges a record that is never written, and it reports the verdict as a refusal. A hook may also call out or write other records, so running it in a preview is not free of effects.\n\n**Asked.** The check does not call a row refused when the app may still fill the field. Two ways, for the developer to weigh:\n1. For an object with a `before` hook on the write, a blank required value is reported as \"the app may fill this when the row is saved\", and the row is not counted as refused.\n2. The preview runs the `before` hooks with their writes and calls held back.\n\n**Who is helped.** Everyone who checks before a large import. Today a careful user is told to correct rows that are right, or imports only a part of the file.\n\n**If never done.** People who use an app with such hooks learn to ignore the check, also where it is right.\n\n**Acceptance.** An object whose hook fills a required field: Validate data does not count a row without it as refused, and the button still offers every row. An object without such a hook reports the blank as today. Nothing is written or sent by the check.\n\n**Acts on it.** A developer of `packages/objectql` and `packages/rest`.\n\nDedupe: searched issues, closed included, for \"import dryRun beforeInsert\", \"import validate data\", \"import preview hooks refused\". #25062 (closed) is another difference between the dry run and the write, #44369 (open) is the hidden reason of a refused unit."
+}

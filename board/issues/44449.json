@@ -2,8 +2,8 @@
   "number": 44449,
   "kind": "issue",
   "title": "feat(plugin-security,plugin-auth): a customer's field on Users is written by administrators and read by the person on their own row",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,23 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:blocked",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-24T01:55:41Z",
-  "updated_at": "2026-12-24T02:18:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T06:10:42Z",
+  "closed_at": "2026-12-24T06:10:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44449",
-  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — Yibo Wang (os-wangyibo), 2026-12-24T00:01Z, a tap on 「开始，存进组织定制」, recorded as 8013899317 on #42761. ⛔ Not a claim.\nParent: #38172 · interface stage · card S3. Analysis: 8016685861 on #42761; \"question N\" and N1 to N6 below are its own. Rulings on the fields: #42783.\nDedupe: cut from the table of #38172, which held this work as a row without a card; the searches on #42766 and #42783 of 2026-12-22 stand.\nGrade: area:package · Feature · p3 (the topic's grade; no named customer) · read at `origin/main` `b03b3a54`, nothing run; sizes are estimates\nIf-never-done: customer-visible — without it every person could edit their own employee number and read everybody else's\nBlocked-by: #44446\n\n- **Files:** new `packages/plugins/plugin-auth/src/customer-added-fields.ts` and test; `packages/plugins/plugin-auth/src/identity-write-guard.ts:233`; `packages/plugins/plugin-security/src/objects/default-permission-sets.ts` (the two-spelling pattern at `:291`); `packages/plugins/plugin-security/src/permission-evaluator.ts:700-756` (the derivation at the resolver); pin tests in the existing harness files of both plugins.\n- **Scope:** the recommended mechanism of question 4. No new permission key, no field attribute.\n- **Acceptance:**\n  - A member reads `employee_no__c` on their own row.\n  - A member's write of it on their own row is refused or dropped and reported, and the user page draws it read-only.\n  - A platform administrator and an organization administrator write it on another person's row.\n  - After a permission set that names the field editable is assigned, that member can write it.\n  - Per N2: a member does not read the field on a colleague's row, and a filter on it is refused for them.\n  - Negative: a developer's field (from a code package) behaves as before the PR.\n  - Negative: the field of a disabled or deleted extension opens nothing.\n  - Negative: the platform's `Admin` group is still withheld.\n- **Domain:** server. **Clause-②:** yes (the default access of a stored field changes from open to restricted; a narrowing of nothing that could exist before). **Metadata-protocol:** none. **Size:** M, 1 PR. **Governed:** no, but security review and contract review are owed; a narrowing would go to the seat.\n\nLine numbers are at `b03b3a54`; the builder reads them again on `main`."
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — Yibo Wang (os-wangyibo), 2026-12-24T00:01Z, a tap on 「开始，存进组织定制」, recorded as 8013899317 on #42761. ⛔ Not a claim.\nParent: #38172 · interface stage · card S3. Analysis: 8016685861 on #42761; \"question N\" and N1 to N6 below are its own. Rulings on the fields: #42783; who reads them: 8018737222 there.\nDedupe: cut from the table of #38172, which held this work as a row without a card; the searches on #42766 and #42783 of 2026-12-22 stand.\nGrade: area:package · Feature · p3 (the topic's grade; no named customer) · read at `origin/main` `b03b3a54`, nothing run; sizes are estimates\nIf-never-done: customer-visible — without it every person could edit their own employee number\nBlocked-by: #44446\n\n- **Files:** new `packages/plugins/plugin-auth/src/customer-added-fields.ts` and test; `packages/plugins/plugin-auth/src/identity-write-guard.ts:233`; `packages/plugins/plugin-security/src/objects/default-permission-sets.ts` (the two-spelling pattern at `:291`); `packages/plugins/plugin-security/src/permission-evaluator.ts:729-774` at `61343a31c` (the derivation at the resolver); pin tests in the existing harness files of both plugins.\n- **Scope:** the recommended mechanism of question 4. No new permission key, no field attribute.\n- **Acceptance:**\n  - A member reads `employee_no__c` on their own row.\n  - A member's write of it on their own row is refused or dropped and reported, and the user page draws it read-only.\n  - A platform administrator writes it on another person's row. An organization administrator does not, unless a set grants them the edit of that row and names the field.\n  - After a permission set that names the field editable is assigned, that member can write it.\n  - Ruled 「同事都能看到」 (8018737222): a member reads the field on every row of Users that they may read. After a permission set closes the field, neither the colleague nor the person reads it.\n  - The entry is derived for every shipped set that lets a person edit their own row, `external_default` included. Nothing is derived on Organizations.\n  - The PR says what the permission-set editor, the access-impact preview and the upgrade reports show for a derived entry: they read a set's stored body, not the resolver.\n  - Negative: a developer's field (from a code package) behaves as before the PR.\n  - Negative: the field of a disabled or deleted extension opens nothing.\n  - Negative: the platform's `Admin` group is still withheld.\n- **Domain:** server. **Clause-②:** yes (the default access of a stored field changes from open to restricted; a narrowing of nothing that could exist before). **Metadata-protocol:** none. **Size:** M, 1 PR. **Governed:** no, but security review and contract review are owed; a narrowing would go to the seat.\n\nLine numbers are at `b03b3a54`; the builder reads them again on `main`.\n"
 }

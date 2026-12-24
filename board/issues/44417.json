@@ -2,8 +2,8 @@
   "number": 44417,
   "kind": "issue",
   "title": "A record page's link action pressed before the record has loaded opens an address without the record's id",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-24T00:41:13Z",
-  "updated_at": "2026-12-24T01:34:46Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T04:47:40Z",
+  "closed_at": "2026-12-24T04:36:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44417",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:ux · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, measured on published 19.0.0 in a browser in its card 9)\n\n**Today.** A record header action has `type: 'url'` and a target with `${ctx.recordId}` that opens a page for this record. Pressed as soon as the button is there, it opens `…/record/page/PAGE` without the id, and the user reads \"Page not found\". It happened in 9 of 12 runs of a browser test that clicks at once, and in 0 of 8 that waited until the lines were shown.\n\n**On main, read by the seat.** `ui/packages/app-shell/src/views/RecordDetailView.tsx` gives its `ActionProvider` the context `{ record: pageRecord || {}, objectName, … }` and no `recordId`. `ActionRunner.ts` in `ui/packages/core` answers `ctx.recordId` with `context.record?.id ?? context.recordId`. So until the record is loaded the id is empty, although the page knows it from its own address (`pureRecordId`).\n\n**Asked.** `ctx.recordId` is the page's id from the first moment. A target that reads `${ctx.record.FIELD}` needs the loaded record: until then the button is disabled, or the click says why nothing opens. An empty value never becomes part of an address.\n\n**Who is helped.** Everyone on a slow connection or a phone, with every action that opens a slip, a count sheet or another page for a record.\n\n**If never done.** The first click on a fresh page now and then leads to \"Page not found\", and the user thinks that the document is missing.\n\n**Acceptance.** With the record's request held back, a click on such an action opens the right address. A target with `${ctx.record.FIELD}` does not open a wrong one. A test covers both.\n\n**Acts on it.** A developer of `ui/packages/app-shell`.\n\nDedupe: searched issues, closed included, for \"url action recordId\", \"action before record loaded\", \"url action undefined\". #28995 (closed) was the same empty value on a list row; #26722 (closed) was an api target."

@@ -1,0 +1,31 @@
+{
+  "number": 44545,
+  "kind": "issue",
+  "title": "console: a save whose answer is lost is confirmed, not saved twice, and a busy or refused save says what to do",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T04:50:14Z",
+  "updated_at": "2026-12-24T05:25:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44545",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ④ · Child of topic #32500 · Source: topic, milestone M4 (the maintainer approved the design and its task list on 2026-12-23).\nType: Feature · area:ux\nBlocked-by: #44544\n\n## Problem\nA person saves an order, the connection drops, and the form shows an error. Pressing Save again can create the order twice. On hosted environments a save can also be refused because others are saving, and today's console has no words for it.\n\n## Expected\n- One key per form, kept until a save is confirmed, also when the person edits after an unconfirmed save. If the first save had not landed, the edited one is stored. If it had, the server answers 422 and the form says that the document was saved and offers to open it.\n- **The console repeats a save by itself only when discovery answers `idempotentBatch: true` and the save went through `/batch`**, never on the row-by-row path. Then: one repeat with the same key after a lost connection or a 5xx without a code, showing \"Confirming whether it was saved\".\n- Still unknown: the form stays filled, with a message and a \"Check again\" button.\n- `ERR_TRANSACTION_BUSY`: one repeat after `retryAfterSeconds`, then \"Others are saving, please try again in a moment\". `ERR_TRANSACTION_TIME_LIMIT`: \"Too large to save in one go; nothing was saved\".\n- A 501 from a server that had declared the capability makes the console read discovery again.\n- Every caller of `batchTransaction` is covered: master-detail forms, `RelatedList`, `LineItemsPanel`, `MembersTab`, `PersonalExceptionsSection`. Where one gets no key, the change says why.\n- Texts in all shipped locales. Screenshots of the confirming, unconfirmed, busy and already-saved states, on desktop and phone.\n\n## Acceptance\n- A test that drops the answer after the server stored the order: one order, and the form ends as saved.\n- The same against a server without `idempotentBatch`: no automatic repeat.\n- Edit after an unconfirmed save, both ways (landed and not): one document.\n\n## Files\n`ui/packages/data-objectstack/src/index.ts` (`batchTransaction`), `ui/packages/plugin-form`, `ui/packages/plugin-detail/src/RelatedList.tsx`, the locale files.\n\nDedupe: none open for a repeated save. objectui#2693 decided when the console may fall back to row by row.\nReader: whoever enters documents on a hosted environment, and the staging acceptance of this topic."
+}

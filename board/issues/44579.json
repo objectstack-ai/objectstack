@@ -1,0 +1,37 @@
+{
+  "number": 44579,
+  "kind": "pull_request",
+  "title": "fix(ui): in Arabic, the controls inside an input box stand at the end of the text",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T05:38:59Z",
+  "updated_at": "2026-12-24T07:00:39Z",
+  "closed_at": "2026-12-24T07:00:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T07:00:37Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44579",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D3tMSiBJMM8nsfoRRTAMpeE)_\n\nPart of #44399\n\nClause-②: no\nMetadata-protocol: none\nImplemented-by: `claude/project-thread-h7cf9r`\n\n## 维护者速读\n- 用户能看到什么变化：界面语言是阿拉伯语时，长文本框的全屏按钮和字数不再盖住开头几个字，移到文字结束的那一边；密码的眼睛、百分号和日期按钮也移到那一边，不再挡在文字前面；货币符号和搜索的放大镜移到开始阅读的那一边。\n- 为什么做：这些位置写死了左右，阿拉伯语从右往左写，全屏按钮正好压在第一个词上，其他按钮站在了文字前面。\n- 出错会怎样：只影响显示，可以直接撤回；英语界面 16 张截图改前改后逐像素相同。\n- 要你做什么：无\n\n## What changes\n\nThe second of the card's points: input boxes. Tables are #44526; arrows follow in their own pull request.\n\n| Place | Before, in Arabic | After |\n|:--|:--|:--|\n| Full-screen button and character counter of a long text or a rich text | over the first letters | at the end of the box |\n| Eye of a password, percent sign, buttons of a date, a time, a variable, an object picker | at the start; the text begins after them | at the end |\n| Sign of a currency, in a form and in a grid of line items | at the far end | before the number, with room for it |\n| Magnifier of a search box, icons of the branding editor and the field samples | at the far end | where the reading begins |\n| Placeholder of an empty rich text | on the left | on the right |\n\nControl and padding turn together, always as a pair (`end-*` with `pe-*`, `start-*` with `ps-*`).\n\n**The currency sign** was a span with `dir=\"auto\"`. `start-3` is read from the element's own direction, so with `US$` it would have stayed on the left. The span now takes the page's direction and the sign stands in a `<bdi>` inside it. `adornmentInset.ts` measures the sign's reach from the side the page is read from.\n\nLeft for a later part, because another change holds the file: `ResourceListPage.tsx`, `studio-tokens.ts`, `StudioRail.tsx`, `MarketplacePage.tsx`, `ViewColumnPanes.tsx`, `SearchResultsPage.tsx`, `PackagesPage.tsx`, `DesignModeMenu.tsx`, `ManageViewsDialog.tsx`, `ApprovalsInboxPage.tsx`, `LookupField.tsx`, `ListView.tsx`, `conditions/FieldList.tsx`.\n\n## Tests\n\n- `inputControlsReadingDirection-44399.test.ts`: 35 files hold no control and no padding fixed to the left or right.\n- `CurrencyField.symbol.test.tsx`: the sign is measured from the right in a right-to-left page, and stands in a `<bdi>` inside a span without a direction of its own.\n- Three more test files and the browser test `form-controls-phone-touch.spec.ts` follow the new spelling. `form-fullscreen-textarea-readonly-disabled` also loads one module up front, as `check:test-source-alias` asks of an edited test.\n\n<details><summary>Local runs</summary>\n\n- The 183 test files that load a changed file: 3248 tests pass. Type check of `components` and `fields`, ESLint on the changed files: pass. The full suites and the other type checks are left to the checks here.\n- Derived gates: 40 of 46 passed at first; `check:test-source-alias` passes after the import above. `check-empty-changeset --correction-only` exits 1, as on every pull request that is not a correction. Left to the checks here: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `vitest run scripts/`.\n\n</details>\n\n## Screenshots\n\nA page that draws the shipped components with Arabic and English text, before and after, 8 scenes at 390 and 1280 px. Files are in the project folder, `seat-39410-12-22/card-44399/shots/part2-inputs/`: `ar-1280-fields.png`, `ar-1280-pages.png`, the same at 390, and the same four in English.\n\nAll 16 English pictures are the same before and after, byte for byte.\n\n## Acceptance notes\n\n- A line of text that fills the box can still run under the full-screen button of `TextAreaField` and the HTML field, and a long last line under the counter. English does the same today, at its own end; not changed here.\n- The browser test file is outside the claimed list; it holds the class names this change respells.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyHxnSCr8bPKxkMHeg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyHxnSCr8bPKxkMHeg -->\n"
+}

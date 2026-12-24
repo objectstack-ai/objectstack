@@ -1,0 +1,33 @@
+{
+  "number": 44510,
+  "kind": "issue",
+  "title": "security/explain answers \"not visible\" for an update that the PATCH admits: an external member with a row rule on an owned public_read_write object",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T03:57:03Z",
+  "updated_at": "2026-12-24T04:23:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44510",
+  "body": "security@sunhaolin · sunhaolin · session_017xRBcVxp7LuR1qnLfsFBU1\n\nFiling gate: ① a product defect with a repro · Source: fleet · Dedupe: `\"security/explain\" update visible`, `explain external member` over open and closed cards, first page of each read. Same class, closed: #24647, #19963.\nGrade: area:data · Bug · p3 (the explanation says less than the door gives; it opens nothing and refuses nothing at the door)\nIf-never-done: customer-visible — a consumer that hides Edit by the explanation hides it from an external member who may edit the record\nreach: `GET` and `POST /security/explain` with a record id, measured on a real boot by the developer of #44503; also there without that change\n\n**Rule:** the record verdict of an explanation is what the data door answers.\n\n**Repro**\n\n1. An object with an owner and `sharingModel: 'public_read_write'`.\n2. An external member whose permission set has `allowEdit` on it and a row rule with `operation: 'select'` that matches a record they do not own.\n3. `POST /security/explain` with `operation: 'update'` and that record's id answers `record.visible: false`.\n4. `PATCH` of the same record by the same person answers `200`. Expected in step 3: `visible: true`.\n\n`private`, `public_read` and `delete` agree with the door.\n\n**Where:** by reading, `owdForPrincipal` and the write probe of `packages/plugins/plugin-security/src/explain-engine.ts`: whether the row rule speaks is asked for the operation explained, and the door's own stamp is asked otherwise. Not traced.\n\n**Acceptance**\n\n- Explain and `PATCH` agree for the case above, and `private`, `public_read` and `delete` stay as they are.\n- A test drives both the explanation and the door for each sharing model.\n- Do it after #44503 has merged, because that pull request changes the same lines.\n\n**Domain:** server. **Clause-②:** no. **Size:** S, 1 PR."
+}

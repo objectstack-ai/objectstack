@@ -1,0 +1,32 @@
+{
+  "number": 44479,
+  "kind": "issue",
+  "title": "A plugin driver on a managed datasource sorts option fields by stored code, not the declared order",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T02:50:04Z",
+  "updated_at": "2026-12-24T03:26:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44479",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ② (gap named by the contract review of PR #44470, #43735 part B)\nSource: PR #44470 contract review 8018113516, S1\nIf-never-done: wrong-data — a list on such a driver shows option values in stored-code order while the docs promise the declared order\n\n## 维护者速读\n- **问题**：#43735 之后，选项字段按定义顺序排序。外部数据源（external）经引擎兜底排序，没问题；但非 OData 的插件驱动挂在「托管」数据源上时，引擎不兜底，驱动又不懂排名，结果仍按存储值排，而且不报错。\n- **做完的判据**：驱动契约写明「收到排名就必须照排，做不到就拒绝」，并有一条一致性用例。\n\n## What\nAfter #43735 (PR #44470) the engine puts each sorted option field's declared codes on the query under a `Symbol.for` key. The built-in drivers rank by it, OData refuses on a managed datasource, and every driver behind the external-driver floor gets the declared order in memory. A third-party plugin driver on a managed datasource is in none of those groups: it ignores the key and sorts by stored code, silently.\n\n## Direction\nAdd the rank to the driver contract: a driver must either honour the option order or refuse the sort (as driver-odata does with `INVALID_SORT`). Add a conformance case for it.\n\nBlocked-by: #43735"
+}

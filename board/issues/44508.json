@@ -1,0 +1,37 @@
+{
+  "number": 44508,
+  "kind": "pull_request",
+  "title": "fix(plugin-sharing): a malformed share-link request answers 400 and names the key, not 500",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T03:54:50Z",
+  "updated_at": "2026-12-24T05:08:05Z",
+  "closed_at": "2026-12-24T05:08:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T05:08:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44508",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nRefs #42847\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：创建分享链接时，如果请求写错（标签太长、邮箱名单或记录编号的格式不对），现在会告诉调用方错在哪一项，以前只说服务器内部错误。\n- **为什么做**：这是 19.1.0 发版测试收集到的小缺陷，调用方以前分不清是自己写错还是服务器坏了。\n- **出错会怎样**：以前能创建成功的链接现在照样能创建，有问题可直接撤回。\n- **要你做什么**：无。\n\n## What changes\n\n`POST /api/v1/share-links` answered `500 INTERNAL` \"Failed to create link\" to four mistakes in the request. Each now answers `400 VALIDATION_FAILED`, names the key, and creates nothing:\n\n- `emailAllowlist` sent as a string, or as a list holding something other than strings. It threw inside the service.\n- `label` over 200 characters. The bound is read from the `sys_share_link` object, not written a second time.\n- `label` sent as an object or a list.\n- `recordId` sent as an object or a list. An operator object such as `{\"$ne\": null}` reached the record read as a condition and matched a row; only the insert then refused it.\n\nThe engine's record validator refused the last three at the insert. That insert is the platform's own write, so the route could only answer it as a server fault. The three checks sit in `createLink` beside those for `redactFields` and `password`, so both mounts of the route get them. They run after the sharing policy, so an object that does not allow link sharing still answers 422 first.\n\nRead first: `emailAllowlistShape` in `packages/plugins/plugin-sharing/src/share-link-service.ts`. It decides what counts as a list with content.\n\n## Tests\n\n`share-link-create-shape.test.ts` (new) sends requests through the mounted route, on a real engine and SQLite. Seven malformed requests answer 400, the message says how long a label may be, and a closed object still answers 422. Six requests that worked before still store the same row. Against the service file of main `f3ed39f2`, 8 of the 15 cases fail; here all 15 pass.\n\n## Acceptance notes\n\n- The fifth mistake the card names, a number password, already answered 400 on main (#43506).\n- `emailAllowlist` sent as an object still answers 201 and the value is dropped. Refusing it would refuse a request that is accepted today, so it goes with the sharing-rule part of the card.\n- The card asks whether the admin's 403 on `list-user-sessions` and `revoke-user-sessions` is intended. It is: #9969 decided it, and `admin-platform-admin-standing.dogfood.test.ts` pins it. That line can be ticked.\n- Left on the card: sharing rules that name something unknown, the import with an unknown `includeColumns`, and the two registry log lines.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-sharing exec vitest run src/share-link-create-shape.test.ts`, expect 15 passed.\n\nAt `47645de8`:\n\n- The share files of `plugin-sharing`: 397 passed, 11 skipped, 19 files. The rest of that package is left to CI.\n- `tsc` on `plugin-sharing` and `eslint` on the two source files: exit 0.\n- 55 repository checks derived for these paths, self-tests left out: 49 exit 0. `check-empty-changeset --correction-only` does not apply here.\n- NOT MEASURED: `check:dual-build-cjs-loads` and `check:i18n`, reason: they need packages this container has not built. `check-comment-mask-corpus`, `check:query-options-erasure` and `check:type-check-debt`, reason: stopped at 150 s.\n- MySQL and PostgreSQL were not run; the checks do not reach the database.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHADfR7UvEB111pVexX\n"
+}
