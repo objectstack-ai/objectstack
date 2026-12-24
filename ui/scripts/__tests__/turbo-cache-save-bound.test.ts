@@ -322,7 +322,7 @@ describe('root ci.yml: Live E2E UI gives a machine too slow to build one replace
   const NOT_STOPPED = "steps.build.outputs.over_limit != 'true'";
   const build = first.steps.find((s) => s.name === LIVE_BUILD) as Step;
 
-  let dir = '';
+  let dir: string;
   beforeAll(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'live-e2e-ui-'));
   });
