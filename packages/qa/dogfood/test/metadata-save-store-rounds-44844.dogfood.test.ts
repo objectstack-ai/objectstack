@@ -199,7 +199,7 @@ const insideBlock = (frames: Frame[]) => frames.some((f) => f.fn === 'retireOver
  */
 const GROUPS: ReadonlyArray<readonly [group: string, frame: RegExp | undefined, sql?: RegExp]> = [
   ['audit and activity rows', /^(?:Object\.)?writeAudit\b/],
-  ['who is asking (grants, organization)', /resolveUserAuthzGrants|readRequestSession/],
+  ['who is asking (grants, organization)', /resolveUserAuthzGrants|readRequestSession|findOneRow/],
   ['settings', /SettingsService\./],
   ['protection audit row (sys_metadata_audit)', /recordMetadataAudit/],
   ['consumer: schema sync', /syncRegisteredSchemas/],
@@ -303,11 +303,12 @@ const scheduledApp = (count: number) => ({
 
 describe('the store rounds of a metadata save on a hosted environment', () => {
   const dir = mkdtempSync(join(tmpdir(), 'os-store-rounds-'));
-  let kernel: ObjectKernel;
-  let client: ReturnType<typeof recordingClient>;
-  let token: string;
+  const file = join(dir, 'remote.db');
+  let stop: (() => Promise<void>) | undefined;
+  let token = '';
+  const secretKey = randomBytes(32);
   const lists: Record<string, Row[]> = {};
-  const nodeEnv = process.env.NODE_ENV;
+  const env = { NODE_ENV: process.env.NODE_ENV, OS_HOME: process.env.OS_HOME };
   const stackLimit = Error.stackTraceLimit;
 
   type App = { request(input: string, init?: RequestInit): Promise<Response> };
@@ -324,8 +325,8 @@ describe('the store rounds of a metadata save on a hosted environment', () => {
   async function record(name: string, method: string, path: string, body?: unknown, headers?: Record<string, string>) {
     const recording: Recording = { sent: [], responded: false };
     const res = await request.run(recording, () => call(method, path, body, { 'X-OS-Debug-Timing': 'json', ...headers }));
-    const text = await res.text();
     recording.responded = true;
+    const text = await res.text();
     expect([200, 201], `${name}: ${text}`).toContain(res.status);
     for (let seen = -1; seen !== recording.sent.length;) {
       seen = recording.sent.length;
@@ -339,11 +340,15 @@ describe('the store rounds of a metadata save on a hosted environment', () => {
     return JSON.parse(text) as Record<string, any>;
   }
 
-  beforeAll(async () => {
-    process.env.NODE_ENV = 'development';
-    Error.stackTraceLimit = 200;
-    client = recordingClient(join(dir, 'remote.db'));
-    kernel = new ObjectKernel({ logger: { level: 'warn' }, gracefulShutdown: false });
+  /** One kernel over the database file, signed in as the administrator. */
+  async function boot() {
+    const client = recordingClient(file);
+    const kernel = new ObjectKernel({ logger: { level: 'warn' }, gracefulShutdown: false });
+    stop = async () => {
+      stop = undefined;
+      if (kernel.getState() === 'running') await kernel.shutdown();
+      client.close();
+    };
     let context!: PluginContext;
     const driver = new TursoDriver({ url: 'libsql://save-rounds.example.turso.io', client: client as never });
     const plugins: unknown[] = [
@@ -366,7 +371,7 @@ describe('the store rounds of a metadata save on a hosted environment', () => {
       new ScheduleTriggerPlugin(),
       new TimeRelativeTriggerPlugin(),
       new ApiTriggerPlugin(),
-      new SettingsServicePlugin({ cryptoProvider: new LocalCryptoProvider({ key: randomBytes(32) }) }),
+      new SettingsServicePlugin({ cryptoProvider: new LocalCryptoProvider({ key: secretKey }) }),
       new CacheServicePlugin(),
       new StorageServicePlugin(),
       new EmailServicePlugin(),
@@ -387,10 +392,23 @@ describe('the store rounds of a metadata save on a hosted environment', () => {
     const signedIn = await call('POST', '/auth/sign-in/email', ADMIN);
     expect(signedIn.status, await signedIn.clone().text()).toBe(200);
     token = ((await signedIn.json()) as { token: string }).token;
+  }
+
+  beforeAll(async () => {
+    process.env.NODE_ENV = 'development';
+    process.env.OS_HOME = dir;
+    Error.stackTraceLimit = 200;
+    // A hosted environment's kernel is rebuilt over a database that exists. So the
+    // first kernel makes the database and one item, and the second is the one read.
+    await boot();
     const created = await call('POST', '/packages', {
       manifest: { id: PACKAGE_ID, name: 'Store rounds', version: '1.0.0', type: 'app', scope: 'project', defaultDatasource: 'default' },
     });
     expect([200, 201], await created.clone().text()).toContain(created.status);
+    const saved = await call('PUT', `/meta/dashboard/store_rounds_before?package=${PACKAGE_ID}`, { name: 'store_rounds_before', label: 'Before', widgets: [] });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    await stop!();
+    await boot();
   }, 120_000);
 
   afterAll(async () => {
@@ -402,10 +420,11 @@ describe('the store rounds of a metadata save on a hosted environment', () => {
       }
     }
     Error.stackTraceLimit = stackLimit;
-    if (nodeEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = nodeEnv;
-    if (kernel?.getState() === 'running') await kernel.shutdown();
-    client?.close();
+    for (const [name, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await stop?.();
     rmSync(dir, { recursive: true, force: true });
   });
 
