@@ -827,6 +827,36 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     [objectSchema, predicateScope],
   );
 
+  /**
+   * The declared fields of every step that a CREATE wizard holds no value for,
+   * each with what an untouched field reads as (objectstack#44660): `false` for
+   * a two-state control, `null` for the rest. CEL throws "No such key" on a
+   * missing field, so a rule reading a field nobody touched would count as
+   * broken. The form renderer seeds its own fields for that reason (`ruleRecord`
+   * in `form.tsx`), but a step form is handed its own step only and the final
+   * gate the merged answers. Both take these, so a rule is judged as the
+   * one-page form judges it.
+   *
+   * Rules only: none of these reaches `formData` or the payload. A field on no
+   * step is not listed, as the one-page form does not seed it either. An edit
+   * wizard lists nothing: a column its read left out may hold a stored value.
+   */
+  const untouchedFields = useCallback(
+    (held: Record<string, any>): Map<string, { label?: string; reads: false | null }> => {
+      const out = new Map<string, { label?: string; reads: false | null }>();
+      if (!isCreateWizard) return out;
+      for (const section of schema.sections) {
+        for (const field of buildSectionFields(section)) {
+          if (!field?.name || field.type === 'section-divider' || held[field.name] !== undefined) continue;
+          const twoState = field.type === 'field:boolean' && !isServerOwnedValue(field, true);
+          out.set(field.name, { label: field.label, reads: twoState ? false : null });
+        }
+      }
+      return out;
+    },
+    [isCreateWizard, schema.sections, buildSectionFields],
+  );
+
   // Current section fields
   const currentSectionFields = useMemo(() => {
     if (currentStep >= 0 && currentStep < totalSteps) {
@@ -834,6 +864,13 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     }
     return [];
   }, [currentStep, totalSteps, schema.sections, buildSectionFields]);
+
+  /** The {@link untouchedFields} of the OTHER steps, for the step form's rules to read. */
+  const otherStepsUntouched = useMemo(() => {
+    const out = untouchedFields(formData);
+    for (const field of currentSectionFields) out.delete(field.name);
+    return out;
+  }, [untouchedFields, formData, currentSectionFields]);
 
   /**
    * Required fields the record does not satisfy, grouped by the STEP that
@@ -895,10 +932,13 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     ): { missing: Map<number, string[]>; faultedVisibleWhen: Map<number, string[]> } => {
       const out = new Map<number, string[]>();
       const faultedVisibleWhen = new Map<number, string[]>();
-      // The record the rules are judged on: the object's formulas computed over
-      // it (see `formulaPlan`). Emptiness is still read off `record`, the values
+      // The record the rules are judged on: the fields nobody touched read as
+      // empty (see `untouchedFields`), and the object's formulas computed over it
+      // (see `formulaPlan`). Emptiness is still read off `record`, the values
       // that are written.
-      const ruleRecord = formulaPlan ? formulaPlan.compute(record) : record;
+      const seeded = { ...record };
+      for (const [name, { reads }] of untouchedFields(record)) seeded[name] = reads;
+      const ruleRecord = formulaPlan ? formulaPlan.compute(seeded) : seeded;
       schema.sections.forEach((section, index) => {
         for (const field of buildSectionFields(section)) {
           const name = field?.name;
@@ -992,7 +1032,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       });
       return { missing: out, faultedVisibleWhen };
     },
-    [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan],
+    [schema.sections, buildSectionFields, isCreateWizard, isEditWizard, persistedRecord, predicateScope, formulaPlan, untouchedFields],
   );
 
   // Back to a fresh step 1 for the next entry — "fresh" means the same opening
@@ -1006,11 +1046,18 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   }, [objectSchema, schema, currentUserId, homeCurrency, homeTimeZone]);
 
   // Handle step data collection (merge partial data into formData)
-  const handleStepSubmit = useCallback(async (stepData: Record<string, any>) => {
+  const handleStepSubmit = useCallback(async (submitted: Record<string, any>) => {
     // objectui#11000 — Next and the final submit are disabled while the
     // affordance is closed; this is the guard for a submit that arrives
     // without them. Nothing is merged, advanced or written.
     if (closedAffordance) return;
+    // The step form opens an unset two-state control at `false`, another step's
+    // included. That one is no answer: it is neither held nor written.
+    const stepData = Object.fromEntries(
+      Object.entries(submitted).filter(
+        ([name, value]) => !(value === false && otherStepsUntouched.get(name)?.reads === false),
+      ),
+    );
     const mergedData = { ...formData, ...stepData };
     setFormData(mergedData);
     // An answer that differs from what the wizard held is unsaved input the
@@ -1265,7 +1312,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // Move to next step
       goToStep(currentStep + 1);
     }
-  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, startNextEntry, pageCreate, recordCreated]);
+  }, [closedAffordance, formData, otherStepsUntouched, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, startNextEntry, pageCreate, recordCreated]);
 
   // On a page's create wizard, one write per entry however often the button is
   // pressed (`usePageCreate`). Next writes nothing and is never held.
@@ -1390,7 +1437,19 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // Unlike the tabbed/split hosts there is no widest-section
     // fallback: wizard steps never share a viewport, so there is no
     // shared grid to size, and each step keeps its authored width.
-    fields: stepGrid.layOut(currentSectionFields, currentSection?.columns),
+    //
+    // The other steps' untouched fields follow as hidden rows: they draw nothing
+    // and carry no rule, and the form reads each as empty instead of finding no
+    // such key when a rule of this step names it (`untouchedFields`).
+    fields: [
+      ...stepGrid.layOut(currentSectionFields, currentSection?.columns),
+      ...[...otherStepsUntouched].map(([name, { label, reads }]): FormField => ({
+        name,
+        label,
+        type: reads === false ? 'checkbox' : 'input',
+        hidden: true,
+      })),
+    ],
     columns: stepGridColumns,
     ...(stepFieldContainerClass ? { fieldContainerClass: stepFieldContainerClass } : {}),
     // The authored label placement, not a hard-coded `vertical`

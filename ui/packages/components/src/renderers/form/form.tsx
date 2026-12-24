@@ -3629,7 +3629,9 @@ ComponentRegistry.register('form',
         const shownInline = new Set<string>();
         if (fieldErrors) {
           const known = fieldErrors.filter((fe) =>
-            (fields as FormFieldConfig[]).some((f) => f?.name === fe.field),
+            // A `hidden` row has no input: an error set on it could not be seen,
+            // and nothing would clear it, so it would hold every later submit.
+            (fields as FormFieldConfig[]).some((f) => f?.name === fe.field && !f.hidden),
           );
           for (const fe of known) if (fieldWrapper(fe.field)) shownInline.add(fe.field);
           for (const fe of known) {
