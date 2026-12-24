@@ -161,6 +161,15 @@ export interface RecordEditStateEntry {
   requestEnter: () => void;
 }
 
+/** Why the header's Edit is off: an upload runs while the page is out of its edit state. */
+export interface RecordEditHold {
+  /**
+   * The upload belongs to an edit that was cancelled, so no open editor says
+   * why and the page does ({@link RecordEditUploadNotice}).
+   */
+  cancelled: boolean;
+}
+
 export interface RecordEditStateControllerProps {
   /** The page is in its edit state. */
   active: boolean;
@@ -184,6 +193,12 @@ export interface RecordEditStateControllerProps {
    * meanwhile, or `null`. The header disables its Save on it (objectstack#44729).
    */
   onUploadingChange: (busyLabel: string | null) => void;
+  /**
+   * Out of the edit state, an upload started or finished: the header's Edit is
+   * off meanwhile, because entering would drop the file or let it land in the
+   * new edit (objectstack#44729).
+   */
+  onEditHeldChange: (held: RecordEditHold | null) => void;
   dataSource: any;
   objectName: string | undefined;
   recordId: string | number | null | undefined;
@@ -211,8 +226,9 @@ export interface RecordEditStateControllerProps {
  * Why the edit state's Save is off while a file uploads (objectstack#44729).
  * The page draws it where that Save is: before the header's buttons (`row`),
  * or on its own line above them in a phone's bottom bar (`bar`).
+ * `reason`: the sentence for an Edit that is off instead.
  */
-export function RecordEditUploadNotice({ face }: { face: 'row' | 'bar' }): React.ReactElement | null {
+export function RecordEditUploadNotice({ face, reason }: { face: 'row' | 'bar'; reason?: string }): React.ReactElement | null {
   const gate = useInlineEditUploadGate();
   if (!gate?.uploading) return null;
   return (
@@ -222,7 +238,7 @@ export function RecordEditUploadNotice({ face }: { face: 'row' | 'bar' }): React
       className={face === 'bar' ? 'order-first text-center' : 'min-w-32 flex-1 text-right leading-tight'}
       data-record-edit-upload-notice={face}
     >
-      <UploadInFlightNotice gate={gate} />
+      <UploadInFlightNotice gate={reason ? { ...gate, reason } : gate} />
     </div>
   );
 }
@@ -239,6 +255,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   keepEditingLabel,
   onSavingChange,
   onUploadingChange,
+  onEditHeldChange,
   dataSource,
   objectName,
   recordId,
@@ -335,6 +352,17 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
 
   useEffect(() => { onSavingChange(saving); }, [saving, onSavingChange]);
   useEffect(() => { onUploadingChange(uploadingLabel); }, [uploadingLabel, onUploadingChange]);
+  // An upload outlives the edit it was started in. One started in a field's
+  // in-place editor never had this page's session open: that editor says why.
+  const sessionOpen = active || editing;
+  const uploadOfSessionRef = useRef(false);
+  useEffect(() => {
+    if (!uploading) uploadOfSessionRef.current = false;
+    else if (sessionOpen) uploadOfSessionRef.current = true;
+    onEditHeldChange(uploading && !active
+      ? { cancelled: uploadOfSessionRef.current && !sessionOpen }
+      : null);
+  }, [uploading, active, sessionOpen, onEditHeldChange]);
 
   const draftKeys = inline ? Object.keys(inline.draft) : [];
   const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
@@ -474,8 +502,8 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     ? null
     : {
         requestEnter: () => {
-          // Entering ends an edit whose file is still uploading and drops the
-          // file; that edit is open and says to wait (objectstack#44729).
+          // Entering would drop a file still uploading, or let it land in the
+          // new edit; the header's Edit is off and says so (objectstack#44729).
           if (uploading) return;
           if (inline?.editing && Object.keys(inline.draft).length > 0) setConfirmDiscard(true);
           else enterNow();

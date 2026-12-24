@@ -3697,11 +3697,73 @@ describe('RecordDetailView.recordEditState-35599', () => {
       await pickInto(inPlace()!.querySelector('input[type="file"]')!);
       await act(async () => { pressHeader('Edit'); });
       expect(inPlace()).toHaveTextContent('Wait for the upload to finish before saving.');
+      // That editor's notice is the only one; Edit gives its own reason on itself.
+      expect(uploadNotices()).toHaveLength(1);
+      expect(headerButton('Edit')).toBeDisabled();
+      expect(headerButton('Edit')).toHaveAccessibleDescription('A file is still uploading. You can edit when it finishes.');
       expect(editor(view.container, 'showcase_line.quote')).toBeNull();
       await settle();
       await act(async () => { pressHeader('Edit'); });
       await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
       expect(view.dataSource.update.mock.calls[0].slice(0, 3)).toEqual([PARENT, RECORD_ID, { signed_copy: 'file_123' }]);
+    });
+
+    const EDIT_WAITS = 'A file is still uploading. You can edit when it finishes.';
+
+    it('after Cancel, Edit is off and the header says why until that upload ends', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+      const edit = headerButton('Edit')!;
+      expect(edit).toBeDisabled();
+      expect(edit).toHaveAccessibleDescription(EDIT_WAITS);
+      const notices = uploadNotices();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toHaveTextContent(EDIT_WAITS);
+      expect(edit.closest('[role="toolbar"]')!.firstElementChild).toContainElement(notices[0]);
+      await act(async () => { pressHeader('Edit'); });
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+
+      await settle();
+      await waitFor(() => expect(headerButton('Edit')).toBeEnabled());
+      expect(uploadNotices()).toHaveLength(0);
+      await enterEditState(view);
+      // What was typed before Cancel is gone.
+      expect(summaryInput(view.container)).not.toBeNull();
+      expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+      expect(view.dataSource.update).not.toHaveBeenCalled();
+    });
+
+    it('after Cancel on a phone, Edit in the menu is off and carries the reason', async () => {
+      vi.stubGlobal('innerWidth', 390);
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      const more = () => document.querySelector('[data-record-phone-more] button[aria-label="More actions"]');
+      const openMenu = async () => {
+        await waitFor(() => expect(more()).not.toBeNull(), { timeout: 5000 });
+        fireEvent.keyDown(more()!, { key: 'Enter' });
+        return screen.findByRole('menuitem', { name: 'Edit' });
+      };
+      fireEvent.click(await openMenu());
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      await act(async () => { fireEvent.click(headerButton('Cancel')!); });
+
+      const held = await openMenu();
+      expect(held).toHaveAttribute('aria-disabled', 'true');
+      expect(within(held).getByText(EDIT_WAITS)).toBeVisible();
+      fireEvent.click(held);
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+
+      await settle();
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit' })).not.toHaveAttribute('aria-disabled'));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await waitFor(() => expect(editor(view.container, 'showcase_line.quote')).not.toBeNull(), { timeout: 5000 });
     });
   });
 

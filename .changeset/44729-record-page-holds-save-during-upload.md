@@ -4,6 +4,7 @@
 "@object-ui/plugin-form": patch
 "@object-ui/plugin-detail": patch
 "@object-ui/app-shell": patch
+"@object-ui/i18n": patch
 ---
 
 fix(ui): the record page waits for a file that is still uploading before it saves
@@ -21,6 +22,10 @@ the record overlay.
 A file uploading in a line of a line-items table now holds Save too, on the record page and in the record forms
 that edit a record with its lines.
 
-`@object-ui/fields` exports the shared gate (`useUploadGate`, `UploadGateProvider`, `UploadInFlightNotice`). A
-host that mounts its own `InlineEditProvider` with an `InlineEditSaveBar` wraps both in
-`InlineEditUploadGateProvider` from `@object-ui/plugin-detail` to get the same hold.
+After Cancel, a file already on its way keeps uploading. On a page with line tables, Edit is off until it
+finishes and says "A file is still uploading. You can edit when it finishes."
+
+`@object-ui/fields` exports the shared gate (`useUploadGate`, `UploadGateProvider`, `UploadInFlightNotice` and
+the type `UploadGate`). A host that mounts its own `InlineEditProvider` with an `InlineEditSaveBar` wraps both in
+`InlineEditUploadGateProvider` from `@object-ui/plugin-detail` to get the same hold; `useInlineEditUploadGate`
+reads it.

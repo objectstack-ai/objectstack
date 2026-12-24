@@ -48,7 +48,7 @@ import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
 import { useRecordScope } from '../chrome/recordScopes.js';
 import { RecordPageShortcuts } from './RecordPageShortcuts.js';
-import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
+import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
@@ -2458,6 +2458,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [recordEditSaving, setRecordEditSaving] = useState(false);
   // The Save label while a file of the edit state uploads (objectstack#44729).
   const [recordEditUploading, setRecordEditUploading] = useState<string | null>(null);
+  // Out of the edit state, an upload that holds the header's Edit.
+  const [recordEditHeld, setRecordEditHeld] = useState<RecordEditHold | null>(null);
   const recordEditControlRef = useRef<RecordEditStateControl | null>(null);
   const recordEditEnterRef = useRef<RecordEditStateEntry | null>(null);
   const [recordEditEligible, setRecordEditEligible] = useState(false);
@@ -4982,6 +4984,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         }
       : null;
 
+  // objectstack#44729 — an Edit that would enter the edit state is off while a
+  // file uploads, unless it is off already for a reason of its own. The page's
+  // record form, which takes no part in that upload, stays offered above.
+  const editUploadHold = recordEditHeld && recordEditEligible && headerEdit && !headerEdit.disabled
+    ? { ...recordEditHeld, reason: String(t('detail.editWaitsForUpload', { defaultValue: 'A file is still uploading. You can edit when it finishes.' })) }
+    : null;
+  const headerSystemActions: ActionDef[] = editUploadHold
+    ? synthSystemActions.map((action) => (action.name === 'sys_edit'
+      ? { ...action, disabled: true, disabledReason: editUploadHold.reason }
+      : action))
+    : synthSystemActions;
+
   // The synth path hands ONLY business actions (authored on objectDef and
   // routed to the record_page location, e.g. Lead.convert) to the page
   // schema. System actions (Edit / Share / Delete) ride through
@@ -5465,10 +5479,12 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       : undefined;
   // objectstack#44729 — in the edit state the reason Save waits for an upload
   // stands before the group; a phone's bottom bar draws it above its buttons.
-  const stateGroup = recordEditState && !phonePage
+  // After Cancel it is the reason Edit waits for that upload; a phone reads it
+  // under Edit in the `⋯`.
+  const stateGroup = (recordEditState || editUploadHold?.cancelled) && !phonePage
     ? (parts: RecordHeaderGroupParts) => (
       <>
-        <RecordEditUploadNotice face="row" />
+        <RecordEditUploadNotice face="row" reason={editUploadHold?.reason} />
         {approvalGroup ? approvalGroup(parts) : parts.recordRow}
       </>
     )
@@ -5582,7 +5598,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         embedded={embedded}
         refresh={headerRefresh}
         reread={headerReread}
-        headerSystemActions={synthSystemActions}
+        headerSystemActions={headerSystemActions}
         objectLabelNote={inSetupApp ? managedByNote ?? undefined : undefined}
         // objectstack#36246 — the record's favorite star beside its name, in
         // every face `page:header` draws (the page's bar, a drawer or pane,
@@ -5662,6 +5678,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           keepEditingLabel={t('form.keepEditing', { defaultValue: 'Keep editing' })}
           onSavingChange={setRecordEditSaving}
           onUploadingChange={setRecordEditUploading}
+          onEditHeldChange={setRecordEditHeld}
           dataSource={dataSource}
           objectName={objectName}
           recordId={pureRecordId}
