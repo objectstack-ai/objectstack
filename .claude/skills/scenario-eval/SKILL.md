@@ -204,6 +204,27 @@ nohup pnpm --filter @objectstack/scenarios run-scenarios \
 
 泄露标记先分清评分误判与真泄露;真泄露只走末行。立出的卡 ⛔ 不挂 `eval-run`,照常进首触。
 
+## 7. 知识检索基准 —— 每周一次,随问数周轮
+
+`@objectstack/knowledge-bench`:固定的中英文语料,向量、关键词、混合三种检索各报 hit@3;不搭建、不调模型。
+机制与环境变量名住 `packages/qa/knowledge-bench/README.md`,⛔ 不在此复述。
+
+- **谁、何时**:评测席,每周一次,在问数周轮的那个会话里跑;合并触及 `service-knowledge`、`knowledge-turso`、
+  `service-segmenter` 或 `embedder-openai` 之后,下一个评测会话加跑一次。
+- **主机**:这一跑要一个 embedder,它的密钥只在跑它的那个 shell 里。评测席自己的登录可能没有:那就由容器里带网关密钥的
+  车队项目代跑(首读数就是这样跑的,#41885 评论 8040863318),或照实立 `not_measured` 并写原因,⛔ 不记 0。
+  ⛔ 密钥不进文本、日志与记录。
+- **embedder 每周不换**,读数才可比:沿用首读数的 `openai/text-embedding-3-small`、1024 维,经 OpenAI 兼容端点
+  (`OS_AI_EMBEDDER_PROVIDER=custom`;其余变量名见该 README)。
+- **命令**:先建依赖闭包,再跑;`FILE` 传绝对路径(§4)。
+- **记录**:进当轮那张 `eval-run` issue,`## Scope` 里自成一行(`weekly knowledge bench`);`## Results` 写三种模式的
+  hit@3,旁列上一次读数的三个数。某一模式比上一次读数低出一题以上 ⇒ 发现,照 §6;语料版本不同的两次读数 ⛔ 不比。
+
+```bash
+pnpm install && pnpm turbo run build --filter='@objectstack/knowledge-bench^...' --concurrency=2
+pnpm --filter @objectstack/knowledge-bench bench --out FILE
+```
+
 ## Guardrails
 
 - ⛔ 不派 `os-dev`、不改产品代码、不开 PR(`lanes/eval.md` 边界);runner 或卡要改,立卡交车道。
