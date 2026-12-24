@@ -5,7 +5,7 @@
  * and Home's activity card draw it (objectstack#40137, the remaining surface of
  * objectstack#40112): an empty side as the pack's word for empty, never the
  * audit writer's empty marker `∅`, and a `richtext` / `html` / `markdown` side
- * as plain text, never its tags or markdown syntax. The row stays one line cut
+ * as plain text, never its tags or markdown syntax. The row is at most two lines, cut
  * with an ellipsis; each side is cut to a glance so a long old side cannot push
  * the new one out of it, and the whole line is the row's title.
  *
@@ -20,6 +20,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+// Loaded up front: the source under test reaches it through a dynamic import.
+import '@objectstack/formula/eval-permissions';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
