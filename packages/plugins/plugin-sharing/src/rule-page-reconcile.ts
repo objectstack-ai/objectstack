@@ -13,7 +13,10 @@
  *    row whose record no longer matches, or whose recipient the rule no longer
  *    reaches, is revoked. Only rows on the page are judged. The grants are read
  *    before the records, so a write the hooks make between the two reads is
- *    seen on the record side.
+ *    seen on the record side. The people are read before the first page, so a
+ *    page that would withdraw a grant on a record that still matches, from
+ *    someone they do not name, reads them again first and is judged by that
+ *    answer. So a grant is withdrawn only on reads made after it was there.
  * 2. WRITE. The records the rule matches, one keyset page at a time, cut into
  *    groups of at most {@link RECONCILE_GROUP_PAIRS} (record, recipient) pairs
  *    ({@link pairGroups}). A group reads its own grants and writes what is
@@ -21,6 +24,11 @@
  *
  * Withdrawals come first, so a grant that cannot be written never keeps a
  * stale one standing.
+ *
+ * A withdraw-only pass, the last one that confirms a rule's grants
+ * (`rule-pass-second-reading.ts`), makes the first walk alone. That walk then
+ * also lowers a level that stands above the rule's, by a write that creates no
+ * row, so nothing it does needs confirming.
  *
  * ## Failures
  *
@@ -39,7 +47,7 @@ import {
   type DeclaredRuleGrantOutcome,
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
-import { isOneRowAt, rowsByGrant } from './share-grant-row.js';
+import { accessLevelRank, isOneRowAt, rowsByGrant } from './share-grant-row.js';
 
 const GRANT_OBJECT = 'sys_record_share';
 
@@ -59,10 +67,17 @@ export interface RulePageReconcilePort {
   records: KeysetReadPort | null;
   /** The `sys_record_share` predicate of the rule's own grants. */
   grantScope: Record<string, unknown>;
-  /** Asked once, before either walk: an expansion that fails leaves every grant as it is. */
+  /**
+   * The people, read afresh. Asked before either walk, and once more by a page
+   * of grants that would withdraw one from someone the last answer did not
+   * name. An expansion that fails ends the pass and withdraws nothing on its
+   * strength.
+   */
   desiredGrants(): Promise<DesiredRecipients>;
   /** Create or update one grant (an upsert on record, recipient and rule). */
   grant(recordId: string, recipientId: string): Promise<DeclaredRuleGrantOutcome>;
+  /** Write the rule's level onto the rows `grantIds` names that still stand; creates none. */
+  lower(grantIds: readonly string[]): Promise<void>;
   revoke(grantId: string): Promise<void>;
   /**
    * A read of the rule's object failed: is that a confirmed verdict that the
@@ -84,20 +99,28 @@ export interface RulePageReconcileResult {
   skipped: number;
 }
 
+/** The record and person of a stored grant. */
+const grantOf = (row: Record<string, unknown>): string => `${String(row.record_id)}::${String(row.recipient_id)}`;
+
 /** Thrown between the walks and their caller below: the rule matches nothing from here on. */
 class CriteriaRefused extends Error {}
 
-/** Run both walks for `rule`, which is active. */
+/**
+ * Run both walks for `rule`, which is active; `withdrawOnly` runs the first
+ * alone. The write walk counts the records and the people, so a withdraw-only
+ * pass answers 0 for both.
+ */
 export async function reconcileRuleInPages(
   port: RulePageReconcilePort,
   rule: SharingRuleRow,
+  { withdrawOnly = false }: { withdrawOnly?: boolean } = {},
 ): Promise<RulePageReconcileResult> {
   const result: RulePageReconcileResult = {
     matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0, skipped: 0,
   };
   const criteria = (rule.criteria ?? {}) as Record<string, unknown>;
-  const { everyone, ofRow } = await port.desiredGrants();
-  const recordFields = everyone ? ['id'] : ['id', rule.recipient_id];
+  let desired = await port.desiredGrants();
+  const recordFields = desired.everyone ? ['id'] : ['id', rule.recipient_id];
   let records = port.records;
 
   /** The rows of the rule's object `filter` matches, page by page. */
@@ -112,23 +135,34 @@ export async function reconcileRuleInPages(
   }
 
   async function withdraw(): Promise<void> {
-    for await (const page of keysetPages(port.grants, GRANT_OBJECT, port.grantScope, ['id', 'record_id', 'recipient_id'])) {
+    for await (const page of keysetPages(port.grants, GRANT_OBJECT, port.grantScope, ['id', 'record_id', 'recipient_id', 'access_level'])) {
       const ids = [...new Set(page.filter((row) => row.record_id != null).map((row) => String(row.record_id)))];
-      const reached = new Map<string, ReadonlySet<string>>();
+      const matched = new Map<string, Record<string, unknown>>();
       if (ids.length > 0) {
         for await (const rows of matching({ $and: [criteria, { id: { $in: ids } }] }, ids.length)) {
-          for (const row of rows) reached.set(String(row.id), ofRow(row));
+          for (const row of rows) matched.set(String(row.id), row);
         }
       }
+      const { everyone } = desired;
+      if (everyone && page.some((row) => matched.has(String(row.record_id)) && !everyone.has(String(row.recipient_id)))) {
+        desired = await port.desiredGrants();
+      }
+      const reached = new Map([...matched].map(([id, row]) => [id, desired.ofRow(row)]));
       const withdrawn = new Set<string>();
+      const above: Record<string, unknown>[] = [];
       for (const row of page) {
-        const recordId = String(row.record_id);
-        const recipientId = String(row.recipient_id);
-        if (reached.get(recordId)?.has(recipientId)) continue;
+        if (reached.get(String(row.record_id))?.has(String(row.recipient_id))) {
+          if (withdrawOnly && accessLevelRank(row.access_level) > accessLevelRank(rule.access_level)) above.push(row);
+          continue;
+        }
         await port.revoke(String(row.id));
-        withdrawn.add(`${recordId}::${recipientId}`);
+        withdrawn.add(grantOf(row));
       }
       result.grantsRevoked += withdrawn.size;
+      if (above.length > 0) {
+        await port.lower(above.map((row) => String(row.id)));
+        result.grantsUpdated += new Set(above.map(grantOf)).size;
+      }
     }
   }
 
@@ -142,7 +176,7 @@ export async function reconcileRuleInPages(
         group.reduce((sum, g) => sum + g.recipients.size, 0),
         ['id', 'record_id', 'recipient_id', 'access_level'],
       ),
-      (row) => `${String(row.record_id)}::${String(row.recipient_id)}`,
+      grantOf,
     );
     for (const { recordId, recipients } of group) {
       for (const recipientId of recipients) {
@@ -160,6 +194,7 @@ export async function reconcileRuleInPages(
   }
 
   async function write(): Promise<void> {
+    const { everyone, ofRow } = desired;
     const named = new Set<string>();
     for await (const page of matching(criteria)) {
       const wanted = page
@@ -176,13 +211,13 @@ export async function reconcileRuleInPages(
 
   try {
     await withdraw();
-    await write();
+    if (!withdrawOnly) await write();
   } catch (err) {
     if (!(err instanceof CriteriaRefused)) throw err;
     records = null;
     result.matchedRecords = 0;
     await withdraw();
-    result.expandedUsers = everyone?.size ?? 0;
+    result.expandedUsers = desired.everyone?.size ?? 0;
   }
   return result;
 }

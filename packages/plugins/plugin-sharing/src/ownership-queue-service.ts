@@ -77,9 +77,10 @@
  * leaves the declared default — on — for that call and is logged, the posture
  * the sharing-rule service takes for the same ledger on its own position
  * recipients, so a queue's position and a rule's position never disagree on
- * an outage (#29604 keeps it; the contract leaves it to this service). The one
- * caller that asks otherwise is the position switch, whose whole work is the
- * ledger's answer: {@link FailedLedgerReadAnswer}.
+ * an outage (#29604 keeps it; the contract leaves it to this service). Two
+ * callers ask otherwise ({@link FailedLedgerReadAnswer}): the position switch,
+ * whose whole work is the ledger's answer, and a sharing-rule pass reading a
+ * second time to confirm the grants it wrote.
  *
  * ## Read to completion
  *
@@ -220,9 +221,9 @@ function queueReadRefusal(name: string, organizationId: string | null, err: unkn
 
 /**
  * What a call answers when the activation ledger cannot be read. `'on'`, the
- * default, leaves the declared default. `'refuse'` rejects the call: a position
- * switch withdraws what the ledger says is off, so "on" there would answer
- * that nothing is to withdraw. An option of this plugin's own services, not of
+ * default, leaves the declared default. `'refuse'` rejects the call, for a
+ * caller that withdraws what the ledger says is off (a position switch, a pass
+ * confirming its grants): "on" there would answer that nothing is to withdraw. An option of this plugin's own services, not of
  * the `IOwnershipQueueService` contract.
  */
 export type FailedLedgerReadAnswer = 'on' | 'refuse';
@@ -290,7 +291,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
     organizationId: string | null,
     options?: { callerPackageId?: OwnershipQueueCallerPackage },
   ): Promise<ResolvedQueue | null> {
-    return this.resolve(name, organizationId, false, options?.callerPackageId);
+    return this.resolve(name, organizationId, newPass(), options?.callerPackageId);
   }
 
   /**
@@ -303,7 +304,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   private async resolve(
     name: string,
     organizationId: string | null,
-    refuse: boolean,
+    { refuse, refuseLedger }: Pick<ExpansionPass, 'refuse' | 'refuseLedger'>,
     callerPackageId?: OwnershipQueueCallerPackage,
   ): Promise<ResolvedQueue | null> {
     const engine = this.engine();
@@ -318,7 +319,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
       if (refuse) throw new PackageScopedNameRefusedError(answer.refusal);
       return null;
     }
-    const declared = answer.status === 'resolved' ? await this.switchedOnDeclared(answer.item) : null;
+    const declared = answer.status === 'resolved' ? await this.switchedOnDeclared(answer.item, refuseLedger) : null;
     if (declared) {
       const authoredMembers = await this.authoredMemberSpecs(engine, [name], organizationId, refuse);
       return {
@@ -359,7 +360,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   ): Promise<string[]> {
     const pass = newPass(options?.purpose, options?.onFailedRead, options?.onFailedLedgerRead);
     try {
-      const queue = await this.resolve(name, organizationId, pass.refuse, options?.callerPackageId);
+      const queue = await this.resolve(name, organizationId, pass, options?.callerPackageId);
       if (!queue) return [];
       return await this.expandSpecs(queue.members, organizationId, pass);
     } catch (err) {
@@ -374,12 +375,16 @@ export class OwnershipQueueService implements IOwnershipQueueService {
     userId: string,
     name: string,
     organizationId: string | null,
-    options?: { onFailedRead?: OwnershipQueueFailedReadAnswer; callerPackageId?: OwnershipQueueCallerPackage },
+    options?: {
+      onFailedRead?: OwnershipQueueFailedReadAnswer;
+      onFailedLedgerRead?: FailedLedgerReadAnswer;
+      callerPackageId?: OwnershipQueueCallerPackage;
+    },
   ): Promise<boolean> {
     if (!userId) return false;
-    const pass = newPass('access', options?.onFailedRead);
+    const pass = newPass('access', options?.onFailedRead, options?.onFailedLedgerRead);
     try {
-      const queue = await this.resolve(name, organizationId, pass.refuse, options?.callerPackageId);
+      const queue = await this.resolve(name, organizationId, pass, options?.callerPackageId);
       if (!queue) return false;
       return await this.specsReachUser(queue.members, userId, organizationId, pass);
     } catch (err) {
@@ -583,8 +588,8 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   }
 
   /** `item`, unless the activation ledger switches its name off. */
-  private async switchedOnDeclared(item: DeclaredQueueItem): Promise<DeclaredQueueItem | null> {
-    const off = await this.switchedOff(QUEUE_ACTIVATION_TYPE, [item.name]);
+  private async switchedOnDeclared(item: DeclaredQueueItem, refuseLedger: boolean): Promise<DeclaredQueueItem | null> {
+    const off = await this.switchedOff(QUEUE_ACTIVATION_TYPE, [item.name], refuseLedger);
     return off.has(item.name) ? null : item;
   }
 

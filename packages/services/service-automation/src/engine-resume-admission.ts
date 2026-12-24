@@ -299,12 +299,17 @@ export class ResumeAdmissionModule {
      * - `unknown`: the attached store keeps no marks and no history row says
      *   the run ended.
      *
-     * Throws when the store cannot be read.
+     * Throws when the store cannot be read, or when this process still holds the
+     * run in memory only: the read that found no pause then failed, and the
+     * absence of a stored pause says nothing about such a run.
      */
     async calledRunStanding(runId: string): Promise<'advancing' | 'completed' | 'ended' | 'unknown'> {
         if (this.advances.has(runId) || this.handedAdvances.has(runId)) return 'advancing';
         const store = this.store;
         if (!store) return (await this.getRun(runId))?.status === 'completed' ? 'completed' : 'ended';
+        if (this.cacheOnlySuspensions.has(runId)) {
+            throw new Error(`run '${runId}' is held in memory, and the store could not say whether it has ended`);
+        }
         const marks = calledRunMarksOf(store);
         if (marks) {
             const rows = await marks.read(runId);
@@ -452,6 +457,10 @@ export class ResumeAdmissionModule {
      * dead-end reproduced server-side. An unevaluable predicate is reported and
      * treated as hidden: the client decides what the user saw, and a broken
      * predicate is not evidence a field was shown.
+     *
+     * For the same reason its `today()` is the UTC day, not the run's: the
+     * console judges the predicate with no zone, and a day read here on
+     * another calendar would demand a field the user was not shown.
      */
     refuseInvalidScreenInput(
         run: SuspendedRun,
@@ -469,9 +478,10 @@ export class ResumeAdmissionModule {
         const scope = new Map<string, unknown>(Object.entries(run.variables));
         for (const [k, v] of Object.entries(bag)) scope.set(k, v);
 
+        const asRendered = { ...run.context, timezone: undefined };
         const visibility = (field: ScreenFieldSpec): ScreenFieldVisibility => {
             try {
-                return this.evaluateCondition(String(field.visibleWhen), scope, run.context);
+                return this.evaluateCondition(String(field.visibleWhen), scope, asRendered);
             } catch (err) {
                 // #6499 — BOTH spliced pieces were uncontrolled: the author's
                 // own `visibleWhen` source (metadata text of any shape) and

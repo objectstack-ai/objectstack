@@ -38,7 +38,7 @@
  * ## One predicate, two doors
  *
  * The read twin and this door ask ONE question (`automation.ts`,
- * `isRunStarterOrRunStateReader`). The parity table at the foot of this file
+ * `pausedRunStanding`). The parity table at the foot of this file
  * drives both doors with the same caller, run and security posture and
  * requires the same verdict from each.
  */
@@ -89,6 +89,8 @@ interface Options {
     run?: unknown;
     /** Omit `getRun`: a service that cannot say who triggered a run. */
     withoutGetRun?: boolean;
+    /** What `getSuspendedScreen` answers; defaults to {@link SCREEN}. */
+    screen?: unknown;
     /** What `resume` answers. */
     result?: unknown;
     /** [ADR-0090 D10] What `suspendedRunDelegation` answers; omitted, the service has no such member. */
@@ -125,7 +127,7 @@ function makeDispatcher(
     const automation: Record<string, unknown> = {
         handlerReady: true,
         resume,
-        getSuspendedScreen: async () => SCREEN,
+        getSuspendedScreen: async () => ('screen' in options ? options.screen : SCREEN),
         getFlow: async (name: string) => ({ name, nodes: [] }),
     };
     if (!options.withoutGetRun) automation.getRun = getRun;
@@ -530,15 +532,21 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         ['the starter, a member of another organization', IN_A, () => starter(['org_b'])],
         ['the starter, a member of another organization and active in it', IN_A, () => starter(['org_b'], { tenantId: 'org_b' })],
         ['a member of no organization, on a run that names none', OF_NONE, () => starter([])],
-        ['the starter, on a run whose organization cannot be read', new Error('store down'), () => starter(['org_a'])],
     ] as const) {
         // The run-state grant is the door's other half; it is no membership either.
         for (const security of ['refusing', 'granting'] as const) {
-            it(`${who} · the run-state grant ${security}: both doors refuse 403 PERMISSION_DENIED, and nothing is resumed`, async () => {
+            it(`${who} · the run-state grant ${security}: both doors answer as for an id nobody holds, and nothing is resumed`, async () => {
                 const { screen, resumed } = await answers(security, organization, ctx);
-                expect([codeOf(screen), statusOf(screen)]).toEqual(['PERMISSION_DENIED', 403]);
-                expect([codeOf(resumed), statusOf(resumed)]).toEqual(['PERMISSION_DENIED', 403]);
-                expect(messageOf(resumed)).toBe(`Resuming a paused run ${REQUIREMENT}`);
+                // An id nobody holds: no screen, no paused run, and the engine knows no suspension under it.
+                const nobody = () => makeDispatcher(security, {
+                    organization: null, run: null, screen: null,
+                    result: { success: false, code: 'RUN_NOT_FOUND', error: `No suspended run 'run_1'` },
+                });
+                const noScreen = (await nobody().dispatcher.handleAutomation(SCREEN_PATH, 'GET', undefined, ctx(), undefined)).response;
+                const noRun = (await resumeAs(nobody(), ctx())).response;
+                expect([textOf(screen), statusOf(screen)]).toEqual([textOf(noScreen), 404]);
+                expect([textOf(resumed), statusOf(resumed)]).toEqual([textOf(noRun), security === 'granting' ? 404 : 403]);
+                if (security === 'refusing') expect(messageOf(resumed)).toBe(`Resuming a paused run ${REQUIREMENT}`);
             });
         }
     }
@@ -549,6 +557,17 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         expect(textOf(resumed)).not.toContain('store down');
         expect(warn.mock.calls.filter(([, meta]) => (meta as { error?: string } | undefined)?.error === 'store down')).toHaveLength(2);
         warn.mockRestore();
+    });
+
+    it.each(['refusing', 'granting'] as const)('a run whose organization cannot be read, the run-state grant %s: both doors refuse 403, and nothing is resumed', async (security) => {
+        const { screen, resumed } = await answers(security, new Error('store down'), () => starter(['org_a']));
+        expect([codeOf(screen), statusOf(screen)]).toEqual(['PERMISSION_DENIED', 403]);
+        expect([codeOf(resumed), statusOf(resumed)]).toEqual(['PERMISSION_DENIED', 403]);
+    });
+
+    it('CONTROL — a member of the run\'s organization who did not start it is still refused 403 at both doors', async () => {
+        const { screen, resumed } = await answers('refusing', IN_A, () => starter(['org_a'], { userId: 'u2' }));
+        expect([statusOf(screen), statusOf(resumed)]).toEqual([403, 403]);
     });
 
     for (const [who, organization, ctx] of [
@@ -579,8 +598,9 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
 
         it.each([
             ['isolated', IN_A, 'org_a', 200],
-            ['isolated', IN_A, 'org_b', 403],
-            ['isolated', OF_NONE, 'org_a', 403],
+            // Not reached: the run read's own answer for it.
+            ['isolated', IN_A, 'org_b', 404],
+            ['isolated', OF_NONE, 'org_a', 404],
             ['single', IN_A, 'org_b', 200],
             ['single', OF_NONE, 'org_b', 200],
         ] as const)('%s, a run of %j, a grant holder active in %s: %d at both doors', async (posture, organization, active, status) => {

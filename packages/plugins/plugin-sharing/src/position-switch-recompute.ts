@@ -40,12 +40,21 @@
  *  - when the ledger cannot be read, the rule's withdrawal fails
  *    (`onFailedLedgerRead: 'refuse'`), where every other recompute reads "on".
  *    The queued pass reads it the same way, and grants nothing on a failure.
+ *
+ * ## Inside a transaction
+ *
+ * The pass that writes owed grants is queued after the commit, and the
+ * withdrawal runs once more there over the rules listed again, reading the
+ * ledger the same way (`after-commit-repeat.ts`). A failure there can no longer
+ * fail the switch, so it is logged at `error`, naming the rule and the remedy.
  */
 
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
-import { recomputeRuleRecipients, type QueueRecipientRuleService } from './queue-hooks.js';
+import { recomputeRuleRecipients, type QueueRecipientRuleService, type RecomputeTiming } from './queue-hooks.js';
 import type { QueueLookThrough } from './recipient-membership-recompute.js';
+import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -62,6 +71,8 @@ interface MinimalEngine {
     options?: { object?: string | string[]; priority?: number; packageId?: string },
   ): void;
   unregisterHooksByPackage(packageId: string): number;
+  /** `ObjectQL.runAwaitedAfterOpenUnitsCommit`; absent, no unit of work is waited for. */
+  runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
 }
 
 /** The queues with `position` among their members, or `null` when that could not be read: any queue may be one. */
@@ -102,7 +113,29 @@ export function bindPositionSwitchRecompute(
     const patch = hookCtx?.input?.data;
     if (event === 'afterUpdate' && patch && typeof patch === 'object' && !('active' in patch)) return;
     const position = row.name;
+    const beforeCommit = awaitsCommit(engine);
+    if (beforeCommit) {
+      await repeatAfterCommit(engine, hookCtx, 'position-switch', [position], async (positions) => {
+        for (const switched of positions) {
+          try {
+            await recompute(switched, event, { committed: true });
+          } catch (err: any) {
+            reportError(
+              logger,
+              `[sharing-rule] position '${switched}' was switched, and the sharing rules it feeds could not be recomputed ` +
+                `after the commit, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+              { position: switched, object: METADATA_ACTIVATION_TABLE, event, error: err?.message },
+            );
+          }
+        }
+      });
+    }
+    const failures = await recompute(position, event, { beforeCommit });
+    if (failures.length > 0) throw failures[0];
+  };
 
+  /** Recompute every active rule `position` feeds. Answers the withdrawals that failed. */
+  const recompute = async (position: string, event: string, timing: RecomputeTiming): Promise<unknown[]> => {
     // Selected by recipient and read to completion: the switch covers every
     // organization's rules, and answers success over none it did not attempt.
     const queueRules = queues ? await service.listEveryRule({ activeOnly: true, recipientType: 'queue' }, SYSTEM_CTX) : [];
@@ -113,12 +146,11 @@ export function bindPositionSwitchRecompute(
       ...await service.listEveryRule({ activeOnly: true, recipientType: 'position', recipientIds: new Set([position]) }, SYSTEM_CTX),
       ...queueRules.filter((r) => queueNames === null || queueNames.has(String(r.recipient_id))),
     ];
-    const failures = await recomputeRuleRecipients(service, affected, logger, {
+    return recomputeRuleRecipients(service, affected, logger, {
       cause: 'position switched',
       object: METADATA_ACTIVATION_TABLE,
       event,
-    }, { onFailedLedgerRead: 'refuse' });
-    if (failures.length > 0) throw failures[0];
+    }, { onFailedLedgerRead: 'refuse', ...timing });
   };
 
   for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) {
