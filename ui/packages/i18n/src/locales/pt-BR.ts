@@ -3832,6 +3832,7 @@ const pt = {
     bookNotFoundDescription: 'Não há nenhum manual instalado com o nome {{name}}.',
     bookOrDocNotFoundDescription: 'Não há nenhum manual nem documento instalado com o nome {{name}}.',
     bookEmpty: 'Este manual ainda não tem documentos.',
+    appHasNoDocs: 'Este aplicativo ainda não tem documentação.',
     documentation: 'Documentação',
     uncategorized: 'Sem categoria',
     backToApp: 'Voltar para {{app}}',

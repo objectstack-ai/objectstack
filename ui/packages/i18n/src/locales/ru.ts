@@ -3912,6 +3912,7 @@ const ru = {
     bookNotFoundDescription: 'Руководство с именем {{name}} не установлено.',
     bookOrDocNotFoundDescription: 'Руководство или документ с именем {{name}} не установлены.',
     bookEmpty: 'В этом руководстве пока нет документов.',
+    appHasNoDocs: 'У этого приложения пока нет документации.',
     documentation: 'Документация',
     uncategorized: 'Без категории',
     backToApp: 'Назад в {{app}}',
