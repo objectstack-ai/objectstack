@@ -57,6 +57,10 @@ const CALLERS: Record<string, Call[]> = {
     { fn: 'percentDisplayValue', storage: 'percentScale', source: 'field in hand', why: 'PercentCellRenderer bar: percentCellScale(field)' },
     { fn: 'formatPercent', storage: 'percentScale', source: 'field in hand', why: 'PercentCellRenderer text: percentCellScale(field)' },
   ],
+  'packages/fields/src/widgets/grid-field/gridNumber.ts': [
+    { fn: 'percentDisplayValue', storage: 'percentCellScale(field)', source: 'field in hand', why: 'line table cell text: the scale and max its column carries from the field' },
+    { fn: 'percentDisplayValue', storage: "'fraction'", source: 'field in hand', why: 'the points typed for a share: only a column `percentCellScale` answered `fraction` for' },
+  ],
   'packages/plugin-dashboard/src/MetricWidget.tsx': [
     { fn: 'formatPercent', storage: "'fraction'", source: 'stated: no field', why: 'a metric tile holds a value and a numeral `%` pattern, which multiplies by 100' },
   ],

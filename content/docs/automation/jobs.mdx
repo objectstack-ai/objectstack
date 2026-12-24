@@ -656,7 +656,7 @@ export const OrdersPullJob = defineJob({
   run see the counts and the status. No other source value is stored: the reason is
   a code and a field, not the message.
 - **Which mapping a name reads.** The pull reads its mapping from the package
-  that declares the job (ADR-0150 D3): that package's own mapping, else the one
+  that declares the job: that package's own mapping, else the one
   package that holds the name among the packages it depends on, directly or
   through their own dependencies, and `sys`. In an artifact of several packages
   a job a package body declares reads from that body, not from the artifact's

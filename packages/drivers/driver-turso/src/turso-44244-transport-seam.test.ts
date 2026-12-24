@@ -230,8 +230,9 @@ describe('[#44244] a remote data door sends every statement through the seam', (
  * ⛔ A member that reads or writes an object's rows does not belong here.
  */
 const ROOT_MEMBERS = [
-  // The seam itself, and the one statement of a data door that stays on the root.
-  'transportFor', 'ensureRemoteSequencesTable',
+  // The seam itself, the opening of a short transaction, and the one statement of
+  // a data door that stays on the root.
+  'transportFor', 'beginShortTransaction', 'ensureRemoteSequencesTable',
   // Construction and lifecycle.
   'constructor', 'connect', 'disconnect', 'checkHealth', 'remoteClientForTransport', 'getLibsqlClient', 'getRemoteTransport',
   'sync', 'isSyncEnabled',
