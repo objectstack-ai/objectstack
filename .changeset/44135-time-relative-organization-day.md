@@ -19,8 +19,10 @@ Metadata-protocol: semantic
 
 Unchanged: an effective zone of `UTC`, the descriptor, the cadence, the dispatch key's shape, and `maxRecords`.
 
-`computeDateWindows` and `computeWindowClaimScopes` keep their signatures and return each window as bare days (`{ gte: '2026-10-01', lte: '2026-10-01' }`), where they returned UTC instants. They count from the UTC day of the `now` they are given.
+`computeDateWindows` and `computeWindowClaimScopes` keep their signatures and return each window as bare days (`{ gte: '2026-10-01', lte: '2026-10-01' }`), where they returned UTC instants. They count from the UTC day of the `now` they are given. A caller that parsed `lte` as an instant now reads the start of that day.
 
 ## Migration
 
 A flow that means the organization's own day needs no change. Where the local day differs from the UTC day at the hour a sweep runs, the first sweep after the upgrade shows it once. Ahead of UTC, an `offsetDays` flow passes over one day, so check the records on it by hand. Behind UTC, a `withinDays` flow skips one daily launch for the records it has already launched for that day.
+
+An `offsetDays` flow on a `datetime` field shows it once even where the two days are the same, because each day of its window moves by the zone's offset. At the first sweep after the upgrade, ahead of UTC, a record in the last hours of the previous window (as many as the offset) is launched a second time; behind UTC, a record in the first such hours after that window is not launched for that threshold, so check those by hand. A later change of the organization's time zone has the same one-time effects.

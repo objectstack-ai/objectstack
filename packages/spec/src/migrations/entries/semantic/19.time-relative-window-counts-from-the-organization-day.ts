@@ -28,9 +28,12 @@ export const entry: SemanticMigration = {
     'Read the effective time zone first; if it is UTC, nothing to check. Otherwise list the flows whose start node has '
     + 'config.timeRelative and compare the hour each sweep runs with the local calendar. Where the local day at that '
     + 'hour is the UTC day, a date field selects the same records, and a datetime field moves by the zone\'s offset at '
-    + 'the edges of the window. Where it is another day, the change shows once, at the first sweep after the upgrade: '
+    + 'the edges of the window: at the first sweep after the upgrade, an offsetDays flow ahead of UTC launches a second '
+    + 'run for a record in the last hours of the previous window (as many hours as the offset), and one behind UTC '
+    + 'launches none for a record in the first such hours after it, so check those records by hand. Where it is '
+    + 'another day, the change shows once, at the first sweep after the upgrade: '
     + 'ahead of UTC, an offsetDays flow passes over the one day between the two counts, so check those records by '
     + 'hand; behind UTC, a withinDays flow launches nothing for a record it already launched for that day, and goes '
-    + 'on daily from the next sweep.',
+    + 'on daily from the next sweep. A later change of the organization\'s time zone has the same one-time effects.',
   relevantWhen: { kind: 'stack-declares', keys: ['flows'] },
 };
