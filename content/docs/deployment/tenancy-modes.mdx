@@ -9,10 +9,7 @@ An ObjectStack deployment runs in one of **two tenancy postures**, `single` or
 organization wall enforces, how new users are placed into an organization, and
 which organization-management UI is available.
 
-The posture vocabulary is
-[ADR-0105 D1](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0105-group-tenancy-posture-and-first-class-org-scope.md);
-it generalizes the two-valued *tenancy mode* of
-[ADR-0093](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0093-tenancy-mode-and-membership-lifecycle.md),
+The posture vocabulary generalizes the earlier two-valued *tenancy mode*,
 whose `tenancy` service, membership lifecycle and degraded-tenancy boot guard all
 still apply.
 
@@ -54,8 +51,8 @@ fallback **input** to posture resolution. See
 | Who writes the environment's metadata | any `manage_metadata` holder | the platform operator only |
 
 Layer 0 is AND-composed ahead of, and independently of, business RLS, and no permissive business policy, sharing rule
-or `viewAllRecords` / `modifyAllRecords` superuser bit can widen it (ADR-0095
-W1/W2, ADR-0105 D2/D4). Under `isolated`, a caller with no active organization
+or `viewAllRecords` / `modifyAllRecords` superuser bit can widen it.
+Under `isolated`, a caller with no active organization
 fails closed to zero rows rather than falling through.
 
 ### Several companies in one deployment
@@ -129,8 +126,8 @@ plan that move before the upgrade.
 
 ### Under a wall, the environment's metadata is the platform operator's
 
-A walled deployment is one environment with one schema and one catalog
-(ADR-0131 D12 items 7–8, D11). Its metadata (objects, fields, views, flows,
+A walled deployment is one environment with one schema and one catalog.
+Its metadata (objects, fields, views, flows,
 apps, dashboards, translations, packages, positions, permission sets,
 capabilities, every type) carries no organization, so a write lands for every
 organization at once. Under `isolated` only the platform operator
@@ -168,7 +165,7 @@ holder writes as before.
 `single` is not "multi-org with the walls left standing": Layer 0 contributes no
 filter at all, and the platform's own tenant-scoped RLS policies are stripped.
 Policies **you** authored that mention `current_user.organization_id` are
-retained and fail closed (ADR-0105 D3) — only the platform's own wildcard tenant
+retained and fail closed — only the platform's own wildcard tenant
 policies are dropped.
 
 ### Open code, entitled activation
@@ -177,7 +174,7 @@ policies are dropped.
 to **activate**. The wall's implementation is open — the Layer 0 compiler,
 `accessible_org_ids` resolution, and the write-side validation that rejects a
 forged `organization_id` all ship in open packages — but *enabling* a
-multi-organization posture is a commercial capability (ADR-0105 D12). Filling in
+multi-organization posture is a commercial capability. Filling in
 an **absent** `organization_id` on write is the enterprise runtime's job;
 **validating** a supplied one is a security property and stays open.
 
@@ -190,8 +187,7 @@ posture it does not list. A runtime that declares nothing entitles `isolated`.
 ## Who owns a row
 
 Ownership is the same under every posture; a posture changes only whether the
-wall is enforced (ADR-0131 D11). Three rules decide where a fact lives
-(ADR-0131 D1–D7):
+wall is enforced. Three rules decide where a fact lives:
 
 1. **A managed package's metadata is not in the database.** Its definitions
    (objects, fields, views, positions, permission sets, capabilities, sharing
@@ -222,7 +218,7 @@ shapes above, never a third. With no organization column, it is deployment-level
 by design, and its rows carry no organization on any posture. With one, every
 row belongs to an organization. A v17 install could leave organization-less rows
 in such a table. Those rows are what the 18.x upgrade ceremony resolves, table
-by table, before an 18.x server will serve that database (ADR-0131 D10). Until
+by table, before an 18.x server will serve that database. Until
 that release, keep the database on 17.x.
 </Callout>
 
@@ -344,7 +340,7 @@ The `add-member` named above is `POST /api/v1/auth/organization/add-member`, an
 ObjectStack mount wrapping better-auth's server-only `addMember`. Under a walled
 posture it is the **only** way to attach an *existing* account to an
 organization: the reconciler declines to guess a target org, generic `sys_member`
-writes are suppressed under the ADR-0010 lock, and invitations need an email
+writes are suppressed under the protection lock, and invitations need an email
 round-trip that phone-number-only accounts cannot complete. Its admit set is
 **platform admin only** — an organization owner or administrator is refused
 `403 PERMISSION_DENIED`. See [Attaching an existing user to an
@@ -353,7 +349,7 @@ organization](/docs/permissions/authentication#attaching-an-existing-user-to-an-
 
 Under a walled posture the admin **Create User** flow is the one exception: it
 joins the new user to the administrator's own current organization — the one
-they are working in, never a guess (ADR-0093 D3 amendment). See [Create a User Directly](/docs/permissions/authentication#create-a-user-directly).
+they are working in, never a guess. See [Create a User Directly](/docs/permissions/authentication#create-a-user-directly).
 
 ### Membership policy
 
@@ -376,7 +372,7 @@ and the reconciler refuses to auto-bind under it.
 
 <Callout type="info" title="Membership gates data access in every posture, single included">
 Under every tenancy posture, a person's data access requires a current
-membership in the organization, judged on each request (ADR-0093 D8.1, as
+membership in the organization, judged on each request (as
 amended). A person who holds no current membership — someone removed from the
 Members list, or a user an `invite-only` deployment has not yet added — reads
 none of the organization's data and their writes get `403 PERMISSION_DENIED`,

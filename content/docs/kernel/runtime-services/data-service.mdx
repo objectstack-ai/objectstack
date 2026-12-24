@@ -18,8 +18,7 @@ binding every runtime surface receives (see the
 builds a hook context key by key — `object` / `event` / `input` / `session` / `provenance`
 / `user` / `api` / `transaction` / `ql` — and sets no `services` key at any of its
 construction sites, so `services.data.get(…)` written beside a `ctx.input.…` read throws
-on `services` at the first call rather than reading anything
-([#5720](https://github.com/objectstack-ai/objectstack/issues/5720)).
+on `services` at the first call rather than reading anything.
 
 A hook's own cross-object channel is `ctx.api`: see
 [Examples §2](/docs/kernel/runtime-services/examples) for a
@@ -51,8 +50,7 @@ QueryAST parameters instead. This method uses legacy parameter names."* The tag
 ships in the package's published type declarations, so an editor strikes `find`
 through at every call site and points at `query`. As with the options vocabulary
 below, the posture is the SDK's own, not this page's — it is recorded product
-direction ([#986](https://github.com/objectstack-ai/objectstack/issues/986):
-deprecate the legacy-parameter query entries, promote `data.query(AST)`).
+direction (deprecate the legacy-parameter query entries, promote `data.query(AST)`).
 
 Deprecated means "prefer `query`", not "scheduled for removal in this version":
 `find` remains fully functional, keeps both of its option vocabularies (see
@@ -132,7 +130,7 @@ silently rather than refused, so migrate an options object as a whole.
   `PaginatedResult` envelope for both
 - `create`/`update`: mutated record payload
 - `delete`: `{ object, id, success }` — the spec's `DeleteDataResponse`. The
-  flag is `success`, not `deleted` (#5638)
+  flag is `success`, not `deleted`
 
 ## Typical Errors
 

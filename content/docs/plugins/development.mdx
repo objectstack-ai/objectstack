@@ -260,7 +260,7 @@ The kernel loads plugins in dependency order, calling each plugin's `init(ctx)` 
 ### Permission Model
 
 Declare the capabilities your plugin needs in its manifest's `permissions` block
-(the structured `PluginPermissionsSchema`, ADR-0025 §3.2). Request only the minimum:
+(the structured `PluginPermissionsSchema`). Request only the minimum:
 
 | Grant | Description |
 |:---|:---|
@@ -412,7 +412,7 @@ export const manifest = defineStudioPlugin({
       key: 'automation',
       label: 'Automation',
       icon: 'workflow',
-      metadataTypes: ['flow', 'job'], // ADR-0088: 'trigger' is a retired kind ('flow' and 'job' are canonical)
+      metadataTypes: ['flow', 'job'], // 'trigger' is a retired kind ('flow' and 'job' are canonical)
       order: 30,
     }],
 
@@ -451,7 +451,7 @@ export const manifest = defineStudioPlugin({
 
 Every Studio plugin loads and activates immediately on registration — `activate()`
 runs at registration time, unconditionally. The former `activationEvents` manifest
-key was removed in v17 (#4657, ADR-0049): it declared lazy activation that no
+key was removed in v17: it declared lazy activation that no
 Studio host ever implemented, so a manifest that still carries it now fails the
 parse with the upgrade prescription. Delete the key.
 

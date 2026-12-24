@@ -80,6 +80,13 @@ import { enMetadataForms } from './en.metadata-forms.generated.js';
 import { zhCNMetadataForms } from './zh-CN.metadata-forms.generated.js';
 import { jaJPMetadataForms } from './ja-JP.metadata-forms.generated.js';
 import { esESMetadataForms } from './es-ES.metadata-forms.generated.js';
+import { arMetadataForms } from './ar.metadata-forms.generated.js';
+import { deMetadataForms } from './de.metadata-forms.generated.js';
+import { frMetadataForms } from './fr.metadata-forms.generated.js';
+import { koMetadataForms } from './ko.metadata-forms.generated.js';
+import { ptBRMetadataForms } from './pt-BR.metadata-forms.generated.js';
+import { ruMetadataForms } from './ru.metadata-forms.generated.js';
+import { zhHantMetadataForms } from './zh-Hant.metadata-forms.generated.js';
 import { zhCNGeneratedSourceHashes } from './zh-CN.source-hashes.generated.js';
 import { jaJPGeneratedSourceHashes } from './ja-JP.source-hashes.generated.js';
 import { esESGeneratedSourceHashes } from './es-ES.source-hashes.generated.js';
@@ -143,16 +150,16 @@ const DECISIONS: readonly Decision[] = [
     en: 'Interface (list pages)',
     verdict: ALL_TRANSLATE,
     reason:
-      "`Interface` is a product term this panel's OWN authored text keeps in English: page.fields.type.helpText reads \"List / Interface\" untranslated in all three locales, and names Interface again as the place a visualization is set. So the word stays and the parenthetical does not — a partial keep, which is exactly what a wholesale translation and a wholesale echo both get wrong.",
+      "The section an author opens, under a parenthetical that says which pages it applies to: prose, so both halves are translated where the locale has the word. zh-CN reads 界面（列表页）, the noun the type picker shows for this page kind (列表 / 界面页), since objectstack#44778; ja-JP and es-ES keep `Interface` and translate the parenthetical.",
   },
   {
     scope: 'sections',
     key: 'interface',
     prop: 'description',
-    en: 'Interface mode (Airtable parity): the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view.',
+    en: 'Interface mode: the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view.',
     verdict: ALL_TRANSLATE,
     reason:
-      'Prose around two kept tokens. view.sections.end_user_controls.description is the authored precedent for exactly this shape: it keeps `ADR-0047` and `Airtable Interface` in English in all three locales (对标 Airtable / Airtable Interface 互換 / paridad con Airtable Interface) while translating every other word. Same treatment here.',
+      'Prose. The comparison with another product left the source and every locale with objectstack#44778: a reader may not know that product. zh-CN names the mode 界面模式, by the noun of the section it heads; ja-JP and es-ES keep `Interface`.',
   },
   {
     scope: 'fields',
@@ -161,7 +168,7 @@ const DECISIONS: readonly Decision[] = [
     en: 'Interface Config',
     verdict: ALL_TRANSLATE,
     reason:
-      '`Interface` kept for the reason above; `Config` translated, because this corpus renders configuration in every locale — view.sections.kanban.description is 看板专属配置 / カンバン専用のボード設定。/ Configuración de tablero específica de Kanban. Half of this label had an authored answer and half had a kept token; neither half is the whole leaf.',
+      '`Interface` follows the section heading above (界面 in zh-CN, kept in ja-JP and es-ES); `Config` translated, because this corpus renders configuration in every locale — view.sections.kanban.description is 看板专属配置 / カンバン専用のボード設定。/ Configuración de tablero específica de Kanban.',
   },
   {
     scope: 'fields',
@@ -686,4 +693,42 @@ describe('#19403 round 2 — the panel population, DERIVED (the pin no census ha
     );
     expect(flagged.length).toBe(PANEL_LEAVES.length);
   });
+});
+
+describe('objectstack#44778: the page form reads in the reader’s own words', () => {
+  const EVERY_LOCALE: Readonly<Record<string, Record<string, any>>> = {
+    en: enMetadataForms,
+    'zh-CN': zhCNMetadataForms,
+    'ja-JP': jaJPMetadataForms,
+    'es-ES': esESMetadataForms,
+    'zh-Hant': zhHantMetadataForms,
+    ar: arMetadataForms,
+    de: deMetadataForms,
+    fr: frMetadataForms,
+    ko: koMetadataForms,
+    'pt-BR': ptBRMetadataForms,
+    ru: ruMetadataForms,
+  };
+
+  for (const [locale, forms] of Object.entries(EVERY_LOCALE)) {
+    it(`${locale}: the page form names no other product`, () => {
+      expect(forms.page?.label).toBeTruthy();
+      expect(JSON.stringify(forms.page)).not.toContain('Airtable');
+    });
+  }
+
+  for (const [locale, forms] of [['zh-CN', zhCNMetadataForms], ['zh-Hant', zhHantMetadataForms]] as const) {
+    it(`${locale}: no page form string keeps the English page kind or visualization names`, () => {
+      const page = (forms as Record<string, any>).page;
+      const strings = [
+        ...Object.values(page.sections as Record<string, Record<string, unknown>>),
+        ...Object.values(page.fields as Record<string, Record<string, unknown>>),
+      ].flatMap((entry) => Object.values(entry).filter((v): v is string => typeof v === 'string'));
+      expect(strings.length).toBeGreaterThan(30);
+      expect(strings.filter((v) => /\bInterface\b|grid|kanban|calendar/i.test(v))).toEqual([]);
+      // The Type help names the page kind by the option it explains.
+      const { helpText, options } = page.fields.type;
+      expect(helpText).toContain(options.list);
+    });
+  }
 });
