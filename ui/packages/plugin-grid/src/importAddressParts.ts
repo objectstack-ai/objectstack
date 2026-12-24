@@ -74,7 +74,8 @@ type Target = MappableField & { partOf?: ImportFieldPart };
 
 /** The field a target writes: the address field for one of its parts, else the target itself. */
 export function writtenField(target: string, fields: readonly Target[]): string {
-  return fields.find((f) => f.name === target)?.partOf?.field ?? target;
+  const partOf = fields.find((f) => f.name === target)?.partOf;
+  return partOf ? partOf.field : target;
 }
 
 /** Every field the mapped targets write, an address field named by any of its parts. */
