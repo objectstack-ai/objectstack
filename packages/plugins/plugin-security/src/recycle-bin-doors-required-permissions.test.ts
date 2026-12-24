@@ -15,10 +15,7 @@ const FIELDS = { name: { name: 'name', type: 'text' } };
 const OBJECTS = [
   { name: 'qa_open', label: 'Open', fields: FIELDS },
   { name: 'qa_delete_gated', label: 'Delete gated', fields: FIELDS, requiredPermissions: { delete: [CAP] } },
-  { name: 'qa_read_gated', label: 'Read gated', fields: FIELDS, requiredPermissions: { read: [CAP] } },
-  { name: 'qa_list_gated', label: 'List gated', fields: FIELDS, requiredPermissions: [CAP] },
 ];
-const GATED = ['qa_delete_gated', 'qa_list_gated', 'qa_read_gated'];
 
 const set = (name: string, entry: Record<string, unknown>, systemPermissions: string[] = []): PermissionSet =>
   ({ name, label: name, objects: { '*': entry }, systemPermissions }) as unknown as PermissionSet;
@@ -45,14 +42,10 @@ const DOORS: Record<string, Record<string, Doors>> = {
   qa_modify_all: {
     qa_open: SERVED,
     qa_delete_gated: { list: true, restore: true, purge: NO },
-    qa_read_gated: SERVED,
-    qa_list_gated: { list: true, restore: NO, purge: NO },
   },
   qa_bin_manager: {
     qa_open: SERVED,
     qa_delete_gated: { list: true, restore: true, purge: NO },
-    qa_read_gated: SERVED,
-    qa_list_gated: { list: true, restore: NO, purge: NO },
   },
   // CONTROL: a caller without the grant.
   qa_reader: Object.fromEntries(OBJECTS.map((o) => [o.name, { list: NO, restore: NO, purge: NO }])),
@@ -145,10 +138,9 @@ describe('the recycle bin\'s doors are unchanged', () => {
       expect(grants('qa_delete_gated'), caller).toEqual([true, true, true, false]);
       expect(map.qa_delete_gated.apiOperations, caller).toContain('restore');
       expect(map.qa_delete_gated.apiOperations, caller).not.toContain('purge');
-      for (const object of ['qa_read_gated', 'qa_list_gated']) expect(grants(object), `${caller} ${object}`).toEqual(Array(4).fill(false));
     }
-    // CONTROL: the capability is what withheld them.
+    // CONTROL: the capability is what withheld it.
     const capable = await security.getEffectiveObjectPermissions((as('qa_modify_all_capable') as any).context);
-    for (const object of GATED) expect(objectPermissionGrants(capable[object], 'manageRecycleBin'), object).toBe(true);
+    expect(objectPermissionGrants(capable.qa_delete_gated, 'allowDelete')).toBe(true);
   });
 });

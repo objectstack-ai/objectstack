@@ -765,8 +765,8 @@ export interface EffectiveObjectPermissionsSchemaSource {
   /**
    * The capabilities the caller holds: the union of `systemPermissions` over
    * the SAME sets the map is built from. Given, the map withholds what an
-   * object's own `requiredPermissions` refuse that caller, as the data door
-   * does before it reads a grant. Hand it over only where `sets` are
+   * object's own `requiredPermissions` refuse that caller, within the limit
+   * `withholdCapabilityRefusals` states. Hand it over only where `sets` are
    * everything ONE caller holds. A map of one set or one position leaves it
    * out: there the missing capability may come from another set the same
    * person holds, so the map states what the sets grant.

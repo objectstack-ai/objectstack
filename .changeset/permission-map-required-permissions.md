@@ -9,9 +9,9 @@ fix(security): the permission map withholds what an object's `requiredPermission
 
 An object can require a capability on top of the object grant (`requiredPermissions`). The data door asks it before it reads any grant, but `/auth/me/permissions` and `current_user.can()` were built from the grants alone. A member was told it may read `sys_sso_provider` while every read of it answered `403 PERMISSION_DENIED`, and an organization administrator was told the same for the platform's own tables.
 
-Both now withhold the verbs the capability gate refuses that caller: the `allow*` bits, `viewAllRecords` / `modifyAllRecords` where they would grant a refused verb, and the matching `apiOperations`. A list gates every operation. A per-operation map gates the operations it names, and a refused read also refuses update and delete, as the door does. A caller who holds the capability sees no change.
+Both now withhold the verbs the capability gate refuses that caller, except that the grant bits of `manageRecycleBin` are kept whole on an object the caller may read: the `allow*` bits, `viewAllRecords` / `modifyAllRecords` where they would grant a refused verb, and the matching `apiOperations`. A list gates every operation. A per-operation map gates the operations it names, and a refused read also refuses update and delete, as the door does. A caller who holds the capability sees no change.
 
-On an object the caller may read, the grant bits of `manageRecycleBin` are kept whole. The map's `apiOperations` is the exact answer to whether the gate refuses `restore` or `purge`.
+The map's `apiOperations` leaves out an operation the capability refuses: `restore` where `update` is refused, and `purge` where `delete` is.
 
 None of the platform's own doors serves or refuses anything it did not before. The recycle bin's doors are unchanged. An expression you wrote that asks `current_user.can()` about such an object (an option's `visibleWhen`, a default value, a formula) now gets the capability-aware answer.
 

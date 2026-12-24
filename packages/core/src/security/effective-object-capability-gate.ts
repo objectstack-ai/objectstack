@@ -100,9 +100,10 @@ export function capabilityRefusesOperation(refused: ReadonlySet<CapabilityClass>
 }
 
 /**
- * Take every grant in a refused class off one map entry, in place. The entry
- * itself stays: an object the map does not mention falls back to the `'*'`
- * entry in the console, which would offer the object again.
+ * Take every grant in a refused class off one map entry, in place, within the
+ * limit stated below. The entry itself stays: an object the map does not
+ * mention falls back to the `'*'` entry in the console, which would offer the
+ * object again.
  *
  * `modifyAllRecords` and `viewAllRecords` grant verbs on their own (the spec's
  * `objectPermissionGrants`), so an `allow*: false` beside them takes nothing
@@ -111,9 +112,9 @@ export function capabilityRefusesOperation(refused: ReadonlySet<CapabilityClass>
  *
  * The limit: unless the read is refused, `manageRecycleBin` is kept whole, and
  * `objectPermissionGrants` still reads `allowRestoreOwnDeleted` off it, also
- * where `update` is refused. For `restore` and `purge` the map's
- * `apiOperations` is the exact answer to whether the capability refuses them
- * ({@link capabilityRefusesOperation}); the grant bits are not.
+ * where `update` is refused. The map's `apiOperations` leaves out an operation
+ * the capability refuses ({@link capabilityRefusesOperation}): `restore` where
+ * `update` is refused, `purge` where `delete` is.
  */
 export function withholdCapabilityRefusals(
   entry: Record<string, unknown>,
