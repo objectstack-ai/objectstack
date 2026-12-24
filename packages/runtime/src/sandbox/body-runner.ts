@@ -789,10 +789,9 @@ export function actionBodyRunnerFactory(
         doorCaller,
         actionCtx?.executionContext?.transaction,
       );
-      // [#44366] An action host code calls with no caller acts as the system.
-      sandboxCtx.timezone = await bodyTimezone(
-        opts, actionCtx?.executionContext ?? { userId: doorCaller.userId, isSystem: true }, doorCaller.organizationId,
-      );
+      // [#44366] Every dispatch path hands an execution context. Host code that
+      // calls `engine.executeAction` with none runs the action as the system.
+      sandboxCtx.timezone = await bodyTimezone(opts, actionCtx?.executionContext ?? { isSystem: true }, doorCaller.organizationId);
       try {
         opts.logger?.debug?.('[BodyRunner] action fired', {
           appId: opts.appId,
