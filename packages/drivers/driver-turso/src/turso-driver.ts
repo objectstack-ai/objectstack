@@ -55,7 +55,7 @@ import {
 } from '@objectstack/driver-sql';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import type { DriverQuery } from '@objectstack/spec/contracts';
+import type { DriverIncrementChange, DriverQuery } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
 import type { Client } from '@libsql/client';
 import { RemoteTransport, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
@@ -732,6 +732,8 @@ export const REMOTE_DRIFT_OP_ANSWERS = {
   // only. Answered as the varchar widths are, since a SQLite column's declared
   // type changes only with the table rebuild.
   widen_date_to_datetime: 'needs-table-rebuild',
+  // [#43978] Never emitted by the SQLite differ either: an INTEGER column holds a decimal.
+  widen_integer_to_numeric: 'needs-table-rebuild',
   manual_column_type_change: 'report-only',
   manual_widen_varchar_to_text: 'report-only',
   unbuildable_index: 'report-only',
@@ -1102,6 +1104,8 @@ export const REMOTE_FACE_ANSWERS = {
   bulkUpdate: 'remote',
   bulkDelete: 'remote',
   updateMany: 'remote',
+  // One UPDATE with the arithmetic and the bound in it; the transport builds none yet.
+  incrementById: 'refused',
   deleteMany: 'remote',
   count: 'remote',
   aggregate: 'remote',
@@ -3275,6 +3279,19 @@ export class TursoDriver extends SqlDriver {
       );
     }
     return super.update(object, id, data, options);
+  }
+
+  /** Local and embedded-replica modes run `SqlDriver`'s statement. Remote mode has none yet and refuses. */
+  override async incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+    if (this.isRemote) {
+      refuseRemoteInheritedMember(
+        '`incrementById()`',
+        'the number was not changed and nothing was sent.',
+        'The transport has no statement for it yet, and the inherited one runs on a Knex connection remote mode does not have.',
+        'Use the local or embedded-replica transport. Reading the number and writing it with `update()` does not guard against a second writer.',
+      );
+    }
+    return super.incrementById(object, id, change, options);
   }
 
   // [commit be5c60291] The return is the contract's own type, and this override needs it

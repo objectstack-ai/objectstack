@@ -102,6 +102,7 @@ import {
   wideningCopyKind,
   masterOf,
   overviewRows,
+  sharedLabelSources,
   sharingCopyKey,
   unavailabilityCopyKey,
   visibleRows,
@@ -310,10 +311,20 @@ function AccessOverview(): React.ReactElement {
     const el = document.querySelector<HTMLElement>(`[data-testid="access-overview-row"][data-object="${CSS.escape(focus)}"]`);
     el?.scrollIntoView?.({ block: 'center' });
   }, [focus, focusAt]);
-  const labelOf = React.useCallback(
-    (object: string) => rows.find((r) => r.object === object)?.label,
-    [rows],
+  // objectstack#44018 — an object's name wherever its app is not beside it: the
+  // label, with the app's name when another object has the same label.
+  const labelSources = React.useMemo(
+    () => sharedLabelSources(rows, (row) => appLabel(row.packageId, row)),
+    [rows, appLabel],
   );
+  const nameOf = (row: AccessOverviewRow): string => {
+    const source = labelSources.get(row.object);
+    return source === undefined ? row.label : c('object.source', { object: row.label, source });
+  };
+  const labelOf = (object: string): string | undefined => {
+    const row = rows.find((r) => r.object === object);
+    return row && nameOf(row);
+  };
   const goToMaster = (master: string) => {
     setQuery('');
     setFilter('all');
@@ -328,7 +339,7 @@ function AccessOverview(): React.ReactElement {
       const entry = answer.ok ? defaultVisibilityEntryOf(answer.json) : undefined;
       if (entry) {
         applyEntry(entry);
-        toast.success(c('owd.restored', { object: row.label, owd: c(sharingCopyKey(entry.effective)) }));
+        toast.success(c('owd.restored', { object: nameOf(row), owd: c(sharingCopyKey(entry.effective)) }));
       } else {
         toast.error(c('owd.saveFailed', { reason: actionErrorDetail(answer.json, `HTTP ${answer.status}`) }));
       }
@@ -476,7 +487,7 @@ function AccessOverview(): React.ReactElement {
   // then the platform objects the table shows, then the ones it folds, last.
   const explainObjects: ExplainObjectOption[] = (() => {
     const groups = explainPickerGroups(rows, (row) => appLabel(row.packageId, row), c('app.none'));
-    const option = (app: string) => (row: AccessOverviewRow) => ({ name: row.object, label: row.label, app });
+    const option = (app: string) => (row: AccessOverviewRow) => ({ name: row.object, label: nameOf(row), app });
     return [
       ...groups.apps.flatMap(({ app, rows: list }) => list.map(option(app))),
       ...groups.platform.map(option(c('app.platform'))),
@@ -572,14 +583,14 @@ function AccessOverview(): React.ReactElement {
         <DefaultVisibilityDialog
           open
           onOpenChange={(open) => !open && setEditing(null)}
-          objectLabel={editingRow.label}
+          objectLabel={nameOf(editingRow)}
           entry={editingRow.visibility}
           details={detailsOf(servedObjects, editingRow.object).map((d) => labelOf(d.name) ?? d.label ?? '').filter(Boolean)}
           impactLabels={{ object: (name) => labelOf(name) ?? name, position: positionLabel, set: setLabel }}
           onSaved={(entry) => {
             applyEntry(entry);
             setEditing(null);
-            toast.success(c('owd.saved', { object: editingRow.label, owd: c(sharingCopyKey(entry.effective)) }));
+            toast.success(c('owd.saved', { object: nameOf(editingRow), owd: c(sharingCopyKey(entry.effective)) }));
           }}
         />
       ) : null}
@@ -931,7 +942,7 @@ export function DefaultVisibilityDialog({
                 {widensCurrent ? sentenceGap(locale) : null}
                 {sentences
                   .filter((key) => key !== 'owd.change.external')
-                  .map((key) => c(key, { object: objectLabel }))
+                  .map((key) => c(key, { object: objectLabel, owd: c(sharingCopyKey(choice)) }))
                   .join(sentenceGap(locale))}
               </p>
               {details.length > 0 ? (

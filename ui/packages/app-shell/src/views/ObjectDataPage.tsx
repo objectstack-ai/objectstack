@@ -111,7 +111,7 @@ import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import { mayManageViews } from './objectViewViewSharing.js';
-import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
+import { metadataText, servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
@@ -1170,41 +1170,48 @@ export function ObjectDataPage({ dataSource, objects }: any) {
           <span className="text-xs text-muted-foreground">
             {t('console.objectData.filteredBy', { defaultValue: 'Filtered by' })}
           </span>
-          {filterChips.map(({ field, text, textKey }) => (
-            <span
-              key={field}
-              className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs"
-            >
-              <span className="font-medium">{fieldLabel(objectDef.name, field, field)}</span>
-              {/*
-                A chip carrying `textKey` is one whose text is PROSE rather than
-                the user's own comparand, so it is translated HERE — the same
-                half-chip seam that already draws the field name through
-                `fieldLabel` (objectui#9159). Passed bare, with no inline
-                `defaultValue`: all ten packs define this operator family and its
-                locale-parity pin holds them to it, so a default would only be an
-                unwatched second English spelling that hides a pack miss
-                (objectui#3469 deleted exactly that pattern from this console).
-              */}
-              <span className="text-muted-foreground">
-                {field === sourceField && sourceConditionOn
-                  ? source?.t || text
-                  : textKey && text !== undefined ? `${t(textKey)} ${text}` : textKey ? t(textKey) : text}
-              </span>
-              <button
-                type="button"
-                onClick={() => removeUrlFilter(field)}
-                className="ml-0.5 rounded-full hover:bg-muted p-0.5"
-                aria-label={t('console.objectData.removeFilter', {
-                  defaultValue: 'Remove filter {{field}}',
-                  field,
-                })}
-                data-testid={`object-data-remove-filter-${field}`}
+          {filterChips.map(({ field, text, textKey }) => {
+            // objectstack#44032 — the translation, else the declared label, as the
+            // column header reads. A key that is no field of the object (a dotted
+            // path, an unknown name) keeps its own text. The tag and its remove
+            // button name the field by this one value (objectstack#44352).
+            const fieldName = fieldLabel(objectDef.name, field, metadataText(objectDef.fields?.[field]?.label, language) ?? field);
+            return (
+              <span
+                key={field}
+                className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs"
               >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
+                <span className="font-medium">{fieldName}</span>
+                {/*
+                  A chip carrying `textKey` is one whose text is PROSE rather than
+                  the user's own comparand, so it is translated HERE — the same
+                  half-chip seam that already draws the field name through
+                  `fieldLabel` (objectui#9159). Passed bare, with no inline
+                  `defaultValue`: all ten packs define this operator family and its
+                  locale-parity pin holds them to it, so a default would only be an
+                  unwatched second English spelling that hides a pack miss
+                  (objectui#3469 deleted exactly that pattern from this console).
+                */}
+                <span className="text-muted-foreground">
+                  {field === sourceField && sourceConditionOn
+                    ? source?.t || text
+                    : textKey && text !== undefined ? `${t(textKey)} ${text}` : textKey ? t(textKey) : text}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeUrlFilter(field)}
+                  className="ml-0.5 rounded-full hover:bg-muted p-0.5"
+                  aria-label={t('console.objectData.removeFilter', {
+                    defaultValue: 'Remove filter {{field}}',
+                    field: fieldName,
+                  })}
+                  data-testid={`object-data-remove-filter-${field}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            );
+          })}
           {source && sourceField && (
             <Button
               type="button"

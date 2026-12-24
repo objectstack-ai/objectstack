@@ -113,6 +113,26 @@ export function isServedOverrideRowOf(
 }
 
 /**
+ * The base package whose item the stored `row` is the served override of, by
+ * the row's own declaration: the `overrides.package` its body names, where
+ * {@link isServedOverrideRowOf} answers for that package; else `undefined`.
+ * For a caller that holds the pair's row and no base to ask about.
+ */
+export function declaredOverrideBaseOf(
+    row: ServedOverrideRow | null | undefined,
+    installed: InstalledManifestLookup,
+): string | undefined {
+    let base: unknown;
+    try {
+        base = (storedRowDocument(row ?? {}) as { overrides?: { package?: unknown } | null } | null | undefined)?.overrides?.package;
+    } catch {
+        // A body that is not JSON declares nothing, as above.
+        return undefined;
+    }
+    return typeof base === 'string' && isServedOverrideRowOf(row, base, installed) ? base : undefined;
+}
+
+/**
  * [#30062] The base package a SERVED document is the declared override of, or
  * `undefined` — the read-side reading of the answer {@link isServedOverrideRowOf}
  * gave, never a second judgement of the row.

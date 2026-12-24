@@ -396,7 +396,10 @@ describe('a sealed type\'s package-less row customizes nothing: the read naming 
   }
 
   // The door a person takes: crm is installed on a running server that already loaded the row.
-  const COLLECTION: Record<string, string> = { page: 'pages', app: 'apps', agent: 'agents', tool: 'tools', webhook: 'webhooks', picklist: 'picklists' };
+  const COLLECTION: Record<string, string> = {
+    page: 'pages', app: 'apps', agent: 'agents', tool: 'tools', webhook: 'webhooks', picklist: 'picklists',
+    mapping: 'mappings', book: 'books', hook: 'hooks', api: 'apis', ai_context: 'aiContexts',
+  };
   for (const [type, collection] of Object.entries(COLLECTION)) {
     for (const [kernel, environmentId] of KERNELS) {
       it(`${type} · ${kernel} · crm installed after the environment's row was loaded`, async () => {
@@ -407,6 +410,18 @@ describe('a sealed type\'s package-less row customizes nothing: the read naming 
         });
         const served = await p.protocol.getMetaItem({ type, name: X });
         expect([served.item.label, served.version, await p.preview()]).toEqual([SHIPPED, null, SHIPPED]);
+      }, 60_000);
+    }
+  }
+
+  // The other types the environment may not override, one row each.
+  for (const type of ['mapping', 'book', 'hook', 'api', 'ai_context']) {
+    for (const order of ORDERS) {
+      it(`${type} · environment kernel · the environment's row · ${order}`, async () => {
+        const p = await compose({ type, environmentId: 'env_qa', ships: [[CRM, order]], rows: [[null, 'active']] });
+        const served = await p.protocol.getMetaItem({ type, name: X });
+        const executed = await p.protocol.getMetaItemForExecution({ type, name: X });
+        expect([served.item.label, served.item._packageId, served.version, executed.item.label, await p.preview()]).toEqual([SHIPPED, CRM, null, SHIPPED, SHIPPED]);
       }, 60_000);
     }
   }

@@ -6,7 +6,9 @@ import {
   appAccessSideOf,
   classifyAccessAdjustments,
   classifyAccessUpgradeAdjustments,
+  isOwedAccessAdjustment,
   readAccessAdjustmentRows,
+  readAccessAdjustmentStanding,
   type AccessAdjustmentRegistry,
   type AccessAdjustmentRow,
 } from './access-adjustment-findings.js';
@@ -385,5 +387,47 @@ describe('classifyAccessUpgradeAdjustments: what one upgrade changes (ruling 788
     const findings = classifyAccessUpgradeAdjustments(rows, { previous: () => undefined, current: () => side('private', ['crm_sales_user']) });
     expect(findings).toHaveLength(5);
     expect(findings.some((f) => f.unchanged)).toBe(false);
+  });
+});
+
+describe('readAccessAdjustmentStanding and isOwedAccessAdjustment: what is still owed after an upgrade', () => {
+  const row = (type: AccessAdjustmentRow['type'], name: string, basedOn?: string, base = CRM): AccessAdjustmentRow =>
+    ({ type, name, base, pair: `${base}.custom`, body: { extend: name, ...(basedOn !== undefined ? { basedOn } : {}) } });
+  const finding = (type: AccessAdjustmentRow['type'], name: string, cell: string | undefined, pkg = CRM) =>
+    ({ class: 'in_force_wider_than_app', type, name, package: pkg, ...(cell !== undefined ? { cell } : {}), requiresAcknowledgement: true }) as const;
+  const SET = 'permission_extension';
+
+  it('carries the row\'s basedOn, and marks exactly the recorded cell of the recorded row at that basedOn, per app', () => {
+    const OTHER = 'com.example.other';
+    const rows = [row(SET, 'a', '4.0.0'), row(SET, 'b', '4.1.0'), row(SET, 'c'), row(SET, 'a', '4.0.0', OTHER), { ...row(SET, 'd'), body: undefined }];
+    const findings = [
+      finding(SET, 'a', 'x'), finding(SET, 'a', 'y'), finding(SET, 'a', undefined), finding(SET, 'b', 'x'),
+      finding(SET, 'c', 'x'), finding(SET, 'a', 'x', OTHER), finding(SET, 'd', undefined),
+    ];
+    const cell = (name: string, basedOn: string) => ({ type: SET, name, cell: 'x', basedOn });
+    const standing = readAccessAdjustmentStanding(findings, rows, (base) => (base === CRM ? [cell('a', '4.0.0'), cell('b', '4.0.0'), cell('c', '4.0.0')] : undefined));
+    expect(standing.map((f) => [f.name, f.cell ?? null, f.basedOn ?? null, f.unchanged ?? null])).toEqual([
+      ['a', 'x', '4.0.0', true], ['a', 'y', '4.0.0', null], ['a', null, '4.0.0', null],
+      // Written since the record; no basedOn; another app; an unreadable row.
+      ['b', 'x', '4.1.0', null], ['c', 'x', null, null], ['a', 'x', '4.0.0', null], ['d', null, null, null],
+    ]);
+    // Nothing else of a finding moves.
+    expect(standing.map(({ basedOn: _b, unchanged: _u, ...f }) => f)).toEqual(findings);
+  });
+
+  it('is owed unless the upgrade left it as it was or its row was kept on the installed version; the unknown is owed', () => {
+    const f = finding(SET, 'a', 'x');
+    expect(isOwedAccessAdjustment({ ...f, basedOn: '4.0.0' }, '4.1.0')).toBe(true);
+    expect(isOwedAccessAdjustment({ ...f, basedOn: '4.0.0', unchanged: true }, '4.1.0')).toBe(false);
+    expect(isOwedAccessAdjustment({ ...f, basedOn: '4.1.0' }, '4.1.0')).toBe(false);
+    expect(isOwedAccessAdjustment(f, '4.1.0')).toBe(true);
+    expect(isOwedAccessAdjustment(f, undefined)).toBe(true);
+    expect(isOwedAccessAdjustment({ ...f, basedOn: '4.1.0' }, undefined)).toBe(true);
+  });
+
+  it('a row written on the installed version settles only what is in force: an orphan and an unreadable row stay owed', () => {
+    const owed = ACCESS_ADJUSTMENT_CLASSES.filter((cls) =>
+      isOwedAccessAdjustment({ ...finding(SET, 'a', 'x'), class: cls, basedOn: '4.1.0' }, '4.1.0'));
+    expect([...owed].sort()).toEqual(['orphan_harmless', 'orphan_tightening_lost', 'unreadable']);
   });
 });

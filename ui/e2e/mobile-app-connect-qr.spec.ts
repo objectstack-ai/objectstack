@@ -93,6 +93,7 @@ export const useObjectTranslation = () => ({ t, language: 'en' });
 export { Alert, AlertTitle, AlertDescription } from ${at(UI('alert'))};
 export { Button } from ${at(UI('button'))};
 export { Card, CardContent } from ${at(UI('card'))};
+export { Popover, PopoverContent, PopoverTrigger } from ${at(UI('popover'))};
 export { cn } from ${at(UTILS)};
 export { PAGE_BAR_HEIGHT } from ${at(PAGE_BAR)};
 `,

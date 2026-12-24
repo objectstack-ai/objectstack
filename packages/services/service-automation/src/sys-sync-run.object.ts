@@ -56,7 +56,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   empty for a pull no job drove, or a job service that sends neither.
  *
  * - **Deletes (ADR-0153 D3).** `marked_deleted_count` is how many rows the run
- *   stamped `_sync_deleted_at` on, `deletes` what the run did about deletes
+ *   stamped `_sync_deleted_at` on, `cleared_deleted_count` how many it cleared
+ *   it on, `deletes` what the run did about deletes
  *   (`SyncDeletesNote`, `./sync-delete-mark.ts`): judged, through
  *   `deletedField`, ignored, or unjudged and why. A datasource run also counts
  *   the source rows whose watermark is NULL (`skipped_null_watermark`, D2
@@ -69,8 +70,15 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   position has passed is not asked for again, so the list must live as long as
  *   the position does. While it is not empty, a run is `degraded`.
  *
+ * - **A purge writes a row too.** Removing one mapping's rows (ADR-0153 D4,
+ *   `./sync-purge.ts`) is the pull's opposite, and the two must never run at
+ *   once, so both open their row here first and then look for the other's:
+ *   `operation` says which a row is. A purge row commits no position; it takes
+ *   the mapping's position away, and the open refused rows with it
+ *   (`holds_position` false on its runs).
+ *
  * Writers: the automation plugin's pull (`./connector-pull.ts`,
- * `./datasource-pull.ts`) and its boot close, under a system context.
+ * `./datasource-pull.ts`), its purge and its boot close, under a system context.
  * Readers: the next pull of the mapping, and the run history ADR-0153 D7 has
  * Studio show.
  *
@@ -125,7 +133,29 @@ export const SysSyncRun = ObjectSchema.create({
       maxLength: 255,
       searchable: true,
       group: 'Identity',
-      description: 'The mapping whose source was pulled.',
+      description: "The mapping whose source was pulled, or whose rows were purged. '(no source)', which no mapping can be named, on a purge of the rows that name none.",
+    }),
+
+    // [ADR-0153 D4] What the row records. Empty on a row written before
+    // purges were recorded here: a pull.
+    operation: Field.select(['pull', 'purge', 'purge_without_package', 'purge_without_source'], {
+      label: 'Operation',
+      required: false,
+      readonly: true,
+      defaultValue: 'pull',
+      group: 'Identity',
+      description: "'pull': the rows were copied from the source; 'purge': the rows of one mapping were removed for good; 'purge_without_package': the rows of a mapping's name that say no app, written before the platform recorded which app the mapping comes from, were removed for good; 'purge_without_source': the rows that name no mapping were removed for good.",
+    }),
+
+    // [ADR-0153 D4] Who asked for a purge. Text, not a lookup: the record of
+    // the act must not change when the user does.
+    requested_by: Field.text({
+      label: 'Requested By',
+      required: false,
+      readonly: true,
+      maxLength: 255,
+      group: 'Identity',
+      description: 'The user who asked for the purge. Empty for a pull.',
     }),
 
     // [ADR-0153 D7, ADR-0150 D3] The package that holds the mapping `mapping`
@@ -250,6 +280,25 @@ export const SysSyncRun = ObjectSchema.create({
       description: 'Rows the import runner refused (a row verdict, not a refused pull).',
     }),
 
+    // [ADR-0153 D4] A purge's progress while it runs, and its outcome.
+    purged_count: Field.number({
+      label: 'Purged',
+      required: false,
+      readonly: true,
+      scale: 0,
+      group: 'Outcome',
+      description: 'Rows the purge has removed so far. Empty for a pull.',
+    }),
+
+    left_count: Field.number({
+      label: 'Left',
+      required: false,
+      readonly: true,
+      scale: 0,
+      group: 'Outcome',
+      description: "Rows the purge left because they do not say which app the mapping comes from, and no run record does. Purge the rows without an app to remove them. Empty for a pull.",
+    }),
+
     // [ADR-0153 D3] Delete marking.
     marked_deleted_count: Field.number({
       label: 'Marked Deleted',
@@ -261,13 +310,23 @@ export const SysSyncRun = ObjectSchema.create({
       description: 'Rows this pull marked deleted at the source (`_sync_deleted_at`): gone from a complete full read, or carrying the source\'s `deletedField` value.',
     }),
 
+    cleared_deleted_count: Field.number({
+      label: 'Marks Cleared',
+      required: false,
+      readonly: true,
+      scale: 0,
+      defaultValue: 0,
+      group: 'Outcome',
+      description: 'Rows whose deleted mark (`_sync_deleted_at`) this pull cleared, because it read them again and the source did not say they are deleted.',
+    }),
+
     deletes: Field.text({
       label: 'Deletes',
       required: false,
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared' or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes.",
+      description: "What the pull did about rows the source deleted: 'judged' (a complete full read marked every row it did not read), 'by deletedField' (an incremental pull marked through the source's deletedField), 'ignored' (deletePolicy: 'ignore'), or 'unjudged, …' with the reason a full pull marked nothing by absence: 'null watermark', 'no paging declared' or 'rows refused' (and 'pages not followed' on a run recorded before a connector pull read every page). 'unjudged, deletedField not seen' is any pull that declares deletedField and read rows of which none carried it, so they all read as not deleted: ordinary for a source that sends the flag on deleted rows only, and otherwise a sign that the source dropped the field, most of all when `cleared_deleted_count` is not 0. Empty when the pull failed, and for a connector pull whose target carries no provenance columns, which judges no deletes.",
     }),
 
     // [ADR-0153 D2 invariant 11, D3] Read with the delete judgment.
@@ -317,7 +376,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 64,
       group: 'Outcome',
-      description: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). Empty when the pull failed; one that found a field gone fails with the reason source_column_missing.",
+      description: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). A pull that can judge the source's columns judges the deletedField one with them. Empty when the pull failed; one that found a field gone fails with the reason source_column_missing.",
     }),
 
     watermark_field: Field.text({
@@ -405,8 +464,8 @@ export const SysSyncRun = ObjectSchema.create({
   ],
 
   enable: {
-    // [ADR-0103] Engine-owned: written only by the pull and its boot close
-    // (system context), never through the generic data API. Reads stay open.
+    // [ADR-0103] Engine-owned: written only by the pull, the purge and the boot
+    // close (system context), never through the generic data API. Reads stay open.
     apiMethods: ['get', 'list'],
   },
 });

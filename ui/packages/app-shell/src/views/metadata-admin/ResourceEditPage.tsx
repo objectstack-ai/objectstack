@@ -186,10 +186,12 @@ import {
   type ServerDiagnostics,
 } from './draftVerdict.js';
 import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerprint } from './issuePath.js';
+import { validationSummary } from './validationSummary.js';
 import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
 import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
+import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { environmentScopeSuffix, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { PositionHoldersSection } from './PositionHoldersSection.js';
 import { PositionPermissionSetsSection } from './PositionPermissionSetsSection.js';
@@ -830,6 +832,9 @@ function MetadataResourceEditPageImpl({
   // this page offers is withheld, and the page shows why instead of the editor.
   const [draftRefused, setDraftRefused] = React.useState<StudioRefusal | null>(null);
   const [issues, setIssues] = React.useState<SchemaFormIssue[]>([]);
+  // objectstack#43585 — the last summary that names its problems, a line each:
+  // while it is the error on screen it is shown whole, never folded.
+  const [namedSummary, setNamedSummary] = React.useState<string | null>(null);
   // In create mode, hold back validation noise until the author has actually
   // edited a field. A blank new-item form firing 3 red "required" errors before
   // the user types anything reads as broken, not helpful (the save path still
@@ -1897,6 +1902,11 @@ function MetadataResourceEditPageImpl({
   const [inspectorTab, setInspectorTab] =
     React.useState<'properties' | 'source'>('properties');
 
+  // Below the phone breakpoint the preview stacks above the inspector. Only the
+  // group's orientation follows the width, never the tree: crossing the
+  // breakpoint must not remount the form.
+  const phone = usePhoneViewport();
+
   // Designer-style split-panel state. The inspector (right form panel)
   // can collapse to give the preview the full canvas. The collapsed
   // state is persisted in localStorage so the user's preference sticks
@@ -2760,7 +2770,14 @@ function MetadataResourceEditPageImpl({
         } else if (mapped.length === 1) {
           setError(`${labelForIssuePath(mapped[0].path)}: ${mapped[0].message}`);
         } else {
-          setError(tFormat('engine.validation.failed', locale, { count: mapped.length }));
+          const summary = validationSummary({
+            issues: mapped,
+            drawn: inlineIssueFieldsRef.current,
+            labelFor: labelForIssuePath,
+            locale,
+          });
+          if (summary.undrawn) setNamedSummary(summary.text);
+          setError(summary.text);
         }
       } else {
         // A host that refused the agent's save for its plan names the reason
@@ -3788,7 +3805,7 @@ function MetadataResourceEditPageImpl({
               // unbroken token (a Zod enum list `"text"|"textarea"|…`), which ran
               // past the viewport at 1440 px; the whole text stays on screen.
               <div data-testid="resource-edit-error" className="text-sm text-destructive border border-destructive/30 rounded p-3 bg-destructive/5 min-w-0 [overflow-wrap:anywhere]">
-                <RefusalMessage text={error} />
+                <RefusalMessage text={error} marked={error === namedSummary} />
               </div>
             )}
             {isLocked && (
@@ -4178,11 +4195,14 @@ function MetadataResourceEditPageImpl({
                 className={
                   isFullscreen
                     ? 'fixed inset-0 z-50 bg-background flex flex-col p-3'
-                    : 'relative flex-1 min-h-0 flex'
+                    : phone
+                      ? // Stacked, two parts share the height: the page scrolls rather than starve them.
+                        'relative flex-1 min-h-144 flex'
+                      : 'relative flex-1 min-h-0 flex'
                 }
               >
                 <ResizablePanelGroup
-                  orientation="horizontal"
+                  orientation={phone ? 'vertical' : 'horizontal'}
                   className="flex-1 min-h-0 rounded-md border bg-background overflow-hidden"
                   id={`metadata-edit-${type}`}
                 >
@@ -4329,7 +4349,9 @@ function MetadataResourceEditPageImpl({
                     className={
                       inspectorCollapsed
                         ? 'hidden'
-                        : 'w-1.5 bg-border/40 hover:bg-primary/40 active:bg-primary/60 transition-colors'
+                        : 'w-1.5 bg-border/40 hover:bg-primary/40 active:bg-primary/60 transition-colors' +
+                          // Stacked: as thick as the side-by-side one, its grip above the inspector's sticky header.
+                          (phone ? ' aria-[orientation=horizontal]:h-1.5 z-20' : '')
                     }
                   />
                   <ResizablePanel

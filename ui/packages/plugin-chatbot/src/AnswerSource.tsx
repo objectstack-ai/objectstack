@@ -40,6 +40,7 @@ import { useAdapter } from '@object-ui/react';
 import {
   DATE_RANGE_PRESETS,
   DATE_RANGE_PRESET_MACRO_WINDOWS,
+  isDateMacroToken,
   isDateRangePresetName,
   referenceTargetOf,
 } from '@objectstack/spec/browser-safe';
@@ -502,9 +503,45 @@ function datePresetOf(range: DateWindow['dateRange']): string | undefined {
 }
 
 /**
- * A date in the words the dashboard's date filter uses: a preset by its name,
- * and a bound, where `{today}` and `{yesterday}` read as the presets of the
- * same name and any other value is drawn as sent.
+ * The words of each fixed date token no preset is named for, a whole phrase per
+ * locale. A token here is under its short name (`week_start`, not `current_week_start`).
+ */
+const boundWords = (tt: ReturnType<typeof useSafeTranslate>): ReadonlyMap<string, string> =>
+  new Map([
+    ['tomorrow', tt('dashboard.filters.bound.tomorrow', 'Tomorrow')],
+    ['now', tt('dashboard.filters.bound.now', 'Now')],
+    ['week_start', tt('dashboard.filters.bound.week_start', 'Start of this week')],
+    ['week_end', tt('dashboard.filters.bound.week_end', 'End of this week')],
+    ['month_start', tt('dashboard.filters.bound.month_start', 'Start of this month')],
+    ['month_end', tt('dashboard.filters.bound.month_end', 'End of this month')],
+    ['quarter_start', tt('dashboard.filters.bound.quarter_start', 'Start of this quarter')],
+    ['quarter_end', tt('dashboard.filters.bound.quarter_end', 'End of this quarter')],
+    ['year_start', tt('dashboard.filters.bound.year_start', 'Start of this year')],
+    ['year_end', tt('dashboard.filters.bound.year_end', 'End of this year')],
+    ['last_week_start', tt('dashboard.filters.bound.last_week_start', 'Start of last week')],
+    ['last_week_end', tt('dashboard.filters.bound.last_week_end', 'End of last week')],
+    ['last_month_start', tt('dashboard.filters.bound.last_month_start', 'Start of last month')],
+    ['last_month_end', tt('dashboard.filters.bound.last_month_end', 'End of last month')],
+    ['last_quarter_start', tt('dashboard.filters.bound.last_quarter_start', 'Start of last quarter')],
+    ['last_quarter_end', tt('dashboard.filters.bound.last_quarter_end', 'End of last quarter')],
+    ['last_year_start', tt('dashboard.filters.bound.last_year_start', 'Start of last year')],
+    ['last_year_end', tt('dashboard.filters.bound.last_year_end', 'End of last year')],
+    ['next_week_start', tt('dashboard.filters.bound.next_week_start', 'Start of next week')],
+    ['next_week_end', tt('dashboard.filters.bound.next_week_end', 'End of next week')],
+    ['next_month_start', tt('dashboard.filters.bound.next_month_start', 'Start of next month')],
+    ['next_month_end', tt('dashboard.filters.bound.next_month_end', 'End of next month')],
+    ['next_quarter_start', tt('dashboard.filters.bound.next_quarter_start', 'Start of next quarter')],
+    ['next_quarter_end', tt('dashboard.filters.bound.next_quarter_end', 'End of next quarter')],
+    ['next_year_start', tt('dashboard.filters.bound.next_year_start', 'Start of next year')],
+    ['next_year_end', tt('dashboard.filters.bound.next_year_end', 'End of next year')],
+  ]);
+
+/**
+ * A date in words: a preset by its name, as the dashboard's date filter draws
+ * it, and a bound. `{today}` and `{yesterday}` read as the presets of the same
+ * name, and every other fixed date token (`{quarter_start}`) in words of its
+ * own. A parameterised token (`{7_days_ago}`) and any other value are drawn as
+ * sent.
  */
 function useDateWords(): { preset: (name: string) => string; bound: (value: string) => string } {
   const tt = useSafeTranslate();
@@ -513,9 +550,13 @@ function useDateWords(): { preset: (name: string) => string; bound: (value: stri
     const words = name.replace(/_/g, ' ');
     return tt(`dashboard.filters.range.${name}`, words.charAt(0).toUpperCase() + words.slice(1));
   };
+  const fixed = boundWords(tt);
   const bound = (value: string): string => {
     const token = /^\$?\{(\w+)\}$/.exec(value)?.[1];
-    return isDateRangePresetName(token) ? preset(token) : value;
+    if (isDateRangePresetName(token)) return preset(token);
+    if (!token || !isDateMacroToken(token)) return value;
+    // `{current_week_start}` and `{week_start}` are one token.
+    return fixed.get(token.replace(/^current_/, '')) ?? value;
   };
   return { preset, bound };
 }

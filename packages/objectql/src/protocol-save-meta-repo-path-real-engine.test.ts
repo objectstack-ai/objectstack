@@ -246,6 +246,7 @@ describe('deleteMetaItem — repository write path against real ObjectQL (PR-10d
             change_note: { name: 'change_note', label: 'Note', type: 'textarea' as const },
             source: { name: 'source', label: 'Source', type: 'text' as const },
             organization_id: { name: 'organization_id', label: 'Org', type: 'text' as const },
+            package_id: { name: 'package_id', label: 'Package', type: 'text' as const },
             recorded_by: { name: 'recorded_by', label: 'By', type: 'text' as const },
             recorded_at: { name: 'recorded_at', label: 'At', type: 'datetime' as const, required: true },
         },

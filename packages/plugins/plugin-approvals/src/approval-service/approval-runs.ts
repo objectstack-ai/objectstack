@@ -612,7 +612,12 @@ export class ApprovalRuns {
       });
       throw this.runFlowUnread(raw);
     }
-    if (!Array.isArray(flow?.nodes)) throw this.runFlowUnread(raw);
+    if (!Array.isArray(flow?.nodes)) {
+      throw new Error(
+        `INVALID_STATE: there is no flow that run '${runId}' behind request ${raw.id} could resume on. Nothing was recorded. ` +
+        'Read the request again: while it is still returned, sending it again does not help, and a recall ends it.',
+      );
+    }
     if (flow.nodes.some((n: any) => n?.type === APPROVAL_REVISE_NODE_TYPE)) {
       return { nodes: ApprovalRuns.reviseWindowsIn(flow, nodeId), stored: false };
     }

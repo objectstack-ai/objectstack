@@ -17,8 +17,7 @@
  * bucket, never folded into a package's.
  *
  * [#43375] The other types of `PACKAGE_ADDRESSED_HISTORY_META_TYPES`
- * (`dashboard`, `report`, `app`, `page`, `hook`, `book`, `analytics_cube`)
- * have several holders of a name too, one `sys_metadata` row per package, and
+ * (`dashboard` and `view` among them) have several holders of a name too, one `sys_metadata` row per package, and
  * `SysMetadataRepository` records whose row each version is of. They count
  * per `package_id` as well, except their NULL rows (saved before the writer
  * was recorded, or by `DatabaseLoader`, which records none for them): such a
@@ -215,7 +214,7 @@ describe('history retention of a type stored per package keeps the latest N per 
     });
   }
 
-  it.each(['view', 'object'])(`CONTROL %s: a type outside both sets keeps its latest ${MAX_VERSIONS} per (type, name), whatever package_id holds`, async (type) => {
+  it.each(['capability', 'object'])(`CONTROL %s: a type outside both sets keeps its latest ${MAX_VERSIONS} per (type, name), whatever package_id holds`, async (type) => {
     expect(PACKAGE_ADDRESSED_HISTORY_META_TYPES.includes(type) || PACKAGE_SLOTTED_STORE_TYPES.has(type) || PINNED.has(type)).toBe(false);
     await saveTimes(type, 2);
     // Planted: a non-slotted type's rows never carry a package, so this column

@@ -1,10 +1,10 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-// Who holds a group an approver names: a team's members (screened to the
-// request's organization, team and members both), a business unit's subtree
-// members, a queue's members through the ownership-queue service, a
-// position's holders and a membership tier's, a person's manager (screened to
-// the request's organization), the organization's administrators, whether a
+// Who holds a group an approver names: a team's members, a business unit's
+// subtree members, a queue's members through the ownership-queue service, a
+// position's holders and a membership tier's, a person's manager, the
+// organization's administrators (every one of them screened to the current
+// members of the organization asked about, `current-members.ts`), whether a
 // reassign target resolves to anyone, and the one keyset walk every holder
 // read takes to completion. `ApprovalService` builds exactly one
 // `ApproverHolders` and asks it wherever a slot expands. A module of the
@@ -13,7 +13,7 @@
 // with the one system context the host hands it (`systemContext`), so the
 // service's declaration stays the only one.
 
-import { resolveUserAuthzGrants } from '@objectstack/core';
+import { hasPlatformAdminStanding, resolveUserAuthzGrants } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
@@ -25,8 +25,8 @@ import {
   HOLDER_PAGE_ROWS,
   holderReadRefusal,
   holdsTenantAdminRung,
-  MEMBER_SCREEN_READ_LIMIT,
 } from './approver-directory.js';
+import { peopleOutsideOrganization, SlateMembership, type CurrentMembersDeps } from './current-members.js';
 import { teamOrganizationOf } from './ids.js';
 
 /** What `ApprovalService` hands its one {@link ApproverHolders}. */
@@ -68,6 +68,53 @@ export class ApproverHolders {
     this.approverIndexCap = deps.approverIndexCap;
   }
 
+  /** What the membership reads of `current-members.ts` are made with. */
+  private get membershipDeps(): CurrentMembersDeps {
+    return { engine: this.engine, logger: this.logger, systemContext: this.systemContext };
+  }
+
+  /** The membership reading of one slate built in `organizationId` (`SlateMembership`). */
+  slateMembership(organizationId: string | null | undefined): SlateMembership {
+    return new SlateMembership(this.membershipDeps, organizationId);
+  }
+
+  /**
+   * The current members of `organizationId` among `userIds`, in the order they
+   * were expanded. Whoever decides on a request is a member of its
+   * organization, and the rows a group is read from (a position assignment, a
+   * team or business-unit membership, a queue's member list) are not that
+   * membership, so every expansion here answers through this screen. An
+   * expansion's `memberOf` is the organization asked: the directory it reads,
+   * unless the slate is built for ANOTHER organization's request (ADR-0105 D9),
+   * where the resolver passes `null` and screens the people it gets back
+   * against the request's own (`filterApproversWhoCanRead`): a group's officer
+   * is a member of the plant whose request they decide.
+   * `group` names what was expanded, for the one warning the drop is logged at.
+   * {@link peopleOutsideOrganization} says who is dropped and when nobody is.
+   */
+  async currentMembersAmong(
+    userIds: string[],
+    organizationId: string | null | undefined,
+    group: string,
+  ): Promise<string[]> {
+    const outside = await peopleOutsideOrganization(this.membershipDeps, userIds, organizationId);
+    if (!outside.size) return userIds;
+    const dropped = userIds.filter((id) => outside.has(id));
+    const org = String(organizationId);
+    this.logger?.warn?.(
+      `[approvals] ${dropped.length} person(s) in ${group} were dropped from the approver slate — `
+      + `${dropped.map((id) => `'${id}'`).join(', ')} hold no current membership in the organization '${org}', and `
+      + `whoever decides on a request is a member of its organization. Remove them from ${group}, grant them a `
+      + `membership in that organization, or route this step with an approver type that names someone in it.`,
+      {
+        requestOrganizationId: org,
+        droppedUserIds: dropped,
+        droppedMemberOrganizationIds: dropped.map((id) => outside.get(id) ?? []),
+      },
+    );
+    return userIds.filter((id) => !outside.has(id));
+  }
+
   /**
    * Flat team — `sys_team` is better-auth's collaboration grouping (no hierarchy).
    *
@@ -87,29 +134,17 @@ export class ApproverHolders {
    *      (`packages/platform-objects/src/identity/sys-team.object.ts`), so a
    *      team id transitively names exactly one organization and ONE row
    *      answers the question;
-   *   2. each expanded MEMBER must not provably hold membership only in other
-   *      organizations ({@link ApproverHolders.dropMembersProvablyOutsideOrg}) —
+   *   2. each expanded MEMBER must be a current member of the organization
+   *      ({@link ApproverHolders.currentMembersAmong}) —
    *      `sys_team_member` carries `team_id` and `user_id` and NO tenancy
    *      column at all, so passing (1) says nothing whatever about the people
    *      it lists.
-   *
-   * #10230 landed (1) alone and deferred (2) on purpose. What closed the
-   * deferral is that (1) does not imply (2) even a little: a member removed
-   * from the organization but left on the team, a team re-parented across
-   * organizations (`/organization/update-team` accepts `organizationId` in its
-   * partial body), or a `sys_team_member` row written by a seed rather than
-   * through better-auth all produce a team that passes (1) carrying a user who
-   * is provably a tenant of somewhere else. Measured on this tree, not read off
-   * the schema — the probe is quoted in `team-member-org-screen.test.ts`.
-   *
-   * (2) is the SAME assertion as {@link ApproverHolders.managerIsProvablyOutsideOrg}, one hop
-   * further out, and it is asserted the same way: `sys_user` carries no tenancy
-   * fact, so `sys_member` rows are the only evidence that a person is placed
-   * anywhere. Like that screen, this one grants no reads and applies no read
-   * screen to any approver type that lacks one today, so it decides nothing
-   * #7497 (does approver routing imply record read visibility?) asks.
    */
-  async expandTeamUsers(teamId: string, organizationId?: string | null): Promise<string[]> {
+  async expandTeamUsers(
+    teamId: string,
+    organizationId?: string | null,
+    memberOf: string | null | undefined = organizationId,
+  ): Promise<string[]> {
     if (!teamId) return [];
     if (await this.teamIsProvablyOutsideOrg(teamId, organizationId)) return [];
     // [#29503] Every member, read to completion — or a refusal that
@@ -120,7 +155,7 @@ export class ApproverHolders {
     );
     // #10547: the TEAM proved its tenancy above; its members have not proved
     // theirs, and `sys_team_member` holds no fact that could. One read.
-    return await this.dropMembersProvablyOutsideOrg(teamId, users, organizationId);
+    return this.currentMembersAmong(users, memberOf, `team '${teamId}'`);
   }
 
   /**
@@ -191,109 +226,6 @@ export class ApproverHolders {
       context: this.systemContext,
     });
     return Array.isArray(rows) && rows[0] ? rows[0] : null;
-  }
-
-  /**
-   * Drop the expanded team members who are PROVABLY tenants of other
-   * organizations and not of `organizationId`. (#10547)
-   *
-   * Returns the survivors, in the order they were expanded.
-   *
-   * Posture — identical to {@link ApproverHolders.managerIsProvablyOutsideOrg} and
-   * {@link ApproverHolders.teamIsProvablyOutsideOrg}, deliberately, because it is the same
-   * assertion about the same table:
-   *
-   *   - membership rows exist for this user, none in `organizationId`
-   *       ⇒ the tenancy fact is present and NEGATIVE ⇒ drop him;
-   *   - no membership rows at all for him, the read failed, or the request
-   *     carries no organization
-   *       ⇒ the tenancy fact is ABSENT ⇒ leave routing exactly as it was.
-   *
-   * The absent limb is load-bearing rather than timid, and #3807 is the recorded
-   * cost of getting it wrong: a stack that stamps an organization on requests
-   * but never materializes `sys_member` rows would otherwise lose EVERY team
-   * approver at once. This package's own `team_ok` expansion fixture and
-   * #10230's T2/T3 fixtures are exactly such stacks — they carry team rows and
-   * a request organization and no `sys_member` table at all — so the absent
-   * limb is exercised by neighbours on every run of this suite.
-   *
-   * ONE read for the whole slate, never one per person: the expansion is capped
-   * at 10000 members and a per-user query would turn a single team approver
-   * into 10000 round trips.
-   *
-   * ⚠️ A TRUNCATED read fails open, and that is the subtle half. This read is
-   * the only evidence that a member IS a tenant here, so a result cut off at
-   * the limit could be missing the very row that keeps a legitimate approver on
-   * the slate — screening him out on missing evidence, which inverts the
-   * posture into fail-CLOSED precisely where it must not. When the read comes
-   * back at the cap it is treated as no evidence at all.
-   */
-  async dropMembersProvablyOutsideOrg(
-    teamId: string,
-    userIds: string[],
-    organizationId?: string | null,
-  ): Promise<string[]> {
-    const requestOrg = organizationId ? String(organizationId) : '';
-    // No organization on the request ⇒ nothing to screen against, and no read.
-    // The ordinary single-organization / embedded stack costs nothing here.
-    if (!requestOrg || !userIds.length) return userIds;
-    let rows: any[] = [];
-    try {
-      // No `as any` on this options bag — #4918's ratchet grandfathers this
-      // file for its EXISTING erasures only, and a NEW one must carry the
-      // declared type. `ApprovalEngine.find` already accepts it as written.
-      rows = await this.engine.find('sys_member', {
-        where: { user_id: { $in: userIds } },
-        fields: ['user_id', 'organization_id'],
-        limit: MEMBER_SCREEN_READ_LIMIT,
-        context: this.systemContext,
-      });
-    } catch { return userIds; } // membership unreadable — see the fail-open note
-    if ((rows?.length ?? 0) >= MEMBER_SCREEN_READ_LIMIT) {
-      // Possibly truncated ⇒ the evidence is incomplete ⇒ no evidence.
-      this.logger?.warn?.(
-        `[approvals] the membership screen for team '${teamId}' read `
-        + `${rows.length} 'sys_member' rows, at or above its ${MEMBER_SCREEN_READ_LIMIT}-row `
-        + `cap, so the result may be truncated. Routing is left unchanged rather than risk `
-        + `dropping a member whose proof of membership fell outside the read.`,
-        { teamId, requestOrganizationId: requestOrg, rowsRead: rows.length },
-      );
-      return userIds;
-    }
-    const orgsByUser = new Map<string, string[]>();
-    for (const r of rows ?? []) {
-      const uid = String((r as any)?.user_id ?? '');
-      const org = String((r as any)?.organization_id ?? '');
-      if (!uid || !org) continue;
-      const seen = orgsByUser.get(uid);
-      if (seen) seen.push(org); else orgsByUser.set(uid, [org]);
-    }
-    const kept: string[] = [];
-    const dropped: Array<{ userId: string; organizationIds: string[] }> = [];
-    for (const uid of userIds) {
-      const orgs = orgsByUser.get(uid);
-      if (!orgs?.length) { kept.push(uid); continue; }        // no tenancy fact recorded
-      if (orgs.includes(requestOrg)) { kept.push(uid); continue; } // a member here
-      dropped.push({ userId: uid, organizationIds: orgs });
-    }
-    if (dropped.length) {
-      this.logger?.warn?.(
-        `[approvals] ${dropped.length} member(s) of team '${teamId}' were dropped from `
-        + `the approver slate — ${dropped.map(d => `'${d.userId}'`).join(', ')} hold membership `
-        + `in other organization(s), none of them the request's organization '${requestOrg}', so `
-        + `routing this approval to them would put approval authority over the record outside its `
-        + `tenant. The TEAM itself belongs to this organization; its 'sys_team_member' rows carry `
-        + `no organization of their own. Remove them from the team, grant them a membership in `
-        + `this organization, or route this step with an approver type that names someone in it.`,
-        {
-          teamId,
-          requestOrganizationId: requestOrg,
-          droppedUserIds: dropped.map(d => d.userId),
-          droppedMemberOrganizationIds: dropped.map(d => d.organizationIds),
-        },
-      );
-    }
-    return kept;
   }
 
   /**
@@ -379,7 +311,11 @@ export class ApproverHolders {
    * {@link ApproverHolders.businessUnitMemberScope}. `organizationId` is the DIRECTORY
    * organization the approver resolves in (ADR-0105 D9), for both.
    */
-  async expandBusinessUnitUsers(businessUnitId: string, organizationId?: string | null): Promise<string[]> {
+  async expandBusinessUnitUsers(
+    businessUnitId: string,
+    organizationId?: string | null,
+    memberOf: string | null | undefined = organizationId,
+  ): Promise<string[]> {
     if (!businessUnitId) return [];
     const inOrg = organizationId ? ` in organization '${organizationId}'` : '';
     // Seed sanity check: skip if dept doesn't exist or is inactive within tenant.
@@ -421,7 +357,7 @@ export class ApproverHolders {
     // answered `[]` on any failure: past the bound the slate silently lost the
     // rest, and a failed read logged as an unstaffed unit. A stack with no
     // `sys_business_unit_member` has no members.
-    return this.readHoldersToCompletion(
+    const users = await this.readHoldersToCompletion(
       'sys_business_unit_member',
       // #14946: tenant-screened — {@link ApproverHolders.businessUnitMemberScope} is STRICT
       // on purpose and is not {@link ApproverHolders.businessUnitOrgScope}. The units above
@@ -430,6 +366,7 @@ export class ApproverHolders {
       this.businessUnitMemberScope({ business_unit_id: { $in: Array.from(seen) } }, organizationId),
       `the members of business unit '${businessUnitId}' and its descendant units${inOrg}`,
     );
+    return this.currentMembersAmong(users, memberOf, `business unit '${businessUnitId}'`);
   }
 
   /**
@@ -485,13 +422,19 @@ export class ApproverHolders {
    * failed read: the slate is never opened on a guess. No package: the
    * environment-wide read, as before.
    */
-  async expandQueueUsers(queueName: string, organizationId?: string | null, callerPackageId?: string | null): Promise<string[]> {
+  async expandQueueUsers(
+    queueName: string,
+    organizationId?: string | null,
+    callerPackageId?: string | null,
+    memberOf: string | null | undefined = organizationId,
+  ): Promise<string[]> {
     if (!queueName) return [];
     const queues = this.queueSource();
     if (!queues) return [];
-    return queues.expandMembers(queueName, organizationId ?? null, {
+    const users = await queues.expandMembers(queueName, organizationId ?? null, {
       purpose: 'addressing', onFailedRead: 'refuse', ...(callerPackageId ? { callerPackageId } : {}),
     });
+    return this.currentMembersAmong(users, memberOf, `queue '${queueName}'`);
   }
 
   /**
@@ -545,7 +488,11 @@ export class ApproverHolders {
    * `ApproverResolver.lookupActiveDelegation`. ⛔ So do not "fix" this by adding the window
    * filter here — that is the option the ruling (commit 04d03c3a0) rejected, on the reasoning above.
    */
-  async expandPositionUsers(positionName: string, organizationId?: string | null): Promise<string[]> {
+  async expandPositionUsers(
+    positionName: string,
+    organizationId?: string | null,
+    memberOf: string | null | undefined = organizationId,
+  ): Promise<string[]> {
     if (!positionName) return [];
     const filter: Record<string, unknown> = { position: positionName };
     if (organizationId) filter.organization_id = organizationId;
@@ -553,10 +500,13 @@ export class ApproverHolders {
     // tier limb below alone (a shrunk slate that looks complete). A stack with
     // no `sys_user_position` has no assignment holders; the union source below
     // still applies.
-    const users = new Set<string>(await this.readHoldersToCompletion(
+    const assigned = await this.readHoldersToCompletion(
       'sys_user_position', filter,
       `the assignments of position '${positionName}'${organizationId ? ` in organization '${organizationId}'` : ''}`,
-    ));
+    );
+    // An assignment is not a membership and may outlive one. The tier limb
+    // below needs no screen: its rows ARE memberships of this organization.
+    const users = new Set<string>(await this.currentMembersAmong(assigned, memberOf, `position '${positionName}'`));
     // ADR-0057 D4 transition source: pre-migration stacks still carry the
     // position name in better-auth's `sys_member.role` column, so the same
     // lookup serves a position name here and a membership tier for
@@ -720,7 +670,14 @@ export class ApproverHolders {
    *   - membership rows exist for this user, none in the request's org
    *       ⇒ the tenancy fact is present and NEGATIVE ⇒ screen him out;
    *   - no membership rows at all, or the read failed
-   *       ⇒ the tenancy fact is ABSENT ⇒ leave routing exactly as it was.
+   *       ⇒ the tenancy fact is ABSENT ⇒ this screen says nothing of him.
+   *
+   * A manager this screen says nothing of is not on the slate yet: like every
+   * person an approver names one by one, he is then asked whether he is a
+   * current member of the request's organization
+   * (`ApproverResolver.applyOooDelegation`, `current-members.ts`), and one who
+   * is not opens no slot where the deployment keeps memberships. This verdict
+   * stays the one `plugin-sharing` reads `sys_user.manager_id` by.
    *
    * The fail-open half is not timidity, it is this file's ruled posture on
    * addressing paths, stated twice already: `filterApproversWhoCanRead`
@@ -732,10 +689,8 @@ export class ApproverHolders {
    * which is a bigger behaviour change than the hole being closed. Measured:
    * this repo's own `type:manager` out-of-office fixture is such a stack.
    *
-   * Screening the MANAGER only, before OOO delegation, is deliberate too: the
-   * delegate arrives from `sys_approval_delegation`, whose rows already carry
-   * (and are already filtered by) an `organization_id` in
-   * `ApproverResolver.lookupActiveDelegation`. This card is about `sys_user.manager_id`.
+   * Only the MANAGER is screened here, before OOO delegation: a delegate is
+   * judged where the hop is taken, by the membership rule above.
    */
   async managerIsProvablyOutsideOrg(
     managerId: string,
@@ -762,6 +717,8 @@ export class ApproverHolders {
       .filter(Boolean);
     if (!orgs.length) return false;          // no tenancy fact recorded for this user
     if (orgs.includes(requestOrg)) return false; // he is a member here — route as before
+    // Platform-administrator standing is the deployment's, not a membership.
+    if (await hasPlatformAdminStanding(this.engine, managerId)) return false;
     this.logger?.warn?.(
       `[approvals] manager '${managerId}' was dropped from the approver slate — `
       + `'sys_user.manager_id' points across an organization boundary. He holds membership in `
@@ -804,14 +761,8 @@ export class ApproverHolders {
     const userId = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
     if (!userId) return noUser;
     if (!organizationId) return undefined;
-    let memberships: any[] = [];
-    try {
-      memberships = await this.engine.find('sys_member', {
-        where: { user_id: userId }, fields: ['organization_id'], limit: 1000, context: this.systemContext,
-      });
-    } catch { return undefined; } // membership unreadable ⇒ no tenancy fact, as in the sibling screens
-    const orgs = (memberships ?? []).map((r: any) => String(r?.organization_id ?? '')).filter(Boolean);
-    return orgs.length && !orgs.includes(String(organizationId)) ? noUser : undefined;
+    const outside = await peopleOutsideOrganization(this.membershipDeps, [userId], organizationId);
+    return outside.has(userId) ? noUser : undefined;
   }
 
   /**

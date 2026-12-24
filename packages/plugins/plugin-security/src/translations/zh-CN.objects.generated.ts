@@ -108,7 +108,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       business_unit_id: {
         label: "业务单元",
-        help: "分配级 BU 锚点：此岗位分配适用的范围。作为 readScope/writeScope 的深度锚点、委派管理边界和审计事实。为空 = 未锚定（遗留/租户级）；委派管理员必须将分配锚定在其子树内。仍锚定着岗位分配的业务单元无法删除，需先将这些分配移到其他业务单元或删除。"
+        help: "分配级 BU 锚点：此岗位分配适用的范围。作为 readScope/writeScope 的深度锚点、委派管理边界和审计事实。为空 = 无业务单元：深度适用于该人员自己所属的业务单元；委派管理员必须将分配锚定在其子树内。仍锚定着岗位分配的业务单元无法删除，需先将这些分配移到其他业务单元或删除。"
       },
       organization_id: {
         label: "组织",
@@ -152,6 +152,64 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       reserved_identity_position: {
         message: "'position' cannot spell a framework-reserved built-in identity name (platform_admin, org_owner, org_admin, org_member, org_external). These names are built-in identities: the platform projects them into current_user.positions from their own sources of truth, and a row spelling one is not an assignment of that identity. Choose a different name."
+      }
+    }
+  },
+  sys_audience_binding_suggestion: {
+    label: "受众绑定建议",
+    pluralLabel: "受众绑定建议",
+    description: "软件包建议把它的某个权限集授予每位登录的人，以及对该建议的决定。",
+    fields: {
+      id: {
+        label: "建议 ID",
+        help: "该条建议的 UUID。"
+      },
+      package_id: {
+        label: "软件包",
+        help: "提供所建议权限集的软件包。"
+      },
+      permission_set_name: {
+        label: "权限集",
+        help: "所建议权限集的名称（确认时在安全目录中查找）。"
+      },
+      permission_set_package: {
+        label: "权限集所属应用",
+        help: "所建议的权限集来自哪个应用。由平台填写。"
+      },
+      anchor: {
+        label: "受众锚点",
+        help: "软件包建议绑定到的受众锚点岗位。",
+        options: {
+          everyone: "全体成员",
+          guest: "访客"
+        }
+      },
+      status: {
+        label: "状态",
+        help: "待处理 = 等待决定；已确认 = 「全体成员」岗位已包含该权限集（经人接受，或基线中本来就有）；已忽略 = 被忽略或已撤销。",
+        options: {
+          pending: "待处理",
+          confirmed: "已确认",
+          dismissed: "已忽略"
+        }
+      },
+      deployment_decision: {
+        label: "部署级决定",
+        help: "由持有 manage_metadata 能力的人为整个部署接受或忽略该建议时为 true。只有带此标记且已接受的记录才会扩大「全体成员」岗位的授权；没有此标记的已处理记录，要么是系统观察到的，要么是在接受成为部署级决定之前由租户管理员作出的，除非基线已包含该权限集，否则会重新打开。"
+      },
+      resolved_by: {
+        label: "处理人",
+        help: "接受或忽略该建议的人。已确认但此处为空，表示该权限集本来就在「全体成员」岗位的部署基线中，而不是通过提示接受的。"
+      },
+      resolved_at: {
+        label: "处理时间",
+        help: "该建议不再待处理的时间。"
+      },
+      created_at: {
+        label: "创建时间"
+      },
+      updated_at: {
+        label: "更新时间"
       }
     }
   }
