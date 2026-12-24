@@ -2,7 +2,7 @@
 
 /**
  * [#44851] Does a transaction that took a row lock then read what others had
- * committed (ADR-0169 D4 "What it needs", kept by ADR-0170 D5)?
+ * committed (ADR-0169 D4 "What it needs")?
  *
  * Every case but one runs in an OLDER transaction: it has already read a row
  * when the other connection commits, so a snapshot may exist. A read is then one
@@ -37,7 +37,7 @@ import { MYSQL_CELL, PG_CELL, declareDialectCell, type DialectCell } from './liv
 
 /** The table whose row is locked. */
 const T = 'os44851_records';
-/** Another table, read after the lock: the list of rules, in ADR-0170's terms. */
+/** Another table, read after the lock, as a record write reads the list of sharing rules. */
 const O = 'os44851_rules';
 const SHAPES = [T, O].map((name) => ({ name, fields: { status: { type: 'string' } } }));
 /** Long enough for a writer that is NOT blocked to finish (the interval of the #34373 lock test). */
