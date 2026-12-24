@@ -12,8 +12,8 @@
  *      (`紧急` → `jinji_chengdu`); a name the author typed is kept.
  *   C. A member with no label of its own is served under its source field's
  *      label by `useDatasetSemantics` (what the report and dashboard-widget
- *      pickers list); an authored label wins, and a member that reads no field
- *      (a row `count`) keeps its name.
+ *      pickers list); an authored label wins. A row `count`, which reads no
+ *      field, takes the chart's built-in name for it (objectstack#44776).
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -21,6 +21,7 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { I18nProvider } from '@object-ui/i18n';
 
 const FIELD_OPTIONS = [
   { value: 'title', label: '标题', type: 'text', group: '报修单' },
@@ -227,12 +228,40 @@ describe('C. an unlabelled member reads as its source field (objectstack#39413 i
       ['legacy', undefined],
     ]);
     expect(result.current.measures.map((m) => [m.name, m.label])).toEqual([
-      // CONTROL: a row count reads no field and keeps its existing face.
-      ['count', undefined],
+      // A row count reads no field: it takes the chart's own name for it (objectstack#44776).
+      ['count', 'Count'],
       ['yu_gu_feiyong', '预估费用'],
     ]);
     // The catalog read is the dataset's base object.
     expect(catalog.calls.some(([object]) => object === 'bao_xiu_dan')).toBe(true);
+  });
+
+  it('a label-less row count reads as the chart names it, in the reader\'s language (objectstack#44776)', async () => {
+    const override: DatasetCatalogEntry[] = [
+      {
+        ...DATASET,
+        measures: [
+          { name: 'count', aggregate: 'count' },
+          { name: 'open_orders', label: '未结工单', aggregate: 'count' },
+          // CONTROL: a derived measure carries no aggregate and keeps its name.
+          { name: 'close_rate' },
+        ],
+      },
+    ];
+    const { result } = renderHook(
+      () => useDatasetSemantics('bao_xiu_tongji', { datasets: override, loading: false, error: null }),
+      {
+        wrapper: ({ children }) => (
+          <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>{children}</I18nProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.measures[0].label).toBe('计数'));
+    expect(result.current.measures.map((m) => [m.name, m.label])).toEqual([
+      ['count', '计数'],
+      ['open_orders', '未结工单'],
+      ['close_rate', undefined],
+    ]);
   });
 
   it('withSourceFieldLabels resolves a relationship.field path through the catalog', () => {

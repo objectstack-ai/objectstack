@@ -38,9 +38,16 @@
  * `jinji_chengdu` — wherever {@link useDatasetSemantics} serves the members
  * (the report and dashboard-widget pickers). It is a DISPLAY default, filled in
  * where the hook returns: nothing is written into the dataset, and an authored
- * label always wins. A member that reads no field (a row `count`, a derived
- * measure) keeps showing its name, and so does a field whose label is only its
- * own name.
+ * label always wins. A member that reads a field whose label is only its own
+ * name keeps showing its name.
+ *
+ * ## A row count with no label reads as the chart names it (objectstack#44776)
+ *
+ * A measure with no `label` and no `field` whose aggregate is `count` is shown
+ * under the built-in aggregate label the chart gives it (`Count`, `计数`), read
+ * through the same `builtinAggregateLabels`. The same display default: nothing
+ * is written, and an authored label wins. A derived measure has no aggregate
+ * and keeps showing its name.
  *
  * ## Drafts (objectstack#27518)
  *
@@ -58,6 +65,7 @@ import * as React from 'react';
 import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import type { I18nLabel } from '@objectstack/spec/ui';
 import { columnIdentity } from '@object-ui/core';
+import { builtinAggregateLabels, useSafeTranslate } from '@object-ui/i18n';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, useMetadataLocale } from '../i18n.js';
 import { useDatasetFieldCatalog, type DatasetFieldOption } from '../inspectors/useDatasetFields.js';
@@ -320,6 +328,18 @@ export function withSourceFieldTypes<D extends { name: string; field?: string; f
   });
 }
 
+/**
+ * Name each row count that declares no label with `countLabel`, the reader's
+ * built-in aggregate label (see "A row count with no label reads as the chart
+ * names it" in the file header). Every other measure is returned as it is.
+ * Pure; the measures are never mutated.
+ */
+export function withRowCountLabels(measures: DatasetMeasureInfo[], countLabel: string): DatasetMeasureInfo[] {
+  return measures.map((m) =>
+    m.label === undefined && !m.field && m.aggregate === 'count' ? { ...m, label: countLabel } : m,
+  );
+}
+
 export interface UseDatasetSemanticsResult {
   dimensions: DatasetDimensionInfo[];
   measures: DatasetMeasureInfo[];
@@ -394,9 +414,10 @@ export function useDatasetSemantics(
     () => withSourceFieldTypes(withSourceFieldLabels(resolved?.dimensions ?? [], fieldOptions), fieldOptions),
     [resolved, fieldOptions],
   );
+  const countLabel = builtinAggregateLabels(useSafeTranslate()).count;
   const measures = React.useMemo(
-    () => withSourceFieldLabels(resolved?.measures ?? [], fieldOptions),
-    [resolved, fieldOptions],
+    () => withRowCountLabels(withSourceFieldLabels(resolved?.measures ?? [], fieldOptions), countLabel),
+    [resolved, fieldOptions, countLabel],
   );
   return {
     dimensions,
