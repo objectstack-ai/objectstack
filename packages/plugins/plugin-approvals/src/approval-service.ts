@@ -239,7 +239,7 @@ import {
 } from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
-import { deploymentKeepsMemberships, holdsNoMembership, peopleOutsideOrganization } from './approval-service/current-members.js';
+import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
@@ -6559,6 +6559,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw new Error(`FORBIDDEN: '${approverId}' is not a pending approver on this request`);
     }
     const now = this.clock.now();
+    // Issued only for a slot whose link would be accepted, by the one check the
+    // pages make: a link decides as a person, so the slot has to name one.
+    if (!await linkMayDecideFor(this.linkDirectory, approverId, raw.organization_id, now.getTime())) {
+      throw new Error(`FORBIDDEN: '${approverId}' names nobody who may decide on this request by a link`);
+    }
     const expires = new Date(now.getTime() + (opts?.ttlMs ?? ACTION_TOKEN_TTL_MS)).toISOString();
     const out = { approve: '', reject: '' };
     for (const action of ['approve', 'reject'] as const) {
@@ -6605,17 +6610,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * Is the request a link names still pending, with the link's slot still on
-   * it, and is the person it was sent to a member of its organization?
+   * it, and may the person it was sent to decide on it ({@link linkMayDecideFor}:
+   * a current member of its organization, not banned)?
    *
-   * Membership is asked first of all: a person who is not a member is answered
+   * The person is asked about first of all: one who may not decide is answered
    * as for a request that does not exist, whatever became of the request, and
-   * the answer carries no request, so neither page names anything of it.
+   * the answer carries no request, so neither page names anything of it. The
+   * token is not spent.
    */
   private async linkStanding(token: any): Promise<
     { ok: true; request: ApprovalRequestRow } | Extract<ActionTokenOutcome, { ok: false }>
   > {
     const request = await this.getRequest(token.request_id, SYSTEM_CTX);
-    if (!request || !await this.linkSlotIsAMembers(String(token.approver_id), request.organization_id)) {
+    if (!request || !await linkMayDecideFor(
+      this.linkDirectory, String(token.approver_id), request.organization_id, this.clock.now().getTime(),
+    )) {
       return { ok: false, reason: 'not_pending' };
     }
     if (request.status !== 'pending') return { ok: false, reason: 'not_pending', request };
@@ -6627,28 +6636,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return { ok: true, request };
   }
 
-  /**
-   * Whoever decides on a request is a member of its organization, and a link
-   * decides as the person its slot names ({@link personForTokenSlot}) with no
-   * session whose memberships could be read. So the person is judged here, by
-   * the directory read every slate is built through
-   * ({@link peopleOutsideOrganization}, which also says who is not judged): the
-   * page is not shown and the token is not spent for a person who is not a
-   * member now. A request that names no organization is refused to a person who
-   * is a member of none at all ({@link holdsNoMembership}), as at the session
-   * doors. A slot that names no person is nobody's membership, so it
-   * decides only in a deployment that keeps none. The platform
-   * administrators' slot names the platform's standing, not a member. An
-   * unreadable directory admits nobody: the read's failure is thrown, and the
-   * link stays live.
-   */
-  private async linkSlotIsAMembers(slot: string, organizationId: string | null | undefined): Promise<boolean> {
-    if (isPlatformAdminAddress(slot)) return true;
-    const directory = { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
-    const person = await this.personForTokenSlot(slot);
-    if (person === null) return !await deploymentKeepsMemberships(directory);
-    if (!organizationId) return !await holdsNoMembership(directory, person);
-    return !(await peopleOutsideOrganization(directory, [person], organizationId, 'throw')).has(person);
+  /** What the link checks read with (`approval-service/action-link-slot.ts`). */
+  private get linkDirectory() {
+    return { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
   }
 
   /** GET confirm page: validate WITHOUT consuming — never mutates. */
@@ -6814,42 +6804,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * vouch for on the decision's context — or `null` when no person can be
    * named without guessing.
    *
-   * A token binds the slot `issueActionTokens` minted it for, normally a
-   * concrete one — a user id or an email:
-   *
-   *   - a user id IS the person;
-   *   - an email names the ONE account carrying exactly that email — the same
-   *     proof `resolveActor` takes for a named email, and the recipient
-   *     resolver's own rule for delivering to it. No account, or more than one,
-   *     names nobody;
-   *   - a `type:value` literal names no person.
+   * The reading is the link check's own ({@link personOfLinkSlot}), so the person
+   * a decision records is the person whose membership and ban were asked about.
    *
    * Before this the slot itself went on the context, so an email-bound link
    * recorded the email as the acting user — on the action row and in the
    * status mirror alike (#21411).
    */
   private async personForTokenSlot(slot: string): Promise<string | null> {
-    if (!slot) return null;
-    if (slot.includes('@')) {
-      try {
-        const rows = await this.engine.find('sys_user', {
-          where: { email: slot }, fields: ['id'], limit: 2, context: SYSTEM_CTX,
-        });
-        const list: any[] = Array.isArray(rows) ? rows : [];
-        return list.length === 1 && list[0]?.id ? String(list[0].id) : null;
-      } catch (err) {
-        // Fails closed: an unreadable directory names nobody, and the decision
-        // still takes its slot — it is the token, not the person, that admits
-        // it. Said once here, because the row it leads to reads exactly like a
-        // decision whose decider was never known.
-        this.logger?.warn?.('[approvals] action link: could not resolve the account for an email-bound token — the decision records no person', {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return null;
-      }
+    try {
+      return await personOfLinkSlot(this.linkDirectory, slot);
+    } catch (err) {
+      // The check that admitted the link has already read this directory: a
+      // read that fails only now names nobody, and the decision still takes its
+      // slot. Said once here, because the row it leads to reads exactly like a
+      // decision whose decider was never known.
+      this.logger?.warn?.('[approvals] action link: could not resolve the account for an email-bound token — the decision records no person', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
     }
-    if (slot.includes(':')) return null;
-    return slot;
   }
 
   /**
