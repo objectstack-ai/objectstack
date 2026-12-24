@@ -196,7 +196,7 @@ function keyShareSuite(cell: DialectCell) {
       for (const [i, trx] of [a, b].entries()) {
         if (outcomes[i]!.status === 'rejected') await (i === 0 ? first : second).rollback(trx).catch(() => {});
       }
-      expect(outcomes.map((o) => (o.status === 'rejected' ? o.reason?.code : 'saved'))).toEqual(['saved', 'saved']);
+      expect(outcomes.map((o) => (o.status === 'rejected' ? String(o.reason) : null))).toEqual([null, null]);
       expect(await first.findOne(TABLE, { where: { id: 'r1' } })).toMatchObject({ seq: 2 });
     }, 60_000);
 
