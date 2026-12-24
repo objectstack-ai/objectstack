@@ -100,9 +100,9 @@ export interface UseObjectFieldsResult {
   /**
    * The served definitions the list was made from, by field name: what a
    * caller needs that {@link ObjectFieldInfo} does not carry (a lookup's
-   * `reference`), without a second read of the object. Absent until
-   * `objectName` itself has been read, and whenever the read answered nothing
-   * or was not made (`override`).
+   * `reference`), without a second read of the object. Absent while the object
+   * is being read, and when the read answered nothing or was not made
+   * (`override`).
    */
   definitions?: Record<string, unknown>;
 }
@@ -125,12 +125,7 @@ export function useObjectFields(
   // without a refetch. A transport error is the transport's message and
   // passes through as it came.
   const locale = useMetadataLocale();
-  const [state, setState] = React.useState<{
-    result: UseObjectFieldsResult;
-    notFound: boolean;
-    /** The object `result.definitions` belongs to: the list of a switched object stays up while the next one loads. */
-    definitionsOf?: string;
-  }>({
+  const [state, setState] = React.useState<{ result: UseObjectFieldsResult; notFound: boolean }>({
     result: {
       fields: [],
       loading: !override && !!objectName,
@@ -150,7 +145,7 @@ export function useObjectFields(
       return;
     }
     let cancelled = false;
-    setState((s) => ({ result: { ...s.result, loading: true, error: null }, notFound: false }));
+    setState((s) => ({ result: { ...s.result, loading: true, error: null, definitions: undefined }, notFound: false }));
     // objectui#11895 — read the DRAFT-OVERLAID object (`?preview=draft`), the
     // read objectui#11783's object picker already makes for the list. Every
     // caller that reaches this fetch is an authoring surface (Studio and the
@@ -198,11 +193,7 @@ export function useObjectFields(
           };
         });
         const definitions = Object.fromEntries(view.entries.map((e) => [e.name, e.def]));
-        setState({
-          result: { fields, loading: false, error: null, definitions },
-          notFound: false,
-          definitionsOf: objectName,
-        });
+        setState({ result: { fields, loading: false, error: null, definitions }, notFound: false });
       })
       .catch((err) => {
         if (cancelled) return;
@@ -220,8 +211,5 @@ export function useObjectFields(
     };
   }, [client, objectName, override]);
 
-  if (state.notFound) return { ...state.result, error: t('engine.form.objectNotFound', locale) };
-  return state.result.definitions && state.definitionsOf !== objectName
-    ? { ...state.result, definitions: undefined }
-    : state.result;
+  return state.notFound ? { ...state.result, error: t('engine.form.objectNotFound', locale) } : state.result;
 }

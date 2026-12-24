@@ -44,29 +44,15 @@ function labelOf(c: unknown, i: number, locale: string): string {
   return colLabel(c, i, (n) => tFormat('engine.fieldsListEditor.colN', locale, { n }));
 }
 
-type ObjectDefinitions = Pick<DataSource, 'getObjectSchema'>;
-type StudioClient = ReturnType<typeof useMetadataClient>;
-
-/** Kept per client: the hooks below key their reads on the source's identity. */
-const definitionsOf = new WeakMap<StudioClient, ObjectDefinitions>();
-
-/**
- * An object's definition with its pending draft applied, the read
- * `useObjectFields` makes, so a field the author added a minute ago is offered
- * on a related object too.
- */
-function draftDefinitionsOf(client: StudioClient): ObjectDefinitions {
-  let source = definitionsOf.get(client);
-  if (!source) {
-    source = {
-      getObjectSchema: async (name: string) => {
-        const def = await client.withPreviewDrafts(true).get<Record<string, unknown>>('object', name);
-        return def && { ...def, fields: Object.fromEntries(readFields(def.fields).entries.map((e) => [e.name, e.def])) };
-      },
-    } as ObjectDefinitions;
-    definitionsOf.set(client, source);
-  }
-  return source;
+/** An object's definition with its pending draft applied, the read `useObjectFields` makes. */
+function useDraftDefinitions(): Pick<DataSource, 'getObjectSchema'> {
+  const client = useMetadataClient();
+  return React.useMemo(() => ({
+    getObjectSchema: async (name: string) => {
+      const def = await client.withPreviewDrafts(true).get<Record<string, unknown>>('object', name);
+      return def && { ...def, fields: Object.fromEntries(readFields(def.fields).entries.map((e) => [e.name, e.def])) };
+    },
+  }), [client]);
 }
 
 /**
@@ -75,11 +61,9 @@ function draftDefinitionsOf(client: StudioClient): ObjectDefinitions {
  * fields of related records it can add. The rules are the list's own
  * (`@object-ui/plugin-grid`).
  *
- * `definitions` are the bound object's fields as the host's `useObjectFields`
- * read them; without them nothing is related and nothing is read. `'unread'`:
- * the host was handed its field list and read no object, and that list does not
- * say what a lookup points at. Then the object is read here, and only once a
- * related column or an open picker needs it.
+ * `definitions` are the bound object's fields as `useObjectFields` read them.
+ * `'unread'`: the host was handed a field list, which does not say what a
+ * lookup points at; the object is read here once one of the two needs it.
  */
 export function useStudioRelatedColumns({ objectName, definitions, columns, picking = false }: {
   objectName: string | undefined;
@@ -92,11 +76,20 @@ export function useStudioRelatedColumns({ objectName, definitions, columns, pick
   relatedLabel: (column: unknown) => string | undefined;
   groups: RelatedFieldGroup[];
 } {
-  const dataSource = draftDefinitionsOf(useMetadataClient());
-  const needed = picking || columns.some((c) => colFieldName(c)?.includes('.'));
-  const unread = definitions === 'unread';
-  const { definitions: readHere } = useObjectFields(unread && needed ? objectName : undefined);
-  const fields = unread ? readHere : definitions;
+  const dataSource = useDraftDefinitions();
+  const unread = definitions === 'unread' && (picking || columns.some((c) => colFieldName(c)?.includes('.')));
+  const [held, setHeld] = React.useState<{ objectName: string; fields: Record<string, unknown> } | null>(null);
+  React.useEffect(() => {
+    if (!unread || !objectName) return;
+    let cancelled = false;
+    dataSource.getObjectSchema(objectName).then(
+      (def) => { if (!cancelled && def?.fields) setHeld({ objectName, fields: def.fields }); },
+      () => {}, // The handed list is still offered; only the related fields are missing.
+    );
+    return () => { cancelled = true; };
+  }, [dataSource, unread, objectName]);
+  const readHere = held?.objectName === objectName ? held?.fields : undefined;
+  const fields = definitions === 'unread' ? readHere : definitions;
 
   const { relatedColumn } = useRelatedColumns({ dataSource, objectName, fields, columns });
   const choices = useRelatedFieldChoices({ dataSource, objectName, fields, enabled: picking });
