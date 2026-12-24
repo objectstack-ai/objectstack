@@ -66,6 +66,7 @@ import {
   IMPORT_BOOLEAN_FALSE_TOKENS,
   IMPORT_BOOLEAN_TRUE_TOKENS,
   IMPORT_REFERENCE_TYPES,
+  IMPORT_REQUIRED_HEADER_MARK,
   MULTI_OPTION_TYPES,
   NUMERIC_VALUE_TYPES,
   SINGLE_OPTION_TYPES,
@@ -737,7 +738,7 @@ export function describeTemplateColumns(
     const label = meta?.label?.trim() || field;
     const column: TemplateColumn = {
       field,
-      header: required ? `${label} *` : label,
+      header: required ? `${label}${IMPORT_REQUIRED_HEADER_MARK}` : label,
       type,
       required,
       howToFill: text.text,

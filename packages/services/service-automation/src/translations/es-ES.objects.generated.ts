@@ -361,5 +361,185 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Creado el"
       }
     }
+  },
+  sys_sync_run: {
+    label: "Ejecución de sincronización",
+    pluralLabel: "Ejecuciones de sincronización",
+    description: "Una entrada por cada sincronización de un mapeo: desde dónde leyó, qué escribió, cómo terminó y en qué posición de lectura empieza la siguiente.",
+    fields: {
+      id: {
+        label: "ID de ejecución"
+      },
+      organization_id: {
+        label: "Organización",
+        help: "La organización en la que se ejecutó la sincronización: la de la tarea que la inició."
+      },
+      mapping: {
+        label: "Mapeo",
+        help: "El mapeo cuya fuente se sincronizó o cuyas filas se purgaron. `(no source)` en una purga de las filas que no nombran ningún mapeo; ningún mapeo puede llamarse así."
+      },
+      operation: {
+        label: "Operación",
+        help: "«Sincronización»: las filas se copiaron de la fuente. «Purga»: las filas de un mapeo se eliminaron de forma permanente. «Purga sin aplicación»: se eliminaron de forma permanente las filas con el nombre de un mapeo que no indican ninguna aplicación, escritas antes de que la plataforma guardara la aplicación del mapeo. «Purga sin mapeo»: se eliminaron de forma permanente las filas que no nombran ningún mapeo.",
+        options: {
+          pull: "Sincronización",
+          purge: "Purga",
+          purge_without_package: "Purga sin aplicación",
+          purge_without_source: "Purga sin mapeo"
+        }
+      },
+      requested_by: {
+        label: "Solicitada por",
+        help: "El usuario que pidió la purga o inició la sincronización. Vacío si la sincronización se ejecutó según su programación."
+      },
+      mapping_package: {
+        label: "Aplicación del mapeo",
+        help: "La aplicación de la que procede el mapeo. La rellena la plataforma; vacía en los mapeos creados aquí."
+      },
+      target_object: {
+        label: "Objeto de destino",
+        help: "El objeto en el que se escribieron las filas. Vacío si la sincronización se rechazó antes de leer el mapeo."
+      },
+      source_kind: {
+        label: "Tipo de fuente",
+        help: "La fuente que declara el mapeo: «Conector» (`connectorSource`) o «Fuente de datos» (`datasourceSource`). Vacío si la sincronización se rechazó antes de leer el mapeo.",
+        options: {
+          connector: "Conector",
+          datasource: "Fuente de datos"
+        }
+      },
+      source: {
+        label: "Fuente",
+        help: "De dónde vienen las filas: el objeto externo leído en una fuente de datos, o la instancia de conector."
+      },
+      datasource: {
+        label: "Fuente de datos",
+        help: "La fuente de datos en la que está el objeto externo. Vacía si la fuente es un conector."
+      },
+      read_path: {
+        label: "Modo de lectura",
+        help: "Cómo se leyó una fuente de datos. «Integrado»: tramo a tramo, completo y paginado por la clave. «Con límite de filas»: mediante un controlador de plugin, dentro del límite de filas de la plataforma. Vacío si la fuente es un conector.",
+        options: {
+          builtin: "Integrado",
+          floored: "Con límite de filas"
+        }
+      },
+      job_run_id: {
+        label: "Ejecución de tarea",
+        help: "La ejecución de la tarea en segundo plano que inició esta sincronización, con el ID del historial de ejecuciones de tareas. Vacío si no la inició ninguna ejecución de tarea, también cuando una persona inició la tarea a mano. Vacío también si el servicio que ejecutó la tarea no guarda historial."
+      },
+      trigger: {
+        label: "Desencadenante",
+        help: "Por qué empezó la sincronización. «Programación»: según la programación de la tarea. «Manual»: alguien la inició en ese momento. Vacío si no la inició ninguna tarea o si el servicio de tareas no indicó el desencadenante.",
+        options: {
+          schedule: "Programación",
+          manual: "Manual"
+        }
+      },
+      status: {
+        label: "Estado",
+        help: "«Completada»: se escribieron todas las filas leídas y no queda pendiente ninguna fila rechazada antes. «Degradada»: la sincronización terminó, pero se rechazaron algunas filas al escribirlas (véase «Rechazadas») o hay filas rechazadas antes que siguen sin escribirse (véase «Número de filas aún sin escribir»). «Falló»: la sincronización se rechazó o se detuvo (véase «Motivo del fallo»).",
+        options: {
+          running: "Ejecutando",
+          completed: "Completada",
+          degraded: "Degradada",
+          failed: "Falló"
+        }
+      },
+      started_at: {
+        label: "Iniciada el"
+      },
+      ended_at: {
+        label: "Finalizada el"
+      },
+      read_count: {
+        label: "Filas leídas",
+        help: "Filas que entregó la fuente y que se pasaron a escribir."
+      },
+      created_count: {
+        label: "Creadas"
+      },
+      updated_count: {
+        label: "Actualizadas"
+      },
+      refused_count: {
+        label: "Rechazadas",
+        help: "Filas rechazadas al escribirlas. Se refiere a cada fila y no significa que se rechazara la sincronización."
+      },
+      purged_count: {
+        label: "Purgadas",
+        help: "Cuántas filas ha eliminado la purga hasta ahora. Vacío en una sincronización."
+      },
+      left_count: {
+        label: "Sin purgar",
+        help: "Filas que la purga dejó porque ni ellas ni ninguna ejecución guardada indican la aplicación del mapeo. Para eliminarlas, purgue las filas sin aplicación. Vacío en una sincronización."
+      },
+      marked_deleted_count: {
+        label: "Marcadas como eliminadas",
+        help: "Filas que esta sincronización marcó como eliminadas en la fuente (`_sync_deleted_at`): no aparecieron en una lectura de toda la fuente que llegó hasta el final, o llevaban el valor de `deletedField` de la fuente."
+      },
+      cleared_deleted_count: {
+        label: "Marcas retiradas",
+        help: "Filas a las que esta sincronización quitó la marca de eliminada (`_sync_deleted_at`), porque las volvió a leer y la fuente no indicaba que estuvieran eliminadas."
+      },
+      deletes: {
+        label: "Tratamiento de eliminaciones",
+        help: "Qué hizo la sincronización con las filas eliminadas en la fuente. `judged`: una lectura de toda la fuente llegó hasta el final y marcó todas las filas que no leyó. `by deletedField`: una sincronización incremental marcó según el campo `deletedField` de la fuente. `ignored`: las eliminaciones se ignoran (`deletePolicy: 'ignore'`). `unjudged, …`: sin valorar, seguido del motivo por el que una sincronización completa no marcó las filas ausentes: `null watermark` (hay filas con el campo de posición vacío), `no paging declared` (no se declaró paginación) o `rows refused` (hay filas rechazadas); en los registros anteriores a que los conectores leyeran todas las páginas, también `pages not followed` (no se leyeron las páginas siguientes). `unjudged, deletedField not seen`: se declaró `deletedField`, pero ninguna fila leída lo traía, así que todas cuentan como no eliminadas (si en una sincronización completa se da además uno de los motivos anteriores, se anota ese motivo). Es normal si la fuente solo envía la marca en las filas eliminadas. Si no, puede que la fuente haya quitado el campo, sobre todo si «Marcas retiradas» no es 0. Vacío si la sincronización falló y en un conector cuyo objeto de destino no tiene columnas de procedencia, que no valora las eliminaciones."
+      },
+      skipped_null_watermark: {
+        label: "Omitidas (campo de posición vacío)",
+        help: "Filas de la fuente, en la organización de la tarea, cuyo campo de posición está vacío. No entran en ningún tramo de lectura. Se cuentan en una fuente de datos; vacío si la fuente es un conector. Con un controlador de plugin, un número superior al límite de filas se anota como el límite más 1, es decir, más que el límite."
+      },
+      refused_rows: {
+        label: "Filas rechazadas",
+        help: "Las primeras 50 filas que rechazó esta sincronización, cada una con su clave en la fuente, el código del motivo y el campo; el total está en «Rechazadas». La clave es el valor `upsertKey` de la fila y puede ser un dato personal, por lo que solo la ven los administradores. Vacío si no se rechazó ninguna."
+      },
+      open_refused_rows: {
+        label: "Filas aún sin escribir",
+        help: "Filas que rechazó esta sincronización o una anterior y que ninguna ha escrito desde entonces, 200 como máximo, cada una con su clave en la fuente, el código del motivo, el campo y la ejecución y la hora del último rechazo; `more: true` indica que había más. Solo se guardan en la ejecución que tiene la posición de lectura. Una fila sale de la lista cuando una sincronización la escribe o cuando una sincronización completa termina sin rechazarla. Las filas eliminadas en la fuente y las que no tienen clave solo salen de la segunda forma. Si una `connectorSource` no declara `paging`, una sincronización completa solo quita las filas que escribió. Una clave puede ser un dato personal, por lo que solo la ven los administradores."
+      },
+      open_refused_count: {
+        label: "Número de filas aún sin escribir",
+        help: "Cuántas filas rechazadas por esta sincronización o una anterior seguían sin escribirse cuando terminó. 200 puede significar más, y las filas sin clave cuentan una vez por motivo. Vacío si la sincronización falló."
+      },
+      drift: {
+        label: "Comprobación de campos de la fuente",
+        help: "Indica si se comprobó que la fuente aún tiene todos los campos que lee el mapeo. `judged`: están todos. `unjudged, …`: sin valorar, seguido del motivo: `incremental pull` (un conector leyó solo lo que cambió y la fuente no declara la estructura de su respuesta), `no rows read` (no se leyeron filas) o `columns not readable` (no lo aclararon ni la lectura ni la consulta de la estructura por el controlador). Cuando se pueden comprobar los campos de la fuente, también se comprueba el de `deletedField`. Vacío si la sincronización falló; si falta un campo, falla con el motivo `source_column_missing`."
+      },
+      watermark_field: {
+        label: "Campo de posición",
+        help: "El campo del que la posición de lectura es un valor: `datasourceSource.watermark.field`, o el campo de destino en el que se copia el `watermark` de un conector."
+      },
+      watermark_from: {
+        label: "Leído desde",
+        help: "Dónde empezó la lectura: en la posición que guardó la última ejecución que guardó una. Si no hay ninguna, una fuente de datos empieza en `watermark.start` (siempre, con `full: true`) y un conector lee desde el principio de la fuente y deja este campo vacío. Una fecha y hora ISO, una fecha ISO, un número o el texto del campo de destino de un conector."
+      },
+      watermark_committed: {
+        label: "Posición de lectura guardada",
+        help: "La posición de lectura que guardó esta ejecución: al terminar el último tramo leído o, en un conector, después de la última página (allí, si el destino es una fecha, nunca posterior al inicio de la lectura). La siguiente sincronización del mismo mapeo en esta organización empieza aquí si coinciden la fuente, el campo y el destino. Vacío si no se guardó ninguna: no se escribió ninguna fila, fue una sincronización completa de un conector, o el conector se detuvo antes de la última página."
+      },
+      committed_at: {
+        label: "Posición guardada el",
+        help: "Cuándo se escribió por última vez «Posición de lectura guardada». La siguiente sincronización toma la posición de la última ejecución que la guardó."
+      },
+      holds_position: {
+        label: "Tiene la posición de lectura",
+        help: "Sí en una sola ejecución por mapeo (aplicación y nombre) y organización: la siguiente sincronización empieza en su posición guardada. La limpieza de entradas antiguas nunca la elimina."
+      },
+      failure_reason: {
+        label: "Motivo del fallo",
+        help: "Por qué terminó una ejecución fallida: el motivo por el que se rechazó la sincronización (por ejemplo, `sync_bounds_not_pushed`), `interrupted` si el servidor se detuvo y quedó sin terminar, o `failed`."
+      },
+      failure: {
+        label: "Descripción del fallo",
+        help: "Lo que dice la plataforma de una ejecución fallida. Nunca el texto propio de un controlador remoto o de un servicio externo."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
   }
 };

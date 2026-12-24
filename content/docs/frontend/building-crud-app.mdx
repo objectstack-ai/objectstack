@@ -307,10 +307,12 @@ The form automatically renders the correct field widgets (text inputs, select dr
 In **create** mode the form also opens with the `defaultValue`s your schema
 declares — the `status` and `priority` fields above start on `Todo` and
 `Medium`, already submittable, rather than empty next to a required marker.
-Only static defaults are seeded: a `defaultValue` that is a runtime token
-(`'NOW()'`, `'current_user'`) or a CEL expression is an instruction the server
-resolves at insert time, so the form leaves that field empty and lets it, with
-*Set automatically when saved.* under the field while it stays empty. In
+A `defaultValue` that is a CEL expression, such as `today()` or a date counted
+from another field, is worked out when the form opens and again each time a field
+it reads changes, until the user types a value of their own. A default the form
+does not work out, such as the runtime token `'NOW()'`, is left to the server at
+insert time: that field stays empty with *Set automatically when saved.* under it.
+In
 **edit** mode nothing is seeded — the form shows the record as stored. Values
 you pass as `initialData` / `initialValues` outrank a schema default.
 
