@@ -40,7 +40,7 @@ async function boot(requested: 'single' | 'isolated') {
   await kernel.use(new AuditPlugin());
   await kernel.bootstrap();
 
-  const ql = kernel.getService<ObjectQL>('objectql') as any;
+  const ql = kernel.getService<ObjectQL>('objectql');
   const driver = new SqliteWasmDriver({ filename: ':memory:' }) as any;
   await driver.connect();
   ql.registerDriver(driver, true);
