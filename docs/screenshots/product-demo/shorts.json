@@ -123,8 +123,8 @@
           "kind": "title",
           "enter": "cut",
           "gather": true,
-          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@一套数据", "stagger": 0.06}],
-          "text": {"zh": {"say": "一套数据，各看各的。ObjectOS 社区版。", "lines": ["ObjectOS 社区版", "一套数据，**各看各的**"]}},
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@你定", "stagger": 0.06}],
+          "text": {"zh": {"say": "ObjectOS，你定规矩，系统照办。", "lines": ["ObjectOS", "你定规矩，**系统照办**"]}},
           "tail": 2.6
         }
       ]
@@ -209,10 +209,9 @@
           "gather": true,
           "lines": [
             {"style": "mark", "y": 330, "at": 1.45},
-            {"style": "slogan", "y": 760, "at": "@都在", "stagger": 0.06},
-            {"style": "promise", "y": 1230, "at": ["@表单", "@数据", "@流程"]}
+            {"style": "slogan", "y": 760, "at": "@你定", "stagger": 0.06}
           ],
-          "text": {"zh": {"say": "表单、数据、流程，都在一套系统里。ObjectOS 社区版。", "lines": ["ObjectOS 社区版", "都在**一套系统**里", "表单|数据|流程"]}},
+          "text": {"zh": {"say": "ObjectOS，你定规矩，系统照办。", "lines": ["ObjectOS", "你定规矩，**系统照办**"]}},
           "tail": 2.6
         }
       ]
@@ -340,8 +339,8 @@
           "kind": "title",
           "enter": "cut",
           "gather": true,
-          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@规矩", "stagger": 0.06}],
-          "text": {"zh": {"say": "规矩写进系统，不靠人记。ObjectOS 社区版。", "lines": ["ObjectOS 社区版", "规矩写进系统，**不靠人记**"]}},
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@你定", "stagger": 0.06}],
+          "text": {"zh": {"say": "ObjectOS，你定规矩，系统照办。", "lines": ["ObjectOS", "你定规矩，**系统照办**"]}},
           "tail": 2.6
         }
       ]
@@ -436,8 +435,8 @@
           "kind": "title",
           "enter": "cut",
           "gather": true,
-          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@业务", "stagger": 0.06}],
-          "text": {"zh": {"say": "业务变了，系统跟着变。ObjectOS 社区版。", "lines": ["ObjectOS 社区版", "业务变了，**系统跟着变**"]}},
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@你定", "stagger": 0.06}],
+          "text": {"zh": {"say": "ObjectOS，你定规矩，系统照办。", "lines": ["ObjectOS", "你定规矩，**系统照办**"]}},
           "tail": 2.6
         }
       ]
