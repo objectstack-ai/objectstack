@@ -688,6 +688,14 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
     expect(await run(same, 'global')).toBe('ran alpha');
   });
 
+  it('[#43917] a row that names a package binds nothing on an object beside a package\'s object-less action of the name', async () => {
+    for (const named of ['com.acme.absent', `${A}.custom`]) {
+      const ql = await boot([packageOf(A, ON_A, { objectLess: true })], [storedRow('stamped-approve', script('stamped', ON_ENV), named)]);
+      expect(await run(ql, ON_ENV), named).toBe(`Action 'approve' on object '${ON_ENV}' not found`);
+      expect(await run(ql, 'global'), named).toBe('ran alpha');
+    }
+  });
+
   it('the declared override of the holder registered SECOND binds over that holder\'s handler, in either registration order', async () => {
     const override = storedRow('pair-approve', script('override', ON_B, { overrides: { package: B, basedOn: '1.0.0' } }), PAIR_OF_B);
     for (const [order, packages] of ORDERS) {
