@@ -16,15 +16,6 @@ import { getRelativeCoordinate, usePlotArea, useXAxisScale, useYAxisScale } from
 export type LocateCategory = (event: React.MouseEvent<HTMLElement>) => number | undefined;
 
 /**
- * Whether a chart-level callback was handed an event with a position in it.
- * Its `currentTarget` is the chart's wrapper, which the position is relative to.
- */
-export function hasPointerPosition(event: unknown): event is React.MouseEvent<HTMLElement> {
-  const e = event as Partial<React.MouseEvent<HTMLElement>> | null | undefined;
-  return e != null && typeof e === 'object' && typeof e.clientX === 'number' && e.currentTarget != null;
-}
-
-/**
  * Answers which category a click landed on from the click's own position.
  *
  * Recharts reports the chart's ACTIVE category with a click, and moves that on

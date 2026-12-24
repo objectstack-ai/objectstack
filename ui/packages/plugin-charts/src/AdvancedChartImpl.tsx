@@ -51,7 +51,7 @@ import {
   type LegendSwatch,
   ChartContainerConfig
 } from './ChartContainerImpl';
-import { CategoryAtPointer, hasPointerPosition, type LocateCategory } from './CategoryAtPointer';
+import { CategoryAtPointer, type LocateCategory } from './CategoryAtPointer';
 import { mapScatterClick, mapTreemapClick, mapSankeyClick } from './chartDrillEvents';
 import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
 import { buildCategoryRank, CHART_BUCKET_ID_KEY, chartRowBucketId, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
@@ -234,6 +234,15 @@ const gestureIdOf = (value: unknown): unknown => {
   }
   return undefined;
 };
+
+/**
+ * Whether a chart-level callback was handed an event with a position in it.
+ * Its `currentTarget` is the chart's wrapper, which the position is relative to.
+ */
+function hasPointerPosition(event: unknown): event is React.MouseEvent<HTMLElement> {
+  const e = event as Partial<React.MouseEvent<HTMLElement>> | null | undefined;
+  return e != null && typeof e === 'object' && typeof e.clientX === 'number' && e.currentTarget != null;
+}
 
 /**
  * The gesture identity out of an ITEM handler's arguments, whose shape differs
