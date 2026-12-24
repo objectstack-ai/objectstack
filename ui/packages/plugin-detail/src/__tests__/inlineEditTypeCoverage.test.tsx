@@ -524,6 +524,19 @@ describe('every inline editor takes its accessible name from the label beside it
     for (const box of within(group).getAllByRole('textbox')) expect(box).not.toHaveAttribute('aria-labelledby');
   });
 
+  it('the unit picker of a unit code field takes the label as the other pickers do', () => {
+    const unit = { name: 'my field', label: LABEL, type: 'text', unitConfig: { unitMode: 'code' } };
+    render(
+      <DetailSection
+        section={{ fields: [unit] } as unknown as DetailViewSection}
+        data={{ 'my field': 'kg' }}
+        objectSchema={{ fields: { 'my field': unit } }}
+        isEditing
+      />,
+    );
+    expect(screen.getByRole('combobox', { name: LABEL })).toBeInTheDocument();
+  });
+
   it('two sections that draw the same field give each input its own label', () => {
     const section = { fields: [entry('text')] } as unknown as DetailViewSection;
     render(
