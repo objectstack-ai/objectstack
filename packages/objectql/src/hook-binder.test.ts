@@ -83,6 +83,8 @@ describe('bindHooksToEngine', () => {
     const bind = (hook: Hook, strict = false) => bindHooksToEngine(engine, [hook], { packageId: 'p', strict });
     expect(bind(waiting)).toMatchObject({ registered: 0, skipped: 1, errors: [{ hook: 'h4', code: 'VALIDATION_ERROR', status: 400 }] });
     expect(() => bind(waiting, true)).toThrow(/Hook 'h4' was not bound: .*`os build`/);
+    // No schema parsed this one: a `body` that is no object is no body.
+    expect(bind({ ...waiting, body: 'return 1' as never }).registered).toBe(0);
     // The inline form, without the list, runs in process as it always has.
     expect(bind({ ...waiting, capabilities: undefined }).registered).toBe(1);
   });

@@ -151,6 +151,11 @@ type HookRegistrationRefusal = Error & {
   packageId?: string;
 };
 
+/** A `body` is an object; a bind can be handed a hook that no schema parsed. */
+function holdsBody(hook: Hook): boolean {
+  return Boolean(hook.body) && typeof hook.body === 'object';
+}
+
 /**
  * [#13718] Does this hook wait for a build? A function in `handler` with
  * `capabilities` beside it is the source of a sandboxed `body`, which
@@ -163,7 +168,7 @@ type HookRegistrationRefusal = Error & {
  * definition that is not valid as it stands.
  */
 function waitsForBuild(hook: Hook): boolean {
-  return typeof hook.handler === 'function' && hook.capabilities !== undefined && !hook.body;
+  return typeof hook.handler === 'function' && hook.capabilities !== undefined && !holdsBody(hook);
 }
 
 function hookNotBuiltRefusal(hookName: string, packageId: string | undefined): HookRegistrationRefusal {
@@ -463,8 +468,7 @@ function resolveHandler(
   // over the legacy `handler` field. This is the cloud-deployable path —
   // the body string ships inside the artifact JSON and runs under a
   // capability-gated sandbox supplied by the runtime.
-  const body = (hook as any).body;
-  if (body && typeof body === 'object') {
+  if (holdsBody(hook)) {
     let runner = opts.bodyRunner;
     if (typeof runner !== 'function') {
       // [#4251] The public accessor — this read used to reach the private

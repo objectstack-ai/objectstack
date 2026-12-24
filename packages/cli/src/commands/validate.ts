@@ -262,7 +262,8 @@ export default class Validate extends Command {
     // Files under `src` named as metadata that the config's imports never reach.
     // A member of `warningsSoFar()`: it reports, never refuses. Appended LAST.
     let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
-    // [#13718] What the loader remarks about a function it bundled (its size).
+    // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
+    // export it did not bundle for want of `capabilities`.
     let handlerBundlingWarnings: HandlerRefusal[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,

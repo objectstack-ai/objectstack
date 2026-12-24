@@ -494,7 +494,7 @@ The top level of such a file runs again in every run of the script, so a value k
 
 **What only a build can run.** The build reads the stack's own hooks, actions and jobs and those of its `packages`. A hook of this form that reaches the server in another way, in a plain bundle under `plugins` or from a host that composes its own kernel, is not bound: it never runs outside the sandbox. An action there answers as not found, and a job there is not scheduled. The server's log names each of them. Build the package that declares it, or write a `body`.
 
-**A hook without `capabilities`** is the older inline form, also when its function stands in `logic/`: the build takes the function's own text, infers the capabilities, and warns that it did not bundle it.
+**A hook without `capabilities`** is the older inline form: the build takes the function's own text and infers the capabilities. When the function is an export of `logic/`, the build also warns that it did not bundle it.
 
 **In tests.** `bootStack(config)` refuses a configuration with such functions, because only a build turns them into scripts. Build first and boot the artifact: `bootStack(config, { artifact: 'dist/objectstack.json' })`.
 
