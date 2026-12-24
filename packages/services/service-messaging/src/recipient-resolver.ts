@@ -355,7 +355,8 @@ export class RecipientResolver {
      * there, is `departed`. Kept as they are:
      *
      *  - a delivery that names no organization, and one whose recipient is no
-     *    user (an address no user holds, a phone number);
+     *    user (an address no user holds, a phone number, any recipient of a
+     *    deployment without the `sys_user` object);
      *  - every delivery of a deployment that keeps no memberships (no
      *    `sys_member` object, or no row of any organization in it), and of a
      *    composition with no data engine;
@@ -379,16 +380,17 @@ export class RecipientResolver {
         if (!data || open.length === 0) return { departed, unjudged: new Set() };
         const recipients = () => [...new Set(open.map((d) => d.recipientId))];
         try {
-            let members: ReadonlyMap<string, ReadonlySet<string>>;
-            try {
-                members = await this.membershipsAmong(data, recipients(), [...new Set(open.map((d) => d.organizationId!))]);
-            } catch (err) {
-                if (isObjectAbsentError(err, this.memberObject)) return { departed, unjudged: new Set() };
+            // An object this deployment does not have holds no row; any other failure is a failed read.
+            const held = <R>(read: Promise<R>, object: string, none: R): Promise<R> => read.catch((err) => {
+                if (isObjectAbsentError(err, object)) return none;
                 throw err;
-            }
+            });
+            const organizations = [...new Set(open.map((d) => d.organizationId!))];
+            const members = await held(this.membershipsAmong(data, recipients(), organizations), this.memberObject, null);
+            if (!members) return { departed, unjudged: new Set() };
             open = open.filter((d) => !members.get(d.organizationId!)?.has(d.recipientId));
             if (open.length === 0) return { departed, unjudged: new Set() };
-            const users = await this.usersAmong(data, recipients());
+            const users = await held(this.usersAmong(data, recipients()), this.userObject, new Set<string>());
             open = open.filter((d) => users.has(d.recipientId));
             if (open.length === 0) return { departed, unjudged: new Set() };
             if (members.size === 0) {

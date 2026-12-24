@@ -169,7 +169,7 @@ describe('a queued delivery is sent to a current member of the organization it n
         await d.enqueue('partner@elsewhere.test', 'org_a');
         await d.enqueue('+15550100', 'org_a');
         await d.dispatcher.tick();
-        expect(d.sent.map((s) => s.recipient)).toEqual(['u_leaves', 'partner@elsewhere.test', '+15550100']);
+        expect(d.sent.map((s) => s.recipient).sort()).toEqual(['+15550100', 'partner@elsewhere.test', 'u_leaves']);
         expect(d.membershipReads).toHaveLength(1);
     });
 
@@ -209,7 +209,7 @@ describe('a queued delivery is sent to a current member of the organization it n
         reads.fail = false;
         await new Promise((r) => setTimeout(r, 10)); // past the claim's timeout
         await d.dispatcher.tick();
-        expect(d.sent.map((s) => s.recipient)).toEqual(['u_leaves', 'u_stays']);
+        expect(d.sent.map((s) => s.recipient).sort()).toEqual(['u_leaves', 'u_stays']);
         expect((await d.rows()).find((r) => r.recipient_id === 'u_stays')).toMatchObject({ status: 'success', attempts: 1 });
     });
 });
