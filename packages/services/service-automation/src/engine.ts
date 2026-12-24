@@ -933,10 +933,7 @@ export class AutomationEngine implements IAutomationService {
      * carries only a currency its trigger supplied, and such a hole refuses
      * without one.
      */
-    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void {
-        return this.evaluation.setTenantCurrencyResolver(resolver);
-    }
-
+    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void { return this.evaluation.setTenantCurrencyResolver(resolver); }
     /** Wire the reading of a run's time zone; the contract is on `FlowEvaluation#setTimezoneResolver` (`./engine-evaluation.ts`). */
     setTimezoneResolver(resolver: FlowTimezoneResolver | null): void { return this.evaluation.setTimezoneResolver(resolver); }
 
