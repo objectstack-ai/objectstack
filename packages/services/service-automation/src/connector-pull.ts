@@ -127,7 +127,7 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { pullDatasourceSource, type DatasourcePullResult } from './datasource-pull.js';
 import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
-import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
+import { externalPullTargetRefusal, incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
 import { syncSourceOf, syncSourceRowsOf, type OwnSyncRuns } from './sync-source-identity.js';
 import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
@@ -1178,6 +1178,8 @@ async function pullOnce(
         return refuse('VALIDATION_ERROR', 400, 'mapping_target_refused',
             `Mapping "${mappingName}": ${targetNotSynced(objectName, schema.managedBy)}`);
     }
+    const external = externalPullTargetRefusal(objectName, schema);
+    if (external) return refuse('VALIDATION_ERROR', 400, 'mapping_target_refused', `Mapping "${mappingName}": ${external}`);
     // A `synced` target carries the provenance columns (the plan injects them)
     // and gets them stamped. One that withholds every injected column
     // (`systemFields: false`) is written unstamped, and cannot carry a delete

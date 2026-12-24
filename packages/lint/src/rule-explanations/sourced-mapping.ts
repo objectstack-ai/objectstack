@@ -1,0 +1,52 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { RuleExplanation } from '../rule-explanations.js';
+
+// ── Mappings that name a source (`validate-sourced-mapping.ts`) ────────────
+
+export const SOURCED_MAPPING_REFUSED_EXPLANATION: RuleExplanation = {
+  rule: 'sourced-mapping-refused',
+  covers: 'what a mapping that names a source must declare',
+  paragraphs: [
+    'A mapping with a `connectorSource` or a `datasourceSource` is pulled by a `job` (ADR-0153). It is refused ' +
+      'when no run of it could be honoured, in the same words by `defineStack` (so `os validate` and `os build`) ' +
+      'and by every metadata door: save, publish, package publish, rollback and move-in.',
+    'What the mapping alone decides: one source; `mode: \'upsert\'` with an `upsertKey` that a `fieldMapping` ' +
+      'entry writes; a delete policy the source can honour; no `javascript` transform; two different query ' +
+      'parameters for the connector\'s watermark and its paging; a source object that is not the target.',
+    'What its objects decide: the target is `managedBy: \'synced\'`. A `datasourceSource` names a federated ' +
+      'object (one with an `external` binding) whose `columnMap` maps a column onto `id`, of a string type or ' +
+      'an exact integer one; its `watermark.field` is a `datetime`, a `date` or an exact integer; and an entry ' +
+      'copies that field unchanged onto a target field of the same type.',
+    'An exact integer is a `number` field with `scale: 0` and a `precision` of 15 or fewer digits. A number that ' +
+      'declares neither may still pull correctly while its values are small: a mapping already stored keeps ' +
+      'running, and its next save asks for the declaration.',
+  ],
+};
+
+export const SOURCED_MAPPING_RUN_REFUSED_EXPLANATION: RuleExplanation = {
+  rule: 'sourced-mapping-run-refused',
+  covers: 'why a saved mapping with a source would not run yet',
+  paragraphs: [
+    'A warning at the metadata door only: the mapping is stored, and as things stand every pull of it is refused.',
+    'Its target or its source object is not among the objects the door sees. It may be published later. Under a ' +
+      'package, the door sees that package, the packages its manifest declares in `dependencies`, and platform ' +
+      'objects, so an object of any other package reads as missing until the dependency is declared. The build ' +
+      'refuses the same name, because it holds every object of the stack.',
+    'Or the declaration is one the build accepts and the pull refuses: a connector `watermark.field` no entry ' +
+      'copies unchanged, an entry that writes a `_sync_` column, or a target with `systemFields: false` while ' +
+      'the source marks deleted rows.',
+  ],
+};
+
+export const SOURCED_MAPPING_OVERRIDE_NOT_PULLED_EXPLANATION: RuleExplanation = {
+  rule: 'sourced-mapping-override-not-pulled',
+  covers: 'why customizing a packaged mapping does not change its pull',
+  paragraphs: [
+    'A mapping saved with `overrides` customizes a mapping a package ships. A job that belongs to a package reads ' +
+      'its mapping from that package, so its pull keeps the packaged mapping, and the customization changes only ' +
+      'what a read of the mapping by its bare name answers.',
+    'To pull from another place or into another shape, save a mapping under a name of its own and a job that ' +
+      'pulls it.',
+  ],
+};

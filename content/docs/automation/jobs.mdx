@@ -279,6 +279,21 @@ export const OrdersPullJob = defineJob({
   package whose enabled job's `pull` fails that check, with `422 VALIDATION_ERROR`
   naming the job and the reason. A package an earlier version installed still
   loads after a restart; such a job of it is not scheduled, and a warning names it.
+- **The mapping is checked when you build and when you save it.** `defineStack`
+  and every metadata write that makes a mapping active (a save, a publish, a
+  rollback, a move into a package) refuse the same mapping in the same words, the
+  write with `422 INVALID_METADATA`: a target that is not `managedBy: 'synced'` or
+  that has an `external` binding, an `upsertKey` no `fieldMapping` entry writes,
+  one query parameter for both the watermark and the page, a source that is the
+  target, and a federated source whose key or watermark cannot be read exactly. An
+  `id` or watermark field of type `number` declares `scale: 0` and a `precision` of
+  15 or fewer. What a write cannot see yet, such as a target object nobody has
+  published, comes back on the `200` as an advisory. A mapping stored before a
+  rule stays as it is until its next save, and saving the job that pulls it says
+  what is wrong with it.
+- **A customized packaged mapping does not change the package's pull.** A job of a
+  package pulls through the mapping its package ships. To pull differently, save a
+  mapping under its own name and a job that pulls it.
 - **It names its organization in a multi-organization deployment.** Under the
   `isolated` tenancy posture a pull job must declare `organization`:
   the boot, and an install of its package, are refused otherwise, and so is a pull
@@ -410,7 +425,9 @@ export const OrdersPullJob = defineJob({
   object's definition cannot be read (the refusal says whether the object is not
   registered or the metadata read failed). A target that is not declared
   `managedBy: 'synced'` is refused too (`400`, `mapping_target_refused`), whichever
-  source the mapping has, before anything is read. A `synced`
+  source the mapping has, before anything is read. So is an object with an
+  `external` binding: a pull copies into the platform, never into another
+  system's database. A `synced`
   target that declares `systemFields: false` has none of these columns, and its
   rows are written without them.
   - **`_sync_source` and `_sync_source_package` go together**: the first is the

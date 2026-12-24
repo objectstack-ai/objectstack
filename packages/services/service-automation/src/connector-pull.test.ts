@@ -989,6 +989,15 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
             expect(h.writes).toEqual([]);
         });
 
+    it('[#32062] a target that is an external object is refused mapping_target_refused (400): the action is not called and nothing is written', async () => {
+        const h = harness({ object: { ...contactObject, external: { remoteName: 'contacts', writable: true } } });
+        const err = await refusal(h);
+        expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
+        for (const part of ['"crm_contacts"', "'contact'", 'is an external object']) expect(err.message).toContain(part);
+        expect(h.handler).not.toHaveBeenCalled();
+        expect(h.writes).toEqual([]);
+    });
+
     it('a mapping that writes a _sync_ column itself is refused mapping_target_refused (400) before the action is called', async () => {
         const h = harness({
             mapping: baseMapping({ fieldMapping: [...baseMapping().fieldMapping, { source: 'name', target: '_sync_source' }] }),

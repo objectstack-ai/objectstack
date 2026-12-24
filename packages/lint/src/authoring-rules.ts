@@ -142,6 +142,7 @@ import { validateFormConsumers, validateFormPublicAddresses } from './validate-f
 import { validateThankYouRecordFields } from './validate-thank-you-record-fields.js';
 import { validateAssignmentRules } from './validate-assignment-rules.js';
 import { validateAiContext } from './validate-ai-context.js';
+import { validateSourcedMapping } from './validate-sourced-mapping.js';
 import { validateKnowledgeSource } from './validate-knowledge-source.js';
 import { validateAiToolRecords } from './validate-ai-tool-records.js';
 import { validateAgentWriteBack } from './validate-agent-write-back.js';
@@ -2309,6 +2310,26 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       validateKnowledgeSource(stack, {
         ...(ctx.packageScope ? { packageScope: ctx.packageScope } : {}),
         wholeCollection: ctx.runtimeWriteType !== undefined && !ctx.packageScope,
+      }),
+  },
+  // [ADR-0153 D1–D4, #32062] A mapping that names a source, judged at the
+  // metadata door in the words `defineStack` refuses it with. It reads
+  // `mappings` and `objects`; the written mapping is the sole member of its
+  // collection, and `objects` is what the host serves, or the write's package
+  // closure. An object outside that is a warning, never an error: it may be
+  // published later, or sit in a package this one does not declare.
+  {
+    name: 'validateSourcedMapping',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-sourced-mapping.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['mapping'],
+    run: (stack, ctx) =>
+      validateSourcedMapping(stack, {
+        atDoor: ctx.runtimeWriteType !== undefined,
+        ...(ctx.packageScope ? { packageScope: ctx.packageScope } : {}),
       }),
   },
   // [ADR-0109 amendment, the M2 lint row of "Who enforces what, by milestone"]
