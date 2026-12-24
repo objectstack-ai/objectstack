@@ -34,14 +34,14 @@
 
 import React from 'react';
 import { PageRegionPostureReset } from '@object-ui/components';
-import { ComponentRegistry, resolveFilterPlaceholders, resolveNameField } from '@object-ui/core';
+import { ComponentRegistry, columnIdentity, resolveFilterPlaceholders, resolveNameField } from '@object-ui/core';
 import { SchemaRenderer, SchemaRendererContext, useDrillNavigation, useFilterScope } from '@object-ui/react';
 import type { DrillRecordOrigin } from '@object-ui/react';
 import { FILTER_DATE_LIKE_TYPES } from '@object-ui/types';
 import { Loader2 } from 'lucide-react';
 import { RecordDetailDrawer } from './RecordDetailDrawer';
 import { drillColumnFields, drillListConditions } from './drillConditions';
-import { uniformColumns } from './drillListColumns';
+import { defaultListColumns, uniformColumns, withDrilledFields, type DrillColumn } from './drillListColumns';
 import { drillRecordOrigin } from './drillRecordSteps';
 
 /** The registry key of the standard list (`@object-ui/plugin-list`). */
@@ -58,7 +58,11 @@ export interface DrillRecordListProps {
   filter?: Record<string, unknown>;
   /** An authored column whitelist (`drillDown.columns`): shown as written. */
   columns?: string[];
-  /** The columns the drill stands for (the grouped and measured fields), after the record's name. */
+  /**
+   * The fields the drill stands for (grouped and measured). They join the
+   * columns of the object's default list view; with no such view they follow
+   * the record's name.
+   */
   defaultColumns?: string[];
   /** Rows per page (`drillDown.maxRows`). */
   maxRows?: number;
@@ -106,8 +110,9 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
     [],
   );
 
-  // The object's definition: its name field leads the default columns, as on
-  // the list page, and its date fields word their bounds as the list does.
+  // The object's definition: its name field leads the columns when no default
+  // view gives any, as on the list page, and its date fields word their bounds
+  // as the list does.
   const [definition, setDefinition] = React.useState<unknown>(
     typeof dataSource?.getObjectSchema !== 'function' ? null : undefined,
   );
@@ -119,6 +124,21 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
       .catch(() => { if (live) setDefinition(null); });
     return () => { live = false; };
   }, [dataSource, objectName, definition]);
+  // The object's default list view gives the columns nobody named
+  // (objectstack#44995). No answer, or none to ask: the name and the drilled
+  // fields, as without a view.
+  const named = !!columns?.length;
+  const [viewColumns, setViewColumns] = React.useState<DrillColumn[] | undefined>(
+    named || typeof dataSource?.listViews !== 'function' ? [] : undefined,
+  );
+  React.useEffect(() => {
+    if (viewColumns !== undefined) return;
+    let current = true;
+    Promise.resolve(dataSource.listViews(objectName))
+      .then((views: unknown) => { if (current) setViewColumns(defaultListColumns(views)); })
+      .catch(() => { if (current) setViewColumns([]); });
+    return () => { current = false; };
+  }, [dataSource, objectName, viewColumns]);
   const nameField = definition === undefined ? undefined : columns?.length ? null : resolveNameField(definition) ?? null;
   // Fixed for the life of this mount, as the filter is.
   const [countedFields] = React.useState<ReadonlySet<string>>(() => new Set(defaultColumns));
@@ -145,13 +165,15 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
   }, [dialogOpen]);
   const [opened, setOpened] = React.useState<Record<string, unknown> | null>(null);
 
-  const baseColumns = React.useMemo(() => {
+  const baseColumns = React.useMemo((): DrillColumn[] => {
     if (columns?.length) return columns;
+    const drilled = drillColumnFields(defaultColumns ?? [], definition as DrillObjectDefinition);
+    if (viewColumns?.length) return withDrilledFields(viewColumns, drilled);
     const lead = nameField ? [nameField] : [];
-    return Array.from(new Set([...lead, ...drillColumnFields(defaultColumns ?? [], definition as DrillObjectDefinition)]));
-  }, [columns, defaultColumns, nameField, definition]);
+    return Array.from(new Set([...lead, ...drilled]));
+  }, [columns, defaultColumns, nameField, definition, viewColumns]);
 
-  if (nameField === undefined) {
+  if (nameField === undefined || viewColumns === undefined) {
     return (
       <div className="flex items-center justify-center py-8 text-muted-foreground" role="status">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -159,10 +181,14 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
     );
   }
 
-  const listedFields = [...baseColumns, ...added.filter((f) => !baseColumns.includes(f))];
-  const listColumns = uniformColumns(listedFields.map((field) =>
-    summaries[field] ? { field, summary: summaries[field] } : field,
-  ));
+  const baseFields = baseColumns.map(columnIdentity);
+  const listed = [...baseColumns, ...added.filter((f) => !baseFields.includes(f))];
+  const listColumns = uniformColumns(listed.map((column) => {
+    const summary = summaries[columnIdentity(column) ?? ''];
+    return summary ? { ...(typeof column === 'string' ? { field: column } : column), summary } : column;
+  }));
+  // The object's own fields among them: a related record's (`account.city`) is no value of this record.
+  const listedFields = listed.map(columnIdentity).filter((field): field is string => !!field && !field.includes('.'));
   const schema = {
     type: DRILL_LIST_COMPONENT,
     // The page node's binding (`PageComponentSchema.dataSource`): the block
