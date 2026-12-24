@@ -8,7 +8,7 @@
  * exported before, as the same values.
  */
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApprovalRequestRow } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import * as service from './approval-service.js';
@@ -45,6 +45,9 @@ describe('approval-service.ts keeps its exports after the move', () => {
 });
 
 describe('action-page.ts', () => {
+  const approverName = vi.fn(async (_slot: string) => 'Ann Lee');
+  beforeEach(() => { approverName.mockClear(); });
+
   it('answers a page as text/html with the given status', async () => {
     const res = actionPageResponse('<p>x</p>', 400);
     expect(res.status).toBe(400);
@@ -59,34 +62,37 @@ describe('action-page.ts', () => {
     for (const bad of [undefined, '', '   ', 3]) expect(rejectReasonIssues(bad).length).toBeGreaterThan(0);
   });
 
-  it('renders a decided outcome as the 200 result page', () => {
-    const out = actionRedemptionPage(
+  it('renders a decided outcome as the 200 result page', async () => {
+    const out = await actionRedemptionPage(
       { ok: true, action: 'approve', request, approverId: 'u1' },
-      { token: 't', actPath: ACTION_PAGE_PATH, inboxHref: '/console/system/approvals' },
+      { token: 't', actPath: ACTION_PAGE_PATH, inboxHref: '/console/system/approvals', approverName },
     );
     expect(out.status).toBe(200);
     expect(out.html).toContain('Approved');
     expect(out.html).toContain('/console/system/approvals');
   });
 
-  it('renders a dead link as a 200 result page, never an error status', () => {
-    const out = actionRedemptionPage(
+  it('renders a dead link as a 200 result page, never an error status, and reads no name for it', async () => {
+    const out = await actionRedemptionPage(
       { ok: false, reason: 'expired', request },
-      { token: 't', actPath: ACTION_PAGE_PATH, inboxHref: '/system/approvals' },
+      { token: 't', actPath: ACTION_PAGE_PATH, inboxHref: '/system/approvals', approverName },
     );
     expect(out.status).toBe(200);
     expect(out.html).toContain('Link expired');
+    expect(approverName).not.toHaveBeenCalled();
   });
 
-  it('answers a reject with no reason with the confirm page again, 400, carrying the token and the refusal', () => {
-    const out = actionRedemptionPage(
+  it('answers a reject with no reason with the confirm page again, 400, carrying the token, the refusal and the name', async () => {
+    const out = await actionRedemptionPage(
       { ok: false, reason: 'reason_required', action: 'reject', request, approverId: 'u1' },
-      { token: 'tok_live', actPath: ACTION_PAGE_PATH, inboxHref: '/system/approvals' },
+      { token: 'tok_live', actPath: ACTION_PAGE_PATH, inboxHref: '/system/approvals', approverName },
     );
     expect(out.status).toBe(400);
     expect(out.html).toContain('value="tok_live"');
     expect(out.html).toContain(`action="${ACTION_PAGE_PATH}"`);
     expect(out.html).toContain('role="alert"');
+    expect(out.html).toContain('<b>Ann Lee</b>');
+    expect(approverName).toHaveBeenCalledWith('u1');
     expect(out.html).toContain(REJECT_REASON_REQUIRED_COPY.split(' · ')[0]);
   });
 });

@@ -144,6 +144,7 @@ import {
   type ObjectGraph,
   type VisibleObjectExtension,
 } from './object-graph.js';
+import { subjectCollection, subjectExtensions } from './subject-reads.js';
 import { injectedColumnsFor } from './system-fields.js';
 import type { UserTextParams } from './finding-user-text.js';
 import { owdUnsetWayOutWithoutOwner, privateWithoutOwnerVerdict } from './private-object-posture.js';
@@ -2031,8 +2032,8 @@ export function validateSecurityRoleWord(stack: AnyRec): SecurityFinding[] {
   const findings: SecurityFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
 
-  const objects = recordsOf(stack.objects);
-  const permissionSets = recordsOf(stack.permissions);
+  const objects = recordsOf(subjectCollection(stack, 'objects'));
+  const permissionSets = recordsOf(subjectCollection(stack, 'permissions'));
 
   /**
    * `idKey` is the spelling of the IDENTIFIER slot on the surface being
@@ -2139,7 +2140,7 @@ export function validateSecurityRoleWord(stack: AnyRec): SecurityFinding[] {
   // The loop variables are not `ext` / `obj`: the key-read meta-test in
   // `validate-security-posture.test.ts` holds those receivers to the spec's
   // declared keys, and `visible` is the fold's output (`path` is its own).
-  for (const [target, entries] of objectExtensionsByTarget(stack)) {
+  for (const [target, entries] of objectExtensionsByTarget(subjectExtensions(stack))) {
     for (const visible of entries) {
       flagRoleLabel('object', visible.label, `object "${target}"`, `${visible.path}.label`);
       for (const f of visible.fields) {
@@ -2161,13 +2162,13 @@ export function validateSecurityRoleWord(stack: AnyRec): SecurityFinding[] {
     if (!ps || typeof ps !== 'object') continue;
     flagRole('permission set', ps.name, ps.label, `permission set "${String(ps.name ?? i)}"`, `permissions[${i}].name`);
   }
-  for (const [i, pos] of recordsOf(stack.positions).entries()) {
+  for (const [i, pos] of recordsOf(subjectCollection(stack, 'positions')).entries()) {
     flagRole('position', pos.name, pos.label, `position "${String(pos.name ?? i)}"`, `positions[${i}].name`);
   }
-  for (const [i, app] of recordsOf(stack.apps).entries()) {
+  for (const [i, app] of recordsOf(subjectCollection(stack, 'apps')).entries()) {
     flagRole('app', app.name, app.label, `app "${String(app.name ?? i)}"`, `apps[${i}].name`);
   }
-  for (const [i, book] of recordsOf(stack.books).entries()) {
+  for (const [i, book] of recordsOf(subjectCollection(stack, 'books')).entries()) {
     flagRole('book', book.name, book.label, `book "${String(book.name ?? i)}"`, `books[${i}].name`);
   }
 

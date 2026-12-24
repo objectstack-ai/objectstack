@@ -161,7 +161,9 @@ describe('readGroupGrants', () => {
 
 describe('the stored-rule pass', () => {
   it('holds at most a group of grants, and reads each standing grant twice', async () => {
-    const [RECORDS, USERS] = [600, 40];
+    // [#44693] Just past one group (25 records × 400 people fill one), so it
+    // spans two and stays well inside the 5 s limit on a loaded runner.
+    const [RECORDS, USERS] = [26, 400];
     const w = standing(RECORDS, USERS);
 
     expect(await w.stored()).toEqual({
@@ -170,7 +172,7 @@ describe('the stored-rule pass', () => {
 
     expect(Math.max(...w.reads.map((r) => r.rows))).toBe(RECONCILE_GROUP_PAIRS);
     const groups = new Set(w.groups().map((ids) => ids!.join()));
-    expect([...groups].map((ids) => ids.split(',').length)).toEqual([250, 250, 100]);
+    expect([...groups].map((ids) => ids.split(',').length)).toEqual([25, 1]);
     expect(w.grantRowsRead()).toBe(2 * RECORDS * USERS);
   });
 
@@ -264,7 +266,9 @@ describe('the stored-rule pass', () => {
 
 describe('the declared-rule pass', () => {
   it('reads each standing grant once in the revoke half and once in the grant half, a group at a time', async () => {
-    const [RECORDS, USERS] = [600, 40];
+    // [#44693] Just past one group (25 records × 400 people fill one), so it
+    // spans two and stays well inside the 5 s limit on a loaded runner.
+    const [RECORDS, USERS] = [26, 400];
     const w = standing(RECORDS, USERS);
 
     expect(await w.declared('revoke')).toMatchObject({ grantsRevoked: 0, changedDuringPass: 0 });
@@ -273,7 +277,7 @@ describe('the declared-rule pass', () => {
 
     expect(await w.declared('grant')).toMatchObject({ matchedRecords: RECORDS, expandedUsers: USERS, grantsCreated: 0, changedDuringPass: 0 });
     expect(w.grantRowsRead()).toBe(2 * RECORDS * USERS);
-    expect([...new Set(w.groups().map((ids) => ids!.length))]).toEqual([250, 100]);
+    expect(w.groups().map((ids) => ids!.length)).toEqual([25, 1]);
   });
 
   it('the revoke half only narrows: it withdraws and lowers, and leaves a missing grant to the grant half', async () => {

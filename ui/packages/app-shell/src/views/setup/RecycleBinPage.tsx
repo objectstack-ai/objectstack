@@ -418,7 +418,7 @@ export function RecycleBinSection({
         {read.hasMore && (
           <div className="pt-3">
             <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
-              {loadingMore && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+              {loadingMore && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
               {t('recycleBin.page.loadMore')}
             </Button>
           </div>
@@ -679,7 +679,7 @@ export function RecycleBinOverview({
         {read.hasMore && (
           <div className="pt-3">
             <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
-              {loadingMore && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+              {loadingMore && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
               {t('recycleBin.page.loadMore')}
             </Button>
           </div>

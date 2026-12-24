@@ -95,7 +95,7 @@ import {
   SelectItem,
   SelectValue,
 } from '@object-ui/components';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
 import { humanizeKey } from '../inspectors/json-schema-to-fields.js';
@@ -462,7 +462,8 @@ function withBoxDefaults(driver: DriverEntry | undefined, config: Record<string,
 }
 
 export function DatasourceResourcePage(_props: { type?: string }): React.ReactElement {
-  const authFetch = React.useMemo(() => createAuthenticatedFetch(), []);
+  // One function for the session: a read waits there while the system starts, a write is sent once (objectstack#44574).
+  const authFetch = consoleApiFetch();
   const metaClient = useMetadataClient();
   // objectui#13460 — the page's copy is `engine.datasource.*` in the Studio
   // table (en-US + zh-CN, the `engine.*` carve-out in `packages/i18n/README.md`).

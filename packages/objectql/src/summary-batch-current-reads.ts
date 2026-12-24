@@ -65,6 +65,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import { isFixedReadLeaf } from '@objectstack/spec/data';
 import type { SummaryDescriptor } from './summary-aggregate.js';
+import { convertedFields } from './summary-computed-values.js';
 import { hookMatchesObject, type HookEntry, type OperationContext } from './engine-top-level.js';
 
 /** The `after*` event a write verb dispatches. */
@@ -198,7 +199,10 @@ export function needsPendingRollUps(op: Pick<OperationContext, 'object' | 'opera
   const names = new Set<string>();
   for (const [object, fields] of pending) {
     for (const field of fields) names.add(field);
-    for (const [field, def] of Object.entries(reads.fieldsOf(object) ?? {})) if (def?.expression !== undefined) names.add(field);
+    const declared = reads.fieldsOf(object) ?? {};
+    for (const [field, def] of Object.entries(declared)) if (def?.expression !== undefined) names.add(field);
+    // [#44307] …and so do a home amount and its rate, converted from one.
+    for (const [amount, filled] of convertedFields(declared)) if (names.has(amount)) for (const field of filled) names.add(field);
   }
   if (namesOneOf(predicate, names)) return true;
   if (afterEvent && computesFrom(reads.fieldsOf(op.object), names)) return true;

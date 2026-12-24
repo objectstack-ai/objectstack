@@ -133,7 +133,7 @@ const PAGE = {
   backButton: classAt(pageSrc, PAGE_FILE, 'aria-label="Back to list"', 1, ['flex-shrink-0']),
   titleColumn: classBefore(pageSrc, PAGE_FILE, '{resolvedTitle ? (', ['flex-1', 'flex-col']),
   h1: classAt(pageSrc, PAGE_FILE, '{resolvedTitle ? (', 1, ['truncate']),
-  slot: classAt(pageSrc, PAGE_FILE, '{slot && <div className=', 1, ['ml-auto']),
+  slot: classAt(pageSrc, PAGE_FILE, '{slot && <div className=', 1, ['ms-auto']),
 };
 
 /** The measured render size of `<Button size="icon">` in both headers. */
