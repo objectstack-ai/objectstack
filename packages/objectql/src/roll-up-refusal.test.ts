@@ -35,6 +35,8 @@ const objects: Record<string, unknown> = {
       host_id: { type: 'lookup', reference: 'person' },
     },
   },
+  meeting: { name: 'meeting', fields: { guest_ids: { type: 'lookup', reference: 'person', multiple: true } } },
+  badge: { name: 'badge', fields: { holder: { type: 'lookup', reference: 'person', internal: true } } },
 };
 const registry = new SchemaRegistry({ multiTenant: false });
 const ask = (over: Partial<RollUpDeclaration>) => {
@@ -48,6 +50,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
     ['a credential as the field', { function: 'max', field: 'key' }, 'field', 'key'],
     ['the field of a count, which reads none', { field: 'code' }, 'field', 'code'],
     ['the relationship field', { relationshipField: 'code' }, 'relationshipField', 'code'],
+    ['a relationship field the engine finds', { object: 'badge', relationshipField: undefined }, 'relationshipField', 'holder'],
     ['a key of the filter', { filter: { code: { $gte: 'a' } } }, 'filter', 'code'],
     ['a presence check of a credential', { filter: { key: { $ne: null } } }, 'filter', 'key'],
     ['a key under $or', { filter: { $or: [{ place: 'a' }, { $and: [{ code: 'a' }] }] } }, 'filter', 'code'],
@@ -66,7 +69,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
     ['a reference to another object as the relationship field', { relationshipField: 'visit_id' }, 'relationshipField', 'visit_id'],
     ['a list of people as the relationship field', { parent: 'sys_user', relationshipField: 'host_ids' }, 'relationshipField', 'host_ids'],
     ['a lookup that takes several as the relationship field', { relationshipField: 'person_ids' }, 'relationshipField', 'person_ids'],
-    ['a list the engine finds where none is written', { object: 'party', relationshipField: undefined }, 'relationshipField', 'guest_ids'],
+    ['a list the engine finds where none is written', { object: 'meeting', relationshipField: undefined }, 'relationshipField', 'guest_ids'],
     ['a function that does not take the field\'s type', { function: 'max', field: 'place' }, 'field', 'place'],
     ['a filter key the child does not have', { filter: { nope: 1 } }, 'filter', 'nope'],
     ['a filter key the related object does not have', { filter: { person_id: { nope: 1 } } }, 'filter', 'nope'],
@@ -86,6 +89,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
     ['a count', {}],
     ['a relationship field the engine finds', { relationshipField: undefined }],
     ['a written reference beside a list', { object: 'party', relationshipField: 'host_id' }],
+    ['the reference the engine finds beside a list', { object: 'party', relationshipField: undefined }],
     ['a user field, on users', { parent: 'sys_user', relationshipField: 'host_id' }],
     ['the latest of a datetime', { function: 'max', field: 'ends_at' }],
     ['a sum with a filter', { function: 'sum', field: 'cost', filter: { place: 'a', cost: { $gt: 5 } } }],

@@ -618,6 +618,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks which object a written relationshipField refers to, when a declaration is judged; it reads no row',
   },
+  'roll-up-refusal.ts#rollUpRefusal :: summaryRelationOf()': {
+    disposition: 'not-a-read',
+    why: 'asks which reference the engine would read through where none is written, when a declaration is judged; it reads no row',
+  },
   'roll-up-refusal.ts#comparableFieldsOf :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
     why: 'leaves the tenant column out of the columns a filter may compare with one another, when a declaration is judged; it reads no row',

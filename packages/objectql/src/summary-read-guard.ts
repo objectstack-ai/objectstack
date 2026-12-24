@@ -24,7 +24,7 @@
  * (`assertNoInternalFieldEvaluated`, `assertNoCredentialEvaluated`,
  * `rejectCredentialAggregation`).
  *
- * Asked twice, about the same query:
+ * Asked in three places, about the same query:
  *
  *  - where the engine turns `summaryOperations` into what it computes
  *    (`buildSummaryIndex`, about the very names it will compute with): a
@@ -33,7 +33,9 @@
  *    fails over it, and one `error` line names it
  *    ({@link reportRefusedSummaries});
  *  - by the metadata doors, before an object is stored
- *    (`ObjectQL#summaryReadRefusal`, `@objectstack/metadata-protocol`).
+ *    (`ObjectQL#summaryReadRefusal`, `@objectstack/metadata-protocol`);
+ *  - by the save of an object extension in the organization customization
+ *    package (`roll-up-refusal.ts`), which refuses more.
  */
 
 import { StandardErrorCode } from '@objectstack/spec/api';

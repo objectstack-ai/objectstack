@@ -8,9 +8,10 @@
  * (`recomputeSummaries`), and one that cannot be computed answers such a write
  * with an error every time. Two questions, in this order:
  *
- *  - does it name a column the platform never returns, `internal: true` or a
- *    credential type, on the child or on an object its filter reaches through a
- *    relation, a `{ $field }` comparand and `$and` / `$or` included;
+ *  - does it name a column the platform never returns. The engine's own answer
+ *    ({@link summaryReadRefusal}), which leaves such a roll-up out, and two
+ *    things more: the `field` of a `count`, which reads none, and a has-a-value
+ *    check on a credential column are refused here;
  *  - would the recompute run: `relationshipField`, or the reference the engine
  *    finds where it is left out, holds the id of one record of the object that
  *    declares the roll-up, each name is a column of the object it is read on,
@@ -29,12 +30,14 @@
 import {
   FieldOperatorsSchema, LOGICAL_OPERATORS, NUMBER_COMPARAND_DOOR_SCALAR_OPERATORS, crossFieldComparisonVerdict,
   isAggregateCompatibleWithFieldType, isFilterAST, parseFilterAST, referenceTargetOf, summaryFunctionReadsField,
+  summaryRelationOf,
 } from '@objectstack/spec/data';
 import { relationConditionSites, resolveTenantFieldName } from '@objectstack/core';
 import { declaredColumnSet } from './declared-read-columns.js';
 import { declaredMultiValued, judgeWhereAdmission } from './engine-top-level.js';
 import { collectFilterReads } from './internal-field-evaluation-guard.js';
-import { collectCredentialFields, collectInternalReadFields } from './secret-fields.js';
+import { collectCredentialFields } from './secret-fields.js';
+import { summaryReadRefusal } from './summary-read-guard.js';
 
 /** A `summaryOperations` value, and the object that declares it. */
 export interface RollUpDeclaration {
@@ -76,12 +79,6 @@ function referencedBy(field: unknown): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The first `lookup` or `master_detail` of `child` to `parent`: the one the engine takes where none is written. */
-function foundRelation(child: unknown, parent: string): string | undefined {
-  return Object.entries(fieldsOf(child))
-    .find(([, field]) => ['lookup', 'master_detail'].includes(field?.type) && referencedBy(field) === parent)?.[0];
 }
 
 /** The columns of `schema` a filter may compare with one another: a driver keeps the tenant column out of it. */
@@ -162,11 +159,14 @@ export function rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: SchemaOf): Ro
   });
   if (relationshipField !== undefined) reads.unshift({ key: 'relationshipField', object, column: relationshipField });
   if (field !== undefined) reads.unshift({ key: 'field', object, column: field });
-  for (const read of reads) {
-    const schema = schemaOf(read.object) as never;
-    if (![...collectInternalReadFields(schema), ...collectCredentialFields(schema)].includes(read.column)) continue;
-    return { ...read, withheld: true, reason: `it names '${read.column}' of '${read.object}', a column the platform never returns` };
-  }
+  const withheld = (read: ColumnRead): RollUpRefusal =>
+    ({ ...read, withheld: true, reason: `it names '${read.column}' of '${read.object}', a column the platform never returns` });
+  // Asked as a function that reads its field, so the `field` of a `count` is judged too.
+  const left = summaryReadRefusal(parent, '', { ...rollUp, function: 'max' }, schemaOf);
+  if (left && left.field !== '') return withheld({ key: left.key, object: left.object, column: left.field });
+  // The engine takes a has-a-value check on a credential column; this save does not.
+  const checked = reads.find((read) => read.key === 'filter' && collectCredentialFields(schemaOf(read.object) as never).includes(read.column));
+  if (checked) return withheld(checked);
 
   const aggregated = summaryFunctionReadsField(rollUp.function);
   for (const read of reads) {
@@ -185,7 +185,7 @@ export function rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: SchemaOf): Ro
     };
   }
   // A list of references is no one parent: the engine would write the parent whose id is the whole list.
-  const via = relationshipField ?? foundRelation(child, parent);
+  const via = relationshipField ?? summaryRelationOf(child, parent)?.field;
   if (via !== undefined && declaredMultiValued(fieldsOf(child)[via])) {
     return {
       key: 'relationshipField', object, column: via, withheld: false,
