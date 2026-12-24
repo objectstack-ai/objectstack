@@ -27,18 +27,15 @@
  *     — including the rows that have no `amount` at all. An author who wanted
  *     "how many of these have an amount" wrote something that cannot fail and
  *     cannot be right; `count_distinct` is the type that reads the field.
- *   - **Coercion is `Number()`, and `Number(null)` is `0`.** A `null` cell is
- *     therefore a real zero in the roll-up — it lowers `avg` and it WINS `min`
- *     — while an ABSENT cell (`undefined` → `NaN`) is dropped. Two spellings an
- *     author reads as the same emptiness, two different numbers, no diagnostic.
- *   - **`avg`'s denominator is the coerced list, not the group.** A group of
- *     three rows whose two numeric cells are 5 and 6 reports `avg: 5.50` beside
- *     `count: 3`, and the two numbers are consistent with each other under a
- *     rule nothing states.
- *   - **`min` / `max` over NO numeric cell report `0`, not `Infinity`.** The
- *     bare `Math.min(...[])` a reader expects would put `Infinity` in a group
- *     header; the guard that prevents it is unlabelled and its removal is
- *     invisible to every other suite in this package.
+ *   - **An empty cell is no value** (objectstack#42846): `null` and an absent
+ *     key alike, as in the column footer and in the server's own aggregate. It
+ *     was a zero when spelled `null` (`Number(null)`), which lowered `avg` and
+ *     won `min`.
+ *   - **`avg`'s denominator is the numbers, not the group.** A group of
+ *     three rows whose two numeric cells are 5 and 6 reports `Avg: 5.5` beside
+ *     `Count: 3`.
+ *   - **A calculation over NO numeric cell reports a dash**, not `0` and not
+ *     `Infinity`, which the bare `Math.min(...[])` would put in a group header.
  *   - **The chip renders the `type` member and never the `field` member.** Two
  *     aggregations of one type over two fields render as two chips reading the
  *     same word, distinguished only by their values and their authored order.
@@ -75,9 +72,9 @@ beforeAll(() => {
  * Three groups, each chosen so that the six types disagree WITHIN it — a
  * fixture where `sum`, `avg` and `count` coincide cannot separate the rules.
  *
- *  - `open`   — 10, 20 and an explicit `null`. Coerced: [10, 20, 0].
- *  - `done`   — 5, 6 and a row with NO `amount` key. Coerced: [5, 6].
- *  - `stuck`  — one non-numeric string. Coerced: [].
+ *  - `open`   — 10, 20 and an explicit `null`. Read: [10, 20].
+ *  - `done`   — 5, 6 and a row with NO `amount` key. Read: [5, 6].
+ *  - `stuck`  — one non-numeric string. Read: [].
  *
  * `score` exists so a second aggregation of the SAME type can name a different
  * field and be told apart by its value.
@@ -115,7 +112,7 @@ function renderGrid(opts: Record<string, unknown>) {
 
 /**
  * The rendered roll-up chips, by group label — read off the DOM the author
- * sees, never off the hook. `GroupRow` prints `TYPE: VALUE` and omits the chip
+ * sees, never off the hook. `GroupRow` prints the footer's word and the value, and omits the chip
  * row entirely when a group has no results, so an empty array here is the
  * rendered absence rather than a missing query.
  */
@@ -148,7 +145,7 @@ describe('object-grid `aggregations` members reach the group header (objectui#80
     });
     const chips = await groupedChips(container);
     expect(Object.keys(chips).sort()).toEqual(['done', 'open', 'stuck']);
-    expect(chips.open).toEqual(['sum: 30']);
+    expect(chips.open).toEqual(['Sum: 30']);
   });
 
   it('`field` selects the column — same `type`, two fields, two numbers', async () => {
@@ -162,7 +159,7 @@ describe('object-grid `aggregations` members reach the group header (objectui#80
       ],
     });
     const chips = await groupedChips(container);
-    expect(chips.open).toEqual(['sum: 30', 'sum: 3']);
+    expect(chips.open).toEqual(['Sum: 30', 'Sum: 3']);
     // …and the chip never names the field it summed, so the only thing telling
     // the author which is which is the order they authored them in.
     expect(chips.open.join(' ')).not.toContain('amount');
@@ -181,7 +178,7 @@ describe('object-grid `aggregations` members reach the group header (objectui#80
       ],
     });
     const chips = await groupedChips(container);
-    expect(chips.done).toEqual(['count: 3', 'count: 3']);
+    expect(chips.done).toEqual(['Count: 3', 'Count: 3']);
   });
 
   it('`count_distinct` is the type that DOES read the cell — empties skipped', async () => {
@@ -192,18 +189,17 @@ describe('object-grid `aggregations` members reach the group header (objectui#80
       aggregations: [{ field: 'amount', type: 'count_distinct' }],
     });
     const chips = await groupedChips(container);
-    expect(chips.done).toEqual(['count_distinct: 2']);
-    // `open` carries an explicit `null`, which is skipped here — the opposite
-    // of what the same cell does to `sum`/`avg`/`min` in the next row.
-    expect(chips.open).toEqual(['count_distinct: 2']);
+    expect(chips.done).toEqual(['Unique: 2']);
+    // `open` carries an explicit `null`, which is skipped here,
+    // as it is by `sum`/`avg`/`min` in the next row.
+    expect(chips.open).toEqual(['Unique: 2']);
     // `stuck`'s one cell is a non-numeric STRING: no coercion happens on this
     // path, so it is a distinct value like any other.
-    expect(chips.stuck).toEqual(['count_distinct: 1']);
+    expect(chips.stuck).toEqual(['Unique: 1']);
   });
 
-  it('a `null` cell is coerced to 0 — it lowers `avg` and WINS `min`', async () => {
-    // `open` is 10, 20 and one `null`. The author reads three amounts of which
-    // one is unset; the roll-up reads three amounts of which one is zero.
+  it('a `null` cell is no value — it neither lowers `avg` nor wins `min`', async () => {
+    // `open` is 10, 20 and one `null`: three rows, two amounts.
     const { container } = renderGrid({
       grouping: GROUP_BY_STATUS,
       aggregations: [
@@ -214,12 +210,12 @@ describe('object-grid `aggregations` members reach the group header (objectui#80
       ],
     });
     const chips = await groupedChips(container);
-    expect(chips.open).toEqual(['sum: 30', 'avg: 10', 'min: 0', 'max: 20']);
+    expect(chips.open).toEqual(['Sum: 30', 'Avg: 15', 'Min: 10', 'Max: 20']);
   });
 
-  it('an ABSENT cell is dropped instead, so `avg` divides by the coerced list', async () => {
+  it('an ABSENT cell is no value either, so `avg` divides by the numbers read', async () => {
     // `done` is 5, 6 and one row with no `amount` key at all. `count` says 3
-    // and `avg` says 5.50 in the same header, because they count different
+    // and `avg` says 5.5 in the same header, because they count different
     // things — and 5 + 6 over THREE rows would have been 3.67.
     const { container } = renderGrid({
       grouping: GROUP_BY_STATUS,
@@ -230,14 +226,12 @@ describe('object-grid `aggregations` members reach the group header (objectui#80
       ],
     });
     const chips = await groupedChips(container);
-    expect(chips.done).toEqual(['count: 3', 'sum: 11', 'avg: 5.50']);
+    expect(chips.done).toEqual(['Count: 3', 'Sum: 11', 'Avg: 5.5']);
   });
 
-  it('`min` / `max` over no numeric cell report 0, not Infinity', async () => {
-    // `stuck` holds one non-numeric string, so the coerced list is EMPTY. The
-    // bare spread a reader expects here puts `Infinity` / `-Infinity` in a
-    // group header; `sum` of nothing is 0 by the same arithmetic either way,
-    // which is why it sits beside them as the control that stays still.
+  it('a calculation over no numeric cell reports a dash, not 0 and not Infinity', async () => {
+    // `stuck` holds one non-numeric string, so there is nothing to read. The
+    // bare spread would put `Infinity` / `-Infinity` in a group header.
     const { container } = renderGrid({
       grouping: GROUP_BY_STATUS,
       aggregations: [
@@ -248,24 +242,21 @@ describe('object-grid `aggregations` members reach the group header (objectui#80
       ],
     });
     const chips = await groupedChips(container);
-    expect(chips.stuck).toEqual(['min: 0', 'max: 0', 'sum: 0', 'avg: 0']);
+    expect(chips.stuck).toEqual(['Min: \u2014', 'Max: \u2014', 'Sum: \u2014', 'Avg: \u2014']);
     // The same four entries over a group that HAS numbers, so none of the four
-    // zeroes above can be read as "this renderer prints zero".
-    expect(chips.done).toEqual(['min: 5', 'max: 6', 'sum: 11', 'avg: 5.50']);
+    // dashes above can be read as "this renderer prints dashes".
+    expect(chips.done).toEqual(['Min: 5', 'Max: 6', 'Sum: 11', 'Avg: 5.5']);
   });
 
-  it('a non-integer result is printed to exactly two decimals', async () => {
-    // 5.5 renders as `5.50` — the padding is what makes this a formatting rule
-    // rather than an accident of the number, and a renderer handing the raw
-    // value to React would print `5.5`.
+  it('a non-integer result keeps its own decimals, two at most', async () => {
+    // The footer's rule for a column of no declared type.
     const { container } = renderGrid({
       grouping: GROUP_BY_STATUS,
       aggregations: [{ field: 'amount', type: 'avg' }],
     });
     const chips = await groupedChips(container);
-    expect(chips.done).toEqual(['avg: 5.50']);
-    // An integer result is NOT padded, so both branches are pinned.
-    expect(chips.open).toEqual(['avg: 10']);
+    expect(chips.done).toEqual(['Avg: 5.5']);
+    expect(chips.open).toEqual(['Avg: 15']);
   });
 
   it('`aggregations` without `grouping` computes and renders NOTHING', async () => {

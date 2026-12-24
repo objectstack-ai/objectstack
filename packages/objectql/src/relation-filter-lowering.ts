@@ -344,6 +344,7 @@ export function relationSemiJoinDriverRefusal(site: RelationFilterSite, context:
     + `condition yourself, then match '${site.field}' against its ids: ${idsRoute(site.field, site.multiple)}. `
     + 'The filter was NOT applied and nothing was read. A driver that declares the readableIdsLeaf '
     + 'capability (the SQL drivers, the in-memory driver) runs it as one statement.',
+    { reason: 'relation_filter_unsupported', field: site.field },
   );
 }
 
@@ -394,5 +395,6 @@ export function relationFilterCapError(site: RelationFilterSite, context: string
     + `the related object '${site.target}' (the engine's cap), so the filter was NOT applied: a cut-off `
     + `id list would silently drop matching rows. Narrow the condition, or read '${site.target}' yourself `
     + `page by page and match '${site.field}' against its ids: ${idsRoute(site.field, site.multiple)}.`,
+    { reason: 'relation_filter_limit', field: site.field, limit: cap },
   );
 }

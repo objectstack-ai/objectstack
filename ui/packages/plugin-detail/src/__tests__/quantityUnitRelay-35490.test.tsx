@@ -20,13 +20,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { InlineEditProvider, RecordContextProvider, SchemaRendererProvider, useInlineEdit } from '@object-ui/react';
 import '@object-ui/components';
 import type { DetailViewSection } from '@object-ui/types';
 import { DetailSection } from '../DetailSection';
+import { DetailView } from '../DetailView';
 import { RecordDetailPanel } from '../RecordDetailPanel';
 import { HeaderHighlight } from '../HeaderHighlight';
 import { RelatedList } from '../RelatedList';
@@ -219,6 +220,57 @@ describe('a unit field reads by its unit name in the related list (objectstack#4
     });
     // A pointed-at unit column alone brings the organization that names it.
     expect(ds.reads[0]?.$select).toEqual(expect.arrayContaining(['weight_unit', 'organization_id']));
+  });
+});
+
+/*
+ * objectstack#44599 — the summary chips beside the record's title, the one band
+ * of the page that prints a string: a unit reads by its name there too, and a
+ * quantity with its unit.
+ */
+describe('a summary chip draws a unit by its name (objectstack#44599)', () => {
+  const UNITS = [...DELIVERY_UNITS, { code: 'CRATE', label: 'Crate B', retired: false, organization_id: 'org_b' }];
+  const page = (record: Record<string, unknown>) => {
+    const ds = {
+      ...deliverySource(),
+      find: vi.fn(async (object: string) => ({ data: object === 'sys_unit' ? UNITS : [] })),
+      findOne: vi.fn(async () => record),
+    };
+    const { container } = render(
+      <SchemaRendererProvider dataSource={ds as never}>
+        <DetailView
+          dataSource={ds as never}
+          schema={{
+            type: 'record:details',
+            objectName: 'delivery_line',
+            summaryFields: ['unit', 'weight', 'weight_unit'],
+            fields: [],
+            data: record,
+          } as never}
+        />
+      </SchemaRendererProvider>,
+    );
+    return { container, find: ds.find };
+  };
+  const chip = (c: HTMLElement, name: string) => flat(c.querySelector(`[data-summary-chip="${name}"]`)?.textContent);
+
+  it.each([
+    ['own units, expanded organization', DELIVERY_ROWS[1], ['Unit: Box of 12', 'Weight: 15 Jin', 'Weight unit: Jin']],
+    ['own units, organization as text', DELIVERY_ROWS[2], ['Unit: Box of 24', 'Weight: 15 Jin B', 'Weight unit: Jin B']],
+    [
+      "a code only another organization names",
+      { id: 'd5', name: 'Foreign', unit: 'CRATE', weight: 2, weight_unit: 'CRATE', organization_id: 'org_a' },
+      ['Unit: CRATE', 'Weight: 2 CRATE', 'Weight unit: CRATE'],
+    ],
+    ['a retired unit and an unknown code', DELIVERY_ROWS[3], ['Unit: OLD', 'Weight: 1 NOPE', 'Weight unit: NOPE']],
+  ])('%s', async (_case, record, expected) => {
+    const { container: c, find } = page(record);
+    // The units are in, so a code that stays a code was decided, not still loading.
+    await waitFor(() => expect(find.mock.calls.map(([object]) => object)).toContain('sys_unit'));
+    await act(async () => {
+      await Promise.all(find.mock.results.map((read) => read.value));
+    });
+    await waitFor(() => expect(['unit', 'weight', 'weight_unit'].map((name) => chip(c, name))).toEqual(expected));
   });
 });
 

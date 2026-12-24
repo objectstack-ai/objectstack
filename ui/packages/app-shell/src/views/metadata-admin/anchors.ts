@@ -238,6 +238,9 @@ export function registerBuiltinAnchors(): void {
       },
     },
     createDefaults: { mode: 'ignore' },
+    // objectstack#39767 — for the same reason the served list has no name
+    // column; the server stamps each row's name beside the body.
+    listExtraColumns: [{ key: 'name', label: 'Name' }],
     // A cleared picker holds '' and a cleared choice holds []: both mean the
     // default, where the save would read a field named '' and no environment.
     createBuildBody: ({ externalId, env, ...draft }) => ({

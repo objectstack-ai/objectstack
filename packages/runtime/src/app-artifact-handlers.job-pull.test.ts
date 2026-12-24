@@ -38,7 +38,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
 import type { ConnectorSourcePullResult } from '@objectstack/spec/contracts';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
-import { runImport, type ExportFieldMeta, type ImportProtocolLike, type ImportRunSummary, APP_AUTOMATION_ELEVATION } from '@objectstack/core';
+import { runImport, type ExportFieldMeta, type ImportProtocolLike, type ImportRunSummary, appAuthoredSystemContext, shippedByPackage } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { composeStacks, defineStack } from '@objectstack/spec';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -51,8 +51,6 @@ import { collectJobNameCollisions, collectJobsWithoutBody, jobDeclaringPackages,
 import '@objectstack/metadata';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
 
-/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
-const JOB_CONTEXT = { isSystem: true, [APP_AUTOMATION_ELEVATION]: 'job' };
 
 withScheduledWorkOn();
 
@@ -71,6 +69,9 @@ function withPosture(posture: string | undefined): void {
 }
 
 const APP_ID = 'com.example.syncapp';
+/** What every run form of a job `packageId` declares runs as, before an organization: system, marked as that app's job. */
+const jobContextOf = (packageId: string | undefined) => appAuthoredSystemContext('job', undefined, shippedByPackage(packageId));
+const JOB_CONTEXT = jobContextOf(APP_ID);
 const INTERVAL = { type: 'interval', intervalMs: 60000 };
 const MAPPING = {
     name: 'orders_pull',
@@ -276,7 +277,7 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         // [#32071] …and the pull is asked as the body that declares the job,
         // not the top-level id the job service keys it under.
         await h.run('orders_pull_hourly');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: 'com.example.jobs' }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: jobContextOf('com.example.jobs'), callerPackageId: 'com.example.jobs' }]);
     });
 
     it('with no automation service serving pullConnectorSource the pull job is NOT scheduled, and the composition remedy is said', async () => {
@@ -776,7 +777,7 @@ describe('[#32071] a pull job names the package that declares it', () => {
         );
         expect(out.pulls).toEqual(['residual_pull']);
         await h.run('residual_pull');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: jobContextOf(undefined) }]);
         expect(Object.keys(h.pulls[0] as object)).not.toContain('callerPackageId');
     });
 });
@@ -971,8 +972,8 @@ describe('[#32355] a job name a package body declares and the residual carries i
         // `CronJobAdapter.trigger()` hands `trigger: 'manual'` and the binder forwards it; that adapter writes
         // no run row, so no `jobRunId` rides along.
         expect(pulls).toEqual([
-            { mapping: 'alpha_map', context: JOB_CONTEXT, callerPackageId: 'com.example.alpha', trigger: 'manual' },
-            { mapping: 'host_map', context: JOB_CONTEXT, callerPackageId: 'com.example.beta', trigger: 'manual' },
+            { mapping: 'alpha_map', context: jobContextOf('com.example.alpha'), callerPackageId: 'com.example.alpha', trigger: 'manual' },
+            { mapping: 'host_map', context: jobContextOf('com.example.beta'), callerPackageId: 'com.example.beta', trigger: 'manual' },
         ]);
     });
 
