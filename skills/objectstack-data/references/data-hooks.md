@@ -210,7 +210,7 @@ The sandbox is handed a **JSON snapshot** of these (built by
 |:-|:-|:-|
 | `ctx.input` | object | The write payload (mutable). On update, only the **changed** fields; `id` only if the payload has it (the row: `ctx.previous.id`). |
 | `ctx.previous` | object \| `undefined` | Pre-write record on update/delete. **`undefined` on insert** → use `!ctx.previous` to detect *create*. |
-| `ctx.result` | object \| `undefined` | `after*` only. ⚠️ **partial** on afterUpdate — see gotcha 1. |
+| `ctx.result` | varies | `after*` only. ⚠️ **partial** on afterUpdate; see gotcha 1. |
 | `ctx.user` | object \| `undefined` | `{ id, name, email, organizationId }`. `undefined` for system / unauthenticated writes. |
 | `ctx.session` | object \| `undefined` | `{ userId, organizationId, isSystem, … }`. **No role list** — `session.roles` was retired in 17.0.0. |
 | `ctx.event` | string | e.g. `'afterUpdate'` — dispatch on it when one hook subscribes to several events. |
@@ -511,19 +511,15 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 
 ```ts
 // afterInsert
-result: { id: '123', name: 'Acme Corp', ... }
-
-// afterUpdate
-result: { id: '123', status: 'active', ... }
-
-// afterDelete
-result: { success: true, id: '123' }
-
+{ id: '123', name: 'Acme Corp', ... }
+// afterUpdate (bulk: per row, stored ⊕ payload)
+{ id: '123', status: 'active', ... }
+// afterDelete by id (bulk: per row, unset); id: `ctx.previous.id`
+true
 // afterFind on `find`
-result: [{ id: '1', ... }, { id: '2', ... }]
-
+[{ id: '1', ... }, { id: '2', ... }]
 // afterFind on `findOne`: `null` on no match
-result: { id: '1', ... }
+{ id: '1', ... }
 ```
 
 ---
