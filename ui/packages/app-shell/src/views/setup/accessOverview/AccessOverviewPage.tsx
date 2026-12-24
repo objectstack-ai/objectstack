@@ -381,7 +381,7 @@ function AccessOverview(): React.ReactElement {
     body = (
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full min-w-[640px] text-sm" data-testid="access-overview-table">
-          <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
+          <thead className="bg-muted/40 text-start text-xs text-muted-foreground">
             <tr>
               <th className="w-[26%] px-3 py-2 font-medium">{c('col.object')}</th>
               <th className="px-3 py-2 font-medium">{c('col.who')}</th>
@@ -556,7 +556,7 @@ function AccessOverview(): React.ReactElement {
             ))}
           </div>
           <select
-            className="h-8 rounded-md border bg-background px-2 text-sm sm:ml-auto"
+            className="h-8 rounded-md border bg-background px-2 text-sm sm:ms-auto"
             value=""
             onChange={(e) => e.target.value && openPosition(e.target.value)}
             data-testid="access-overview-by-position"
@@ -649,11 +649,11 @@ function WhoCell({
           >
             {positionLabel(position)}
             {adjusted(position) ? (
-              <span className="ml-1 text-violet-700 dark:text-violet-300" data-testid="access-overview-chip-adjusted">
+              <span className="ms-1 [unicode-bidi:isolate] text-violet-700 dark:text-violet-300" data-testid="access-overview-chip-adjusted">
                 {c('chip.adjusted')}
               </span>
             ) : null}
-            {n !== null ? <span className="ml-1 text-muted-foreground">{n}</span> : null}
+            {n !== null ? <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">{n}</span> : null}
           </Link>
         );
       })}
@@ -703,7 +703,7 @@ function DefaultCell({
       reason = master && label ? (
         <button
           type="button"
-          className="text-left text-xs text-primary underline decoration-dotted underline-offset-2 hover:decoration-solid"
+          className="text-start text-xs text-primary underline decoration-dotted underline-offset-2 hover:decoration-solid"
           onClick={() => onGoToMaster(master)}
           data-testid="access-overview-owd-reason"
           data-reason={entry.reason}
@@ -744,7 +744,7 @@ function DefaultCell({
           </Badge>
         ) : null}
         {canChange && entry?.adjustable ? (
-          <Button size="sm" variant="outline" className="ml-auto h-7 px-2 text-xs" onClick={onEdit} data-testid="access-overview-owd-edit">
+          <Button size="sm" variant="outline" className="ms-auto h-7 px-2 text-xs" onClick={onEdit} data-testid="access-overview-owd-edit">
             {c('owd.edit')}
           </Button>
         ) : null}
@@ -757,7 +757,7 @@ function DefaultCell({
               {' · '}
               <button
                 type="button"
-                className="text-left text-primary hover:underline disabled:opacity-50"
+                className="text-start text-primary hover:underline disabled:opacity-50"
                 disabled={restoring}
                 onClick={onRestore}
                 data-testid="access-overview-owd-restore"
@@ -917,8 +917,8 @@ export function DefaultVisibilityDialog({
                 />
                 <span className="min-w-0">
                   <span className="font-medium">{c(sharingCopyKey(value))}</span>
-                  {entry.effective === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.current')}</span> : null}
-                  {entry.appDefault === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
+                  {entry.effective === value ? <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{c('owd.current')}</span> : null}
+                  {entry.appDefault === value ? <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
                   <span className="block text-xs text-muted-foreground">
                     {c(value === 'private' ? 'owd.desc.private' : value === 'public_read' ? 'owd.desc.public_read' : 'owd.desc.public_read_write')}
                   </span>
