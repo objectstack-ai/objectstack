@@ -2,28 +2,46 @@
 
 import type { MetadataConversion } from '../../types.js';
 import { mapPageComponents } from '../../walk.js';
-import { stripKeys } from '../shared.js';
+import { isDict, stripKeys } from '../shared.js';
+
+/** A non-empty map from `on…` names to expression strings, as the retired key was written. */
+const isHandlerMap = (value: unknown): boolean =>
+  isDict(value)
+  && Object.keys(value).length > 0
+  && Object.entries(value).every(([name, handler]) => /^on[A-Z]/.test(name) && typeof handler === 'string');
+
+/** Whether {@link mapPageComponents} reached this path through another component's `properties`. */
+const isNested = (path: string): boolean => path.includes('.properties.');
 
 /**
  * A page component's `events` leaves the spec (protocol 19, #44412; ADR-0049
  * enforce-or-remove).
  *
  * The key was an open map from an event name to an action expression
- * (`{ onClick: "navigate_to('page_detail', { id: $event.id })" }`). No renderer
- * read it, and no evaluator defined the functions its expressions named, so a
- * page that carried a handler saved, published and did nothing on a click.
- * Authoring now refuses the key by name (`retiredKey`, `ui/page.zod.ts`) with
- * what to write instead.
+ * (`{ onClick: "navigate_to('page_detail', { id: $event.id })" }`). No block
+ * the platform ships reads it, and no evaluator defines the functions its
+ * expressions named, so a handler on one saved, published and did nothing on a
+ * click. On those blocks the delete changes nothing a reader sees.
  *
- * One edit: the key is deleted from each component, whatever it holds. The
- * delete is lossless, because the key changed nothing a reader sees. What the
- * author meant the click to do is a decision the D3 entry
- * `page-component-events-retired` carries.
+ * ⚠️ A widget a project or a package registers CAN read it: the page renderer
+ * hands a registered component every node key it does not strip, and `events` is
+ * not stripped. For such a widget the delete takes a working input away. Its
+ * value belongs in `properties`, which reaches the widget the same way and which
+ * this entry never touches; the D3 entry `page-component-events-retired` asks
+ * the upgrader to move it first, and carries the decision of what a click
+ * should do instead.
  *
- * The reach is every position a component can be authored in
- * ({@link mapPageComponents}): `regions[].components[]`, `slots.<slot>`, and
- * the containers a component nests under its `properties`. An `events` inside
- * `properties` was never declared by any block and is not this entry's key.
+ * One edit, the key is deleted, with a reach that follows what refuses it
+ * ({@link mapPageComponents} visits both):
+ *
+ * - `regions[].components[]` and `slots.<slot>`: whatever it holds. The parse
+ *   refuses every value of the key there (`retiredKey`, `ui/page.zod.ts`), so a
+ *   value left behind would keep the page from saving.
+ * - a component nested under another's `properties` (`children`, `footer`,
+ *   `items[].children`): only a map of `on…` handlers ({@link isHandlerMap}),
+ *   the shape the key was written in. No door judges a nested component against
+ *   the component shape, so another shape there, such as a timeline's list of
+ *   events, is a widget's own input and stays.
  *
  * Retired from the load path: an author is refused at parse. Stored rows
  * (`applyConversionsToStoredItem`), built artifacts and `os migrate meta`
@@ -37,11 +55,13 @@ const pageComponentEventsRemoved: MetadataConversion = {
   retiredAfter: '19.0.0',
   surface: 'page.components[].events',
   summary:
-    "page component key 'events' removed (ADR-0049 enforce-or-remove: nothing ever read the event-handler map, "
-    + 'so a handler written there did nothing on the page; the key is deleted, and a click is written on the '
-    + 'block that takes it, such as a chart\'s `drillDown` or the `action` of an `element:button`)',
+    "page component key 'events' removed (ADR-0049 enforce-or-remove: no block the platform ships reads the "
+    + 'event-handler map; the key is deleted, a click is written on the block that takes it, such as a chart\'s '
+    + '`drillDown` or the `action` of an `element:button`, and a registered widget\'s own `events` input is '
+    + 'written in `properties`)',
   apply(stack, emit) {
-    return mapPageComponents(stack, (component, path) => stripKeys(component, ['events'], emit, path));
+    return mapPageComponents(stack, (component, path) =>
+      isNested(path) && !isHandlerMap(component.events) ? component : stripKeys(component, ['events'], emit, path));
   },
   fixture: {
     before: {
@@ -72,6 +92,8 @@ const pageComponentEventsRemoved: MetadataConversion = {
                         properties: { content: 'Open' },
                         events: { onClick: "set_variable('open', true)" },
                       },
+                      // A nested list is a widget's own input, never the retired key: it stays.
+                      { type: 'acme:timeline', id: 'w1', events: [{ date: '2026-01-05', title: 'Kickoff' }] },
                     ],
                   },
                 },
@@ -112,7 +134,10 @@ const pageComponentEventsRemoved: MetadataConversion = {
                   type: 'page:card',
                   id: 'k1',
                   properties: {
-                    children: [{ type: 'element:text', id: 't1', properties: { content: 'Open' } }],
+                    children: [
+                      { type: 'element:text', id: 't1', properties: { content: 'Open' } },
+                      { type: 'acme:timeline', id: 'w1', events: [{ date: '2026-01-05', title: 'Kickoff' }] },
+                    ],
                   },
                 },
                 { type: 'element:text', id: 't2', properties: { content: 'Plain' } },

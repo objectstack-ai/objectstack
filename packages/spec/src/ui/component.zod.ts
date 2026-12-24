@@ -451,7 +451,7 @@ const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
     name: 'COMPONENT_EVENTS_KEYS',
     keys: ['events'],
     prescription:
-      'No block runs `events`, here or on the component node, where it was retired. Delete it and '
+      'No block the platform ships runs `events`, here or on the component node, where it was retired. Delete it and '
       + 'write what the click should do on a block that has one: `drillDown` on a chart, an object\'s '
       + 'action named in `actionNames` of a `record:quick_actions` block, a link in an `element:text`, '
       + 'or the inline `action` of an `element:button`.',

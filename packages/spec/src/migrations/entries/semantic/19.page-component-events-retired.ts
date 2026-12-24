@@ -13,17 +13,26 @@ export const entry: SemanticMigration = {
     + 'point. On a record page, an action declared on the object and named in `actionNames` of a '
     + '`record:quick_actions` block. To go to another page, a link in an `element:text` '
     + '(`[Orders](/apps/sales/page/orders)`) or an `element:button` whose `action` is '
-    + '`{ type: \'url\', target: \'/apps/sales/page/orders\' }`',
+    + '`{ type: \'url\', target: \'/apps/sales/page/orders\' }`. On a widget your project or a package registers that reads '
+    + '`events` as its own input, `properties`: the widget receives the value from there',
   reason:
-    'ADR-0049: no renderer ever read the map and no evaluator defined the functions its expressions named, '
-    + 'so a handler parsed, saved and did nothing on the page. The D2 conversion '
-    + '`page-component-events-removed` deletes the key wherever a component can be authored, which changes '
-    + 'nothing a reader sees. What it cannot decide is whether the click the author described is still '
-    + 'wanted, and which block should take it: an expression such as an open-this-page call has no one '
-    + 'rewrite, because the answer differs for a chart, a record page and a plain button',
+    'ADR-0049: no block the platform ships reads the map and no evaluator defines the functions its '
+    + 'expressions named, so a handler on one parsed, saved and did nothing on the page. A widget your project '
+    + 'or a package registers is different: the page renderer hands it every key of its component, so it may '
+    + 'read `events`. The D2 conversion `page-component-events-removed` cannot tell the two apart. It deletes '
+    + 'the key from every component of a region or a slot, and from a component nested in a container when it '
+    + 'is a map of `on…` handlers; it does the same to a stored page when the page is read. Check your '
+    + 'registered widget types before `--write`, and before the upgrade for pages saved in an environment: '
+    + 'where one reads `events`, move the value into `properties` first. What the conversion also cannot '
+    + 'decide is whether the click the author described is still wanted, and which block should take it: an '
+    + 'expression such as an open-this-page call has no one rewrite, because the answer differs for a chart, '
+    + 'a record page and a plain button',
   acceptanceCriteria:
-    'No page component carries `events`; the parse refuses it with its prescription, and TypeScript rejects '
-    + 'it on a page component. Each page renders as it did before the upgrade. Each handler that is still '
+    'Before `--write`, every component `type` that your project or a package registers was checked, and each '
+    + 'one that reads `events` has the value in `properties` and still works on the page. No component of a '
+    + 'region or a slot carries `events`: the parse refuses it there with its prescription, and TypeScript '
+    + 'rejects it. A component nested in a container is judged by neither, so search those by hand. Each page '
+    + 'renders as it did before the upgrade. Each handler that is still '
     + 'wanted is written on a block that takes a click, and clicking that block on the page does it.',
   conversionIds: ['page-component-events-removed'],
   relevantWhen: { kind: 'stack-declares', keys: ['pages'] },

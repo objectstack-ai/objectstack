@@ -2,16 +2,18 @@
 
 /**
  * A page component's `events` RETIRED (#44412) — ADR-0049 enforce-or-remove:
- * an open map of event names to action expressions that no renderer ever read.
+ * an open map of event names to action expressions that no block the platform
+ * ships reads. A registered widget may read it, so its value moves to `properties`.
  *
  * - §1 THE TOMBSTONE: refused at every typed position a component stands in,
  *   at both channels (`tsc` and the parse), with what to write instead.
  * - §2 WHAT THE PRESCRIPTION NAMES: each replacement parses on its own block,
  *   so the sentence never sends an author to a refusal.
  * - §3 THE PROPS LAYER: `properties.events` is no longer told to move up to the
- *   node, where it would be refused again.
- * - §4 DATA AT REST: a stored page with the key loads without it, and the
- *   ADR-0087 registration the upgrade path reads.
+ *   node, where it would be refused again, and a registered widget takes it there.
+ * - §4 DATA AT REST: a stored page with the key loads without it, a nested
+ *   `events` that is no handler map stays, and the ADR-0087 registration the
+ *   upgrade path reads.
  *
  * The tree-scoped absence half is `page-component-events-retirement.test.ts`
  * (the `repo` project).
@@ -24,6 +26,7 @@ import { ALL_CONVERSIONS } from '../conversions/registry';
 import { applyConversionsToStoredItem } from '../conversions/stored';
 import { MIGRATIONS_BY_MAJOR, RETIRED_KEYS_BY_MAJOR } from '../migrations/registry';
 import { defineStack, ObjectStackDefinitionSchema } from '../stack.zod';
+import { ChartDrillDownSchema } from './chart.zod';
 import { ComponentPropsMap } from './component.zod';
 import { type PageComponent, PageComponentSchema, PageSchema } from './page.zod';
 
@@ -31,7 +34,7 @@ const CONVERSION_ID = 'page-component-events-removed';
 const HANDLER = { onClick: "navigate_to('deal_detail', { id: $event.id })" };
 
 const PRESCRIPTION =
-  /^`page\.components\[\]\.events` was removed in @objectstack\/spec 19\.1\.0 \(ADR-0049 enforce-or-remove\) — .*Delete the key and .*`drillDown`.*`record:quick_actions`.*`element:text`.*`element:button`.*Run `os migrate meta --from 19\.0`/s;
+  /^`page\.components\[\]\.events` was removed in @objectstack\/spec 19\.1\.0 \(ADR-0049 enforce-or-remove\) — .*Delete the key and .*`drillDown`.*`record:quick_actions`.*`element:text`.*`element:button`.*registered by your project or a package.*`properties`.*Run `os migrate meta --from 19\.0`/s;
 
 const pageWith = (component: Record<string, unknown>) => ({
   name: 'sales_home',
@@ -112,8 +115,12 @@ describe('§2 every replacement the prescription names parses on its block', () 
     const rows = ComponentPropsMap as Record<string, { safeParse(v: unknown): { success: boolean; error?: unknown } }>;
     for (const component of components) {
       expect(PageComponentSchema.safeParse(component).success, component.type).toBe(true);
-      const row = rows[component.type];
-      expect(row?.safeParse(component.properties).success ?? component.type === 'object-chart', component.type).toBe(true);
+      // `object-chart` has no props row, so its `drillDown` is judged by its own schema.
+      const row = component.type === 'object-chart' ? undefined : rows[component.type];
+      const verdict = component.type === 'object-chart'
+        ? ChartDrillDownSchema.safeParse(component.properties.drillDown)
+        : row!.safeParse(component.properties);
+      expect(verdict.success, component.type).toBe(true);
     }
   });
 });
@@ -126,9 +133,15 @@ describe('§3 `events` inside `properties` is answered with the retirement', () 
     ] as const) {
       expect(r.success, type).toBe(false);
       const message = r.error!.issues.map((i) => i.message).join('\n');
-      expect(message, type).toMatch(/No block runs `events`/);
+      expect(message, type).toMatch(/No block the platform ships runs `events`/);
       expect(message, type).not.toMatch(/belongs on the component NODE/);
     }
+  });
+
+  it('takes a registered widget\'s own `events` input, and no conversion touches it there', () => {
+    const page = pageWith({ type: 'acme:heatmap', id: 'h1', properties: { events: { onCellClick: 'open_cell' } } });
+    expect(PageSchema.safeParse(page).success).toBe(true);
+    expect(applyConversionsToStoredItem('page', page)).toEqual(page);
   });
 
   it('CONTROL — a node key that is still live is sent to the node', () => {
@@ -161,6 +174,40 @@ describe('§4 data at rest and the ADR-0087 registration', () => {
     expect(PageSchema.safeParse(loaded).success).toBe(true);
     // CONTROL: the row as stored is refused, so the seam is what made it load.
     expect(PageSchema.safeParse(stored()).success).toBe(false);
+  });
+
+  it('a nested `events` goes only as a map of `on…` handlers; any other shape stays', () => {
+    const nested = (events: unknown) => pageWith({
+      type: 'page:card',
+      id: 'k1',
+      properties: {
+        children: [{ type: 'acme:timeline', id: 'a', events }],
+        footer: [{ type: 'acme:timeline', id: 'b', events }],
+        items: [{ label: 'One', children: [{ type: 'acme:timeline', id: 'c', events }] }],
+      },
+    });
+    const list = [{ date: '2026-01-05', title: 'Kickoff' }];
+    for (const kept of [list, [], {}, 'open', null, { kickoff: '2026-01-05' }, { onClick: { type: 'url' } }, { onClick: 'x', title: 'y' }]) {
+      const page = nested(kept);
+      expect(applyConversionsToStoredItem('page', page), JSON.stringify(kept)).toEqual(page);
+    }
+    // CONTROL: the shape the retired key was written in goes, at all three positions.
+    const paths: Array<string | undefined> = [];
+    applyConversionsToStoredItem('page', nested(HANDLER), { onNotice: (n) => paths.push(n.path) });
+    expect(paths.sort()).toEqual([
+      'pages[0].regions[0].components[0].properties.children[0].events',
+      'pages[0].regions[0].components[0].properties.footer[0].events',
+      'pages[0].regions[0].components[0].properties.items[0].children[0].events',
+    ]);
+  });
+
+  it('a region or slot component loses the key whatever it holds, because the parse refuses every value there', () => {
+    const page = {
+      ...pageWith({ type: 'acme:timeline', id: 'a', events: [{ date: '2026-01-05' }] }),
+      slots: { details: { type: 'acme:timeline', id: 'b', events: 'x' }, footer: [{ type: 'acme:timeline', id: 'c', events: null }] },
+    };
+    const loaded = applyConversionsToStoredItem('page', page) as typeof page;
+    expect(JSON.stringify(loaded)).not.toContain('events');
   });
 
   it('a built artifact is refused as written and accepted once converted', () => {
