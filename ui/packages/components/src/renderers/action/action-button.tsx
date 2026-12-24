@@ -21,7 +21,7 @@ import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction } from '@object-ui/react';
+import { useAction, useRecordActionHold } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { Button } from '../../ui';
 import { cn } from '../../lib/utils';
@@ -157,9 +157,13 @@ const ActionButtonRenderer = forwardRef<
     // `disabled` predicate, evaluated true, earns it — the verdict that is a
     // fact about the record. `hostDisabled`, `loading` and the legacy `enabled`
     // leg disable the button without one. See `./disabled-reason`.
+    // The page holds it while a change to the record is not saved yet
+    // (objectstack#44855): a second verdict, with its own reason.
+    const heldReason = useRecordActionHold()(schema);
     const disabledReason = useDisabledReason(
       hasDeclaredVisibilityGate(schema.disabled) && isDisabled,
       schema.disabledReason,
+      heldReason,
     );
 
     // Resolve icon
@@ -420,7 +424,7 @@ const ActionButtonRenderer = forwardRef<
       autoTriggerSubject,
       isVisible,
       openFromAddress,
-      Boolean(hostDisabled) || (
+      Boolean(hostDisabled) || heldReason !== undefined || (
         hasDeclaredVisibilityGate(schema.disabled)
           ? isDisabled
           : hasDeclaredVisibilityGate(schema.enabled)
@@ -469,7 +473,7 @@ const ActionButtonRenderer = forwardRef<
         // `true` or `undefined` and never `false`, so OR-ing it is exactly
         // "the node gate said disable, or this renderer's own gate did, or an
         // execution is in flight" — one carrier, three sources, no re-declare.
-        disabled={hostDisabled || (
+        disabled={hostDisabled || heldReason !== undefined || (
           hasDeclaredVisibilityGate(schema.disabled)
             ? isDisabled
             : hasDeclaredVisibilityGate(schema.enabled)

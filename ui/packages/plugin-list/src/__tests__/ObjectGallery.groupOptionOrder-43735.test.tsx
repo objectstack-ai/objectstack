@@ -76,18 +76,18 @@ const sections = async (fields: Level[]): Promise<string[]> => {
 
 describe('ObjectGallery: sections on an option field follow its declared order (objectstack#43735)', () => {
   it('ascending: the options as declared, then a value they do not list, then the empty section', async () => {
-    expect(await sections([{ field: 'priority', order: 'asc' }])).toEqual(['low1', 'high1', 'urgent2', 'retired1', '(empty)1']);
+    expect(await sections([{ field: 'priority', order: 'asc' }])).toEqual(['Low1', 'High1', 'Urgent2', 'retired1', '(empty)1']);
   });
 
   it('descending: the options reversed, with the unlisted value and the empty section still last', async () => {
-    expect(await sections([{ field: 'priority', order: 'desc' }])).toEqual(['urgent2', 'high1', 'low1', 'retired1', '(empty)1']);
+    expect(await sections([{ field: 'priority', order: 'desc' }])).toEqual(['Urgent2', 'High1', 'Low1', 'retired1', '(empty)1']);
   });
 
   it('a second level on an option field follows it inside each first-level section', async () => {
     const drawn = await sections([{ field: 'team', order: 'asc' }, { field: 'priority', order: 'asc' }]);
     expect(drawn).toHaveLength(6);
-    const at = drawn.map((h) => (['low', 'high', 'urgent', 'retired', '(empty)'].find((code) => h.includes(code))));
-    expect(at).toEqual(['high', 'urgent', 'retired', '(empty)', 'low', 'urgent']);
+    const at = drawn.map((h) => (['Low', 'High', 'Urgent', 'retired', '(empty)'].find((label) => h.includes(label))));
+    expect(at).toEqual(['High', 'Urgent', 'retired', '(empty)', 'Low', 'Urgent']);
   });
 
   it('CONTROL: a text field keeps the order of its labels', async () => {

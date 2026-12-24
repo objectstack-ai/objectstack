@@ -77,6 +77,13 @@ export const SysImportJob = ObjectSchema.create({
 
     // ── outcome ──
     error: Field.textarea({ label: 'Failure Reason', required: false, group: 'Outcome' }),
+    error_code: Field.text({
+      label: 'Failure Code',
+      required: false,
+      maxLength: 64,
+      description: 'Code beside the failure reason, set when the import was interrupted (IMPORT_JOB_INTERRUPTED)',
+      group: 'Outcome',
+    }),
     results: Field.json({
       label: 'Row Results (sample)',
       required: false,
