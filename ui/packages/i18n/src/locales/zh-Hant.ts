@@ -3722,7 +3722,7 @@ const zhHant = {
         submitting: '正在更新…',
         mismatch: '兩次輸入的新密碼不一致。',
         sameAsTemporary: '請設定一個與臨時密碼不同的新密碼。',
-        wrongPassword: '你輸入的密碼不正確，請檢查後重試。',
+        wrongPassword: '當前密碼不正確，請檢查後重試。',
         failed: '無法修改密碼。',
       },
       mfa: {

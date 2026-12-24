@@ -7591,10 +7591,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // cleared is a change that holds no condition.
   const chipsChanged = userFilterConditions !== UNREPORTED_USER_FILTERS
     && chipConditionsKey(userFilterConditions) !== chipConditionsKey(defaultUserFilterConditions(filterElements));
+  const panelFiltersChanged = viewPanelFilters
+    ? filterRowsKey(appliedPanelFilters) !== filterRowsKey(appliedFilterGroup(viewPanelFilters))
+    : appliedPanelFilters.conditions.length > 0;
   if (
-    (viewPanelFilters
-      ? filterRowsKey(appliedPanelFilters) !== filterRowsKey(appliedFilterGroup(viewPanelFilters))
-      : appliedPanelFilters.conditions.length > 0)
+    panelFiltersChanged
     || chipsChanged
     || appliedQueueSittingConditions.length > 0
   ) personalizationParts.push('filters');
@@ -9488,9 +9489,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // objectui#12270 — the authored `{ label, url }` link, followed
             // through the action runner by the one shared `EmptyStateLink`.
             link={schema.emptyState?.link}
-            hasBaseFilter={hasDeclaredFilter(authoredFilter)}
+            // What the view itself brings: its `filter`, the chips or the tab it
+            // turns on, a saved view's own panel rows (objectstack#44879).
+            // `hasUserQuery` below wins once the reader changes one of them.
+            hasBaseFilter={hasDeclaredFilter(authoredFilter) || appliedUserFilterConditions.length > 0 || appliedFilterGroup(appliedFilters).conditions.length > 0}
             // objectstack#25898 — a "my …" view (its filter names the caller).
-            baseFilterNamesCurrentUser={filterNamesCurrentUser(authoredFilter, filterScope.currentUserId)}
+            baseFilterNamesCurrentUser={filterNamesCurrentUser([authoredFilter, appliedUserFilterConditions, appliedFilters?.conditions], filterScope.currentUserId)}
             // objectstack#25898 — the `listNew` row of the affordance-to-grant
             // map, the verdict the page's own New reads; asked only once the
             // permission answer has loaded, since an unloaded provider answers
@@ -9498,16 +9502,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             mayCreate={affordancePerms.isLoaded
               ? resolveAffordance('listNew', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }).allowed
               : undefined}
-            // The USER's query (objectui#11687): the search box, the
-            // user-filter chips, the filter panel's own conditions. The view's
-            // declared `filter` is `hasBaseFilter`, not this.
+            // The USER's query (objectui#11687): the search box, and the
+            // user-filter chips and filter-panel conditions once they differ
+            // from the ones the view opens with (objectstack#44879). What the
+            // view itself brings is `hasBaseFilter`, not this.
             hasUserQuery={
               !!(searchTerm && searchTerm.trim()) ||
-              (Array.isArray(appliedUserFilterConditions) && appliedUserFilterConditions.length > 0) ||
+              (chipsChanged && appliedUserFilterConditions.length > 0) ||
               appliedQueueSittingConditions.length > 0 ||
               // A panel row with no value yet is not the user's query
               // (objectstack#27520): the list is not "no matches" for it.
-              (Array.isArray(appliedFilters?.conditions) && appliedFilterGroup(appliedFilters).conditions.length > 0)
+              (panelFiltersChanged && Array.isArray(appliedFilters?.conditions) && appliedFilterGroup(appliedFilters).conditions.length > 0)
             }
             // objectstack#27520 row 17 — the empty list offers Create whenever
             // the host hands a create path (the console hands its header New's
