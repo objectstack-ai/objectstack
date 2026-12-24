@@ -38,6 +38,7 @@
 import { resolveLocale } from '@objectstack/core';
 import type { SettingsManifest } from '@objectstack/spec/system';
 import type { SettingsCopyLocale } from '../settings-copy-locale.js';
+import { settingsBuiltinTranslations } from '../translations/index.js';
 import type {
   SettingsWritePredicate,
   SettingsWritePredicateInput,
@@ -51,9 +52,9 @@ export const AI_PROVIDERS = [
   { id: 'anthropic', label: 'Anthropic' },
   { id: 'google', label: 'Google Generative AI' },
   { id: 'deepseek', label: 'DeepSeek' },
-  { id: 'dashscope', label: '阿里通义 DashScope' },
+  { id: 'dashscope', label: 'Alibaba Cloud DashScope' },
   { id: 'cloudflare', label: 'Cloudflare AI Gateway' },
-  { id: 'siliconflow', label: '硅基流动 SiliconFlow' },
+  { id: 'siliconflow', label: 'SiliconFlow' },
   { id: 'openrouter', label: 'OpenRouter' },
 ] as const;
 
@@ -392,18 +393,25 @@ export const AI_MODEL_RULE_COPY: Record<SettingsCopyLocale, AiModelRuleCopy> = {
 
 const COPY_LOCALES = Object.keys(AI_MODEL_RULE_COPY);
 
-/** The copy for a caller's locale: exact, then by language, else English. */
+/** The table language a caller's locale reads: exact, then by language, else English. */
+const copyLocaleOf = (locale: string | undefined): SettingsCopyLocale =>
+  ((locale ? resolveLocale(locale, COPY_LOCALES) : undefined) ?? 'en') as SettingsCopyLocale;
+
+/** The copy for a caller's locale ({@link copyLocaleOf}). */
 export function aiModelRuleCopy(locale: string | undefined): AiModelRuleCopy {
-  const picked = locale ? resolveLocale(locale, COPY_LOCALES) : undefined;
-  return AI_MODEL_RULE_COPY[(picked ?? 'en') as SettingsCopyLocale];
+  return AI_MODEL_RULE_COPY[copyLocaleOf(locale)];
 }
 
-const providerLabel = (id: AiProviderId): string => AI_PROVIDERS.find((p) => p.id === id)?.label ?? id;
+/** A provider's name as its toggle on the page reads in the caller's language, else its source label. */
+const providerLabel = (id: AiProviderId, locale: string | undefined): string =>
+  settingsBuiltinTranslations[copyLocaleOf(locale)]?.settings?.ai?.keys?.[`${id}_enabled`]?.label
+  ?? AI_PROVIDERS.find((p) => p.id === id)?.label
+  ?? id;
 
 /** A breach as the refusal the caller reads, in `locale`. */
 export function aiModelRuleRefusal(breach: AiModelRuleBreach, locale?: string): SettingsWriteRefusal {
   const copy = aiModelRuleCopy(locale);
-  const p = breach.provider ? providerLabel(breach.provider) : '';
+  const p = breach.provider ? providerLabel(breach.provider, locale) : '';
   const m = breach.model ?? '';
   const list = breach.models && breach.models.length > 0 ? breach.models.join(copy.listSeparator) : copy.noModels;
   const message = {
