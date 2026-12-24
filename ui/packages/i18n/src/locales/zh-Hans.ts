@@ -666,6 +666,7 @@ const zh = {
     selectRow: '选择行',
     selectAllRows: '选择所有行',
     rowActions: '行操作',
+    filterByColumn: '按这一列筛选',
     hideColumn: '隐藏列',
     pageInfo: '第 {{current}} 页，共 {{total}} 页',
     firstPage: '第一页',
@@ -1071,6 +1072,11 @@ const zh = {
     },
     readOnly: {
       short: '只读',
+    },
+    synced: {
+      title: '从外部系统同步',
+      body: '这些记录由同步写入，在这里只能看。要修改，请到来源系统里改，下次同步会带过来。',
+      note: '从外部系统同步，在这里只能看，修改请到源系统',
     },
     config: {
       short: '在此配置',
@@ -3884,6 +3890,13 @@ const zh = {
     docConflictTitle: '选择一个包',
     docConflictDescription: '已安装的多个包都提供名为 {{name}} 的文档。请打开你要阅读的那一份。',
     docConflictCandidates: '提供此文档的包',
+    docAccessDenied: '你没有权限查看此文档',
+    docNotFoundTitle: '未找到文档',
+    docNotFoundDescription: '没有安装名为 {{name}} 的文档。它可能属于尚未安装的包，也可能已在新版本中移除。',
+    bookNotFoundTitle: '未找到手册',
+    bookNotFoundDescription: '没有安装名为 {{name}} 的手册。',
+    bookOrDocNotFoundDescription: '没有安装名为 {{name}} 的手册或文档。',
+    bookEmpty: '本手册还没有任何文档。',
     documentation: '文档',
     uncategorized: '未分类',
     backToApp: '返回{{app}}',
