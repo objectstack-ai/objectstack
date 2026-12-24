@@ -59,7 +59,7 @@ export function daySpan(day: Date, allDay: boolean, timeZone: string | undefined
  */
 export function canFlagAllDay(
   allDayField: string | undefined,
-  fields: ReadonlyMap<string, { type?: unknown } | undefined>,
+  fields: ReadonlyMap<string, { type?: unknown; readonly?: unknown; uiReadonly?: unknown } | undefined>,
 ): boolean {
   if (!allDayField) return false;
   if (fields.size === 0) return true;
