@@ -21,6 +21,7 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
+import { AuthzStoreUnavailableError } from '@objectstack/core';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -455,9 +456,13 @@ describe('[#43831] the export permission of the related object', () => {
     expect(await ask({ fields: 'account.industry' })).toMatchObject({ status: 403, body: { object: 'erc_account' } });
   });
 
-  it('a throw of the read question is a no: the column is empty, though the read serves the value', async () => {
+  it('a throw of the read question fails the request: never an empty column where the read serves the value', async () => {
     failOnce('canReadObject', 'erc_site');
-    expect((await csv('name,site,site.city'))[1]).toEqual(['D1', 'North Yard', '']);
+    const { status, body, headers, buffer } = await ask({ format: 'csv', fields: 'name,site,site.city' });
+    expect({ status, code: body?.code }).toEqual({ status: 503, code: 'SERVICE_UNAVAILABLE' });
+    expect([headers, buffer.length, audited]).toEqual([{}, 0, []]);
+    expect(findData).not.toHaveBeenCalled();
+    expect((await ask({ fields: 'name,site,site.city' })).status, 'control: the next request is answered by the export rule').toBe(403);
   });
 
   it('with no security service registered, every related column is written', async () => {
@@ -703,18 +708,24 @@ describe('[#43831] a name this caller may not see is answered like a name that i
     expect(plan.row({ a: { x: 'v' } })).toEqual({ a: { x: 'v' }, 'a.x': null, 'h.x': null });
   });
 
-  describe('where the security service cannot say what the caller may read', () => {
-    const down = async () => { throw new Error('store down'); };
-    it.each<[string, () => object]>([
-      ['the question about the object throws', () => ({ canReadObject: down })],
-      ['the question about the object is not answered', () => ({ canReadObject: undefined, explain: undefined })],
-      ['the question about the fields throws', () => ({ getReadableFields: down })],
-      ['the question about the fields has no answer', () => ({ getReadableFields: async () => undefined })],
-      ['the service does not take the question about the fields', () => ({ getReadableFields: undefined })],
+  /** Run `requests` with some answers of the security service replaced. */
+  async function withAnswers(answers: object, requests: () => Promise<void>) {
+    const registered = security;
+    security = { ...registered, ...answers };
+    try {
+      await requests();
+    } finally {
+      security = registered;
+    }
+  }
+
+  describe('where the security service gives no answer on what the caller may read', () => {
+    it.each<[string, object]>([
+      ['the question about the object is not answered', { canReadObject: undefined, explain: undefined }],
+      ['the question about the fields has no answer', { getReadableFields: async () => undefined }],
+      ['the service does not take the question about the fields', { getReadableFields: undefined }],
     ])('%s: every name is answered as one that is not there, and none is refused', async (_what, answers) => {
-      const registered = security;
-      security = { ...registered, ...answers() };
-      try {
+      await withAnswers(answers, async () => {
         // A real column, one of an object the caller may not export, and two that are not there.
         for (const [real, invented] of [['account.industry', 'account.nothing'], ['site.city', 'site.nothing'], ['account.name', 'nothing.name']]) {
           for (const [way, request] of EVERY_WAY) {
@@ -724,14 +735,70 @@ describe('[#43831] a name this caller may not see is answered like a name that i
             expect(text).not.toMatch(/Technology|Oslo/);
           }
         }
-      } finally {
-        security = registered;
+      });
+    });
+  });
+
+  // ADR-0106 D6: a file with an empty column would say that the value is empty.
+  describe('where the security service fails, the request fails before its first byte, alike for every name', () => {
+    const TEXT = 'Object \'erc_deal\' not found: connect ECONNREFUSED 10.0.0.7';
+    const FAULTS: Array<[string, () => Error]> = [
+      ['a store fault whose text reads as a missing object', () => new Error(TEXT)],
+      ['an error that declares a client status', () => Object.assign(new Error(TEXT), { status: 403, code: 'PERMISSION_DENIED' })],
+    ];
+    /** One question of the service, failing for one object. A question that is not asked by name is `explain`'s. */
+    const failing = (question: 'canReadObject' | 'explain' | 'getReadableFields', at: string, fault: () => Error) => {
+      const real = security[question].bind(security);
+      return {
+        ...(question === 'explain' ? { canReadObject: undefined } : {}),
+        [question]: async (asked: any, context: unknown) => {
+          if ((asked?.object ?? asked) === at) throw fault();
+          return real(asked, context);
+        },
+      };
+    };
+
+    it.each((['canReadObject', 'explain', 'getReadableFields'] as const).flatMap((question) =>
+      [['the exported object', 'erc_deal'], ['the related object', 'erc_account']].map(([which, at]) => [question, which, at] as const),
+    ))('`%s` throws for %s', async (question, _which, at) => {
+      for (const [what, fault] of FAULTS) {
+        await withAnswers(failing(question, at, fault), async () => {
+          for (const [way, request] of EVERY_WAY) {
+            // Two names the member may not see and one it may, beside the one that is not there.
+            const none = await answerOf(() => request('account.tax_no'), 'account.tax_no');
+            expect({ status: none.status, body: none.body }, `${what}, ${way}`).toEqual({
+              status: 503, body: { error: 'Internal server error', code: 'SERVICE_UNAVAILABLE' },
+            });
+            expect([none.headers['Content-Disposition'], none.text, none.read], 'nothing written, nothing read').toEqual([undefined, '', []]);
+            for (const name of ['account.tax_id', 'account.industry']) {
+              expect(await answerOf(() => request(name), name), `${name}, ${what}, ${way}`).toEqual(none);
+            }
+          }
+        });
       }
+      expect(audited, 'a failed request is no export').toEqual([]);
     });
 
-    it('the service itself cannot be asked: the same', async () => {
-      const may = await callerReads(down, undefined)('t');
-      expect([may.field('x'), may.every([])]).toEqual([false, false]);
+    it('for the lookup itself: the exported object is asked, and the answer is the same', async () => {
+      await withAnswers(failing('getReadableFields', 'erc_order', FAULTS[0][1]), async () => {
+        for (const [way, request] of EVERY_WAY) {
+          const [held, none] = [await answerOf(() => request('broker.industry', 'erc_order'), 'broker.industry'), await answerOf(() => request('banker.industry', 'erc_order'), 'banker.industry')];
+          expect(held.status, way).toBe(503);
+          expect(held, way).toEqual(none);
+        }
+      });
+    });
+
+    it('the service itself cannot be asked: its own fault stands, any other is given a 503', async () => {
+      const own = new AuthzStoreUnavailableError('security');
+      await expect(callerReads(async () => { throw own; }, undefined)('t')).rejects.toBe(own);
+      await expect(callerReads(async () => { throw FAULTS[1][1](); }, undefined)('t')).rejects.toMatchObject({ status: 503, code: 'SERVICE_UNAVAILABLE' });
+    });
+
+    it('a plain no is an answer: the column is empty and the file is made', async () => {
+      await withAnswers({ canReadObject: async (object: string) => object === 'erc_deal' }, async () => {
+        expect((await csv('name,account.industry'))[1]).toEqual(['D1', '']);
+      });
     });
   });
 });

@@ -35,8 +35,8 @@
  *    nor the questions asked for it depend on which of the two it is.
  *  - A name the caller may read, of a kind no column takes, is refused.
  *
- * The answers of the security service decide, and no answer counts as a no
- * ({@link callerReads}).
+ * The answers of the security service decide. No answer counts as a no, and a
+ * fault fails the request ({@link callerReads}).
  *
  * ## What the file may say about a value it does not hold
  *
@@ -59,6 +59,7 @@ import {
   referenceFieldNames,
   type ExportCellMeta,
 } from './export-format.js';
+import { AuthzStoreUnavailableError, isAuthzStoreUnavailableError } from '@objectstack/core';
 import { REFERENCE_VALUE_TYPES, isMultiValueField } from '@objectstack/spec/data';
 import { SystemObjectName } from '@objectstack/spec/system';
 import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
@@ -227,11 +228,17 @@ const READS_NOTHING: CallerReads = { field: () => false, every: () => false };
  * asked once per object however many columns ask.
  *
  * Only a plain yes to the object and a list of its fields count. Where the
- * service cannot say (no answer, a throw, a question it does not take), nothing
+ * service gives no answer (`undefined`, a question it does not take), nothing
  * is readable: the name is then answered as one that is not there, which hands
  * nothing out. A service without `canReadObject` is asked `explain`, the
  * contract's fallback. With no service at all there are no permissions, and
  * everything is readable.
+ *
+ * Where the service fails, the answer rejects and the request fails with it
+ * (ADR-0106 D6): an empty column would say that the value is empty. Every fault
+ * is a `503`, as the one of the service that cannot be resolved is; its own
+ * text and status say nothing true about the exported object, so they stay in
+ * the log, under `cause`.
  */
 export function callerReads(
   security: () => Promise<Partial<ISecurityService> | undefined>,
@@ -252,8 +259,8 @@ export function callerReads(
         field: (name) => readable.has(name),
         every: (names) => [...names].every((name) => readable.has(name)),
       };
-    } catch {
-      return READS_NOTHING;
+    } catch (fault) {
+      throw isAuthzStoreUnavailableError(fault) ? fault : new AuthzStoreUnavailableError('security', fault);
     }
   };
   return (object) => {
