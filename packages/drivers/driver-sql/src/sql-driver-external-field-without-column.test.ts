@@ -210,6 +210,7 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
         const writes: Array<[string, string, (options?: DriverOptions) => Promise<unknown>]> = [
           ['update', 'id', (o) => driver.update('ext_field', 'r1', { beta: 'x' }, o)],
           ['delete', 'id', (o) => driver.delete('ext_field', 'r1', o)],
+          ['bulkDelete', 'id', (o) => driver.bulkDelete('ext_field', ['r1', 'r2'], o)],
           ...(cell === ORACLE_CELL ? [] : [
             ['upsert', 'id', (o) => driver.upsert('ext_field', { id: 'r1', beta: 'x' }, undefined, o)],
             ['upsert by a conflict key', 'gamma', (o) => driver.upsert('ext_field', { beta: 'x' }, ['gamma'], o)],
@@ -244,6 +245,11 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
             expect(error, door).toMatchObject({ code: 'INVALID_FIELD', status: 400, field, object: 'ext_field' });
             expect(statements, door).toEqual([]);
           }
+          expect(await stored()).toEqual(ROWS);
+        });
+
+        it('a bulkDelete of no ids has no row to find, and still succeeds', async () => {
+          await driver.bulkDelete('ext_field', []);
           expect(await stored()).toEqual(ROWS);
         });
 
