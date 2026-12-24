@@ -160,6 +160,8 @@ describe('MetadataResourceEditPage — the CEL hold belongs to the draft, not to
     expect(mockClient.saveDraft).not.toHaveBeenCalled();
     expect(saveButton()).toBeDisabled();
     expect(screen.getByTestId('inspector-held-message')).toHaveTextContent('Intro text');
+    // objectstack#39767 — the page saves by its own Save, so the line names it.
+    expect(screen.getByTestId('inspector-held-message')).toHaveTextContent(/fill it in, then Save\.$/);
   });
 
   it('"Show me" reopens the block with its text, and fixing it there releases the hold', async () => {

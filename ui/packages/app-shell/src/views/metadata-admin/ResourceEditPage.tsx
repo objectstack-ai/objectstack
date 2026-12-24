@@ -4229,7 +4229,7 @@ function MetadataResourceEditPageImpl({
                 className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground"
               >
                 <p data-testid="inspector-held-message" className="min-w-0 flex-1">
-                  {tFormat('engine.studio.held.line', locale, {
+                  {tFormat('engine.studio.held.lineExplicit', locale, {
                     clause: tFormat('engine.studio.held.inspectorInvalid', locale, {
                       item: heldSelectionLabel(draft, inspectorHeld[0], name || type),
                     }),
