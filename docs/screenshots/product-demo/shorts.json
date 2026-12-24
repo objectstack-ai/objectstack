@@ -763,7 +763,7 @@
           "states": [[0, "importFixed"], ["@五条-0.2", "importDone"], ["@全部+0.4", "importList"]],
           "camera": [
             [0, {"on": [980, 690], "zoom": 1.35, "ry": -3, "rx": 3}],
-            ["@五条-0.4", {"on": [800, 430], "zoom": 1.25, "ry": 3, "rx": 3}],
+            ["@导入+0.3", {"on": [980, 690], "zoom": 1.35, "ry": -3, "rx": 3}], ["@五条", {"on": [800, 430], "zoom": 1.25, "ry": 3, "rx": 3}],
             ["@全部+0.4", {"on": [880, 330], "zoom": 1.15, "ry": 3, "rx": 3}],
             [1, {"on": [880, 310], "zoom": 1.24, "ry": 4, "rx": 3}]
           ],
@@ -777,17 +777,17 @@
           "kind": "screen",
           "enter": "whip",
           "text": {"zh": {"say": "导错了也不怕。整批撤销，名单恢复原样。", "headline": "导错了，**整批撤销**", "line": "勾选「后台导入」的批次，可以整批撤销"}},
-          "states": [[0, "importHistory"], ["@撤销+0.45", "importUndone"], ["@恢复原样-0.2", "importListAfter"]],
+          "states": [[0, "importHistory"], ["@撤销+0.45", "importUndone"], ["@恢复原样+0.6", "importListAfter"]],
           "camera": [
             [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
             ["@整批", {"on": [900, 470], "zoom": 1.35, "ry": 2, "rx": 3}],
-            ["@恢复原样", {"on": [860, 330], "zoom": 1.1, "ry": -3, "rx": 3}],
+            ["@恢复原样+0.6", {"on": [860, 330], "zoom": 1.1, "ry": -3, "rx": 3}],
             [1, {"on": [860, 330], "zoom": 1.16, "ry": -4, "rx": 3}]
           ],
-          "cursor": [[0, [800, 640]], ["@撤销-0.1", "importHistory.undo"], ["@撤销+0.4", "importHistory.undo"], ["@恢复原样", [1200, 600]]],
+          "cursor": [[0, [800, 640]], ["@撤销-0.1", "importHistory.undo"], ["@撤销+0.4", "importHistory.undo"], ["@恢复原样+0.6", [1200, 600]]],
           "clicks": ["@撤销+0.1"],
-          "lifts": [{"box": "importUndone.row", "from": "@撤销+0.6", "to": "@恢复原样-0.3", "scale": 1.2, "dy": -20}],
-          "tail": 1.3
+          "lifts": [{"box": "importUndone.row", "from": "@撤销+0.6", "to": "@恢复原样+0.5", "scale": 1.2, "dy": -20}],
+          "tail": 2.4
         },
         {
           "id": "closing",
