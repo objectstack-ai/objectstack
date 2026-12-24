@@ -71,3 +71,21 @@ export const DATASET_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'position.',
   ],
 };
+
+export const DATASET_FILTER_FIELD_VIRTUAL_EXPLANATION: RuleExplanation = {
+  rule: 'dataset-filter-field-virtual',
+  covers: 'why a dataset cannot filter on a formula field',
+  paragraphs: [
+    'A `formula` field is computed when a record is read and has no stored column, so the dataset query ' +
+      'refuses a filter that names one (`400 INVALID_FIELD`). The dataset\'s own `filter` is part of every ' +
+      'query of the dataset, and a measure\'s `filter` of every query that selects the measure, so every ' +
+      'report and widget over them shows the error and no numbers.',
+    'An error at `os validate`, `os build` and the runtime publish door. Judged on a key that resolves: a ' +
+      'bare key, and a dotted path ending on a related object\'s formula. A bare key names the object\'s ' +
+      'field first, so a dimension of the same name does not make it filterable. An object of another ' +
+      'package that this stack does not carry is not judged.',
+    'To fix it, filter on the stored fields the formula reads, or keep the value in a stored field written ' +
+      'when its sources change and filter on that. When a dimension of the same name reads a stored field, ' +
+      'write that field\'s path as the key (`batch.expires_on`).',
+  ],
+};

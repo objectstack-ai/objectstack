@@ -10,7 +10,7 @@
  * A leaf: the job binder imports the body runner, and both build this context.
  */
 
-import { appAuthoredSystemContext } from '@objectstack/core';
+import { appAuthoredSystemContext, type AppAutomationOwner } from '@objectstack/core';
 
 /** The envelope of one job run: the system, in the job's organization where it has one. */
 export interface JobExecutionContext {
@@ -29,7 +29,8 @@ export interface JobExecutionContext {
  * constructor of app-authored code's system context
  * (`appAuthoredSystemContext`, `@objectstack/core`) and carries the `'job'`
  * provenance mark: what a job writes is judged as the app's other automation is.
+ * `owner` is whose job it is, `undefined` where no one package declares it.
  */
-export function jobExecutionContext(organization: string | undefined): JobExecutionContext {
-    return appAuthoredSystemContext('job', organization ? { tenantId: organization } : undefined);
+export function jobExecutionContext(organization: string | undefined, owner: AppAutomationOwner | undefined): JobExecutionContext {
+    return appAuthoredSystemContext('job', organization ? { tenantId: organization } : undefined, owner);
 }
