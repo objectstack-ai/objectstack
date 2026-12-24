@@ -3105,6 +3105,7 @@ const fr = {
       delete: "Supprimer",
       deleteViewTitle: "Supprimer la vue",
       deleteViewConfirm: "Supprimer la vue \"{{name}}\" ? Ceci est irréversible.",
+      deleteDefaultViewConfirm: "Supprimer la vue \"{{name}}\" ? C’est la vue par défaut de cette liste. Sans elle, la liste s’ouvre sur \"{{next}}\" pour tous ceux qui n’ont pas épinglé une autre vue. Ceci est irréversible.",
       restoreFactory: "Restaurer",
       restoreFactoryTitle: "Restaurer la version d’origine",
       restoreFactoryConfirm: "Restaurer la vue \"{{name}}\" à la version fournie par son paquet ? Toutes les personnes qui utilisent cette vue verront de nouveau la version d’origine ; le nom, l’épinglage et la vue par défaut modifiés ici sont supprimés.",

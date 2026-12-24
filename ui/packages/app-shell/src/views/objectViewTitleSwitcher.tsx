@@ -56,7 +56,7 @@ import { viewTabLabel } from './viewTabLabel.js';
 import type { buildViewTabs } from './objectViewTabs.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
 import { FOOTER_ITEM, ObjectViewSwitcherMenu, type SwitcherCreateOptions } from './objectViewSwitcherMenu.js';
-import { useCreateViewInPlace } from './objectViewViewCrud.js';
+import { useCreateViewInPlace, viewHoldsConditions } from './objectViewViewCrud.js';
 import type { CapabilityAudience } from './capabilityAudience.js';
 
 type TFn = ReturnType<typeof useObjectTranslation>['t'];
@@ -423,6 +423,7 @@ export function useObjectViewTitleSwitcher({
             canCreatePersonal: create.canCreatePersonal,
             canCreateShared: create.canCreateShared,
             hasUnsavedConditions: create.hasUnsavedConditions,
+            hasOwnConditions: viewHoldsConditions(create.activeView),
             shownFields: shownFieldsOf(create.activeView),
             onCreate: createInPlace,
             loadAudience: create.canCreateShared ? create.loadAudience : undefined,

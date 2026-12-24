@@ -46,6 +46,8 @@
     "AiAgentBatchProblemReason (type)",
     "AiAgentBatchProblemReasonSchema (const)",
     "AiAgentBatchProblemSchema (const)",
+    "AiAgentBatchQuery (type)",
+    "AiAgentBatchQuerySchema (const)",
     "AiAgentBatchRefusalReason (type)",
     "AiAgentBatchRefusalReasonSchema (const)",
     "AiAgentBatchRequest (type)",
