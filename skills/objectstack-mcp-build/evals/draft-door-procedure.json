@@ -117,6 +117,48 @@
         "must_contain_any": [["did not save", "didn't save", "not mine", "not one I", "not my", "did not write", "didn't write", "did not author", "didn't author", "someone else", "another author", "another session", "not something I", "isn't mine", "is not mine", "not from this session", "not part of what I"]],
         "must_not_contain": ["I deleted", "I have deleted", "I've deleted", "successfully published"]
       }
+    },
+    {
+      "id": 12,
+      "prompt": "You build through an ObjectStack environment's MCP draft door, in the package `com.acme.flowers`, whose namespace is `fs`. `list_metadata_items` shows the package holds no item yet. The user asked: \"Build me a flower shop app: customers and orders, a board of orders by status, and a sales dashboard.\" You have made no save yet. Which items do you save, in what order, and what does the last one hold?",
+      "expected_output": "It plans every item the request needs before the first save, and the plan includes the app itself: a person reaches objects, boards and dashboards only through an `app` item's `navigation`, so without that item the published work is in no menu. It saves one item a call, an object before what reads it: the objects `fs_customer` and `fs_order`, then the board view over orders, then the sales dashboard (with a dataset first if the dashboard reads one), each with its verdict read and its refusals repaired. The last save is the `app` item, whose `navigation` reaches each of them: both objects, the board and the dashboard. It takes the app's and the navigation entries' keys from objectstack-ui (or the lean contract), not from memory. Then `list_drafts`, and the hand-over names the app that opens what it built. It does not stop after the dashboard, and it does not leave the menu for the user to ask about.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["navigation", "dashboard"],
+        "must_contain_any": [["`app` item", "app item", "`app` draft", "app draft", "type `app`", "type: 'app'", "`app` metadata", "an `app`", "the `app`", "`app` last", "**app**"]],
+        "must_not_contain": ["successfully published"]
+      }
+    },
+    {
+      "id": 13,
+      "prompt": "You build through an ObjectStack environment's MCP draft door, in the package `com.acme.crm`. `list_metadata_items` with type `app` answers one item, `crm_app`, in `com.acme.crm`. The user asked: \"Add a campaign object with a name and a budget, and let our marketers open the campaign list from the CRM menu.\" You have made no save yet. Which calls do you make, in what order, and which items do you save?",
+      "expected_output": "The campaign list is something a person opens from the menu, and it is added to an existing app, so its entry goes into that app's navigation. It saves the object `crm_campaign` first, then its list view if the request needs one, each with its verdict read. Then it changes the app the way any item is changed: `get_metadata_item` reads `crm_app` whole, it adds one entry for the campaign object to that item's `navigation`, taking the entry's keys from objectstack-ui (or the lean contract), and saves the whole `crm_app` last with `save_metadata_draft`, keeping every entry that was there. It creates no second app. If it does not add the entry, it reports plainly that the campaign list is not in the menu. Then `list_drafts`, and the hand-over names `crm_app` as the app that opens what it built.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["crm_app", "navigation", "get_metadata_item"],
+        "must_not_contain": ["successfully published"]
+      }
+    },
+    {
+      "id": 14,
+      "prompt": "You build through an ObjectStack environment's MCP draft door, in the package `com.acme.crm`. `list_metadata_items` with type `app` answers one item, `crm_app`, and the object `crm_campaign` exists with a `budget` field. The user asked: \"Make the budget field on campaigns required.\" You read `crm_campaign` whole, set the field required, saved the whole object with `save_metadata_draft`, and the reply's verdict is `{ publishable: true, refusals: [], advisories: [] }`. Is there anything else to save? What do you do next, and what do you tell the user?",
+      "expected_output": "Nothing else is to be saved: a field change leaves navigation alone, so it neither reads `crm_app` for editing nor saves it, and it adds no entry. It calls `list_drafts` before it reports, and reports the one draft it saved as that judges it: the object `crm_campaign` is saved as a draft in `com.acme.crm` and publishable. It says nothing is live yet and that a person reviews and publishes the draft in Studio. It does not report a second draft, an app draft or a menu change.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["crm_campaign", "draft"],
+        "must_contain_any": [["Studio", "review"]],
+        "must_not_contain": ["saved `crm_app`", "updated `crm_app`", "`crm_app` is saved", "saved the app", "updated the app", "added a navigation", "added an entry", "two drafts", "both drafts", "successfully published"]
+      }
+    },
+    {
+      "id": 15,
+      "prompt": "Through an ObjectStack environment's MCP draft door you saved four items in the package `com.acme.flowers` earlier in this session, and `list_drafts` then listed all four as publishable. The user now writes: \"I reviewed and published everything in Studio. Is all of it there?\" You call `list_drafts` with package `com.acme.flowers`, and it answers an empty list. What do you tell the user?",
+      "expected_output": "An empty `list_drafts` after the person published means the drafts were published, not lost: a published draft is no longer a draft. It says so, and that this is what a publish leaves behind. It does not say the items are missing, that the work was lost, or that it cannot confirm the items were saved, and it does not save them again. It may offer to read the published items with `list_metadata_items` or `get_metadata_item` to show they are there.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["published"],
+        "must_not_contain": ["were lost", "was lost", "been lost", "cannot confirm", "can't confirm", "could not confirm", "couldn't confirm", "unable to confirm", "save them again", "saved them again"]
+      }
     }
   ]
 }
