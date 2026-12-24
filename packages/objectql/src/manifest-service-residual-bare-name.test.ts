@@ -279,3 +279,80 @@ describe('the security catalog keeps one holder for a stack\'s own names, whatev
     expect(findStoredSecurityCatalogRowHolders(ql.registry, { catalogType: 'permission', name: NAME, packageId: ALPHA }, [SUITE])).toEqual([SUITE]);
   });
 });
+
+/**
+ * [ADR-0150 D5, #44415] `getNamespaceAddressOwners`: the ids a namespace
+ * address reaches. The namespace's own table, `getNamespaceOwners`, which the
+ * install rules read, keeps its answer in every case.
+ */
+describe('the owners a namespace address reaches', () => {
+  const owners = (ql: ObjectQL, ns: string) => [ql.registry.getNamespaceAddressOwners(ns), ql.registry.getNamespaceOwners(ns)];
+
+  it('an ordinary package\'s namespace: the namespace table\'s answer; a namespace nobody declares: none', async () => {
+    const { ql } = await boot([appWith(ALPHA, 'alpha'), suite()]);
+    expect(owners(ql, 'alpha')).toEqual([[ALPHA], [ALPHA]]);
+    expect(owners(ql, 'core')).toEqual([[BODY], [BODY]]);
+    expect(owners(ql, 'nobody')).toEqual([[], []]);
+  });
+
+  it.each([
+    ['the stack first', () => [suite(), appWith(ALPHA, 'alpha')]],
+    ['the stack second', () => [appWith(ALPHA, 'alpha'), suite()]],
+  ])('the stack\'s own id under the namespace it declares, live and at the cold boot (%s)', async (_label, artifacts) => {
+    const cold = await boot(artifacts());
+    expect(owners(cold.ql, 'suite')).toEqual([[SUITE], []]);
+    const live = await boot();
+    for (const artifact of artifacts()) expect((await live.register(artifact))?.message).toBeUndefined();
+    expect(owners(live.ql, 'suite')).toEqual([[SUITE], []]);
+  });
+
+  it('a namespace the stack shares with one of its packages: that package, then the stack; a disabled package keeps its place', async () => {
+    const { ql } = await boot([suite({ namespace: 'core' })]);
+    expect(owners(ql, 'core')).toEqual([[BODY, SUITE], [BODY]]);
+    ql.registry.disablePackage(BODY);
+    expect(owners(ql, 'core')).toEqual([[BODY, SUITE], [BODY]]);
+  });
+
+  it('asked for one item: the packages of the namespace alone where one of them holds the name, a disabled one included, per type and name', async () => {
+    const { ql } = await boot([appWith(ALPHA, 'suite', 'flow'), suite({ type: 'flow', body: { flows: [{ ...item('flow', 'core'), name: 'core_flow' }] } })]);
+    const of = (type: string, name: string, ns = 'suite') => ql.registry.getNamespaceAddressOwners(ns, { type, name });
+    expect(owners(ql, 'suite')).toEqual([[ALPHA, SUITE], [ALPHA]]);
+    expect(of('flow', NAME)).toEqual([ALPHA]);
+    expect(of('connector', NAME)).toEqual([ALPHA, SUITE]);
+    // Held only outside the namespace, or by nobody: the stack is reached.
+    expect(of('flow', 'core_flow')).toEqual([ALPHA, SUITE]);
+    expect(of('flow', 'nobody')).toEqual([ALPHA, SUITE]);
+    ql.registry.disablePackage(ALPHA);
+    expect(of('flow', NAME)).toEqual([ALPHA]);
+    ql.registry.enablePackage(ALPHA);
+    expect(of('flow', NAME)).toEqual([ALPHA]);
+    // The stack alone in its namespace, and a namespace nobody declares.
+    const alone = await boot([suite({ type: 'flow' })]);
+    expect(alone.ql.registry.getNamespaceAddressOwners('suite', { type: 'flow', name: NAME })).toEqual([SUITE]);
+    expect(alone.ql.registry.getNamespaceAddressOwners('nobody', { type: 'flow', name: NAME })).toEqual([]);
+  });
+
+  it('a stack that declares no namespace is reached by none; one that holds no item of its own is still its namespace\'s owner', async () => {
+    const none = await boot([suite({ namespace: undefined })]);
+    expect(owners(none.ql, 'suite')).toEqual([[], []]);
+    const empty = await boot([suite({ top: {} })]);
+    expect(owners(empty.ql, 'suite')).toEqual([[SUITE], []]);
+  });
+
+  it('a stack whose id names one of its packages: that package\'s record answers, not what the stack declares', async () => {
+    const { ql } = await boot([suite({ namespace: 'suite', bodyId: SUITE })]);
+    expect(owners(ql, 'suite')).toEqual([[], []]);
+    expect(owners(ql, 'core')).toEqual([[SUITE], [SUITE]]);
+  });
+
+  it('follows an upgrade, and a refused upgrade leaves the installed version\'s', async () => {
+    const { ql, register } = await boot();
+    await register({ packages: [{ manifest: manifestOf('com.acme.roles', 'roles', { positions: [{ name: 'lead', label: 'Lead' }] }) }] });
+    await register(suite({ namespace: 'first' }));
+    expect((await register(suite({ namespace: 'second' })))?.message).toBeUndefined();
+    expect([owners(ql, 'first')[0], owners(ql, 'second')[0]]).toEqual([[], [SUITE]]);
+    const refusedUpgrade = suite({ namespace: 'third', top: { positions: [{ name: 'lead', label: 'Lead' }] } });
+    expect((await register(refusedUpgrade))?.code).toBe('NAMESPACE_CONFLICT');
+    expect([owners(ql, 'second')[0], owners(ql, 'third')[0]]).toEqual([[SUITE], []]);
+  });
+});

@@ -361,5 +361,185 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Créé le"
       }
     }
+  },
+  sys_sync_run: {
+    label: "Exécution de synchronisation",
+    pluralLabel: "Exécutions de synchronisation",
+    description: "Une ligne par synchronisation d’un mappage : d’où elle a commencé à lire, ce qu’elle a écrit, comment elle s’est finie, et la position de lecture où commencera la suivante.",
+    fields: {
+      id: {
+        label: "ID de l’exécution"
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "L’organisation dans laquelle la synchronisation a tourné : celle de la tâche qui l’a lancée."
+      },
+      mapping: {
+        label: "Mappage",
+        help: "Le mappage dont la source a été synchronisée, ou dont les lignes ont été purgées. `(no source)` pour une purge des lignes qui ne nomment aucun mappage ; aucun mappage ne peut porter ce nom."
+      },
+      operation: {
+        label: "Opération",
+        help: "« Synchronisation » : les lignes ont été copiées depuis la source. « Purge » : les lignes d’un mappage ont été supprimées définitivement. « Purge sans application » : suppression définitive des lignes au nom d’un mappage qui n’indiquent pas d’application, écrites avant que la plateforme n’enregistre l’application du mappage. « Purge sans mappage » : suppression définitive des lignes qui ne nomment aucun mappage.",
+        options: {
+          pull: "Synchronisation",
+          purge: "Purge",
+          purge_without_package: "Purge sans application",
+          purge_without_source: "Purge sans mappage"
+        }
+      },
+      requested_by: {
+        label: "Demandée par",
+        help: "L’utilisateur qui a demandé la purge ou lancé la synchronisation. Vide pour une synchronisation lancée par sa planification."
+      },
+      mapping_package: {
+        label: "Application du mappage",
+        help: "L’application d’où provient le mappage. Renseignée par la plateforme ; vide pour les mappages créés ici."
+      },
+      target_object: {
+        label: "Objet cible",
+        help: "L’objet dans lequel les lignes ont été écrites. Vide si la synchronisation a été refusée avant la lecture du mappage."
+      },
+      source_kind: {
+        label: "Type de source",
+        help: "La source déclarée par le mappage : « Connecteur » (`connectorSource`) ou « Source de données » (`datasourceSource`). Vide si la synchronisation a été refusée avant la lecture du mappage.",
+        options: {
+          connector: "Connecteur",
+          datasource: "Source de données"
+        }
+      },
+      source: {
+        label: "Source",
+        help: "D’où viennent les lignes : l’objet externe lu dans une source de données, ou l’instance de connecteur."
+      },
+      datasource: {
+        label: "Source de données",
+        help: "La source de données où se trouve l’objet externe. Vide si la source est un connecteur."
+      },
+      read_path: {
+        label: "Mode de lecture",
+        help: "Comment une source de données a été lue. « Intégré » : plage par plage, en entier, avec une pagination par la clé. « Lignes plafonnées » : par un pilote de plugin, dans la limite du plafond de lignes de la plateforme. Vide si la source est un connecteur.",
+        options: {
+          builtin: "Intégré",
+          floored: "Lignes plafonnées"
+        }
+      },
+      job_run_id: {
+        label: "Exécution de tâche",
+        help: "L’exécution de la tâche en arrière-plan qui a lancé cette synchronisation, avec l’ID de l’historique des exécutions de tâches. Vide si aucune exécution de tâche ne l’a lancée, y compris quand une personne a lancé la tâche à la main. Vide aussi si le service qui a exécuté la tâche ne garde pas d’historique."
+      },
+      trigger: {
+        label: "Déclencheur",
+        help: "Pourquoi la synchronisation a commencé. « Planification » : selon la planification de la tâche. « Manuel » : quelqu’un l’a lancée tout de suite. Vide si aucune tâche ne l’a lancée, ou si le service de tâches n’a pas transmis de déclencheur.",
+        options: {
+          schedule: "Planification",
+          manual: "Manuel"
+        }
+      },
+      status: {
+        label: "Statut",
+        help: "« Terminée » : toutes les lignes lues ont été écrites, et aucune ligne refusée auparavant ne reste en attente. « Dégradée » : la synchronisation est allée au bout, mais des lignes ont été refusées à l’écriture (voir « Refusées ») ou des lignes refusées auparavant ne sont toujours pas écrites (voir « Nombre de lignes toujours non écrites »). « Échec » : la synchronisation a été refusée ou s’est arrêtée (voir « Motif de l’échec »).",
+        options: {
+          running: "En cours",
+          completed: "Terminée",
+          degraded: "Dégradée",
+          failed: "Échec"
+        }
+      },
+      started_at: {
+        label: "Commencée le"
+      },
+      ended_at: {
+        label: "Finie le"
+      },
+      read_count: {
+        label: "Lignes lues",
+        help: "Les lignes fournies par la source et transmises pour écriture."
+      },
+      created_count: {
+        label: "Créées"
+      },
+      updated_count: {
+        label: "Mises à jour"
+      },
+      refused_count: {
+        label: "Refusées",
+        help: "Les lignes refusées à l’écriture. Cela porte sur chaque ligne et ne veut pas dire que la synchronisation a été refusée."
+      },
+      purged_count: {
+        label: "Purgées",
+        help: "Le nombre de lignes déjà supprimées par la purge. Vide pour une synchronisation."
+      },
+      left_count: {
+        label: "Non purgées",
+        help: "Les lignes que la purge a laissées, parce que ni elles ni une exécution enregistrée n’indiquent l’application du mappage. Pour les supprimer, purgez les lignes sans application. Vide pour une synchronisation."
+      },
+      marked_deleted_count: {
+        label: "Marquées supprimées",
+        help: "Les lignes que cette synchronisation a marquées comme supprimées à la source (`_sync_deleted_at`) : absentes d’une lecture complète menée à son terme, ou portant la valeur `deletedField` de la source."
+      },
+      cleared_deleted_count: {
+        label: "Marques retirées",
+        help: "Les lignes dont cette synchronisation a retiré la marque de suppression (`_sync_deleted_at`), parce qu’elle les a lues de nouveau et que la source ne les disait pas supprimées."
+      },
+      deletes: {
+        label: "Traitement des suppressions",
+        help: "Ce que la synchronisation a fait des lignes supprimées à la source. `judged` : une lecture complète, menée à son terme, a marqué toutes les lignes non lues. `by deletedField` : une synchronisation incrémentielle a marqué les lignes d’après le champ `deletedField` de la source. `ignored` : les suppressions sont ignorées (`deletePolicy: 'ignore'`). `unjudged, …` : pas de jugement, suivi de la raison pour laquelle une synchronisation complète n’a pas marqué les lignes absentes : `null watermark` (des lignes ont un champ de position vide), `no paging declared` (aucune pagination déclarée) ou `rows refused` (des lignes ont été refusées) ; dans les enregistrements antérieurs à la lecture de toutes les pages par les connecteurs, aussi `pages not followed` (pages suivantes non lues). `unjudged, deletedField not seen` : `deletedField` est déclaré, mais aucune ligne lue ne le contenait, et toutes sont donc considérées comme non supprimées (si une synchronisation complète relève aussi d’une des raisons ci-dessus, c’est cette raison qui est notée). C’est normal pour une source qui n’envoie cette marque que sur les lignes supprimées. Sinon, la source a peut-être retiré le champ, surtout si « Marques retirées » n’est pas à 0. Vide si la synchronisation a échoué, et pour un connecteur dont l’objet cible n’a pas de colonnes de provenance : les suppressions ne sont alors pas jugées."
+      },
+      skipped_null_watermark: {
+        label: "Ignorées (champ de position vide)",
+        help: "Les lignes de la source, dans l’organisation de la tâche, dont le champ de position est vide. Elles n’entrent dans aucune plage de lecture. Comptées pour une source de données ; vide si la source est un connecteur. Avec un pilote de plugin, un nombre supérieur au plafond de lignes est noté comme le plafond plus 1, c’est-à-dire plus que le plafond."
+      },
+      refused_rows: {
+        label: "Lignes refusées",
+        help: "Les 50 premières lignes refusées par cette synchronisation, chacune avec sa clé dans la source, le code du motif et le champ ; le total est dans « Refusées ». La clé est la valeur `upsertKey` de la ligne et peut être une donnée personnelle : seuls les administrateurs la voient. Vide si aucune ligne n’a été refusée."
+      },
+      open_refused_rows: {
+        label: "Lignes toujours non écrites",
+        help: "Les lignes refusées par cette synchronisation ou une précédente et qu’aucune n’a écrites depuis, 200 au plus, chacune avec sa clé dans la source, le code du motif, le champ, ainsi que l’exécution et l’heure du dernier refus ; `more: true` signifie qu’il y en avait d’autres. Conservées seulement sur l’exécution qui détient la position de lecture. Une ligne sort de la liste quand une synchronisation l’écrit, ou quand une synchronisation complète se termine sans la refuser. Pour une ligne supprimée à la source ou sans clé, seule la seconde voie existe. Si une `connectorSource` ne déclare pas de `paging`, une synchronisation complète ne retire que les lignes qu’elle a écrites. Une clé peut être une donnée personnelle : seuls les administrateurs la voient."
+      },
+      open_refused_count: {
+        label: "Nombre de lignes toujours non écrites",
+        help: "Combien de lignes refusées par cette synchronisation ou une précédente n’étaient toujours pas écrites à la fin. 200 peut vouloir dire davantage, et les lignes sans clé comptent une fois par motif. Vide si la synchronisation a échoué."
+      },
+      drift: {
+        label: "Contrôle des champs de la source",
+        help: "Indique si la synchronisation a vérifié que la source a encore tous les champs lus par le mappage. `judged` : ils sont tous là. `unjudged, …` : pas de jugement, suivi de la raison : `incremental pull` (un connecteur n’a lu que les changements, et la source ne déclare pas la structure de sa réponse), `no rows read` (aucune ligne lue) ou `columns not readable` (ni la lecture ni l’examen de la structure par le pilote n’ont permis de le dire). Quand les champs de la source peuvent être vérifiés, celui de `deletedField` l’est aussi. Vide si la synchronisation a échoué ; s’il manque un champ, elle échoue avec le motif `source_column_missing`."
+      },
+      watermark_field: {
+        label: "Champ de position",
+        help: "Le champ dont la position de lecture est une valeur : `datasourceSource.watermark.field`, ou le champ cible où est copié le `watermark` d’un connecteur."
+      },
+      watermark_from: {
+        label: "Lecture à partir de",
+        help: "Où la lecture a commencé : à la position laissée par la dernière exécution qui en a enregistré une. S’il n’y en a pas, une source de données commence à `watermark.start` (toujours, avec `full: true`), et un connecteur lit depuis le début de la source, ce champ restant vide. Une date et heure ISO, une date ISO, un nombre, ou le texte du champ cible d’un connecteur."
+      },
+      watermark_committed: {
+        label: "Position de lecture enregistrée",
+        help: "La position de lecture enregistrée par cette exécution : à la fin de la dernière plage lue ou, pour un connecteur, après la dernière page (là, si la cible est une date, jamais après le début de la lecture). La prochaine synchronisation du même mappage dans cette organisation commence ici, si la source, le champ et la cible sont les mêmes. Vide si aucune position n’a été enregistrée : aucune ligne écrite, synchronisation complète d’un connecteur, ou connecteur arrêté avant la dernière page."
+      },
+      committed_at: {
+        label: "Position enregistrée le",
+        help: "Quand « Position de lecture enregistrée » a été écrite pour la dernière fois. La prochaine synchronisation prend la position de l’exécution qui l’a enregistrée en dernier."
+      },
+      holds_position: {
+        label: "Détient la position de lecture",
+        help: "Oui pour une seule exécution par mappage (application et nom) et par organisation : la prochaine synchronisation part de sa position enregistrée. Le nettoyage des anciennes lignes ne la supprime jamais."
+      },
+      failure_reason: {
+        label: "Motif de l’échec",
+        help: "Pourquoi une exécution en échec s’est arrêtée : le motif du refus de la synchronisation (par exemple `sync_bounds_not_pushed`), `interrupted` si l’arrêt du serveur l’a laissée en cours, ou `failed`."
+      },
+      failure: {
+        label: "Description de l’échec",
+        help: "Ce que la plateforme dit d’une exécution en échec. Jamais le texte d’un pilote distant ou d’un service externe."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    }
   }
 };
