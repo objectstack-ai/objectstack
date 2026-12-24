@@ -70,6 +70,7 @@ import { acquireSchemaMigrationLock } from './schema-migration-lock.js';
 import { composeOwnershipQueueProvider } from './migrate-ownership-queue.js';
 import {
   buildSchemaMigrationPlugins,
+  leaveOutUnorderable,
   measureComposedCoverage,
   type SchemaMigrationComposition,
 } from './schema-migration-plugins.js';
@@ -1307,6 +1308,17 @@ export async function bootSchemaStack(
      */
     composeServedPlatform?: boolean;
     /**
+     * With {@link composeServedPlatform}: boot without a plugin this boot
+     * cannot compose, and list it in `composition.notComposed`, where the
+     * default refuses the boot. Two kinds: the AI plugin only `os serve` would
+     * mount, and a plugin with a hard dependency nothing here supplies (one
+     * that needs the running auth plugin, whose objects alone are composed).
+     * Only for a command that reports what it could not examine: `os audit
+     * verify` names every ledger whose stored checkpoints it cannot check, so
+     * the gap never reads as a pass there.
+     */
+    leaveOutUncomposable?: boolean;
+    /**
      * [#44895] With {@link composeServedPlatform}, also register the packages
      * installed on the running deployment (`os package install`, Setup), which
      * the served boot reads from its install ledger once it is up. Read-only:
@@ -1471,7 +1483,7 @@ export async function bootSchemaStack(
   // auto-inject refusal, a provider that does not export its plugin) throws
   // before the stack starts: give stdout back first, or the reservation above
   // outlives the command and swallows the next writer's document.
-  const composition = opts.composeHostStack === true
+  const composition: SchemaMigrationComposition = opts.composeHostStack === true
     ? await buildSchemaMigrationPlugins({
         basePlugins: stack.plugins,
         cwd: projectRoot,
@@ -1489,7 +1501,11 @@ export async function bootSchemaStack(
         // artifact-only stack's `knowledgeSources`) `serve` reads the tokens
         // they mount off (ADR-0161 K8 item 12).
         ...(opts.composeServedPlatform === true
-          ? { servedPlatform: { artifactRequires: stack.requires, artifactStack: stack } }
+          ? { servedPlatform: {
+              artifactRequires: stack.requires,
+              artifactStack: stack,
+              ...(opts.leaveOutUncomposable === true ? { leaveOutAutoInjectedAi: true } : {}),
+            } }
           : {}),
         ...(opts.composeInstalledPackages === true ? { installedPackages: true } : {}),
       }).catch((error: unknown) => {
@@ -1502,6 +1518,9 @@ export async function bootSchemaStack(
         servedBoot: { mirrored: false, reason: 'not-composed' },
         notes: [], coverage: null,
       } satisfies SchemaMigrationComposition;
+  if (opts.leaveOutUncomposable === true) {
+    leaveOutUnorderable(composition, [...stack.plugins, ...(opts.extraPlugins ?? [])]);
+  }
   for (const plugin of composition.plugins) {
     await kernel.use(plugin as any);
   }

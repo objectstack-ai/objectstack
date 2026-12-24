@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 60 — one sealing child, then the built CLI's os audit verify once per single-cause fixture: untouched, tampered, plugin removed (live, human and offline bundle) and a signer that cannot be resolved
+// test-budget: 60 — one sealing child, then the built CLI's os audit verify once per single-cause fixture: untouched, beside plugins that cannot be composed, its own plugin left out, tampered, plugin removed (live, human and offline bundle), a signer that cannot be resolved and an init that throws
 
 /**
  * `os audit verify` over a sealed ledger that a PLUGIN of the host config
@@ -18,12 +18,18 @@
  *      as not checked and the run is not a pass: exit 2, live and offline;
  *   4. the checkpoint signer such a plugin registers is the one asked: when it
  *      cannot be resolved there is no verdict (exit 2), never one under the
- *      local key.
+ *      local key;
+ *   5. a host with plugins this boot cannot compose (one that depends on the
+ *      running auth plugin, the AI plugin only `os serve` adds) is checked all
+ *      the same: each is named, and only a ledger left unread fails the run;
+ *   6. a plugin whose `init()` throws leaves no verdict (exit 2, named);
+ *   7. the composed plugin never starts and the database file is unchanged.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,12 +61,22 @@ function childEnv(overrides: Record<string, string | undefined>): Record<string,
 
 /** The host plugin: its `init()` declares the sealed ledger, and registers a signer when the run asks for one. */
 const PLUGIN = `
-export const ledgerPlugin = () => ({
+import { writeFileSync } from 'node:fs';
+export const signInPlugin = () => ({
+  name: 'com.example.os44794.sign-in',
+  version: '0.0.0',
+  type: 'standard',
+  dependencies: ['com.objectstack.auth'],
+  async init(ctx) { ctx.getService('auth'); },
+  async start() {},
+});
+export const ledgerPlugin = (needs = []) => ({
   name: 'com.example.os44794.ledger',
   version: '0.0.0',
   type: 'standard',
-  dependencies: ['com.objectstack.engine.objectql'],
+  dependencies: ['com.objectstack.engine.objectql', ...needs],
   async init(ctx) {
+    if (process.env.FIXTURE_BROKEN_INIT) throw new Error('the licence server did not answer');
     ctx.getService('manifest').register({
       id: 'com.example.os44794.ledger', name: 'Plugin ledger', version: '0.0.0', type: 'plugin', scope: 'system',
       objects: [{
@@ -81,7 +97,7 @@ export const ledgerPlugin = () => ({
       ctx.registerServiceFactory('audit.checkpointSigner', () => { throw new Error('KMS client cannot start'); });
     }
   },
-  async start() {},
+  async start() { if (process.env.FIXTURE_STARTED) writeFileSync(process.env.FIXTURE_STARTED, 'started'); },
 });
 `;
 
@@ -156,7 +172,10 @@ const doc = (r: Run): any => {
 
 const dirs: string[] = [];
 let sealed: string;
-const runs = {} as Record<'untouched' | 'brokenSigner' | 'removed' | 'removedHuman' | 'removedOffline' | 'tampered', Run>;
+let hashes: { before: string; after: string };
+let started: string;
+const sha = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+const runs = {} as Record<'untouched' | 'partial' | 'leftOut' | 'brokenInit' | 'brokenSigner' | 'removed' | 'removedHuman' | 'removedOffline' | 'tampered', Run>;
 
 function project(config: string): string {
   const dir = mkdtempSync(join(tmpdir(), 'os-44794-'));
@@ -173,6 +192,16 @@ beforeAll(async () => {
   const host = project("import { ledgerPlugin } from './ledger-plugin.mjs';\nexport default { plugins: [ledgerPlugin()] };\n");
   // The same deployment after the plugin left its config.
   const removed = project('export default { plugins: [] };\n');
+  // Two plugins this boot cannot compose, beside the ledger's: neither declares a ledger.
+  const partial = project(
+    "import { ledgerPlugin, signInPlugin } from './ledger-plugin.mjs';\n"
+      + "export default { requires: ['auth', 'ai'], plugins: [signInPlugin(), ledgerPlugin()] };\n",
+  );
+  // The ledger's own plugin is the one that cannot be composed.
+  const leftOut = project(
+    "import { ledgerPlugin } from './ledger-plugin.mjs';\n"
+      + "export default { plugins: [ledgerPlugin(['com.example.os44794.absent'])] };\n",
+  );
   const db = join(host, 'main.db');
   const url = ['--database-url', `file:${db}`];
 
@@ -190,7 +219,13 @@ beforeAll(async () => {
   sealed = String(child.stderr).split('\n').find((l) => l.startsWith('[fixture] sealed ')) ?? String(child.stderr).slice(-3000);
 
   const bundle = join(removed, 'partial.proof.json');
-  runs.untouched = await run(host, [...url, '--json']);
+  started = join(host, 'started.marker');
+  const before = sha(db);
+  runs.untouched = await run(host, [...url, '--json'], { FIXTURE_STARTED: started });
+  hashes = { before, after: sha(db) };
+  runs.partial = await run(partial, [...url, '--json'], { OS_AUTH_SECRET: '4479'.repeat(16) });
+  runs.leftOut = await run(leftOut, [...url, '--json']);
+  runs.brokenInit = await run(host, [...url, '--json'], { FIXTURE_BROKEN_INIT: '1' });
   runs.brokenSigner = await run(host, [...url, '--json'], { FIXTURE_BROKEN_SIGNER: '1' });
   runs.removed = await run(removed, [...url, '--json', '--out', bundle]);
   runs.removedHuman = await run(removed, url);
@@ -221,6 +256,29 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
     expect(runs.untouched.code).toBe(0);
   });
 
+  it('1b. that run read only: the plugin did not start and the database file is byte-identical', () => {
+    expect(existsSync(started)).toBe(false);
+    expect(hashes.after).toBe(hashes.before);
+  });
+
+  it('1c. plugins this boot cannot compose are named, and the ledgers of the rest are still checked, exit 0', () => {
+    expect(doc(runs.partial)).toMatchObject({ report: { ok: true, unchecked: [], faults: [], rows: [] } });
+    expect(doc(runs.partial).report.objects).toEqual(expect.arrayContaining([LEDGER, 'sys_audit_log']));
+    expect(doc(runs.partial).notComposed).toEqual([
+      expect.stringContaining('The AI plugin'),
+      expect.stringContaining("'com.example.os44794.sign-in'"),
+    ]);
+    expect(runs.partial.code).toBe(0);
+  });
+
+  it('1d. when the plugin left out is the ledger\'s, its ledger is reported as not checked, exit 2', () => {
+    expect(doc(runs.leftOut)).toMatchObject({
+      report: { ok: false, objects: ['sys_audit_log'], unchecked: [LEDGER], faults: [] },
+      notComposed: [expect.stringContaining("'com.example.os44794.absent'")],
+    });
+    expect(runs.leftOut.code).toBe(2);
+  });
+
   it('2. a changed row reads modified and a deleted row missing, exit 1', () => {
     const { report } = doc(runs.tampered);
     expect(report.ok).toBe(false);
@@ -248,5 +306,10 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
       message: expect.stringContaining("Audit verify: the 'audit.checkpointSigner' service is registered but could not be resolved (KMS client cannot start)"),
     });
     expect(runs.brokenSigner.code).toBe(2);
+  });
+
+  it('6. a plugin whose init() throws: no verdict, the cause named, exit 2', () => {
+    expect(doc(runs.brokenInit)).toMatchObject({ error: 'boot_failed', message: expect.stringContaining('the licence server did not answer') });
+    expect(runs.brokenInit.code).toBe(2);
   });
 });

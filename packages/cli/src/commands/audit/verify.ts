@@ -52,11 +52,12 @@ const FINGERPRINT = /^[0-9a-f]{64}$/;
  * with (`oneShotCrypto`: the declaring plugin's, or the existing local data
  * key; it never mints one). A signing key is trusted only through its wrapped
  * private half: a key row nobody can open is named, and trusted by nothing.
- * The host config's plugins are composed for their declarations (`init()` runs,
- * `start()` does not), so a sealed object one of them declares is checked too.
- * A ledger that stored checkpoints name and this boot does not register (its
- * plugin was removed, its licence lapsed) is named as not checked, and the run
- * does not pass.
+ * The object set is the one `os serve` registers: the host config's plugins,
+ * what `serve` mounts around them and the installed packages, each for its
+ * declarations (`init()` runs, `start()` does not), so a sealed object any of
+ * them declares is checked. A ledger that stored checkpoints name and this boot
+ * does not register (its plugin was removed, its licence lapsed) is named as
+ * not checked, and the run does not pass.
  *
  * With a host `audit.checkpointSigner` registered, the trusted keys are the
  * ones it vouches for (Ed25519 or ES256, by the key's type) and the local
@@ -95,7 +96,8 @@ export default class AuditVerify extends Command {
   static override description =
     'Verify the sealed audit ledger (ADR-0154): recompute every checkpoint from the stored rows, hot and archived, ' +
     'check every link and signature against the trusted signing keys, and report each row unmodified, modified, ' +
-    'missing, late, redacted or expired. Read-only. Exits 1 when anything does not verify.';
+    'missing, late, redacted or expired. Read-only. Exits 1 when anything does not verify, and 2 when a sealed ledger ' +
+    'was not checked.';
 
   static override examples = [
     '$ os audit verify',
@@ -210,11 +212,17 @@ export default class AuditVerify extends Command {
         // The platform objects register `sys_secret`; plugin-audit registers the
         // ledger, the checkpoints and the signing keys.
         extraPlugins: [...(await buildDataMigrationPlugins({ audit: true })), ...crypto.plugins],
-        // The host config's plugins, for their declarations: a ledger one of
-        // them declares is checked, and the checkpoint signer it registers is asked.
-        // Not `composeServedPlatform`: it refuses a config that leaves the AI
-        // plugin to `os serve`, whose audit log is still to be checked.
+        // The object set `os serve` registers, for its declarations: the host
+        // config's plugins (a ledger one of them declares is checked, and the
+        // checkpoint signer it registers is asked), what `serve` mounts around
+        // them (a host plugin may depend on a capability provider), and the
+        // installed packages.
         composeHostStack: true,
+        composeServedPlatform: true,
+        composeInstalledPackages: true,
+        // A plugin this boot cannot compose does not take the whole check with
+        // it: it is named, and a sealed ledger of it is reported as not checked.
+        leaveOutUncomposable: true,
         // Connect the declared datasources as `os serve` does, so a declared
         // archive datasource is registered under its name.
         composeDeclaredDatasources: true,
@@ -233,6 +241,7 @@ export default class AuditVerify extends Command {
         await this.refuse(json, 'host_config_unloadable', unloadable);
         return;
       }
+      const notComposed = stack.composition.notComposed ?? [];
       const engine = stack.kernel.getService('objectql') as (IObjectQLEngine & VerifyOptions['engine']) | undefined;
       if (typeof engine?.getDriverForObject !== 'function' || typeof engine?.registry?.getAllObjects !== 'function') {
         await this.refuse(json, 'no_engine', 'No ObjectQL engine on this stack: the ledger cannot be read.');
@@ -341,13 +350,14 @@ export default class AuditVerify extends Command {
 
       if (json) {
         reads.notice(true);
-        await emitJson({ database: stack.dbLabel, report, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
+        await emitJson({ database: stack.dbLabel, report, notComposed, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
         if (!report.ok) this.exit(exitCodeOf(report));
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       reads.notice(false);
+      for (const line of notComposed) printWarning(`Not composed for this check. ${line}`);
       this.render(report);
       if (out !== undefined) {
         printSuccess(`Proof bundle written to ${out}. Check it offline with: os audit verify --bundle ${flags.out} --trusted-key <fingerprint>`);
@@ -513,8 +523,9 @@ export default class AuditVerify extends Command {
           ? `NOT checked: ${report.unchecked.join(', ')}. The run that wrote this bundle found signed checkpoints of each and no ` +
               'declaration of the object, so the bundle holds none of its records.'
           : `NOT checked: ${report.unchecked.join(', ')}. The database holds signed checkpoints of each, and nothing this run ` +
-              'composed declares the object, so none of its rows was read. Its plugin was removed, its licence lapsed, or the ' +
-              'plugin is not in the `plugins` of the host config. Run the check where the stack declares it.',
+              'composed declares the object, so none of its rows was read. Its plugin was removed, its licence lapsed, its ' +
+              'installed package was not found or did not load, or it is one this run says it did not compose. Run the ' +
+              'check where the stack declares the object.',
       );
     }
     console.log('');

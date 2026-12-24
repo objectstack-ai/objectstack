@@ -1330,6 +1330,12 @@ export interface SchemaMigrationComposition {
    */
   notes: string[];
   /**
+   * One line per plugin this boot left out because it cannot compose it, when
+   * the caller asked for that instead of a refusal (`leaveOutUncomposable`).
+   * Absent when it left none out.
+   */
+  notComposed?: string[];
+  /**
    * The boundary of what this plan examined (#13028) — `null` until the boot
    * has started and {@link measureComposedCoverage} has run, and `null`
    * forever on a boot that composed nothing, so an artifact-less, config-less
@@ -1419,6 +1425,25 @@ function pluginName(p: unknown): string | undefined {
 function hardDependencies(p: unknown): string[] {
   const deps = (p as { dependencies?: unknown } | null | undefined)?.dependencies;
   return Array.isArray(deps) ? deps.filter((d): d is string => typeof d === 'string') : [];
+}
+
+/**
+ * Take out of a composition every plugin with a hard dependency nothing on the
+ * boot supplies, and every plugin that depends on one taken out, each named in
+ * `notComposed`. The kernel refuses to order any of them, so with this the boot
+ * examines the rest where it would otherwise examine nothing.
+ */
+export function leaveOutUnorderable(composition: SchemaMigrationComposition, others: readonly unknown[]): void {
+  for (;;) {
+    const names = new Set([...others, ...composition.plugins].map(pluginName));
+    const index = composition.plugins.findIndex((p) => hardDependencies(p).some((d) => !names.has(d)));
+    if (index === -1) return;
+    const [plugin] = composition.plugins.splice(index, 1);
+    const missing = hardDependencies(plugin).filter((d) => !names.has(d));
+    (composition.notComposed ??= []).push(
+      `Plugin '${pluginName(plugin) ?? '(unnamed plugin)'}': it depends on ${missing.map((d) => `'${d}'`).join(', ')}, which this boot does not run.`,
+    );
+  }
 }
 
 /**
@@ -1586,7 +1611,12 @@ export async function buildSchemaMigrationPlugins(opts: {
    * a provider is composed only when a composed plugin hard-depends on it
    * (#21732), as before.
    */
-  servedPlatform?: { artifactRequires?: readonly string[]; artifactStack?: object };
+  servedPlatform?: {
+    artifactRequires?: readonly string[];
+    artifactStack?: object;
+    /** List an AI plugin only `os serve` would mount as not composed, instead of refusing the config. */
+    leaveOutAutoInjectedAi?: boolean;
+  };
   /**
    * [#44895] Also register the packages installed on the running deployment
    * (the install-local ledger), as the served boot does on `kernel:ready`, and
@@ -1618,6 +1648,7 @@ export async function buildSchemaMigrationPlugins(opts: {
   const lifecycle = createDeclarationBootLifecycle();
   const plugins: unknown[] = [writeGuard.plugin];
   const notes: string[] = [];
+  const notComposed: string[] = [];
   let hostConfigLoaded = false;
   let hostConfigError: string | null = null;
   // [#22580] Whether this set mirrors the served boot — set below where each
@@ -1771,6 +1802,7 @@ export async function buildSchemaMigrationPlugins(opts: {
         ...(opts.servedPlatform.artifactStack !== undefined
           ? { artifactStack: opts.servedPlatform.artifactStack }
           : {}),
+        leaveOutAutoInjectedAi: opts.servedPlatform.leaveOutAutoInjectedAi === true,
         packageRoot: hostConfigPath ? path.dirname(hostConfigPath) : cwd,
         ...(opts.serveFlags ? { serveFlags: opts.serveFlags } : {}),
       });
@@ -1780,6 +1812,7 @@ export async function buildSchemaMigrationPlugins(opts: {
       plugins.splice(1, 0, ...served.authFamily);
       plugins.push(...served.plugins);
       notes.push(...served.notes);
+      notComposed.push(...served.notComposed);
       // [#22580] The stack this boot read, and what `serve` mounts around it:
       // the set the boot-parity pin holds equal to `serve`'s.
       if (hostConfigPath || hasArtifactApp) servedBoot = { mirrored: true };
@@ -1829,6 +1862,7 @@ export async function buildSchemaMigrationPlugins(opts: {
   return {
     plugins, hostConfigPath, hostConfigLoaded, hostConfigError, servedBoot,
     notes, coverage: null, writeGuard, lifecycle,
+    ...(notComposed.length > 0 ? { notComposed } : {}),
     ...(securityPlugin ? { securityPlugin } : {}),
     ...(installedPackages ? { installedPackages } : {}),
   };
@@ -1988,6 +2022,8 @@ async function composeServedPlatform(input: {
   artifactRequires?: readonly string[];
   /** The standalone stack's result, which `serve` lays over a non-host config before it reads the items. */
   artifactStack?: object;
+  /** List the AI plugin this boot does not compose in `notComposed`, instead of refusing the config. */
+  leaveOutAutoInjectedAi: boolean;
   packageRoot: string;
   /**
    * `serve`'s flags as the command was given them: `--dev` is a development
@@ -1996,7 +2032,7 @@ async function composeServedPlatform(input: {
    * plugin's `sys_audit_log`) where `os dev` does, without `NODE_ENV`.
    */
   serveFlags?: { readonly dev?: boolean; readonly preset?: string };
-}): Promise<{ authFamily: unknown[]; plugins: unknown[]; notes: string[] }> {
+}): Promise<{ authFamily: unknown[]; plugins: unknown[]; notes: string[]; notComposed: string[] }> {
   const { CAPABILITY_PROVIDERS, providesCapability, resolveServedCapabilities, stackItemCapabilities } = await import('@objectstack/core');
   const config = input.config ?? {};
   // `serve`'s `requires` — the rule {@link composeAuthGatedSecurity} states.
@@ -2004,6 +2040,7 @@ async function composeServedPlatform(input: {
     ? input.artifactRequires.filter((t): t is string => typeof t === 'string')
     : stackDeclaredCapabilities(config);
   const notes: string[] = [];
+  const notComposed: string[] = [];
 
   const declaredTiers = resolveStackCollection(config, 'tiers').filter((t): t is string => typeof t === 'string');
 
@@ -2025,7 +2062,8 @@ async function composeServedPlatform(input: {
     hostDeclaresDependency: (pkg) => isDeclaredByHost(pkg, input.packageRoot),
   });
   if (aiLoad !== 'off' && !mountsAiServicePlugin([...input.basePlugins, ...input.hostPlugins, ...input.composed])) {
-    throw new Error(describeAiAutoInjectRefusal(aiLoad));
+    if (!input.leaveOutAutoInjectedAi) throw new Error(describeAiAutoInjectRefusal(aiLoad));
+    notComposed.push('The AI plugin, which `os serve` adds for this config: mount it in `plugins` to have it composed here.');
   }
 
   // ── `serve` 5d — the auth family, behind its auth gate ──────────────────
@@ -2132,7 +2170,7 @@ async function composeServedPlatform(input: {
       + 'for their declarations only: init runs; start and every lifecycle hook do not.',
     );
   }
-  return { authFamily, plugins, notes };
+  return { authFamily, plugins, notes, notComposed };
 }
 
 /**
