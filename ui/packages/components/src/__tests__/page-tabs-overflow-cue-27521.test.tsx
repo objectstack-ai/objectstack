@@ -60,6 +60,18 @@ describe('page:tabs — the strip scrolls and cues its hidden edge (objectstack#
     expect(el.dataset.overflow).toBe('start');
   });
 
+  it('reads the same in a right-to-left page, where `scrollLeft` counts down from zero (objectstack#44399)', () => {
+    const el = strip();
+    layOut(el, 1269, 1088);
+    act(() => scrollTo(el, -80));
+    expect(el.dataset.overflow).toBe('both');
+    act(() => scrollTo(el, -181));
+    expect(el.dataset.overflow).toBe('start');
+    // The faded edge changes sides with the page.
+    expect(el.className).toContain('rtl:data-[overflow=end]:[mask-image:linear-gradient(to_left,');
+    expect(el.className).toContain('rtl:data-[overflow=start]:[mask-image:linear-gradient(to_right,');
+  });
+
   it('CONTROL: a strip that fits reads none', () => {
     const el = strip();
     layOut(el, 600, 1088);

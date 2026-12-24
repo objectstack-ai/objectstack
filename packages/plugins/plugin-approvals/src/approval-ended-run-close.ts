@@ -43,10 +43,10 @@ export interface EndedRunCloseHost {
   abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<boolean>;
 }
 
-/** What {@link closeReturnedRequestForEndedRun} needs beside the close: the run's newest request. */
+/** What {@link closeReturnedRequestForEndedRun} needs beside the close: the requests in the revise window. */
 export interface EndedReviseWindowHost {
-  /** The newest request `runId` opened, read as the system; `undefined` when there is none. */
-  readLatestRequestOfRun(runId: string): Promise<any | undefined>;
+  /** The run's `returned` requests that no later request supersedes (`superseded.ts`), read as the system. */
+  readRequestsInReviseWindow(runId: string): Promise<any[]>;
   /** The dead-run sweep's close (`ApprovalService.abandonForDeadRun`); whether it closed the request. */
   abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<boolean>;
 }
@@ -67,24 +67,28 @@ export async function closeRequestForEndedRun(
  * fails or cancels its run while the run stands in the revise window
  * (ADR-0044). Called by the revise node's `onSuspensionReleased`. The pause
  * carries no request id (its correlation names the node), so the request is
- * the run's newest: the one the send-back returned, since a resubmit consumes
- * the pause before it opens the next round. It is closed exactly as the
- * dead-run sweep closes a request of a dead run, and as the sweep's own
- * revise-window arm closes it where no release is told: the record put back,
- * save what another approval that opened on it since holds ([#43144]).
+ * the run's `returned` one that nothing supersedes, by the rule the doors ask
+ * (`superseded.ts`): a resubmitted round is superseded by the next one, and a
+ * parallel branch's request, newer on the run, supersedes nothing (#42869). It
+ * is closed exactly as the dead-run sweep closes a request of a dead run, and
+ * as the sweep's own revise-window arm closes it where no release is told: the
+ * record put back, save what another approval that opened on it since holds
+ * ([#43144]).
  *
- * Nothing is written, and the answer says why, where:
- *  - `none`: the run opened no request;
- *  - `closed`: its newest request is no longer `returned` — a recall from the
- *    window writes `recalled` before it cancels the run, and that act owns it;
- *  - `moved`: another action moved it after this read it.
+ * Every such request is closed. Nothing is written, and the answer says why, where:
+ *  - `none`: no such request is there: a recall from the window writes
+ *    `recalled` before it cancels the run, and that act owns it;
+ *  - `moved`: another action moved each of them after this read them.
  */
 export async function closeReturnedRequestForEndedRun(
   host: EndedReviseWindowHost,
   input: { runId: string; runStatus: EndedRunStatus },
-): Promise<Exclude<EndedRunCloseAnswer, 'other-run'>> {
-  const raw = await host.readLatestRequestOfRun(input.runId);
-  if (!raw) return 'none';
-  if (raw.status !== 'returned') return 'closed';
-  return await host.abandonForDeadRun(raw, input.runId, input.runStatus) ? 'closed-now' : 'moved';
+): Promise<Extract<EndedRunCloseAnswer, 'closed-now' | 'moved' | 'none'>> {
+  const waiting = await host.readRequestsInReviseWindow(input.runId);
+  let closed = false;
+  for (const raw of waiting) {
+    if (await host.abandonForDeadRun(raw, input.runId, input.runStatus)) closed = true;
+  }
+  if (closed) return 'closed-now';
+  return waiting.length > 0 ? 'moved' : 'none';
 }

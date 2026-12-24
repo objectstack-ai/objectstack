@@ -525,7 +525,7 @@ export const ptBR: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Usa o endpoint /compat, então o modelo é escrito como provider/model (por exemplo openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). Observação: alibaba/qwen* NÃO é compatível com o Cloudflare /compat — use o provedor DashScope para o Qwen.',
+          description: 'Usa o endpoint /compat, então o modelo é escrito como provider/model (por exemplo openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Observação: alibaba/qwen* NÃO é compatível com o Cloudflare /compat — use o provedor DashScope para o Qwen.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
