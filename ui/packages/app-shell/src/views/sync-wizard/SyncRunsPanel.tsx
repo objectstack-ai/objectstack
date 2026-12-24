@@ -24,8 +24,8 @@ interface Run {
 const RUNNING_POLL_MS = 3000;
 
 const MARK = {
-  completed: [CircleCheck, 'text-emerald-600', 'engine.studio.sync.completed'],
-  degraded: [CircleAlert, 'text-amber-600', 'engine.studio.sync.degraded'],
+  completed: [CircleCheck, 'text-success', 'engine.studio.sync.completed'],
+  degraded: [CircleAlert, 'text-warning', 'engine.studio.sync.degraded'],
   failed: [CircleX, 'text-destructive', 'engine.studio.sync.failed'],
   running: [Loader2, 'text-primary', 'engine.studio.sync.running'],
 } as const;
@@ -142,8 +142,8 @@ export function SyncRunsPanel({ objectName, locale }: { objectName: string; loca
         {unscheduled}
         {last.failure && <p className="mt-2 text-sm text-destructive">{failure(last)}</p>}
         <dl className={`mt-4 grid grid-cols-3 gap-4 ${last.skipped_null_watermark ? 'sm:grid-cols-6' : 'sm:grid-cols-5'}`}>
-          {COUNTS.map(([k, c]) => <div key={k}><dt className="text-xs text-muted-foreground">{t(k, locale)}</dt><dd className="text-xl font-semibold tabular-nums">{last[c] ?? 0}</dd></div>)}
-          {!!last.skipped_null_watermark && <div><dt className="text-xs text-muted-foreground">{t('engine.studio.sync.skipped', locale)}</dt><dd className="text-xl font-semibold tabular-nums text-amber-600">{last.skipped_null_watermark}</dd></div>}
+          {COUNTS.map(([k, c]) => <div key={k}><dt className="text-xs text-muted-foreground">{t(k, locale)}</dt><dd className="text-2xl font-semibold tabular-nums">{last[c] ?? 0}</dd></div>)}
+          {!!last.skipped_null_watermark && <div><dt className="text-xs text-muted-foreground">{t('engine.studio.sync.skipped', locale)}</dt><dd className="text-2xl font-semibold tabular-nums text-warning">{last.skipped_null_watermark}</dd></div>}
         </dl>
         {notes(last) && <p className="mt-2 text-sm text-muted-foreground">{notes(last)}</p>}
       </section>

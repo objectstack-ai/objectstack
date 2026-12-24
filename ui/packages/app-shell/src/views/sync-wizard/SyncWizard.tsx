@@ -216,7 +216,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
           <ol className="flex items-center gap-2 pt-2 text-xs sm:gap-3 sm:text-sm">
             {steps.map((text, i) => (
               <li key={text} aria-current={i === step ? 'step' : undefined} className={cn('flex items-center gap-1.5', i === step ? 'font-medium text-foreground' : 'text-muted-foreground')}>
-                <span className={cn('flex h-5 w-5 items-center justify-center rounded-full border text-[11px]', i === step && 'border-primary bg-primary text-primary-foreground', i < step && 'border-primary text-primary')}>
+                <span className={cn('flex h-5 w-5 items-center justify-center rounded-full border text-2xs', i === step && 'border-primary bg-primary text-primary-foreground', i < step && 'border-primary text-primary')}>
                   {i < step ? <Check className="h-3 w-3" /> : i + 1}
                 </span>
                 {text}
@@ -264,7 +264,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
               </div>}
               {table && !proposal && !error && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t('engine.studio.sync.reading', locale)}</p>}
               {proposal && (
-                <p className={cn('rounded-md p-3 text-sm', possible ? 'bg-muted/60 text-muted-foreground' : 'border border-amber-500/40 bg-amber-500/10')}>
+                <p className={cn('rounded-md p-3 text-sm', possible ? 'bg-muted/60 text-muted-foreground' : 'border border-warning/40 bg-warning-subtle text-warning-subtle-foreground')}>
                   {!possible ? t('engine.studio.sync.cannot', locale)
                     : !proposal.keyColumn || !watermark ? t('engine.studio.sync.pickNext', locale)
                       : proposal.full ? t('engine.studio.sync.readyFull', locale)
@@ -305,7 +305,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                     return (
                       <div key={f.column} className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem]">
                         <Checkbox checked={f.include || needed} disabled={needed} onCheckedChange={(v) => set({ include: v === true })} aria-label={f.remote} />
-                        <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 font-sans text-[11px] text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
+                        <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 font-sans text-2xs text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
                         <Input className="order-last col-span-2 col-start-2 h-10 sm:order-none sm:col-span-1 sm:col-start-auto sm:h-8" value={f.label} disabled={!f.include && !needed} onChange={(e) => set({ label: e.target.value })} aria-label={`${t('engine.studio.sync.colName', locale)}: ${f.remote}`} />
                         <span className="text-xs text-muted-foreground">{t(`engine.fieldType.${f.type}`, locale)}</span>
                       </div>
@@ -348,7 +348,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
 }
 
 function Warn({ children }: { children: React.ReactNode }) {
-  return <p className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />{children}</p>;
+  return <p className="flex gap-2 rounded-md border border-warning/40 bg-warning-subtle text-warning-subtle-foreground p-3 text-sm"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{children}</p>;
 }
 
 /** One of the table's columns, or `null` while none is chosen. */
