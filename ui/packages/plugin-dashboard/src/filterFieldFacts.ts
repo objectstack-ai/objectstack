@@ -31,10 +31,11 @@
  * lowering follow the type of the field it is bound to
  * ({@link settleUntypedFilters}).
  *
- * A declared `select` with no options of its own offers the bound field's. When
- * it is bound to a dotted path (`account.region`), that field belongs to a
- * related object, so the definitions along the path are read as well
- * ({@link relatedOptionPaths}).
+ * A declared `select` / `lookup` may be bound to a dotted path
+ * (`account.region`). That field belongs to a related object, so the
+ * definitions along the path are read as well ({@link relatedOptionPaths}): for
+ * the lowering above, and for the options of a `select` that declares none,
+ * which offers the bound field's.
  */
 
 import { useEffect, useState } from 'react';
@@ -163,8 +164,10 @@ async function readRelatedFacts(
         fields = fieldDefinitions(await getObjectSchema(target));
       } catch (error) {
         console.warn(
-          `[dashboard-filters] the options of "${path}" are not offered: reading object "${target}" failed: ` +
-            `${describeError(error)}. Declare the filter's options, or optionsFrom.`,
+          `[dashboard-filters] a filter on "${path}" is sent as = / $in without the field's definition: reading ` +
+            `object "${target}" failed: ${describeError(error)}. If that field holds several values (multiple: true, ` +
+            `multiselect), the server refuses the query. A select that declares neither options nor optionsFrom ` +
+            `offers none.`,
         );
         return;
       }
@@ -408,7 +411,7 @@ function factIn(facts: FilterFieldFacts | undefined, field: string): FilterField
   return Object.prototype.hasOwnProperty.call(facts.fields, field) ? facts.fields[field] : undefined;
 }
 
-/** {@link factIn}, or what was read at the end of a dotted path: what a declared select reads. */
+/** {@link factIn}, or what was read at the end of a dotted path: what a declared select or lookup reads. */
 function selectFactIn(facts: FilterFieldFacts | undefined, field: string): FilterFieldFact | undefined {
   const own = factIn(facts, field);
   if (own || facts?.status !== 'ready' || !facts.related) return own;
@@ -421,12 +424,15 @@ function borrowsOptions(def: DashboardFilterDef): boolean {
 }
 
 /**
- * The dotted paths whose options the filters need: every one a declared
- * `select` with no option source is bound to. No other filter reads a related
- * object's definition, so a dashboard without such a filter asks for none.
+ * The dotted paths whose definition the filters need: every one a declared
+ * `select` or `lookup` is bound to, whatever its option source. The definition
+ * says whether the related field holds several values, which decides the
+ * lowering ({@link jsonColumnOperatorsFor}), and carries the options a `select`
+ * without its own offers. No other filter reads a related object's definition,
+ * so a dashboard without such a filter asks for none.
  */
 export function relatedOptionPaths(defs: DashboardFilterDef[], sites: readonly FilterFieldSite[]): string[] {
-  return defs.filter(borrowsOptions).flatMap((def) =>
+  return defs.filter((def) => def.type === 'select' || def.type === 'lookup').flatMap((def) =>
     sites.flatMap(({ widget }) => {
       const field = boundFieldOf(widget, def);
       return field?.includes('.') ? [field] : [];

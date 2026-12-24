@@ -12,17 +12,18 @@ import { parseFilterAST } from '@objectstack/spec/browser-safe';
 import type { FilterCondition } from '@objectstack/spec/data';
 import type { useSafeFieldLabel } from '@object-ui/react';
 import { buildCategoryOrder, buildCategoryRank, isExpandableFieldType, referencedRecordTitle } from '@object-ui/core';
-import { useDisplayLocale } from '@object-ui/i18n';
+import { useDisplayLocale, useLocalization } from '@object-ui/i18n';
 import type { GridCellFieldLike } from './cellRendererResolution';
 import { temporalCellFaceOf, type TemporalCellFace } from './temporalCellFace';
 import {
   useGroupedDataInOptionOrder, usableGroupingFields,
-  type GroupAggregationConfig, type GroupOptionRanks, type ServerGroupSource, type TemporalAggregateFaces,
+  serverSummaryOf, type AggregationLabeller, type GroupAggregationConfig, type GroupOptionRanks, type ServerGroupSource, type TemporalAggregateFaces,
 } from './useGroupedData';
 import {
   groupSearchOf, useServerGroupHeaders, useServerGroupRows, type ServerGroupHeaders, type ServerGroupLeaf, type ServerGroupRowsPage,
 } from './useServerGrouping';
 import { useLookupTargetDefs } from './lookupGroupTargets';
+import { groupFigureLabel, useSummaryTranslation, type GroupFigure } from './useColumnSummary';
 import { normalizeColumns } from './objectGridColumns';
 import { withGroupingLevelText, type GroupingLevelText } from './objectGridGroupingText';
 import { honestGroupAggregations, honestGroupAggregationsByDepth } from './recordCurrencyAggregates';
@@ -394,6 +395,33 @@ export function useObjectGridGrouping({
     const { temporal } = JSON.parse(groupAggregationKey) as { temporal: Array<[string, TemporalCellFace]> };
     return temporal.length > 0 ? { faces: new Map(temporal), locale: displayLocale } : undefined;
   }, [groupAggregationKey, displayLocale]);
+  // #42846 — each figure's text is made here, where its column is known, by the
+  // column footer's own formatter and with the footer's own words; `GroupRow`
+  // draws it as it is. The column contributes its `type` alone, as it does to
+  // the footer, so the text is keyed on that and not on `schema.columns`,
+  // which a host rebuilds every render.
+  const aggregatedColumnTypeKey = JSON.stringify(
+    (normalizeColumns(schema.columns) ?? []).flatMap((c: string | ListColumn) => (
+      typeof c === 'object' && c !== null && c.type && schema.aggregations?.some((agg) => agg?.field === c.field)
+        ? [[c.field, c.type]]
+        : [])),
+  );
+  const { currency: tenantCurrency } = useLocalization();
+  const { t: summaryT } = useSummaryTranslation();
+  const labelAggregation = React.useMemo((): AggregationLabeller => {
+    const columnTypes = new Map(JSON.parse(aggregatedColumnTypeKey) as Array<[string, NonNullable<ListColumn['type']>]>);
+    return ({ field, type, value, display }, keyValues, rows) => groupFigureLabel({
+      type: serverSummaryOf(type) ?? type,
+      value,
+      display,
+      field,
+      column: { type: columnTypes.get(field) },
+      meta: objectFields?.[field] as GroupFigure['meta'],
+      temporal: !!temporalAggregates?.faces.has(field),
+      rows,
+      keyValues,
+    }, { t: summaryT, tenantCurrency, displayLocale });
+  }, [aggregatedColumnTypeKey, objectFields, temporalAggregates, summaryT, tenantCurrency, displayLocale]);
   const groupHeaders = useServerGroupHeaders({
     enabled: serverGroupedFetch && !objectTypesPending && groupRowQuery !== null && !groupWhere.error,
     dataSource,
@@ -450,6 +478,7 @@ export function useObjectGridGrouping({
     groupOptionRanks,
     temporalAggregates,
     groupAggregationsByDepth,
+    labelAggregation,
   );
 
   // Reset grouped pagination to page 1 whenever the grouping config, page size

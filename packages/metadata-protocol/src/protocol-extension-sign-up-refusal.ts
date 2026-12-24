@@ -38,6 +38,9 @@
  *  6. An owner field declared again beyond its display properties, whether or
  *     not that would stop a sign-up: the verdict and the sentence are
  *     {@link judgeRedeclaredOwnerFields}'s.
+ *  7. A validation rule that refuses the row the library writes, when all it
+ *     reads is the same on every new row: fields this package adds, with a
+ *     fixed default or none. It is run by the insert path's own rule check.
  *
  * ## What is a warning instead
  *
@@ -49,18 +52,23 @@
  *    still overwrites.
  *  - A condition or a default that cannot be evaluated here. It may read
  *    something only a running server has.
+ *  - A validation rule that refuses the row and reads what differs from one new
+ *    row to the next: a column of the object, such as `email`, a record a field
+ *    points to, the person signed in, the time, or a field another package may
+ *    add. It may be there to decide who may sign up. So is one of a package
+ *    with a `beforeInsert` hook, which may fill what the rule reads.
  *
  * ## The emptiness and value rules are not restated
  *
  * Emptiness is `@objectstack/core`'s (`isMissing`, `isEmptyForRequired`), and a
  * default is judged by the insert path's own value rules, handed in by the door
- * ({@link SignUpRefusalSubject.checkValues}): `@objectstack/objectql` depends on
- * this package, so it cannot be imported here. Predicates run on the engine the
+ * ({@link SignUpRefusalSubject.checkValues}, and
+ * {@link SignUpRefusalSubject.checkRules} for the rules): `@objectstack/objectql`
+ * depends on this package, so it cannot be imported here. Predicates run on the engine the
  * write path runs them on.
  *
- * Not judged here: a validation rule (`validations`), a default that only a
- * neighbouring package breaks, and what code registers at start. Those take a
- * server, and the boot tries them there.
+ * Not judged here: what only two packages do together, and what code registers
+ * at start. Those take a server, and the boot tries them there.
  *
  * Pure: no I/O, no throw.
  */
@@ -74,10 +82,12 @@ import {
     isNowDefaultToken,
     type ValueShapeFieldDef,
 } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 import {
     judgeRedeclaredOwnerFields,
     type ObjectOwnerDeclaration,
 } from './protocol-extension-redeclared-owner-field.js';
+import { extensionDefaultVaries, readsOfValidationRule } from './protocol-extension-sign-up-reads.js';
 
 /** The `managedBy` of an object whose rows the sign-in library writes. */
 const SIGN_IN_LIBRARY = 'better-auth';
@@ -89,7 +99,8 @@ export type ExtensionSignUpRule =
     | 'default-refused'
     | 'not-null'
     | 'unique'
-    | 'redeclared-owner-field';
+    | 'redeclared-owner-field'
+    | 'validation';
 
 /** One refused setting of an extension of the sign-in library's tables, or one that may stop its writes. */
 export interface ExtensionSignUpFinding {
@@ -129,6 +140,13 @@ export interface SignUpRefusalSubject {
      * `@objectstack/objectql`. Throws when it refuses one.
      */
     checkValues: (schema: { fields: Record<string, any> }, row: Record<string, unknown>) => void;
+    /**
+     * The insert path's verdict of an object's validation rules on a new row:
+     * `evaluateValidationRules` of `@objectstack/objectql`. Throws when an
+     * `error` rule refuses it. `undefined` ⇒ rule 7 is not judged: only the
+     * boot says so, because it tries the rules on the running server.
+     */
+    checkRules: ((schema: { fields: Record<string, any>; validations: unknown[] }, row: Record<string, unknown>, mode: 'insert') => unknown) | undefined;
     /** Prefix of every reported path, e.g. `packages[1].manifest.`. */
     at?: string;
 }
@@ -283,12 +301,30 @@ function holds(condition: unknown, record: Record<string, unknown>): { value: bo
     return result.ok ? { value: result.value === true } : { reason: firstLine(result.error.message) };
 }
 
+/** The columns the engine stamps on an insert, whoever declares them. */
+const STAMPED: ReadonlySet<string> = new Set(Object.values(SystemFieldName));
+
+/** `field` without its conditions, which the rule check would judge too: rules 1 and 2 speak of those. */
+function withoutConditions(field: Record<string, unknown>): Record<string, unknown> {
+    const { requiredWhen: _requiredWhen, visibleWhen: _visibleWhen, ...rest } = field;
+    if (!Array.isArray(rest.options)) return rest;
+    return {
+        ...rest,
+        options: rest.options.map((option) => {
+            if (!isRecord(option)) return option;
+            const { visibleWhen: _optionVisibleWhen, ...kept } = option;
+            return kept;
+        }),
+    };
+}
+
 /** Everything one package adds to one managed object. */
 interface ExtendedObject {
     name: string;
     owner: ObjectOwnerDeclaration;
     fields: Array<{ name: string; path: string; body: Record<string, unknown> }>;
     indexes: Array<{ path: string; body: Record<string, unknown> }>;
+    validations: Array<{ path: string; body: Record<string, unknown> }>;
 }
 
 /** The package's extensions of managed objects, one entry per object: two entries of one package on one object are one row. */
@@ -300,12 +336,15 @@ function extendedObjects(subject: SignUpRefusalSubject): ExtendedObject[] {
         if (!isRecord(ext) || typeof ext.extend !== 'string') return;
         const owner = subject.ownerOf(ext.extend);
         if (!owner || !isRecord(owner.definition) || owner.definition.managedBy !== SIGN_IN_LIBRARY) return;
-        const target = byName.get(ext.extend) ?? { name: ext.extend, owner, fields: [], indexes: [] };
+        const target = byName.get(ext.extend) ?? { name: ext.extend, owner, fields: [], indexes: [], validations: [] };
         byName.set(ext.extend, target);
         const here = `${at}objectExtensions[${i}]`;
         for (const [name, body] of Object.entries(fieldsOf(ext))) target.fields.push({ name, path: `${here}.fields.${name}`, body });
         if (Array.isArray(ext.indexes)) {
             ext.indexes.forEach((body, n) => { if (isRecord(body)) target.indexes.push({ path: `${here}.indexes[${n}]`, body }); });
+        }
+        if (Array.isArray(ext.validations)) {
+            ext.validations.forEach((body, n) => { if (isRecord(body)) target.validations.push({ path: `${here}.validations[${n}]`, body }); });
         }
     });
     return [...byName.values()];
@@ -466,6 +505,42 @@ export function judgeExtensionSignUp(subject: SignUpRefusalSubject): ExtensionSi
                     + 'that differs for each row, or make the index not unique. Every new row the sign-in library creates has the same '
                     + `value in ${key.length > 1 ? 'all of them' : 'it'}, so after the first one ${stops}.`,
             });
+        }
+
+        // ── 7. A validation rule that refuses every new row ────────────
+        if (subject.checkRules === undefined || target.validations.length === 0) continue;
+        const fields = Object.fromEntries([...Object.entries(ownerFields), ...added.map((f) => [f.name, f.body] as const)]
+            .map(([name, body]) => [name, withoutConditions(body)]));
+        const sameOnEveryRow = (name: string, seen: ReadonlySet<string> = new Set()): boolean => {
+            // The library may write any column of the object. A field this package does not add may be another's.
+            if (STAMPED.has(name) || name in ownerFields) return false;
+            const declaring = values[name]?.kind === 'unknown' ? [] : added.filter((f) => f.name === name);
+            return declaring.length > 0 && declaring.every((f) => !extensionDefaultVaries(name, f.body, sameOnEveryRow, seen));
+        };
+        for (const { path, body } of target.validations) {
+            let why: string | undefined;
+            try {
+                subject.checkRules({ fields, validations: [body] }, { ...record }, 'insert');
+            } catch (err) {
+                why = firstLine((err as Error)?.message ?? err).replace(/\.$/, '');
+            }
+            if (why === undefined) continue;
+            const reads = readsOfValidationRule(body);
+            const varies = [...[...reads.fields].filter((name) => !sameOnEveryRow(name)).map((name) => `'${name}'`), ...reads.others];
+            const rule = `Extension validation rule ${typeof body.name === 'string' ? `'${body.name}'` : 'without a name'} on object '${object}'${from}`;
+            const finding = (message: string): ExtensionSignUpFinding =>
+                ({ path, rule: 'validation', object, field: undefined, index: undefined, packageId, message });
+            if (varies.length > 0) {
+                warnings.push(finding(`${rule} refuses the row tried for a new '${object}' (${why}). It depends on ${varies.join(', ')}, so it may `
+                    + `refuse only some rows, and this is not refused. If it refuses all of them, ${stops}.`));
+            } else if (hook !== undefined && reads.fields.size > 0) {
+                warnings.push(finding(`${rule} refuses a new '${object}' row (${why}). The package's own hook '${hook}' runs before the row is `
+                    + `created, so this is not refused, but if the hook does not change what the rule reads, ${stops}.`));
+            } else {
+                refusals.push(finding(`${rule} refuses every new '${object}' row (${why}): change it so that it accepts a row with only the `
+                    + `defaults of your fields, or give the field it reads a default it accepts. The sign-in library creates every '${object}' `
+                    + `row without your fields, so ${stops}.`));
+            }
         }
     }
     return { refusals, warnings };
