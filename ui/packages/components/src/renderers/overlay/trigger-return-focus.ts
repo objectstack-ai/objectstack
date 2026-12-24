@@ -7,8 +7,9 @@
  */
 
 /**
- * Where focus goes when an authored `dialog`, `sheet` or `alert-dialog`
- * closes: back to the control that opened it.
+ * Where focus goes when an authored `dialog`, `sheet` or `alert-dialog`, or
+ * any bottom drawer (`custom/focused-drawer-content.tsx`), closes: back to the
+ * control that opened it.
  *
  * Radix cancels the browser's own return of focus and focuses the trigger
  * element it was given a ref to. An authored trigger is a `SchemaRenderer`,
@@ -48,11 +49,21 @@ function takeFocus(element: HTMLElement): boolean {
   return element.ownerDocument.activeElement === element;
 }
 
+/**
+ * A menu closes as its item opens the overlay, so the item is gone when the
+ * overlay closes. The opener is the menu's own trigger, which the menu names in
+ * `aria-labelledby`; a submenu's trigger is an item of the menu around it.
+ */
+function outOfMenu(control: HTMLElement): HTMLElement {
+  const menu = control.closest('[role="menu"]');
+  const trigger = control.ownerDocument.getElementById(menu?.getAttribute('aria-labelledby') ?? '');
+  return trigger && !menu?.contains(trigger) ? outOfMenu(trigger) : control;
+}
+
 /** The trigger that names this content, or the control inside it that holds focus; else whatever holds focus on the page. */
-function findOpener(content: HTMLElement): HTMLElement | null {
+function findOpener(content: HTMLElement, active: HTMLElement | null): HTMLElement | null {
   const doc = content.ownerDocument;
-  const active = doc.activeElement as HTMLElement | null;
-  const held = active && active !== doc.body && active !== doc.documentElement && !content.contains(active) ? active : null;
+  const held = active && active !== doc.body && active !== doc.documentElement && !content.contains(active) ? outOfMenu(active) : null;
   const trigger = content.id ? doc.querySelector<HTMLElement>(`[aria-controls="${content.id}"]`) : null;
   if (!trigger || (held && trigger.contains(held))) return held;
   // A trigger that only wraps its controls (a `flex` of two buttons) takes no focus itself.
@@ -73,10 +84,11 @@ function focusNeighbour({ scopes, neighbours }: Opening): void {
   }
 }
 
-function rememberOpener(content: HTMLElement | null): void {
+/** Reads the opener of the overlay this content belongs to. `active` is what held focus as the content was drawn. */
+export function rememberOpener(content: HTMLElement | null, active = document.activeElement as HTMLElement | null): void {
   // The same element attaches twice under StrictMode; the first reading stands.
   if (!content || openings.has(content)) return;
-  const opener = findOpener(content);
+  const opener = findOpener(content, active);
   if (!opener) return;
   const scopes: Element[] = [];
   for (let el = opener.parentElement; el && el !== el.ownerDocument.documentElement; el = el.parentElement) scopes.push(el);
@@ -90,7 +102,8 @@ function rememberOpener(content: HTMLElement | null): void {
   openings.set(content, { opener, scopes, neighbours: [...after, ...before] });
 }
 
-function returnFocus(event: Event): void {
+/** The `onCloseAutoFocus` of an overlay whose opener {@link rememberOpener} read. */
+export function returnFocus(event: Event): void {
   const opening = openings.get(event.target as Element);
   // No opener: the overlay opened by itself, and Radix's default stays.
   if (!opening) return;
@@ -105,4 +118,7 @@ function returnFocus(event: Event): void {
 }
 
 /** Spread on the content element of an overlay that has its own trigger. */
-export const triggerReturnFocus = { ref: rememberOpener, onCloseAutoFocus: returnFocus };
+export const triggerReturnFocus = {
+  ref: (content: HTMLElement | null) => rememberOpener(content),
+  onCloseAutoFocus: returnFocus,
+};

@@ -732,7 +732,9 @@ export const MappingSchema = lazySchema(() => strictObject({
         'Field of the source object the read windows are cut on: a `datetime`, a `date`, or a `number` '
         + 'field declaring `scale: 0` (and, as an integer, a `precision` of 15 digits or fewer). Its value '
         + 'must only grow — an update clock or a source-wide sequence, never a per-row version counter — '
-        + 'and a `fieldMapping` entry must copy it unchanged onto a target field of the same type',
+        + 'and a `fieldMapping` entry must copy it unchanged onto a target field of the same type. With '
+        + '`full: true` a value that never changes works too, such as the source\'s own integer key or a '
+        + 'creation date: every run reads the whole table, which is how it finds changes and deletes',
       ),
       start: z.union([z.string().min(1), z.number().int()]).describe(
         'The lowest watermark value a pull reads, where the first pull (and every `full` pull) starts: an '

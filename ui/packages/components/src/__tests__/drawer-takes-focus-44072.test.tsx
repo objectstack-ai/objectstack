@@ -27,6 +27,8 @@ import '../renderers/basic/text';
 import '../renderers/form/button';
 import '../renderers/form/input';
 import '../renderers/overlay/drawer';
+import { FocusedDrawerContent } from '../custom/focused-drawer-content';
+import { Drawer, DrawerTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui';
 
 afterEach(cleanup);
 
@@ -99,5 +101,130 @@ describe('an authored drawer and the keyboard (objectstack#44072)', () => {
   it('draws no outline around itself and keeps an authored class', async () => {
     const { drawer } = await openDrawer(userEvent.setup());
     expect(drawer).toHaveClass('outline-none', 'max-h-96');
+  });
+});
+
+describe('a bottom drawer drawn by a host (objectstack#44179)', () => {
+  const button = (name: string) => screen.getByRole('button', { name });
+  const drawer = (name: string) => screen.findByRole('dialog', { name });
+
+  /** By keyboard: the primitive's own drag reads a transform this environment does not compute. */
+  async function press(user: ReturnType<typeof userEvent.setup>, name: string) {
+    act(() => button(name).focus());
+    await user.keyboard('{Enter}');
+  }
+
+  /** Closes the drawer and ends its slide out, which no animation does here. */
+  async function escape(user: ReturnType<typeof userEvent.setup>, open: HTMLElement) {
+    await user.keyboard('{Escape}');
+    expect(open).toHaveAttribute('data-state', 'closed');
+    const slideOut = Object.assign(new Event('animationend'), { animationName: getComputedStyle(open).animationName });
+    act(() => { open.dispatchEvent(slideOut); });
+    await waitFor(() => expect(open).not.toBeInTheDocument());
+  }
+
+  /** A drawer with no trigger of its own: the host's button opens it. */
+  function Host({ title, opener, children }: { title: string; opener: (open: () => void) => React.ReactNode; children?: React.ReactNode }) {
+    const [open, setOpen] = React.useState(false);
+    return (
+      <>
+        {opener(() => setOpen(true))}
+        <Drawer open={open} onOpenChange={setOpen}>
+          <FocusedDrawerContent aria-describedby={undefined} data-testid={title} className="max-h-96">
+            <DrawerTitle>{title}</DrawerTitle>
+            {children}
+          </FocusedDrawerContent>
+        </Drawer>
+      </>
+    );
+  }
+  const plain = (label: string) => (open: () => void) => <button type="button" onClick={open}>{label}</button>;
+
+  it('takes the focus, keeps what the host puts on it, and gives the focus back to the button', async () => {
+    const user = userEvent.setup();
+    render(<><button type="button">Before</button><Host title="Panel" opener={plain('Open')}><input aria-label="Name" /></Host></>);
+    // Twice: the opener is read at each opening.
+    for (let round = 0; round < 2; round += 1) {
+      await press(user, 'Open');
+      const panel = await drawer('Panel');
+      await waitFor(() => expect(panel).toHaveFocus());
+      expect(panel).toHaveClass('outline-none', 'max-h-96');
+      expect(panel).toHaveAttribute('data-testid', 'Panel');
+      await escape(user, panel);
+      await waitFor(() => expect(button('Open')).toHaveFocus());
+    }
+  });
+
+  it('a control in it that focuses itself keeps the focus, and Escape still gives it back', async () => {
+    const user = userEvent.setup();
+    render(<Host title="Panel" opener={plain('Open')}><input aria-label="Name" autoFocus /><button type="button">Save</button></Host>);
+    await press(user, 'Open');
+    const panel = await drawer('Panel');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(button('Save')).toHaveFocus();
+    await escape(user, panel);
+    await waitFor(() => expect(button('Open')).toHaveFocus());
+  });
+
+  it('the button that opened it is gone, so its neighbour has the focus', async () => {
+    const user = userEvent.setup();
+    const Rows = () => {
+      const [rows, setRows] = React.useState(['Row 1', 'Row 2', 'Row 3']);
+      return (
+        <>
+          <button type="button">Top</button>
+          <Host title="Panel" opener={(open) => <ul>{rows.map((row) => <li key={row}><button type="button" onClick={open}>{row}</button></li>)}</ul>}>
+            <button type="button" onClick={() => setRows(['Row 1', 'Row 3'])}>Delete</button>
+          </Host>
+        </>
+      );
+    };
+    render(<Rows />);
+    await press(user, 'Row 2');
+    const panel = await drawer('Panel');
+    await press(user, 'Delete');
+    await escape(user, panel);
+    await waitFor(() => expect(button('Row 3')).toHaveFocus());
+  });
+
+  it('opened from a menu item, it gives the focus back to the button of the menu', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Host
+          title="Panel"
+          opener={(open) => (
+            <DropdownMenu>
+              <DropdownMenuTrigger>More</DropdownMenuTrigger>
+              <DropdownMenuContent><DropdownMenuItem onSelect={open}>Edit</DropdownMenuItem></DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        />
+        <button type="button">Last</button>
+      </>,
+    );
+    await press(user, 'More');
+    await screen.findByRole('menuitem', { name: 'Edit' });
+    await user.keyboard('{Enter}');
+    const panel = await drawer('Panel');
+    await waitFor(() => expect(panel).toHaveFocus());
+    await escape(user, panel);
+    await waitFor(() => expect(button('More')).toHaveFocus());
+  });
+
+  it('opened from inside another drawer, each gives the focus back to its own button', async () => {
+    const user = userEvent.setup();
+    render(<Host title="Outer" opener={plain('Open')}><Host title="Inner" opener={plain('Pick')} /></Host>);
+    await press(user, 'Open');
+    const outer = await drawer('Outer');
+    await waitFor(() => expect(outer).toHaveFocus());
+    await press(user, 'Pick');
+    const inner = await drawer('Inner');
+    await waitFor(() => expect(inner).toHaveFocus());
+    await escape(user, inner);
+    await waitFor(() => expect(button('Pick')).toHaveFocus());
+    await escape(user, outer);
+    await waitFor(() => expect(button('Open')).toHaveFocus());
   });
 });

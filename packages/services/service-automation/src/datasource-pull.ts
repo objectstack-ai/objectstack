@@ -247,7 +247,7 @@ export async function pullDatasourceSource(
         ? artifact.upsertKey.filter((f): f is string => typeof f === 'string' && f.length > 0)
         : [];
     if (artifact.mode !== 'upsert' || matchFields.length === 0) {
-        return invalid('upsert_key_empty',
+        return invalid(artifact.mode === 'upsert' ? 'upsert_key_empty' : 'write_mode_unhonourable',
             "a sourced mapping writes in mode 'upsert' with an upsertKey; a pull reads the same rows again on every run, "
             + 'so any other mode duplicates or drops them. Write mode: \'upsert\' and name the upsertKey.');
     }

@@ -345,6 +345,14 @@ export const OrdersPullJob = defineJob({
     every run of a mapping that declares `full: true`, and a run whose mapping
     now reads another source object or field, or writes another target, read
     from `watermark.start`; a run never reads below it.
+  - **A table with no change-time column can be pulled with `full: true`.** Its
+    `watermark.field` may then be an integer or date column that never changes and
+    is never empty, such as the table's own integer key (`watermark: { field: 'id',
+    start: 0 }`), with `start` at or below its lowest value. Every run reads the
+    whole table, and finds changed and deleted rows that way, so keep it to small
+    tables and declare an index on the target's `upsertKey` field. If the source is
+    emptied and loaded again, a run that reads it while it is empty marks every row
+    deleted; the next run that reads the rows clears the marks.
   - **A `connectorSource` run with a `watermark` reads on from there too.** It
     stores one position, after its last page: the highest watermark value it
     wrote, and on a date or date-time field never past the moment the run began
@@ -372,8 +380,8 @@ export const OrdersPullJob = defineJob({
     Truthy is JavaScript's: the text `'false'` or `'0'` marks the row, so map a
     real boolean or a deleted-at value. A source that no longer has the field would
     show every row it deleted as live again, so a run that can tell is refused
-    (`source_column_missing`, below): on a `datasourceSource` whose driver can list
-    the table's columns, and on an `openapi`
+    (`source_column_missing`, below): on a `datasourceSource`, except on a plugin
+    driver that cannot list the table's columns, and on an `openapi`
     connector whose document declares the record. A `rest` connector cannot tell,
     because many sources send the flag on deleted records only: the run clears the
     marks of the rows it read, and where no record carried the field it records
@@ -481,8 +489,9 @@ export const OrdersPullJob = defineJob({
     position is gone by then, so the next pull reads from the start even when no
     row was removed. For the direct ones the run row names the referencing fields
     and how many rows, and only the answer names the rows.
-  - **The count and that check run before the answer**, page by page, so a mapping
-    with very many rows holds the request until both are done.
+  - **The count and that check run before the answer**, page by page: allow up to
+    20 seconds for each 100,000 rows. A caller that stops waiting does not stop the
+    purge; its `sys_sync_run` row says how it went.
   - **The mapping's read position goes too**, so its next pull reads from the
     start and writes the source's rows again. The answer's `jobs` lists the jobs
     that will do so. To remove the rows for good, disable those jobs first. The
@@ -566,10 +575,11 @@ export const OrdersPullJob = defineJob({
     read position stored yet). A field no record carries is gone; a field left out
     of some records is ordinary data, and so is one sent as `null`. This is known
     only after the last page, so pages are held in memory until every mapped field
-    has been seen, usually on the first one. A source that leaves out empty fields
-    can hold a whole run: about 35 to 200 MB for 100,000 records of 10 to 60
-    fields. Past 100,000 records the run logs one warning naming the field. Have
-    such a source send `null`. The field that fills `upsertKey` is not checked
+    has been seen, usually on the first one. At most 10,000 records are held. Past
+    them the run logs one warning naming the field and reads on without keeping the
+    pages. If a later record carries the field, the run reads the source a second
+    time from its start and writes it then. A source that leaves out empty fields
+    can cause that second read: have it send `null`. The field that fills `upsertKey` is not checked
     here: records without it are refused one by one.
 
   A run that could not check says so in its record (`drift`, below).
@@ -594,7 +604,10 @@ export const OrdersPullJob = defineJob({
   (`skipped_null_watermark`, a datasource source only), the position it
   committed, and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
   A pull still `running` when the server stopped is closed `failed`
-  (`interrupted`) at the next start. A purge leaves a row of the same object
+  (`interrupted`) at the next start. In a cluster, a server that starts leaves the
+  pulls and purges the other servers are running, by the lock each of them holds
+  (above), and one that stopped is closed within a minute.
+  A purge leaves a row of the same object
   (`operation`: `purge`, `purge_without_package` or `purge_without_source`, whose
   `mapping` reads `(no source)`). Rows are kept 30 days, except the one
   holding each mapping's read position.
