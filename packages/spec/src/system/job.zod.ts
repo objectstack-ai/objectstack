@@ -13,7 +13,8 @@ import { strictObject } from '../shared/strict-object';
 import { retiredKey } from '../shared/retired-key';
 import { isValueDomainMember } from '../shared/value-domain.zod';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
-import { ScriptBodySchema } from '../data/hook-body.zod';
+import { HookBodyCapability, ScriptBodySchema } from '../data/hook-body.zod';
+import { handlerFunction, MEMORY_LIMIT_ONLY_IN_BODY, refuseHandlerFunctionContradictions } from '../data/handler-function';
 import {
   identityAssignmentBodyWriteRefusal,
   identityAssignmentWritesNamedIn,
@@ -201,7 +202,8 @@ const JOB_RUNS_NOTHING =
   'A job needs something to run: declare `body` (a sandboxed JS body, `{ language: "js", source, '
   + 'capabilities }` — the preferred form for code), `pull` (`{ mapping: "<mapping name>" }` — pull '
   + 'that mapping\'s `connectorSource` on this job\'s schedule, no code) or `handler` (the name of a '
-  + '`defineStack({ functions })` entry — deprecated). This job declares none of them, so no boot '
+  + '`defineStack({ functions })` entry — deprecated). In code, `handler` is also a function that a file in '
+  + '`logic/` exports, with `capabilities` beside it. This job declares none of them, so no boot '
   + 'could ever schedule it.';
 
 /**
@@ -328,7 +330,7 @@ export const JobSchema = lazySchema(() => strictObject({
     // `org_id` and `tenant_id` are caught by the camelCase entries.
     organizationId: 'organization', orgId: 'organization', tenantId: 'organization', tenant: 'organization',
   },
-  guidance: { id: JOB_ID_RETIRED },
+  guidance: { id: JOB_ID_RETIRED, memoryMb: MEMORY_LIMIT_ONLY_IN_BODY },
 }, {
   // `id` removed in 17.0.0 (#4667) — see JOB_ID_RETIRED. `name` is the identity.
   name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Job name (snake_case)'),
@@ -336,7 +338,13 @@ export const JobSchema = lazySchema(() => strictObject({
   description: z.string().optional().describe('Job description / purpose'),
   schedule: ScheduleSchema.describe('Job schedule configuration'),
   /**
-   * Handler Logic — DEPRECATED, prefer {@link body}.
+   * Handler Logic. Two accepted shapes:
+   *
+   *   - **Exported function**, with {@link capabilities} beside it (#13718):
+   *     the main way to write a job's code. `objectstack build` bundles the
+   *     function with what it imports into {@link body}, and fails when it
+   *     cannot. The job's {@link timeoutMs} stays where it is.
+   *   - **Name** (string) — DEPRECATED, and what the rest of this note is about.
    *
    * The name of a `defineStack({ functions })` entry. A function is code, never
    * a metadata row (ADR-0088), so a JSON artifact carries only this name and the
@@ -354,7 +362,13 @@ export const JobSchema = lazySchema(() => strictObject({
    * that computes a calendar date or period in a named IANA zone can be a
    * `body`; nothing else of `Intl` is there.
    */
-  handler: z.string().optional().describe('Handler function name (must match a key in `defineStack({ functions })`) — DEPRECATED, prefer `body`. When both are present `body` wins; refused beside `pull`. A job must declare one of `body`, `handler` or `pull`. Time-zone date maths moves to `body` too: `Intl.DateTimeFormat` with a `timeZone` option is available in the sandbox (nothing else of `Intl` is).'),
+  handler: z.union([z.string(), handlerFunction('Expected function')]).optional().describe('The code of the job: a function exported by a file in `logic/`, with `capabilities` beside it; `os build` bundles it with its imports into `body` and fails when it cannot. Or a handler function name (string, must match a key in `defineStack({ functions })`) — DEPRECATED. When a name and `body` are present `body` wins; a function beside `body` is refused, and both are refused beside `pull`. A job must declare one of `body`, `handler` or `pull`. Time-zone date maths moves to `body` too: `Intl.DateTimeFormat` with a `timeZone` option is available in the sandbox (nothing else of `Intl` is).'),
+  /**
+   * What the script of a {@link handler} function may use, as on a hook: the
+   * tokens of `body.capabilities`, where the build puts them. Required beside a
+   * function, `[]` when it uses nothing; refused without one.
+   */
+  capabilities: z.array(HookBodyCapability).optional().describe('What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required beside a function; refused beside `body` or a handler name. The build refuses a capability the code uses and this list does not name.'),
   /**
    * Job Body (L2 sandboxed JS) — the hook body shape, reused by reference.
    *
@@ -383,8 +397,9 @@ export const JobSchema = lazySchema(() => strictObject({
    * `'user'`, which an action of `type: 'flow'` runs as the invoking user);
    * invitations and memberships change through the organization endpoints.
    *
-   * Authored as data. `objectstack build` does not mint it from the function a
-   * `handler` names: `defineStack` parses `functions` through `z.function()`,
+   * Written by `objectstack build` from a {@link handler} function, or by hand
+   * as data. The build does not mint it from the function a `handler` NAMES:
+   * `defineStack` parses `functions` through `z.function()`,
    * which replaces each callable with a wrapper whose source is not the
    * author's, and the documented handler form reads `ql` / `logger` off a
    * destructured `JobHandlerContext` that no sandbox `ctx` carries.
@@ -398,7 +413,7 @@ export const JobSchema = lazySchema(() => strictObject({
     path: ['timeoutMs'],
   }).optional().describe(
     'Job body — a sandboxed JS (L2) body, the same shape hooks and actions use; an expression (L1) body is refused, because a job runs for its effects and an expression has none. '
-      + 'Preferred over `handler`: when both are present `body` wins. '
+      + 'What `os build` writes from a `handler` function. Preferred over a handler name: when both are present `body` wins. '
       + 'It runs in the QuickJS sandbox with no module scope (no imports, no helpers or constants from the surrounding file): it reaches data only through `ctx.api` under its declared `capabilities` (`api.read` / `api.write` / `api.transaction`) and logs through `ctx.log` (`log`); the in-process handler context (`ql`, `logger`, `bundle`) does not exist there. '
       + "Its time limit is the job's `timeoutMs` (see there): long-running work declares a `timeoutMs` that covers it, or splits into bounded runs that each finish within it. "
       + "Every door that brings an artifact in schedules a job's `body` — the boot, and `os package install` on install and on every restart — while a `handler` is code that travels only in the artifact's runtime module and runs only on a boot that loads it (a config, or `os start --artifact`); `os package install` therefore refuses an enabled job with no `body`. "
@@ -492,7 +507,9 @@ export const JobSchema = lazySchema(() => strictObject({
     message: JOB_RETRY_POLICY_NO_ATTEMPTS,
     path: ['retryPolicy', 'maxRetries'],
   })
-  .superRefine(refuseIdentityAssignmentBodyWrite));
+  .superRefine(refuseIdentityAssignmentBodyWrite)
+  // [#13718] The function form of `handler`: what may stand beside it.
+  .superRefine(refuseHandlerFunctionContradictions('job')));
 
 export type Job = z.input<typeof JobSchema>;
 /** Post-parse shape of {@link Job} — defaults applied, transforms run (ADR-0122). */
@@ -524,16 +541,10 @@ export function isPullOnlyJob(job: unknown): boolean {
  * export const nightlySync = defineJob({
  *   name: 'sync_metadata_nightly',
  *   schedule: { type: 'cron', expression: '0 0 * * *', timezone: 'UTC' },
- *   // The preferred form: sandboxed source that travels with the metadata.
- *   body: {
- *     language: 'js',
- *     source: "const open = await ctx.api.object('task').find({ where: { status: 'open' } }); ctx.log.info('open tasks', { count: open.length });",
- *     capabilities: ['api.read', 'log'],
- *   },
- *   // Deprecated and optional beside `body`, which wins when both are present. It
- *   // names a defineStack({ functions }) entry, which only a boot that loads the
- *   // artifact's runtime module (a config, or `os start --artifact`) can run.
- *   handler: 'syncMetadata',
+ *   // A function that `src/logic/tasks.ts` exports. `os build` bundles it, with
+ *   // what it imports, into the job's sandboxed `body`.
+ *   handler: countOpenTasks,
+ *   capabilities: ['api.read', 'log'],
  * });
  * ```
  */

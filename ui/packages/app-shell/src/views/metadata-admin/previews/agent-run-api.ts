@@ -156,12 +156,12 @@ export function agentPath(agentName: string): string {
 }
 
 /**
- * The `package` query parameter of the run and runs doors (ADR-0150 D4): the
- * package holding the agent, so a name two packages hold resolves to that
- * holder's agent instead of being refused 409. Absent for an agent no package
+ * The `package` query parameter of the run, runs, background and batch doors (ADR-0150 D4):
+ * the package holding the agent, so a name two packages hold resolves to that
+ * holder's agent instead of being refused. Absent for an agent no package
  * holds, where the bare name resolves.
  */
-function packageParam(packageId: string | undefined): string {
+export function packageParam(packageId: string | undefined): string {
   return packageId ? `?${new URLSearchParams({ package: packageId }).toString()}` : '';
 }
 
@@ -318,7 +318,6 @@ export function formatRunSeconds(ms: number | undefined): string | null {
 
 // ── The background routes ─────────────────────────────────────────────────
 
-/** `GET .../background`: the agent's background state as the host keeps it. */
 const WRITE_BACK_ACCESS_VALUES: ReadonlySet<string> = new Set(AiAgentBackgroundWriteBackAccessSchema.options);
 
 /**
@@ -335,12 +334,19 @@ export function readBackgroundAnswer(data: unknown): unknown {
   return rest;
 }
 
+/**
+ * `GET .../background`: the agent's background state as the host keeps it.
+ * `packageId` is the package holding the agent, sent as `?package=`
+ * (`AiAgentRunQuerySchema`), so a name two packages hold is read as this
+ * one's agent.
+ */
 export async function fetchAgentBackground(
   agentName: string,
   signal?: AbortSignal,
+  packageId?: string,
 ): Promise<AgentRunCallResult<AiAgentBackground, AiAgentBackgroundError>> {
   try {
-    const res = await authFetch(`${agentPath(agentName)}/background`, {
+    const res = await authFetch(`${agentPath(agentName)}/background${packageParam(packageId)}`, {
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       signal,
@@ -359,13 +365,15 @@ export async function fetchAgentBackground(
 /**
  * `PUT .../background`: bind an account, turn the switch, or both. A `refused`
  * answer's `error` reads as the contract's `AiAgentBackgroundErrorSchema`.
+ * `packageId` as on {@link fetchAgentBackground}.
  */
 export async function updateAgentBackground(
   agentName: string,
   body: AiAgentBackgroundUpdateRequest,
+  packageId?: string,
 ): Promise<AgentRunCallResult<AiAgentBackground, AiAgentBackgroundError>> {
   try {
-    const res = await authFetch(`${agentPath(agentName)}/background`, {
+    const res = await authFetch(`${agentPath(agentName)}/background${packageParam(packageId)}`, {
       method: 'PUT',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },

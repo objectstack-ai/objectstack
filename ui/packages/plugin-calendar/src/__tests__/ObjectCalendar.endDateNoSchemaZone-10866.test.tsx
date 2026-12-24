@@ -207,9 +207,10 @@ const INSTANTS = { kind: 'datetime', start: INSTANT, end: INSTANT_END } as const
 
 /**
  * The cases for one zone. `instantCell` is the cell the instant pair starts in
- * there; `localMidnight12th` is the instant of October 12th's local midnight.
+ * there; `localNine12th` is the instant of 09:00 local on October 12th,
+ * where a day clicked starts (objectstack#44737); it ends an hour later.
  */
-function zoneCases(zone: string | undefined, instantCell: string, localMidnight12th: string) {
+function zoneCases(zone: string | undefined, instantCell: string, localNine12th: string) {
   for (const schema of [true, false]) {
     const label = schema ? 'a declared `date` pair' : 'no object schema, a stored `YYYY-MM-DD` pair';
 
@@ -250,16 +251,16 @@ function zoneCases(zone: string | undefined, instantCell: string, localMidnight1
   it('control: a quick-create writes a declared `datetime` end as the instant', async () => {
     enter(zone);
     expect(await quickCreated({ ...INSTANTS, schema: true })).toEqual({
-      start: localMidnight12th,
-      end: localMidnight12th,
+      start: localNine12th,
+      end: new Date(Date.parse(localNine12th) + 3_600_000).toISOString(),
     });
   });
 
   it('no object schema: a quick-create has no stored value to ask, so it writes the instant', async () => {
     enter(zone);
     expect(await quickCreated({ ...DAYS, schema: false })).toEqual({
-      start: localMidnight12th,
-      end: localMidnight12th,
+      start: localNine12th,
+      end: new Date(Date.parse(localNine12th) + 3_600_000).toISOString(),
     });
   });
 }
@@ -272,7 +273,7 @@ function cellAfter(day: string, days: number): string {
 }
 
 describe('ObjectCalendar end-date and no-schema writes, in the suite zone (objectui#10866)', () => {
-  zoneCases(undefined, 'October 6, 2026', '2026-10-12T00:00:00.000Z');
+  zoneCases(undefined, 'October 6, 2026', '2026-10-12T09:00:00.000Z');
 });
 
 describe.runIf(DRIVEN)('ObjectCalendar end-date and no-schema writes west of UTC (objectui#10866)', () => {
@@ -287,7 +288,7 @@ describe.runIf(DRIVEN)('ObjectCalendar end-date and no-schema writes west of UTC
     expect(new Date(DAYS.start).getDate()).toBe(4);
   });
 
-  zoneCases(WEST, 'October 5, 2026', '2026-10-12T07:00:00.000Z');
+  zoneCases(WEST, 'October 5, 2026', '2026-10-12T16:00:00.000Z');
 });
 
 describe.runIf(DRIVEN)('ObjectCalendar end-date and no-schema writes east of UTC, the control (objectui#10866)', () => {
@@ -297,5 +298,5 @@ describe.runIf(DRIVEN)('ObjectCalendar end-date and no-schema writes east of UTC
     expect(new Date(INSTANT).getHours()).toBe(12);
   });
 
-  zoneCases(EAST, 'October 6, 2026', '2026-10-11T16:00:00.000Z');
+  zoneCases(EAST, 'October 6, 2026', '2026-10-12T01:00:00.000Z');
 });

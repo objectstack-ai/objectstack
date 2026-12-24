@@ -312,9 +312,8 @@ door, `os validate` and `os build` all refuse it, naming the field.
 ## Customizing an installed package's object
 
 A customer adds to an object an installed package ships — HotCRM's `crm_account` — from
-the base's paired customization package `hotcrm.custom`
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D10). The object is extended, never replaced:
+the base's paired customization package `hotcrm.custom`.
+The object is extended, never replaced:
 
 - **Every field the pair adds to a base object ends in `__c`** (`region__c`); an unsuffixed field in a
   `.custom` extension is refused with the suffixed name to use. A field the base
@@ -447,9 +446,8 @@ vendor's, another package's extension's, the pair's own `__c` fields. A group's
 An object declares who sees its records by default with `sharingModel`
 ([organization-wide defaults](/docs/permissions/sharing-rules#organization-wide-defaults-owd)).
 On an object an installed package ships, the customer sets a value of their own, tighter
-or wider than the app's, and that value is served
-([ADR-0168](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
-D3.1). It is stored as one key on the pair's extension, with the app's version beside it
+or wider than the app's, and that value is served.
+It is stored as one key on the pair's extension, with the app's version beside it
 (`basedOn`). This is the row as the pair holds
 it, and as an export of the pair carries it:
 
@@ -495,14 +493,14 @@ export const OpportunityVisibilityExtension = defineObjectExtension({
 - **Setup records the app's version beside it.** Each write of the key stamps `basedOn`
   with the version of the app the object belongs to, and taking the key off takes
   `basedOn` with it. It gates nothing: the upgrade notice reads it to tell a value set
-  under the installed version from one set before an upgrade (ADR-0168 D3, ADR-0146 D2).
+  under the installed version from one set before an upgrade.
 - **A value equal to the app's is not stored.** Setup takes the key off instead, and a
   row left with nothing but its target is deleted. The object then follows the app again,
   its later versions included. Restoring the app's value is the same act: there is no
   separate restore.
 - **An unreadable value serves the object `private`.** A stored `sharingModel` that is
   none of the three never falls back to the app's value, which could be wider: the object
-  is served `private` until the row is repaired or deleted (ADR-0168 D4.7).
+  is served `private` until the row is repaired or deleted.
 - **Disabling the pair serves the app's value**, and enabling it again serves the
   customer's.
 
@@ -517,9 +515,8 @@ A **kernel object** is one a kernel package owns: a package whose manifest decla
 `system` or `cloud` — `sys_user`, `sys_session` and the other objects of plugin-auth, the
 platform objects package and the control plane. The kernel ships with the runtime at the
 runtime's version. A package you ship as code may add fields to one; the tools that change a
-running environment may not
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D3). Which door you write through decides whether an extension of one is accepted:
+running environment may not.
+Which door you write through decides whether an extension of one is accepted:
 
 | Door | An extension whose `extend` names a kernel object |
 |:---|:---|
@@ -691,6 +688,7 @@ library's own writes cannot satisfy, whichever package carries it:
 | `requiredWhen` that is true for a new person, with no default | A condition that is false on a new row, or a default |
 | A default the field itself refuses, such as one below its `min` | A default inside the field's own bounds |
 | `unique: true` on a field with a fixed default, or a unique index whose fields all hold the same value for every new person (`email_verified` on `sys_user`, for example) | Drop the default, or add a field that differs per person, such as `email`, to the index |
+| A validation rule that refuses the row the library writes and reads only fields your package adds, such as one that asks for a value of an optional field | A rule that lets the field be empty, `events: ['update']` on the rule, or a default the rule accepts |
 | One of the object's own fields declared again with more than its display properties changed, even where sign-ups would still work | `fieldPatches` for the display properties, or a field of your own under a new name |
 
 ```ts
@@ -702,9 +700,15 @@ employee_code: { type: 'text', label: 'Employee code', required: true, defaultVa
 ```
 
 Where the same package declares a `beforeInsert` hook on that object, a missing or empty value is a
-warning that names the field and the hook, because the hook may fill it. A hook that code
-registers when the server starts is on no declaration, so these doors cannot see it: give
-the field a default too.
+warning that names the field and the hook, because the hook may fill it. The same goes for a
+validation rule over a field you add. A hook that code registers when the server starts is on
+no declaration, and a hook of another package is not on yours, so these doors cannot see either:
+give the field a default too.
+
+A validation rule that refuses that row and also reads something that differs between new rows is
+a warning, because it may be there to decide who can sign up. The object's own fields, such as
+`email`, differ, and so do a record a field points to, the signed-in user, the time and a field
+another package adds.
 
 A server can still start with such a package, for example one that was installed before this
 check existed. The server always starts, without the settings that would stop every sign-up, and it
@@ -738,9 +742,17 @@ names both:
   the statement that removes it. On PostgreSQL it can be a constraint, and then it is
   `ALTER TABLE … DROP CONSTRAINT`.
 
-Validation rules are tried when the server starts. A package installed while it runs is judged by its
-settings at once, and its rules at the next start. A `beforeInsert` hook your code registers is
-visible to a running server, so there the field is served as written, with a warning. For
+The server tries validation rules when it starts, with the fields and hooks of every package
+together, on the four objects a sign-up writes: `sys_user`, `sys_account`, `sys_session` and
+`sys_member`. On any other of these objects, such as `sys_organization`, it ignores no rule: one that
+refuses every new row stays in force until the package is fixed.
+
+A package installed while the server runs has its settings judged at once. Its rules are judged by
+the install door, over the package's own fields; a rule that refuses every new row only because of
+what another package brings is found at the next start, on those four objects.
+
+A `beforeInsert` hook your code registers is visible to a running server, so there the field is
+served as written, with a warning. For
 `required`, `requiredWhen` and `storage.notNull`, that is a hook of the package that adds the field,
 or a hook that names the object and no package. Where only another package's hook fills the field,
 the setting is ignored; the hook still fills the field.

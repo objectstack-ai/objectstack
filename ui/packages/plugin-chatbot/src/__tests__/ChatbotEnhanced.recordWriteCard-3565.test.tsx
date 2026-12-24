@@ -113,6 +113,62 @@ describe('ChatbotEnhanced — the record-write card (cloud#3565)', () => {
     expect(card.closest('[data-testid]')?.textContent ?? '').not.toContain('pending_approval');
   });
 
+  describe('labels in place of codes (objectstack#44812)', () => {
+    const STATUS = { name: 'status', label: '状态', type: 'select', value: 'contacted', current: 'new' };
+    const update = (field: object, dropped: object[]) => ({
+      ...UPDATE,
+      recordWrite: { ...UPDATE.recordWrite, fields: [field], dropped },
+    });
+    const reasonLabel = (reason: string) => ({ system_field: '由系统自动填写' })[reason];
+    const draw = (result: unknown, onOpenRecordForm = vi.fn()) => {
+      render(
+        <ChatbotEnhanced
+          messages={transcript(result, 'update_record')}
+          onSendMessage={vi.fn()}
+          onToolApprove={vi.fn()}
+          onOpenRecordForm={onOpenRecordForm}
+          recordWriteDropReasonLabel={reasonLabel}
+          {...LABELS}
+        />,
+      );
+      return onOpenRecordForm;
+    };
+
+    it("draws the option's label on both sides, the dropped field's label and the host's reason", () => {
+      draw(
+        update({ ...STATUS, valueLabel: '已联系', currentLabel: '新建' }, [
+          { field: 'owner_id', label: '负责人', reason: 'system_field', detail: 'set by the server' },
+        ]),
+      );
+      expect(screen.getByTestId('record-write-field-status').textContent).toBe('新建 → 已联系');
+      expect(screen.getByTestId('record-write-dropped').textContent).toBe('未包含: 负责人 (由系统自动填写)');
+    });
+
+    it('draws the stored values and the API name when the server sends no labels', () => {
+      draw(update(STATUS, [{ field: 'owner_id', reason: 'system_field' }]));
+      expect(screen.getByTestId('record-write-field-status').textContent).toBe('new → contacted');
+      expect(screen.getByTestId('record-write-dropped').textContent).toBe('未包含: owner_id (由系统自动填写)');
+    });
+
+    it("draws the server's own text for a reason code the host does not know, else the code", () => {
+      draw(
+        update(STATUS, [
+          { field: 'a', reason: 'some_new_code', detail: 'explained by the server' },
+          { field: 'b', reason: 'some_new_code' },
+        ]),
+      );
+      expect(screen.getByTestId('record-write-dropped').textContent).toBe(
+        '未包含: a (explained by the server), b (some new code)',
+      );
+    });
+
+    it('hands the full form the stored value, not the label', () => {
+      const onOpenRecordForm = draw(update({ ...STATUS, valueLabel: '已联系', currentLabel: '新建' }, []));
+      fireEvent.click(screen.getByTestId('record-write-open-form'));
+      expect(onOpenRecordForm.mock.calls[0][0].fields[0]).toMatchObject({ name: 'status', value: 'contacted' });
+    });
+  });
+
   it('确认 approves the pending action; 取消 rejects it with the cancel reason', () => {
     const onToolApprove = vi.fn();
     render(
