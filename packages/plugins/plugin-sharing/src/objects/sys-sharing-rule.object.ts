@@ -23,6 +23,12 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * simple `{field, op, value}` style filters; CEL predicates are a
  * follow-up.
  *
+ * The record's title (`nameField`) is `label`, as on `sys_queue`: the save
+ * message, the record page heading and every place that names a rule read the
+ * name an administrator typed. The API name stays the rule's identity; the
+ * list views carry it as a column and the record page's highlights strip
+ * shows it. Both columns are required, so no write leaves a rule untitled.
+ *
  * @namespace sys
  */
 export const SysSharingRule = ObjectSchema.create({
@@ -39,8 +45,8 @@ export const SysSharingRule = ObjectSchema.create({
   // baselines, but admins can safely create/edit/delete from the UI.
   userActions: { create: true, edit: true, delete: true, import: false },
   description: 'Grants a group of people access to the records that match a condition.',
-  displayNameField: 'name',
-  nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
+  displayNameField: 'label',
+  nameField: 'label', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'active'],
 
   listViews: {
@@ -49,7 +55,7 @@ export const SysSharingRule = ObjectSchema.create({
       name: 'active',
       label: 'Active',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['label', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'updated_at'],
+      columns: ['label', 'name', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'updated_at'],
       filter: [{ field: 'active', operator: 'equals', value: true }],
       sort: [{ field: 'object_name', order: 'asc' }, { field: 'label', order: 'asc' }],
       pagination: { pageSize: 50 },
@@ -59,7 +65,7 @@ export const SysSharingRule = ObjectSchema.create({
       name: 'inactive',
       label: 'Inactive',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['label', 'object_name', 'recipient_type', 'recipient_id', 'updated_at'],
+      columns: ['label', 'name', 'object_name', 'recipient_type', 'recipient_id', 'updated_at'],
       filter: [{ field: 'active', operator: 'equals', value: false }],
       sort: [{ field: 'label', order: 'asc' }],
       pagination: { pageSize: 50 },
@@ -69,7 +75,7 @@ export const SysSharingRule = ObjectSchema.create({
       name: 'by_object',
       label: 'By Object',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['object_name', 'label', 'recipient_type', 'access_level', 'active'],
+      columns: ['object_name', 'label', 'name', 'recipient_type', 'access_level', 'active'],
       // [#24701] Ordered by the target object, not grouped on it: a group header
       // draws `object_name` as its stored API name, while the Object cell draws
       // the object's icon and label (its object-picker widget). No column stores
@@ -83,7 +89,7 @@ export const SysSharingRule = ObjectSchema.create({
       name: 'all_rules',
       label: 'All',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['label', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'active', 'updated_at'],
+      columns: ['label', 'name', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'active', 'updated_at'],
       sort: [{ field: 'label', order: 'asc' }],
       pagination: { pageSize: 50 },
     },

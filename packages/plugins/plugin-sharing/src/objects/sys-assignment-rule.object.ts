@@ -39,6 +39,12 @@ export const ASSIGNMENT_RULE_NAME_PATTERN = '^[a-z][a-z0-9_]*$';
  * row per deployment, with no organization column, so an organization cannot
  * switch a package rule off for itself alone.
  *
+ * ## Titled by the display label
+ *
+ * The record's title (`nameField`) is `label`, as on `sys_queue` and
+ * `sys_sharing_rule`. The API name stays the rule's identity and is shown in
+ * the list and in the record page's highlights strip.
+ *
  * ## Validated on save
  *
  * The `assignment_rule_name_shape` rule refuses a name that is not snake_case,
@@ -73,8 +79,8 @@ export const SysAssignmentRule = ObjectSchema.create({
   description:
     'Sends each new record that matches a condition to a queue or a person. Only records created without an owner ' +
     'are routed, for example from a public form or an integration; a record a user creates stays with that user.',
-  displayNameField: 'name',
-  nameField: 'name',
+  displayNameField: 'label',
+  nameField: 'label',
   highlightFields: ['name', 'object_name', 'recipient_type', 'recipient_id', 'strategy', 'active'],
 
   listViews: {
@@ -83,7 +89,7 @@ export const SysAssignmentRule = ObjectSchema.create({
       name: 'by_object',
       label: 'By Object',
       data: { provider: 'object', object: 'sys_assignment_rule' },
-      columns: ['object_name', 'sort_order', 'label', 'recipient_type', 'recipient_id', 'strategy', 'active'],
+      columns: ['object_name', 'sort_order', 'label', 'name', 'recipient_type', 'recipient_id', 'strategy', 'active'],
       // The evaluation order: one object's rules together, in the order the
       // engine tries them.
       sort: [{ field: 'object_name', order: 'asc' }, { field: 'sort_order', order: 'asc' }, { field: 'name', order: 'asc' }],
