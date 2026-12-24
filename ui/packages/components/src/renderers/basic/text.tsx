@@ -112,6 +112,10 @@ const ALIGN_CLASS: Record<TextAlign, string> = {
   justify: 'block text-justify',
 };
 
+/** What a button does not take from the element around it by itself, so that its text looks as it did there. */
+const TRIGGER_FACE_CLASS =
+  'cursor-[inherit] [text-align:inherit] [text-decoration:inherit] [text-transform:inherit]';
+
 ComponentRegistry.register('text', 
   ({ schema, ...props }: { schema: TextSchema; className?: string; [key: string]: unknown } & RendererHostProps) => {
     // Text is a special case as it might be rendered as a fragment or span depending on usage.
@@ -164,37 +168,37 @@ ComponentRegistry.register('text',
       cn(variantClass, alignClass, schema.className || hostProps.className) || undefined;
 
     // The trigger of a menu, popover, tooltip or hover card has to be pressed and
-    // reached by key, so there the text is drawn as a plain button, the way a
-    // bare string `trigger` is. An empty text stays without a tab stop.
-    if (hostProps[OVERLAY_TRIGGER_MARK] && schema.content) {
-        return (
-            <button
-                {...toDomProps(hostProps)}
-                {...hostElementProps(hostProps)}
-                type="button"
-                style={style}
-                className={className}
-            >
-                {schema.content}
-            </button>
-        );
-    }
+    // reached by key, so there the text is drawn in a plain button, the way a bare
+    // string `trigger` is. An empty text stays without a tab stop.
+    const isTrigger = !!hostProps[OVERLAY_TRIGGER_MARK] && !!schema.content;
+    const content = isTrigger ? (
+        <button
+            {...hostElementProps(hostProps)}
+            type="button"
+            className={className && TRIGGER_FACE_CLASS}
+        >
+            {schema.content}
+        </button>
+    ) : (
+        schema.content
+    );
 
-    // If we have designer props, typography or className, we must wrap it to make it selectable and styleable
+    // If we have designer props, typography or className, we must wrap it to make it selectable and styleable.
+    // A trigger keeps the wrapper, so that a heading stays one, but what the host gave is on its button.
     if (dataObjId || className) {
         const Tag = (schema.variant && VARIANT_TAG[schema.variant]) || 'span';
         return (
             <Tag 
-                {...toDomProps(hostProps)}
+                {...(isTrigger ? undefined : toDomProps(hostProps))}
                 style={style}
                 className={className}
             >
-                {schema.content}
+                {content}
             </Tag>
         );
     }
 
-    return <>{schema.content}</>;
+    return <>{content}</>;
   },
   {
     namespace: 'ui',

@@ -641,6 +641,7 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
     // A menu cancels the press, and the click that a browser may still send belongs to it.
     ['a mouse press on a `dropdown-menu`', 'dropdown-menu', (it: Element) => {
       fireEvent.pointerDown(it, { button: 0 });
+      fireEvent.pointerUp(it, { button: 0 });
       fireEvent.click(it, { detail: 1 });
     }],
     ['the Enter key on a `dropdown-menu`', 'dropdown-menu', (it: Element) => fireEvent.keyDown(it, { key: 'Enter' })],
@@ -682,6 +683,58 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
       expect(container.textContent).toBe(ELEMENT_LABEL);
       expect(container.innerHTML).not.toMatch(/alert|written/);
     }
+  });
+
+  // A press on a menu's trigger is cancelled by the menu, so no click tells whether it was finished.
+  it.each([
+    ['released on the button', 1, () => fireEvent.pointerUp(document.body, { pointerId: 7, clientX: 50, clientY: 20 })],
+    ['released off the button', 0, () => fireEvent.pointerUp(document.body, { pointerId: 7, clientX: 50, clientY: 90 })],
+    ['taken over by a scroll', 0, (it: Element) => {
+      fireEvent.pointerCancel(it, { pointerId: 7 });
+      fireEvent.pointerUp(document.body, { pointerId: 7, clientX: 50, clientY: 20 });
+    }],
+    ['while only another finger is lifted', 0, () =>
+      fireEvent.pointerUp(document.body, { pointerId: 8, clientX: 50, clientY: 20 })],
+    ['whose button leaves the page', 0, (_it: Element, leave: () => void) => {
+      leave();
+      fireEvent.pointerUp(document.body, { pointerId: 7, clientX: 50, clientY: 20 });
+    }],
+  ] as const)('a press on the `element:button` of a menu, %s, runs its action %i times', async (_name, times, finish) => {
+    const onNavigate = vi.fn();
+    const action = { type: 'navigation', to: '/orders' };
+    const { unmount } = render(
+      <ActionProvider onNavigate={onNavigate}>
+        <OpenBlock type="dropdown-menu" trigger={{ type: 'element:button', properties: { label: ELEMENT_LABEL, action } }} />
+      </ActionProvider>,
+    );
+    const it = drawn('element:button');
+    it.getBoundingClientRect = () => new DOMRect(0, 0, 100, 40);
+
+    fireEvent.pointerDown(it, { button: 0, pointerId: 7, clientX: 50, clientY: 20 });
+    expect(popper()).not.toBeNull();
+    await act(async () => {});
+    expect(onNavigate).not.toHaveBeenCalled();
+    finish(it, unmount);
+    await act(async () => {});
+    expect(onNavigate).toHaveBeenCalledTimes(times);
+  });
+
+  it('a `text` trigger draws no handler, markup or ref written in the metadata', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const written = { onClick: 'alert(1)', onFocus: 'alert(1)', ref: 'written', href: '/written' };
+    // A hover card puts no `onClick` of its own on its trigger, so nothing covers the written one.
+    render(<OpenBlock type="hover-card" trigger={{ ...text, variant: 'h2', ...written }} />);
+    fireEvent.click(drawn('text'));
+    expect(errors).not.toHaveBeenCalled();
+    expect(document.body.innerHTML).not.toMatch(/alert|written/);
+  });
+
+  it('a heading as trigger stays a heading, with its own look, around the button', () => {
+    render(<OpenBlock type="tooltip" trigger={{ ...text, variant: 'h2', align: 'center', className: 'mb-4' }} />);
+    const heading = screen.getByRole('heading', { level: 2, name: ELEMENT_LABEL });
+    expect(heading.className).toMatch(/text-3xl.*text-center.*mb-4/);
+    expect(heading.contains(drawn('text'))).toBe(true);
+    expect(drawn('text').tagName).toBe('BUTTON');
   });
 
   it('an empty `text` as trigger adds no empty tab stop', () => {
