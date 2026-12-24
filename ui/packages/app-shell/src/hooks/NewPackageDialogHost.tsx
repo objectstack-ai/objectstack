@@ -24,6 +24,12 @@
  * read itself; it waits for the frame to leave (`bootShellOnScreen.ts`), which
  * covers every other read the frame waits on too.
  *
+ * It ends as soon as the person leaves the new app's route, by Back or a link:
+ * the dialog would otherwise stay over another page with nothing to wait for.
+ * The new app's route is known by its two addresses, not by the location key:
+ * the console moves it from the app's name onto its package id by itself, and
+ * Back restores the very key the wait started from.
+ *
  * The host mounts the dialog only once a door asks for it, and loads it
  * lazily, so a session that never creates an app pays nothing for it.
  *
@@ -31,7 +37,7 @@
  */
 
 import * as React from 'react';
-import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
+import { matchPath, useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import { isBootShellOnScreen, useBootShellOnScreen } from '../console/bootShellOnScreen.js';
 import { NewPackageDialogContext } from './newPackageDialogContext.js';
 import { forgetPackageListReads } from '../views/studio-design/packages-io.js';
@@ -42,6 +48,18 @@ const NewBlankAppDialog = React.lazy(() =>
   import('./NewBlankAppDialog.js').then((m) => ({ default: m.NewBlankAppDialog })),
 );
 
+/** A created app on its way to the screen. */
+interface OpeningApp {
+  /** The key of the location the person pressed Create on. */
+  from: string;
+  /** The `/apps/SEGMENT` addresses of the app: its name, and its package id. */
+  segments: readonly string[];
+  /** Whether its route has been the current one. */
+  arrived: boolean;
+  /** Called once: its route has drawn, or the person has left it. */
+  opened: () => void;
+}
+
 export function NewPackageDialogHost({ children }: { children: React.ReactNode }) {
   // Outside a router (a host or test that renders the shell bare) there is
   // nowhere to open a created app: the doors keep their links.
@@ -51,7 +69,7 @@ export function NewPackageDialogHost({ children }: { children: React.ReactNode }
 
 function RoutedNewPackageDialogHost({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
-  const { key: locationKey } = useLocation();
+  const { key: locationKey, pathname } = useLocation();
   const bootShellOnScreen = useBootShellOnScreen();
   const [open, setOpen] = React.useState(false);
   // Mounted on first open and kept, so closing plays the dialog's own exit.
@@ -60,23 +78,48 @@ function RoutedNewPackageDialogHost({ children }: { children: React.ReactNode })
     setMounted(true);
     setOpen(true);
   }, []);
-  // The way to a created app: the location it left from, and what to call once
-  // its route has drawn. `null` when no app is on its way.
-  const openingRef = React.useRef<{ from: string; opened: () => void } | null>(null);
+  // `null` when no app is on its way.
+  const openingRef = React.useRef<OpeningApp | null>(null);
+  const endWait = React.useCallback(() => {
+    const opening = openingRef.current;
+    openingRef.current = null;
+    opening?.opened();
+  }, []);
   const locationKeyRef = React.useRef(locationKey);
   React.useEffect(() => {
     locationKeyRef.current = locationKey;
     const opening = openingRef.current;
-    if (!opening || opening.from === locationKey || isBootShellOnScreen()) return;
-    openingRef.current = null;
-    opening.opened();
-  }, [locationKey, bootShellOnScreen]);
+    if (!opening) return;
+    const segment = matchPath('/apps/:segment/*', pathname)?.params.segment;
+    if (segment !== undefined && opening.segments.includes(segment)) {
+      opening.arrived = true;
+      if (isBootShellOnScreen()) return;
+    } else if (!opening.arrived && opening.from === locationKey) {
+      return; // The navigation has not committed yet.
+    }
+    endWait();
+  }, [locationKey, pathname, bootShellOnScreen, endWait]);
+  // The router commits a navigation in a transition, so while the route's code
+  // loads the location is still the old one. Back in that time restores the
+  // location that never left: no render says so, only the browser does.
+  React.useEffect(() => {
+    const onPopState = () => {
+      if (openingRef.current && !openingRef.current.arrived) endWait();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [endWait]);
   const onCreated = React.useCallback(
     async ({ packageId, app }: BlankAppCreated) => {
       forgetPackageListReads();
       if (app) {
         const opened = new Promise<void>((resolve) => {
-          openingRef.current = { from: locationKeyRef.current, opened: resolve };
+          openingRef.current = {
+            from: locationKeyRef.current,
+            segments: [app, packageId],
+            arrived: false,
+            opened: resolve,
+          };
         });
         navigate(`/apps/${encodeURIComponent(app)}`);
         await opened;

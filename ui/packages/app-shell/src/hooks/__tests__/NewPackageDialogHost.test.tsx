@@ -15,7 +15,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 
 let holds = true;
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
@@ -141,6 +141,11 @@ describe('「新建空白应用」 opens the name-only dialog in place (ruling r
 describe('the dialog stays on screen until the new app has drawn (objectstack#44777)', () => {
   /** The app route: one gate's frame, then the next gate's, then the app. */
   function renderApp() {
+    let navigate!: NavigateFunction;
+    function Navigator() {
+      navigate = useNavigate();
+      return null;
+    }
     function AppRoute() {
       const [step, setStep] = React.useState(0);
       React.useEffect(() => {
@@ -156,14 +161,30 @@ describe('the dialog stays on screen until the new app has drawn (objectstack#44
       <MemoryRouter initialEntries={['/home']}>
         <NewPackageDialogHost>
           <Where />
+          <Navigator />
           <Routes>
             <Route path="/home" element={<Door />} />
+            <Route path="/reports" element={<main data-testid="another-page" />} />
             <Route path="/apps/*" element={<AppRoute />} />
           </Routes>
         </NewPackageDialogHost>
       </MemoryRouter>,
     );
-    return { advance: () => act(async () => void window.dispatchEvent(new Event('test:next-gate'))) };
+    return {
+      advance: () => act(async () => void window.dispatchEvent(new Event('test:next-gate'))),
+      go: (to: string | number, options?: { replace?: boolean }) =>
+        act(async () => void (typeof to === 'number' ? navigate(to) : navigate(to, options))),
+    };
+  }
+
+  /** Create pressed, the new app's route current, its empty frame drawn. */
+  async function createAndWaitOnTheFrame() {
+    const app = renderApp();
+    fireEvent.click(screen.getByTestId('door'));
+    await act(async () => fireEvent.click(await screen.findByTestId('fake-create')));
+    expect(document.querySelector('[data-boot-shell]')).not.toBeNull();
+    expect(screen.getByTestId('new-blank-app-dialog')).toBeInTheDocument();
+    return app;
   }
 
   it('no moment between Create and the app has the empty frame without the dialog over it', async () => {
@@ -183,5 +204,70 @@ describe('the dialog stays on screen until the new app has drawn (objectstack#44
     await advance();
     expect(screen.getByTestId('the-app')).toBeInTheDocument();
     expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
+  });
+
+  it('Back during the wait closes the dialog, and Forward does not bring it back', async () => {
+    const { go } = await createAndWaitOnTheFrame();
+    await go(-1);
+    expect(screen.getByTestId('where')).toHaveTextContent('/home');
+    expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
+    await go(1);
+    expect(screen.getByTestId('where')).toHaveTextContent('/apps/field_service');
+    expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
+  });
+
+  it('another page opened during the wait closes the dialog, even one with a frame of its own', async () => {
+    const { go } = await createAndWaitOnTheFrame();
+    await go('/apps/another_app');
+    expect(document.querySelector('[data-boot-shell]')).not.toBeNull();
+    expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
+  });
+
+  it('a page outside the apps closes the dialog too', async () => {
+    const { go } = await createAndWaitOnTheFrame();
+    await go('/reports');
+    expect(screen.getByTestId('another-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
+  });
+
+  it.each(['/apps/field_service/view/start', '/apps/com.acme.field-service'])(
+    "the console's own move inside the new app, to %s, keeps the dialog over the frame",
+    async (to) => {
+      const { go, advance } = await createAndWaitOnTheFrame();
+      await go(to, { replace: true });
+      expect(document.querySelector('[data-boot-shell]')).not.toBeNull();
+      expect(screen.getByTestId('new-blank-app-dialog')).toBeInTheDocument();
+      await advance();
+      await advance();
+      expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
+    },
+  );
+
+  it('Back before the navigation has committed closes the dialog', async () => {
+    window.history.pushState(null, '', '/home');
+    const NeverLoaded = React.lazy(() => new Promise<{ default: React.ComponentType }>(() => {}));
+    render(
+      <BrowserRouter>
+        <NewPackageDialogHost>
+          <Where />
+          <React.Suspense fallback={null}>
+            <Routes>
+              <Route path="/home" element={<Door />} />
+              <Route path="/apps/*" element={<NeverLoaded />} />
+            </Routes>
+          </React.Suspense>
+        </NewPackageDialogHost>
+      </BrowserRouter>,
+    );
+    fireEvent.click(screen.getByTestId('door'));
+    await act(async () => fireEvent.click(await screen.findByTestId('fake-create')));
+    // The address has moved, the router's location has not.
+    expect(window.location.pathname).toBe('/apps/field_service');
+    expect(screen.getByTestId('where')).toHaveTextContent('/home');
+    expect(screen.getByTestId('new-blank-app-dialog')).toBeInTheDocument();
+
+    await act(async () => window.history.back());
+    await waitFor(() => expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull());
+    expect(window.location.pathname).toBe('/home');
   });
 });
