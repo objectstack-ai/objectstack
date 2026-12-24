@@ -49,6 +49,7 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { PageHeader } from '../../../layout/PageHeader.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import type { AdjustmentChange } from '../permission-sets/permissionSetAdjustmentWrites.js';
 import { useSetupPermissionSets } from '../permission-sets/useSetupPermissionSets.js';
 import { everyoneSuggestions } from '../positions/positionsModel.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
@@ -68,7 +69,7 @@ import {
   type UpgradeFindingsAnswer,
   type UpgradeNoticeAction,
 } from './upgradeNoticesModel.js';
-import { noticeSentence, rowSubjectText, subjectText, valueText, type NoticeLabels } from './upgradeNoticesText.js';
+import { noticeSentence, rowSubjectText, setCellText, subjectText, valueText, type NoticeLabels } from './upgradeNoticesText.js';
 import { keepRow, runNoticeAction, type NoticeWriteIo } from './upgradeNoticesWrites.js';
 import { useUpgradeFindings } from './useUpgradeFindings.js';
 
@@ -90,18 +91,21 @@ export function UpgradeNoticesPage(): React.ReactElement {
   return <UpgradeNotices />;
 }
 
-/** A notice action's confirmation: the finding, the action, and the sentence to show. */
+/** A notice action's confirmation: the finding, the action, and what to show. */
 interface NoticeConfirmation {
   finding: UpgradeFinding;
   action: UpgradeNoticeAction;
   title: string;
   body: string;
+  /** The cells the set door says widen, listed under the sentence. */
+  widened?: readonly string[];
 }
 
 /** A pending confirmation: what the dialog says, and what confirming runs. */
 interface Pending {
   title: string;
   body: string;
+  widened?: readonly string[];
   run: () => void;
 }
 
@@ -145,8 +149,8 @@ function UpgradeNotices(): React.ReactElement {
     try {
       const outcome = await runNoticeAction(f, action, io, confirmed);
       if (outcome.kind === 'confirm') {
-        // The set door found a widening the page did not ask about: ask now.
-        askNotice(confirmationOf(f, 'adopt', c, labels));
+        // The set door asks about cells the page did not ask about: ask now, for the same action.
+        askNotice(doorConfirmationOf(f, action, outcome.widened, c, labels));
         return;
       }
       if (outcome.kind === 'refused') {
@@ -164,6 +168,7 @@ function UpgradeNotices(): React.ReactElement {
     setPending({
       title: confirmation.title,
       body: confirmation.body,
+      widened: confirmation.widened,
       run: () => void run(confirmation.finding, confirmation.action, true),
     });
   };
@@ -342,6 +347,14 @@ function UpgradeNotices(): React.ReactElement {
             <DialogTitle>{pending?.title}</DialogTitle>
             <DialogDescription>{pending?.body}</DialogDescription>
           </DialogHeader>
+          {pending?.widened?.length ? (
+            <ul
+              className="max-h-[40vh] space-y-0.5 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2 text-sm font-semibold"
+              data-testid="upgrade-notices-confirm-widened"
+            >
+              {pending.widened.map((cell) => <li key={cell}>{cell}</li>)}
+            </ul>
+          ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setPending(null)}>
               {c('confirm.cancel')}
@@ -388,6 +401,43 @@ export function confirmationOf(
       app: valueText(f.appValue, c),
       mine: valueText(f.value, c),
     }),
+  };
+}
+
+/** The title of what an action asks, when the set door is the one that asks. */
+const DOOR_TITLE = {
+  adopt: 'confirm.adoptTitle',
+  cleanup: 'confirm.cleanupTitle',
+  deleteAdjustment: 'confirm.deleteTitle',
+} as const;
+
+/**
+ * The confirmation the set door asks for (objectstack#44584). An adjustment
+ * the app has nothing left for does nothing, so taking it out gives nobody
+ * anything, though the door asks about the cell it held; the dialog says what
+ * is removed. A clean-up of a value the app now has too changes nothing this
+ * set gives, only what a holder's other set may. Every answer but the first
+ * lists the cells the door names.
+ */
+export function doorConfirmationOf(
+  f: UpgradeFinding,
+  action: UpgradeNoticeAction,
+  widened: readonly AdjustmentChange[],
+  c: UpgradeNoticesC,
+  labels: NoticeLabels,
+): NoticeConfirmation {
+  const subject = subjectText(f, c, labels);
+  // The set door never answers 「迁到新名字」, a position's action.
+  const title = c(DOOR_TITLE[action === 'moveToNewName' ? 'adopt' : action]);
+  if (f.class === 'orphan_tightening_lost' || f.class === 'orphan_harmless') {
+    return { finding: f, action, title, body: c('confirm.cleanupBody', { subject }) };
+  }
+  return {
+    finding: f,
+    action,
+    title,
+    body: c(action === 'cleanup' ? 'confirm.cleanupLiftsBody' : 'confirm.widensBody', { subject }),
+    widened: widened.map((change) => setCellText(change, c, labels)),
   };
 }
 

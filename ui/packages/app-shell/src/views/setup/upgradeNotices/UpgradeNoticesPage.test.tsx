@@ -227,6 +227,49 @@ describe('[#41804] the notices page', () => {
   });
 });
 
+describe('[#44584] what the page asks when the set door asks to confirm', () => {
+  const FIELD = 'fields.crm_account.website.editable';
+  const LOST = { class: 'orphan_tightening_lost', type: 'permission_extension', name: 'crm_sales_user', package: CRM, cell: FIELD, value: false, renamedTo: 'crm_account.web_site', requiresAcknowledgement: true };
+  const DROPPED = { kind: 'field', target: 'crm_account.website', cell: 'editable', from: false };
+  const asking = async (finding: Record<string, unknown>, action: string, widened: unknown[]) => {
+    state.answer = { ...ANSWER, findings: [finding] };
+    run.mockResolvedValueOnce({ kind: 'confirm', widened });
+    draw();
+    fireEvent.click(screen.getByTestId(`upgrade-notice-${action}`));
+    return screen.findByTestId('upgrade-notices-confirm');
+  };
+
+  it.each([
+    ['zh-CN', '清理这处调整？', '「销售用户」·「客户.website × 可编辑」：应用的新版本里已经没有它，这处调整不起作用。清理只删掉这条记录，没有人的权限会变化。'],
+    ['en', 'Clean up this adjustment?', '“销售用户” · “客户.website × Editable”: the app’s new version no longer has it, so this adjustment does nothing. Cleaning up only deletes the entry, and nobody’s access changes.'],
+  ])('%s: cleaning up a lost restriction says what is removed, never that people gain access, and runs the clean-up', async (locale, title, body) => {
+    installServedBundle(tables, locale);
+    state.locale = locale;
+    const dialog = await asking(LOST, 'cleanup', [DROPPED]);
+    expect(dialog).toHaveTextContent(title);
+    expect(dialog).toHaveTextContent(body);
+    expect(within(dialog).queryByTestId('upgrade-notices-confirm-widened')).toBeNull();
+    fireEvent.click(screen.getByTestId('upgrade-notices-confirm-ok'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run.mock.calls[1]![1]).toBe('cleanup');
+    expect(run.mock.calls[1]![3]).toBe(true);
+  });
+
+  it.each([
+    ['cleaning up an entry on a field the app still has', { ...LOST, class: 'equal_to_app', renamedTo: undefined, appValue: false }, 'cleanup', '清理这处调整？', '这份权限集给的权限不变。如果有人的另一份权限集允许下面这些，确认之后这个人就能做到：'],
+    ['deleting an adjustment that cannot be read', { class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', package: CRM, reason: 'bad json', requiresAcknowledgement: false }, 'deleteAdjustment', '删除这份调整？', '确认之后，持有人会比现在多出：'],
+    ['adopting a value the page did not know gives more', { ...LOST, class: 'in_force_wider_than_app', renamedTo: undefined, value: true, appValue: false }, 'adopt', '采用应用默认？', '确认之后，持有人会比现在多出：'],
+  ])('%s still asks, and lists the cells that widen', async (_name, finding, action, title, body) => {
+    const dialog = await asking(finding, action, [DROPPED, { kind: 'object', target: 'crm_lead', cell: 'allowDelete', from: false, to: true }]);
+    expect(dialog).toHaveTextContent(title);
+    expect(dialog).toHaveTextContent(body);
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['客户.website × 可编辑', '线索 × 删除']);
+    fireEvent.click(screen.getByTestId('upgrade-notices-confirm-ok'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run.mock.calls[1]![1]).toBe(action);
+  });
+});
+
 describe('[#41804] where the administrator already is', () => {
   it('a set\'s banner counts its notices and links to the page; nothing when the findings are not read', () => {
     render(<MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="crm_sales_user" enabled /></MemoryRouter>);

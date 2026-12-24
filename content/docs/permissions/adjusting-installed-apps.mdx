@@ -71,9 +71,12 @@ Open the set under **Permission Sets** and choose **Adjust** at the top right.
 Change the cells you need: an object's operations and record scope, a field's
 visibility, a system function, whether an app is shown. Saving lists every
 change and who it reaches: the positions that use the set and how many people
-hold it. A change that **gives more** than holders have now is saved only after
-you confirm it with **Confirm and save**. The note you add is kept in the
-set's **Change log**.
+hold it. A change that **gives more** than holders have now is listed on its
+own and saved only after you confirm it with **Confirm and save**. The first
+time you restrict a field the app's set does not name, the button reads
+**Restrict and save**: the saved adjustment also says that this set lets its
+holders read the field, so anyone whose other permission set hides it will be
+able to read it. The note you add is kept in the set's **Change log**.
 
 Two things stay with the app. Its record access rules are not switched in an
 adjustment: to change them, copy the set with **New similar**. And a set that
@@ -177,8 +180,10 @@ What each notice offers:
 | Your adjustment cannot be read any more, so it does not apply | **Delete this adjustment** | The adjustment is deleted; set it again on the set's page. |
 | The app added a permission set to a position you adjusted | nothing to decide | The app's set is in force alongside your changes. |
 
-Adopting a value that gives less, cleaning up and deleting act at once, with no
-confirmation. Each action reports what it did, or why the server refused it.
+Adopting a value that gives less, cleaning up and deleting act at once, unless
+taking the adjustment out lifts a restriction in a permission set. Then a
+confirmation says what is removed, and what people can do afterwards that they
+cannot do now. Each action reports what it did, or why the server refused it.
 
 ## Disable or delete the customization package
 
