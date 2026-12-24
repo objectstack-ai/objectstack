@@ -23,7 +23,7 @@ type Files = Record<string, string>;
 
 function writeApp(files: Files, tag = 'handlers'): string {
   fs.mkdirSync(TMP_ROOT, { recursive: true });
-  const dir = fs.mkdtempSync(path.join(TMP_ROOT, `${tag}-`));
+  const dir = fs.mkdtempSync(path.join(TMP_ROOT, `app-${tag}-`));
   roots.push(dir);
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });

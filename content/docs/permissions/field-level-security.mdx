@@ -170,8 +170,7 @@ fields: {
   read-only still apply when the record is saved.
 - **Union without deny is unchanged.** A matched conditioned lock is still
   out-voted by another set's unconditioned `editable: true`; an entry
-  without `when` votes on every row, as before (ADR-0066 ⑧, note of
-  2026-10-26).
+  without `when` votes on every row, as before.
 - **Validated at authoring.** `objectstack validate` judges `when` like an
   RLS predicate (`rls-predicate-*` findings on `permissions[].fields[].when`):
   the fields it names must exist on the entry's object, no cross-object
@@ -318,8 +317,8 @@ nothing they could not already infer.
 rule pass through untouched — readable *and* writable. Permission sets
 only constrain fields they explicitly enumerate, and field grants union
 most-permissively across a user's sets (one set's `readable: true`
-out-votes another set's `false`). Until a subtractive muting layer lands
-(ADR-0066 ⑧), a `{ readable: false }` rule masks the field only as long
+out-votes another set's `false`). Until a subtractive muting layer lands,
+a `{ readable: false }` rule masks the field only as long
 as **no other set the user holds** declares it `readable: true` or carries
 `viewAllFields` on that object (View All and Modify All cast no field vote)
 — so

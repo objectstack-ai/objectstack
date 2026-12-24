@@ -43,9 +43,11 @@
  * A member row names a SET of people, not one user, so this module recomputes
  * the way the business-unit module does: the revocation half synchronously
  * (`revokeRuleGrantsForRetiredRecipients`) and the re-grant half on the shared
- * re-grant queue, coalesced per rule. Inside a transaction the re-grant is
- * queued after its commit, and the revocation runs once more there, over the
- * rules listed again (`after-commit-repeat.ts`). ⛔ The recipient never confers
+ * re-grant queue, coalesced per rule, and recorded as owed so the next boot
+ * runs one lost to a stop (`rule-pass-progress.ts`). Inside a transaction the
+ * mark commits with the write, the re-grant is queued after the commit, and the
+ * revocation runs once more there, over the rules listed again
+ * (`after-commit-repeat.ts`). ⛔ The recipient never confers
  * sitting-record access — that is the access path's (`SharingService`), read
  * per request, and needs no recompute at all.
  */
@@ -211,6 +213,7 @@ export interface QueueRecipientRuleService {
     options?: { onFailedLedgerRead?: FailedLedgerReadAnswer },
   ): Promise<number>;
   evaluateRule(idOrName: string, context: any, options?: { onFailedLedgerRead?: FailedLedgerReadAnswer }): Promise<unknown>;
+  oweWholePass?(ruleIds: readonly string[]): Promise<void>;
 }
 
 /**
@@ -270,6 +273,11 @@ export async function recomputeRuleRecipients(
 ): Promise<unknown[]> {
   const failures: unknown[] = [];
   const { cause, ...meta } = source;
+  // Recorded before anything is withdrawn or queued, and with the write when its
+  // transaction is open, so a process that stops before the queued pass ran
+  // leaves the next boot the work. ⛔ Also when a pass is queued already:
+  // another pass of the rule may be running (`bu-tree-recompute.ts`).
+  if (affected.length > 0) await service.oweWholePass?.(affected.map((rule) => String(rule.id)));
   for (const rule of affected) {
     try {
       const retired = await service.revokeRuleGrantsForRetiredRecipients(rule, options);

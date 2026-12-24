@@ -186,8 +186,8 @@ const fromClass = new ObjectStackAdapter<User>({ baseUrl: 'https://api.example.c
 **What changed.** This section used to tell you to hold the class type to
 reach the members listed under *Beyond `DataSource`* below, because the factory
 declared `DataSource<T>` while returning `new ObjectStackAdapter(config)`: the
-value always carried those members, only the declared type hid them
-(objectui#7323). That distinction is gone. If you switched to
+value always carried those members, only the declared type hid them.
+That distinction is gone. If you switched to
 `new ObjectStackAdapter(...)` solely to reach a cache, connection-state or batch
 method, you can switch back to the factory — nothing about the value changes, and
 neither does its type. The class name is still worth importing when you need
@@ -218,7 +218,7 @@ adapter):
 - `onMutation?(listener)` - Subscribe to create/update/delete events
 - `queryGroupHeaders?(resource, query)` - Answer a grouped list view's group
   header query (`compileListViewGroupQuery`), one row per group with its true
-  `count` — what a grouped grid groups by on the server (objectui#7189). The
+  `count` — what a grouped grid groups by on the server. The
   answer can be PARTIAL: on a deployment with a default page size
   (`OS_DATA_DEFAULT_PAGE_SIZE`, or `OS_DATA_MAX_PAGE_SIZE` alone) the server
   cuts the groups to that page, and the answer then carries `hasMore: true`
@@ -233,7 +233,7 @@ through a `DataSource`-typed value they must be feature-detected
 (`typeof dataSource.bulk === 'function'`). `ObjectStackAdapter` implements all
 four unconditionally, and the factory declares the class, so a value from
 either form calls them directly. (`onMutation`
-was listed under *Adapter-only* here until objectui#7323; it is optional on
+was once listed under *Adapter-only* here; it is optional on
 `DataSource`, not absent from it.)
 
 **Beyond `DataSource`** (declared on `ObjectStackAdapter`, so reachable from
