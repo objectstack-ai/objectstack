@@ -54,7 +54,9 @@ const DAY_MS = 86_400_000;
  * Does `bound` name the start of the day `wallClock` reads midnight of? A
  * calendar day is compared as that day. An instant bounds a date-time column,
  * where the query reads a bare day in the organization's time zone (ADR-0053
- * D-D1 items 11-14), the zone this page displays in; with none it is UTC.
+ * D-D1 items 11-14). This page displays in that zone, or in UTC with none,
+ * unless the host shows each viewer their own; there the two may not match,
+ * and the range is then listed twice over the same records.
  */
 function startsDay(bound: string, wallClock: number): boolean {
   if (BARE_DAY_RE.test(bound)) return Date.parse(bound) === wallClock;
