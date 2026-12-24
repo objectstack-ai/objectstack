@@ -1,7 +1,7 @@
 # SQL performance baseline
 
 A repeatable benchmark of the read paths the SQL-performance epic is about, on a
-real SQL database: SQLite (the `better-sqlite3` SqlDriver) and PostgreSQL. It is
+real SQL database: SQLite (the `better-sqlite3` SqlDriver), PostgreSQL and MySQL. It is
 the M0 baseline: it measures, it fixes nothing, and it is not part of the
 dogfood test suite (vitest only collects `test/**`).
 
@@ -12,21 +12,28 @@ pnpm --filter '@objectstack/cli...' build      # the closure `os dev` needs; OS_
 node packages/qa/dogfood/bench/sql-perf/bench.mjs --dialect sqlite --scale 100000
 node packages/qa/dogfood/bench/sql-perf/bench.mjs --dialect pg --scale 100000 \
   --pg-url postgres://postgres@127.0.0.1:5432/postgres
+node packages/qa/dogfood/bench/sql-perf/bench.mjs --dialect mysql --scale 100000 \
+  --mysql-url mysql://root:root@127.0.0.1:3306
 ```
+
+One run at a time in a checkout: every start compiles `./app` into the same `app/dist/`.
 
 | flag | default | meaning |
 |:--|:--|:--|
-| `--dialect` | `sqlite` | `sqlite` or `pg` |
+| `--dialect` | `sqlite` | `sqlite`, `pg` or `mysql` |
 | `--scale` | `100000` | line-item rows; parents are `scale/10` opportunities and `scale/100` accounts |
 | `--iterations` / `--warmup` | `20` / `3` | timed and untimed requests per scenario |
 | `--pg-url` | `$OS_BENCH_PG_URL` | an admin connection; the run drops and recreates `os_sqlperf_<scale>` there |
+| `--mysql-url` | `$OS_BENCH_MYSQL_URL` | the same for MySQL 8: an account that may drop and create `os_sqlperf_<scale>` |
 | `--work-dir` | `$TMPDIR/os-sql-perf-bench` | the SQLite file, the server logs, `results/` |
 | `--only` | all | a comma-separated subset of scenario names |
-| `--boot-timeout-ms`, `--request-timeout-ms`, `--seed-timeout-ms` | 240 s, 120 s, 30 min | every phase has a deadline; an overrun fails the run instead of hanging |
+| `--boot-timeout-ms`, `--request-timeout-ms`, `--seed-timeout-ms` | 240 s (900 s with `--unit-rules`), 120 s, 30 min | every phase has a deadline; an overrun fails the run instead of hanging |
 | `--shares` | `0` | R9: seed N `sys_record_share` read grants to the member, on accounts it does not own |
 | `--db-latency-ms` | `0` | R8, `pg` only: route the server's database connection through a proxy that adds N ms per round trip |
 | `--grants-cache-ttl-ms` | unset | R8: boot the measuring server with `OS_AUTHZ_GRANTS_CACHE_TTL_MS=N` (unset = the shipped default, off) |
 | `--sql-log` | off | every statement of one warm request per scenario, the member's included (see below); timings of such a run carry the log's cost |
+| `--unit-rules` | off | run the unit-rule leg (see below) in place of the baseline's scenarios |
+| `--unit-records` | `1000000` | records of the unit-rule leg; the three members see a thousandth, a hundredth and a tenth of them |
 
 The run writes `results/<dialect>-<scale>.json` (every sample, plus the SQL text
 of each admin scenario) and `results/<dialect>-<scale>.md` (the table). A run
@@ -90,6 +97,39 @@ lookup `bench_product` (200)). The member owns every tenth account, so it reads
   `rollupN_insert_one` writes one. Every call writes different values. The
   pair with no summary field is the control: its statement count is what the
   write costs without any recompute.
+
+### The unit-rule leg (`--unit-rules`)
+
+Reading R1 of ADR-0170: what a member pays to read a private object that
+rule-wide `unit_and_subordinates` sharing rules share with a business unit. It
+is a run of its own (`unit-rules.mjs`), with a database of its own
+(`os_sqlperf_units`) and one more object in the app.
+
+- **The data.** 1,111 business units on 4 levels, 20,000 people, each in one unit
+  of the lowest level, and 1,000,000 `bench_policy` records. Three rules match
+  1,000, 10,000 and 100,000 of them, scattered over the table, and each names
+  one unit of the lowest level: 20 people, and the leg's own members. A unit one
+  level up holds ten times the people, and so ten times the rows wherever a
+  grant is stored per person.
+- **The grants are the product's.** The leg loads 100 records the rules match
+  and 10 that none does, runs the rules through `POST /sharing/rules/:name/evaluate`,
+  and takes the rows that stores as the pattern for every other matching record.
+  It then compares those 110 records row for row, all columns but `id` and the
+  two timestamps, and a difference fails the run. It reads no meaning into a
+  row, so the same command measures a later head that stores another kind.
+- **The scenarios**, per member: `unit_list` (first page by creation time, with
+  its total, as a list screen asks), `unit_list_nocount`, `unit_count` and
+  `unit_record` (one record by id). The variants: a member who is in twenty
+  units, and five rules on the object, the two more matching records the member
+  does not see. The five rules are a second start, on the same database.
+- **What fails the run:** a member that sees more than 5% off the intended
+  number of records, read back through the API; an answer other than 200; a
+  start that changes the number of grants; a phase past its deadline.
+
+It writes `results/<dialect>-<records>-unitrules.json` and `.md`, with the row
+count and size of the grant table, the database's version and the machine. Give
+MySQL a buffer pool that holds the data (about 5 GB at the default size), or
+the run times the disk.
 
 ### The paged-list total (R12)
 
