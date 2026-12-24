@@ -351,7 +351,7 @@ export const OrderedPivotTable: React.FC<OrderedPivotTableProps> = ({ schema, cl
       <table className="w-full text-sm border-collapse table-auto" role="table">
         <thead>
           <tr className="border-b border-border">
-            <th className="text-left p-2 font-medium text-muted-foreground whitespace-nowrap">{rowFieldLabel || rowField}</th>
+            <th className="text-start p-2 font-medium text-muted-foreground whitespace-nowrap">{rowFieldLabel || rowField}</th>
             {colKeys.map((col) => {
               const onClick = () => fireDrill({ scope: 'column', colKey: col });
               return (

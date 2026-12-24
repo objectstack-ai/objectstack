@@ -86,10 +86,12 @@ import type { PackageClosureRegistry } from '@objectstack/metadata-core';
  * `view`, a `dataset`, a `report` and a `dashboard` only READ their object's
  * fields when they run and write no value into them. A `form` does write the
  * fields its sections name, and is here because it left the `view` type
- * (ADR-0159 D7) with those sections intact. The reason for each, and for every
+ * (ADR-0159 D7) with those sections intact. A `page` is here because its blocks
+ * read their object's fields as a view does, and a page naming a field a disabled
+ * package adds must still save (#44030). The reason for each, and for every
  * type left out, is at the call site in {@link judgeRuntimeAuthoringRules}.
  */
-const JUDGED_AGAINST_STORAGE_FOLD: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard']);
+const JUDGED_AGAINST_STORAGE_FOLD: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard', 'page']);
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -954,7 +956,8 @@ export async function judgeRuntimeAuthoringRules(
         // [#34901] A `view` write, and [ADR-0159 D7] a `form` write (a form
         // left the `view` type, its sections still name the object's fields),
         // judges its field names against the STORAGE fold
-        // ({@link withDisabledExtensionsFolded}); every other type keeps the
+        // ({@link withDisabledExtensionsFolded}), and [#44030] so does a `page`
+        // write; a type {@link JUDGED_AGAINST_STORAGE_FOLD} leaves out keeps the
         // served objects.
         //
         // A `dataset`, a `report` and a `dashboard` write are judged against

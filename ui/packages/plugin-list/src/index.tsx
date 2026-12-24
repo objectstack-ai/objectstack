@@ -55,6 +55,10 @@ export { ListConditionsBlock };
 export type { ListConditionsHostProps } from './conditions/ListConditionsBlock';
 export { ConditionDiscardButton } from './conditions/ListConditionControls';
 export type { ConditionDiscardButtonProps } from './conditions/ListConditionControls';
+// objectstack#43833 — the fields of related records in a field picker, for the
+// Studio's column editor to draw them as the list's own "Add column" does.
+export { useRelatedFieldGroups } from './conditions/FieldList';
+export type { RelatedFieldGroup, FieldListItem } from './conditions/FieldList';
 // The read that names the records a lookup condition points at, for a host
 // that draws its own condition chips over the same object (the `/data` page's
 // URL filter chips): the read the list's own chips make, so both chip rows
