@@ -34,25 +34,23 @@ import { membershipOrganization } from '../../metadata-admin/organization-member
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
 import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
-import { useAccessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
-import { isWidening, visibilityWidth } from './accessOverviewModel.js';
+import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
+import { isWidening, sharingCopyKey, visibilityWidth } from './accessOverviewModel.js';
 
 /** The operations the dialog offers, in the mockup's order (导出 last, #41642). */
 export const EXPLAIN_OPERATIONS = ['read', 'create', 'update', 'delete', 'export'] as const;
 export type ExplainDialogOperation = (typeof EXPLAIN_OPERATIONS)[number];
 
-/** One object the picker offers: its label, under its app's name. */
+/** One object the picker offers: its label (told apart by the page when two share one), under its app's name. */
 export interface ExplainObjectOption {
   name: string;
   label: string;
   app: string;
 }
 
-type Copy = (key: AccessOverviewCopyKey, values?: Record<string, string | number>) => string;
-
 /** What the answer needs besides the decision: the words for the people and items it names. */
 export interface ExplainWording {
-  c: Copy;
+  c: AccessOverviewC;
   person: string;
   objectLabel: string;
   operation: ExplainDialogOperation;
@@ -143,18 +141,18 @@ function directSentence(until: string | null | undefined, set: string, w: Explai
  */
 function owdMark(owd: Owd | undefined, w: ExplainWording): string {
   if (!owd?.adjusted || !owd.appDefault) return '';
-  const app = w.c(`explain.owd.${owd.appDefault}` as AccessOverviewCopyKey);
+  const app = w.c(sharingCopyKey(owd.appDefault));
   const widened =
     owd.model !== null && visibilityWidth(owd.appDefault) >= 0 && isWidening(owd.appDefault, owd.model);
   return w.c(widened ? 'explain.adj.owdWidenedMark' : 'explain.adj.owdMark', { app });
 }
 
-/** "对象「商机」默认仅负责人可见（本组织已调整；应用默认：所有人可读写）。": an adjusted baseline, said on its own. */
+/** "对象「商机」的默认可见范围是「仅负责人」（本组织已调整；应用默认：所有人可编辑）。": an adjusted baseline, said on its own. */
 function owdAdjustedSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const owd = layerOf(d, 'owd_baseline')?.owd;
   const mark = owdMark(owd, w);
   if (!mark || !owd?.model) return null;
-  return w.c('explain.adj.owd', { object: w.objectLabel, owd: w.c(`explain.owd.${owd.model}` as AccessOverviewCopyKey), mark });
+  return w.c('explain.adj.owd', { object: w.objectLabel, owd: w.c(sharingCopyKey(owd.model)), mark });
 }
 
 /** "能编辑哪些记录：…": the records an allowed operation reaches, from the bypass, a held set's row rule, the depth and the baseline. */
@@ -178,14 +176,15 @@ function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
     });
   }
   if (!owd) return null;
-  const owdKey: AccessOverviewCopyKey =
+  const owdKey = sharingCopyKey(
     owd.effect === 'private'
-      ? 'owd.private'
+      ? 'private'
       : owd.effect === 'read'
-        ? 'owd.public_read'
+        ? 'public_read'
         : owd.model === 'controlled_by_parent'
-          ? 'owd.controlled_by_parent'
-          : 'owd.public_read_write';
+          ? 'controlled_by_parent'
+          : 'public_read_write',
+  );
   return w.c('explain.records', { op: verb, reach: `${w.c('explain.reach.default', { owd: w.c(owdKey) })}${owdMark(owd, w)}` });
 }
 
@@ -468,7 +467,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
             ))}
           </select>
           <select
-            className={cn(SELECT, 'max-w-[8rem]')}
+            className={cn(SELECT, 'max-w-[14rem]')}
             value={objectName}
             onChange={(e) => setObjectName(e.target.value)}
             aria-label={c('explain.object')}
