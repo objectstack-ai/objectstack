@@ -376,6 +376,7 @@ describe('a run held in memory beside a failed history row', () => {
 
     it.each([
         { holds: 'a pause with fewer steps', change: { steps: [] } },
+        { holds: 'a longer log that took another branch', change: { steps: ['start', 'other', 'other', 'other'].map((nodeId) => ({ nodeId, status: 'success' })) } },
         { holds: 'a pause at another node', change: { nodeId: 'second' } },
         { holds: 'a pause with another correlation', change: { correlation: 'ask:other' } },
         { holds: 'a pause with no correlation', change: { correlation: undefined } },
