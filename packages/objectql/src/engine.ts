@@ -131,7 +131,7 @@ import type { IPubSub, IScopedContext, IScopedObjectRepository, IntrospectedSche
 // [#20157] The judge-only filter-admission member's verdict and options.
 import type { EngineFilterJudgement, EngineFilterJudgementOptions, EngineFixedReadLeafClass, IObjectQLEngine, InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
 import {
-  IDataDriver,
+  type AppAutomationOwner, IDataDriver,
   IDataEngine,
   type EngineTransactionInfo,
   type EngineTransactionOptions,
@@ -249,6 +249,7 @@ import { stripReadonlyFields, staticReadonlyInsertSubject } from './validation/r
 // reason the explanation cannot be composed any further downstream.
 import { UnscopedHookApi, SEED_USER_GRANTS, APP_AUTHORED_HOOK_API, type HookRunAs, type HookRunAsRef, type RunAsDerivableApi } from './hook-run-as.js';
 import { PLATFORM_SYSTEM_API } from './platform-system-api.js';
+import { BODY_OWNER_API } from './body-owner-api.js';
 import { DETACHED_HOOK_RUN, runAfterOpenUnitsCommit, runAwaitedAfterOpenUnitsCommit, runOutsideOpenUnits, runWhenOpenUnitSettles, type UNIT_ROLLED_BACK, type UnitCommitQueue, type UnitSettlement } from './unit-detach.js';
 // [#6457] The master-detail header a `parent`-scoped predicate reads is made
 // total over the MASTER's declared fields before it leaves this engine — the
@@ -6524,16 +6525,15 @@ export class ScopedContext implements IScopedContext, RunAsDerivableApi {
    * {@link APP_AUTHORED_HOOK_API} (`hook-run-as.ts`), where the line between
    * app-authored and platform hooks is drawn. Derived by `wrapDeclarativeHook`
    * for a hook the binder bound, before its `runAs` is applied.
-   *
-   * An inherited system context with no `flowRunId` and no mark gets the
-   * `'hook'` mark: the hook runs with that elevation, so its writes to the four
-   * identity-assignment objects are refused as a `runAs: 'system'` hook's are.
-   * A run's context (`flowRunId`) is already judged as the run's; a marked one
-   * keeps its mark; a user's context is not elevated and needs none.
    */
-  [APP_AUTHORED_HOOK_API](): ScopedContext {
+  [APP_AUTHORED_HOOK_API](owner?: AppAutomationOwner): ScopedContext {
     // [#30975] The body moved to `engine-scoped-context.ts` (see `ScopedContextHost`).
-    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this));
+    return ScopedContextFacet.appAuthoredHookApi.call(scopedContextHost.of(this), owner);
+  }
+
+  /** The api of an action body of `owner`; its contract is `body-owner-api.ts`. */
+  [BODY_OWNER_API](owner: AppAutomationOwner | undefined): ScopedContext {
+    return ScopedContextFacet.bodyOwnerApi.call(scopedContextHost.of(this), owner);
   }
 
   /**

@@ -434,6 +434,9 @@ export {
 // The platform's own system api over a hook's api: the context elevated, with
 // no app-automation provenance. Read by plugin-audit's ledger writer.
 export { platformSystemApi } from './platform-system-api.js';
+// An action body's api with the body's owner on its context. Called by the
+// runtime's body runner.
+export { apiOfBodyOwner } from './body-owner-api.js';
 // The stored row and its pre-image of an `after*` dispatch, whatever a hook did
 // to `ctx.result` or `ctx.previous`. Read by the platform's own recorders
 // (plugin-audit); it changes nothing.
