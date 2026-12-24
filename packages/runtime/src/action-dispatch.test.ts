@@ -8,7 +8,7 @@
  * its throw read the way the MCP tool reads one: `actionsDoorAnswerOf`, with
  * a refusal's `details`).
  *
- * Five groups:
+ * The groups:
  *
  *  1. `dispatchAction` answers what the REST door answers for the same call,
  *     byte for byte — a gated action and an elevated flow, refused and
@@ -28,6 +28,9 @@
  *     was refused before and stays refused; only the code, or the detail
  *     beside it, is the REST door's now.
  *  3. The AI-door rules that do NOT change, as controls.
+ *  4. The rules that judge an AI service account at every door (ADR-0151):
+ *     it confirms nothing for itself, and it runs a script or body action only
+ *     where the action's author opted it into AI.
  *
  * Every service is scripted, so "never ran" is a fact about a spy.
  */
@@ -932,5 +935,93 @@ describe('[ADR-0151 D3 rule 3] an AI service account does not confirm an action 
             expect((await host.viaHost(ACCOUNT_EC, action.name, { posture: 'ai' })).status, action.name).toBe(200);
             expect(rest.ran() + mcp.ran() + host.ran()).toBe(3);
         }
+    });
+});
+
+describe('[ADR-0151 Non-goals] an AI service account runs a script or body action only where its author opted it into AI, at every door', () => {
+    const ACCOUNT_EC = { userId: 'bot_1', principalKind: 'agent', systemPermissions: [] as string[] };
+    const DELEGATED_EC = {
+        userId: 'user_1', principalKind: 'agent', onBehalfOf: { userId: 'user_1', principalKind: 'human' }, systemPermissions: [] as string[],
+    };
+    const body = { language: 'js', source: 'return 1;' };
+    /** Each way a trusted body is declared: a bound handler, an inline body, and a declaration naming no type. */
+    const FORMS: Array<[string, Record<string, unknown>]> = [
+        ['a bound script', { type: 'script', target: 'run_it' }],
+        ['an inline body', { type: 'script', body }],
+        ['no declared type', { target: 'run_it' }],
+    ];
+    const actionOf = (form: Record<string, unknown>, ai?: unknown) => ({ name: 'run_it', label: 'Run it', ...form, ...(ai !== undefined ? { ai } : {}) });
+    /** Every door, and the host door under each posture; each answers `{ status, code, message }`. This rig holds no row, so only a refused call names one. */
+    const DOORS: Array<[string, (rig: ReturnType<typeof makeRig>, ec: unknown, input?: { recordId: string }) => Promise<{ status: number; code?: unknown; message?: unknown }>]> = [
+        ['REST /actions', async (rig, ec, input) => {
+            const { status, body: b } = await rig.viaRest(ec, 'run_it', { body: input });
+            return { status, code: b.error?.code, message: b.error?.message };
+        }],
+        ...([undefined, 'rest', 'ai'] as const).map((posture) => [`host door, posture ${posture ?? 'absent'}`, async (rig: ReturnType<typeof makeRig>, ec: unknown, input?: { recordId: string }) => {
+            const { status, body: b } = await rig.viaHost(ec, 'run_it', { ...input, ...(posture ? { posture } : {}) });
+            return { status, code: b.error?.code, message: b.error?.message };
+        }] as (typeof DOORS)[number]),
+        ['MCP run_action', async (rig, ec, input) => {
+            const { status, code, message } = await rig.viaMcp(ec, 'run_it', input) as any;
+            return { status, code, message };
+        }],
+    ];
+
+    for (const [form, declared] of FORMS) {
+        it(`${form}: without the opt-in every door answers 403 PERMISSION_DENIED in the same words; nothing run, no record read, no invocation row`, async () => {
+            for (const ai of [undefined, { ...EXPOSED, exposed: false }]) {
+                const messages = new Set<unknown>();
+                for (const [door, call] of DOORS) {
+                    const rig = makeRig([actionOf(declared, ai)]);
+                    const answer = await call(rig, ACCOUNT_EC, { recordId: 'r1' });
+                    expect({ status: answer.status, code: answer.code }, door).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+                    messages.add(answer.message);
+                    expect(rig.ran(), door).toBe(0);
+                    expect(rig.reads(), door).toBe(0);
+                    expect(rig.rows, door).toHaveLength(0);
+                }
+                expect(messages.size).toBe(1);
+                // The refusal names the switch the author sets.
+                expect(String([...messages][0])).toContain('exposed: true');
+            }
+        });
+
+        it(`${form}: with the opt-in every door runs it`, async () => {
+            for (const [door, call] of DOORS) {
+                const rig = makeRig([actionOf(declared, EXPOSED)]);
+                expect((await call(rig, ACCOUNT_EC)).status, door).toBe(200);
+                expect(rig.ran(), door).toBe(1);
+            }
+        });
+    }
+
+    it('CONTROL: a person, a delegated agent and the system principal run an action with no opt-in under the `rest` rules, as before', async () => {
+        for (const ec of [MEMBER_EC, DELEGATED_EC, SYSTEM_EC]) {
+            for (const [door, call] of DOORS.filter(([name]) => name !== 'MCP run_action' && !name.endsWith(' ai'))) {
+                const rig = makeRig([actionOf({ type: 'script', target: 'run_it' })]);
+                expect((await call(rig, ec)).status, `${door} ${JSON.stringify(ec)}`).toBe(200);
+                expect(rig.ran(), door).toBe(1);
+            }
+        }
+    });
+
+    it('CONTROL: what runs as the account is not asked the opt-in at REST: a flow that runs as the user starts, a declarative update and an api forward reach their own arm', async () => {
+        const flow = makeRig([actionOf({ type: 'flow', target: 'ad_flow' })], { flow: { type: 'screen', runAs: 'user' } });
+        expect((await flow.viaRest(ACCOUNT_EC, 'run_it')).status).toBe(200);
+        expect(flow.ran()).toBe(1);
+        // This rig has no row to update and no app to forward into, so each arm
+        // answers for itself: never this rule's 403.
+        for (const form of [{ type: 'script', operation: 'update', patch: { done: true } }, { type: 'api', target: '/api/v1/ad/ping', method: 'POST' }]) {
+            const account = await makeRig([actionOf(form)]).viaRest(ACCOUNT_EC, 'run_it', { body: { recordId: 'r1' } });
+            const person = await makeRig([actionOf(form)]).viaRest(MEMBER_EC, 'run_it', { body: { recordId: 'r1' } });
+            expect(account.status, form.type).not.toBe(403);
+            expect({ status: account.status, code: account.body.error?.code }, form.type)
+                .toEqual({ status: person.status, code: person.body.error?.code });
+        }
+    });
+
+    it('CONTROL: a client-side action keeps its own 400 for an account at REST', async () => {
+        const rig = makeRig([actionOf({ type: 'url', target: '/somewhere' })]);
+        expect((await rig.viaRest(ACCOUNT_EC, 'run_it')).status).toBe(400);
     });
 });

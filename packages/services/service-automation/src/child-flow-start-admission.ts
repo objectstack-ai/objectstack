@@ -75,10 +75,13 @@
  *    {@link ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL};
  *  - **an AI service account** (ADR-0151 D3: the run context's kind, or, for
  *    a run whose setup resolved no kind, the kind the grants resolver reports
- *    for the user), with the door's own rule 2,
+ *    for the user), by the door's own rule 2,
  *    `aiAccountElevatedStartRefusal` (`@objectstack/core`'s
  *    `flow-start-rules.ts`), asked with no AI opt-in in hand: a step starts its
- *    child by name with no action, as the trigger routes and a dry run do. A
+ *    child by name with no action, as the trigger routes and a dry run do. The
+ *    refusal is this step's own, {@link AI_ACCOUNT_ELEVATED_CHILD_REFUSAL}: the
+ *    door's sentence names an action to put before the flow, which no step reads
+ *    and which a self-triggered child (`autolaunched`) is refused at. A
  *    user whose kind could not be read (no resolver wired, a resolver that
  *    throws, or one that answers nothing) is refused with
  *    {@link UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL}: an elevated start is
@@ -95,7 +98,7 @@
  *
  * ## What the step answers
  *
- * A failed step, routable like any other runtime failure, carrying the door's
+ * A failed step, routable like any other runtime failure, carrying the
  * refusal as the run's `innerRefusal` — its code (`PERMISSION_DENIED`) and
  * its message, which names the declared and the missing capabilities — so a
  * door that answers the parent's failure names the refusal the child start
@@ -147,6 +150,26 @@ export const ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL: FlowStartPermissionRefusal = 
         + 'runs them), or start them from an entry a signed-in user or a schedule reaches. A sub-flow declared '
         + "runAs: 'user' does the work only after a human decision, when it runs as the decider: before one, "
         + 'this run names no user, and its data steps are refused.',
+} as const);
+
+/**
+ * The refusal a run that acts for an AI service account meets when it starts a
+ * child that runs as the system (ADR-0151 Non-goals). Same code and status as
+ * the door's (ADR-0112); ⛔ no new code. The message states the rule and the
+ * fixes open to the author at a step, and nothing about this run or this
+ * child. The entry flow it describes is one the start doors admit an account
+ * to: an elevated flow of a self-triggered type is started by name for nobody
+ * but the system principal.
+ */
+export const AI_ACCOUNT_ELEVATED_CHILD_REFUSAL: FlowStartPermissionRefusal = Object.freeze({
+    code: 'PERMISSION_DENIED',
+    status: 403,
+    message:
+        'A run that acts for an AI service account may not start a sub-flow that runs as the system, and an AI '
+        + "opt-in on an action does not change that. Declare the sub-flow runAs: 'user', so its steps run with the "
+        + "account's own permissions, or put the elevated steps in the entry flow itself, declared runAs: 'system'. "
+        + "An entry flow the account starts by name is then of type 'screen' or 'api', and the account starts it "
+        + 'through an action its author opted into AI (`ai: { exposed: true, description: … }`).',
 } as const);
 
 /**
@@ -222,8 +245,9 @@ export async function childFlowStartRefusal(
         // an account, and is judged by the delegation it carries.
         const account =
             (runPrincipalKind(context) === 'agent' && runOnBehalfOf(context) === undefined) || readKind === 'agent';
-        const accountRefusal = aiAccountElevatedStartRefusal(child, account ? { principalKind: 'agent' } : null, false);
-        if (accountRefusal) return accountRefusal;
+        if (aiAccountElevatedStartRefusal(child, account ? { principalKind: 'agent' } : null, false)) {
+            return AI_ACCOUNT_ELEVATED_CHILD_REFUSAL;
+        }
         if (unread) return UNREAD_PRINCIPAL_ELEVATED_CHILD_REFUSAL;
     }
     return gated ? requiredPermissionsStartRefusal(child, { systemPermissions }) : null;
