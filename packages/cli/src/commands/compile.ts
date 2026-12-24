@@ -20,6 +20,7 @@ import { collectConnectorSpecFiles, placeConnectorSpecFiles } from '../utils/bun
 import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
+import { writeBodyMaps } from '../utils/body-maps.js';
 import type { HandlerRefusal } from '../utils/bundle-handlers.js';
 import { isExtractionRefusal, lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
@@ -1663,6 +1664,7 @@ export default class Compile extends Command {
 
       const jsonContent = JSON.stringify(finalBundle, null, 2);
       fs.writeFileSync(artifactPath, jsonContent);
+      writeBodyMaps(artifactPath, loaded.handlerBundling.bundled);
 
       const sizeKB = (jsonContent.length / 1024).toFixed(1);
       const stats = collectMetadataStats(config);

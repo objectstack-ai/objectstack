@@ -1073,6 +1073,11 @@ const pt = {
     readOnly: {
       short: "Somente leitura",
     },
+    synced: {
+      title: 'Sincronizado de outro sistema',
+      body: 'Uma sincronização grava estes registros, por isso aqui eles são somente leitura. Altere-os no sistema de origem; a próxima sincronização traz a alteração.',
+      note: 'Sincronizado de outro sistema, aqui somente leitura. Edite lá',
+    },
     systemWritable: {
       short: "Integrado · editável",
       title: "Definido pela plataforma, gravável pelo administrador",
@@ -3820,6 +3825,13 @@ const pt = {
     docConflictTitle: 'Escolha um pacote',
     docConflictDescription: 'Mais de um pacote instalado fornece um documento chamado {{name}}. Abra o que você quer ler.',
     docConflictCandidates: 'Pacotes que fornecem este documento',
+    docAccessDenied: 'Você não tem acesso a esta documentação',
+    docNotFoundTitle: 'Documentação não encontrada',
+    docNotFoundDescription: 'Não há nenhum documento instalado com o nome {{name}}. Ele pode pertencer a um pacote que não está instalado ou ter sido removido em uma versão mais recente.',
+    bookNotFoundTitle: 'Manual não encontrado',
+    bookNotFoundDescription: 'Não há nenhum manual instalado com o nome {{name}}.',
+    bookOrDocNotFoundDescription: 'Não há nenhum manual nem documento instalado com o nome {{name}}.',
+    bookEmpty: 'Este manual ainda não tem documentos.',
     documentation: 'Documentação',
     uncategorized: 'Sem categoria',
     backToApp: 'Voltar para {{app}}',
