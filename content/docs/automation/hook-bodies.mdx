@@ -120,11 +120,11 @@ A day depends on where you stand: `new Date().toISOString().slice(0, 10)` is the
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(new Date()); // '2026-12-24'
 ```
 
-This is the day `today()` answers in a formula for a signed-in user of that organization.
+This is the day `today()` answers in a formula for a signed-in user of that organization. A record that a job, or a hook under a system write, saves or reads through `ctx.api` names the same day in its formulas, default values and dated autonumbers.
 
 - **A job** reads the zone of its [`organization`](/docs/automation/jobs), or the deployment's when it declares none. The `timezone` of its schedule is another thing: it only says when the job fires.
 - **An anonymous request** reads `UTC`, as `today()` does there. So does a hook that fires on a read of a platform table (`sys_*`) made by the system, since the zone itself is read from one.
-- **Known limits.** In a record that a job, or a hook under a system write, saves or reads through `ctx.api`, a formula, a default value or an autonumber that names the day still uses the UTC day. Name the day in the body and write it. An action `handler` registered in code has no `ctx.timezone`; an action `body` and an inline hook `handler` do.
+- **Known limit.** An action `handler` registered in code has no `ctx.timezone`; an action `body` and an inline hook `handler` do.
 
 ### Writes a body cannot run
 
