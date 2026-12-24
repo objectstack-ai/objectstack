@@ -74,9 +74,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The UTC instant (epoch ms) at which a **wall clock** reading happens in
- * reference timezone `tz` — the general inverse of `@objectstack/core`'s
- * `calendarPartsInTz`. Its `zonedDateStartToUtcMs` (where a calendar day
- * begins) builds on this one.
+ * reference timezone `tz` — the general inverse of
+ * `calendarPartsInTz` (`day-start.ts`), whose `zonedDateStartToUtcMs` (where a
+ * calendar day begins) builds on this one.
  *
  * `2026-08-01 06:00:00` in `Asia/Shanghai` is `2026-07-31T22:00:00Z`: a
  * different day, month and quarter. That gap is why this direction exists as a

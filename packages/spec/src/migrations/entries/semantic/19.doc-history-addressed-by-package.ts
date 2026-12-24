@@ -18,7 +18,8 @@ export const entry: SemanticMigration = {
     'Requests naming no package on the history (GET /api/v1/meta/doc/NAME/history, historyMetaItem), the diff '
     + '(GET .../diff, diffMetaItem) and the rollback (POST .../rollback, rollbackMetaItem) of a doc. (1) A doc whose '
     + 'name two or more active rows hold: two packages\', as after a package that holds a doc is duplicated, or a '
-    + 'package\'s beside the environment\'s. (2) The rollback and the diff of a version that another package, whose '
+    + 'package\'s beside the environment\'s (not a declared override beside what it overrides, one doc: entry '
+    + 'view-history-addressed-by-package). (2) The rollback and the diff of a version that another package, whose '
     + 'row of the doc is gone, saved from this release on',
   replacement:
     'Name the package whose doc is meant: ?package=ID on the REST door, packageId in process. These three doors '

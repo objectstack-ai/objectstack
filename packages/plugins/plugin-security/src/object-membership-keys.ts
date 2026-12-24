@@ -467,12 +467,14 @@ async function readDeclaredKey(
 
   // The filter, judged by the compiler that judges every policy, against X's
   // columns, with no caller variables: a filter reading `current_user.*`, a
-  // shape that does not lower, or a column X lacks is refused.
+  // shape that does not lower, or a column X lacks is refused. The compile
+  // gets the organization's zone and nothing else of the context: a bare day
+  // here is the day the policies that read the key mean (ADR-0053 D-D1 item 18).
   let filter: Record<string, unknown> | null = null;
   if (d.filter) {
     const compiled = host.rlsCompiler.compileFilter(
       [{ name: `membershipKeys.${d.key}.filter`, object: d.object, operation: 'select', using: d.filter } as RowLevelSecurityPolicy],
-      {} as never,
+      (context.timezone ? { timezone: context.timezone } : {}) as never,
       'using',
       objectFields
         ? {
