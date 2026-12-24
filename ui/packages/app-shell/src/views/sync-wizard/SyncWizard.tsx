@@ -23,6 +23,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
+import type { RemoteTable } from '@objectstack/spec/contracts';
 import { resolveDriverId } from '@objectstack/spec/data';
 import { toast } from 'sonner';
 
@@ -52,7 +53,6 @@ import {
 } from './syncWizardModel.js';
 
 interface DatasourceRow { name: string; label?: string; schemaMode?: string; driver?: string }
-interface RemoteTable { schema?: string; name: string; columnCount: number }
 interface ObjectDraftAnswer {
   definition: { label?: string; fields: Parameters<typeof draftColumns>[0]; external: RemoteBinding };
   primaryKey?: string[];

@@ -212,7 +212,7 @@ describe('the sync wizard', () => {
   it('offers a database only, not an OData source under whatever driver name', async () => {
     await open('orders');
     fireEvent.click(screen.getByLabelText(s('source')));
-    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['ERP']);
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ERP']));
   });
 
   it('goes no further where the deployment\'s posture cannot be read', async () => {
@@ -253,7 +253,7 @@ describe('the sync wizard', () => {
     client.publishPackageDrafts.mockResolvedValueOnce({ failed: [{ type: 'mapping', name: 'crm_orders_sync', error: 'refused', issues: [{ path: 'upsertKey', message: 'The key is not usable.' }] }] });
     const onCreated = await open('orders');
     click('next'); click('next'); click('create');
-    expect(await screen.findByRole('alert')).toHaveTextContent('The key is not usable.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The key is not usable.'));
     expect(screen.getByLabelText(s('key'))).toBeInTheDocument();
     expect(client.reset).toHaveBeenCalledTimes(4);
     expect(onCreated).not.toHaveBeenCalled();

@@ -119,7 +119,7 @@ it('where the host turned syncs off, its reason stands in place of the button', 
 it('where only the deployment\'s switch is off, a sync is still started by hand, and the tab says it is the only way', async () => {
   state.scheduledWork = { enabled: false, reason: 'off here' };
   render(<SyncRunsPanel objectName="orders" locale={L} />);
-  expect(await screen.findByRole('button', { name: t('engine.studio.sync.runNow', L) })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: t('engine.studio.sync.runNow', L) })).toBeEnabled());
   expect(screen.queryByText('off here')).toBeNull();
   expect(screen.getByText(t('engine.studio.sync.schedulesOffTab', L))).toBeInTheDocument();
 });
@@ -133,5 +133,5 @@ it('a failed run names the column that is gone', async () => {
 it('runs that cannot be read are not shown as none', async () => {
   state.runsStatus = 500;
   render(<SyncRunsPanel objectName="orders" locale={L} />);
-  expect(await screen.findByRole('alert')).toHaveTextContent(t('engine.studio.sync.loadFailed', L));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(t('engine.studio.sync.loadFailed', L)));
 });
