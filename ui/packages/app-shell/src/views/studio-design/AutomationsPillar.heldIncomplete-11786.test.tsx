@@ -153,7 +153,7 @@ async function addNotify(): Promise<string> {
   return id.value;
 }
 
-const heldLine = (clause: string) => tFormat('engine.studio.held.line', 'en', { clause });
+const heldLine = (clause: string) => tFormat('engine.studio.held.lineExplicit', 'en', { clause });
 
 describe('Automations page — a new Notify step is held until it is filled in (objectui#11786)', () => {
   it('sends no draft and shows no red strip; Title carries the hint; filling it lets the save go', async () => {
