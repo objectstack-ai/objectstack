@@ -11,7 +11,8 @@
  * (objectstack#44867): the tint class the table row wears (a host's `rowTint`,
  * else `rowColor`) and the inline style of the first matching
  * `conditionalFormatting` rule, which wins over the class as it does on the
- * row.
+ * row. The table row takes its text colours from here too
+ * (`./objectGridRuleRow`).
  *
  * A card is not a row, so three things are the card's own:
  *
@@ -43,14 +44,20 @@ const PALE_UP_TO = 1.4;
 const soft = (ink: string): string => `color-mix(in oklab, ${ink} 75%, transparent)`;
 
 /** The rule's fill. `transparent` and the like fill nothing. */
-function fillOf(style: CSSProperties | undefined): string | undefined {
+export function fillOf(style: CSSProperties | undefined): string | undefined {
   const fill = style?.backgroundColor ?? style?.background;
   if (typeof fill !== 'string') return undefined;
   const value = fill.trim();
   return value === '' || /^(?:none|transparent|inherit|initial|unset)$/i.test(value) ? undefined : value;
 }
 
-/** The ink for a fill whose rule names none, or `undefined` for a fill that is no plain hex colour. */
+/** An opaque `rgb()` colour in hex, as `contrastRatio` reads it; anything else as it is. */
+function hexOf(color: string): string {
+  const rgb = /^rgb\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*\)$/i.exec(color);
+  return rgb ? `#${rgb.slice(1).map((n) => Math.min(255, Number(n)).toString(16).padStart(2, '0')).join('')}` : color;
+}
+
+/** The ink for a fill whose rule names none, or `undefined` for a fill that is no opaque hex or `rgb()` colour. */
 function inkFor(fill: string): string | undefined {
   if (!fill.startsWith('#')) return undefined;
   const dark = contrastRatio(DARK_INK, fill);
@@ -93,7 +100,8 @@ export function phoneCardTint(
   selected: boolean,
 ): PhoneCardTint {
   if (!rowClass && !ruleStyle) return {};
-  const fill = fillOf(ruleStyle);
+  const written = fillOf(ruleStyle);
+  const fill = written === undefined ? undefined : hexOf(written);
   const style = ruleStyle && selected ? withoutOutline(ruleStyle) : ruleStyle;
   const ink = ruleStyle?.color ?? (fill === undefined ? undefined : inkFor(fill));
   if (ink === undefined) {

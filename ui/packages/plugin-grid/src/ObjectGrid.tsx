@@ -93,6 +93,7 @@ import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
 import { phoneCardTint } from './objectGridPhoneCardTint';
+import { ruleRowLook } from './objectGridRuleRow';
 import { GroupRow } from './GroupRow';
 import { resolveRowCrudAffordances, resolveRowRecordCrudAffordance } from './rowCrudAffordances';
 import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
@@ -4291,10 +4292,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // that verdict, which is what this adds.
     showAddRow: !!operations?.create && addRowGranted,
     onAddRecord: onAddRecord,
-    rowClassName: schema.rowColor || rowTint
-      ? (row: any, _idx: number) => rowTintClassOf(row)
+    rowClassName: schema.rowColor || rowTint || schema.conditionalFormatting?.length
+      ? (row: any, _idx: number) => ruleRowLook(rowTintClassOf(row), getRowStyle(row)).className
       : undefined,
-    rowStyle: schema.conditionalFormatting?.length ? (row: any, _idx: number) => getRowStyle(row) : undefined,
+    rowStyle: schema.conditionalFormatting?.length
+      ? (row: any, _idx: number) => ruleRowLook(undefined, getRowStyle(row)).style
+      : undefined,
     frozenColumns: declaredFrozenColumns,
     onSelectionChange: (rows: any[]) => {
       setSelectedRows(rows);
