@@ -25,7 +25,7 @@ quantity: { type: 'number', scale: 5, unitConfig: {
 - Changing the unit of a record that holds an app factor needs the factor in the same write, so "1 box" changed to "1 piece" does not become 200 pieces.
 - The base field and the factor field are `readonly: true` and written by the engine only. An object extension that declares the key adds both fields itself.
 
-Records stored before the key was added keep a blank base quantity until a write touches them. An app that does not declare the key sees no change.
+Records stored before the key was added keep a blank base quantity until a write touches them. An app that does not declare the key sees no change. An object extension that already declares a quantity of the object again is refused writes of that quantity once the object declares the key there, until it declares the key and both result fields again as the object does.
 
 `increment` on an update refuses a field the engine calculates: a home amount, a base quantity, and the rate or factor beside them. Until now a system write could add to a home amount, and the stored number no longer matched its amount.
 
