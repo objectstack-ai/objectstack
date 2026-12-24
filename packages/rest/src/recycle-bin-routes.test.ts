@@ -100,6 +100,7 @@ describe('[#30237] GET {data}/:object/recycle-bin', () => {
   it("lists the object's entries as the caller, with each row's values cut to the fields it may query on", async () => {
     const engine = mockEngine();
     const security = {
+      canReadObject: vi.fn(async () => true),
       getQueryableFields: vi.fn(async (object: string) => (object === 'account' ? ['id', 'name'] : ['id', 'name', 'phone'])),
     };
     const { list } = buildServer(engine, { security });
@@ -133,7 +134,7 @@ describe('[#30237] GET {data}/:object/recycle-bin', () => {
 
   it("with only a read projection, withholds every field that declares a maskingRule", async () => {
     const engine = mockEngine();
-    const security = { getReadableFields: vi.fn(async () => ['id', 'name', 'revenue', 'ssn', 'phone']) };
+    const security = { canReadObject: vi.fn(async () => true), getReadableFields: vi.fn(async () => ['id', 'name', 'revenue', 'ssn', 'phone']) };
     const { list } = buildServer(engine, { security });
     const res = await call(list, { params: { object: 'account' } });
     expect(res.body.data.entries[0].rows[0].values).toEqual({ id: 'a1', name: 'Acme', revenue: 900 });
@@ -141,7 +142,7 @@ describe('[#30237] GET {data}/:object/recycle-bin', () => {
 
   it('keeps only the id of a row whose object the security service gives no answer for', async () => {
     const engine = mockEngine();
-    const security = { getQueryableFields: vi.fn(async (object: string) => (object === 'account' ? undefined : ['id', 'name'])) };
+    const security = { canReadObject: vi.fn(async () => true), getQueryableFields: vi.fn(async (object: string) => (object === 'account' ? undefined : ['id', 'name'])) };
     const { list } = buildServer(engine, { security });
     const res = await call(list, { params: { object: 'account' } });
     expect(res.body.data.entries[0].rows).toEqual([
@@ -225,6 +226,92 @@ describe('[#30237] GET {data}/:object/recycle-bin', () => {
     const res = await call(list, { params: { object: 'account' } });
     expect(res.statusCode).toBe(501);
     expect(res.body.error.code).toBe('NOT_IMPLEMENTED');
+  });
+});
+
+describe('a row inside an entry is served by its own object: values only to a caller who may read it', () => {
+  /** A second entry with rows of the same two objects, so one request judges each object over several rows. */
+  const SECOND = {
+    ...ENTRY, id: 'e2', recordId: 'a2',
+    snapshot: {
+      rows: [
+        { object: 'account', id: 'a2', values: { id: 'a2', name: 'Bolt', revenue: 1 } },
+        { object: 'contact', id: 'c2', values: { id: 'c2', name: 'Ben', phone: '556' } },
+      ],
+      clearedReferences: [],
+    },
+  };
+  const fields = { getQueryableFields: async (object: string) => (object === 'account' ? ['id', 'name'] : ['id', 'name', 'phone']) };
+  const MASTERS = [{ id: 'a1', name: 'Acme' }, { id: 'a2', name: 'Bolt' }];
+  const DETAILS = [{ id: 'c1', name: 'Ann', phone: '555' }, { id: 'c2', name: 'Ben', phone: '556' }];
+  const IDS = [{ id: 'c1' }, { id: 'c2' }];
+
+  /** Both listings' answers, each as the masters' values and the details' values. */
+  const served = async (security: any, caller?: any) => {
+    const engine: any = mockEngine();
+    engine.listRecycleBin.mockResolvedValue({ object: 'account', entries: [ENTRY, SECOND], hasMore: false });
+    engine.listRecycleBinOverview = vi.fn(async () => ({ counts: [{ object: 'account', count: 2 }], entries: [ENTRY, SECOND], hasMore: false }));
+    const { list, routes } = buildServer(engine, { security, caller });
+    const overview = routes.find((r) => r.method === 'GET' && r.path === '/api/v1/data/recycle-bin')!;
+    const out = [];
+    for (const res of [await call(list, { params: { object: 'account' } }), await call(overview, { params: {} })]) {
+      expect(res.statusCode).toBe(200);
+      const rows = res.body.data.entries.flatMap((e: any) => e.rows);
+      expect(rows.map((r: any) => [r.object, r.id])).toEqual([['account', 'a1'], ['contact', 'c1'], ['account', 'a2'], ['contact', 'c2']]);
+      out.push({
+        masters: rows.filter((r: any) => r.object === 'account').map((r: any) => r.values),
+        details: rows.filter((r: any) => r.object === 'contact').map((r: any) => r.values),
+      });
+    }
+    expect(out[1]).toEqual(out[0]);
+    return out[0];
+  };
+  const about = (answer: (object: string) => unknown) => async (object: string) => (object === 'account' ? true : answer(object)) as boolean;
+
+  it.each<[string, () => unknown]>([
+    ['no', () => false],
+    ['absent', () => undefined],
+    ['something other than a plain yes', () => 'yes'],
+    ['a throw', () => { throw new Error('grants store down'); }],
+  ])('keeps the id alone of a detail row when the answer about its object is %s', async (_label, answer) => {
+    expect(await served({ ...fields, canReadObject: about(answer) })).toEqual({ masters: MASTERS, details: IDS });
+  });
+
+  it('serves the queryable fields of a detail row whose object the caller may read, asking once per object per request', async () => {
+    const security = { canReadObject: vi.fn(about(() => true)), explain: vi.fn(), getQueryableFields: vi.fn(fields.getQueryableFields) };
+    expect(await served(security)).toEqual({ masters: MASTERS, details: DETAILS });
+    // Two requests, each with two rows of each object.
+    expect(security.canReadObject.mock.calls).toEqual([['account', CALLER], ['contact', CALLER], ['account', CALLER], ['contact', CALLER]]);
+    expect(security.getQueryableFields).toHaveBeenCalledTimes(4);
+    expect(security.explain).not.toHaveBeenCalled();
+  });
+
+  it('asks `explain` about the read where the service has no `canReadObject`', async () => {
+    const explain = (allowed: boolean) => vi.fn(async ({ object }: { object: string; operation: string }) => ({ allowed: object === 'account' || allowed }));
+    const yes = explain(true);
+    expect(await served({ ...fields, explain: yes })).toEqual({ masters: MASTERS, details: DETAILS });
+    expect(yes.mock.calls.slice(0, 2)).toEqual([
+      [{ object: 'account', operation: 'read' }, CALLER],
+      [{ object: 'contact', operation: 'read' }, CALLER],
+    ]);
+    expect(await served({ ...fields, explain: explain(false) })).toEqual({ masters: MASTERS, details: IDS });
+    expect(await served({ ...fields, explain: vi.fn(async () => { throw new Error('down'); }) })).toEqual({ masters: [{ id: 'a1' }, { id: 'a2' }], details: IDS });
+    // Neither question is offered: no yes to read by.
+    expect(await served(fields)).toEqual({ masters: [{ id: 'a1' }, { id: 'a2' }], details: IDS });
+  });
+
+  it('serves every value where no security service is registered', async () => {
+    expect(await served(undefined)).toEqual({
+      masters: [{ id: 'a1', name: 'Acme', revenue: 900, ssn: '123-45-6789' }, { id: 'a2', name: 'Bolt', revenue: 1 }],
+      details: DETAILS,
+    });
+  });
+
+  it('serves the system, whom the service answers yes about every object', async () => {
+    const canReadObject = async (_object: string, context: any) => context?.isSystem === true;
+    expect(await served({ ...fields, canReadObject }, { isSystem: true })).toEqual({ masters: MASTERS, details: DETAILS });
+    // CONTROL: the same service about a caller.
+    expect(await served({ ...fields, canReadObject })).toEqual({ masters: [{ id: 'a1' }, { id: 'a2' }], details: IDS });
   });
 });
 
@@ -457,6 +544,7 @@ describe('[#39474] GET {data}/recycle-bin (the overview)', () => {
   it("serves the managed objects' entries and counts as the caller, each row masked by its own object's queryable fields", async () => {
     const engine = overviewEngine();
     const security = {
+      canReadObject: vi.fn(async () => true),
       getQueryableFields: vi.fn(async (object: string) => (object === 'account' ? ['id', 'name'] : ['id', 'name'])),
     };
     const { routes } = buildServer(engine, { security });
@@ -481,7 +569,7 @@ describe('[#39474] GET {data}/recycle-bin (the overview)', () => {
 
   it('withholds every maskingRule field with only a read projection, and keeps only the id where no field answer comes', async () => {
     const engine = overviewEngine();
-    const security = { getReadableFields: vi.fn(async (object: string) => (object === 'account' ? ['id', 'name', 'revenue', 'ssn'] : undefined)) };
+    const security = { canReadObject: vi.fn(async () => true), getReadableFields: vi.fn(async (object: string) => (object === 'account' ? ['id', 'name', 'revenue', 'ssn'] : undefined)) };
     const { routes } = buildServer(engine, { security });
     const res = await call(overviewOf(routes), { params: {} });
     const account = res.body.data.entries.find((e: any) => e.object === 'account');

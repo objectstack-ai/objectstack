@@ -8,7 +8,8 @@
 // answer a manager as `GET /data/OBJECT` does, for an object whose
 // `requiredPermissions` name a capability in each of its forms. Restore is
 // judged by the object gate for its own verb, and its answer per object is
-// pinned beside the listing's.
+// pinned beside the listing's. An entry of a master carries its details' rows,
+// and each row's values are shown by the row's own object.
 //
 // The unit layers: `@objectstack/plugin-security`
 // `recycle-bin-doors-required-permissions.test.ts` (the engine with the real
@@ -26,7 +27,7 @@ const CAP = 'rbl_open_gated';
 /** The stored value every seeded row carries; a served row shows it, a refusal never does. */
 const stored = (object: string) => `STORED-${object}`;
 
-const rblObject = (name: string, requiredPermissions?: unknown) => ObjectSchema.create({
+const rblObject = (name: string, requiredPermissions?: unknown, fields: Record<string, unknown> = {}) => ObjectSchema.create({
   name,
   label: name,
   sharingModel: 'public_read_write',
@@ -34,12 +35,16 @@ const rblObject = (name: string, requiredPermissions?: unknown) => ObjectSchema.
   fields: {
     title: Field.text({ label: 'Title', required: true }),
     note: Field.text({ label: 'Note' }),
+    ...fields,
   },
 } as never);
 
 /** Gated in the list form, then on one operation each, then not at all. */
 const OBJECTS = ['rbl_list', 'rbl_read', 'rbl_update', 'rbl_delete', 'rbl_open'] as const;
 type ObjectName = (typeof OBJECTS)[number];
+/** Two details of `rbl_open`: one gated on read, one no caller has a grant on. */
+const DETAILS = ['rbl_detail_gated', 'rbl_detail_ungranted'] as const;
+const master = () => ({ master: Field.masterDetail('rbl_open', { label: 'Master' } as never) });
 
 const grantOn = (names: readonly string[], grant: Record<string, boolean>) =>
   Object.fromEntries(names.map((name) => [name, { allowRead: true, ...grant }]));
@@ -55,11 +60,13 @@ const rblStack = defineStack({
     rblObject('rbl_update', { update: [CAP] }),
     rblObject('rbl_delete', { delete: [CAP] }),
     rblObject('rbl_open'),
+    rblObject('rbl_detail_gated', { read: [CAP] }, master()),
+    rblObject('rbl_detail_ungranted', undefined, master()),
   ],
   capabilities: [{ name: CAP, label: 'Open gated records', description: 'Opens the gated objects.' }],
   permissions: [
-    { name: 'rbl_manager', label: 'Bin manager', objects: grantOn(OBJECTS, { manageRecycleBin: true }) },
-    { name: 'rbl_modify_all', label: 'Modify All', objects: grantOn(OBJECTS, { viewAllRecords: true, modifyAllRecords: true }) },
+    { name: 'rbl_manager', label: 'Bin manager', objects: grantOn([...OBJECTS, 'rbl_detail_gated'], { manageRecycleBin: true }) },
+    { name: 'rbl_modify_all', label: 'Modify All', objects: grantOn([...OBJECTS, 'rbl_detail_gated'], { viewAllRecords: true, modifyAllRecords: true }) },
     { name: 'rbl_reader', label: 'Reader', objects: grantOn(OBJECTS, {}) },
     { name: 'rbl_capability', label: 'Capability', objects: {}, systemPermissions: [CAP] },
   ],
@@ -177,7 +184,42 @@ describe('the recycle bin\'s listings show an object only to a caller who may re
     });
   }
 
-  // After the listings: each case below writes its own entry and restores it.
+  // After the listings: the cases below write entries of their own.
+  it('a row inside a master\'s entry shows its values only to a caller who may read the row\'s own object', async () => {
+    const id = await create('rbl_open');
+    for (const detail of DETAILS) await create(detail, { master: id });
+    await ql.delete('rbl_open', { where: { id }, ...SYSTEM });
+
+    const shown = {} as Record<string, unknown>;
+    const readable = {} as Record<string, unknown>;
+    for (const caller of ['manager', 'modify_all', 'manager_with_capability'] as const) {
+      const rowsAt = async (path: string) => {
+        const { json } = await call(caller, 'GET', path);
+        const { rows } = json.data.entries.find((e: any) => e.recordId === id);
+        expect(rows.map((r: any) => r.object).sort(), caller).toEqual([...DETAILS, 'rbl_open'].sort());
+        for (const row of rows) expect(row.values.id, `${caller} ${row.object}`).toBe(row.id);
+        return Object.fromEntries(rows.map((r: any) => [r.object, Object.keys(r.values).length > 1 ? r.values.note : 'id alone']));
+      };
+      shown[caller] = await rowsAt('/data/rbl_open/recycle-bin');
+      expect(await rowsAt('/data/recycle-bin?limit=100'), caller).toEqual(shown[caller]);
+      readable[caller] = {
+        rbl_detail_gated: (await call(caller, 'GET', '/data/rbl_detail_gated')).status,
+        rbl_detail_ungranted: (await call(caller, 'GET', '/data/rbl_detail_ungranted')).status,
+      };
+    }
+    const withheld = { rbl_open: stored('rbl_open'), rbl_detail_gated: 'id alone', rbl_detail_ungranted: 'id alone' };
+    expect(shown).toEqual({
+      manager: withheld,
+      modify_all: withheld,
+      manager_with_capability: { ...withheld, rbl_detail_gated: stored('rbl_detail_gated') },
+    });
+    expect(readable).toEqual({
+      manager: { rbl_detail_gated: 403, rbl_detail_ungranted: 403 },
+      modify_all: { rbl_detail_gated: 403, rbl_detail_ungranted: 403 },
+      manager_with_capability: { rbl_detail_gated: 200, rbl_detail_ungranted: 403 },
+    });
+  });
+
   for (const caller of callers) {
     it(`${caller}: the restore of an entry someone else deleted`, async () => {
       const restore = {} as Record<string, number>;

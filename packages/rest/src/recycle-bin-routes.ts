@@ -52,14 +52,17 @@
  * empty as `purge`, the two operations the spec derives from the object's
  * `delete` primitive (`API_METHOD_DERIVATION`).
  *
- * ## Field-level security on the listing
+ * ## Object and field-level security on the listing
  *
  * The engine serves the snapshot unmasked (`recycle-bin/list.ts`); this door
- * masks it. Each snapshot row keeps its `id` and only the values of the
- * fields the caller may QUERY on the row's object (`getQueryableFields`): the
- * fields it may read minus the fields it sees masked, since a stored value is
- * the unmasked one. With no answer for an object (the method is absent, or it
- * answered `undefined`), a row keeps its `id` alone. A deployment that
+ * masks it. An entry of a master carries rows of other objects, so each row is
+ * judged by its OWN object: its values are served only to a caller who may
+ * read that object (`canReadObject`, or `explain` on a service without it),
+ * and then only the fields the caller may QUERY on it (`getQueryableFields`):
+ * the fields it may read minus the fields it sees masked, since a stored value
+ * is the unmasked one. Anything but a plain yes to the object (a no, no
+ * answer, a throw), or no answer about its fields, and the row keeps its `id`
+ * alone. A deployment that
  * registers no security service has no field-level security to apply, and
  * the values are served as the engine answered them. The references the
  * delete cleared are not served: they name rows and fields of other records.
@@ -274,9 +277,10 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
 
     /**
      * The fields of `object` whose stored values the caller may see: those it
-     * may query on. `null` means no field-level security applies (no security
-     * service is registered); `undefined` means no answer, and the row keeps
-     * its `id` alone.
+     * may query on, of an object it may read. `null` means no security applies
+     * (no security service is registered); `undefined` means the object is not
+     * a plain yes for this caller, or no field answer came, and the row keeps
+     * its `id` alone. The service answers yes for the system.
      */
     const servedFieldsOf = async (
         security: Awaited<ReturnType<RecycleBinRouteHost['resolveSecurityService']>>,
@@ -286,6 +290,12 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
     ): Promise<ReadonlySet<string> | null | undefined> => {
         if (!security) return null;
         try {
+            // The contract's fallback for a service without `canReadObject` is
+            // `explain`, never an admission.
+            const reads = typeof security.canReadObject === 'function'
+                ? await security.canReadObject(object, context as any)
+                : (await security.explain?.({ object, operation: 'read' }, context as any))?.allowed;
+            if (reads !== true) return undefined;
             if (typeof security.getQueryableFields === 'function') {
                 const queryable = await security.getQueryableFields(object, context as any);
                 return Array.isArray(queryable) ? new Set(queryable) : undefined;
@@ -304,9 +314,9 @@ export function registerRecycleBinEndpoints(this: RecycleBinRouteHost, basePath:
 
     /**
      * The entries as the listings serve them: each snapshot row keeps its
-     * `id` and only the values of the fields the caller may query on the
-     * ROW's own object (asked once per object per request); the references
-     * the delete cleared are not served.
+     * `id`, and only the values the caller may see on the ROW's own object
+     * ({@link servedFieldsOf}, asked once per object per request); the
+     * references the delete cleared are not served.
      */
     const servedEntries = async (
         environmentId: string | undefined,
