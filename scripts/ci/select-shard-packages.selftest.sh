@@ -24,7 +24,7 @@
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
-# The one repo path this self-test reads, spelled as a quoted repo-relative
+# The two repo paths this self-test judges, each spelled as a quoted repo-relative
 # literal on purpose: the dispatch derivation (scripts/pm/dispatch-gates.mjs)
 # reads a gate's quoted path literals as the population it watches, so a card
 # touching the script schedules this family. Every other path below is a
@@ -33,6 +33,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 # nothing (check:declared-population-live refuses exactly that).
 SCRIPT_REL='scripts/ci/select-shard-packages.sh'
 SCRIPT="$PWD/$SCRIPT_REL"
+RULE_REL='scripts/ci/changed-code.mjs'
 FIX=$(mktemp -d "${TMPDIR:-/tmp}/os-select-shard-selftest.XXXXXX") || exit 1
 trap 'rm -rf "$FIX"' EXIT INT TERM
 
@@ -62,7 +63,11 @@ cat > "$FIX/bin/turbo" <<EOF
 # control files, exits as told.
 case " \$* " in
   *" --affected "*)
-    printf 'affected argv=[%s] TURBO_SCM_BASE=%s\n' "\$*" "\${TURBO_SCM_BASE:-unset}" >> "$FIX/turbo-calls.log"
+    # A narrowed run (#44100) hands turbo a head of its own: the files that head
+    # changes are recorded, since its sha is new on every run.
+    code=''
+    [ -n "\${TURBO_SCM_HEAD:-}" ] && code=" code=[\$(git diff --name-only "\$TURBO_SCM_BASE...\$TURBO_SCM_HEAD" | paste -sd, -)]"
+    printf 'affected argv=[%s] TURBO_SCM_BASE=%s%s\n' "\$*" "\${TURBO_SCM_BASE:-unset}" "\$code" >> "$FIX/turbo-calls.log"
     cat "$FIX/affected.json"
     exit "\$(cat "$FIX/affected-exit")"
     ;;
@@ -129,6 +134,11 @@ mkdir -p "$UP/packages/a" "$UP/docs"
 printf '{"name":"fixture","private":true}\n' > "$UP/package.json"
 printf 'export const a = 1;\n' > "$UP/packages/a/index.ts"
 printf '# guide\n' > "$UP/docs/guide.md"
+# The REAL comment and test change rule (#44100) and its two siblings: what the
+# narrowed cases pin is the script and that rule together.
+mkdir -p "$UP/scripts/ci"
+cp "$RULE_REL" "$UP/scripts/ci/"
+cp scripts/js-comment-mask.mjs scripts/invoked-as.mjs "$UP/scripts/"
 # The stub union script is part of C0, so every commit carries it unchanged
 # and no changed-file list below ever names it.
 write_union_stub "$UP"
@@ -190,7 +200,7 @@ at() { git_q -C "$REPO" checkout -q --detach "$1"; }
 
 RT=''
 rc=0
-# run_case <label> <cwd> <event> <pr base ref> <pr pinned sha> <merge-group base sha> [push before sha] [only package]
+# run_case <label> <cwd> <event> <pr base ref> <pr pinned sha> <merge-group base sha> [push before sha] [only package] [narrow]
 #
 # The trailing argument is OPTIONAL and defaults to empty, so every case
 # written before push gained a diff base (#16467) drives the script with the
@@ -208,6 +218,7 @@ run_case() {
       OS_SHARD_EVENT_NAME="$3" OS_SHARD_PR_BASE_REF="$4" \
       OS_SHARD_PR_PINNED_BASE_SHA="$5" OS_SHARD_MERGE_GROUP_BASE_SHA="$6" \
       OS_SHARD_PUSH_BEFORE_SHA="${7:-}" OS_SHARD_ONLY="${8:-}" \
+      OS_SHARD_NARROW="${9:-}" \
       bash "$SCRIPT"
   ) > "$RT/out.txt" 2>&1
   rc=$?
@@ -679,6 +690,106 @@ for ev in pull_request push schedule workflow_dispatch; do
   expect_turbo 'not reached' ''
 done
 
+# ── comment and test changes stay in their package (#44100) ─────────────────
+# The fake turbo answers what the case tells it to; what is pinned is the diff it
+# is HANDED (`code=[…]`, the code changes alone), the package added to its
+# answer, and that the union still reads every changed file.
+IN_A='packages/a'
+printf '%s\n' "$full_json" | sed "s#\"path\":\"a\"#\"path\":\"$IN_A\"#" > "$FIX/full-paths.json"
+at "$C1"
+printf '{"name":"a"}\n' > "$REPO/$IN_A/package.json"
+printf 'test(1);\n' > "$REPO/$IN_A/a.test.ts"
+git_q -C "$REPO" add -A
+git_q -C "$REPO" commit -q -m 'N0: a with a manifest and a test'
+N0=$(git_q -C "$REPO" rev-parse HEAD)
+git_q -C "$REPO" update-ref refs/remotes/origin/narrow "$N0"
+# change <file> <text>...  -- a commit on N0 that writes each file
+change() {
+  at "$N0"
+  while [ $# -gt 0 ]; do printf '%b' "$2" > "$REPO/$IN_A/$1"; shift 2; done
+  git_q -C "$REPO" commit -q -am 'N: a change'
+}
+narrow_case() {
+  cp "$FIX/full-paths.json" "$FIX/full.json"
+  run_case "pull_request, narrowed: $1" "$REPO" pull_request narrow "$N0" '' '' '' true
+}
+narrowed_call() { printf '%s\naffected argv=[ls --affected --output=json] TURBO_SCM_BASE=%s code=[%s]' "$full_call" "$N0" "$1"; }
+COMMENT='// What a is.\nexport const a = 2;\n'
+
+reset_controls; set_affected
+change index.ts "$COMMENT"
+narrow_case 'a comment only -- its own package, no dependents'
+expect_rc 0
+expect_warnings '' ''
+expect_turbo 'handed no code change' "$(narrowed_call '')"
+expect_union 'reads the changed file all the same' "$(union_lines "$IN_A/index.ts")"
+expect_packages '1:a'
+expect_line 'only comments changed'
+
+reset_controls; set_affected a b
+change index.ts "// @ts-expect-error wrong on purpose\nexport const a = 2;\n"
+narrow_case 'a comment that is a directive is code'
+expect_rc 0
+expect_warnings '' ''
+expect_turbo 'the whole diff, as before the rule' "$(printf '%s\n%s' "$full_call" "$(affected_call "$N0")")"
+expect_packages '2:a,b'
+
+reset_controls; set_affected
+change a.test.ts 'test(2);\n'
+narrow_case 'a test only -- its own package, no dependents'
+expect_rc 0
+expect_warnings '' ''
+expect_turbo 'handed no code change' "$(narrowed_call '')"
+expect_packages '1:a'
+
+reset_controls; set_affected a b
+change a.test.ts 'test(2);\n' index.ts 'export const a = 3;\n'
+narrow_case 'a test and a source file -- the source selects its dependents'
+expect_rc 0
+expect_turbo 'handed the source alone' "$(narrowed_call "$IN_A/index.ts")"
+expect_union 'reads both' "$(union_lines "$IN_A/a.test.ts,$IN_A/index.ts")"
+expect_packages '2:a,b'
+
+reset_controls; set_affected; printf 'c' > "$FIX/union-add"
+change a.test.ts 'test(2);\n'
+narrow_case "a test file that another package's scan reads -- that package runs"
+expect_rc 0
+expect_union 'reads the test file' "$(union_lines "$IN_A/a.test.ts")"
+expect_packages '2:a,c'
+
+reset_controls; set_affected a b
+change index.ts "$COMMENT"
+printf 'not json' > "$FIX/full-paths.bad"
+cp "$FIX/full-paths.json" "$FIX/full-paths.keep"; mv "$FIX/full-paths.bad" "$FIX/full-paths.json"
+narrow_case 'the rule fails -- every changed file counts, with a warning'
+mv "$FIX/full-paths.keep" "$FIX/full-paths.json"
+expect_rc 0
+expect_warnings 'says so' '::warning::Could not tell comment and test changes from code changes; every changed file counts for the packages that depend on it (#44100).'
+expect_turbo 'the whole diff' "$(printf '%s\n%s' "$full_call" "$(affected_call "$N0")")"
+expect_packages '2:a,b'
+
+reset_controls; set_affected a b
+change index.ts "$COMMENT"
+run_case 'pull_request, not narrowed: a comment counts in full (the type check)' "$REPO" pull_request narrow "$N0" ''
+expect_turbo 'the whole diff, and no list of every package' "$(affected_call "$N0")"
+expect_packages '2:a,b'
+
+reset_controls; set_affected a b
+run_case 'push: a comment counts in full' "$REPO" push '' '' '' "$N0"
+expect_turbo 'the whole diff' "$(affected_call "$N0")"
+expect_packages '2:a,b'
+printf '%s\n' "$full_json" > "$FIX/full.json"
+
+for ev in merge_group push schedule workflow_dispatch; do
+  run_case "$ev: narrowing is refused, before turbo" "$REPO" "$ev" '' '' "$N0" "$N0" '' true
+  expect_rc 2
+  expect_line "::error::OS_SHARD_NARROW='true' on a '$ev' event"
+  expect_turbo 'not reached' ''
+done
+run_case 'pull_request: a value that is not true is refused' "$REPO" pull_request narrow "$N0" '' '' '' yes
+expect_rc 2
+expect_turbo 'not reached' ''
+
 # ── a shallow checkout (#22034) ─────────────────────────────────────────────
 # The jobs check out at depth 1 and fetch HEAD's history in their own step; the
 # script's deepen is the guard for a caller without that step. A deepen that
@@ -719,8 +830,8 @@ expect_packages '3:a,b,c'
 # events actually register (#16467). It is a floor, never a target -- a run
 # below it means cases stopped running, and the remedy is to find which,
 # never to lower the number. Raised again for the shallow-checkout guard
-# (#22034): 32/158 -> 36/193.
-if [ "$cases" -lt 36 ] || [ "$checks" -lt 193 ]; then
+# (#22034): 32/158 -> 36/193, and for the comment and test cases (#44100).
+if [ "$cases" -lt 61 ] || [ "$checks" -lt 272 ]; then
   echo "SELFTEST FAILED: only $cases case(s) / $checks check(s) ran -- the battery is short"
   exit 1
 fi

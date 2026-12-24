@@ -21,14 +21,14 @@ import { packageScopedRefusalOf, refusalRemedy } from './package-scoped-refusal.
 export const OOO_MAX_CHAIN = 8;
 
 /**
- * Row cap on the single `sys_member` read that screens an expanded team slate
- * (#10547, `ApproverHolders.dropMembersProvablyOutsideOrg`).
+ * Row cap on the single `sys_member` read that screens an approver slate to the
+ * current members of its organization (`peopleOutsideOrganization`,
+ * `current-members.ts`).
  *
- * Sized above the 10000-member cap the `sys_team_member` expansion itself
- * carries, because the screen reads MEMBERSHIP rows and a person may hold
- * several. A result that comes back at the cap is treated as no evidence at
- * all — see the truncation note on that method; the cap is therefore a
- * fail-open threshold, never a silent trim of the slate.
+ * Sized above the page a holder expansion reads ({@link HOLDER_PAGE_ROWS}),
+ * because the screen reads MEMBERSHIP rows and a person may hold several. A
+ * result that comes back at the cap is treated as no evidence at all; the cap
+ * is therefore a fail-open threshold, never a silent trim of the slate.
  */
 export const MEMBER_SCREEN_READ_LIMIT = 50000;
 

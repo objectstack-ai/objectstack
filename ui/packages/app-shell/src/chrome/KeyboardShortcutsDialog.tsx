@@ -57,6 +57,8 @@ function groupTitle(group: ShortcutGroup, t: ShortcutLabelTranslate): string {
       return t('console.shortcuts.groups.general');
     case 'navigation':
       return t('console.shortcuts.groups.navigation');
+    case 'record':
+      return t('console.shortcuts.groups.record');
     case 'aiChat':
       return t('console.shortcuts.groups.aiChat');
   }

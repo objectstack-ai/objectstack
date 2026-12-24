@@ -175,7 +175,9 @@ describe.each([
   it('is not drawn for a reader who may not read the related field', async () => {
     perms.denied = ['account.industry'];
     renderGrid(columnsOf(['name', 'account.industry', 'account.share']));
-    await waitFor(() => expect(headers()).toEqual(['Deal', 'Account › Share']));
+    // Its neighbour's value is drawn, so the refused column's would be too.
+    await waitFor(() => expect(cell('Shelves', 'Account › Share').textContent).toBe('25%'));
+    expect(headers()).toEqual(['Deal', 'Account › Share']);
     expect(screen.queryByText('Retail')).toBeNull();
   });
 
@@ -210,7 +212,7 @@ describe('what a related column says before and without the related definition',
     });
     renderGrid(['name', 'account.industry'], { dataSource });
     await screen.findByText('Shelves');
-    expect(document.body.textContent).not.toMatch(/retail/i);
+    expect(document.body.textContent).not.toMatch(/retail|no access|•/i);
     await act(async () => { answer(structuredClone(ACCOUNT)); });
     await screen.findByText('Retail');
   });
@@ -230,9 +232,11 @@ describe('what a related column says before and without the related definition',
 
   it('opens the list with a column whose field is gone, empty', async () => {
     renderGrid(['name', 'account.old_field']);
-    await waitFor(() => expect(headers()).toEqual(['Deal', 'Account › Old field']));
+    // The headers stand before the related definition is in hand, and every cell
+    // is blank until then: the refused record's words say that it has arrived.
+    await waitFor(() => expect(cell('Hidden customer', 'Account › Old field').textContent).toBe('No access'));
+    expect(headers()).toEqual(['Deal', 'Account › Old field']);
     expect(cell('Shelves', 'Account › Old field').textContent).toBe(cell('No customer', 'Account › Old field').textContent);
-    expect(cell('Hidden customer', 'Account › Old field').textContent).toBe('No access');
   });
 
   it('leaves a value the host joined under the dotted name as the host sent it', async () => {
@@ -350,6 +354,11 @@ describe('the rows after a save', () => {
     const saved = { id: 'd1', account: 'a9' };
     awaitRelatedRecords(saved, ['account']);
     const { container, rerender } = render(<RelatedColumnCell face={face} row={saved} />);
+    expect(container.textContent).toBe('');
+    // A second save before that read, of another field, still waits.
+    const again = { ...saved, name: 'Shelves' };
+    awaitRelatedRecords(again, [], saved);
+    rerender(<RelatedColumnCell face={face} row={again} />);
     expect(container.textContent).toBe('');
     rerender(<RelatedColumnCell face={face} row={{ ...saved }} />);
     expect(container.textContent).toBe('No access');

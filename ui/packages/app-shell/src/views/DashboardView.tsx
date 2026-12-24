@@ -453,12 +453,15 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {/* ── Header ───────────────────────────────────────────────────
           The console's one page header, the one an object list draws
-          (objectui#12526): icon chip, title, the description beside the
-          title from `sm` up, in one row. The app bar draws no crumb on a
+          (objectui#12526, objectstack#43766): the 48px page bar from 768px
+          up, with the icon, the title and the description behind the info
+          icon; one taller row on a phone. The app bar draws no crumb on a
           dashboard route, so this row is the one place the dashboard is
-          named from `sm` up; below `sm` the phone bar names it too, and this
-          row draws the icon and title only (the console `PageHeader` hides
-          its secondary line there, objectui#12423).
+          named from `sm` up; below `sm` the phone bar names it too.
+
+          While editing, "saved changes apply to everyone" stays in the bar
+          beside the badge, not behind the info icon: on two lines where the
+          bar is narrow, before the title is cut.
 
           The icon is the dashboard kind's — `LayoutDashboard`, the glyph the
           console writes on a dashboard's navigation entry
@@ -481,12 +484,22 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
           `hideHeaderText` already suppresses. */}
       <PageHeader
         title={display}
-        subtitle={editing ? tt('dashboard.inPageEdit.hint', 'Saved changes apply to everyone at once') : desc || undefined}
+        subtitle={desc || undefined}
         icon={<LayoutDashboard className="h-4 w-4" />}
         badge={
           (editing || customizationMark) && (
             <>
-              {editing && <DashboardEditingBadge />}
+              {editing && (
+                <>
+                  <DashboardEditingBadge />
+                  <span
+                    className="line-clamp-2 min-w-36 shrink-[99] text-xs leading-4 text-muted-foreground"
+                    data-testid="dashboard-editing-hint"
+                  >
+                    {tt('dashboard.inPageEdit.hint', 'Saved changes apply to everyone at once')}
+                  </span>
+                </>
+              )}
               {customizationMark}
             </>
           )

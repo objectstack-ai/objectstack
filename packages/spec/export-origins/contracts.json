@@ -151,6 +151,8 @@
     "DeletePreconditionOptions": "src/contracts/data-engine.ts#DeletePreconditionOptions (interface)",
     "DeployExecutionResult": "src/contracts/deploy-pipeline-service.ts#DeployExecutionResult (interface)",
     "DriverAggregateQuery": "src/contracts/data-driver.ts#DriverAggregateQuery (type)",
+    "DriverIncrement": "src/contracts/data-driver.ts#DriverIncrement (interface)",
+    "DriverIncrementChange": "src/contracts/data-driver.ts#DriverIncrementChange (interface)",
     "DriverQuery": "src/contracts/data-driver.ts#DriverQuery (type)",
     "EMBEDDER_SERVICE": "src/contracts/embedder.ts#EMBEDDER_SERVICE (const)",
     "EffectiveAccess": "src/contracts/security-service.ts#EffectiveAccess (interface)",

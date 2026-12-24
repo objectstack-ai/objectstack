@@ -259,7 +259,7 @@ describe('the /meta diff door of a flow name two packages hold (ADR-0150 D3/D4, 
   });
 
   it('?package= on a type not stored per package is refused 400 at the diff door, never accepted and dropped', async () => {
-    const res = await call('GET', `/meta/view/qa_diff_any_view/diff?package=${ALPHA}`);
+    const res = await call('GET', `/meta/capability/qa_diff_any_capability/diff?package=${ALPHA}`);
     expect(res.status, JSON.stringify(res.json)).toBe(400);
     expect(codeOf(res.json)).toBe('VALIDATION_ERROR');
     // The protocol's reason, not the door's unknown-parameter refusal it answered before.

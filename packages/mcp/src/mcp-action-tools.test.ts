@@ -536,4 +536,11 @@ describe('list_actions says an action\'s button condition is display-only', () =
     expect(listActions.description).toMatch(/run_action does not check it/);
     expect(listActions.description).toMatch(/Validations \(describe_object\), hooks or the action itself refuse/);
   });
+
+  it('names displayOnlyConditions, the member that says it on one action\'s row', async () => {
+    const runtime = new MCPServerRuntime({ name: 'objectstack-test', version: '9.9.9' });
+    const { json } = await call(runtime, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, makeBridge());
+    const listActions = (json as any).result.tools.find((t: any) => t.name === 'list_actions');
+    expect(listActions.description).toContain('displayOnlyConditions');
+  });
 });
