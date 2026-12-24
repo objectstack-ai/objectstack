@@ -83,6 +83,14 @@ describe('the rows of the console read with the page (objectstack#44164)', () =>
     expect(code(file).match(/m[se]-[\d.]+ \[unicode-bidi:isolate\]/g)).toHaveLength(count);
   });
 
+  // The one note with more text behind it in its line, the next change: with English copy
+  // in an Arabic page the two texts would take the note between them, and its gap to the far side.
+  it('views/setup/permission-sets/permissionSetAdjustmentUi.tsx: each change of a log entry is a run of its own', () => {
+    expect(code('views/setup/permission-sets/permissionSetAdjustmentUi.tsx')).toContain(
+      "<span className={cn('[unicode-bidi:isolate]', change.widened && 'font-semibold')} data-widened",
+    );
+  });
+
   // A browser centres a `th` whose row says `text-start`: that is the default value,
   // so nothing is inherited. The heads say it themselves.
   it('views/setup/accessOverview/AccessOverviewPage.tsx: the heads carry their own side', () => {

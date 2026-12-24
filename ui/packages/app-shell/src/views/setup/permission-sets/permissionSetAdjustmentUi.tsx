@@ -734,7 +734,7 @@ export function AdjustmentLogTab({
                 {changes.map((change, i) => (
                   <React.Fragment key={cellKey(change.kind, change.target, change.cell)}>
                     {i > 0 && c('adj.listSep')}
-                    <span className={cn(change.widened && 'font-semibold')} data-widened={change.widened ? 'true' : undefined}>
+                    <span className={cn('[unicode-bidi:isolate]', change.widened && 'font-semibold')} data-widened={change.widened ? 'true' : undefined}>
                       {c(change.toApp ? 'adj.history.toApp' : change.fromUnknown ? 'adj.history.set' : 'adj.history.change', {
                         what: words.what(change.kind, change.target, change.cell),
                         from: words.value(change.kind, change.cell, change.from),
