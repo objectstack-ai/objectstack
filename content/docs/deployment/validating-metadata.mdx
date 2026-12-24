@@ -151,6 +151,28 @@ Interpolated targets (`${…}`, `{…}`) are skipped — they resolve at render 
 Action names get no third-party softening: the runtime ships no built-in action
 names, so a name resolving nowhere is always an **error**.
 
+**The object a page shows.** A page, and each block on it, may show an object of
+the page's own package, of a package its manifest declares in `dependencies`, or
+of the platform. Any other object is reported at the key that names it:
+
+| Where | The object… | Result |
+|---|---|---|
+| `os validate`, `os build`, `os lint` | is defined nowhere, and no declared dependency or plugin could define it | **error** `page-object-unknown` |
+| | belongs to another package of the same artifact, which the page's package does not declare | **warning** `page-object-outside-closure` |
+| | carries a platform prefix, but no known package registers it | **warning** `page-object-unknown` |
+| | may come from a declared dependency or a plugin the command does not load | **information**, not judged; `--strict` does not count it |
+| saving or publishing a page into a package | is outside those three | **refused** (`422`) `page-object-outside-closure`; a draft still saves |
+
+To fix it, declare the package that defines the object in the `dependencies` of
+the page's own package, or show another object:
+
+```ts
+// the manifest of the package the page is saved into
+dependencies: { 'com.example.crm': '^1.0.0' }
+```
+
+While the object is wrong, the block's fields are not checked (next section).
+
 ### 5. Page components bound to fields that don't exist
 
 A page component's `properties` is an untyped bag, so a highlights strip, a KPI
