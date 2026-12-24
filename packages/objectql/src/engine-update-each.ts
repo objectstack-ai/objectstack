@@ -27,7 +27,8 @@
  * and never compared here. The rows are locked in id order, in a list too long
  * for one read as well, so two calls that take the same rows in opposite order
  * wait for each other instead of ending in a deadlock. (Entries that run one by
- * one lock their rows in list order, as single calls do.)
+ * one lock their rows in list order, as single calls do. A part that was read
+ * together and then runs one by one keeps the rows it locked.)
  *
  * ## Two entries for one row
  *
@@ -37,7 +38,10 @@
  * that ignores case) show only in what the database answers
  * ({@link Part.readRows}). So where an entry spells an id unlike the row that
  * was read for it, that part of the list, up to the next repeated id, runs one
- * by one. No hook of it has run by then.
+ * by one. No hook of it has run by then. Two spellings of a row that neither
+ * entry got are not noticed: if a hook then makes the first one's condition
+ * hold, the second may be judged before the first has written, and is left
+ * unchanged.
  *
  * ## A hook that writes a row of the list
  *

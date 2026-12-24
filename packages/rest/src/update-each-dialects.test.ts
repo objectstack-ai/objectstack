@@ -516,6 +516,22 @@ for (const cell of CELLS) {
         expect(await run([{ where: { id: '7', qty: 19 }, data: { qty: 20 } }, { where: { id: '07', qty: 20 }, data: { qty: 21 } }]))
           .toEqual({ changed: 2, unchanged: [] });
         expect(await stored()).toEqual([16, 21, 2]);
+        // Neither holds at the read, so nothing says that they name one row. A hook then makes the first hold.
+        // The second is judged before the first has written: the documented limit, where one spelling is put in order.
+        await engine.update(COUNTER, { qty: 0 }, { where: { id: 7 }, context: system } as never);
+        let opened = false;
+        engine.registerHook('beforeUpdate', async () => {
+          if (opened) return;
+          opened = true;
+          await engine.update(COUNTER, { qty: 1 }, { where: { id: 7 }, context: system } as never);
+        }, { object: COUNTER } as never);
+        const late = (second: string) => [{ where: { id: '6' }, data: { qty: 16 } }, { where: { id: '7', qty: 1 }, data: { qty: 2 } }, { where: { id: second, qty: 2 }, data: { qty: 21 } }];
+        expect(await run(late('07'))).toEqual({ changed: 2, unchanged: [2] });
+        expect(await stored()).toEqual([16, 2, 2]);
+        await engine.update(COUNTER, { qty: 0 }, { where: { id: 7 }, context: system } as never);
+        opened = false;
+        expect(await run(late('7'))).toEqual({ changed: 3, unchanged: [] });
+        expect(await stored()).toEqual([16, 21, 2]);
         // The same in a list longer than one read, whichever read the row is in.
         const rest = Array.from({ length: 1100 }, (_, i) => ({ id: 1000 + i, qty: 5 }));
         await engine.insert(COUNTER, rest as never, { context: system } as never);
