@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { appAuthoredSystemContext } from '@objectstack/core';
+import { appAuthoredSystemContext, shippedByPackage, storedInEnvironment, type AppAutomationOwner } from '@objectstack/core';
 import { RunPullJobResponseSchema } from '@objectstack/spec/api';
 import { ROUTE_LEDGER } from '../route-ledger.js';
 
@@ -32,6 +32,8 @@ interface Setup {
     without?: boolean;
     scheduledWork?: { enabled: boolean; reason?: string; hostDisabled?: true };
     defaultOrganization?: string;
+    /** Whether the registry holds the package's job as shipped. */
+    shipped?: boolean;
 }
 
 function makeDispatcher(over: Setup = {}) {
@@ -47,7 +49,7 @@ function makeDispatcher(over: Setup = {}) {
         },
         protocol: { getMetaItemsForExecution: async ({ type }: { type: string }) => ({ type, items: type === 'job' ? over.jobs ?? [pull()] : [] }) },
         objectql: {
-            registry: {},
+            registry: { getArtifactItem: (type: string, name: string, id: string) => (over.shipped && type === 'job' && name === BODY.job && id === ERP ? {} : undefined) },
             systemWriteOrganization: async () => (over.defaultOrganization
                 ? { kind: 'derived', organizationId: over.defaultOrganization } : { kind: 'none' }),
         },
@@ -62,7 +64,7 @@ const caller = (ec: Record<string, unknown> = {}, admission: unknown = { credent
 }) as any;
 
 /** The context a job runs as: what a pull started here writes is judged as the job's. */
-const jobContext = (tenantId?: string) => appAuthoredSystemContext('job', tenantId ? { tenantId } : undefined);
+const jobContext = (tenantId?: string, owner?: AppAutomationOwner) => appAuthoredSystemContext('job', tenantId ? { tenantId } : undefined, owner);
 
 const post = (d: ReturnType<typeof makeDispatcher>, body: unknown = BODY, context = caller()) => d.dispatcher.handleAutomation(PATH, 'POST', body, context);
 
@@ -95,7 +97,17 @@ describe('POST /automation/_sync-run', () => {
         const d = makeDispatcher({ jobs: [pull(), pull({ _packageId: undefined, pull: { mapping: 'env_pull' } })] });
         const { response } = await post(d, { ...BODY, package: '_env' });
         expect(response?.status).toBe(202);
-        expect(d.startConnectorSourcePull).toHaveBeenCalledWith({ mapping: 'env_pull', context: jobContext(), trigger: 'manual', requestedBy: 'u_admin' });
+        expect(d.startConnectorSourcePull).toHaveBeenCalledWith({ mapping: 'env_pull', context: jobContext(undefined, storedInEnvironment(null)), trigger: 'manual', requestedBy: 'u_admin' });
+    });
+
+    it.each([
+        ['one the registry holds as the package\'s own', {}, true, shippedByPackage(ERP)],
+        ['one stored here in the package', { _provenance: 'org' }, true, storedInEnvironment(ERP)],
+        ['one nothing says who ships', {}, false, undefined],
+    ])('starts the pull as its job\'s owner: %s', async (_what, over, shipped, owner) => {
+        const d = makeDispatcher({ jobs: [pull({ organization: 'org_a', ...over })], shipped });
+        expect((await post(d)).response?.status).toBe(202);
+        expect(d.startConnectorSourcePull).toHaveBeenCalledWith(expect.objectContaining({ context: jobContext('org_a', owner) }));
     });
 
     it('of two packages\' jobs of one name, starts the one asked for', async () => {

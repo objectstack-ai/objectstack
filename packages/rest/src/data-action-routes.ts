@@ -1426,12 +1426,17 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const styled = format === 'xlsx' && limit <= STYLE_ROW_CAP;
 
                 let filter: any = undefined;
+                // [#44286] The caller's own text, when it is JSON but holds no
+                // filter (`null`, `0`, `""`, `"open"`). Untyped, as the list
+                // route's `req.query` is: `QueryWithTransport` declares no text.
+                let unusableFilterText: any = undefined;
                 if (typeof q.filter === 'string' && q.filter.length > 0) {
                     try { filter = JSON.parse(q.filter); }
                     catch {
                         res.status(400).json({ code: 'INVALID_FILTER', error: 'filter must be JSON' });
                         return;
                     }
+                    if (filter === null || typeof filter !== 'object') unusableFilterText = q.filter;
                 } else if (q.filter && typeof q.filter === 'object') {
                     filter = q.filter;
                 }
@@ -1705,7 +1710,12 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         // byte-identical here on purpose.)
                         query: {
                             object: objectName,
-                            ...(filter ? { where: filter } : {}),
+                            // [#44286] Text that holds no filter goes on as the
+                            // list route sends it, so `findData` refuses it by the
+                            // list's own rule. Dropped here, it exported every row.
+                            ...(unusableFilterText !== undefined
+                                ? { filter: unusableFilterText }
+                                : filter ? { where: filter } : {}),
                             ...(search ? { search } : {}),
                             ...(search && searchFields ? { searchFields } : {}),
                             ...(orderby ? { orderBy: orderby } : {}),

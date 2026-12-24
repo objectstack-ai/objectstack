@@ -204,9 +204,14 @@ export interface RecordWriteField {
   name: string;
   label: string;
   type: string;
+  /** The value to write, in its stored form: the full form is prefilled with it. */
   value: unknown;
+  /** What a person reads for `value` (a select option's label); absent when the server names none. */
+  valueLabel?: string;
   /** The stored value an update replaces; absent on a create. */
   current?: unknown;
+  /** What a person reads for `current`; absent when the server names none. */
+  currentLabel?: string;
 }
 
 export interface RecordWrite {
@@ -217,7 +222,11 @@ export interface RecordWrite {
   label?: string;
   reason?: string;
   fields: RecordWriteField[];
-  dropped: Array<{ field: string; reason: string; detail?: string }>;
+  /**
+   * `label` is the field's own label, absent when the server names none.
+   * `detail` is an English sentence written for the model, not the person.
+   */
+  dropped: Array<{ field: string; label?: string; reason: string; detail?: string }>;
 }
 
 export function detectRecordWrite(result: unknown): RecordWrite | undefined {
@@ -244,7 +253,9 @@ export function detectRecordWrite(result: unknown): RecordWrite | undefined {
         label: str(r.label) ?? name,
         type: str(r.type) ?? 'text',
         value: r.value,
+        ...(str(r.valueLabel) ? { valueLabel: str(r.valueLabel) } : {}),
         ...('current' in r ? { current: r.current } : {}),
+        ...(str(r.currentLabel) ? { currentLabel: str(r.currentLabel) } : {}),
       },
     ];
   });
@@ -256,7 +267,14 @@ export function detectRecordWrite(result: unknown): RecordWrite | undefined {
     const field = str(r.field);
     const reason = str(r.reason);
     if (!field || !reason) return [];
-    return [{ field, reason, ...(str(r.detail) ? { detail: str(r.detail) } : {}) }];
+    return [
+      {
+        field,
+        ...(str(r.label) ? { label: str(r.label) } : {}),
+        reason,
+        ...(str(r.detail) ? { detail: str(r.detail) } : {}),
+      },
+    ];
   });
   return {
     operation,
