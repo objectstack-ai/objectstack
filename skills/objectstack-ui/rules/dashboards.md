@@ -315,14 +315,14 @@ defineDataset({
 // `order.amount` takes `order.currency_code` (not the base object's
 // `currency_code`) or `order.amount_home`. A derived sum/difference of a
 // record-unit quantity and a measure outside its unit field (another one,
-// a `fixed` unit, none) is refused too
+// a `fixed` unit, none) is refused
 // (`measure-derived-unit-mixed-refused`; ratio/product and a count operand
-// are not judged): derive it from one unit field. An object save that
-// newly leaves a stored dataset's total ungrouped (its field made
-// `record`-mode, or the code or unit field re-pointed) is refused 422,
-// naming the dataset: add the dimension to it first. A package's "Publish
-// all" and a draft's verdict refuse it too; a "Publish all" carrying that
-// dimension with the object edit publishes both. A `fixed`
+// are not judged): derive it from one unit field. An object or object
+// extension save that newly leaves a stored dataset's total ungrouped (its
+// field made `record`-mode, or the code or unit field re-pointed) is
+// refused 422, naming the dataset: add that dimension first. A package's
+// "Publish all" and a draft's verdict refuse it; a "Publish all" carrying
+// that dimension with the edit publishes both. A `fixed`
 // field, or a derived sum/difference over one `fixed` code, refuses another
 // `currency` (delete it, the column takes that code; restating is fine); a
 // derived measure refuses operands in two `fixed` codes (derive from one

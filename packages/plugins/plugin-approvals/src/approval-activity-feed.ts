@@ -480,17 +480,20 @@ function objectMutesActivities(engine: ApprovalActivityEngine, object: string): 
 
 /**
  * The conjunct that keeps every non-approval row and, of the approval rows,
- * those whose request is in `visible`; `null` (every request in scope) adds
- * none.
+ * those whose request is in `visible`; `null` (every request in scope) keeps
+ * those of `organizations`, the organizations the caller is a member of, and
+ * adds none for a caller the membership rule does not bound (`null`).
  */
 export function approvalActivityVisibilityFilter(
   visible: ReadonlySet<string> | null,
+  organizations: Readonly<Record<string, unknown>> | null = null,
 ): Readonly<Record<string, unknown>> | null {
-  if (visible === null) return null;
+  if (visible === null && organizations === null) return null;
   const notApproval = [
     { source_object: null },
     { source_object: { $ne: APPROVAL_ACTIVITY_SOURCE_OBJECT } },
   ];
+  if (visible === null) return { $or: [...notApproval, organizations!] };
   if (visible.size === 0) return { $or: notApproval };
   const ids = [...visible];
   return { $or: [...notApproval, { source_id: ids.length === 1 ? ids[0] : { $in: ids } }] };
@@ -514,7 +517,8 @@ export function bindApprovalActivityReadGate(
       const object = pinnedEquality(ast.where, 'object_name');
       const recordId = pinnedEquality(ast.where, 'record_id');
       const target = object !== null && recordId !== null ? { object, recordId } : undefined;
-      filter = approvalActivityVisibilityFilter(await source.visibleRequestIdsFor(context, target));
+      const visible = await source.visibleRequestIdsFor(context, target);
+      filter = approvalActivityVisibilityFilter(visible, visible === null ? await source.organizationsFor(context) : null);
     } catch (err: any) {
       logger?.warn?.(
         '[approvals] activity read gate could not resolve which approval requests the caller may see — '

@@ -27,7 +27,7 @@ import {
     packageScopedRefusalMessage,
     type PackageScopedRefusal,
 } from '@objectstack/core';
-import { isPairOf, isSecurityCatalogType, itemDiscriminator } from '@objectstack/metadata-core';
+import { isPairOf, isSecurityCatalogType, isTenantAuthored, itemDiscriminator } from '@objectstack/metadata-core';
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import { isOwnPackageItem } from './protocol-own-package-item.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
@@ -791,6 +791,36 @@ export function liveItemTrailers(
         ...(readDisabledActions ? { disabledActions: readDisabledActions(item) } : {}),
         ...(cascadeDeleteObjects !== undefined ? { cascadeDeleteObjects } : {}),
     };
+}
+
+/**
+ * [#43523, ADR-0150 D4, epic ruling 6817768147] The code step's item of a read
+ * that names no package, when the registry answered a stored row the name
+ * declines: a sealed type's package-less row (a page's, an app's) customizes
+ * nothing, so the one enabled package that ships the name serves its own item.
+ * The hydrated copy of the row sits in the registry's bare slot only when the
+ * package registered after the hydration, so serving that copy answered the
+ * same read by the order of registration; the read naming the shipper already
+ * declines it by the same rule ({@link declinedCopyReplaced}).
+ *
+ * `item` is returned unchanged when it is no stored row (no tenant marker),
+ * when no package or two or more hold the name (a disabled shipper's name is
+ * withheld, two are refused, each by its own judgment), and when the lookup at
+ * the holder answers another package's artifact. ⛔ Never a refusal, never
+ * nothing in place of an item. A `flow` has its own half in the caller.
+ */
+function declinedStoredEntryReplaced(
+    host: Pick<ProtocolHost, 'engine' | 'isStoredEntryOfDeclinedName' | 'lookupArtifactItem'>,
+    request: { type: string; name: string },
+    item: unknown,
+    wantedMember: string | undefined,
+): unknown {
+    if (request.type === 'flow' || !isTenantAuthored(item)) return item;
+    const registry = host.engine?.registry as { packageScopedHoldersOf?(type: string, name: string): readonly string[] | undefined } | undefined;
+    const [holder, ...others] = registry?.packageScopedHoldersOf?.(request.type, request.name) ?? [];
+    if (holder === undefined || others.length > 0) return item;
+    const shipped = declinedCopyReplaced(host, request, { packageId: holder, registryHolders: [holder] }, item, wantedMember);
+    return (shipped as { _packageId?: unknown } | null | undefined)?._packageId === holder ? shipped : item;
 }
 
 /** The body of `ObjectStackProtocolImplementation#readMetaItem`; the method's docblock there is its contract. */
@@ -1574,7 +1604,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // once above, for a caller with no package of a type it covers; no
         // first-composite read and no plural-spelling retry beside it.
         if (packagelessScopedRead) {
-            item = packagelessScopedRead.item;
+            item = declinedStoredEntryReplaced(host, request, packagelessScopedRead.item, wantedMember);
         } else if (bareActionAnswer) {
             item = bareActionAnswer.item;
         } else {
@@ -1628,6 +1658,14 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             item = host.registryMemberServedAt(request.type, request.name, memberAddress, item, member);
         }
     }
+    // [#43523, epic ruling 6817768147] Whether the package-less stored row this
+    // read found is declined and another body is served: the `version` below is
+    // then `null`, never that row's token beside the shipped item. Judged here,
+    // before the artifact's envelope restates the served item's provenance. A
+    // row bound to the shipper keeps its token (the registry serves its body),
+    // and so do a `flow` and an `action`, whose reads are judged above.
+    const servesInPlaceOfDeclinedRow = packagelessScopedRead !== undefined && request.type !== 'flow'
+        && storedRowDeclined && adoptedRow === undefined && isPackageLessRow(storedRow) && !isTenantAuthored(item);
     // [ADR-0150 D3/D5, red line 2] …and the code layers' answer at such an
     // address is the package's own item or nothing
     // ({@link registryAnswerAtAddress}): a package that holds no item of the
@@ -1836,6 +1874,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // [#22114] The active row's version token ({@link readVersionToken}).
         // No row was found at any candidate this read consults — which
         // include the save's own address — so `null` needs no second read.
+        // [#43523] …nor where another body is served in place of the row found.
         // ABSENT on a `previewDrafts` read: it serves a pending draft where
         // one exists and the active item where none does, so no single
         // lifecycle's token describes it, and it is a render path — an
@@ -1843,7 +1882,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         ...(request.previewDrafts
             ? {}
             : {
-                version: storedRowServed
+                version: storedRowServed && !servesInPlaceOfDeclinedRow
                     ? await host.readVersionToken({ ...request, member }, 'active', packagelessBinding)
                     : null,
             }),

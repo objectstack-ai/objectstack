@@ -29,6 +29,7 @@
 
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
+    memberOrganizationsOf,
 } from '@objectstack/core';
 import { CoreServiceName } from '@objectstack/spec/system';
 import { MarkNotificationsReadRequestSchema, RegisterDeviceRequestSchema } from '@objectstack/spec/api';
@@ -258,7 +259,13 @@ export async function handleNotificationRequest(
         const read = parseReadFilter(query?.read);
         const limit = parseLimitWindow(query?.limit);
         const type = parseTypeFilter(query?.type);
-        const result = await inbox.listInbox(userId, { read, type, limit });
+        // [ADR-0093 D8.1] Who reads a notice of an organization is a member of
+        // it: the caller's current memberships, as the request resolved them.
+        // Absent for a caller the rule does not bound (platform standing).
+        const organizations = memberOrganizationsOf(context.executionContext);
+        const result = await inbox.listInbox(userId, {
+            read, type, limit, ...(organizations !== undefined ? { organizations } : {}),
+        });
         return { handled: true, response: deps.success(result) };
     }
 

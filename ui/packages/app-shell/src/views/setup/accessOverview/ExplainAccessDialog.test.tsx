@@ -26,11 +26,11 @@ import * as React from 'react';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ExplainDecisionSchema, type ExplainDecision } from '@objectstack/spec/security';
-import { accessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
-import { fill } from '../positions/positionsCopy.js';
+import { accessOverviewCopy, accessOverviewFormatter, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
+import { loadServedVocabulary, servedWords, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 import { endDayOf } from '../positions/members/membersModel.js';
 
 // Seeded from this file (the DOM environment's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
@@ -68,10 +68,12 @@ const SETS: Record<string, string> = { crm_sales_user: 'CRM 销售用户', deal_
 const positionLabel = (name: string) => POSITIONS[name] ?? name;
 const setLabel = (name: string) => SETS[name] ?? name;
 
-function copy(locale: string) {
-  const table = accessOverviewCopy(locale);
-  return (key: AccessOverviewCopyKey, values?: Record<string, string | number>) => (values ? fill(table[key], values) : table[key]);
-}
+// The page's own formatter, over the words the server serves (objectstack#44018).
+let tables: ServedVocabulary;
+beforeAll(async () => {
+  tables = await loadServedVocabulary();
+});
+const copy = (locale: string) => accessOverviewFormatter(locale, servedWords(tables, locale));
 
 const wording = (locale: string) => ({
   c: copy(locale),
@@ -210,7 +212,7 @@ describe('[#42596] a held set\'s row rule is named, never the default', () => {
     contributors: names.map((name) => ({ kind: 'permission_set' as const, name, via: 'position:sales_rep' })),
   });
 
-  it('a set whose row rule narrows the read is named in place of 「按默认：所有人都能看和改」', () => {
+  it('a set whose row rule narrows the read is named in place of 「按默认：所有人可编辑」', () => {
     const said = explainAnswerOf(readUnder(ruledBy('crm_sales_user')), read('zh-CN'));
     expect(said.lines[1]).toBe('能查看哪些记录：只有权限集「CRM 销售用户」的行级规则放行的记录。');
     expect(said.lines.join('')).not.toContain('按默认');
@@ -226,7 +228,7 @@ describe('[#42596] a held set\'s row rule is named, never the default', () => {
   });
 
   it('a narrowing that names no set (the tenant wall alone) keeps the default sentence', () => {
-    expect(explainAnswerOf(readUnder(ruledBy()), read('zh-CN')).lines[1]).toBe('能查看哪些记录：按默认：所有人都能看和改。');
+    expect(explainAnswerOf(readUnder(ruledBy()), read('zh-CN')).lines[1]).toBe('能查看哪些记录：按默认：所有人可编辑。');
   });
 });
 
@@ -436,8 +438,18 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
   it('S3: the row is outside an adjusted baseline — the baseline is said first, with the app default', () => {
     const said = say(s3(), '商机', 'read');
     expect(said.headline).toBe('不能查看这条记录。');
-    expect(said.lines[0]).toBe('对象「商机」默认仅负责人可见（本组织已调整；应用默认：所有人可读写）。');
+    expect(said.lines[0]).toBe('对象「商机」的默认可见范围是「仅负责人」（本组织已调整；应用默认：所有人可编辑）。');
     expect(said.lines).toHaveLength(2);
+  });
+
+  it('S3 in English: the same baseline in the served words', () => {
+    expect(say(s3(), '商机', 'read', 'en').lines[0]).toBe(
+      'The default visibility of "商机" is "Only the owner" (adjusted by this organization; app default: Everyone can edit).',
+    );
+  });
+
+  it('[#44018] an English object name stands apart from the Chinese word before it', () => {
+    expect(say(s15(), 'Expense Line', 'export').headline).toBe('不能导出 Expense Line。');
   });
 
   it('S10: the granting set is marked as added to the position by this organization', () => {
@@ -460,7 +472,7 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
     const widened = structuredClone(SEED.position);
     layerOf(widened, 'owd_baseline').owd = { model: 'public_read', effect: 'read', adjusted: true, appDefault: 'private' };
     layerOf(widened, 'depth').scope = undefined;
-    expect(say(widened, '联系人', 'read').lines.join('')).toContain('（本组织已放宽；应用默认：仅负责人可见）');
+    expect(say(widened, '联系人', 'read').lines.join('')).toContain('（本组织已放宽；应用默认：仅负责人）');
 
     const added = structuredClone(SEED.position);
     layerOf(added, 'object_crud').contributors![0]!.adjustment = { kind: 'row_added', permissionSet: 'crm_sales_user', cell: 'allowEdit' };
@@ -486,7 +498,7 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
     }
     const zhTable = accessOverviewCopy('zh-CN');
     const enTable = accessOverviewCopy('en');
-    for (const key of Object.keys(zhTable).filter((k) => k.startsWith('explain.adj.') || k.startsWith('explain.owd.') || k.startsWith('impact.'))) {
+    for (const key of Object.keys(zhTable).filter((k) => k.startsWith('explain.adj.') || k.startsWith('impact.'))) {
       expect(enTable[key as AccessOverviewCopyKey], key).toBeTruthy();
       expect(enTable[key as AccessOverviewCopyKey], key).not.toMatch(/[\u4e00-\u9fff]/);
     }

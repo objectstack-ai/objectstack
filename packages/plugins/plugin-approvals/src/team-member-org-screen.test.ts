@@ -232,6 +232,9 @@ describe('#10547 team MEMBER org screen', () => {
   });
 
   it('M8 — ONE `sys_member` read for the whole slate, not one per person', async () => {
+    // Members only: whether a person the screen DROPS is a platform
+    // administrator is a question of its own, asked of that person.
+    engine._tables['sys_team_member'] = [];
     for (let i = 0; i < 5; i++) {
       engine._tables['sys_team_member'].push({ id: `tmx${i}`, team_id: 'team_a', user_id: `u${i}` });
       engine._tables['sys_member'].push({ id: `mx${i}`, user_id: `u${i}`, organization_id: ORG_A });
@@ -239,7 +242,7 @@ describe('#10547 team MEMBER org screen', () => {
     engine._reads.length = 0;
     const req = opened(await svc.openNodeRequest(input([TEAM_A]), CTX_A));
     const reads = engine._reads.filter(r => r === 'sys_member').length;
-    console.log('[PROBE M8] 6-member team -> sys_member reads =', reads,
+    console.log('[PROBE M8] 5-member team -> sys_member reads =', reads,
       '· pending_approvers =', JSON.stringify(req.pending_approvers));
     expect(reads).toBe(1);
     expect(req.pending_approvers).toEqual(['u0', 'u1', 'u2', 'u3', 'u4']);
@@ -247,12 +250,12 @@ describe('#10547 team MEMBER org screen', () => {
 
   it('M9 — the drop is loud: the warning names the users and both organizations', async () => {
     await svc.openNodeRequest(input([TEAM_A]), CTX_A);
-    const hit = warnings.find(([msg]) => String(msg).includes("member(s) of team 'team_a' were dropped from the approver slate"));
+    const hit = warnings.find(([msg]) => String(msg).includes("person(s) in team 'team_a' were dropped from the approver slate"));
     console.log('[PROBE M9] warning =', hit ? String(hit[0]).slice(0, 100) : 'NONE');
     expect(hit).toBeTruthy();
     expect(String(hit![0])).toContain(ORG_A);
     expect(hit![1]).toMatchObject({
-      teamId: 'team_a', requestOrganizationId: ORG_A, droppedUserIds: ['u_outsider'],
+      requestOrganizationId: ORG_A, droppedUserIds: ['u_outsider'],
     });
     expect(hit![1].droppedMemberOrganizationIds).toEqual([[ORG_B]]);
   });

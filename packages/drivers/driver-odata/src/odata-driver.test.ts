@@ -74,6 +74,22 @@ describe('reads', () => {
     expect(requests[1]!.headers['OData-Version']).toBe('4.0');
   });
 
+  it('[#43735] refuses a sort whose declared option order the service cannot apply, before any request', async () => {
+    const codes = { [Symbol.for('objectstack.driver.find.optionOrder')]: new Map([['gender', ['Male', 'Female']]]) };
+    const { driver, requests } = driverFor([
+      { url: 'People?$orderby=LastName asc,UserName asc&$top=1', body: page([PEOPLE[0]]) },
+    ]);
+    const err = await driver
+      .find('trip_person', { orderBy: [{ field: 'gender', order: 'asc' }], limit: 1, ...codes })
+      .then(() => undefined, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ODataRequestError);
+    expect(err).toMatchObject({ code: 'INVALID_SORT', status: 400 });
+    expect((err as Error).message).toContain("sorts by 'gender'");
+    expect(urls(requests)).toEqual([]);
+    // A sort on a field without codes is pushed down as before.
+    expect(await driver.find('trip_person', { orderBy: [{ field: 'last_name', order: 'asc' }], limit: 1, ...codes })).toHaveLength(1);
+  });
+
   it('orders a paged read by the requested fields, then the key; pushes $skip and $select', async () => {
     const { driver, requests } = driverFor([
       { url: 'People?$orderby=LastName desc,UserName asc&$select=UserName,FirstName&$skip=2&$top=2', body: page([]) },

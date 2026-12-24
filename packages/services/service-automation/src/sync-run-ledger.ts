@@ -60,6 +60,8 @@ export interface SyncRunCounts {
     refused: number;
     /** [ADR-0153 D3] Rows marked deleted at the source; absent counts none. */
     marked?: number;
+    /** [ADR-0153 D3] Rows whose mark was cleared: the source has them again; absent counts none. */
+    cleared?: number;
 }
 
 export interface SyncRunEnd {
@@ -398,6 +400,7 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             updated_count: end.counts.updated,
             refused_count: end.counts.refused,
             marked_deleted_count: end.counts.marked ?? 0,
+            cleared_deleted_count: end.counts.cleared ?? 0,
             deletes: end.deletes ?? null,
             skipped_null_watermark: end.skippedNullWatermark ?? null,
             drift: end.drift ?? null,
