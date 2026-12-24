@@ -38,7 +38,6 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     'views/metadata-admin/inspectors/InspectorComboField.tsx',
     'views/metadata-admin/inspectors/ObjectFieldInspector.tsx',
     'views/metadata-admin/previews/AgentBackgroundBindDialog.tsx',
-    'views/metadata-admin/previews/AgentBatchPanel.tsx',
     'views/metadata-admin/widgets.tsx',
     'views/studio-design/DataPillar.tsx',
     'views/studio-design/FlowItemMoreMenu.tsx',
@@ -50,6 +49,15 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     const src = code(file);
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
     expect(src.match(POSITION) ?? []).toEqual([]);
+  });
+
+  // Numbers under each other line up at their last digit in every language: digits run
+  // from left to right in an Arabic page too. Their head stands over them.
+  it('views/metadata-admin/previews/AgentBatchPanel.tsx: every side but the column of numbers', () => {
+    const src = code('views/metadata-admin/previews/AgentBatchPanel.tsx');
+    expect(src).toMatch(/const TH = '[^']*\btext-start\b/);
+    expect(src.match(MARGIN_PADDING_TEXT)).toEqual(['text-right', 'text-right']);
+    expect(src).toContain("cn(TD, wide, 'text-right tabular-nums')");
   });
 
   // The matrix's pinned columns name a side of the scroll pane: `data-scrolled-x`,
