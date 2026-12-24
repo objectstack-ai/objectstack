@@ -20,9 +20,14 @@
  *
  * The object is judged as the next boot will hold it: with the fields the
  * `objectExtensions` entries of the install add, and those an extension from
- * another installed package adds. A disabled package extends nothing, and stays
- * disabled through a re-install; of several entries of one package for one
- * object, the registry holds the last. The save door folds the written package's own
+ * another installed package adds. A disabled package extends nothing, and an
+ * install leaves it disabled: through its row, or through the boot's disable
+ * record when it has no row yet (`landsDisabledOnInstall`). Of several entries
+ * of one package for one object, the registry holds the last. The delivered
+ * extensions are folded after the installed ones, whatever their `priority`;
+ * that differs from the registry only where two packages both declare the
+ * object's `organization_id` and one copies the platform's definition key for
+ * key. The save door folds the written package's own
  * extension only, because an author can still move the declaration onto the
  * object. An installed package cannot be edited here, so a package this
  * deployment would start with is not refused. One host differs: where
@@ -57,6 +62,7 @@ const arrayOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [
 export interface ExternalScopeInstallRegistry {
     getObjectContributors?(fqn: string): ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }>;
     isPackageDisabled?(packageId?: string): boolean;
+    landsDisabledOnInstall?(packageId?: string): boolean;
 }
 
 /** One refusal row of step 1c-external-scope. */
@@ -185,24 +191,38 @@ export function externalScopeInstallRefusals(
         if (judge(object).length === 0) return [];
 
         const added: Rec = {};
+        // What a disabled package's extension would add, by package: it counts for the hint alone.
+        const withheld = new Map<string, Rec>();
+        const withhold = (from: string, fields: unknown): void => { if (isRec(fields)) withheld.set(from, fields); };
         for (const contribution of registry?.getObjectContributors?.(name) ?? []) {
             // A package this install delivers is replaced by the delivered version.
             if (contribution.ownership !== 'extend' || delivered.packageIds.has(contribution.packageId)) continue;
-            if (registry?.isPackageDisabled?.(contribution.packageId)) continue;
-            if (isRec(contribution.definition) && isRec(contribution.definition.fields)) Object.assign(added, contribution.definition.fields);
+            const fields = isRec(contribution.definition) ? contribution.definition.fields : undefined;
+            if (registry?.isPackageDisabled?.(contribution.packageId)) withhold(contribution.packageId, fields);
+            else if (isRec(fields)) Object.assign(added, fields);
         }
         const held = new Map<string | undefined, Rec>();
         for (const { entry, packageId: from } of delivered.extensions) {
-            if (entry.extend === name && !registry?.isPackageDisabled?.(from)) held.set(from, entry);
+            if (entry.extend !== name) continue;
+            if (from !== undefined && registry?.landsDisabledOnInstall?.(from)) withhold(from, entry.fields);
+            else held.set(from, entry);
         }
         for (const { fields } of held.values()) if (isRec(fields)) Object.assign(added, fields);
-        return judge(withFields(object, added)).map((finding) => ({
+        const findings = judge(withFields(object, added));
+        const cure = findings.length === 0 ? undefined
+            : [...withheld].find(([, fields]) => judge(withFields(object, { ...added, ...fields })).length === 0)?.[0];
+        return findings.map((finding) => ({
             ...(packageId !== undefined ? { packageId } : {}),
             rule: finding.rule,
             object: name,
             path: `${path}.${finding.path}`,
             message: finding.message,
-            ...(finding.hint !== undefined ? { hint: finding.hint } : {}),
+            ...(cure !== undefined || finding.hint !== undefined ? {
+                hint: [
+                    ...(cure !== undefined ? [`Package '${cure}' adds the organization field to this object, but it is disabled, so the field does not count until it is enabled.`] : []),
+                    ...(finding.hint !== undefined ? [finding.hint] : []),
+                ].join(' '),
+            } : {}),
         }));
     });
 }

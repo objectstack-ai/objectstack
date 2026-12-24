@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 // top — never inside a clocked `it` (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/runtime';
 import { EXTERNAL_SCOPE_REMEDY } from '@objectstack/core';
+import { SchemaRegistry } from '@objectstack/objectql';
 import { externalScopeInstallRefusals, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
@@ -126,7 +127,7 @@ describe('externalScopeInstallRefusals', () => {
         const extension = { extend: 'berth', fields: ORGANIZATION_ID };
         const off = (disabled: string): ExternalScopeInstallRegistry => ({
             getObjectContributors: () => [],
-            isPackageDisabled: (packageId) => packageId === disabled,
+            landsDisabledOnInstall: (packageId) => packageId === disabled,
         });
         const single = { id: APP, objects: [external('berth')], objectExtensions: [extension] };
         expect(judge(single, 'isolated', off(APP))).toEqual([['berth', 'objects[0].tenancy', undefined]]);
@@ -142,6 +143,23 @@ describe('externalScopeInstallRefusals', () => {
         expect(judge(composed, 'isolated', off('com.acme.other'))).toEqual([]);
         expect(judge(composed, 'isolated', off('com.acme.port-tenant')))
             .toEqual([['berth', 'packages[0].manifest.objects[0].tenancy', 'com.acme.port-core']]);
+
+        // The refusal names the package whose field would have counted, beside the ways out on the object.
+        const hint = (registry: ExternalScopeInstallRegistry) => externalScopeInstallRefusals(composed, services('isolated'), registry)[0]?.hint;
+        expect(hint(off('com.acme.port-tenant'))).toMatch(/^Package 'com\.acme\.port-tenant' adds the organization field .* until it is enabled\. .*organization_id/s);
+    });
+
+    it('asks the registry what the install leaves: the row, or the boot disable record of a package that has no row yet', () => {
+        const registry = new SchemaRegistry({ multiTenant: false });
+        registry.setInitialDisabledPackageIds([APP]);
+        const artifact = { id: APP, name: 'Port', version: '1.0.0', type: 'app', objects: [external('berth')], objectExtensions: [{ extend: 'berth', fields: ORGANIZATION_ID }] };
+        expect(judge(artifact, 'isolated', registry)).toHaveLength(1);
+        // The install lands the row disabled, as the door judged it; enabled, the row decides.
+        registry.installPackage({ id: APP, name: 'Port', version: '1.0.0', type: 'app' } as any, 'marketplace' as any);
+        expect(registry.isPackageDisabled(APP)).toBe(true);
+        expect(judge(artifact, 'isolated', registry)).toHaveLength(1);
+        registry.enablePackage(APP);
+        expect(judge(artifact, 'isolated', registry)).toEqual([]);
     });
 
     it('reads the last of several entries one package delivers for one object, as the registry holds it', () => {

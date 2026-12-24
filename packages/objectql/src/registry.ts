@@ -5157,6 +5157,19 @@ export class SchemaRegistry {
   }
 
   /**
+   * Whether an install of `packageId` would leave it disabled: its own row's
+   * state when it has one, and otherwise the boot seed, which
+   * {@link installPackage} reads for the first install of an id (#18877). For a
+   * door that judges an install before it happens; a served read asks
+   * {@link isPackageDisabled}. The organization customization package, whose
+   * seed is not replayed, does not arrive through such a door.
+   */
+  landsDisabledOnInstall(packageId?: string): boolean {
+    if (!packageId) return false;
+    return this.getPackage(packageId) ? this.isPackageDisabled(packageId) : this.initialDisabledPackageIds.has(packageId);
+  }
+
+  /**
    * [#7557] Whether `name` addresses an object whose OWNING package is
    * disabled — the object-shaped question {@link isPackageDisabled} cannot
    * answer on its own, because an object's `_packageId` is a decoration
