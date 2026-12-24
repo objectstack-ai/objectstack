@@ -1055,6 +1055,11 @@ const de = {
     readOnly: {
       short: "Schreibgeschützt",
     },
+    synced: {
+      title: 'Aus einem anderen System synchronisiert',
+      body: 'Diese Datensätze schreibt eine Synchronisierung, daher sind sie hier schreibgeschützt. Ändern Sie sie im Quellsystem; die nächste Synchronisierung übernimmt die Änderung.',
+      note: 'Aus einem anderen System, hier schreibgeschützt. Dort ändern',
+    },
     systemWritable: {
       short: "Integriert · bearbeitbar",
       title: "Plattformdefiniert, für Admins beschreibbar",
@@ -3756,6 +3761,13 @@ const de = {
     docConflictTitle: 'Paket auswählen',
     docConflictDescription: 'Mehr als ein installiertes Paket stellt ein Dokument namens {{name}} bereit. Öffnen Sie das gewünschte.',
     docConflictCandidates: 'Pakete, die dieses Dokument bereitstellen',
+    docAccessDenied: 'Sie haben keinen Zugriff auf diese Dokumentation',
+    docNotFoundTitle: 'Dokumentation nicht gefunden',
+    docNotFoundDescription: 'Es ist kein Dokument namens {{name}} installiert. Es gehört möglicherweise zu einem nicht installierten Paket oder wurde in einer neueren Version entfernt.',
+    bookNotFoundTitle: 'Handbuch nicht gefunden',
+    bookNotFoundDescription: 'Es ist kein Handbuch namens {{name}} installiert.',
+    bookOrDocNotFoundDescription: 'Es ist kein Handbuch oder Dokument namens {{name}} installiert.',
+    bookEmpty: 'Dieses Handbuch enthält noch keine Dokumente.',
     documentation: 'Dokumentation',
     uncategorized: 'Nicht kategorisiert',
     backToApp: 'Zurück zu {{app}}',
