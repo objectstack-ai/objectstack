@@ -232,11 +232,15 @@ this record keeps.
 > [D5](#d5--the-readers-that-will-exist-and-the-keys-that-stay-retired)'s table, is its pair and may sit on
 > `everyone` beside it.
 >
-> Both sentences keep their meaning: the restore reads who deleted the entry, not who owned the row, and
+> That sentence keeps its meaning in both places: the restore reads who deleted the entry, not who owned the row, and
 > D2's refusals apply to it unchanged. A delete admitted by `allowDeleteOwn` always leaves an entry: where
 > the bin would not keep the row, that bit admits nothing. "This record adds no permission beyond that" in
 > [D7](#d7--what-this-record-fixes-that-the-ruling-left-open) stays true of this record: the new key is
 > ADR-0090's.
+>
+> In v1 the member's restore is the Undo the delete offers: the restore door takes the entry's id, which
+> the delete answers. Listing entries stays with the bin-admin grant (`manageRecycleBin`), and the
+> member-facing page stays a later item (D4). A member who no longer has the Undo asks a bin admin.
 
 ### D3 — Retention in days, default 30, through a host resolver hook; open source owns the mechanism
 

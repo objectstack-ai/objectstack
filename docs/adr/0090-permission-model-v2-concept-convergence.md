@@ -337,7 +337,7 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > `allowDeleteOwn` admits a by-id delete of a row whose `owner_id` names the caller and nothing else: no
 > write depth, share or queue; nothing on a `controlled_by_parent` detail or an object without an owner
 > column; into the recycle bin. It is not a high-privilege bit on `everyone` (refused on `guest`), and
-> `allowDelete` implies it.
+> `allowDelete` implies it. Like `allowDelete`, it is bounded by read on the same object.
 >
 > This note declares the key and implements nothing. The key ships with its reader (ADR-0049), under the
 > same card.
@@ -351,23 +351,31 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 >   stay, and stay the route for an object whose owner column is not `owner_id`. Its "not by
 >   `allowDelete` on a set bound to `everyone`" stands.
 >
+> What it changes in [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md):
+> the closed list of operation bits in its D3 gains `allowDeleteOwn`, so a customer adjusts it on an
+> installed app's set as they adjust `allowDelete`. That record gets its own dated note no later than the
+> key ships.
+>
 > D9's `guest` tier, D10's agent rules and the non-goal "Per-privilege depth" stand as written:
-> `allowDeleteOwn` is one fixed reach, not a depth for delete.
+> `allowDeleteOwn` is one fixed reach, not a depth for delete. Under D10's ceiling an agent may hold a
+> delete and never the restore; what it deletes for a person, that person restores.
 >
 > How to read the bit:
 >
-> - **The owner is judged on the stored row, on every `sharingModel`.** A public object, a row rule or
->   View All widens nothing, and a row without an owner is nobody's own.
-> - **By id only, and per object.** A delete by filter is refused through it, and a set that writes it on a
->   `'*'` entry is refused.
+> - **The owner is judged on the stored row, on a private and on a public object alike.** A public
+>   object, a row rule or View All widens nothing, and a row without an owner is nobody's own.
+> - **By id only, and per object.** A delete by filter is refused through it. The key is written on a named
+>   object's entry: `allowDeleteOwn: true` on a `'*'` entry is refused where the set is parsed, whether or
+>   not the set is bound to an anchor, and a stored `'*'` entry that carries it grants nothing through it.
+>   `allowDelete` on a `'*'` entry still implies the bit on each object that entry reaches.
 > - **It opens the grant and nothing past it.** Whatever refuses the delete to a holder of `allowDelete`
 >   refuses it here too: the organization wall, row rules, required permissions, a closed record or a
 >   locked line, a `restrict` reference.
-> - **A cascade is not widened.** A row that a delete takes along is judged, as today, by the caller's own
->   right to delete it, and this bit is no such right. So this bit alone does not delete a record while
->   a cascade would take other rows with it.
+> - **A cascade is not widened.** A row that a cascading relation deletes with the record is judged, as
+>   today, by the caller's own right to delete it, and this bit is no such right. So this bit alone does
+>   not delete a record while a cascade would take other rows with it.
 > - **Never past the bin.** The bit never admits a permanent delete, and where the bin would not keep the
->   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D5)
+>   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D4, D5)
 >   it admits nothing.
 > - **No answer without the row.** The bit never makes a person's `allowDelete` true. A reader that holds
 >   no row answers from `allowDelete` alone and may name the own bit beside it. A reader that holds a row
@@ -375,7 +383,8 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 >   it for another person's row is a fault to close before the key ships, never an accepted gap.
 >
 > The paired grant is `allowRestoreOwnDeleted`, which a set bound to `everyone` may carry. It reads who
-> deleted the row, not who owns it (ADR-0148 D2).
+> deleted the row, not who owns it, and a member reaches it through the Undo the delete offers (ADR-0148
+> D2, note of this date).
 
 ### D6 — Explain engine is P0; access-matrix snapshots gate publishes
 
