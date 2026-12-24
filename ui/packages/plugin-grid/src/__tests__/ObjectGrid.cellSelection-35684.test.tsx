@@ -261,11 +261,11 @@ describe('ObjectGrid cellSelection — a closed record says it is closed, not in
     await waitFor(() => expect(lockReads).toEqual([['3', '1', '2']]));
     await new Promise((r) => setTimeout(r, 0));
     fireEvent.doubleClick(g.cell(2, 0));
-    expect((await screen.findByTestId('cell-readonly-reason')).textContent).toBe("This record is closed, so it can't be changed.");
+    await waitFor(() => expect(screen.getByTestId('cell-readonly-reason').textContent).toBe("This record can't be changed or deleted in its current status."));
     expect(g.container.querySelector('td[data-editing-cell]')).toBeNull();
     fireEvent.click(g.cell(1, 0));
     fireEvent.doubleClick(g.cell(1, 0));
-    await waitFor(() => expect(screen.getByTestId('cell-readonly-reason').textContent).toBe("This record is closed, so it can't be changed."));
+    await waitFor(() => expect(screen.getByTestId('cell-readonly-reason').textContent).toBe("This record can't be changed or deleted in its current status."));
     expect(g.container.querySelector('td[data-editing-cell]')).toBeNull();
     // CONTROL: the open row edits, so the pins above observe the lock.
     fireEvent.click(g.cell(0, 0));

@@ -346,7 +346,7 @@ export default {
   "packages/plugin-grid/src/ImportWizard.sharedMappingSave-37359.test.tsx": ["62ea3573e2","e29e7bba2e"],
   "packages/plugin-grid/src/ImportWizard.undoPartial-13015.test.tsx": ["259bcd5a45"],
   "packages/plugin-grid/src/__tests__/BulkActionBar.deleteLabel.zh-28910.test.tsx": ["2b91346b28","d5e2718a1f"],
-  "packages/plugin-grid/src/__tests__/ObjectGrid.cellSelection-35684.test.tsx": ["5e23db7baf","5fcfb9566a","978f5d8bc3","b3d3bb1a5b"],
+  "packages/plugin-grid/src/__tests__/ObjectGrid.cellSelection-35684.test.tsx": ["5fcfb9566a","978f5d8bc3","b3d3bb1a5b"],
   "packages/plugin-grid/src/__tests__/ObjectGrid.dependsOnSelect-13214.test.tsx": ["57b519b769"],
   "packages/plugin-grid/src/__tests__/ObjectGrid.recordPointerCell-12608.test.tsx": ["6bd77cbebb","d8d0914719"],
   "packages/plugin-grid/src/__tests__/ObjectGrid.referenceViaSelect-13036.test.tsx": ["e85f217ca8"],

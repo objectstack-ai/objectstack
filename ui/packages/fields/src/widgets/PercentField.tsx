@@ -301,13 +301,13 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
           // empty, and a `0` stand-in beside the `%` reads as a filled-in 0%.
           placeholder={percentField?.placeholder}
           disabled={readonly || props.disabled}
-          className={cn(PHONE_TOUCH_HEIGHT, 'pr-8', refusal ? BAD_INPUT_BORDER : '', className)}
+          className={cn(PHONE_TOUCH_HEIGHT, 'pe-8', refusal ? BAD_INPUT_BORDER : '', className)}
           step={Math.pow(10, -scale).toFixed(scale)}
           // `refusal` is this widget's OWN reading, which no host can produce;
           // `error` keeps its single author (objectui#3222 / objectui#6716).
           aria-invalid={!!error || !!refusal}
         />
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
+        <span className="absolute end-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
           %
         </span>
       </div>

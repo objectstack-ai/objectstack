@@ -205,7 +205,7 @@ const manifest = {
       description: 'sk-... — issued at dashscope.console.aliyun.com.',
       visible: on('dashscope') },
     { type: 'text', key: 'dashscope_model', label: 'Model', required: false,
-      default: 'qwen-plus',
+      default: 'qwen3.7-plus',
       description: 'Examples: qwen3.7-plus, qwen4-max, qwen3.8-flash.',
       visible: on('dashscope') },
     modelList('dashscope'),
@@ -283,9 +283,13 @@ const manifest = {
     // as a value constraint on both doors, and temperature's true domain is
     // continuous on [0, 2] — a 0.1 grid refused legal values like `0.15`.
     // `min`/`max` stay: the window IS the true domain, so it binds honestly.
+    // The console derives the movement of its slider from the window.
     { type: 'slider', key: 'temperature', label: 'Temperature',
       required: false, default: 0.7, min: 0, max: 2,
-      description: '0 = deterministic, 2 = highly creative.' },
+      description:
+        '0 = deterministic, 2 = highly creative. The built-in assistant uses 0.2 until this is ' +
+        'changed. An agent or a request with its own temperature keeps it. Some models ignore ' +
+        'this setting, mainly those that reason before they answer.' },
     { type: 'number', key: 'max_tokens', label: 'Max output tokens',
       required: false, default: 4096, min: 1, max: 1048576,
       description: 'Hard cap on tokens generated per response.' },

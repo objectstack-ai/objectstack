@@ -74,6 +74,7 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
+import { bootTenancyPostureOf } from './external-object-scope-gaps.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { heldNameCreateRefusal, type HeldNameHost } from './protocol-held-name.js';
 import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
@@ -391,7 +392,7 @@ export function objectExtensionWriteFold(
  * [#33494] The OTHER packages' published extensions of an `object_extension`
  * write's target, as the registry holds them: each `extend` contribution
  * (`getObjectContributors`) of a package other than `writtenPackage`, with its
- * package, its merge priority and its fields, in the registry's own order
+ * package, its merge priority, its fields and patches, in the registry's order
  * (ascending priority, equal priorities in registration order). A disabled
  * package's is left out, as every served fold withholds it
  * (`isPackageDisabled`). The target as served carries their fields as plain
@@ -447,12 +448,15 @@ function publishedExtensionsOf(
             const packageId = typeof c.packageId === 'string' ? c.packageId : undefined;
             if (!keep(packageId) || disabled(packageId)) continue;
             const definition = c.definition !== null && typeof c.definition === 'object'
-                ? c.definition as { fields?: unknown }
+                ? c.definition as { fields?: unknown; fieldPatches?: unknown }
                 : {};
             out.push({
                 extend: target,
                 ...(typeof c.priority === 'number' ? { priority: c.priority } : {}),
                 fields: definition.fields,
+                // [#44107] …and its display patches: at which priority a label
+                // the target already serves was decided.
+                ...(definition.fieldPatches !== undefined ? { fieldPatches: definition.fieldPatches } : {}),
                 ...(packageId !== undefined ? { packageId } : {}),
             });
         }
@@ -488,8 +492,10 @@ type RuntimeRulesHost = Pick<AuthoringGateHost, 'authoringChannel' | 'engine' | 
     /**
      * [#35143] The protocol's services registry reader, read per call and
      * recorded nowhere: {@link deploymentFlowNamesOf} asks its `automation`
-     * service for the flows the engine holds. Optional: a host that does not
-     * state it gets no `subflow` / `map` target judgement at the publish gate.
+     * service for the flows the engine holds, and {@link bootTenancyPostureOf}
+     * the services the boot reads its posture from. Optional: a host that does
+     * not state it gets neither a `subflow` / `map` target judgement nor an
+     * external object's scope judgement at the publish gate.
      */
     servicesRegistry?: () => (() => Map<string, any>) | undefined;
     /**
@@ -856,6 +862,10 @@ export async function judgeRuntimeAuthoringRules(
     // read here per publish and passed in so the gate stays pure.
     const tenancyPostureInForce = this.tenancyPostureInForce();
 
+    // [ADR-0015 §10] The posture the next boot judges external objects by — a
+    // host fact of the same kind, read here on an object write only.
+    const bootTenancyPosture = singular === 'object' ? bootTenancyPostureOf(this.servicesRegistry?.()?.()) : undefined;
+
     // [#25234] The keys the registered membership resolver owns — a host
     // fact of the same kind, read here per publish and passed in so the
     // gate stays pure.
@@ -1006,6 +1016,8 @@ export async function judgeRuntimeAuthoringRules(
         // advisory — a separate input from the requested one above, on
         // purpose: see `tenancyPostureInForce()`.
         ...(tenancyPostureInForce !== undefined ? { tenancyPostureInForce } : {}),
+        // [ADR-0015 §10] With it the gate refuses an external object that states no organization scope.
+        ...(bootTenancyPosture !== undefined ? { bootTenancyPosture } : {}),
         ...(engineJudge !== undefined ? { judgeFilter: engineJudge } : {}),
         ...(restoredCredentialPaths !== undefined ? { restoredCredentialPaths } : {}),
         ...(evt.userTextLocales !== undefined ? { userTextLocales: evt.userTextLocales } : {}),

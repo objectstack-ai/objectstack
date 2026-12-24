@@ -306,6 +306,7 @@
     "automation/NotifyConfig:actionUrl",
     "automation/NotifyConfig:actorId",
     "automation/NotifyConfig:channels",
+    "automation/NotifyConfig:dedupKey",
     "automation/NotifyConfig:message",
     "automation/NotifyConfig:payload",
     "automation/NotifyConfig:recipients",

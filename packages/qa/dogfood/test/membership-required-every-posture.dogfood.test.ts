@@ -172,7 +172,7 @@ describe.each(['single', 'isolated'] as const)(
       expect(await findRows(ql, NOTE, { title: 'written after the membership ended' }, 5)).toEqual([]);
     });
 
-    it('a flow run as the user is judged by the same rule: launched by the removed person it reads none of the organization\'s data and writes nothing; launched by the member it reads its note and its write lands', async () => {
+    it('a flow run as the user is judged by the same rule: the removed person starts none by name, and a run that is theirs reads none of the organization\'s data and writes nothing; launched by the member it reads its note and its write lands', async () => {
       const automation = await stack.kernel.getServiceAsync<any>('automation');
       const reader = `membership_${posture}_reader`;
       const writer = (who: string) => `membership_${posture}_writer_${who}`;
@@ -195,16 +195,22 @@ describe.each(['single', 'isolated'] as const)(
       };
 
       const fresh = await stack.signIn(leaves.email, PASSWORD);
-      const read = await launch(fresh, reader);
-      expect(read.status, await read.clone().text()).toBeLessThan(300);
-      expect(await notesOf(read)).toEqual([]);
-      const write = await launch(fresh, writer('leaves'));
+      for (const flow of [reader, writer('leaves')]) {
+        const refused = await launch(fresh, flow);
+        expect(refused.status, flow).toBe(403);
+        expect(errorCodeOf(await refused.json()), flow).toBe('PERMISSION_DENIED');
+      }
+      // A run that is theirs all the same (a trigger's, say) carries their
+      // request's own context, handed to the engine here.
+      const context = { ...((await stack.contextFor(fresh)) as Record<string, unknown>), event: 'manual', params: {} };
+      expect(context).toMatchObject({ userId: leaves.userId, accessible_org_ids: [] });
+      const read = await automation.execute(reader, context);
+      expect(read.success, JSON.stringify(read)).toBe(true);
+      expect(rowsOf(read.output?.notes ?? [])).toEqual([]);
+      const write = await automation.execute(writer('leaves'), context);
       // The run fails, and the refusal inside it is the data door's own answer.
-      const writeText = await write.clone().text();
-      expect(write.status, writeText).toBe(400);
-      const writeBody: any = await write.json();
-      expect(errorCodeOf(writeBody), writeText).toBe('FLOW_FAILED');
-      expect(writeBody?.error?.details?.innerRefusal?.code, writeText).toBe('PERMISSION_DENIED');
+      expect(write.success, JSON.stringify(write)).toBe(false);
+      expect(write.innerRefusal?.code, JSON.stringify(write)).toBe('PERMISSION_DENIED');
       expect(await findRows(ql, NOTE, { title: `${writer('leaves')} wrote this` }, 5)).toEqual([]);
 
       // CONTROL — the same flows, launched by the person who is still a member.

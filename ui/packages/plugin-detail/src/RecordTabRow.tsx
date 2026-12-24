@@ -243,9 +243,12 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
     const ids = shown.map((tab) => tab.id);
     const focused = ids.findIndex((id) => tabRefs.current.get(id) === event.target);
     if (focused < 0) return;
+    // The next tab is on the left in a right-to-left page.
+    const rightToLeft = getComputedStyle(event.currentTarget).direction === 'rtl';
+    const [previousKey, nextKey] = rightToLeft ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
     let next = -1;
-    if (event.key === 'ArrowRight') next = (focused + 1) % ids.length;
-    else if (event.key === 'ArrowLeft') next = (focused - 1 + ids.length) % ids.length;
+    if (event.key === nextKey) next = (focused + 1) % ids.length;
+    else if (event.key === previousKey) next = (focused - 1 + ids.length) % ids.length;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = ids.length - 1;
     if (next < 0) return;

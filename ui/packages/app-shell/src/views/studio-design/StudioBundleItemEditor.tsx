@@ -63,6 +63,16 @@
  * Design / Preview switch. A page made from source has no blocks: its source
  * is the settings form's field, and the other pane is the live result alone.
  *
+ * ## A part selected in the settings (objectstack#44476)
+ *
+ * The settings hand on a selection too, for every type that registers an
+ * inspector of its parts: a click on a view's column opens the column's panel
+ * in the settings' place, a dashboard's component its own. Closing the panel
+ * comes back to the settings. Before Customize the panel shows the values and
+ * takes none; a page's canvas takes no selection then. Beside the settings the
+ * preview of these types stays a rendering, no canvas. Settings left broken
+ * for a panel hold the save until they are open again and report themselves.
+ *
  * ## The names, in the session's language (objectstack#43802)
  *
  * The buffer is the item as stored. For a read-only base's item the settings,
@@ -71,6 +81,8 @@
  * another language than the source language is saved as a draft of that
  * language's translation in the pair (`useItemTexts.ts`), never as the stored
  * text every other language reads. The Source tab shows the stored document.
+ * A column's label is not one of these names: no translation holds it, so it
+ * is stored as typed and read in every language.
  */
 
 import * as React from 'react';
@@ -153,7 +165,7 @@ function pageSurfaceOf(draft: Record<string, unknown>): 'blocks' | 'config' | 's
   return draft.kind === 'html' || draft.kind === 'react' ? 'source' : 'blocks';
 }
 
-/** The stored text of the page block a canvas selection names, or `undefined` when the draft has none there. */
+/** The stored text of the page block or view column a selection names, or `undefined` when the draft has none there. */
 function selectedBlockText(draft: Record<string, unknown>, selection: MetadataSelection): string | undefined {
   const slots = draft.slots as Record<string, unknown> | undefined;
   const path = selection.id
@@ -385,14 +397,16 @@ export function StudioBundleItemEditor({
   const [blocking, setBlocking] = React.useState(0);
   const memberScope = React.useMemo(() => (member ? { member } : {}), [member]);
   const target = JSON.stringify([packageId, type, name, member ?? '']);
-  // objectstack#43590 — the block selected on a page's canvas, for the item it was selected on.
-  const RegisteredInspector = useRegisteredMetadataInspector(type);
-  const BlockInspector = type === 'page' && Preview ? RegisteredInspector : undefined;
+  // The part selected, for the item it was selected on: a block on a page's
+  // canvas (objectstack#43590), a column or a component in the settings (objectstack#44476).
+  const PartInspector = useRegisteredMetadataInspector(type);
   const [picked, setPicked] = React.useState<{ target: string; selection: MetadataSelection } | null>(null);
   const [previewOnly, setPreviewOnly] = React.useState(false);
   // A block left while its inspector reported it broken holds the save for as
   // long as the draft carries that same block text, wherever it is moved to.
   const [heldBlocks, setHeldBlocks] = React.useState<Array<{ selection: MetadataSelection; text: string }>>([]);
+  // The settings were left broken for the part now open: only they can report themselves whole again.
+  const [settingsLeftBroken, setSettingsLeftBroken] = React.useState(false);
 
   // The customization as last handed down, read by the load and the saves, so
   // the pair the ensure door answers mid-edit never reloads the buffer.
@@ -667,11 +681,17 @@ export function StudioBundleItemEditor({
     },
     [draft, guard, locale, name, onDraftSaved, packageId, pairFor, readOnly, recordPublished, recordRead, saveTexts, type],
   );
-  const selection = editable && BlockInspector && picked?.target === target ? picked.selection : null;
+  const pickedPart = PartInspector && picked?.target === target ? picked.selection : null;
+  const partShown =
+    pickedPart !== null &&
+    (type === 'page' ? editable : pickedPart.kind !== 'column' || selectedBlockText(draft, pickedPart) !== undefined);
+  const selection = partShown ? pickedPart : null;
   const draftText = heldBlocks.length > 0 ? JSON.stringify(draft) : '';
   const heldBlock = heldBlocks.find((held) => draftText.includes(held.text)) ?? null;
+  const heldSettings = settingsLeftBroken && selection !== null;
   const onSelectionChange = (next: MetadataSelection | null) => {
     if (next?.kind === selection?.kind && next?.id === selection?.id) return;
+    if (!selection) setSettingsLeftBroken(blocking > 0);
     const text = selection && blocking > 0 ? selectedBlockText(draft, selection) : undefined;
     if (selection && text !== undefined) {
       setHeldBlocks((prev) => [...prev.filter((held) => held.text !== text), { selection, text }]);
@@ -681,12 +701,12 @@ export function StudioBundleItemEditor({
     setPicked(next ? { target, selection: next } : null);
   };
   const label = (typeof texts.shown.label === 'string' && texts.shown.label) || name;
-  const held = blocking > 0 || heldBlock !== null;
-  /** The page's own marks (a page's selection, a held block) belong to the version left behind. */
+  const held = blocking > 0 || heldBlock !== null || heldSettings;
+  /** The page's own marks (a selection, a held block) belong to the version left behind. */
   const leaveVersion = () => {
     setAsked(false);
     setDirty(false);
-    if (type === 'page') {
+    if (PartInspector) {
       setPicked(null);
       setPreviewOnly(false);
       setHeldBlocks([]);
@@ -912,7 +932,7 @@ export function StudioBundleItemEditor({
         </div>
       )}
 
-      {heldBlock && dirty && (
+      {(heldBlock || heldSettings) && dirty && (
         <div
           role="status"
           data-testid="studio-bundle-editor-held"
@@ -921,7 +941,7 @@ export function StudioBundleItemEditor({
           <p className="min-w-0 flex-1">
             {tFormat('engine.studio.held.line', locale, {
               clause: tFormat('engine.studio.held.inspectorInvalid', locale, {
-                item: heldBlock.selection.label ?? heldBlock.selection.id,
+                item: heldBlock ? (heldBlock.selection.label ?? heldBlock.selection.id) : label,
               }),
             })}
           </p>
@@ -930,7 +950,7 @@ export function StudioBundleItemEditor({
             onClick={() => {
               itemTab.select('details');
               setPreviewOnly(false);
-              onSelectionChange(heldBlock.selection);
+              onSelectionChange(heldBlock?.selection ?? null);
             }}
             className="shrink-0 rounded border px-1.5 py-0.5 font-medium text-foreground hover:bg-muted"
           >
@@ -980,14 +1000,15 @@ export function StudioBundleItemEditor({
             )}
             data-testid="studio-bundle-editor-form"
           >
-            {editable && texts.note && (
+            {/* A column's label is stored as typed, for every language: the note is not about it. */}
+            {editable && texts.note && selection?.kind !== 'column' && (
               <p className="mb-3 text-xs text-muted-foreground" data-testid="studio-bundle-editor-language-note">
                 {texts.note}
               </p>
             )}
-            {selection && BlockInspector ? (
+            {selection && PartInspector ? (
               // eslint-disable-next-line react-hooks/static-components -- useRegisteredMetadataInspector returns a registered component (stable), not one created during render
-              <BlockInspector
+              <PartInspector
                 type={type}
                 name={name}
                 draft={texts.shown}
@@ -1006,6 +1027,7 @@ export function StudioBundleItemEditor({
                 name={name}
                 draft={texts.shown}
                 onPatch={onPatch}
+                onSelectionChange={PartInspector ? onSelectionChange : undefined}
                 onBlockingIssuesChange={setBlocking}
                 readOnly={!editable}
                 locale={locale}
