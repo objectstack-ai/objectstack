@@ -21,7 +21,8 @@
  * bound to the organization, an API key bound to none, and at MCP an agent's
  * OAuth token. Two callers who are not that member come beside them: an
  * administrator's session impersonating the member, judged as the member, and
- * an AI service account's key, judged by the account's own membership. The rule itself, by posture and by standing, is
+ * an AI service account's key, judged by the account's own membership. The rule
+ * itself, by posture and by standing, is
  * `approval-organization-membership.dogfood.test.ts`.
  */
 

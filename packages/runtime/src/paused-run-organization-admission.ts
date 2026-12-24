@@ -23,13 +23,19 @@
 
 import { admitsOrganizationRecord, memberOrganizationsOf } from '@objectstack/core';
 import type { IAutomationService } from '@objectstack/spec/contracts';
+import { serviceBehindView } from './flow-slot-view.js';
 
 /** The one level this module logs at; the dispatcher's host logger, or `console`. */
 export interface AdmissionLogger {
     warn(message: string, meta?: Record<string, unknown>): void;
 }
 
-/** The automation services already named in the log for having no `suspendedRunOrganization`: once each, not once per request. */
+/**
+ * The automation services already named in the log for having no
+ * `suspendedRunOrganization`: once each, not once per request. An addressed
+ * flow reaches this through a view built for the request, so the service behind
+ * the view is the one kept.
+ */
 const namedWithoutReader = new WeakSet<object>();
 
 /**
@@ -48,8 +54,9 @@ export async function admitsPausedRunOrganization(
     if (memberOrganizationsOf(ec) === undefined) return true;
     const read = (automation as Partial<IAutomationService> | null | undefined)?.suspendedRunOrganization;
     if (typeof read !== 'function') {
-        if (automation && typeof automation === 'object' && !namedWithoutReader.has(automation)) {
-            namedWithoutReader.add(automation);
+        const service = automation && typeof automation === 'object' ? serviceBehindView(automation) : undefined;
+        if (service && !namedWithoutReader.has(service)) {
+            namedWithoutReader.add(service);
             logger.warn(
                 '[automation] the automation service does not implement suspendedRunOrganization, so nobody can be '
                     + 'shown to be a member of a paused run\'s organization: every person but a platform administrator '

@@ -49,6 +49,8 @@ import '@objectstack/metadata';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { flowSlotView } from '../flow-slot-view.js';
 import { AUTOMATION_RUN_OBJECT } from './automation.js';
 
 /** The run as the engine records it (`buildRunTrigger`): started by `u1`. */
@@ -613,6 +615,15 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
             const named = warn.mock.calls.filter(([message]) => String(message).includes('does not implement suspendedRunOrganization'));
             expect(named).toHaveLength(1);
         }
+        // An addressed flow asks through a view built per request: still once for the service behind them.
+        warn.mockClear();
+        const service = { executeSlot: vi.fn(), getFlowSlot: vi.fn(), toggleFlowSlot: vi.fn(), flowSlotKey: vi.fn() };
+        for (let i = 0; i < 2; i++) {
+            const view = flowSlotView(service, 'com.example.a', 'ask');
+            expect(view).toBeDefined();
+            expect(await admitsPausedRunOrganization(view, 'run_1', starter(['org_a']).executionContext)).toBe(false);
+        }
+        expect(warn).toHaveBeenCalledTimes(1);
         warn.mockRestore();
         for (const ctx of [SYSTEM_CTX(), starter([], { posture: 'PLATFORM_ADMIN' })]) {
             expect(statusOf((await resumeAs(makeDispatcher('refusing'), ctx)).response)).toBe(200);
