@@ -218,6 +218,23 @@ describe('[#44239] POST /batch: everything else answers as with a recompute per 
     }, [ORDER, { ...LINE, fields: { ...LINE.fields, reason } }]);
   });
 
+  it.each([
+    ['an edit of another field is stored', 'parent.total > 5', [undefined, undefined]],
+    ['unless that edit is what makes the row show it', 'parent.total > 5 && record.amount > 1', [undefined, ['VALIDATION_FAILED']]],
+  ])('`updateManyData` on a row whose field was already empty under the same parent: %s', async (_name, visibleWhen, answers) => {
+    const reason = { type: 'text', required: true, visibleWhen };
+    await sameEitherWay(answers, async (r) => {
+      const { id } = await r.engine.insert('b_order', { name: 'o' }, SYSTEM);
+      const ids: string[] = [];
+      for (const amount of [1, 1]) ids.push((await r.engine.insert('b_line', { order: id, amount }, SYSTEM)).id);
+      const answer = await (new ObjectStackProtocolImplementation(r.engine) as any).updateManyData({
+        object: 'b_line', ...SYSTEM,
+        records: [{ id: ids[0], data: { amount: 10, reason: 'r' } }, { id: ids[1], data: { amount: 2 } }],
+      });
+      return answer.results.map((row: any) => row.errors?.map((e: any) => e.code));
+    }, [ORDER, { ...LINE, fields: { ...LINE.fields, reason } }]);
+  });
+
   it('an atomic `updateManyData` is refused when a total on the way shows an empty required field of the header, as one by one', async () => {
     const approver = { type: 'text', required: true, visibleWhen: 'record.total > 5' };
     await sameEitherWay({ codes: ['ERR_SUMMARY_RECOMPUTE', 'NOT_ATTEMPTED'], total: 2 }, async (r) => {

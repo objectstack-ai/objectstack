@@ -198,6 +198,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.validateHint': 'Check every row against the server before importing.',
   'grid.import.validatePassed': 'All {{ok}} rows are valid.',
   'grid.import.validateFailed': '{{ok}} valid, {{errors}} with errors.',
+  'grid.import.validateAppMayFill': 'Your app may fill these blank fields when the rows are saved: {{fields}}. A row where one stays blank is not imported.',
   'grid.import.errorRowPrefix': 'Row {{row}}: ',
   // Friendly, localized renderings of the server's structured import errors —
   // driven off the error `code` so the raw English server text (with its
@@ -1082,9 +1083,24 @@ function checkImportRow(
   return out;
 }
 
+/** The codes the server refuses a blank with, and names it with in a dry-run row's `warnings`. */
+const BLANK_WARNING_CODES: ReadonlySet<string> = new Set(['required', 'ERR_UNIT_CODE_REQUIRED', 'ERR_CURRENCY_CODE_REQUIRED']);
+
+/**
+ * The fields a dry-run row leaves blank and a hook of the app may fill when the
+ * row is saved (`ImportRowResultSchema.warnings`, objectstack#44465). The dry
+ * run runs no hook, so it reports such a blank beside an accepted row.
+ */
+function appMayFillFields(result: ImportRowResult): string[] {
+  return result.ok
+    ? (result.warnings ?? []).filter((w) => BLANK_WARNING_CODES.has(w.code)).map((w) => w.field)
+    : [];
+}
+
 /**
  * One list of findings per row: the preview's own, then each server dry-run
- * failure on a field the preview has not already flagged in that row. Rows are
+ * failure on a field the preview has not already flagged in that row. A blank
+ * the preview flagged gives way where the dry run says the app may fill it. Rows are
  * 0-based indexes into the loaded rows; the dry run numbers them from 1. A dry
  * run result with no row of its own (row 0) is a refusal of the whole request,
  * returned apart.
@@ -1101,8 +1117,16 @@ function mergeRowFindings(
   }
   const request: ImportRowResult[] = [];
   for (const result of dryRun?.results ?? []) {
-    if (result.ok) continue;
     const rIdx = result.row - 1;
+    if (result.ok) {
+      const fillable = appMayFillFields(result);
+      const kept = byRow.get(rIdx)?.filter((f) => !(
+        f.source === 'client' && f.refusal.code === 'required' && fillable.includes(f.field.name)
+      ));
+      if (kept?.length) byRow.set(rIdx, kept);
+      else byRow.delete(rIdx);
+      continue;
+    }
     if (!(rIdx >= 0 && rIdx < rowCount)) { request.push(result); continue; }
     const list = byRow.get(rIdx) ?? [];
     const field = rowResultField(result);
@@ -3188,6 +3212,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     const fieldLabel = fieldLabelByName.get(fieldName) ?? fieldName;
     return { fieldLabel, message: cellRefusalMessage(finding.refusal, t) };
   };
+  // The blank fields the dry run says the app may fill, each named once.
+  const appMayFill = [...new Set((dryRunResult?.results ?? []).flatMap(appMayFillFields))]
+    .map((name) => fieldLabelByName.get(name) ?? name);
   // The rows the import is expected to write: those with no finding at all.
   const importableRowCount = rows.length - findings.byRow.size;
 
@@ -3870,6 +3897,11 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                             ? t('grid.import.validateFailed', { ok: dryRunResult.ok, errors: dryRunResult.errors })
                             : t('grid.import.validatePassed', { ok: dryRunResult.ok })}
                         </p>
+                        {appMayFill.length > 0 && (
+                          <p className="text-xs text-muted-foreground" data-testid="import-validate-app-may-fill">
+                            {t('grid.import.validateAppMayFill', { fields: appMayFill.join(', ') })}
+                          </p>
+                        )}
                         {/* The failures themselves join the preview's findings in
                             the one per-row list above. */}
                       </div>

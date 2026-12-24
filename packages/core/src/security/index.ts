@@ -809,6 +809,8 @@ export {
 // `sudo()` writes. Set by objectql and runtime, read by plugin-security.
 export {
   APP_AUTOMATION_ELEVATION,
+  APP_AUTOMATION_ELEVATIONS,
+  appAuthoredSystemContext,
   markAppAutomationElevation,
   appAutomationElevationOf,
   carryAppAutomationElevation,

@@ -11,7 +11,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PluginContext } from '@objectstack/core';
+import { appAuthoredSystemContext, type PluginContext } from '@objectstack/core';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { StoredPullJobsPlugin, storedPullJobKey } from './stored-pull-jobs.js';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
@@ -43,6 +43,8 @@ const row = (body: unknown, extra: Record<string, unknown> = {}) => ({
 function harness(options: { without?: string[] } = {}) {
     const rows: Array<Record<string, unknown>> = [];
     const mappings = new Map<string, unknown>([[MAPPING.name, MAPPING]]);
+    const objects = new Map<string, unknown>([['customer', { name: 'customer', managedBy: 'synced' }]]);
+    const connectors = ['crm_api'];
     const organizations = new Set(['org_1']);
     const disabledPackages = new Set<string>();
     /** Ids of rows every served read declines: a package seals the name they are left over beside. */
@@ -60,14 +62,15 @@ function harness(options: { without?: string[] } = {}) {
     const pull = vi.fn(async (_request: unknown) => ({ mapping: MAPPING.name, pulled: 0, summary: { errors: 0 } }));
     const services: Record<string, unknown> = {
         job: jobs,
-        automation: { pullConnectorSource: pull },
+        automation: { pullConnectorSource: pull, getConnectorDescriptors: () => connectors.map((name) => ({ name })) },
         protocol: {
             registerAuthoringGate: (_type: string, fn: typeof gate) => { gate = fn; },
             registerMutationProjector: (_type: string, fn: typeof projector) => { projector = fn; },
             onMetadataMutation: (fn: typeof listener) => { listener = fn; return () => { listener = () => undefined; }; },
-            getMetaItem: async ({ name }: { name: string }) => {
-                if (!mappings.has(name)) throw new Error('not found');
-                return { item: mappings.get(name) };
+            getMetaItem: async ({ type, name }: { type: string; name: string }) => {
+                const held = type === 'object' ? objects : mappings;
+                if (!held.has(name)) throw new Error('not found');
+                return { item: held.get(name) };
             },
             declinesStoredRow: (_type: string, _name: unknown, r?: Record<string, unknown>) => declined.has(r?.id),
         },
@@ -93,7 +96,7 @@ function harness(options: { without?: string[] } = {}) {
     } as unknown as PluginContext;
     const plugin = new StoredPullJobsPlugin();
     return {
-        rows, mappings, organizations, disabledPackages, declined, scheduled, jobs, pull, logger, plugin,
+        rows, mappings, objects, connectors, organizations, disabledPackages, declined, scheduled, jobs, pull, logger, plugin,
         start: async () => { await plugin.init(ctx); await plugin.start(ctx); },
         fire: (event: string) => hooks.get(event)!(),
         /** `packageId`: the package of the written row, as the doors state it (`null`: none); left out, not stated. */
@@ -123,6 +126,8 @@ describe('the scheduled set follows the stored rows', () => {
         expect(h.pull.mock.calls[0]![0]).toMatchObject({
             mapping: MAPPING.name, callerPackageId: PKG, jobRunId: 'run_1', trigger: 'schedule',
         });
+        // The context every job runs as: what this pull writes is judged as the job's.
+        expect((h.pull.mock.calls[0]![0] as { context?: unknown }).context).toEqual(appAuthoredSystemContext('job', { tenantId: 'org_1' }));
     });
 
     it('a job whose definition did not change is not scheduled again; a changed one is', async () => {
@@ -320,6 +325,29 @@ describe('the mapping a job pulls', () => {
         expect(answer?.notice).toContain(`'${MAPPING.name}'`);
         expect(answer?.notice).toContain('each run is refused');
         expect([...h.scheduled.keys()]).toEqual([KEY]);
+    });
+
+    type Harness = ReturnType<typeof harness>;
+    it.each<[string, (h: Harness) => unknown, RegExp]>([
+        ['whose target lost managedBy: \'synced\' after it was saved', (h) => h.objects.set('customer', { name: 'customer' }), /is not managedBy: 'synced'/],
+        ['whose target is an external object', (h) => h.objects.set('customer', { name: 'customer', managedBy: 'synced', external: { remoteName: 'c' } }), /is an external object/],
+        ['whose target is gone', (h) => h.objects.delete('customer'), /targets object 'customer' which is not defined/],
+        ['whose connector nothing registers', (h) => h.connectors.pop(), /connector 'crm_api', which is not registered/],
+        ['stored before its upsertKey was judged', (h) => h.mappings.set(MAPPING.name, { ...MAPPING, upsertKey: ['code'] }), /upsertKey 'code', but no fieldMapping entry writes it/],
+    ])('one %s: the job is scheduled and the write says so (#32062)', async (_what, change, says) => {
+        const h = harness();
+        await h.start();
+        change(h);
+        h.rows.push(row(job()));
+        expect((await h.wrote())?.notice).toMatch(says);
+        expect([...h.scheduled.keys()]).toEqual([KEY]);
+    });
+
+    it('a host whose automation service lists no connectors is told nothing about one', async () => {
+        const h = harness({ without: ['automation'] });
+        await h.start();
+        h.rows.push(row(job()));
+        expect((await h.wrote())?.notice).not.toContain('is not registered');
     });
 });
 
