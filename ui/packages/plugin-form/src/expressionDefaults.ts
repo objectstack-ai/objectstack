@@ -57,6 +57,8 @@ export interface CreateDefaultsFacts {
   /** The organization's time zone, when known: the zone of `today()`. */
   readonly timeZone?: string | null;
   readonly now?: Date;
+  /** Fields whose value the caller cannot know: a new line's reference to a parent not saved yet. */
+  readonly unknownFields?: readonly string[];
 }
 
 /**
@@ -94,7 +96,10 @@ export function resolveCreateDefaults(
   const answers: Record<string, unknown> = {};
   if (!fields || typeof fields !== 'object') return answers;
   const record: Record<string, unknown> = { ...payload };
-  const unknown = new Set(Object.keys(fields).filter((name) => isServerStamped(name, fields[name])));
+  const unknown = new Set([
+    ...Object.keys(fields).filter((name) => isServerStamped(name, fields[name])),
+    ...(facts.unknownFields ?? []),
+  ]);
   for (const name of unknown) delete record[name];
   const unknownField = (name: string): boolean =>
     unknown.has(name) || !Object.prototype.hasOwnProperty.call(fields, name);

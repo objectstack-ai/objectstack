@@ -21,7 +21,12 @@ import type { ComputedDefaultsSource } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { usePredicateScope } from '@object-ui/react';
-import { expressionDefaultFields, resolveCreateDefaults, type CreateDefaultsSchema } from './expressionDefaults';
+import {
+  expressionDefaultFields,
+  resolveCreateDefaults,
+  type CreateDefaultsFacts,
+  type CreateDefaultsSchema,
+} from './expressionDefaults';
 import { fieldWriteGate } from './fieldWriteGate';
 import { resolveInitialRecord, type InitialRecordSchemaLike } from './initialRecord';
 import { isCreateFormMode } from './schemaDefaults';
@@ -40,13 +45,25 @@ function writesNewRecord(form: RecordFormSchema, initial: Record<string, unknown
   return form.mode === 'create' || (isCreateFormMode(form) && initial.id == null);
 }
 
+/** What this session knows about an insert: the acting user and the organization's day. */
+export function useCreateDefaultsFacts(): CreateDefaultsFacts {
+  const { userId: currentUserId } = usePermissions();
+  const { organizationTimezone: timeZone } = useLocalization();
+  const user = (usePredicateScope() as { current_user?: { id?: unknown; positions?: unknown } } | undefined)?.current_user;
+  // Keyed on the two members read, so a rebuilt scope object changes nothing.
+  const userKey = JSON.stringify([user?.id ?? null, user?.positions ?? null]);
+  return useMemo(() => {
+    const [id, positions] = JSON.parse(userKey) as [unknown, unknown];
+    return { currentUserId, timeZone, scope: { current_user: { id, positions } } };
+  }, [currentUserId, timeZone, userKey]);
+}
+
 export function useComputedDefaultsSource(
   form: RecordFormSchema,
   objectSchema: CreateDefaultsSchema | null | undefined,
 ): ComputedDefaultsSource | null {
   const perms = usePermissions();
-  const scope = usePredicateScope();
-  const { organizationTimezone: timeZone } = useLocalization();
+  const facts = useCreateDefaultsFacts();
   const latest = useRef(form);
   latest.current = form;
 
@@ -58,13 +75,10 @@ export function useComputedDefaultsSource(
   );
   // A caller's explicit `null` is "leave this blank" (`seedCreateValues`).
   const blankKey = JSON.stringify([...fieldNames].filter((name) => initial[name] === null));
-  const user = (scope as { current_user?: { id?: unknown; positions?: unknown } } | undefined)?.current_user;
-  const userKey = JSON.stringify([user?.id ?? null, user?.positions ?? null]);
 
   return useMemo(() => {
     if (fieldNames.size === 0) return null;
     const leftBlank = JSON.parse(blankKey) as string[];
-    const [id, positions] = JSON.parse(userKey) as [unknown, unknown];
     return {
       fieldNames,
       resolve: (values) => {
@@ -75,14 +89,10 @@ export function useComputedDefaultsSource(
           snapshot: null,
           createBaseline: null,
         });
-        const answers = resolveCreateDefaults(objectSchema, payload, {
-          currentUserId: perms.userId,
-          scope: { current_user: { id, positions } },
-          timeZone,
-        });
+        const answers = resolveCreateDefaults(objectSchema, payload, facts);
         for (const name of leftBlank) delete answers[name];
         return answers;
       },
     };
-  }, [fieldNames, blankKey, userKey, objectSchema, perms, timeZone]);
+  }, [fieldNames, blankKey, objectSchema, perms, facts]);
 }

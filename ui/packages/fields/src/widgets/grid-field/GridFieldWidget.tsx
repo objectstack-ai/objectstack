@@ -66,6 +66,8 @@ import {
   planLookupAutofill,
   sumColumn,
   UNTOUCHED_NEW_ROW,
+  HOST_FILLED_CELLS,
+  hostFilledCells,
   type ColumnCurrencies,
   type ColumnHelp,
   type GridColumn,
@@ -1037,7 +1039,10 @@ function GridFieldBody({
   const [withheldFills, setWithheldFills] = React.useState<ReadonlyMap<number, WithheldPick>>(() => new Map());
   const applyLookupSelection = useCallback(
     (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => {
-      const row = rows[rowIdx] ?? blankRow();
+      const line = rows[rowIdx] ?? blankRow();
+      // A cell the host filled with a computed default is nobody's input.
+      const hostFilled = hostFilledCells(line);
+      const row: Row = { ...line, ...Object.fromEntries(Object.keys(hostFilled).map((name) => [name, null])) };
       const record: Row = picked?.record ?? {};
       const heldId = row[col.name];
       const notes = cellNotesOf(row);
@@ -1049,6 +1054,9 @@ function GridFieldBody({
       const { patch: fills, withheld, copied = [] } = planLookupAutofill(columns, col, record, { pairs: lookupAutofill?.[col.name], row, filled, startedOn }, currency);
       const patch: Row = { ...fills, [col.name]: option?.value };
       const { [col.name]: _reference, ...written } = fills;
+      if (Object.keys(hostFilled).length > 0) {
+        Object.assign(patch, { [HOST_FILLED_CELLS]: Object.fromEntries(Object.entries(hostFilled).filter(([name]) => !(name in patch))) });
+      }
       withCellNotes(patch, { ...notes, picks: { ...notes.picks, [col.name]: { id: patch[col.name], filled: fillsAfterPick(filled, row, written) } } });
       setWithheldFills((prev) => {
         const said = withheld.length + copied.length > 0;

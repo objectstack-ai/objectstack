@@ -19,7 +19,7 @@ import type { BatchTransactionOperation } from '@object-ui/types';
 // `changedFields` is the ONE dirty-field comparison, shared with the edit
 // form's own record diff (objectui#10156) — see `isSameStoredValue` there.
 import { sanitizeFormData, changedFields } from './sanitize';
-import { isUntouchedNewRow } from '@object-ui/fields';
+import { hostFilledCells, isUntouchedNewRow } from '@object-ui/fields';
 
 export const idOf = (rec: any): string | undefined =>
   rec == null ? undefined : (rec.id ?? rec._id ?? rec.recordId);
@@ -103,12 +103,16 @@ const ID_KEYS = new Set(['id', '_id', 'recordId']);
  * edited (`isUntouchedNewRow`) is blank too: it holds only those defaults. A
  * line the user edited is judged by its values alone, so a value typed back to
  * the default still counts as input.
+ *
+ * objectstack#44589 — a computed default the form put in a cell is no input
+ * either, while the cell still holds it.
  */
 export function isBlankRow(row: Record<string, any>, relationshipField?: string): boolean {
   if (!row) return true;
   if (isUntouchedNewRow(row)) return true;
+  const formFilled = hostFilledCells(row);
   return Object.entries(row).every(([k, v]) => {
-    if (k === relationshipField || ID_KEYS.has(k)) return true;
+    if (k === relationshipField || ID_KEYS.has(k) || k in formFilled) return true;
     return v === null || v === undefined || v === '';
   });
 }

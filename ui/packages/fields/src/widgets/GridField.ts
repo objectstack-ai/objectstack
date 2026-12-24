@@ -455,6 +455,22 @@ export function isUntouchedNewRow(row: unknown): boolean {
   return row != null && typeof row === 'object' && (row as Record<symbol, unknown>)[UNTOUCHED_NEW_ROW] === true;
 }
 
+/**
+ * objectstack#44589 — the cells of a new line whose value the HOST worked out
+ * (a computed default), name → that value. A pick reads such a cell as empty
+ * while it still holds that value, so it fills over it; a cell the pick fills
+ * leaves the map. A symbol key, as {@link UNTOUCHED_NEW_ROW} is: it travels with
+ * the line and reaches no write payload.
+ */
+export const HOST_FILLED_CELLS: unique symbol = Symbol.for('@object-ui/fields.hostFilledCells');
+
+/** The {@link HOST_FILLED_CELLS} of a line that still hold the value the host gave them. */
+export function hostFilledCells(row: unknown): Record<string, unknown> {
+  const cells = row != null && typeof row === 'object' ? (row as Record<symbol, unknown>)[HOST_FILLED_CELLS] : undefined;
+  if (!cells || typeof cells !== 'object') return {};
+  return Object.fromEntries(Object.entries(cells).filter(([name, value]) => sameValue((row as Row)[name], value)));
+}
+
 type GridFieldWidgetModule = typeof import('./grid-field/GridFieldWidget.js');
 
 /** The loaded body, once {@link loadGridFieldWidget} has resolved. */
