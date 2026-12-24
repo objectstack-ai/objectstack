@@ -1096,12 +1096,11 @@ which is the layer that owns that knowledge.
 >     request started included: the exception above is for a request's own
 >     reads. In three expressions `today()` is still the UTC day: a screen
 >     field's `visibleWhen`, which the console and the submit check judge with
->     no zone, so that they agree on what the user saw; an approval step's
->     `expression` approver; and the condition on an AI agent's record trigger
->     (#44509), which is evaluated outside any run. Only the engine's step
->     completes a context, so an
->     analytics seam reads the zone a query names, or the one its context
->     came with.
+>     no zone, so that they agree on what the user saw (#44540); an approval
+>     step's `expression` approver (#44541); and the condition on an AI
+>     agent's record trigger (#44509), which is evaluated outside any run.
+>     Only the engine's step completes a context, so an analytics seam reads
+>     the zone a query names, or the one its context came with.
 > 17. **A day starts at its first instant in the zone, never at "local
 >     midnight".** Africa/Cairo, Asia/Beirut, America/Santiago, America/Havana
 >     and Atlantic/Azores skip midnight on a spring-forward day, and the
