@@ -747,6 +747,21 @@ describe('the book tree is the same with and without the package that holds the 
             .toEqual({ own: ['alpha_guide', 'alpha_loose'], pinned: ['beta_other'] });
     });
 
+    it('a group that matches no doc is served empty to a member nothing is withheld from, whatever other books are gated', async () => {
+        const gated = (page: string) => ({
+            name: 'beta_gate', label: 'Beta', audience: { permissionSet: 'beta_ops' }, _packageId: BETA,
+            groups: [{ key: 'g', label: 'G', pages: [page] }],
+        });
+        const book = { ...gathering(), groups: [...gathering().groups, { key: 'none', label: 'None', include: 'alpha_old_*' }] };
+        const elsewhere = [doc(BETA, 'beta_secret'), ...DOCS];
+        expect(groupsOf((await bothWays({ books: [book, gated('beta_secret')], docs: elsewhere })).body)).toMatchObject({
+            own: ['alpha_guide', 'alpha_loose'], theirs: ['beta_guide'], none: [],
+        });
+        // CONTROL: one entry of this book withheld, and every empty group goes, so none points at it.
+        const narrowed = groupsOf((await bothWays({ books: [book, gated('beta_guide')], docs: elsewhere })).body);
+        expect([narrowed.own, narrowed.theirs, narrowed.none]).toEqual([['alpha_guide', 'alpha_loose'], undefined, undefined]);
+    });
+
     it('the book\'s own gate still refuses the whole tree', async () => {
         const res = await bothWays({ books: [gathering({ permissionSet: 'alpha_ops' })], docs: DOCS });
         expect(envelope(res)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });

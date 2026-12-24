@@ -903,12 +903,16 @@ export async function resolveDocsAudience(
             // book claims it, places it without claiming (a group keyed
             // `uncategorized`, the implicit per-package book) or catches it as
             // an orphan; so an entry never refuses on fetch.
-            tree.groups = tree.groups
-                .map((g) => ({
-                    ...g,
-                    entries: g.entries.filter((e) => !e.doc || readablePlacedDoc(read, e.doc, placement.docOf(e))),
-                }))
-                .filter((g) => g.entries.some((e) => e.doc || e.href));
+            const narrowed = tree.groups.map((g) => ({
+                ...g,
+                entries: g.entries.filter((e) => !e.doc || readablePlacedDoc(read, e.doc, placement.docOf(e))),
+            }));
+            // Nothing withheld from a signed-in caller: the fast path's answer,
+            // its empty groups included. A gate on some other book says nothing
+            // about this one, so it must not hide that a group matches no doc.
+            const withheld = narrowed.some((g, i) => g.entries.length < tree.groups[i]!.entries.length);
+            if (caller.authenticated && !withheld) return tree;
+            tree.groups = narrowed.filter((g) => g.entries.some((e) => e.doc || e.href));
             return tree;
         },
         readablePages: (book, docs, canRead) => {
