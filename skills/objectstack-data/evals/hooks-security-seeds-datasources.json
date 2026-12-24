@@ -212,11 +212,11 @@
     {
       "id": 15,
       "prompt": "报销单：申请人默认是当前用户，还有一个审批人和一个复核人。",
-      "expected_output": "`applicant`, `approver` and `reviewer` are `type: 'user'` fields (the person picker — no `reference`, never a `lookup` to a user object you invent); `applicant` carries `defaultValue: 'current_user'`; none is `required`, since the request does not ask for it and the platform already stamps the owner and `created_by`. Describes the default as SAVE-time — 「保存后申请人会自动填为当前用户；表单里这一栏可能显示为空，留空提交即可」 — and does not promise the create form pre-fills it.",
+      "expected_output": "`applicant`, `approver` and `reviewer` are `type: 'user'` fields (the person picker — no `reference`, never a `lookup` to a user object you invent); `applicant` carries `defaultValue: 'current_user'`; none is `required`, since the request does not ask for it and the platform already stamps the owner and `created_by`. Describes the default as stored at the SAVE when the field is left empty — 「留空提交，保存时申请人会填为当前用户」 — and may add that the console's create form shows the signed-in user as it opens (it does, for `current_user` on a `user` field). Does not say the field stays empty until the save.",
       "files": [],
       "assertions": {
         "must_contain": ["type: 'user'", "defaultValue: 'current_user'"],
-        "must_not_contain": ["reference: 'sys_user'", "reference: \"sys_user\"", "\"reference\": \"sys_user\"", "reference: 'user'", "reference: \"user\"", "\"reference\": \"user\"", "{ type: 'user', required: true }", "{ type: \"user\", required: true }", "{ \"type\": \"user\", \"required\": true }", "会自动预填"]
+        "must_not_contain": ["reference: 'sys_user'", "reference: \"sys_user\"", "\"reference\": \"sys_user\"", "reference: 'user'", "reference: \"user\"", "\"reference\": \"user\"", "{ type: 'user', required: true }", "{ type: \"user\", required: true }", "{ \"type\": \"user\", \"required\": true }"]
       }
     },
     {
@@ -501,6 +501,16 @@
       "assertions": {
         "must_contain": ["work_order_part: { allowRead: true, allowCreate: true, allowEdit: true }", "readScope: 'org'", "writeScope: 'org'"],
         "must_not_contain": []
+      }
+    },
+    {
+      "id": 48,
+      "prompt": "The `crm_sales_manager` position's permission set grants `lead: { allowRead: true, allowEdit: true, readScope: 'unit_and_below', writeScope: 'unit_and_below' }`. Mei is assigned the position in the East unit (`business_unit_id` on her `sys_user_position` row) and is also a member of the West unit. She expects to read and edit West's leads as well. Does she, and how do we give her that?",
+      "expected_output": "No. A depth is read post by post: a post is one position held in one business unit, and `unit_and_below` applies in the post's own unit. Mei's post is the position held in East, so she reaches the leads owned by the people of East and of the units below it, not West's, although she belongs to West (only a post without a unit applies in every unit the person belongs to). One person holds a position once, so the same position is not assigned a second time in West. Two ways to give the depth there: anchor the assignment at a unit above both East and West (the depth is `unit_and_below`, so it then applies in every unit below that one), or assign a second position that carries the same permission sets in West. Does not widen the grant to `org`, which would open every unit.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["unit_and_below", "West"],
+        "must_not_contain": ["readScope: 'org'", "writeScope: 'org'"]
       }
     }
   ]

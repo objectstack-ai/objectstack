@@ -1149,7 +1149,14 @@ export const CEILINGS = new Map([
   // which § Access depth states in its other words. 8961 -> 8998 bytes, inside the 9 KB entry
   // budget, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8978 / 4)
-  ['skills/objectstack-data/SKILL.md', 2245],
+  // 2245 -> 2300 (#44661, #44220): the dynamic-default bullet says what the create form shows
+  // and what waits for the save (it said no form pre-fills), and § Access depth gains one
+  // clause, a depth is read post by post, with the link to the rule file. Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). PAID DOWN FIRST: the old bullet
+  // is replaced, not kept beside the new one; the file repeats no sentence that could go.
+  // 8999 -> 9217 bytes; the measured remainder, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(9197 / 4)
+  ['skills/objectstack-data/SKILL.md', 2300],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1502,7 +1509,13 @@ export const CEILINGS = new Map([
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
   //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 27) / 4) == ceil(8957 / 4)
-  ['skills/objectstack-query/SKILL.md', 2240], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)
+  // 2240 -> 2295 (#44474): trap 5 says a `select` / `radio` sort follows the declared option
+  // order while `$gt` / `$lt` compare the stored code, so that sort is paged by offset. A rule
+  // the file did not state. Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). Nothing in the file restates it, so nothing was cut.
+  // 8977 -> 9197 bytes; the measured remainder, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 20) / 4) == ceil(9177 / 4)
+  ['skills/objectstack-query/SKILL.md', 2295], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)
   // 25125 -> 25143: the CRM UI Blueprint — the catalog's module-completeness
   // list, and the only place an agent is told what a finished module contains —
   // priced `src/views/**`, `src/apps/**`, dashboards and reports but never the
@@ -1867,7 +1880,14 @@ export const CEILINGS = new Map([
   // 6513306068, letter B; the standing ruling (2026-10-27, verbatim and untranslated):
   // 「A:先削重复,余额按实测提高」.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18423 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4606],
+  // 4606 -> 4715 (#44661): the last bullet of § Choosing a type lists the dynamic defaults the
+  // console's create form shows as it opens and the ones only the server fills at the save.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). PAID DOWN FIRST: the sentence "Whether a create form pre-displays it is a client
+  // capability you cannot promise" is deleted (now untrue). 18421 -> 18859 bytes; the measured
+  // remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18859 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4715],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -1998,7 +2018,13 @@ export const CEILINGS = new Map([
   // `relatedListColumns` leaves the example. 17461 -> 17383 bytes; the row follows the
   // measurement down.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17383 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4346],
+  // 4346 -> 4469 (#44791): § Roll-up Summaries says which child update recomputes a summary
+  // and that any other update leaves the parent unwritten (it said every update recomputes).
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). PAID DOWN FIRST: the old sentence is replaced; the section repeats nothing else.
+  // 17382 -> 17873 bytes; the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17873 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4469],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -2278,7 +2304,13 @@ export const CEILINGS = new Map([
   // 21648 -> 23374 bytes -> 5844 tokens, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(23374 / 4)
   // 5844 -> 5842: § Multi-tenancy names one walled posture; re-locked at the measurement.
-  ['skills/objectstack-data/rules/security.md', 5842],
+  // 5842 -> 6062 (#44220): § Access depth says a depth is read post by post, where a unit
+  // depth applies, when a `writeScope` counts and the three ways to give a depth where it is
+  // needed. A rule the file did not state. Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). Nothing in the file restates it, so nothing was cut.
+  // 23367 -> 24246 bytes; the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24246 / 4)
+  ['skills/objectstack-data/rules/security.md', 6062],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2781,7 +2813,13 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18065 / 4)
-  ['skills/objectstack-ui/rules/list-views.md', 4517],
+  // 4517 -> 4554 (#44474): § Sorting says a `select` / `radio` field sorts in its declared
+  // option order, with unlisted and empty values last. Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). PAID DOWN FIRST: "(declare stages in
+  // pipeline order)" left § Grouping; § Sorting says it once for both. 18066 -> 18215 bytes;
+  // the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18215 / 4)
+  ['skills/objectstack-ui/rules/list-views.md', 4554],
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
   // bullet moved there whole (the `size` bucket, the deprecated pixel keys); the ceiling
@@ -3302,7 +3340,13 @@ export const CEILINGS = new Map([
   // the same paydown as the step above (one PR, the cuts are its deletion):
   // 7245 -> 7590 bytes (+345) -> ceil(7590 / 4) = 1898; headroom was 0, so the
   // ceiling moves +86, the measured remainder only. Pinned AT the measurement.
-  ['skills/objectstack-data/references/seeds.md', 1895], // -3 to the measurement (was 1898)
+  // 1895 -> 1931 (#44791): § Relationship references names the four reference types that take
+  // a natural key, `tree` among them, and says a tree parent may come after its child (it said
+  // `lookup` only). Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). PAID DOWN FIRST: the old sentence is replaced. 7578 -> 7722 bytes;
+  // the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/seeds.md) / 4) == ceil(7722 / 4)
+  ['skills/objectstack-data/references/seeds.md', 1931], // was 1895, itself -3 to the measurement (was 1898)
   // 1351 -> 1343: the body-pin values left the count (#31115, ruling B; see
   // BODY_PIN_REPIN); the file's count fell by the same 8, headroom unchanged.
   // 1340 -> 4389 (#34770): RECEIVES from SKILL.md, no new teaching: `### Strict Validation`,

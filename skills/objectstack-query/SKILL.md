@@ -96,7 +96,9 @@ Each is accepted and answers, wrong or slow, with no error.
    paging, a `where` on the sort key past the last row seen, in the sort's direction (`$lt`
    under `desc`, `$gt` under `asc`), plus `limit`:
    `{ where: { created_at: { $lt: lastSeen } }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 20 }`.
-   An `offset` still scans the rows it skips.
+   An `offset` still scans the rows it skips. A `select` / `radio` sort follows the declared
+   option order (`desc` reverses it; codes no option lists, then empty values, last either
+   way), while `$gt` / `$lt` compare the stored code: page that sort by `offset`.
 6. **`where` scopes the rows before grouping; `having` filters the groups; a measure's own
    `filter` scopes that measure.** A total and a conditional count share one call. A date
    bucket is `groupBy: [{ field: 'closed_at', dateGranularity: 'month' }]`, never bucketed
