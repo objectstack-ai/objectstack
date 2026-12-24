@@ -3732,7 +3732,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.held.pairActionRename': '操作 {name} 需保留创建时的名称',
   'engine.studio.held.line': '尚未保存：{clause}。更改已保留在此处，补全后会自动保存。',
   'engine.studio.held.publish': '未发布：{clause}，该更改尚未保存。请先补全，再发布。',
-  'engine.studio.held.inputHint': '必填。填写后才会保存更改。',
+  'engine.studio.held.inputHint': '必填。填写前不能保存。',
   'engine.studio.unpublishedDraft': '未发布草稿',
   'engine.studio.itemDraftPending': '草稿 · {count} 项未发布',
   'engine.studio.itemDraftPendingTitle': '此项有未发布的草稿。本包共有 {count} 项未发布的更改，发布时一起生效。',

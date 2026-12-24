@@ -112,7 +112,7 @@ describe('a new validation rule waits for its condition (objectui#11820)', () =>
     expect(screen.getByTestId('rule-held')).toHaveTextContent(
       'Not ready to save: the rule “validation_2” needs a condition. Your changes are kept here; fill it in, then Save.',
     );
-    expect(screen.getByTestId('rule-held-hint')).toHaveTextContent('Required. Changes are saved once this has a value.');
+    expect(screen.getByTestId('rule-held-hint')).toHaveTextContent('Required. Nothing is saved until this has a value.');
   });
 
   it('starts on Create + Update', () => {

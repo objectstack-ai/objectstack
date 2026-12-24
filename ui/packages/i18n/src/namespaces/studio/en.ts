@@ -4188,7 +4188,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.held.pairActionRename': 'the action {name} keeps the name it was created with',
   'engine.studio.held.line': 'Not saved yet: {clause}. Your changes are kept here and saved once it is filled in.',
   'engine.studio.held.publish': 'Not published: {clause}, so that change is not saved yet. Finish it, then publish.',
-  'engine.studio.held.inputHint': 'Required. Changes are saved once this has a value.',
+  'engine.studio.held.inputHint': 'Required. Nothing is saved until this has a value.',
   'engine.studio.unpublishedDraft': 'Unpublished draft',
   // objectui#12725 — the item header's draft line: this item has a pending
   // draft, and {count} is the package's pending count (the Changes badge's).
