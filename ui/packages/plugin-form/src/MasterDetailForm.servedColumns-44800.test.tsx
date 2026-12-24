@@ -1,0 +1,142 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * The two forms that edit a parent's lines ask the rule `record:line_items`
+ * asks (objectstack#44800, `servedColumns.ts`): no column, no total and no
+ * roll-up over a field the reader is not served.
+ */
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
+import React from 'react';
+
+import { MePermissionsProvider } from '@object-ui/permissions';
+import { registerAllFields } from '@object-ui/fields';
+import { RecordContextProvider } from '@object-ui/react';
+import { MasterDetailForm } from './MasterDetailForm';
+import { RecordBodyTableEditor, RecordEditSessionContext } from './RecordBodyTableEditor';
+
+registerAllFields();
+afterEach(cleanup);
+
+const LINE_FIELDS = {
+  po: { type: 'master_detail', label: 'PO', reference: 'po' },
+  qty: { type: 'number', label: 'Quantity' },
+};
+/** What the server sends a reader without the capability `amount` asks for. */
+const TRIMMED = { name: 'po_line', fields: LINE_FIELDS };
+const WHOLE = { name: 'po_line', fields: { ...LINE_FIELDS, amount: { type: 'number', label: 'Amount' } } };
+const PO = {
+  name: 'po',
+  fields: { ref: { type: 'text', label: 'Ref' }, worth: { type: 'number', label: 'Worth' }, tax: { type: 'number', label: 'Tax' } },
+  fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'po_line', amountField: 'amount' }],
+};
+
+function setUp(served: typeof TRIMMED) {
+  const parent: Record<string, unknown> = { id: 'po1', ref: 'PO-1', worth: 10, tax: 10 };
+  const line: Record<string, unknown> = { id: 'l1', po: 'po1', qty: 3, ...('amount' in served.fields ? { amount: 60 } : {}) };
+  const dataSource: any = {
+    getObjectSchema: vi.fn(async (o: string) => (o === 'po_line' ? served : PO)),
+    findOne: vi.fn(async () => ({ ...parent })),
+    find: vi.fn(async (o: string) => ({ data: o === 'po_line' ? [{ ...line }] : [] })),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    batchTransaction: vi.fn(async (ops: any[]) => {
+      for (const op of ops) Object.assign(op.object === 'po' ? parent : line, op.data);
+      return { results: ops.map((op) => ({ id: op.id, ...op.data })) };
+    }),
+  };
+  const permissions: any = {
+    authenticated: true, userId: 'u1', tenantId: null, roles: [], permissionSets: [], systemPermissions: [], fields: {},
+    objects: Object.fromEntries(['po', 'po_line'].map((o) => [o, { allowCreate: true, allowRead: true, allowEdit: true, allowDelete: true }])),
+  };
+  return { parent, line, dataSource, permissions };
+}
+
+const headings = () =>
+  screen.getAllByRole('columnheader').map((h) => h.textContent?.trim() ?? '').filter((h) => h !== '#' && h !== '');
+
+describe('MasterDetailForm (objectstack#44800)', () => {
+  async function open(served: typeof TRIMMED, detail: Record<string, unknown> = {}, form: Record<string, unknown> = {}) {
+    const all = setUp(served);
+    const view = render(
+      <MePermissionsProvider initialPermissions={all.permissions}>
+        <MasterDetailForm
+          dataSource={all.dataSource}
+          schema={{
+            objectName: 'po', mode: 'edit', recordId: 'po1', fields: ['ref'],
+            details: [{
+              childObject: 'po_line', relationshipField: 'po',
+              columns: [{ name: 'qty' }, { name: 'amount' }], amountField: 'amount', totalField: 'worth',
+              ...detail,
+            }],
+            ...form,
+          } as any}
+        />
+      </MePermissionsProvider>,
+    );
+    await screen.findByLabelText('Quantity');
+    await waitFor(() => expect((screen.getByTestId('md-form-submit') as HTMLButtonElement).disabled).toBe(false));
+    return { ...all, view };
+  }
+
+  async function saveQuantity(all: Awaited<ReturnType<typeof open>>, value: string) {
+    await act(async () => { fireEvent.change(screen.getByLabelText('Quantity'), { target: { value } }); });
+    await act(async () => { fireEvent.click(screen.getByTestId('md-form-submit')); });
+    await waitFor(() => expect(all.dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+  }
+
+  it.each([
+    ['untyped columns', {}],
+    ['fully typed columns', { columns: [{ name: 'qty', label: 'Quantity', type: 'number' }, { name: 'amount', label: 'Amount', type: 'number' }] }],
+  ])('%s: draws no refused column and no total, and a save leaves the parent total as it was', async (_case, detail) => {
+    const all = await open(TRIMMED, detail);
+    expect(headings()).toEqual(['Quantity']);
+    expect(screen.queryByTestId('line-items-total')).toBeNull();
+    await saveQuantity(all, '4');
+    expect(all.line.qty).toBe(4);
+    expect(all.parent.worth).toBe(10);
+  });
+
+  it('CONTROL: a reader served the column sees it and writes the sum', async () => {
+    const all = await open(WHOLE);
+    expect(headings()).toEqual(['Quantity', 'Amount']);
+    expect(screen.getByTestId('line-items-total').textContent).toBe('60');
+    await saveQuantity(all, '4');
+    expect(all.parent.worth).toBe(60);
+  });
+
+  it.each([[TRIMMED, false], [WHOLE, true]] as const)(
+    'draws the document totals only when it has every amount (%#)',
+    async (served, drawn) => {
+      const { view } = await open(served, {}, { taxRateField: 'tax', fields: ['ref', 'tax'] });
+      await waitFor(() => expect(/subtotal/i.test(view.container.textContent ?? '')).toBe(drawn));
+    },
+  );
+});
+
+describe('RecordBodyTableEditor (objectstack#44800)', () => {
+  it.each([[TRIMMED, null], [WHOLE, '60']] as const)(
+    'draws the total of the placing group only over a field the reader is served (%#)',
+    async (served, total) => {
+      const { dataSource, permissions } = setUp(served);
+      render(
+        <MePermissionsProvider initialPermissions={permissions}>
+          <RecordContextProvider objectName="po" recordId="po1" data={{ id: 'po1' }} objectSchema={PO} dataSource={dataSource}>
+            <RecordEditSessionContext.Provider value={{ register: () => () => {}, reportDirty: () => {}, saving: false }}>
+              <RecordBodyTableEditor objectName="po_line" relationshipField="po" />
+            </RecordEditSessionContext.Provider>
+          </RecordContextProvider>
+        </MePermissionsProvider>,
+      );
+      await screen.findByLabelText('Quantity');
+      expect(screen.queryByTestId('line-items-total')?.textContent ?? null).toBe(total);
+    },
+  );
+});

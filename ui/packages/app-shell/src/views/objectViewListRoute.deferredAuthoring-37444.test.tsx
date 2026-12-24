@@ -66,8 +66,8 @@ vi.mock('./metadata-admin/PackageCreateAsk', () => {
         <button type="button" data-testid="stub-package-ask-pick" onClick={() => onAnswer('com.example.pick')} />
       </div>
     ),
-    runtimeCreateRefusalText: (notSaved: { reason: string }, kind: string, locale: string) =>
-      notSaved.reason === 'cancelled' ? null : `refused ${kind} in ${locale}`,
+    runtimeCreateRefusalText: (notSaved: { reason: string }, locale: string) =>
+      notSaved.reason === 'cancelled' ? null : `refused (${notSaved.reason}) in ${locale}`,
   };
 });
 
@@ -99,6 +99,9 @@ vi.mock('./CreateViewDialog', async (importOriginal) => {
 // `objectViewViewCrud` reaches a dynamic `import('@objectstack/lint')`: pay its
 // load at collection, never inside a case's clocked window.
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import './ObjectView';
 import { reportViewNotSaved, useRuntimeCreateApp } from './objectViewViewCrud';
 import { RuntimeCreateNotSavedError } from './runtime-metadata-persistence';
@@ -151,10 +154,10 @@ describe('objectstack#37444 — the object list route loads no authoring code be
   it('a refused view create says why once its words have loaded; a cancelled one says nothing', async () => {
     toastError.mockClear();
     expect(reportViewNotSaved(new Error('other'), 'en')).toBe(false);
-    expect(reportViewNotSaved(new RuntimeCreateNotSavedError('system-app'), 'zh-CN')).toBe(true);
+    expect(reportViewNotSaved(new RuntimeCreateNotSavedError('caller-refused'), 'zh-CN')).toBe(true);
     // The words are in the designer strings, loaded on the refusal: the toast follows.
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    expect(toastError).toHaveBeenCalledWith('refused view in zh-CN');
+    expect(toastError).toHaveBeenCalledWith('refused (caller-refused) in zh-CN');
     expect(reportViewNotSaved(new RuntimeCreateNotSavedError('cancelled'), 'en')).toBe(true);
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
     expect(toastError).toHaveBeenCalledTimes(1);

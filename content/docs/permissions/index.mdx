@@ -19,7 +19,7 @@ without a declared rule stay visible by default — see the
 [FLS posture note](/docs/permissions/authorization#combination-semantics-the-fixed-order)).
 Object access scopes go from `own` through `own_and_reports`, `unit`,
 `unit_and_below`, to `org`; the three hierarchy scopes in between are enforced by
-the enterprise edition only and behave as `own` on the open edition (see
+the enterprise edition only and behave as `own` on the Community edition (see
 [Access depth](/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1)). There is no Profile concept and the word "role"
 is reserved (D3) — if you knew the v1 model, start at
 [Profiles (removed)](/docs/permissions/profiles) and
@@ -72,8 +72,6 @@ alike — is [Declaring Capabilities](/docs/permissions/capabilities).
 - [Authentication](/docs/permissions/authentication)
 - [Social & Enterprise SSO](/docs/permissions/sso)
 - [Authorization Architecture](/docs/permissions/authorization)
-- [System Context (`isSystem`)](/docs/permissions/system-context) — what the platform's one elevation flag short-circuits, and what it deliberately does not
-- [Tenant-Audit Census](/docs/permissions/tenant-audit-census) — every application-surface write call site against a tenancy-enabled object, re-derived from the tree rather than quoted
 - [Profiles (removed)](/docs/permissions/profiles)
 - [Permission Sets](/docs/permissions/permission-sets)
 - [Positions](/docs/permissions/positions)
@@ -89,6 +87,8 @@ alike — is [Declaring Capabilities](/docs/permissions/capabilities).
 - [Explain Engine](/docs/permissions/explain) — ask the runtime why one decision came out the way it did, layer by layer
 - [Record-View Auditing](/docs/permissions/record-view-auditing) - who opened which record, and when
 - [Access Recipes](/docs/permissions/access-recipes)
+- [System Context (`isSystem`)](/docs/permissions/system-context) — what the platform's one elevation flag short-circuits, and what it deliberately does not
+- [Tenant-Audit Census](/docs/permissions/tenant-audit-census) — every application-surface write call site against a tenancy-enabled object, re-derived from the tree rather than quoted. For platform maintainers
 
 Spec: [Security & Access Control](/docs/protocol/objectql/security) ·
 Schema reference: [Security](/docs/references/security), [Identity](https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/identity)
