@@ -115,6 +115,11 @@ describe('filtering by a field of the related record', () => {
     expect(stored.mock.calls.at(-1)![0].conditions).toMatchObject([{ field: 'account.industry', operator: 'in', value: ['retail'] }]);
   });
 
+  it('does not offer a field that is only held by the view\'s own filter', async () => {
+    mount({ filter: [{ field: 'account.id', operator: 'equals', value: 'a1' }] });
+    expect(await openAccountFields()).toEqual(['Name', 'Industry', 'Tags', 'Rating']);
+  });
+
   it('finds a related field by search, under its full name', async () => {
     mount();
     await openFilterFields();

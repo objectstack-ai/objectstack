@@ -384,6 +384,26 @@ import { ListView } from '@object-ui/plugin-list';
 />
 ```
 
+### Filtering by a field of a related record
+
+The filter panel offers the fields View settings → Add column offers for a
+lookup, by the same rule: one hop over a lookup that holds one record, and only
+fields the reader may read. The row the panel edits, and `onFilterChange` hands
+over, names the field by its path: `{ field: 'account.industry', operator: 'in',
+value: ['technology'] }`. The query sends the nested form the server reads,
+`['account', '=', { industry: { $in: ['technology'] } }]`; a dotted name on the
+wire is refused. A view's own filter is read in either spelling and shown in the
+same words.
+
+"Is not", "does not contain" and "is empty" leave out the records whose lookup
+is empty, so the panel says so and offers "Show only records with no Account" as
+a condition of its own. A condition whose related field was deleted, or is
+hidden from this reader, is marked and left out of the query, and the list says
+so. Both cases read the same.
+
+`lowerRelatedConditions` in `@object-ui/core` is the function that turns the
+paths into the nested form, for a host that builds its own query from the rows.
+
 ### Host props: `page` and `onPageChange`
 
 A host that keeps the reader's page itself passes `page`, a whole number from
