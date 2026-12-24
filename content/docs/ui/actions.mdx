@@ -562,8 +562,8 @@ dispatch then hands it that row as `ctx.record`.
   field's label, type, validation, and widget config; inline params
   (`{ name, label, type, required, options }`) cover the rest.
   `defaultFromRow` prefills from the current record. The console renders each
-  param through the **same field widgets as the record form** (objectui
-  ADR-0059), so any `FieldType` works — a `file` param shows a real upload
+  param through the **same field widgets as the record form**,
+  so any `FieldType` works — a `file` param shows a real upload
   control (`multiple` / `accept` / `maxSize` honored), `lookup` a record
   picker, `date` a date picker, `richtext` the rich-text editor, and so on.
   A field-backed param resolves the same way when the action is launched from a
@@ -622,8 +622,8 @@ instead depends on the action's `type`:
 
 There is no object form of `params` on a url action to migrate to: the two
 things it used to mean in the renderer — a statically authored `${param.X}`
-scope, and a `params.newTab` flag — were **retired**, not renamed
-([#6828](https://github.com/objectstack-ai/objectstack/issues/6828)). Both are
+scope, and a `params.newTab` flag — were **retired**, not renamed.
+Both are
 already expressible with the keys above, so a third meaning of `params` earns
 nothing; if you have a case the `target` string genuinely cannot express, that
 is a spec proposal for a properly named key, not a values map under this one.
@@ -919,7 +919,7 @@ declared so is refused `400 VALIDATION_ERROR` naming `recordId` before anything
 is forwarded or started, and one whose record does not resolve for you answers
 `404 RECORD_NOT_FOUND`.
 
-Failures speak HTTP — the status code is the signal (#3962):
+Failures speak HTTP — the status code is the signal:
 
 - **400** — the action ran and **rejected** (a business rule said no, or
   validation failed — then with `error.details.fields[]` to anchor the input).
@@ -1082,7 +1082,7 @@ they stay your door's job:
   caller against the kernel the request was placed on. `executionContext` is
   used as you pass it, so pass the caller as the named environment knows
   them (their permission sets and positions there).
-- **The authentication-policy gate** (ADR-0069): a session with an expired
+- **The authentication-policy gate**: a session with an expired
   password or a pending MFA step is blocked at the REST door.
 - **Environment membership**: the REST door refuses a signed-in user who is
   not a member of the environment, **403** `PROJECT_MEMBERSHIP_REQUIRED`.

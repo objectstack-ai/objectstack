@@ -832,6 +832,14 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
       `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: one row per declared sharing rule, the rule version whose ` +
       'grants the background backfill completed, written under the system context, never by organization',
   },
+  {
+    object: 'sys_sharing_rule_pass',
+    census: PMAIN,
+    fate: 'column-drop',
+    citation:
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: one row per sharing rule, how far its whole recompute has ` +
+      'come, written under the system context, never by organization',
+  },
   // #30959 (ruling record 6718345088, fork 1 (a)) — an identity-provider group
   // mapping is saved by the platform administrator for one SCIM connection and
   // always carries the organization that owns the connection's credential (the
