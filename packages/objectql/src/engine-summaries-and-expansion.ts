@@ -863,6 +863,24 @@ export class SummariesAndExpansionFacet {
       );
     }, this.summaryRetryOptions);
 
+    // [#44986] A roll-up without a parent record has no total to keep, so it
+    // does not fail the child's write: a cascade can remove the parent before
+    // its children, and a stored link can name a record that is not there. The
+    // read runs where the write ran, so a parent of another organization is
+    // absent too, and the answer does not tell the two apart. A parent that is
+    // there keeps the failure (a hook of it can answer "not found" about some
+    // other record), and so does one that cannot be read.
+    const parentIsAbsent = async (parentObject: string, parentId: string, err: unknown): Promise<boolean> => {
+      if ((err as { code?: unknown } | null)?.code !== 'RECORD_NOT_FOUND') return false;
+      try {
+        if (await this.facade.findOne(parentObject, { where: { id: parentId }, fields: ['id'], context: systemCtx })) return false;
+      } catch {
+        return false;
+      }
+      this.logger.debug('Roll-up summary not recomputed: it has no parent record', { childObject, parentObject, parentId });
+      return true;
+    };
+
     if (reachesChild()) {
       for (const { parentObject, parentId, descs } of writes.values()) {
         const fields: Record<string, unknown> = {};
@@ -885,6 +903,7 @@ export class SummariesAndExpansionFacet {
         try {
           await writeParent(parentObject, parentId, fields);
         } catch (err) {
+          if (await parentIsAbsent(parentObject, parentId, err)) continue;
           for (const desc of computed) recordFailure(desc, parentId, err);
         }
       }
@@ -916,6 +935,7 @@ export class SummariesAndExpansionFacet {
       try {
         await writeParent(parentObject, parentId, fields);
       } catch (err) {
+        if (await parentIsAbsent(parentObject, parentId, err)) continue;
         // The one write carried every field below, so each is as stale as
         // the write left it: one failure per field, as before.
         for (const desc of computed) recordFailure(desc, parentId, err);
