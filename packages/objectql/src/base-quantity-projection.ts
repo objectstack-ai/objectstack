@@ -278,12 +278,10 @@ export class UnitFactorMissingError extends Error {
   readonly httpStatus = 400;
   /** The object written. */
   readonly object: string;
-  /** The quantity that could not be converted. */
+  /** The field to correct: the blank app factor, or the quantity when the declaration has no factor field. */
   readonly field: string;
-  /** The base field it was to be stored in. */
-  readonly baseField: string;
-  /** The field to write a factor into, when the declaration has one. */
-  readonly factorField?: string;
+  /** The quantity that could not be converted. */
+  readonly quantityField: string;
 
   constructor(entry: BaseQuantityPlanEntry, unit: string, baseUnit: string, write: BaseQuantityWrite) {
     const { quantityField, unitField, baseField, factorField } = entry;
@@ -301,9 +299,8 @@ export class UnitFactorMissingError extends Error {
     );
     this.name = 'UnitFactorMissingError';
     this.object = write.object;
-    this.field = quantityField;
-    this.baseField = baseField;
-    if (factorField !== undefined) this.factorField = factorField;
+    this.field = factorField ?? quantityField;
+    this.quantityField = quantityField;
   }
 }
 
@@ -505,4 +502,69 @@ export function settleBulkBaseQuantities(
   }
   if (refused.length > 0) throw new ValidationError(refused);
   return out;
+}
+
+// ── The two calls the engine makes ──────────────────────────────────────
+
+/** What the engine hands a projection: how it reads units, and which organization a row belongs to. */
+export interface BaseQuantityDoor {
+  /** Reads `sys_unit` rows with their `ratio` (`organizationUnitRowsOf`). */
+  readonly readUnitRows: OrganizationUnitRowsReader;
+  organizationOf(row: Record<string, unknown>): string | undefined;
+}
+
+const isRow = (row: unknown): row is Record<string, unknown> => row !== null && typeof row === 'object';
+
+/**
+ * Insert: project every row of a batch in place, over one read of the
+ * organization's units. A row `skip` names is left alone (an earlier check
+ * refused it). A row the projection refuses is handed to `refuse`, which
+ * throws on, or keeps the error when the batch reports row by row.
+ */
+export async function projectBaseQuantitiesOntoRows(
+  object: string,
+  schema: unknown,
+  rows: readonly unknown[],
+  door: BaseQuantityDoor,
+  refuse: (index: number, error: unknown) => void = (_index, error) => { throw error; },
+  skip: (index: number) => boolean = () => false,
+): Promise<void> {
+  const plan = planBaseQuantities(schema);
+  if (plan.length === 0) return;
+  const entries = rows.flatMap((image, index) => (isRow(image) && !skip(index)
+    ? [{ image, index, organizationId: door.organizationOf(image) }] : []));
+  const lookup = await readBaseQuantityUnits(plan, entries, door.readUnitRows);
+  for (const { image, index, organizationId } of entries) {
+    try {
+      Object.assign(image, projectBaseQuantities(plan, image, lookup, { object, operation: 'insert', organizationId }));
+    } catch (error) {
+      refuse(index, error);
+    }
+  }
+}
+
+/**
+ * Update: the patch to store, with the projected values on it. `readStored`
+ * answers the rows the update writes (one by id, every matched row by
+ * predicate) and is asked only when the patch touches a declaration
+ * ({@link baseQuantitiesTouched}); otherwise the patch comes back as it is.
+ */
+export async function projectBaseQuantitiesOntoPatch(
+  object: string,
+  schema: unknown,
+  patch: Record<string, unknown>,
+  readStored: () => Promise<readonly unknown[] | null | undefined>,
+  door: BaseQuantityDoor,
+): Promise<Record<string, unknown>> {
+  const touched = baseQuantitiesTouched(planBaseQuantities(schema), patch);
+  if (touched.length === 0) return patch;
+  const entries = ((await readStored()) ?? []).filter(isRow).map((stored) => {
+    const image = { ...stored, ...patch };
+    return { stored, image, organizationId: door.organizationOf(image) };
+  });
+  const lookup = await readBaseQuantityUnits(touched, entries, door.readUnitRows);
+  const projected = entries.map(({ stored, image, organizationId }) => projectBaseQuantities(touched, image, lookup, {
+    object, operation: 'update', organizationId, recordId: stored.id, payload: patch, stored,
+  }));
+  return settleBulkBaseQuantities(touched, patch, projected, object);
 }

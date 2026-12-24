@@ -11,6 +11,8 @@ import {
   isBaseQuantityRefusal,
   planBaseQuantities,
   projectBaseQuantities,
+  projectBaseQuantitiesOntoPatch,
+  projectBaseQuantitiesOntoRows,
   readBaseQuantityUnits,
   settleBulkBaseQuantities,
   type BaseQuantityUnitLookup,
@@ -54,8 +56,8 @@ function refusal(run: () => unknown) {
   try {
     run();
   } catch (e) {
-    const { code, status, field, fields, message } = e as { code: string; status?: number; field?: string; fields?: Array<{ field: string; code: string }>; message: string };
-    return { code, status, field, fields: fields?.map((f) => ({ field: f.field, code: f.code })), message };
+    const { code, status, field, quantityField, fields, message } = e as { code: string; status?: number; field?: string; quantityField?: string; fields?: Array<{ field: string; code: string }>; message: string };
+    return { code, status, field, quantityField, fields: fields?.map((f) => ({ field: f.field, code: f.code })), message };
   }
   throw new Error('expected a refusal, and the write was projected');
 }
@@ -158,7 +160,7 @@ describe('a missing factor', () => {
 
   it('is refused ERR_UNIT_FACTOR_MISSING / 400, naming both units and the field to fill', () => {
     const r = refusal(() => insert(box));
-    expect(r).toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING', status: 400, field: 'quantity' });
+    expect(r).toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING', status: 400, field: 'units_per_pack', quantityField: 'quantity' });
     expect(r.message).toBe(
       "Insert on 'stock_line' was REFUSED: 'quantity' is converted from XBX into H87 in 'base_quantity', and no ratio connects the two units, "
         + "and 'units_per_pack' is blank. The row was not written. Write how many of the base unit one of the quantity's unit holds into "
@@ -172,7 +174,7 @@ describe('a missing factor', () => {
     expect(refusal(() => insert({ ...box, unit_code: 'KGM' }))).toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING' });
     expect(refusal(() => insert({ ...box, base_unit_code: 'XCT' }))).toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING' });
     const r = refusal(() => insert(box, NO_FACTOR_FIELD));
-    expect(r).toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING', status: 400 });
+    expect(r).toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING', status: 400, field: 'quantity' });
     expect(r.message).not.toContain('units_per_pack');
   });
 
@@ -327,5 +329,66 @@ describe('a predicate update', () => {
       code: 'VALIDATION_FAILED',
       fields: [{ field: 'base_quantity', code: 'invalid_value' }, { field: 'base_factor', code: 'invalid_value' }],
     });
+  });
+});
+
+describe('the calls the engine makes', () => {
+  const schema = stockLine();
+  /** A door over one organization unit, counting its reads; the organization is the row's own. */
+  function door() {
+    const reads: string[] = [];
+    return {
+      reads,
+      organizationOf: (row: Row) => row.organization_id as string | undefined,
+      readUnitRows: async (org: string) => {
+        reads.push(org);
+        return [{ code: 'SACK', dimension: 'mass', ratio: '25', retired: false }];
+      },
+    };
+  }
+  const sacks = (quantity: unknown): Row => ({ organization_id: 'org_a', quantity, unit_code: 'SACK', base_unit_code: 'KGM' });
+
+  it('an insert projects every row in place over one read of the units', async () => {
+    const d = door();
+    const rows = [sacks(1), sacks(2), null, sacks(null)];
+    await projectBaseQuantitiesOntoRows('stock_line', schema, rows, d);
+    expect(rows.map((r) => r && [r.base_quantity, r.base_factor])).toEqual([[25, 25], [50, 25], null, [null, null]]);
+    expect(d.reads).toEqual(['org_a']);
+  });
+
+  it('an insert refuses the batch, or keeps each refusal at its own row and leaves a skipped row alone', async () => {
+    const rows = () => [sacks(1), { ...sacks(1), unit_code: 'XBX' }, { ...sacks(1), unit_code: 'BOX' }];
+    await expect(projectBaseQuantitiesOntoRows('stock_line', schema, rows(), door()))
+      .rejects.toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING', status: 400 });
+    const kept: Array<[number, unknown]> = [];
+    const batch = rows();
+    await projectBaseQuantitiesOntoRows('stock_line', schema, batch, door(), (i, e) => kept.push([i, (e as { code: string }).code]), (i) => i === 2);
+    expect(kept).toEqual([[1, 'ERR_UNIT_FACTOR_MISSING']]);
+    expect(batch[0]!.base_quantity).toBe(25);
+    expect(batch[2]).not.toHaveProperty('base_quantity');
+  });
+
+  it('an update reads its rows only when it touches a declaration', async () => {
+    const d = door();
+    const untouched = { note: 'x' };
+    const never = async () => { throw new Error('read'); };
+    expect(await projectBaseQuantitiesOntoPatch('stock_line', schema, untouched, never, d)).toBe(untouched);
+    expect(await projectBaseQuantitiesOntoPatch('stock_line', schema, { quantity: 3 }, async () => [sacks(1)], d))
+      .toEqual({ quantity: 3, base_quantity: 75, base_factor: 25 });
+    expect(d.reads).toEqual(['org_a']);
+  });
+
+  it('an update of many rows is refused when they come out different', async () => {
+    const boxes = [100, 200].map((units_per_pack) => ({ ...sacks(1), unit_code: 'XBX', units_per_pack, base_unit_code: 'H87' }));
+    await expect(projectBaseQuantitiesOntoPatch('stock_line', schema, { quantity: 2 }, async () => boxes, door()))
+      .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(await projectBaseQuantitiesOntoPatch('stock_line', schema, { quantity: 2, units_per_pack: 10 }, async () => boxes, door()))
+      .toEqual({ quantity: 2, units_per_pack: 10, base_quantity: 20, base_factor: 10 });
+  });
+
+  it('an object declaring none reads nothing', async () => {
+    const d = door();
+    await projectBaseQuantitiesOntoRows('plain', { fields: { a: { type: 'number' } } }, [{ a: 1 }], d);
+    expect(d.reads).toEqual([]);
   });
 });
