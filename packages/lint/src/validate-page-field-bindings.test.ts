@@ -853,6 +853,10 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     ]);
   });
 
+  // No author can write this value any more: `ViewDataSchema` retired it. A page
+  // stored before that still carries it, and its rows have no object to judge.
+  const RETIRED_API = 'api';
+
   // Names that are not the block's object's fields, or that this pass cannot see.
   it.each<[string, Row]>([
     ['every slot naming a real field', ['object-grid', lead({ columns: ['name', { field: 'status' }], filter: [{ field: 'amount', operator: 'gt', value: 1 }], ...byStatus }), '']],
@@ -860,7 +864,7 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     ['a relationship path', ['object-grid', lead({ columns: ['account.ghost'] }), '']],
     ['a filter value and a placeholder', ['object-grid', lead({ filter: [{ field: 'status', operator: 'equals', value: '{ghost}' }] }), '']],
     ['rows written into the page', ['object-grid', { columns: [G], data: { provider: 'value', items: [{ [G]: 1 }] } }, '']],
-    ['rows an API answers', ['object-grid', { columns: [G], data: { provider: 'api', read: { url: '/x' } } }, '']],
+    ['rows an API answers', ['object-grid', { columns: [G], data: { provider: RETIRED_API, read: { url: '/x' } } }, '']],
     ['a board fed inline', ['object-kanban', lead({ groupBy: G, data: [{ [G]: 1 }] }), '']],
     ['static rows', ['object-map', lead({ map: { locationField: G }, staticData: [{ [G]: 1 }] }), '']],
     ['timeline entries written inline', ['object-timeline', lead({ timeline: { titleField: G }, items: [{ title: 'a' }] }), '']],
