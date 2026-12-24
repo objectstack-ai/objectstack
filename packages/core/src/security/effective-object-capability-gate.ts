@@ -30,16 +30,10 @@ export type CapabilityClass = 'read' | 'create' | 'update' | 'delete';
 const CLASSES: readonly CapabilityClass[] = ['read', 'create', 'update', 'delete'];
 
 /**
- * The class that gates each grant bit, as the door folds its operations:
- * `transfer` and `restore` into `update`, `purge` into `delete`. Export is a
- * bulk read (`export ⊆ list`), so the read class gates it.
- *
- * `manageRecycleBin` is a grant of its own (ADR-0148 D5): it lists an object's
- * recycle bin and restores another person's entry, and neither door asks the
- * delete capability. So a refused delete leaves it, and with it the
- * `allowRestoreOwnDeleted` it implies; the one operation that capability does
- * gate, `purge`, is withheld from `apiOperations`. A refused read takes it:
- * the bin shows record data, and `objectPermissionGrants` bounds the grant by read.
+ * The class that gates each grant bit. Export is a bulk read
+ * (`export ⊆ list`), so the read class gates it. `manageRecycleBin` is a grant
+ * of its own (ADR-0148 D5), bounded by read as `objectPermissionGrants` bounds
+ * it, so only a refused read takes it off the map.
  */
 const CLASS_OF_GRANT: Readonly<Record<ObjectPermissionVerbTarget, CapabilityClass>> = {
   allowRead: 'read',
@@ -114,6 +108,12 @@ export function capabilityRefusesOperation(refused: ReadonlySet<CapabilityClass>
  * `objectPermissionGrants`), so an `allow*: false` beside them takes nothing
  * away. Where one grants a refused verb it is lowered, and what it still
  * grants is carried over as plain bits.
+ *
+ * The limit: unless the read is refused, `manageRecycleBin` is kept whole, and
+ * `objectPermissionGrants` still reads `allowRestoreOwnDeleted` off it, also
+ * where `update` is refused. For `restore` and `purge` the map's
+ * `apiOperations` is the exact answer to whether the capability refuses them
+ * ({@link capabilityRefusesOperation}); the grant bits are not.
  */
 export function withholdCapabilityRefusals(
   entry: Record<string, unknown>,

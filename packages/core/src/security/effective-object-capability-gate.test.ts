@@ -141,6 +141,23 @@ describe('buildEffectiveObjectPermissions with heldCapabilities', () => {
     expect(map['*']).toMatchObject(SUPER);
   });
 
+  it('with only update refused, apiOperations withholds restore while the bits of manageRecycleBin are kept whole', () => {
+    const gated = { name: 'update_gated', requiredPermissions: { update: ['author'] } };
+    const one = { allSchemas: () => [gated], schemaOf: (name: string) => (name === gated.name ? gated : undefined), heldCapabilities: held() };
+    for (const [who, entry] of Object.entries({
+      'plain grants': { allowRead: true, allowEdit: true, allowDelete: true, allowRestoreOwnDeleted: true, manageRecycleBin: true },
+      'Modify All': SUPER,
+    })) {
+      const { update_gated: served }: any = buildEffectiveObjectPermissions([{ objects: { update_gated: entry } }], one);
+      expect(served.apiOperations, who).toEqual(expect.arrayContaining(['get', 'list', 'delete', 'purge']));
+      for (const op of ['update', 'restore']) expect(served.apiOperations, `${who} ${op}`).not.toContain(op);
+      expect(served, who).toMatchObject({ allowEdit: false, allowDelete: true, manageRecycleBin: true });
+      expect(served.allowRestoreOwnDeleted === true, who).toBe(false);
+      // The spec's fold reads the own-restore off manageRecycleBin.
+      expect(objectPermissionGrants(served, 'allowRestoreOwnDeleted'), who).toBe(true);
+    }
+  });
+
   it('a caller holding every capability gets the map unchanged', () => {
     for (const sets of [MEMBER, ADMIN]) {
       expect(buildEffectiveObjectPermissions(sets, { ...source, heldCapabilities: held('manage_settings', 'author') }))

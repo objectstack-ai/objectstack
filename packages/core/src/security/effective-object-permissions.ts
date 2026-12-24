@@ -866,8 +866,9 @@ export interface EffectiveObjectPermissionsInputSet {
  *     like (2));
  *  7. the capability gate (ADR-0066 D3/⑤, `./effective-object-capability-gate.ts`)
  *     — only where the source hands over the caller's `heldCapabilities`: an
- *     object whose own `requiredPermissions` the caller does not hold grants
- *     no verb the data door refuses for it;
+ *     object whose own `requiredPermissions` the caller does not hold has the
+ *     refused verbs withheld, within the limit `withholdCapabilityRefusals`
+ *     states;
  *  8. {@link annotateEffectiveApiOperations} — guarded like (2); [#30370] it
  *     reads the same verdicts as (6) and (7), so a closed gate's object is
  *     served no write operation, and a refused capability's no operation it
