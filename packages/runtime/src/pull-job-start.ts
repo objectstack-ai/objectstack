@@ -22,6 +22,8 @@
 import type { IAutomationService, Logger } from '@objectstack/spec/contracts';
 import { ENVIRONMENT_ADDRESS_SEGMENT } from '@objectstack/spec/kernel';
 import { isPullOnlyJob, JobSchema } from '@objectstack/spec/system';
+import { shippedByPackage, storedInEnvironment, type AppAutomationOwner } from '@objectstack/core';
+import { isTenantAuthored } from '@objectstack/metadata-core';
 import { resolveTenancyPosture } from '@objectstack/types';
 import { jobExecutionContext, resolveJobOrganization, resolveJobPullOrganization } from './app-artifact-handlers.js';
 import { judgePullJobOrganization } from './pull-job-organization.js';
@@ -83,6 +85,17 @@ function organizationOf(deps: PullJobStartDeps, item: Rec): Promise<string | und
     ));
 }
 
+/**
+ * Whose job `item` is, for what its pull writes: the environment's, stored here
+ * in its package, or shipped by the package, which the registry must hold it as.
+ */
+function ownerOf(deps: PullJobStartDeps, request: PullJobStartRequest, item: Rec): AppAutomationOwner | undefined {
+    if (request.package === ENVIRONMENT_ADDRESS_SEGMENT) return storedInEnvironment(null);
+    if (isTenantAuthored(item)) return storedInEnvironment(request.package);
+    const { registry } = (deps.ql ?? {}) as { registry?: { getArtifactItem?: (type: string, name: string, packageId: string) => unknown } };
+    return registry?.getArtifactItem?.('job', request.job, request.package) ? shippedByPackage(request.package) : undefined;
+}
+
 /** The one job the request names, and the organization it runs in. */
 async function findJob(deps: PullJobStartDeps, request: PullJobStartRequest): Promise<{ item: Rec; organization?: string }> {
     const packageId = request.package === ENVIRONMENT_ADDRESS_SEGMENT ? undefined : request.package;
@@ -136,7 +149,7 @@ export async function startPullJob(deps: PullJobStartDeps, request: PullJobStart
     const mapping = job.pull!.mapping;
     const { runId } = await deps.automation.startConnectorSourcePull({
         mapping,
-        context: jobExecutionContext(organization),
+        context: jobExecutionContext(organization, ownerOf(deps, request, item)),
         trigger: 'manual',
         ...(request.package === ENVIRONMENT_ADDRESS_SEGMENT ? {} : { callerPackageId: request.package }),
         ...(request.userId ? { requestedBy: request.userId } : {}),
