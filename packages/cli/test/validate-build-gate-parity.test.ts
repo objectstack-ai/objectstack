@@ -78,6 +78,10 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // build` refuses. Both doors run the same call, between the two key lints
   // above and the parse.
   'lowerCallables',
+  // The types of the functions that `handler` names in `logic/`, judged by the
+  // TypeScript compiler over the files each bundle holds. Not a registry rule:
+  // it reads the app's sources and its `tsconfig.json`, not the stack.
+  'checkHandlerTypes',
   // [#18024] Permission sets declared under a name another package in the SAME
   // artifact owns — the compile-time half of #17516's runtime refusal. Neither
   // the filesystem nor the emitted artifact, but cross-package by construction:
@@ -503,6 +507,7 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
     [
       'printHeader',
       'printKV',
+      'printInfo',
       'printStep',
       'printSuccess',
       'printError',
