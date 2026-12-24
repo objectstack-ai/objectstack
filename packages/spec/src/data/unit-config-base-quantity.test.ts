@@ -94,6 +94,15 @@ describe('the object judges what `baseQuantity` names', () => {
     }
   });
 
+  // A roll-up is written when its children change, not with the record a factor belongs to.
+  it('refuses a roll-up (`summary`) as the quantity, the app\'s factor or an output', () => {
+    const summary = { type: 'summary', unitConfig: undefined, summaryOperations: { object: 'pack', field: 'n', function: 'sum' } };
+    for (const [name, key] of [['units_per_pack', 'factorField'], ['base_quantity', 'field'], ['base_factor', 'factorUsedField']] as Array<[Name, string]>) {
+      expect(issuesOf({ [name]: summary }), name).toEqual([{ path: at(key), message: expect.stringContaining('a `summary` field') }]);
+    }
+    expect(issuesOf({ quantity: { type: 'summary', summaryOperations: summary.summaryOperations } })).not.toEqual([]);
+  });
+
   it.each([['base_quantity', 'field'], ['base_factor', 'factorUsedField']] as Array<[Name, string]>)(
     'refuses `%s` unless only the engine writes it, both faults in one issue', (name, key) => {
       expect(issuesOf({ [name]: { readonly: undefined } })).toEqual([

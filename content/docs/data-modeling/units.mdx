@@ -87,7 +87,8 @@ fields: {
 | `factorUsedField` | where the factor used is stored | a `number` field with `readonly: true`, `scale: 12` or no `scale` |
 
 All three are fields of the same object. A path to a related record is refused: an app that
-keeps pack sizes in a table of its own copies the factor to the line.
+keeps pack sizes in a table of its own copies the factor to the line. A roll-up (`summary`)
+or a `formula` can be neither the quantity nor any of the three.
 
 ### Which factor is used
 
@@ -153,11 +154,16 @@ by its unit field, `base_unit_code` above, and a roll-up of it is refused.
 - The engine sees a changed unit, not a changed item. When a line moves to another item with
   the same unit and another pack size, the app must send the new factor.
 - A form that sends every field on save converts the record again, by the ratio of that day.
+  It also sends the old factor beside a changed unit, and the engine takes that as the factor
+  of the new one. Clear the factor field in the form when the unit changes.
 - A field that stores the result of an `expression` is calculated before the conversion, so
   one that reads `base_quantity` holds the number of the write before. Use a `formula` field,
   which is calculated when the record is read.
 - A draft keeps the factor it was saved with. An app that converts when it posts a document
   writes the factor again at that moment.
+- The pointers are checked when an object is saved, not when an object extension is. When one
+  in an extension names a missing field, every write of that quantity is refused, with a
+  message that names the pointer.
 - A quantity with more decimals than the base field's `scale` is rounded, in the same unit
   too. Where that must not happen, refuse it with a validation rule.
 - Changing the `fixed` unit of the base field relabels the stored numbers and converts none.

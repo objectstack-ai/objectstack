@@ -58,7 +58,7 @@ import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCur
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes, UNIT_CODE_REQUIRED_CODE } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { isHomeAmountRefusal } from './home-amount-projection.js';
-import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
+import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
 import {
@@ -122,6 +122,9 @@ export interface ValidateHost {
 /**
  * [#44465] The finding codes that say "this field is blank" and nothing else.
  * Any other code may be about a value, and a wrong value stays a refusal.
+ * One `required` is said of a field that holds a value, the factor of a unit
+ * just changed ({@link StaleUnitFactorError}): the app may send that one too,
+ * and its warning carries the write's own sentence.
  */
 const BLANK_FINDING_CODES: ReadonlySet<string> = new Set(['required', UNIT_CODE_REQUIRED_CODE, CURRENCY_CODE_REQUIRED_CODE, UNIT_FACTOR_MISSING_CODE]);
 
@@ -645,11 +648,13 @@ export async function validate(
           BLANK_FINDING_CODES.has(f.code) && Object.prototype.hasOwnProperty.call(declaredFields, f.field);
         const refused = found.filter((f) => !isFillable(f));
         if (found.length === 0 || (refused.length > 0 && !(e instanceof ValidationError))) throw e;
-        for (const { field, code } of found.filter(isFillable)) {
+        for (const { field, code, message } of found.filter(isFillable)) {
           if (warnings.some((w) => w.field === field && w.code === code)) continue;
           warnings.push({
             field, code,
-            message: `'${field}' is blank. The app may fill it when the record is saved; if it does not, the record is refused.`,
+            message: e instanceof StaleUnitFactorError
+              ? `${message}. The app may send it when the record is saved; if it does not, the record is refused.`
+              : `'${field}' is blank. The app may fill it when the record is saved; if it does not, the record is refused.`,
           });
         }
         if (refused.length > 0) throw new ValidationError(refused as ValidationError['fields']);

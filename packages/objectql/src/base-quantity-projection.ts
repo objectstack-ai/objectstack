@@ -67,6 +67,7 @@ import {
   baseQuantityByRatio,
   formatScaledDecimal,
   toScaledDecimal,
+  UNIT_FACTOR_PLACES,
   unitRatioFactor,
   type ScaledDecimal,
 } from '@objectstack/formula';
@@ -101,6 +102,13 @@ export interface BaseQuantityPlanEntry {
   readonly factorField?: string;
   /** `baseQuantity.factorUsedField`: where the factor used is stored. */
   readonly factorUsedField: string;
+  /**
+   * What is wrong with the declaration, on an object an extension gave it: the
+   * spec judges the pointers of an object, not of an extension, which does not
+   * hold the other fields. Nothing else of such an entry is read, and a write
+   * of its quantity is refused.
+   */
+  readonly fault?: string;
 }
 
 const isName = (value: unknown): value is string => typeof value === 'string' && value !== '';
@@ -118,36 +126,42 @@ function baseUnitOf(unitConfig: unknown): BaseQuantityPlanEntry['baseUnit'] | un
 
 /**
  * Every `baseQuantity` declaration of an object's field map, in declaration
- * order. Read off the registered declaration: the spec already refused a
- * pointer at a missing or wrong-typed field and a base field without a `scale`
- * or a unit, so a declaration here is complete. Empty for an object declaring
- * none (the common case), so an ordinary write pays one loop over its fields.
+ * order. An incomplete one is answered with its {@link BaseQuantityPlanEntry.fault},
+ * never left out: a quantity stored with no base quantity would make a total
+ * short in silence. Empty for an object declaring none (the common case), so
+ * an ordinary write pays one loop over its fields.
  */
 export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
   const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
   if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return [];
+  const map = fields as Record<string, { type?: unknown; scale?: unknown; unitConfig?: unknown } | null | undefined>;
   const plan: BaseQuantityPlanEntry[] = [];
-  for (const [quantityField, def] of Object.entries(fields as Record<string, unknown>)) {
+  for (const [quantityField, def] of Object.entries(map)) {
     if (def === null || typeof def !== 'object') continue;
-    const { type, unitConfig } = def as { type?: unknown; unitConfig?: unknown };
+    const { type, unitConfig } = def;
     if (type !== 'number' || unitConfig === null || typeof unitConfig !== 'object') continue;
     const { unitMode, unitField, unitDimension, baseQuantity } = unitConfig as Record<string, unknown>;
     if (unitMode !== 'record' || !isName(unitField) || baseQuantity === null || typeof baseQuantity !== 'object') continue;
     const { field, factorField, factorUsedField } = baseQuantity as Record<string, unknown>;
     if (!isName(field) || !isName(factorUsedField)) continue;
-    const base = (fields as Record<string, unknown>)[field] as { scale?: unknown; unitConfig?: unknown } | null | undefined;
-    const baseUnit = baseUnitOf(base?.unitConfig);
-    const baseScale = base?.scale;
-    if (baseUnit === undefined || typeof baseScale !== 'number' || !Number.isInteger(baseScale) || baseScale < 0) continue;
+    const baseUnit = baseUnitOf(map[field]?.unitConfig);
+    const scale = map[field]?.scale;
+    const baseScale = typeof scale === 'number' && Number.isInteger(scale) && scale >= 0 ? scale : undefined;
+    const lost = Object.entries({ field, factorField, factorUsedField })
+      .find(([, name]) => name !== undefined && map[String(name)]?.type !== 'number');
+    const fault = lost ? `\`${lost[0]}\` names '${String(lost[1])}', which is no number field of this object`
+      : baseUnit === undefined ? `'${field}' declares no unit in a \`unitConfig\` of its own`
+        : baseScale === undefined ? `'${field}' declares no \`scale\`` : undefined;
     plan.push({
       quantityField,
       unitField,
       ...(isName(unitDimension) ? { unitDimension } : {}),
       baseField: field,
-      baseScale,
-      baseUnit,
+      baseScale: baseScale ?? 0,
+      baseUnit: baseUnit ?? { fixed: '' },
       ...(isName(factorField) ? { factorField } : {}),
       factorUsedField,
+      ...(fault !== undefined ? { fault } : {}),
     });
   }
   return plan;
@@ -283,7 +297,8 @@ export class UnitFactorMissingError extends Error {
   /** The quantity that could not be converted. */
   readonly quantityField: string;
 
-  constructor(entry: BaseQuantityPlanEntry, unit: string, baseUnit: string, write: BaseQuantityWrite) {
+  /** `tooSmall`: the two units have a ratio, and their quotient is zero at the places a factor is stored with. */
+  constructor(entry: BaseQuantityPlanEntry, unit: string, baseUnit: string, write: BaseQuantityWrite, tooSmall = false) {
     const { quantityField, unitField, baseField, factorField } = entry;
     const from = carries(write, unitField) ? unit : `the unit '${unitField}' holds`;
     const into = 'fixed' in entry.baseUnit || carries(write, entry.baseUnit.field)
@@ -291,7 +306,7 @@ export class UnitFactorMissingError extends Error {
       : `the unit '${entry.baseUnit.field}' holds`;
     super(
       `${refusalHead(write)}'${quantityField}' is converted from ${from} into ${into} in '${baseField}', and `
-        + `no ratio connects the two units${factorField !== undefined ? `, and '${factorField}' is blank` : ''}. The row was not written. `
+        + `${tooSmall ? `the ratio of the two units is zero at ${UNIT_FACTOR_PLACES} decimals` : 'no ratio connects the two units'}${factorField !== undefined ? `, and '${factorField}' is blank` : ''}. The row was not written. `
         + (factorField !== undefined
           ? `Write how many of the base unit one of the quantity's unit holds into '${factorField}', or use a unit that converts by ratio. `
           : 'Use a unit of the base unit\'s own dimension that has a ratio. ')
@@ -310,6 +325,13 @@ export function isBaseQuantityRefusal(e: unknown): e is UnitFactorMissingError {
 }
 
 /**
+ * The refusal of {@link assertFactorNotStale}. Its code is `required`, for the
+ * factor has to be in the write, but the field is not blank: `validate()`
+ * tells it apart by this class.
+ */
+export class StaleUnitFactorError extends ValidationError {}
+
+/**
  * Refuse an update that moves the unit or the base unit away from the app
  * factor the row holds — see "A stale factor" in the module header. A unit
  * cleared to blank is not judged: nothing converts from it, and the write that
@@ -322,7 +344,7 @@ function assertFactorNotStale(entry: BaseQuantityPlanEntry, image: Record<string
   const changed = [unitField, ...('field' in baseUnit ? [baseUnit.field] : [])]
     .find((field) => carries(write, field) && !isUnitValueBlank(image[field]) && image[field] !== write.stored?.[field]);
   if (changed === undefined) return;
-  throw new ValidationError([{
+  throw new StaleUnitFactorError([{
     field: factorField,
     code: 'required',
     message: `This update changes '${changed}', and '${factorField}' still holds the factor of the unit before it. Send `
@@ -418,9 +440,10 @@ function appFactorOf(entry: BaseQuantityPlanEntry, image: Record<string, unknown
  * `lookup` ({@link readBaseQuantityUnits}); `image` is never mutated.
  *
  * An entry whose quantity does not parse is left out: the write carried it,
- * and the record validator refuses it.
+ * and the record validator refuses it. So is an incomplete declaration beside
+ * a blank quantity, which has nothing to convert.
  *
- * @throws ValidationError        a stale factor, a factor not above zero, or one that contradicts equal units
+ * @throws ValidationError        a stale factor, a factor not above zero, one that contradicts equal units, or an incomplete declaration
  * @throws RecordUnitCodeError    a unit or a base unit that is blank or no member (U5's refusals)
  * @throws UnitFactorMissingError no app factor and no ratio
  */
@@ -433,6 +456,15 @@ export function projectBaseQuantities(
   const out: Record<string, unknown> = {};
   for (const entry of plan) {
     const quantityValue = image[entry.quantityField];
+    if (entry.fault !== undefined) {
+      if (isUnitValueBlank(quantityValue)) continue;
+      throw new ValidationError([{
+        field: entry.quantityField,
+        code: 'invalid_value',
+        message: `'${entry.quantityField}' declares \`baseQuantity\` and cannot be converted: ${entry.fault}. The record was not `
+          + 'written. Correct the declaration of the field, or delete its `baseQuantity`',
+      }]);
+    }
     if (isUnitValueBlank(quantityValue)) {
       assertFactorNotStale(entry, image, write);
       out[entry.baseField] = null;
@@ -458,7 +490,9 @@ export function projectBaseQuantities(
     const from = ratioUnitOf(unit, write.organizationId, lookup);
     const into = ratioUnitOf(baseUnit, write.organizationId, lookup);
     const factorUsed = from && into && from.dimension === into.dimension ? unitRatioFactor(from.ratio, into.ratio) : undefined;
-    if (!from || !into || factorUsed === undefined) throw new UnitFactorMissingError(entry, unit, baseUnit, write);
+    if (!from || !into || factorUsed === undefined) {
+      throw new UnitFactorMissingError(entry, unit, baseUnit, write, from !== undefined && from.dimension === into?.dimension);
+    }
     out[entry.baseField] = toStoredNumber(baseQuantityByRatio(quantity, from.ratio, into.ratio, entry.baseScale));
     out[entry.factorUsedField] = toStoredNumber(factorUsed);
   }

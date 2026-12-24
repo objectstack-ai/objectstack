@@ -80,6 +80,23 @@ describe('the plan', () => {
     expect(planBaseQuantities({ fields: { a: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'u' } } } })).toEqual([]);
   });
 
+  // An object extension is not judged by the spec, so its declaration can reach the engine like this.
+  it.each([
+    ['a base field that is missing', { baseQuantity: { ...BASE_QUANTITY, field: 'nowhere' } }, "`field` names 'nowhere'"],
+    ['a factor field that is missing', { baseQuantity: { ...BASE_QUANTITY, factorField: 'nowhere' } }, "`factorField` names 'nowhere'"],
+    ['a stored factor in a text field', { baseQuantity: { ...BASE_QUANTITY, factorUsedField: 'note' } }, "`factorUsedField` names 'note'"],
+    ['a base field without a unit', { base: { unitConfig: undefined } }, "'base_quantity' declares no unit"],
+    ['a base field without a scale', { base: { scale: undefined } }, "'base_quantity' declares no `scale`"],
+  ])('refuses a quantity whose declaration has %s, and lets a blank one through', (_name, declaration, says) => {
+    const plan = planBaseQuantities(stockLine(declaration as never));
+    const row = { quantity: 1, unit_code: 'XBX', units_per_pack: 200, base_unit_code: 'H87' };
+    const refused = refusal(() => insert(row, plan));
+    expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'quantity', code: 'invalid_value' }] });
+    expect(refused.message).toContain(says);
+    expect(refusal(() => update(row, { quantity: 2 }, plan)).message).toContain(says);
+    expect(insert({ ...row, quantity: null }, plan)).toEqual({});
+  });
+
   it('an update projects only when it carries an input or a projected field', () => {
     for (const key of ['quantity', 'unit_code', 'units_per_pack', 'base_unit_code', 'base_quantity', 'base_factor']) {
       expect(baseQuantitiesTouched(PLAN, { [key]: 1 }), key).toEqual(PLAN);
@@ -176,6 +193,13 @@ describe('a missing factor', () => {
     const r = refusal(() => insert(box, NO_FACTOR_FIELD));
     expect(r).toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING', status: 400, field: 'quantity' });
     expect(r.message).not.toContain('units_per_pack');
+  });
+
+  it('says so when the two units have a ratio too small to store', () => {
+    const speck: BaseQuantityUnitLookup = () => ({ dimension: 'mass', retired: false, ratio: { digits: 1n, scale: 12 } });
+    const r = refusal(() => insert({ quantity: 1, unit_code: 'SPECK', base_unit_code: 'TNE' }, PLAN, speck));
+    expect(r).toMatchObject({ code: 'ERR_UNIT_FACTOR_MISSING', field: 'units_per_pack' });
+    expect(r.message).toContain('the ratio of the two units is zero at 12 decimals');
   });
 
   it('names a stored code by its field only', () => {

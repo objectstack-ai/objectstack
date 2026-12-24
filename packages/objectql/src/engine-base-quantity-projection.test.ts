@@ -139,7 +139,7 @@ async function boot() {
   return { engine, ...d, line, insert, update };
 }
 type Row = Record<string, unknown>;
-type Thrown = { code?: string; status?: number; field?: string; fields?: Array<{ field: string }> } | null;
+type Thrown = { message?: string; code?: string; status?: number; field?: string; fields?: Array<{ field: string }> } | null;
 const refusalOf = (p: Promise<unknown>): Promise<Thrown> => p.then(() => null, (e) => e as Thrown);
 
 let t: Awaited<ReturnType<typeof boot>>;
@@ -167,6 +167,16 @@ describe('insert', () => {
     expect(t.storeFor('bq_line').size).toBe(0);
     const outcomes = await t.engine.insertMany('bq_line', [{ id: 'a', ...box(1, null) }, { id: 'b', ...box(1) }] as never, SYSTEM as never);
     expect(outcomes.map((o: any) => [o.ok, o.error?.code])).toEqual([[false, 'ERR_UNIT_FACTOR_MISSING'], [true, undefined]]);
+    expect([...t.storeFor('bq_line').values()].map((r) => [r.id, r.base_quantity])).toEqual([['b', 200]]);
+  });
+
+  it('refuses a quantity an extension declared with a wrong pointer, instead of storing it with no base quantity', async () => {
+    t.engine.registry.registerObject({ name: 'bq_line', fields: {
+      returned: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'base_returned', factorUsedField: 'base_factor' } } },
+    } } as any, 'com.example.returns', undefined, 'extend');
+    const e = await refusalOf(t.insert({ id: 'a', returned: 1, unit_code: 'H87' }));
+    expect(e).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'returned' }], message: expect.stringContaining("names 'base_returned'") });
+    await t.insert({ id: 'b', ...box(1) });
     expect([...t.storeFor('bq_line').values()].map((r) => [r.id, r.base_quantity])).toEqual([['b', 200]]);
   });
 
@@ -236,6 +246,18 @@ describe('the validate() preview', () => {
     expect(await preview(box(0.001))).toMatchObject({ valid: false });
     await t.insert({ id: 'a', ...box(1) });
     expect(await preview({ id: 'a', quantity: 0.001 }, 'update')).toMatchObject({ valid: false });
+  });
+
+  it('a factor of the unit before the change is a warning too when a hook may send the new one, in the write\'s own words', async () => {
+    t.engine.registerHook('beforeUpdate', async () => {}, { object: 'bq_line', meta: { name: 'fill' } } as never);
+    await t.insert({ id: 'a', ...box(1) });
+    const { valid, warnings } = await preview({ id: 'a', unit_code: 'H87' }, 'update');
+    expect({ valid, warnings }).toMatchObject({ valid: true, warnings: [{ field: 'units_per_pack', code: 'required' }] });
+    expect(warnings![0]!.message).toContain("changes 'unit_code', and 'units_per_pack' still holds the factor of the unit before it");
+    expect(warnings![0]!.message).not.toContain('is blank');
+    // A factor that is blank is said to be blank.
+    await t.insert({ id: 'b', unit_code: 'XBX', base_unit_code: 'H87' });
+    expect((await preview({ id: 'b', quantity: 1 }, 'update')).warnings).toMatchObject([{ field: 'units_per_pack', message: expect.stringContaining('is blank') }]);
   });
 
   it('a factor the app\'s hook may still fill is a warning; a unit with no ratio and no factor field stays refused', async () => {
