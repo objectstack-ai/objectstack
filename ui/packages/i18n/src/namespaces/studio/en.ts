@@ -742,6 +742,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.flowNode.cadenceEveryDays': 'Every {n} d',
   'engine.inspector.flowNode.cadenceOnce': 'Once, at {at}',
   'engine.inspector.flowNode.cadenceReadOnly': 'This flow runs on an interval or at a set time, not on a cron. The designer edits cron schedules only, so this schedule is shown as stored and kept unchanged.',
+  // objectstack#43807 — the screen's "Stop for the user to confirm" help where unset does not stop.
+  'engine.inspector.flowNode.screenStopOwnHelp': 'A screen with fields, or an object form, stops by itself. On a screen with fields, tick to stop even when the caller already supplied every answer, or untick to skip the screen; an object form always stops.',
+  'engine.inspector.flowNode.screenStopUnattendedHelp': 'Off by default here: this flow starts without a person (a record change, a schedule or a webhook), so a text-only page is skipped. Tick it and every run waits on this page until someone continues it.',
+  'engine.inspector.flowNode.screenStopEmptyHelp': 'This page has no fields, title or text, so it is skipped. Tick it to stop here anyway.',
   'engine.inspector.flowNode.noConfig': 'No configuration needed for this node type.',
   'engine.inspector.flowNode.nestedIdHint': 'A node inside a container region keeps its id here — rename it in the container’s Advanced JSON.',
   // objectui#10748 — the nested-node breadcrumb's accessible name, and the
@@ -861,6 +865,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.kind': 'Block',
   'engine.inspector.pageBlock.close': 'Close block',
   'engine.inspector.pageBlock.type': 'Type',
+  'engine.inspector.pageBlock.typeNearMiss': 'No block has this name. Did you mean {name}?',
   'engine.inspector.pageBlock.id': 'ID',
   'engine.inspector.pageBlock.className': 'Class names',
   'engine.inspector.pageBlock.visibleWhen': 'Visible when (CEL)',

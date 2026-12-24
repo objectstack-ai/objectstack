@@ -13,7 +13,9 @@ import type { OpenAddress } from './marketplaceApi.js';
  * that it could not read them, drawn as a caution, because the app may open
  * some. With `pending`, `null` is an install the server answered before it ran
  * the app (objectstack#44070): nothing failed, so the caution says that the list
- * is not known yet and names no log. Nothing when there is none.
+ * is not known yet and names no log. Nothing when there is none. An endpoint is
+ * named by its method and path, a public form as a form, with the path of its
+ * page.
  *
  * Its strings are the lazy `marketplace` namespace's: a page outside the
  * marketplace route draws it only once that namespace is ready.
@@ -45,7 +47,8 @@ export function OpenAddressesNote({ source, framed, pending }: { source: unknown
         <ul className="mt-1 space-y-1">
           {addresses.map((address) => (
             <li key={`${address.method} ${address.path}`} className="flex flex-wrap items-center gap-x-2">
-              <code dir="ltr" className="break-all font-mono text-xs">{address.method} {address.path}</code>
+              {address.kind === 'form' ? <span className="text-xs">{t('marketplace.install.openAddresses.form')}</span> : null}
+              <code dir="ltr" className="break-all font-mono text-xs">{address.kind === 'form' ? address.path : `${address.method} ${address.path}`}</code>
               {address.new ? <span className="text-xs font-medium">{t('marketplace.install.openAddresses.new')}</span> : null}
             </li>
           ))}

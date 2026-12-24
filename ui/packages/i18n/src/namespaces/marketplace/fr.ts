@@ -315,6 +315,7 @@ const fr = {
         opens_one: "Cette application ouvre {{count}} adresse que tout le monde peut appeler sans se connecter :",
         opens_many: "Cette application ouvre {{count}} d’adresses que tout le monde peut appeler sans se connecter :",
         opens_other: "Cette application ouvre {{count}} adresses que tout le monde peut appeler sans se connecter :",
+        form: "Formulaire public",
         new: "Nouveau",
         unread: "L’application est installée, mais il n’a pas été possible de lire lesquelles de ses adresses tout le monde peut appeler sans se connecter. Elle en ouvre peut-être. La page de l’application dans la marketplace les affichera dès qu’elles pourront être lues ; le journal du serveur en donne la raison.",
         pending: "L’application est installée, mais on ne sait pas encore lesquelles de ses adresses tout le monde peut appeler sans se connecter. Elle en ouvre peut-être. La page de l’application dans la marketplace les affichera dès que l’application sera en service.",
