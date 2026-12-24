@@ -9700,8 +9700,8 @@ export class ObjectStackProtocolImplementation implements
      *
      * [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`, a
      * name two row slots hold, or one the bare plain read refuses, is refused `409` naming
-     * every holder when no package is named (but the row-held base the bare read serves is
-     * read as named, #34681), and `packageId` reads that holder's versions alone: its own,
+     * every holder when no package is named (but the row-held base, #34681, or the declared
+     * override, #43742, the bare read serves is read as named), and `packageId` reads that holder's versions alone: its own,
      * plus those attributed to no package or to the environment while it is the name's
      * only slot (`protocol-history-slots.ts`). A name one holder holds reads as before.
      * `packageId` on any other type is refused `400 VALIDATION_ERROR`.
@@ -11005,7 +11005,7 @@ export class ObjectStackProtocolImplementation implements
      * [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`, a
      * name two row slots hold is refused `409` naming every holder when no package is
      * named, with nothing written (so is a name the bare plain read refuses), but the
-     * row-held base the bare read serves is restored as named (#34681); `packageId`
+     * row-held base (#34681) or declared override (#43742) the bare read serves is restored as named; `packageId`
      * restores into that holder's row (its own, its pair's declared override, or the
      * package-less row its read falls back to), and the version must be that
      * holder's: another holder's, or one attributed to no package or to the

@@ -173,6 +173,7 @@ import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { dropMysqlColumn, type ColumnDropOp } from './mysql-column-drop.js';
+import { widenIntegerColumn } from './integer-column-widening.js';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
@@ -556,6 +557,9 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
   if (op.type === 'widen_date_to_datetime' && (this.isPostgres || this.isMysql)) {
     return widenDateColumnToDatetime.call(this, table, column);
   }
+  if (op.type === 'widen_integer_to_numeric' && (this.isPostgres || this.isMysql)) {
+    return widenIntegerColumn(this.knex, this.isPostgres ? 'postgres' : 'mysql', table, column, PUBLISHED_COLUMN_LOCK_WAIT_MS);
+  }
   if (this.isPostgres) {
     switch (op.type) {
       case 'relax_not_null':
@@ -855,9 +859,9 @@ async function widenPostgresDateColumn(knex: Knex, table: string, column: string
 }
 
 /**
- * [#32590] How long the publish's Postgres column widening waits for its table
+ * [#32590] How long a publish's column widening waits for its table
  * lock before it gives up and reports the change not applied. Short on
- * purpose: while the ACCESS EXCLUSIVE request waits, every later statement on
+ * purpose: while the widening's request waits, every later statement on
  * the table waits behind it.
  */
 export const PUBLISHED_COLUMN_LOCK_WAIT_MS = 5_000;

@@ -205,7 +205,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
       )}
 
       {filtered.length > 0 && (
-        <div className="rounded border bg-background overflow-hidden">
+        <div className="rounded border bg-background overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>

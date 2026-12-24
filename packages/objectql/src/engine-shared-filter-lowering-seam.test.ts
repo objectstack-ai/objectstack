@@ -21,6 +21,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineAggregateOptions, EngineQueryOptions, FilterCondition } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
+import { inContextDay } from './engine-top-level.js';
 
 const OBJECT = 'lowering_probe';
 
@@ -168,5 +169,107 @@ describe('[ADR-0053 D-D1 amended — #5930] the engine runs the shared lowering 
   it('the judge runs the same stage and gains no verdict from it', () => {
     expect(engine.judgeFilter(OBJECT, { closed_at: { $between: ['2026-07-01', '2026-07-28'] } })).toEqual({ ok: true });
     expect(engine.judgeFilter(OBJECT, { $not: { stage: { $ne: 'won' } } })).toEqual({ ok: true });
+  });
+});
+
+/**
+ * [ADR-0053 D-D1 items 11-18, amended 2026-12-23] The same seams read a bare
+ * day in the execution context's zone. Every verb is asserted on what the
+ * driver receives, so a verb whose stage lost the context turns its row red.
+ */
+describe('[ADR-0053 D-D1 item 14] the seams read a bare day in the context\'s zone', () => {
+  let engine: ObjectQL;
+  let seen: Seen[];
+  const EAST = { timezone: 'Asia/Shanghai' };
+  const DAY = { closed_at: { $gte: '2026-07-28', $lte: '2026-07-28' } };
+  const EAST_DAY = { closed_at: { $gte: '2026-07-27T16:00:00.000Z', $lt: '2026-07-28T16:00:00.000Z' } };
+  const UTC_DAY = { closed_at: { $gte: '2026-07-28', $lt: '2026-07-29' } };
+
+  beforeEach(async () => {
+    const rec = makeRecordingDriver();
+    seen = rec.seen;
+    engine = new ObjectQL();
+    engine.registerDriver(rec.driver, true);
+    await engine.init();
+    engine.registry.registerObject(SCHEMA as any, 'test');
+    seen.length = 0;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const lastWhere = (verb: string) => [...seen].reverse().find((s) => s.verb === verb)?.ast?.where;
+
+  it('find, count, update and delete receive one window', async () => {
+    await engine.find(OBJECT, { where: DAY, context: EAST } as EngineQueryOptions);
+    expect(lastWhere('find')).toEqual(EAST_DAY);
+    await engine.count(OBJECT, { where: DAY, context: EAST });
+    expect(lastWhere('count')).toEqual(EAST_DAY);
+    await engine.update(OBJECT, { stage: 'x' }, { where: DAY, multi: true, context: EAST });
+    expect(lastWhere('updateMany')).toEqual(EAST_DAY);
+    await engine.delete(OBJECT, { where: DAY, multi: true, context: EAST });
+    expect(lastWhere('deleteMany')).toEqual(EAST_DAY);
+  });
+
+  it('findOne receives it too', async () => {
+    await engine.findOne(OBJECT, { where: DAY, context: EAST } as EngineQueryOptions);
+    expect(lastWhere('findOne') ?? lastWhere('find')).toEqual(EAST_DAY);
+  });
+
+  it('a token is named and bounded in the same zone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-27T18:00:00.000Z')); // already the 28th in Shanghai
+    await engine.find(OBJECT, { where: { closed_at: { $gte: '{today}', $lte: '{today}' } }, context: EAST } as EngineQueryOptions);
+    expect(lastWhere('find')).toEqual(EAST_DAY);
+  });
+
+  it('aggregate: `where`, `aggregations[i].filter` and `having` on a datetime aggregate', async () => {
+    let atMiddleware: any;
+    engine.registerMiddleware(async (opCtx: any, next: any) => {
+      if (opCtx.operation === 'aggregate') atMiddleware = structuredClone(opCtx.ast);
+      return next();
+    });
+    await engine.aggregate(OBJECT, {
+      where: DAY,
+      groupBy: ['stage', { field: 'closed_at', dateGranularity: 'day', alias: 'closed_day' }],
+      aggregations: [
+        { function: 'count', alias: 'n', filter: DAY },
+        { function: 'max', field: 'closed_at', alias: 'last_closed' },
+      ],
+      having: { last_closed: { $gte: '2026-07-28' }, closed_day: { $gte: '2026-07-28' } },
+      context: EAST,
+    } as unknown as EngineAggregateOptions);
+    expect(atMiddleware.where).toEqual(EAST_DAY);
+    expect(atMiddleware.aggregations[0].filter).toEqual(EAST_DAY);
+    // The bucket is a calendar date, not an instant: its label keeps the bare day.
+    expect(atMiddleware.having).toEqual({ last_closed: { $gte: '2026-07-27T16:00:00.000Z' }, closed_day: { $gte: '2026-07-28' } });
+  });
+
+  it('a `date` column and equality keep the bare day', async () => {
+    const where = { due_on: { $gte: '2026-07-28' }, closed_at: '2026-07-28' };
+    await engine.find(OBJECT, { where, context: EAST } as EngineQueryOptions);
+    expect(lastWhere('find')).toEqual(where);
+  });
+
+  it('no zone, `UTC` and an unresolvable zone leave the driver what it had', async () => {
+    for (const context of [undefined, {}, { timezone: 'UTC' }, { timezone: 'Mars/Olympus_Mons' }]) {
+      await engine.find(OBJECT, { where: DAY, context } as EngineQueryOptions);
+      expect(lastWhere('find'), JSON.stringify(context)).toEqual(UTC_DAY);
+    }
+  });
+
+  it('a position with no declared-type reader never takes the zone (item 13)', () => {
+    const blind = {};
+    expect(inContextDay(blind, EAST)).toBe(blind);
+  });
+
+  it('a nested relation condition is read in the same zone', async () => {
+    engine.registry.registerObject({
+      name: 'lowering_child', label: 'Child',
+      fields: { id: { name: 'id', type: 'text' }, parent: { name: 'parent', type: 'lookup', reference: OBJECT, multiple: true } },
+    } as any, 'test');
+    await engine.find('lowering_child', { where: { parent: DAY }, context: EAST } as unknown as EngineQueryOptions);
+    expect(seen.filter((s) => s.verb === 'find').map((s) => s.ast.where)).toContainEqual(EAST_DAY);
   });
 });

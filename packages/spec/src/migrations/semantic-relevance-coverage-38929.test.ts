@@ -83,6 +83,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'code',
     why: 'service interface members a host implements or calls',
   },
+  '19:bare-day-bounds-a-datetime-in-the-organization-zone': {
+    class: 'deployment',
+    why: 'the time zone a deployment or an organization sets, and the filters requests and host code write',
+  },
   '19:bare-write-beside-disabled-row-refused-naming-shippers': {
     class: 'deployment',
     why: 'a write that names no package beside rows of installed, disabled packages',
@@ -507,6 +511,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'flow-sequential-branch-durable-pause-refused',
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
+      'flow-variable-name-unreadable-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
       'screen-field-type-closed',
