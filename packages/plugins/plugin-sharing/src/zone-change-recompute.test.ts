@@ -9,6 +9,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import { ZoneChangeRecompute, type ZoneChangeRules } from './zone-change-recompute.js';
 
@@ -17,9 +18,38 @@ const declaredRule = (name: string, criteria: unknown = DAY, active = true) => (
 const storedRule = (id: string, organization_id: string, criteria: unknown = DAY) => ({ id, name: id, organization_id, criteria, active: true });
 const pass = (changedDuringPass = 0) => ({ changedDuringPass });
 
+/** The recorded versions, over equality conditions; any other condition is refused. */
+function makeStore(rows: any[]) {
+  const matches = (row: any, where: any) => Object.entries(where ?? {}).every(([key, value]) => {
+    if (key.startsWith('$') || (value !== null && typeof value === 'object')) throw new Error(`condition not modelled: ${key}`);
+    return row[key] === value;
+  });
+  return {
+    rows,
+    async find(_object: string, options?: any) {
+      const found = rows.filter((row) => matches(row, options?.where));
+      return typeof options?.limit === 'number' ? found.slice(0, options.limit) : found;
+    },
+    async insert(_object: string, data: any) {
+      const row = { id: `new-${rows.length}`, ...data };
+      rows.push(row);
+      return row;
+    },
+    async update(_object: string, data: any, options?: any) {
+      assertEngineUpdateDispatch(data, options);
+      return Object.assign(rows.find((row) => row.id === data.id) ?? {}, data);
+    },
+    async delete(_object: string, options?: any) {
+      assertEngineDeleteDispatch(options);
+      for (let i = rows.length - 1; i >= 0; i--) if (matches(rows[i], options?.where)) rows.splice(i, 1);
+      return { ok: true };
+    },
+  };
+}
+
 describe('a time zone change re-evaluates the rules that name a day', () => {
   let hooks: Array<{ event: string; object: string; handler: (ctx: unknown) => Promise<void> }>;
-  let markers: Array<{ id: string; rule: string; version: string }>;
+  let store: ReturnType<typeof makeStore>;
   let listeners: Set<() => void>;
   let calls: string[];
   let stopping: boolean;
@@ -37,14 +67,14 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
   const zoneRow = (organization_id: string, value: unknown) => ({ namespace: 'localization', key: 'timezone', scope: 'tenant', organization_id, value });
   const moveZone = (organization: string) =>
     write('afterUpdate', 'sys_setting', zoneRow(organization, 'Asia/Shanghai'), { value: 'America/New_York' });
-  const recorded = () => markers.map((marker) => marker.rule).sort();
+  const recorded = () => store.rows.map((marker) => marker.rule).sort();
 
   beforeEach(() => {
     hooks = [];
-    markers = [
+    store = makeStore([
       { id: 'm1', rule: 'packaged_day', version: 'v-day' },
       { id: 'm2', rule: 'packaged_plain', version: 'v-plain' },
-    ];
+    ]);
     listeners = new Set();
     calls = [];
     stopping = false;
@@ -63,15 +93,11 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
         return reconcile(name, options);
       },
     };
-    let nextId = 10;
     recompute = new ZoneChangeRecompute({
       engine: {
         registerHook: (event, handler, options) => { hooks.push({ event, handler, object: String(options?.object) }); },
         unregisterHooksByPackage: () => 0,
-        find: async (_object, options) => markers.filter((m) => options?.where?.rule === undefined || m.rule === options.where.rule),
-        insert: async (_object, data) => { markers.push({ id: `m${nextId++}`, ...data }); },
-        update: async () => undefined,
-        delete: async (_object, options) => { markers = markers.filter((m) => m.id !== options.where.id); },
+        ...store,
       },
       rules: rules as unknown as ZoneChangeRules,
       settings: () => ({ subscribe: (_namespace, handler) => { listeners.add(handler); return () => { listeners.delete(handler); }; } }),
@@ -87,7 +113,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     announce();
     await ruleRegrantQueue.whenIdle();
     expect(calls).toEqual(['revoke packaged_day east', 'evaluate east_day', 'grant packaged_day east']);
-    expect(markers.find((m) => m.rule === 'packaged_day')?.version).toBe('v-day');
+    expect(store.rows.find((m) => m.rule === 'packaged_day')?.version).toBe('v-day');
   });
 
   it('starts nothing before the change is announced, and leaves the version removed until the pass is done', async () => {

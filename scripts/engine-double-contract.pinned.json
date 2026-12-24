@@ -5852,6 +5852,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-sharing/src/zone-change-recompute.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/zone-change-recompute.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-webhooks/src/auto-enqueuer.test.ts",
       "verb": "findOne",
       "pinned": 1
