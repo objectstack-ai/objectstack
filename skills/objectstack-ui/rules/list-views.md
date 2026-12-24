@@ -54,10 +54,11 @@ columns: [
 ]
 ```
 
-A dotted column shows, read-only, one field of the record a single-valued `lookup` or
-`master_detail` points at: one hop, never a user's field or another reference. It takes no
-`sortable`, `summary` or `link`; `sort` and `rowColor` take no dotted name. Its package requires
-`engines: { protocol: '^19.1.0' }`: an older platform fails the list.
+Only a grid draws a dotted column; a board or a gallery card shows nothing for it. It is read-only:
+one field of the record a single-valued `lookup` or `master_detail` points at, one hop, never a
+user's field or another reference. It takes no `sortable`, `summary` or `link`; `sort` and
+`rowColor` take no dotted name. Its package sets `manifest.engines.protocol` to `'^19.1.0'`; install
+compares majors only, so a 19.0 platform installs it and the list fails: upgrade the platform first.
 
 ### Column Features
 
@@ -94,11 +95,11 @@ matches when **any** of its rules does:
 
 ```typescript
 filter: [
-  { or: [  // open, OR urgent …
+  { or: [
     { field: 'status', operator: 'equals', value: 'open' },
     { field: 'priority', operator: 'equals', value: 'urgent' },
   ] },
-  { field: 'owner_id', operator: 'equals', value: '{current_user_id}' },  // … AND mine: the record owner (objectstack-data § Relationship Patterns)
+  { field: 'owner_id', operator: 'equals', value: '{current_user_id}' },  // the record owner (objectstack-data § Relationship Patterns)
 ]
 ```
 
@@ -132,8 +133,7 @@ appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one en
 
 - Every `field` MUST exist on the source object — reference diagnostics
   (`_diagnostics`) flag unknown fields; treat `valid: false` as a failed write.
-- **A list view has no `tabs` key** — it was removed (a parse error that
-  names the fix). Each named preset is a `listViews`
+- **A list view has no `tabs` key** — it was removed (a parse error). Each named preset is a `listViews`
   entry, rendered as a tab in the object's saved-view switcher.
 - **On an object list view (`*.view.ts` `list` / `listViews`), only
   `element: 'dropdown'` (value chips) is allowed — `tabs` is page-only**, a
@@ -178,7 +178,7 @@ Modelling side: **objectstack-data → Search Fields**. Query side: **objectstac
 | a renamed / mistyped column, or a dotted path (`account_id.name`) | `searchable-field-unknown` | `400 INVALID_FIELD` |
 | a real column outside the allowed set, or a virtual `formula` column | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 
-To remove the search box instead: `userActions: { search: false }` on the list.
+To remove the search box: `userActions: { search: false }` on the list.
 
 **Searching by a related record's title:** mirror it into a **stored** field
 and narrow to that.
@@ -211,14 +211,14 @@ by the grid view:
 ```typescript
 grouping: { fields: [
   { field: 'stage' },
-  { field: 'period_label', orderBy: 'period_start', order: 'desc' },  // newest first
+  { field: 'period_label', orderBy: 'period_start', order: 'desc' },
   { field: 'account', label: 'Customer', nullLabel: 'No customer' },
 ] },
 ```
 
 ## Configuring Kanban Views
 
-Board settings nest under `kanban:` (`KanbanConfigSchema`) — there is **no
+Board settings nest under `kanban:` — there is **no
 top-level `groupBy`**; the top-level `columns` stays required.
 
 <!-- os:check -->
@@ -280,7 +280,7 @@ owed when an existing list is converted into a board over a just-added field.
 
 ## Configuring Gantt Views
 
-Timeline settings nest under `gantt:` (`GanttConfigSchema`);
+Timeline settings nest under `gantt:`;
 `startDateField` / `endDateField` / `titleField` are required in it.
 
 <!-- os:check -->
@@ -324,7 +324,7 @@ following each field's rules (`visibleWhen`, `readonlyWhen`,
 
 **A form is a `form` item in the stack's `forms:`** (`defineForm`,
 `*.form.ts`). Something opens it: a
-`sharing.publicLink` (a public form), or an action of `type: 'form'` whose
+`sharing.publicLink`, or an action of `type: 'form'` whose
 `target` is its name. With neither, `os validate` warns `form-consumer-less`.
 
 <!-- os:check -->
