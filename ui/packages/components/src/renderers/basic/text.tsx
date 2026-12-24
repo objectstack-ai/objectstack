@@ -114,7 +114,7 @@ const ALIGN_CLASS: Record<TextAlign, string> = {
 
 /** What a button does not take from the element around it by itself, so that its text looks as it did there. */
 const TRIGGER_FACE_CLASS =
-  'cursor-[inherit] [text-align:inherit] [text-decoration:inherit] [text-transform:inherit]';
+  'max-w-full cursor-[inherit] [overflow:inherit] [text-align:inherit] [text-decoration:inherit] [text-overflow:inherit] [text-transform:inherit]';
 
 ComponentRegistry.register('text', 
   ({ schema, ...props }: { schema: TextSchema; className?: string; [key: string]: unknown } & RendererHostProps) => {

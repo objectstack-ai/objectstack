@@ -737,6 +737,15 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
     expect(drawn('text').tagName).toBe('BUTTON');
   });
 
+  it.each(['dialog', 'sheet', 'drawer', 'alert-dialog'])('a `%s` opens from an `element:button` and from a `text`', (type) => {
+    for (const trigger of [elementButton, text]) {
+      cleanup();
+      render(<OpenBlock type={type} trigger={trigger} />);
+      fireEvent.click(drawn(trigger.type));
+      expect(document.querySelector('[role="dialog"],[role="alertdialog"]')).not.toBeNull();
+    }
+  });
+
   it('an empty `text` as trigger adds no empty tab stop', () => {
     const { container } = render(<OpenBlock type="popover" trigger={{ type: 'text', content: '' }} />);
     expect(container.querySelectorAll(FOCUSABLE).length).toBe(0);
