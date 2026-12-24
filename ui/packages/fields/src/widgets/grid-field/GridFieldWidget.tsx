@@ -883,18 +883,22 @@ function GridFieldBody({
       // row, no predicate to judge.
       const uiReadonly = (c as { uiReadonly?: boolean }).uiReadonly === true;
       if (uiReadonly) return { readonly: true, required: !!c.required };
-      // The hand lock's predicate judges a STORED line only (objectstack#36806,
-      // S5): a create is not judged, as the create dialog does not judge it,
-      // and a new line seeds only the grid's columns, so an operand that is not
-      // a column is an absent key the fail-closed verdict would lock on.
-      const uiReadonlyWhen = rowHasId(row)
+      // Both locks judge a STORED line only. The server exempts an insert from
+      // `readonlyWhen`, which is what makes a TRUE predicate "set on create, then
+      // fixed", and the record form does not judge it on a create either
+      // (objectstack#45082). The hand lock's predicate is the same (#36806, S5):
+      // a new line seeds only the grid's columns, so an operand that is not a
+      // column is an absent key the fail-closed verdict would lock on.
+      const stored = rowHasId(row);
+      const readonlyWhen = stored ? c.readonlyWhen : undefined;
+      const uiReadonlyWhen = stored
         ? (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen
         : undefined;
-      if (!c.readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
+      if (!readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
         return { readonly: false, required: !!c.required };
       }
       const s = resolveFieldRuleState(
-        { readonlyWhen: c.readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
+        { readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
         ruleRecordOf(booleanColumns, row),
         { required: !!c.required, readonly: false },
         undefined,
