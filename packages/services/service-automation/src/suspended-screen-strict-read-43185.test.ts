@@ -31,6 +31,9 @@ const screen = (id: string, field: string) => ({
     id, type: 'screen', label: id, config: { title: id, fields: [{ name: field, label: field, type: 'text' }] },
 });
 
+/** The strict read's refusal: the engine's code for the outage, the store's own failure as its cause. */
+const UNREAD = { code: 'STORE_UNAVAILABLE', status: 503, cause: { message: 'sqlite: database is locked' } };
+
 /** A store whose `load` throws for the ids in `down`. */
 class FlakyStore extends InMemorySuspendedRunStore {
     readonly down = new Set<string>();
@@ -54,13 +57,13 @@ function rig() {
 }
 
 describe('[#43185] a strict read of the paused screen', () => {
-    it('throws the store failure the default read answers `null` for, and agrees with it otherwise', async () => {
+    it('throws STORE_UNAVAILABLE where the default read answers `null` for, and agrees with it otherwise', async () => {
         const { store, engine } = rig();
         const { runId } = await engine.execute('wizard');
         expect(await engine.getSuspendedScreen(runId!, { strict: true })).toMatchObject({ nodeId: 'first' });
 
         store.down.add(runId!);
-        await expect(engine.getSuspendedScreen(runId!, { strict: true })).rejects.toThrow(/database is locked/);
+        await expect(engine.getSuspendedScreen(runId!, { strict: true })).rejects.toMatchObject(UNREAD);
         expect(await engine.getSuspendedScreen(runId!)).toBeNull();
 
         // A run nobody holds is an answer, not an outage.
@@ -75,7 +78,7 @@ describe('[#43185] a strict read of the paused screen', () => {
         expect(await engine.getSuspendedScreen(runId!, { strict: true })).toMatchObject({ nodeId: 'second' });
 
         store.down.add(child);
-        await expect(engine.getSuspendedScreen(runId!, { strict: true })).rejects.toThrow(/database is locked/);
+        await expect(engine.getSuspendedScreen(runId!, { strict: true })).rejects.toMatchObject(UNREAD);
         expect(await engine.getSuspendedScreen(runId!)).toMatchObject({ nodeId: 'first' });
     });
 });

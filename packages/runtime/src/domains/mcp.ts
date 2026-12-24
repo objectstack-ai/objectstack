@@ -49,7 +49,7 @@ import { actionInvocationFailure, recordActionInvocation, withActionSurface } fr
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import type { ActionDispatchAnswer, ActionResumeRequest, PlaceRequestInEnvironment } from '../action-dispatch.js';
-import { readPausedScreen, refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
+import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 // [#34766] The open MCP draft door: its registry, behind `metadata:write` and the user's own `manage_metadata`.
 import { resolveOpenAuthoringInjection } from './mcp-authoring.js';
@@ -2674,7 +2674,7 @@ function notResumableRunMessage(runId: string): string {
  *     field, an object form's saved record) are then read as the caller, as
  *     `run_action` reads a param's: one the caller cannot read is refused
  *     `RECORD_NOT_FOUND` / 404 (`refuseUnreadableScreenInput`). A store that
- *     cannot be read is `STORE_UNAVAILABLE` / 503 (`readPausedScreen`).
+ *     cannot be read is `STORE_UNAVAILABLE` / 503, thrown by the strict read.
  *  6. **Resume.** The signal is built one field at a time and the input is
  *     never spread, as the REST door does (#3801). The engine's answer goes
  *     through {@link classifyResumeResult}, the table both doors share.
@@ -3104,14 +3104,9 @@ async function refuseUnresumableAdmittedRun(
     actionExec.refuseDeniedSubjectLoad(objectName, recordId, subject);
 
     // ── 5. a screen pause, and nothing else ──────────────────────────────────
-    // [#43185] A store that cannot answer which screen it is refuses `503`, as
-    // the resume below would: an unread pause is not one with no screen.
-    const paused = await readPausedScreen(automation, runId, deps.logger);
-    if ('refusal' in paused) {
-        const unread = await classifyResumeResult(deps, automation, runId, paused.refusal);
-        throw resumeDoorError(deps, unread!.message, unread!.status, unread!.details);
-    }
-    const { screen } = paused;
+    // [#43185] `strict`: a store that cannot say which screen it is throws the
+    // engine's `503 STORE_UNAVAILABLE`; an unread pause is not one with no screen.
+    const screen = await automation.getSuspendedScreen(runId, { strict: true });
     if (!screen) {
         throw resumeDoorError(
             deps,

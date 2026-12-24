@@ -15,7 +15,7 @@ Metadata-protocol: none
 **Resuming a screen.** `POST /api/v1/automation/:name/runs/:runId/resume`, the MCP `resume_run` tool and a host's `dispatchActionResume` now load, in the caller's own scope, the id under each `lookup` field (from the field's `reference` object) and an object form's saved id (from the form's object).
 
 - FROM: the run continued with any id. TO: an id the caller cannot read, and one that names no record, answer `404 RECORD_NOT_FOUND`. A value that is no id answers `400 VALIDATION_FAILED`. A `lookup` field that names no object, on a run suspended before the platform required one, answers `503`.
-- When the store that holds the paused run cannot say which screen it is on, the resume answers `503 STORE_UNAVAILABLE` and can be sent again once the store is back. To ask that, `AutomationEngine.getSuspendedScreen` takes an optional `{ strict: true }`, as `getRun` does, which throws the store's failure; without it the method answers `null` as before.
+- When the store that holds the paused run cannot say which screen it is on, the resume answers `503 STORE_UNAVAILABLE` and can be sent again once the store is back. To ask that, `AutomationEngine.getSuspendedScreen` takes an optional `{ strict: true }`, as `getRun` does, which throws `STORE_UNAVAILABLE` with the store's failure as its `cause`; without it the method answers `null` as before.
 - A refused resume changes nothing: the run stays paused on its screen, and the corrected answer still lands.
 - The flow's `runAs` makes no difference, and no key exempts a field. An id the screen prefilled through `defaultValue` is read like any other.
 

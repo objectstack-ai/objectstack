@@ -47,7 +47,7 @@ import { PLATFORM_OWNER_EMAIL_ENV, resolveTenancyPosture } from '@objectstack/ty
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { CoreServiceName } from '@objectstack/spec/system';
-import type { AutomationResult, ConnectorConnectionRequest, IAutomationService, ISecurityService } from '@objectstack/spec/contracts';
+import type { AutomationResult, ConnectorConnectionRequest, IAutomationService, ISecurityService, ScreenSpec } from '@objectstack/spec/contracts';
 // [#23501] The served list read's contract — the facts a package refusal names.
 import type { MetadataProtocol } from '@objectstack/spec/api';
 import { isServiceServeable } from '../service-serveable.js';
@@ -94,7 +94,7 @@ import {
     type FlowStartRecordKeys,
 } from '../action-execution.js';
 // [#43185] The records a screen's answer names, read as the caller at resume.
-import { readPausedScreen, refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
+import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 // [#12156] ADR-0126 §7.1 clone — the whole-definition copy, the keys it must
 // not carry forward, the same-name refusal and the references notice.
 import {
@@ -2069,6 +2069,15 @@ async function runIsOutsideFlow(
  * not there (ADR-0112 ledger: `@objectstack/runtime`).
  */
 const RUN_NOT_FOUND_CODE = 'RUN_NOT_FOUND';
+
+/**
+ * [#43185] `getSuspendedScreen` as the resume door asks it. `strict` is the
+ * engine's own option, as `getRun`'s is, and not on the service contract: a
+ * service that does not know it answers its ordinary reading.
+ */
+interface StrictScreenRead {
+    getSuspendedScreen(runId: string, options: { strict: true }): Promise<ScreenSpec | null>;
+}
 
 /**
  * [#25820] The engine's answer to `resume()` of a run it holds no suspension
@@ -5128,14 +5137,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // stays parked. A service that serves no screen declares none;
                 // a store that cannot answer which screen it is refuses `503`.
                 if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
-                    const paused = await readPausedScreen(automationService, parts[2], deps.logger);
-                    if ('refusal' in paused) {
-                        const unread = await classifyResumeResult(deps, automationService, parts[2], paused.refusal);
-                        return { handled: true, response: deps.error(unread!.message, unread!.status, unread!.details) };
-                    }
                     try {
                         await refuseUnreadableScreenInput(
-                            paused.screen,
+                            await (automationService as StrictScreenRead).getSuspendedScreen(parts[2], { strict: true }),
                             signal.variables,
                             context?.executionContext,
                             (object, id) => callData(deps, context, 'get', { object, id }, context?.dataDriver, context?.environmentId, context?.executionContext),

@@ -229,13 +229,12 @@ describe.each(DOORS)('[#43185] %s reads the records a screen\'s answer names as 
         const read = h.automation.getSuspendedScreen.getMockImplementation()!;
         // The engine's two readings of one outage: `null` by default, thrown under `strict`.
         h.automation.getSuspendedScreen.mockImplementation(async (_id: string, options?: { strict?: boolean }) => {
-            if (options?.strict) throw new Error('connection refused at db.internal');
+            if (options?.strict) throw Object.assign(new Error('The screen could not be read.'), { code: 'STORE_UNAVAILABLE', status: 503 });
             return null;
         });
 
         const refused = await resume(h, 'resolve_system', runId, { article: MINE });
         expect(refused).toMatchObject({ status: 503, code: 'STORE_UNAVAILABLE' });
-        expect(refused.message).not.toContain('db.internal');
         expect(h.automation.resume).not.toHaveBeenCalled();
 
         h.automation.getSuspendedScreen.mockImplementation(read);

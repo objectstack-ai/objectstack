@@ -35,6 +35,7 @@ import { flowRunPackage } from './flow-slots.js';
 import { parksSuspensionIfAbsent, type SuspensionParkOutcome } from './suspension-park-if-absent.js';
 import { slotKeyedRunStore } from './engine-dispatch.js';
 import type { NodeExecutor, SuspensionReleaseReason } from './engine-node-contract.js';
+import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { SuspendedRun, SuspendedRunStore } from './engine-resume.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { ExtensionsModule } from './engine-extensions.js';
@@ -243,8 +244,25 @@ export class SuspendedRunsModule {
 
     /** The body of `AutomationEngine#getSuspendedScreen`; the method's docblock there is its contract. */
     async getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
-        const load = (id: string): Promise<SuspendedRun | null> =>
-            options?.strict ? this.loadSuspendedRunStrict(id) : this.loadSuspendedRun(id);
+        const load = async (id: string): Promise<SuspendedRun | null> => {
+            if (!options?.strict) return this.loadSuspendedRun(id);
+            try {
+                return await this.loadSuspendedRunStrict(id);
+            } catch (err) {
+                this.logger.error(
+                    `[automation] suspended run '${id}' could not be read from the store, so the screen run '${runId}' ` +
+                        `waits on is unknown; the caller was told STORE_UNAVAILABLE and the run is left as it is. The ` +
+                        `store's own failure is in this record's meta.`,
+                    undefined,
+                    describeThrownForLog(err),
+                );
+                // The resume's own code for this outage (`resumeInternal`), thrown.
+                throw Object.assign(
+                    new Error(`The screen run '${runId}' waits on could not be read. Retry once the store is available.`),
+                    { code: 'STORE_UNAVAILABLE', status: 503, cause: err },
+                );
+            }
+        };
         let run = await load(runId);
         // A run that waits for a run it called shows what THAT run waits on,
         // read from its own pause: the screen on this row is the one the call

@@ -29,12 +29,16 @@
  * anyway, is not read. A pause that shows no screen submits no screen's answer
  * and is not judged here.
  *
+ * Both doors ask for the paused screen with the engine's `strict`: a store that
+ * cannot say which screen it is throws `503 STORE_UNAVAILABLE`, and never reads
+ * as a pause with no screen, which would hand the ids on unread.
+ *
  * A param-less flow action asks the same of a screen field its caller fills
  * ahead of the pause: `refuseUnreadableFlowStartRecords`'s `screenAnswers`
  * (`action-execution.ts`).
  */
 
-import type { AutomationResult, ScreenSpec } from '@objectstack/spec/contracts';
+import type { ScreenSpec } from '@objectstack/spec/contracts';
 
 import {
     actionParamCallerReads,
@@ -83,39 +87,4 @@ export async function refuseUnreadableScreenInput(
     // Every input declares its own type and object, so no field is resolved.
     const reads = await actionParamCallerReads({ params: inputs }, undefined, '', values, async () => undefined);
     refuseUndeliveredActionParams(await loadActionParamCallerReads(reads, readRecord), executionContext);
-}
-
-/**
- * The screen `runId` is paused on, for a resume door that reads the answer
- * against it: `null` when the pause shows none.
- *
- * Asked with the engine's `strict`, so a suspended-run store that cannot be
- * read is a refusal and never "no screen", which would hand the answer's ids on
- * unread. The refusal is the engine's own `STORE_UNAVAILABLE` result, for the
- * door to answer through `classifyResumeResult` (`503`, the run left as it is)
- * as it answers the same outage found by the resume itself.
- */
-export async function readPausedScreen(
-    automation: {
-        getSuspendedScreen?(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null>;
-    },
-    runId: string,
-    logger: { error(message: string, error?: Error, meta?: Record<string, unknown>): void } | undefined,
-): Promise<{ screen: ScreenSpec | null } | { refusal: AutomationResult }> {
-    try {
-        return { screen: (await automation.getSuspendedScreen?.(runId, { strict: true })) ?? null };
-    } catch (err) {
-        (logger ?? console).error(
-            `[automation] the screen run '${runId}' is paused on could not be read, so its answer was refused; the run `
-                + 'is left as it is and the resume can be retried once the store is available',
-            err instanceof Error ? err : new Error(String(err)),
-        );
-        return {
-            refusal: {
-                success: false,
-                code: 'STORE_UNAVAILABLE',
-                error: `The screen run '${runId}' is paused on could not be read. Retry once the store is available.`,
-            },
-        };
-    }
 }
