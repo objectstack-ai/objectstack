@@ -4,7 +4,7 @@ navTitle: AI Agents
 description: What each edition runs, the platform chat agent (ask), how skills extend it, the agent a package may declare for itself, and the shape of an AgentSchema record
 ---
 
-Part of the [AI module](/docs/ai). In the **open edition**, agents, tools, and
+Part of the [AI module](/docs/ai). In the **Community edition**, agents, tools, and
 skills are **typed metadata**. You author **skills** (`defineSkill`) to extend
 the platform's chat agent `ask`, and **tool records** (`defineTool`) to give it
 an action or a flow of your app ([below](#name-a-tool-record-or-the-action-itself)).
@@ -380,7 +380,7 @@ and to a flow.
 | Half | Keys | Where it runs |
 |---|---|---|
 | **Judgment** | `instructions`, `mcpPrompt` | **Both editions.** On the open framework `@objectstack/mcp` serves it as an MCP **prompt** — a connected client can `prompts/list` it by name and `prompts/get` the text ([Connect an MCP client](/docs/ai/connect-mcp#prompts-your-skills-served-to-the-client)), on a server that serves the tools the skill binds (below), unless the skill sets `mcpPrompt: false`. On **ObjectOS** it is injected into the active agent's system prompt. |
-| **Wiring** | `tools`, `surface`, `triggerConditions` | **Bound on ObjectOS only.** Composing an agent's tool set and deciding when a skill activates are properties of an in-product agent loop. Over MCP the model lives in the client and drives one flat tool list, and your AI-exposed Actions already reach it through `list_actions` / `run_action`. `surface` and `triggerConditions` are inert there; `tools` is read, and decides whether the skill is offered. |
+| **Wiring** | `tools`, `surface`, `triggerConditions` | **Bound on ObjectOS Cloud and Enterprise only.** Composing an agent's tool set and deciding when a skill activates are properties of an in-product agent loop. Over MCP the model lives in the client and drives one flat tool list, and your AI-exposed Actions already reach it through `list_actions` / `run_action`. `surface` and `triggerConditions` are inert there; `tools` is read, and decides whether the skill is offered. |
 
 **Over MCP, `tools` decides whether the skill is offered.** The prompt surface
 `registerSkillPrompts` (`@objectstack/mcp`) installs lists and gets a skill only
@@ -466,7 +466,7 @@ own `ask` record uses exactly these fields):
 There is no `type` field and no fixed agent "type" taxonomy — behaviour comes from
 persona, instructions, skills, and tools. There is no `schedule` field on an
 agent; its one background entry is `trigger`, below. The platform's chat agent (`ask`) is reached
-through its chat surface — on the **ObjectOS** runtime, the in-product chat
+through its chat surface — on **ObjectOS Cloud and Enterprise**, the in-product chat
 endpoint (`/api/v1/ai/*`). A package's own agent is not a chat agent and is not
 offered in chat: its one entry is the test panel on its page in Studio, where an
 administrator runs it synchronously on one record
@@ -501,7 +501,7 @@ package may declare its own agent within the bounds
 Such an agent is a job on one record, not a chat agent. The **cloud / Enterprise**
 in-product chat runtime still offers only the platform agent `ask`,
 so you extend chat by authoring a **skill** (open metadata) that attaches to `ask`.
-A run needs the AI service, and the open edition answers `501` without it: there,
+A run needs the AI service, and the Community edition answers `501` without it: there,
 express the same capability as Actions / Flows plus the skills/tools its references
 point at, and reach it through `@objectstack/mcp` (BYO-AI).
 </Callout>
