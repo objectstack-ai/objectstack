@@ -267,7 +267,7 @@ describe('generated field labels', () => {
     const { svc } = makeSpareParts();
     const draft = await svc.generateObjectDraft('parts_db', 'spare_parts');
     const fields = draft.definition.fields as Record<string, { type: string; label?: string }>;
-    expect(fields.id).toEqual({ type: 'number', label: 'Id', scale: 0 });
+    expect(fields.id).toEqual({ type: 'number', label: 'Id' });
     expect(fields.part_no).toEqual({ type: 'text', label: 'Part No' });
     expect(fields.part_name).toEqual({ type: 'text', label: 'Part Name' });
     // A column that is not snake_case is labelled from the field name it is

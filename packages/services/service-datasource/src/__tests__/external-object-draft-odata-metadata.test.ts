@@ -23,7 +23,6 @@
  * the checkout, not a build of it.
  */
 
-import '@objectstack/driver-sql'; // its first load is paid here, not inside a clocked case
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { ODataDriver, parseODataDriverConfig, type FetchLike } from '@objectstack/driver-odata';
@@ -91,10 +90,10 @@ describe('an OData entity set drafts with EDM types mapped and snake_case fields
 
     expect(draft.name).toBe('products');
     expect(draft.definition.fields).toEqual({
-      product_id: { type: 'number', label: 'Product Id', scale: 0 },
+      product_id: { type: 'number', label: 'Product Id' },
       product_name: { type: 'text', label: 'Product Name' },
-      supplier_id: { type: 'number', label: 'Supplier Id', scale: 0 },
-      category_id: { type: 'number', label: 'Category Id', scale: 0 },
+      supplier_id: { type: 'number', label: 'Supplier Id' },
+      category_id: { type: 'number', label: 'Category Id' },
       unit_price: { type: 'number', label: 'Unit Price' },
       discontinued: { type: 'boolean', label: 'Discontinued' },
     });
@@ -307,10 +306,10 @@ describe('an OData v2 datasource imports the same way: Associations become looku
     const { service } = serviceOverV2();
     const products = await service.generateObjectDraft('erp', 'Products');
     expect(products.definition.fields).toEqual({
-      product_id: { type: 'number', label: 'Product Id', scale: 0 },
+      product_id: { type: 'number', label: 'Product Id' },
       product_name: { type: 'text', label: 'Product Name' },
-      supplier_id: { type: 'number', label: 'Supplier Id', scale: 0 },
-      category_id: { type: 'number', label: 'Category Id', scale: 0 },
+      supplier_id: { type: 'number', label: 'Supplier Id' },
+      category_id: { type: 'number', label: 'Category Id' },
       unit_price: { type: 'number', label: 'Unit Price' },
       discontinued: { type: 'boolean', label: 'Discontinued' },
     });

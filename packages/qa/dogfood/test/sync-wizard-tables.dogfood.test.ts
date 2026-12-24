@@ -28,7 +28,8 @@ const SHAPES = {
   customers: {
     draft: {
       primaryKey: ['customer_id'], external: { remoteName: 'Customers', columnMap: { CustomerId: 'customer_id', FullName: 'full_name', UpdatedAt: 'updated_at' } },
-      fields: { customer_id: { type: 'number', label: 'Customer Id', scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { customer_id: { type: 'number', label: 'Customer Id' }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { customer_id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_customers_source', label: 'Customers (ERP)', datasource: 'erp', external: { remoteName: 'Customers', columnMap: { CustomerId: 'id', FullName: 'full_name', UpdatedAt: 'updated_at' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Customer Id', precision: 15, scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -40,7 +41,8 @@ const SHAPES = {
   orders: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'orders' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, source_id: { type: 'number', label: 'Source Id', scale: 0 }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { id: { type: 'number', label: 'Id' }, source_id: { type: 'number', label: 'Source Id' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { id: { scale: 0 }, source_id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_orders_source', label: 'orders (ERP)', datasource: 'erp', external: { remoteName: 'orders', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, source_id: { type: 'number', label: 'Source Id', scale: 0 }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -52,7 +54,8 @@ const SHAPES = {
   parts: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'parts' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { id: { type: 'number', label: 'Id' }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_parts_source', label: 'parts (ERP)', datasource: 'erp', external: { remoteName: 'parts', columnMap: { id: 'source_id', code: 'id' } }, sharingModel: 'private', fields: { source_id: { type: 'number', label: 'Id', scale: 0 }, id: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -64,7 +67,8 @@ const SHAPES = {
   partcodes: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'parts' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { id: { type: 'number', label: 'Id' }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_partcodes_source', label: 'parts (ERP)', datasource: 'erp', external: { remoteName: 'parts', columnMap: { id: 'source_id', code: 'id' } }, sharingModel: 'private', fields: { id: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -76,7 +80,8 @@ const SHAPES = {
   users: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'users' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } },
+      fields: { id: { type: 'number', label: 'Id' }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_users_source', label: 'users (ERP)', datasource: 'erp', external: { remoteName: 'users', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } } },
@@ -88,7 +93,8 @@ const SHAPES = {
   regions: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'regions' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, name: { type: 'text', label: 'Name' } },
+      fields: { id: { type: 'number', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_regions_source', label: 'regions (ERP)', datasource: 'erp', external: { remoteName: 'regions', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, name: { type: 'text', label: 'Name' } } },
@@ -164,7 +170,7 @@ async function sync(shape: keyof typeof SHAPES): Promise<{ run: any; rows: any[]
   const { draft: expected, items } = SHAPES[shape];
   const table = expected.external.remoteName;
   const { draft } = await call('POST', '/datasources/erp/object-draft', { table });
-  expect({ primaryKey: draft.primaryKey, external: draft.definition.external, fields: draft.definition.fields }).toEqual(expected);
+  expect({ primaryKey: draft.primaryKey, external: draft.definition.external, fields: draft.definition.fields, digits: draft.digits }).toEqual(expected);
   for (const [i, item] of items.entries()) await call('PUT', `/meta/${TYPES[i]}/${item.name}?package=${BASE}`, item);
   const target = items[1].name;
   const { runId } = await call('POST', '/automation/_sync-run', { package: BASE, job: items[3].name });

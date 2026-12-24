@@ -23,7 +23,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
-import type { RemoteTable } from '@objectstack/spec/contracts';
+import type { ObjectDraft, RemoteTable } from '@objectstack/spec/contracts';
 import { resolveDriverId } from '@objectstack/spec/data';
 import { toast } from 'sonner';
 
@@ -53,10 +53,8 @@ import {
 } from './syncWizardModel.js';
 
 interface DatasourceRow { name: string; label?: string; schemaMode?: string; driver?: string }
-interface ObjectDraftAnswer {
+interface ObjectDraftAnswer extends Pick<ObjectDraft, 'primaryKey' | 'digits' | 'lowest'> {
   definition: { label?: string; fields: Parameters<typeof draftColumns>[0]; external: RemoteBinding };
-  primaryKey?: string[];
-  lowest?: Record<string, number>;
 }
 /** A table as it is listed and told from one of the same name in another schema. */
 const tableId = (r: RemoteTable) => (r.schema ? `${r.schema}.${r.name}` : r.name);
@@ -146,7 +144,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
       const { draft } = await api<{ draft: ObjectDraftAnswer }>(`/datasources/${encodeURIComponent(datasource)}/object-draft`, { method: 'POST', body: { table: row.name, ...(row.schema ? { remoteSchema: row.schema } : {}) } });
       if (asked.current !== next) return;
       setExternal(draft.definition.external);
-      setProposal(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft.lowest), draft.primaryKey ?? []));
+      setProposal(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft), draft.primaryKey ?? []));
       setLabel(draft.definition.label ?? row.name);
       setName(row.name.replace(/[^a-z0-9_]/gi, '_').toLowerCase().replace(/^[^a-z]+/, ''));
     } catch (e) { if (asked.current === next) fail(0)(e); }

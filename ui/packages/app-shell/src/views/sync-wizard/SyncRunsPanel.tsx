@@ -42,7 +42,8 @@ export function SyncRunsPanel({ objectName, locale }: { objectName: string; loca
   const client = useMetadataClient();
   const canStart = usePermissions().hasCapabilities([SYNC_START_CAPABILITY]);
   const [runs, setRuns] = React.useState<Run[] | null>(null);
-  const [unread, setUnread] = React.useState(false);
+  // Reads that failed since the last one that answered.
+  const [unread, setUnread] = React.useState(0);
   const [jobs, setJobs] = React.useState<SyncJobAddress[]>([]);
   const [from, setFrom] = React.useState('');
   const [starting, setStarting] = React.useState(false);
@@ -57,18 +58,19 @@ export function SyncRunsPanel({ objectName, locale }: { objectName: string; loca
     let stale = false;
     const filter = encodeURIComponent(JSON.stringify({ target_object: objectName, operation: 'pull' }));
     api<{ records?: Run[] }>(`/data/sys_sync_run?limit=20&sort=-started_at&filter=${filter}`).then(
-      (d) => { if (!stale) { setRuns(d.records ?? []); setUnread(false); } },
-      () => { if (!stale) setUnread(true); },
+      (d) => { if (!stale) { setRuns(d.records ?? []); setUnread(0); } },
+      () => { if (!stale) setUnread((n) => n + 1); },
     );
     return () => { stale = true; };
   }, [api, objectName, turn]);
 
   const going = runs?.some((r) => r.status === 'running') ?? false;
+  // Read again once the last read has answered or failed, however long it took.
   React.useEffect(() => {
     if (!going) return;
     const timer = setTimeout(() => setTurn((n) => n + 1), RUNNING_POLL_MS);
     return () => clearTimeout(timer);
-  }, [going, runs]);
+  }, [going, runs, unread]);
 
   React.useEffect(() => {
     let stale = false;

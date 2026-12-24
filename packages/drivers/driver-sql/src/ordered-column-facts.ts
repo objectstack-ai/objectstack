@@ -33,7 +33,8 @@ export interface ColumnFacts {
  * The declared digits of a DECIMAL column, from the catalog's
  * `numeric_precision` / `numeric_scale`. Only a decimal: the same two columns
  * count BITS for an integer or a float on PostgreSQL. A decimal declared
- * without digits (`numeric`) has neither.
+ * without digits has neither on PostgreSQL (`numeric`), and its database's own
+ * on MySQL (10, 0) and SQL Server (18, 0).
  */
 export function decimalDigits(row: {
   data_type?: unknown;

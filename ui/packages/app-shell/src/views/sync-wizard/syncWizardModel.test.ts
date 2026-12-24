@@ -24,7 +24,15 @@ import {
   type SyncChoices,
 } from './syncWizardModel';
 
-const ORDERS = draftColumns({
+/** The columns of a draft whose digits are written on its fields, for short; the server says them beside. */
+const columnsOf = (
+  fields: Record<string, { type: string; label?: string; precision?: number; scale?: number }>, columnMap?: Record<string, string>, lowest?: Record<string, number>,
+) => draftColumns(
+  Object.fromEntries(Object.entries(fields).map(([name, { type, label }]) => [name, { type, ...(label === undefined ? {} : { label }) }])),
+  columnMap,
+  { digits: Object.fromEntries(Object.entries(fields).flatMap(([name, { precision, scale }]) => (scale === undefined ? [] : [[name, { ...(precision === undefined ? {} : { precision }), scale }]]))), lowest },
+);
+const ORDERS = columnsOf({
   order_no: { type: 'number', label: 'Order No', scale: 0 },
   customer: { type: 'text', label: 'Customer' },
   amount: { type: 'number', label: 'Amount', precision: 12, scale: 2 },
@@ -32,11 +40,11 @@ const ORDERS = draftColumns({
   updated_at: { type: 'datetime', label: 'Updated At' },
   is_deleted: { type: 'boolean', label: 'Is Deleted' },
 });
-const REGIONS = draftColumns({ region_no: { type: 'number', label: 'Region No', scale: 0 }, title: { type: 'text' } });
+const REGIONS = columnsOf({ region_no: { type: 'number', label: 'Region No', scale: 0 }, title: { type: 'text' } });
 
 /** The draft of `Customers(id, CustomerId, FullName, UpdatedAt)`, as the server names its fields. */
 const CUSTOMER_MAP = { CustomerId: 'customer_id', FullName: 'full_name', UpdatedAt: 'updated_at' };
-const CUSTOMERS = draftColumns({
+const CUSTOMERS = columnsOf({
   id: { type: 'number', scale: 0 }, customer_id: { type: 'number', scale: 0 }, full_name: { type: 'text' }, updated_at: { type: 'datetime' },
 }, CUSTOMER_MAP);
 
@@ -51,7 +59,8 @@ const SHAPES = {
   customers: {
     draft: {
       primaryKey: ['customer_id'], external: { remoteName: 'Customers', columnMap: { CustomerId: 'customer_id', FullName: 'full_name', UpdatedAt: 'updated_at' } },
-      fields: { customer_id: { type: 'number', label: 'Customer Id', scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { customer_id: { type: 'number', label: 'Customer Id' }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { customer_id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_customers_source', label: 'Customers (ERP)', datasource: 'erp', external: { remoteName: 'Customers', columnMap: { CustomerId: 'id', FullName: 'full_name', UpdatedAt: 'updated_at' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Customer Id', precision: 15, scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -63,7 +72,8 @@ const SHAPES = {
   orders: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'orders' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, source_id: { type: 'number', label: 'Source Id', scale: 0 }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { id: { type: 'number', label: 'Id' }, source_id: { type: 'number', label: 'Source Id' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { id: { scale: 0 }, source_id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_orders_source', label: 'orders (ERP)', datasource: 'erp', external: { remoteName: 'orders', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, source_id: { type: 'number', label: 'Source Id', scale: 0 }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -75,7 +85,8 @@ const SHAPES = {
   parts: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'parts' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { id: { type: 'number', label: 'Id' }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_parts_source', label: 'parts (ERP)', datasource: 'erp', external: { remoteName: 'parts', columnMap: { id: 'source_id', code: 'id' } }, sharingModel: 'private', fields: { source_id: { type: 'number', label: 'Id', scale: 0 }, id: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -87,7 +98,8 @@ const SHAPES = {
   partcodes: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'parts' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { id: { type: 'number', label: 'Id' }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_partcodes_source', label: 'parts (ERP)', datasource: 'erp', external: { remoteName: 'parts', columnMap: { id: 'source_id', code: 'id' } }, sharingModel: 'private', fields: { id: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -99,7 +111,8 @@ const SHAPES = {
   users: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'users' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } },
+      fields: { id: { type: 'number', label: 'Id' }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_users_source', label: 'users (ERP)', datasource: 'erp', external: { remoteName: 'users', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } } },
@@ -111,7 +124,8 @@ const SHAPES = {
   regions: {
     draft: {
       primaryKey: ['id'], external: { remoteName: 'regions' },
-      fields: { id: { type: 'number', label: 'Id', scale: 0 }, name: { type: 'text', label: 'Name' } },
+      fields: { id: { type: 'number', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_regions_source', label: 'regions (ERP)', datasource: 'erp', external: { remoteName: 'regions', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, name: { type: 'text', label: 'Name' } } },
@@ -160,26 +174,26 @@ describe('what the wizard proposes', () => {
   });
 
   it('asks which date it is when several fit and none has a usual name', () => {
-    const p = proposeSource(draftColumns({ code: { type: 'text' }, start: { type: 'date' }, end: { type: 'date' } }), ['code']);
+    const p = proposeSource(columnsOf({ code: { type: 'text' }, start: { type: 'date' }, end: { type: 'date' } }), ['code']);
     expect([p.changeColumn, p.full, canSync(p)]).toEqual([null, false, true]);
   });
 
   it('does not take a sole date for the change column by its type: a creation date never moves', () => {
-    const p = proposeSource(draftColumns({ code: { type: 'text' }, created_at: { type: 'datetime' } }), ['code']);
+    const p = proposeSource(columnsOf({ code: { type: 'text' }, created_at: { type: 'datetime' } }), ['code']);
     expect([p.changeColumn, p.full, canSync(p)]).toEqual([null, false, true]);
   });
 
   it('no deletion flag from a text column: its \'0\' would mark the record deleted', () => {
-    const flag = (type: string) => proposeSource(draftColumns({ code: { type: 'text' }, del_flag: { type } }), ['code']).deletedColumn;
+    const flag = (type: string) => proposeSource(columnsOf({ code: { type: 'text' }, del_flag: { type } }), ['code']).deletedColumn;
     expect(['text', 'boolean', 'number', 'datetime'].map(flag)).toEqual([null, 'del_flag', 'del_flag', 'del_flag']);
   });
 
   it('no key from a number that declares more digits than a sync copies exactly', () => {
-    expect(proposeSource(draftColumns({ no: { type: 'number', precision: 20, scale: 0 } }), ['no']).keyColumn).toBeNull();
+    expect(proposeSource(columnsOf({ no: { type: 'number', precision: 20, scale: 0 } }), ['no']).keyColumn).toBeNull();
   });
 
   it('a field of its own for each column, where the platform writes the column\'s name itself', () => {
-    const p = proposeSource(draftColumns({ id: { type: 'number', scale: 0 }, source_id: { type: 'text' }, updated_at: { type: 'datetime' } }), ['id']);
+    const p = proposeSource(columnsOf({ id: { type: 'number', scale: 0 }, source_id: { type: 'text' }, updated_at: { type: 'datetime' } }), ['id']);
     expect(p.fields.map((f) => f.field)).toEqual(['source_id_2', 'source_id', 'source_updated_at']);
   });
 
@@ -189,7 +203,7 @@ describe('what the wizard proposes', () => {
   });
 
   it('a table with a text key and no whole number or date cannot be synced yet', () => {
-    const codes = draftColumns({ code: { type: 'text' }, title: { type: 'text' }, rate: { type: 'number', precision: 8, scale: 4 } });
+    const codes = columnsOf({ code: { type: 'text' }, title: { type: 'text' }, rate: { type: 'number', precision: 8, scale: 4 } });
     expect(canSync(proposeSource(codes, ['code']))).toBe(false);
   });
 });
@@ -243,9 +257,9 @@ describe('the four items', () => {
   it('start a read at the lowest number the column can hold, or in 1900', () => {
     const start = (c: SyncChoices) => judged(c).mapping.datasourceSource.watermark;
     expect(start(choices(REGIONS, ['region_no']))).toEqual({ field: 'id', start: -999_999_999_999_999 });
-    const short = draftColumns({ no: { type: 'number', precision: 4, scale: 0 } });
+    const short = columnsOf({ no: { type: 'number', precision: 4, scale: 0 } });
     expect(start(choices(short, ['no']))).toEqual({ field: 'id', start: -9999 });
-    const narrow = draftColumns({ no: { type: 'number', scale: 0 } }, {}, { no: -2147483648 });
+    const narrow = columnsOf({ no: { type: 'number', scale: 0 } }, {}, { no: -2147483648 });
     expect(start(choices(narrow, ['no']))).toEqual({ field: 'id', start: -2147483648 });
     expect(start(choices(ORDERS, ['order_no'], { full: true, watermarkColumn: 'created_on' }))).toEqual({ field: 'created_on', start: '1900-01-01' });
   });
@@ -279,7 +293,7 @@ describe('the items for the tables the dogfood run pulls', () => {
     const { draft, items } = SHAPES[shape];
     const { over, leftOut } = MADE[shape];
     const external: RemoteBinding = draft.external;
-    const c = choices(draftColumns(draft.fields, external.columnMap), draft.primaryKey, {
+    const c = choices(draftColumns(draft.fields, external.columnMap, draft), draft.primaryKey, {
       external, label: external.remoteName, sourceLabel: `${external.remoteName} (ERP)`, name: `syncwiz_${shape}`, timezone: 'UTC', ...over,
     });
     const made = syncItems({ ...c, fields: c.fields.map((f) => ({ ...f, include: f.include && f.column !== leftOut })) });

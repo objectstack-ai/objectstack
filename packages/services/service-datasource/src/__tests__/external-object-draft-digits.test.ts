@@ -2,8 +2,9 @@
 
 /**
  * What a draft says about its columns as DATA, for a caller that builds on it
- * (the Studio sync wizard, objectstack#32064): the primary key, and the digits
- * of a number.
+ * (the Studio sync wizard, objectstack#32064): the primary key, the digits of a
+ * number and how low an integer goes. The digits stay out of the object itself:
+ * a field that declares them refuses writes its remote column takes.
  */
 
 import '@objectstack/driver-sql'; // its first load is paid here, not inside a clocked case
@@ -15,12 +16,15 @@ import { ExternalDatasourceService } from '../external-datasource-service.js';
 const column = (name: string, type: string, more: Partial<IntrospectedColumn> = {}): IntrospectedColumn =>
   ({ name, type, nullable: true, primaryKey: false, ...more });
 
-const draftOf = (columns: IntrospectedColumn[], opts = {}, dialect: string | undefined = 'postgres') =>
+const serviceOver = (columns: IntrospectedColumn[], dialect: string | undefined, more = {}) =>
   new ExternalDatasourceService({
     introspect: async () => ({ dialect, tables: { orders: { name: 'orders', indexes: [], columns } } }) as unknown as IntrospectedSchema,
     getDatasource: async (name: string) => ({ name, schemaMode: 'external' }) as never,
     listObjects: async () => [],
-  } as never).generateObjectDraft('shop', 'orders', opts);
+    ...more,
+  } as never);
+const draftOf = (columns: IntrospectedColumn[], opts = {}, dialect: string | undefined = 'postgres') =>
+  serviceOver(columns, dialect).generateObjectDraft('shop', 'orders', opts);
 
 describe('the draft names the primary key as data', () => {
   it('by field name, also where the column is renamed', async () => {
@@ -36,33 +40,46 @@ describe('the draft names the primary key as data', () => {
   });
 });
 
-describe('the draft keeps the digits a column declares', () => {
+describe('the draft says the digits a column declares, beside the object', () => {
+  const amount = [column('amount', 'numeric', { numericPrecision: 12, numericScale: 2 }), column('qty', 'integer')];
+
   it('reads them beside the type or inside it, and says nothing where there are none', async () => {
     const draft = await draftOf([
       column('beside', 'numeric', { numericPrecision: 12, numericScale: 2 }),
       column('inside', 'decimal(10, 4)'),
       column('undeclared', 'numeric'),
       column('tens', 'numeric', { numericPrecision: 5, numericScale: -1 }),
+      column('fine', 'numeric', { numericPrecision: 200, numericScale: 100 }),
+      column('finer', 'numeric', { numericPrecision: 200, numericScale: 101 }),
       column('whole', 'bigint'),
       column('float', 'double precision'),
       column('title', 'varchar(40)'),
     ]);
-    const digits = Object.fromEntries(
-      Object.entries(draft.definition.fields as Record<string, Record<string, unknown>>)
-        .map(([name, f]) => [name, [f.precision, f.scale]]),
-    );
-    expect(digits).toEqual({
-      beside: [12, 2],
-      inside: [10, 4],
-      undeclared: [undefined, undefined],
-      // A field declares no negative scale.
-      tens: [undefined, undefined],
-      whole: [undefined, 0],
-      float: [undefined, undefined],
-      title: [undefined, undefined],
+    // A field declares no negative scale, and none above 100.
+    expect(draft.digits).toEqual({
+      beside: { precision: 12, scale: 2 }, inside: { precision: 10, scale: 4 }, fine: { precision: 200, scale: 100 }, whole: { scale: 0 },
     });
-    expect(ObjectSchema.safeParse(draft.definition).success).toBe(true);
-    expect(draft.source).toContain('precision: 12, scale: 2 }');
+  });
+
+  it('in a form a field can declare', async () => {
+    const draft = await draftOf([column('fine', 'numeric', { numericPrecision: 200, numericScale: 100 })]);
+    const parsed = (scale: number) => ObjectSchema.safeParse({ ...draft.definition, fields: { fine: { type: 'number', precision: 200, scale } } }).success;
+    expect([parsed(draft.digits!.fine!.scale), parsed(101)]).toEqual([true, false]);
+  });
+
+  it('and leaves them out of the definition, of its source and of an imported object', async () => {
+    const plain = { amount: { type: 'number', label: 'Amount' }, qty: { type: 'number', label: 'Qty' } };
+    const draft = await draftOf(amount);
+    expect(draft.definition.fields).toEqual(plain);
+    expect(draft.source).not.toMatch(/precision|scale/);
+    const saved: Array<Record<string, unknown>> = [];
+    await serviceOver(amount, 'postgres', { getObject: async () => undefined, persistObject: async (_: string, definition: Record<string, unknown>) => { saved.push(definition); } })
+      .importObject('shop', 'orders', { writable: true });
+    expect(saved.map((o) => o.fields)).toEqual([plain]);
+  });
+
+  it('and none at all where no column declares any', async () => {
+    expect(await draftOf([column('title', 'text')])).not.toHaveProperty('digits');
   });
 });
 
@@ -77,7 +94,7 @@ describe('the draft says how low a narrow integer column goes', () => {
     expect(await draftOf([column('big', 'bigint')])).not.toHaveProperty('lowest');
   });
 
-  it('and nothing on SQLite, whose integers all hold 64 bits', async () => {
-    expect(await draftOf(columns, {}, 'sqlite')).not.toHaveProperty('lowest');
+  it.each(['sqlite', 'snowflake', 'bigquery', 'oracle', 'unknown'])('and nothing on %s, whose integers may hold more', async (dialect) => {
+    expect(await draftOf(columns, {}, dialect)).not.toHaveProperty('lowest');
   });
 });

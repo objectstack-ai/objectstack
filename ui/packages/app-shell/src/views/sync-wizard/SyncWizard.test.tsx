@@ -23,19 +23,19 @@ const doors = vi.hoisted(() => ({
 const DRAFTS: Record<string, unknown> = {
   orders: {
     definition: { label: 'Orders', external: { remoteName: 'orders' }, fields: {
-      order_no: { type: 'number', label: 'Order No', scale: 0 }, customer: { type: 'text', label: 'Customer' }, updated_at: { type: 'datetime', label: 'Updated At' },
+      order_no: { type: 'number', label: 'Order No' }, customer: { type: 'text', label: 'Customer' }, updated_at: { type: 'datetime', label: 'Updated At' },
     } },
-    primaryKey: ['order_no'],
+    primaryKey: ['order_no'], digits: { order_no: { scale: 0 } },
   },
-  regions: { definition: { label: 'Regions', external: { remoteName: 'regions' }, fields: { region_no: { type: 'number', label: 'Region No', scale: 0 }, title: { type: 'text', label: 'Title' } } }, primaryKey: ['region_no'] },
+  regions: { definition: { label: 'Regions', external: { remoteName: 'regions' }, fields: { region_no: { type: 'number', label: 'Region No' }, title: { type: 'text', label: 'Title' } } }, primaryKey: ['region_no'], digits: { region_no: { scale: 0 } } },
   codes: { definition: { label: 'Codes', external: { remoteName: 'codes' }, fields: { code: { type: 'text', label: 'Code' } } }, primaryKey: ['code'] },
-  '订单表': { definition: { label: '订单表', external: { remoteName: '订单表' }, fields: { order_no: { type: 'number', label: 'Order No', scale: 0 } } }, primaryKey: ['order_no'] },
+  '订单表': { definition: { label: '订单表', external: { remoteName: '订单表' }, fields: { order_no: { type: 'number', label: 'Order No' } } }, primaryKey: ['order_no'], digits: { order_no: { scale: 0 } } },
   'Sales.Customers': {
     definition: {
       label: 'Customers', external: { remoteSchema: 'Sales', remoteName: 'Customers', columnMap: { CustomerId: 'customer_id', UpdatedAt: 'updated_at' } },
-      fields: { customer_id: { type: 'number', label: 'Customer Id', scale: 0 }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      fields: { customer_id: { type: 'number', label: 'Customer Id' }, updated_at: { type: 'datetime', label: 'Updated At' } },
     },
-    primaryKey: ['customer_id'],
+    primaryKey: ['customer_id'], digits: { customer_id: { scale: 0 } },
   },
 };
 vi.mock('@object-ui/auth', async (importOriginal) => ({

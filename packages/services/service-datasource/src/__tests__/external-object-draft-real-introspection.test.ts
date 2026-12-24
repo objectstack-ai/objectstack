@@ -107,7 +107,7 @@ describe('generateObjectDraft, driven off a real SqlDriver.introspectSchema()', 
     expect(draft.definition.fields).toEqual({
       id: { type: 'text', label: 'Id' },
       name: { type: 'text', label: 'Name' },
-      age: { type: 'number', label: 'Age', scale: 0 },
+      age: { type: 'number', label: 'Age' },
     });
 
     // The key survives as a comment and NOWHERE else. `fields.<f>.primaryKey`

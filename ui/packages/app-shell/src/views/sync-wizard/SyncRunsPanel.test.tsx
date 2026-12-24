@@ -7,7 +7,7 @@ import '@objectstack/lint';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const state = vi.hoisted(() => ({
   runs: [] as unknown[],
@@ -51,6 +51,8 @@ import { t, tFormat } from '../metadata-admin/i18n';
 import { SyncRunsPanel } from './SyncRunsPanel';
 
 const L = 'en-US' as const;
+/** The panel's own interval. */
+const RUNNING_POLL_MS = 3000;
 const run = (over: Record<string, unknown> = {}) => ({
   id: 'r1', status: 'completed', started_at: '2026-12-23T10:00:00Z', ended_at: '2026-12-23T10:00:02Z', source: 'orders_source', datasource: 'erp',
   read_count: 48, created_count: 40, updated_count: 8, refused_count: 0, marked_deleted_count: 0, failure: null, failure_reason: null, ...over,
@@ -134,4 +136,27 @@ it('runs that cannot be read are not shown as none', async () => {
   state.runsStatus = 500;
   render(<SyncRunsPanel objectName="orders" locale={L} />);
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(t('engine.studio.sync.loadFailed', L)));
+});
+
+it('reads a running sync again after a read that failed', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const reads = () => state.asked.filter((a) => a.includes('sys_sync_run')).length;
+    state.runs = [run({ status: 'running', ended_at: null })];
+    render(<SyncRunsPanel objectName="orders" locale={L} />);
+    await pass(0);
+    expect(screen.getByRole('button', { name: t('engine.studio.sync.runNow', L) })).toBeDisabled();
+    state.runsStatus = 500;
+    await pass(RUNNING_POLL_MS);
+    await pass(RUNNING_POLL_MS);
+    expect(reads()).toBe(3);
+    state.runsStatus = 200;
+    state.runs = [run()];
+    await pass(RUNNING_POLL_MS);
+    expect(screen.getByRole('button', { name: t('engine.studio.sync.runNow', L) })).toBeEnabled();
+    // Nothing runs any more, so nothing is read again.
+    await pass(RUNNING_POLL_MS * 3);
+    expect(reads()).toBe(4);
+  } finally { vi.useRealTimers(); }
 });

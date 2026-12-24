@@ -7,6 +7,8 @@
  * without a server; the server stays the judge of each item.
  */
 
+import type { ObjectDraft } from '@objectstack/spec/contracts';
+
 /** A remote column as the object draft types it. */
 export interface SourceColumn {
   /** The column as the draft names it: a field name. */
@@ -71,10 +73,10 @@ export const canBeChange = (c: SourceColumn) => c.type === 'datetime' || c.type 
 const canBeDeleted = (c: SourceColumn) => c.type === 'boolean' || c.type === 'number' || canBeChange(c);
 export const canBeSteady = (c: SourceColumn) => isExact(c) || canBeChange(c);
 
-/** The columns of an object draft (`POST /datasources/:name/object-draft`). */
+/** The columns of an object draft (`POST /datasources/:name/object-draft`), with what it says of them beside its fields. */
 export function draftColumns(
-  fields: Record<string, { type: string; label?: string; precision?: number; scale?: number }>, columnMap: Record<string, string> = {},
-  lowest: Record<string, number> = {},
+  fields: Record<string, { type: string; label?: string }>, columnMap: Record<string, string> = {},
+  { digits = {}, lowest = {} }: Pick<ObjectDraft, 'digits' | 'lowest'> = {},
 ): SourceColumn[] {
   const remote = new Map(Object.entries(columnMap).map(([name, field]) => [field, name]));
   return Object.entries(fields).map(([column, f]) => ({
@@ -82,8 +84,7 @@ export function draftColumns(
     remote: remote.get(column) ?? column,
     type: f.type,
     label: f.label ?? column,
-    ...(f.precision === undefined ? {} : { precision: f.precision }),
-    ...(f.scale === undefined ? {} : { scale: f.scale }),
+    ...digits[column],
     ...(lowest[column] === undefined ? {} : { lowest: lowest[column] }),
   }));
 }
