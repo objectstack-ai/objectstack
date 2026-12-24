@@ -7,7 +7,8 @@
  * reaches them, and a change to the original's set does not.
  *
  * Also the neighbours of that rule: a position whose name a duplicate keeps is
- * left as it was, two names that would become one refuse that one position, and
+ * left as it was, two names that would become one refuse that one position, what
+ * names a set the duplicate could not copy is not copied either, and
  * an import under another namespace rewrites the sets of both positions.
  *
  * Each case makes its own packages, so none depends on another's.
@@ -121,6 +122,34 @@ describe('duplicating a package with positions', () => {
         expect(answer).toMatchObject({ success: false, failedCount: 1 });
         expect(answer.failed).toEqual([expect.objectContaining({ type: 'position', name: 'dps_e_both' })]);
         expect(await setsOf('dps_f', 'dps_f_lead')).toEqual(['dps_f_set']);
+    }, CASE_LIMIT);
+
+    it('what names a set the duplicate could not copy is taken back, and nothing else is', async () => {
+        const source = await packageWith('dps_i', { dps_i_free: {} }, { dps_i_plain: ['dps_i_free', 'member_default'], dps_i_guest: ['dps_j_set'] });
+        const saveDelegate = (name: string, assignablePermissionSets: string[]) => ok('PUT', `/meta/permission/${name}?package=${source}`, {
+            name, label: name, objects: {}, adminScope: { businessUnit: 'emea', assignablePermissionSets },
+        });
+        const savePosition = (name: string, set: string) => ok('PUT', `/meta/position/${name}?package=${source}`, { name, label: name, permissionSets: [set] });
+        // This set is refused: two names of its allowlist would become one.
+        await saveDelegate('dps_i_set', ['dps_i_free', 'dps_j_free']);
+        await savePosition('dps_i_lead', 'dps_i_set');
+        // A set that lets a delegate hand that one out goes with it, and so does the position that names this set.
+        await saveDelegate('dps_i_delegate', ['dps_i_set']);
+        await savePosition('dps_i_chief', 'dps_i_delegate');
+
+        const answer = await duplicate(source, 'dps_j');
+        expect(answer.failed.map((f: any) => `${f.type}/${f.name}`).sort()).toEqual([
+            'permission/dps_i_delegate', 'permission/dps_i_set', 'position/dps_i_chief', 'position/dps_i_lead',
+        ]);
+        const why = (name: string) => answer.failed.find((f: any) => f.name === name).error;
+        expect(why('dps_i_lead')).toContain("names permission set 'dps_j_set' at `permissionSets[0]`");
+        expect(why('dps_i_lead')).toContain('fix that permission set, then copy again');
+        expect(why('dps_i_chief')).toContain("the copy of permission set 'dps_i_delegate' was withdrawn");
+        for (const name of ['dps_j_lead', 'dps_j_chief']) {
+            expect((await send(admin, 'GET', `/meta/position/${name}?package=${idOf('dps_j')}`)).status, name).toBe(404);
+        }
+        expect(await setsOf('dps_j', 'dps_j_plain')).toEqual(['dps_j_free', 'member_default']);
+        expect(await setsOf('dps_j', 'dps_j_guest'), 'the source named that set itself').toEqual(['dps_j_set']);
     }, CASE_LIMIT);
 
     it('an import under another namespace rewrites the sets of every position', async () => {

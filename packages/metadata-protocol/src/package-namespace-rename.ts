@@ -352,6 +352,31 @@ export function flowReferencesOf(item: unknown): FlowReference[] {
 }
 
 /**
+ * [#44489] Every permission set an item of `type` names at a site its schema
+ * declares ({@link DECLARED_REFERENCE_PROPERTIES}), and where: a position's
+ * `permissionSets`, a delegate's allowlist, a book's audience. Pure; names are
+ * reported as spelled, whatever sets exist. `duplicatePackage` reads it on each
+ * source body to take back a copy that names a set the copy did not write.
+ */
+export function permissionSetReferencesOf(type: string, item: unknown): Array<{ set: string; at: string }> {
+    const targets = REFERENCE_PROPERTY_TARGETS_BY_TYPE.get(pluralToSingular(String(type)));
+    const out: Array<{ set: string; at: string }> = [];
+    const walk = (v: unknown, named: boolean, at: string): void => {
+        if (typeof v === 'string') {
+            if (named) out.push({ set: v, at });
+        } else if (Array.isArray(v)) {
+            v.forEach((element, i) => walk(element, named, `${at}[${i}]`));
+        } else if (v && typeof v === 'object') {
+            for (const [k, val] of Object.entries(v)) {
+                walk(val, DECLARED_REFERENCE_PROPERTIES.has(k) && targets?.get(k) === 'permission', at ? `${at}.${k}` : k);
+            }
+        }
+    };
+    if (targets) walk(item, false, '');
+    return out;
+}
+
+/**
  * [#35157] The keys a body names capabilities under: a permission set GRANTS
  * them (`systemPermissions`) and a resource REQUIRES them
  * (`requiredPermissions` — on an object, a field, an app and its navigation, an

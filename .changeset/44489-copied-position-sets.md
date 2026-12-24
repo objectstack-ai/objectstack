@@ -14,6 +14,7 @@ A duplicated package's position kept naming the original package's permission se
 - **An unmanaged install under another namespace** (`targetNamespace`) rewrites the sets of every position.
 - **A delegate's allowlist** (`adminScope.assignablePermissionSets`) **and a book's `audience.permissionSet`** follow the copied set the same way, in both.
 - A position, a permission set or a book whose name a duplicate keeps goes on naming the sets it named.
+- A duplicate that could not copy a permission set does not copy what names that set either: the position, set or book is listed under `failed` with the reason, and the rest is copied. A flow's callers are treated the same way today.
 - A platform set, a set of another package and a set the copy does not rename keep their names everywhere.
 - **What uses a permission set** (`GET /meta/permission/:name/references`) now lists the positions, the allowlists and the books that name it.
 
