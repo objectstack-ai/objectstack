@@ -1660,11 +1660,11 @@ export interface ISecurityService {
    * operation asked (a caller that resolves no permission set holds none, the
    * ADR-0056 D2 deny baseline). For an on-behalf-of caller, ADR-0090 D10 also
    * asks the delegator: they must resolve, hold the same capabilities and
-   * grant, and, where organizations are walled, be a member of the one the
-   * write runs in. With `data` (the caller's raw payload, one row or an
-   * array) it also asks the field-level write gate over the keys that payload
-   * names and, when the context names a user, the ADR-0123 D2 organization
-   * wall; without `data` neither is asked.
+   * grant, and, when the write runs in an organization, be a member of it.
+   * With `data` (the caller's raw payload, one row or an array) it also asks
+   * the field-level write gate over the keys that payload names and, when the
+   * context names a user, the ADR-0123 D2 organization wall; without `data`
+   * neither is asked.
    *
    * It is handed no stored row, so it says nothing about which records the
    * caller may change: row-level and post-image rules, controlled-by-parent,
