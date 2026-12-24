@@ -20,15 +20,17 @@
  *
  * ## PostgreSQL
  *
- * In a transaction the setting is `SET LOCAL`, which ends with it. It is sent
- * again only when the one in force would end the wait too far from the limit,
- * so a body of many quick statements pays for one. Outside a transaction it is
- * set before a statement that can wait for a row and taken back after it. ⚠️ A
- * pooler in transaction mode may run those two on different sessions.
+ * In a transaction the setting is `SET LOCAL`, which ends with it. It goes out
+ * before the first statement that can wait for a row, and again only when the
+ * one in force would end the wait too far from the limit, so a body of many
+ * quick statements pays for one. Outside a transaction it is set before each
+ * such statement and taken back after it. ⚠️ A pooler in transaction mode may
+ * run those two on different sessions.
  *
  * A `lock_timeout` that the administrator set stays in force where it is
- * shorter. PostgreSQL counts the time for each lock, so a statement that waits
- * for several, one after another, can still pass the limit.
+ * shorter, and a transaction that sets its own keeps it. PostgreSQL counts the
+ * time for each lock, so a statement that waits for several, one after another,
+ * can still pass the limit.
  *
  * ## MySQL
  *
@@ -59,7 +61,7 @@ interface Around {
 /** Decides for one connection, at the moment a statement goes out. */
 type Plan = (sql: string, limit: number | undefined) => Around | undefined;
 
-const CAN_WAIT_FOR_A_ROW = /^\s*\(*\s*(insert|update|delete|replace|with|merge)\b|\bfor\s+(no\s+key\s+)?update\b|\bfor\s+(key\s+)?share\b|\block\s+in\s+share\s+mode\b/i;
+const CAN_WAIT_FOR_A_ROW = /^\s*\(*\s*(insert|update|delete|replace|with|merge|lock)\b|\bfor\s+(no\s+key\s+)?update\b|\bfor\s+(key\s+)?share\b|\block\s+in\s+share\s+mode\b/i;
 
 /** How long a lock may be waited for, or `undefined` for as long as the database allows. */
 function waitLeft(limit: number | undefined): number | undefined {
@@ -69,6 +71,8 @@ function waitLeft(limit: number | undefined): number | undefined {
 
 function postgresPlan(): Plan {
   let inTransaction = false;
+  /** This transaction set a `lock_timeout` itself. */
+  let theirs = false;
   /** The wait this transaction was given, in milliseconds: `NaN` if a refusal or a savepoint made it unknown. */
   let inForce: number | undefined;
   /** The session's own `lock_timeout`, read with the first setting; `0` is none. */
@@ -91,15 +95,20 @@ function postgresPlan(): Plan {
       if (control[4]) inForce = inForce === undefined ? undefined : Number.NaN;
       else {
         inTransaction = /^(begin|start)/i.test(control[1]);
+        theirs = false;
         inForce = undefined;
       }
       return undefined;
     }
-    // These wait for nothing, and an isolation level must come before the first query.
-    if (/^\s*(set|show|savepoint|release)\b/i.test(sql)) return undefined;
+    // A read pays for nothing, and an isolation level still comes before the first query.
+    if (!CAN_WAIT_FOR_A_ROW.test(sql)) {
+      theirs ||= inTransaction && sql.includes('lock_timeout');
+      return undefined;
+    }
+    if (theirs) return undefined;
     const ms = waitLeft(limit);
     if (!inTransaction) {
-      if (ms === undefined || !CAN_WAIT_FOR_A_ROW.test(sql)) return undefined;
+      if (ms === undefined) return undefined;
       return { before: set(ms, false), settled: (_error, result) => readOwn(result), after: 'reset lock_timeout' };
     }
     if (ms === undefined) {

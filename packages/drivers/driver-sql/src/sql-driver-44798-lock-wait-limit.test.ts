@@ -191,6 +191,17 @@ describe('what goes to the server, statement by statement (#44798)', () => {
     expect(sent).toEqual(['select 1', 'BEGIN;', 'set transaction isolation level serializable', 'select * from t']);
   });
 
+  it('leaves a transaction the lock_timeout it set itself, and the next one none', async () => {
+    const { sent, run } = await connect('postgres');
+    const own = ['BEGIN;', `select set_config('lock_timeout', '5000ms', true)`, 'update one', 'COMMIT;'];
+    await runWithLockWaitLimit(Date.now() + 60_000, async () => {
+      for (const sql of [...own, 'BEGIN;', 'update two']) await run(sql);
+    });
+    expect(sent.slice(0, 5)).toEqual([...own, 'BEGIN;']);
+    expect(sent[5]).toContain('lock_timeout');
+    expect(sent[6]).toBe('update two');
+  });
+
   it('gives a MySQL session its own setting back before the next statement without a limit', async () => {
     const { sent, run } = await connect('mysql');
     await runWithLockWaitLimit(Date.now() + 10_000, async () => {
