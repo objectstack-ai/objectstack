@@ -470,7 +470,7 @@ Full command reference in the [CLI documentation](/docs/deployment/cli).
 ## Upgrading to 18.0
 
 18.0 refuses to serve an existing database until an operator step has run on
-it. [ADR-0131](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0131-total-organization-ownership-no-null-organization-id.md)
+it. 18.0
 makes organization ownership total, and the rows a 17.x database holds have to
 be given their owners before an 18.0 server serves them. That is the
 **organization-ownership ceremony**, `os migrate organization-ownership`.
@@ -629,8 +629,8 @@ The v17 and v18 lines are broken out per release. Each v17 minor shipped
 breaking changes under the repo's launch-window convention — which ships a
 breaking change as `minor` rather than `major`, so the version number is not the
 migration signal and the changelog entry is. The v18 line after 18.0.0 grades
-by the metadata protocol instead
-([#25105](https://github.com/objectstack-ai/objectstack/issues/25105)): a
+by the metadata protocol instead:
+a
 protocol change takes `minor` and every other change takes `patch`, so an 18.x
 patch can carry a breaking change to a REST door, a boot or a CLI exit code. Earlier majors' release pages carry
 one checklist per major, which is what those rows link to.
@@ -655,11 +655,11 @@ jq '.release | {fromVersion, toVersion,
 
 `added` and `removed` are the public exports that arrived and left, each one
 named — `"./ai: AgentSchema (const)"`, the entry point followed by the export
-and its kind. `converted` and `migrated` are the ADR-0087 conversions and
+and its kind. `converted` and `migrated` are the conversions and
 semantic migrations first registered in that release. The same file's
 `perMajor` records are unchanged and still answer the major-boundary question,
 and so does `aggregate` — for its `converted` and `migrated`, which are derived
-from the ADR-0087 registries across the whole `from` → `to` range.
+from the migration registries across the whole `from` → `to` range.
 
 ⛔ **But not for `aggregate.added` / `aggregate.removed`.** Those come from the
 same one-release export diff as the section above, not from the major range the
@@ -711,11 +711,11 @@ export surface and says nothing about the accept-sets behind it — the release
 checklist above is still the record for those.
 
 **And it does not report withdrawals.** All four arrays report what a release
-**added**: `converted` and `migrated` list the ADR-0087 ids *first registered*
+**added**: `converted` and `migrated` list the ids *first registered*
 in it. An id that **left** the published chain between the two releases is in
 none of them — `converted: []` means "this release registered none", never
-"none was withdrawn". ADR-0087 D4 names these four arrays and this section
-carries exactly those four; to see a withdrawal, compare the `aggregate`
+"none was withdrawn". This section
+carries exactly those four arrays; to see a withdrawal, compare the `aggregate`
 records of the two installed manifests (`.aggregate.converted[].conversionId`
 and `.aggregate.migrated[].migrationId`) — an id present in the older one and
 absent from the newer one was withdrawn.

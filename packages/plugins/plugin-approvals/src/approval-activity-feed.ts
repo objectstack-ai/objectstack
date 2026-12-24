@@ -17,7 +17,8 @@
  * the row (`object_name` + `record_id`, the request's pointer pair). For each
  * row of a kind in {@link APPROVAL_ACTIVITY_STEPS} — `submit`, `approve`,
  * `reject`, `recall`, `revise` (sent back for revision), `resubmit`,
- * `cancel` and [ADR-0019 amendment R5, #40399] `restore` (the record put
+ * `cancel`, `reassign` (a pending step handed to someone else, 「审批已由 A
+ * 转给 B」, see below) and [ADR-0019 amendment R5, #40399] `restore` (the record put
  * back to its values before submission, 「已恢复为提交前的值」; where it put back
  * no field, that none was; where the write was refused, that the values were
  * not put back, with the platform's cause in its own line where the cause
@@ -90,6 +91,20 @@
  * metadata with no `restored_fields`. A refused entry and an `unchanged` one
  * name no field.
  *
+ * ## A hand-off
+ *
+ * A `reassign` row's entry names its parties by display name, never by id
+ * ({@link handoffOf}): the slot handed over (`reassign_from`) and the slot it
+ * went to (`reassign_to`), a person by their account's name and a position by
+ * its name, and who moved it (`actor_id`) when the slot they took on the
+ * request (`acted_as`) is not the slot handed over: an administrator, or an
+ * approver moving a position's slot. The labels ride in the metadata (`from_label`, `to_label`,
+ * `by_label`), so a reader's line is re-composed from them; a slot that names
+ * no person also keeps its address (`from_slot`, `to_slot`), so a reader with
+ * a locale reads a position by its label in that locale. A person's address
+ * (an id) is never stored on the entry. The parties are named as the
+ * decision log records them, as the approvals tab names them for the same row.
+ *
  * ## Who reads it
  *
  * The card's rule: an approval entry is read by the same users who can read
@@ -133,6 +148,7 @@ import { APPROVAL_REQUEST_OBJECT, type MiddlewareEngine } from './payload-redact
 import { REQUEST_READ_OPS, type RequestVisibilitySource } from './request-read-gate.js';
 import { fieldListOf, resolveReadableSnapshotFields, type FieldVisibilitySource } from './payload-redaction.js';
 import { approvalMessageKey, interpolate } from './approval-notification-text.js';
+import { addressedPosition, isPlatformAdminAddress } from './approver-address.js';
 import {
   flowNameOfProcess,
   metaLabelTranslation,
@@ -200,12 +216,30 @@ export interface ApprovalActivityStep {
    * the separator their labels are joined by: drawn per reader, never stored.
    */
   named?: { line: ApprovalMessageId; separator: ApprovalMessageId };
+  /**
+   * The lines of a hand-off (`reassign`) naming its parties
+   * ({@link ApprovalActivityParties}), each with its twin naming the step:
+   * `fromTo` both slots, `fromToBy` both and who moved it, `to` the new slot
+   * alone. With no party named, the step's own `line` / `stepped`.
+   */
+  handoff?: Readonly<Record<'fromTo' | 'fromToBy' | 'to', { line: ApprovalMessageId; stepped: ApprovalMessageId }>>;
+}
+
+/**
+ * The parties a hand-off entry names, by display name, never an id: `from`
+ * the slot handed over, `to` the slot it went to, `by` who moved it when that
+ * is not the holder of `from`. A party with no name is `null`.
+ */
+export interface ApprovalActivityParties {
+  from?: string | null;
+  to?: string | null;
+  by?: string | null;
 }
 
 /**
  * The approval steps the stream shows, each with the catalog sentence its
  * entry is written with (`translations/messages.ts`). A kind not listed (a
- * reminder, a reassignment, a thread comment, …) writes no entry.
+ * reminder, a thread comment, …) writes no entry.
  */
 export const APPROVAL_ACTIVITY_STEPS: Readonly<Partial<Record<ApprovalActionKind, ApprovalActivityStep>>> = Object.freeze({
   submit: { line: 'approvalActivitySubmitted' },
@@ -221,6 +255,17 @@ export const APPROVAL_ACTIVITY_STEPS: Readonly<Partial<Record<ApprovalActionKind
   // reader (`named`).
   // [#40399] An outcome that put back no field is not drawn as restored, and
   // each platform cause of a refusal has its own line.
+  // A pending step handed to someone else: 「审批已由 A 转给 B」, by display
+  // names, and who moved it when that is not A (`handoff`).
+  reassign: {
+    line: 'approvalActivityReassigned',
+    stepped: 'approvalActivityReassignedStep',
+    handoff: {
+      fromTo: { line: 'approvalActivityReassignedFromTo', stepped: 'approvalActivityReassignedFromToStep' },
+      fromToBy: { line: 'approvalActivityReassignedFromToBy', stepped: 'approvalActivityReassignedFromToByStep' },
+      to: { line: 'approvalActivityReassignedTo', stepped: 'approvalActivityReassignedToStep' },
+    },
+  },
   restore: {
     line: 'approvalActivityRestored',
     named: { line: 'approvalActivityRestoredFields', separator: 'approvalActivityRestoredFieldSeparator' },
@@ -273,6 +318,7 @@ export function approvalActivityMessage(
   stepLabel: unknown,
   variant: boolean | ApprovalActivityVariant = false,
   fields?: string,
+  parties?: ApprovalActivityParties,
 ): { id: ApprovalMessageId; params: Record<string, string> } | null {
   const step = Object.prototype.hasOwnProperty.call(APPROVAL_ACTIVITY_STEPS, kind)
     ? APPROVAL_ACTIVITY_STEPS[kind as ApprovalActionKind]
@@ -286,7 +332,30 @@ export function approvalActivityMessage(
   const named = !which && step.named ? text(fields) : null;
   if (named && step.named) return { id: step.named.line, params: { fields: named } };
   const label = step.stepped ? text(stepLabel) : null;
+  const handoff = step.handoff ? handoffLine(step.handoff, parties) : undefined;
+  if (handoff) {
+    return label
+      ? { id: handoff.pair.stepped, params: { ...handoff.params, step: label } }
+      : { id: handoff.pair.line, params: handoff.params };
+  }
   return label && step.stepped ? { id: step.stepped, params: { step: label } } : { id: step.line, params: {} };
+}
+
+/**
+ * The hand-off line that names the parties known: both slots and who moved
+ * them, both slots, the new slot alone; `undefined` when the new slot has no
+ * name (the step's bare line). `by` is named only beside a named `from`.
+ */
+function handoffLine(
+  handoff: NonNullable<ApprovalActivityStep['handoff']>,
+  parties: ApprovalActivityParties | undefined,
+): { pair: { line: ApprovalMessageId; stepped: ApprovalMessageId }; params: Record<string, string> } | undefined {
+  const to = text(parties?.to);
+  if (!to) return undefined;
+  const from = text(parties?.from);
+  if (!from) return { pair: handoff.to, params: { to } };
+  const by = text(parties?.by);
+  return by ? { pair: handoff.fromToBy, params: { from, to, by } } : { pair: handoff.fromTo, params: { from, to } };
 }
 
 /** The summary an approval entry is written with: its catalog sentence in English ({@link approvalActivityMessage}). */
@@ -294,8 +363,9 @@ export function approvalActivitySummary(
   kind: string,
   stepLabel: unknown,
   variant: boolean | ApprovalActivityVariant = false,
+  parties?: ApprovalActivityParties,
 ): string | null {
-  const message = approvalActivityMessage(kind, stepLabel, variant);
+  const message = approvalActivityMessage(kind, stepLabel, variant, undefined, parties);
   return message ? interpolate(enMessages[message.id], message.params).slice(0, SUMMARY_MAX) : null;
 }
 
@@ -313,6 +383,7 @@ export function approvalActivityRow(
   action: Record<string, unknown>,
   actor: ApprovalActivityActor,
   flowName?: string | null,
+  handoff?: ApprovalActivityHandoff,
 ): Record<string, unknown> | null {
   const kind = text(action.action);
   const object = text(action.object_name);
@@ -321,7 +392,8 @@ export function approvalActivityRow(
   if (!kind || !object || !recordId || !requestId) return null;
   const variant = kind === 'restore' ? restoreActivityVariant(action) : undefined;
   const refused = variant !== undefined && variant !== 'unchanged';
-  const summary = approvalActivitySummary(kind, action.step_label, variant ?? false);
+  const parties = kind === REASSIGN_ACTION_KIND ? handoff?.parties : undefined;
+  const summary = approvalActivitySummary(kind, action.step_label, variant ?? false, parties);
   if (!summary) return null;
   const actorId = text(action.actor_id);
   const stepLabel = text(action.step_label);
@@ -345,7 +417,95 @@ export function approvalActivityRow(
       ...(variant ? { variant } : {}),
       ...(stepLabel ? { step_label: stepLabel } : {}),
       ...(flow && stepName ? { flow_name: flow, step_name: stepName } : {}),
+      ...(parties ? handoffMetadata(parties, handoff?.slots) : {}),
     }),
+  };
+}
+
+/** The decision log's `action` of a hand-off. */
+const REASSIGN_ACTION_KIND = 'reassign';
+
+/**
+ * What a hand-off entry is written with: its parties by display name, and the
+ * slots among them that name no person (a position, the platform
+ * administrators' slot), kept so a reader's line names them in the reader's
+ * language. A person's slot is never kept: it is an id or an address.
+ */
+export interface ApprovalActivityHandoff {
+  parties: ApprovalActivityParties;
+  slots?: { from?: string | null; to?: string | null };
+}
+
+/** The metadata members of a hand-off entry: each named party's label, and each non-person slot. */
+function handoffMetadata(
+  parties: ApprovalActivityParties,
+  slots: ApprovalActivityHandoff['slots'],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const from = text(parties.from);
+  const to = text(parties.to);
+  const by = from ? text(parties.by) : null;
+  if (from) out.from_label = from;
+  if (to) out.to_label = to;
+  if (by) out.by_label = by;
+  const fromSlot = from ? text(slots?.from) : null;
+  const toSlot = to ? text(slots?.to) : null;
+  if (fromSlot) out.from_slot = fromSlot;
+  if (toSlot) out.to_slot = toSlot;
+  return out;
+}
+
+/** A slot address that names no person: a `type:value` literal or the platform administrators' slot. */
+const namesNoPerson = (address: string): boolean => address.includes(':');
+
+/**
+ * The label a non-person slot is written with: the platform administrators'
+ * slot by what it is, a position by its name, any other `type:value` literal
+ * by its value. A reader with a locale reads the first two in their language
+ * ({@link localizeApprovalActivityRow}).
+ */
+function literalSlotLabel(address: string): string | null {
+  if (isPlatformAdminAddress(address)) return enMessages.approvalPlatformAdminSlotLabel;
+  const position = addressedPosition(address);
+  if (position !== undefined) return text(position);
+  return text(address.slice(address.indexOf(':') + 1));
+}
+
+/**
+ * The parties of a `reassign` row, by display name ({@link ApprovalActivityHandoff}):
+ * `reassign_from` / `reassign_to` are slot addresses (a user id, an e-mail
+ * address, a `type:value` literal), labelled as the approvals door labels a
+ * slot: a person by their account's name (`people`, keyed by the address; an
+ * e-mail address no account carries, by itself), a literal by
+ * {@link literalSlotLabel}; an id no account answers to has no name.
+ *
+ * `by` is `mover`, the display name of the person who moved it, named when
+ * the slot they took on the request (`acted_as`) is not the slot handed over:
+ * an administrator acting through the override holds none, an approver moving
+ * a position's slot holds their own. Who held a slot is a SLOT question, asked
+ * of `acted_as` and never of the person column (`approver-address-readers.test.ts`).
+ * The parties are named as the decision log records them, so an entry says
+ * what the approvals tab says for the same row.
+ */
+export function handoffOf(
+  action: Record<string, unknown>,
+  people: ReadonlyMap<string, string>,
+  mover: string | null,
+): ApprovalActivityHandoff {
+  const from = text(action.reassign_from);
+  const to = text(action.reassign_to);
+  const labelOf = (address: string | null): string | null => {
+    if (!address) return null;
+    if (namesNoPerson(address)) return literalSlotLabel(address);
+    return people.get(address) ?? (address.includes('@') ? address : null);
+  };
+  const heldByMover = from !== null && text(action.acted_as) === from;
+  return {
+    parties: { from: labelOf(from), to: labelOf(to), by: heldByMover ? null : text(mover) },
+    slots: {
+      from: from && namesNoPerson(from) ? from : null,
+      to: to && namesNoPerson(to) ? to : null,
+    },
   };
 }
 
@@ -409,6 +569,50 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
     }
   };
 
+  /**
+   * The people a hand-off names, keyed by the address it names them by: by
+   * account id, and an e-mail address by the account that carries it. Read
+   * under the system context, as the approvals door names the hand-off's
+   * parties; a read that fails names nobody (the entry is still written).
+   */
+  const peopleOf = async (addresses: readonly (string | null)[]): Promise<Map<string, string>> => {
+    const people = new Map<string, string>();
+    const persons = [...new Set(addresses.filter((a): a is string => !!a && !namesNoPerson(a)))];
+    if (persons.length === 0) return people;
+    const schema: any = (() => { try { return engine.getSchema?.('sys_user'); } catch { return undefined; } })();
+    const nameField = typeof schema?.nameField === 'string' && has('sys_user', schema.nameField)
+      ? schema.nameField
+      : has('sys_user', 'name') ? 'name' : null;
+    const emailField = has('sys_user', 'email') ? 'email' : null;
+    if (!nameField) return people;
+    const fields = ['id', nameField, ...(emailField ? [emailField] : [])];
+    const add = (key: string, row: any) => {
+      const name = text(row?.[nameField]);
+      if (name) people.set(key, name);
+    };
+    try {
+      const rows = await engine.find('sys_user', {
+        where: { id: persons.length === 1 ? persons[0] : { $in: persons } },
+        fields, limit: persons.length, context: { isSystem: true },
+      });
+      for (const row of Array.isArray(rows) ? rows : []) if (row?.id != null) add(String(row.id), row);
+      const emails = emailField ? persons.filter((a) => !people.has(a) && a.includes('@')) : [];
+      if (emails.length > 0) {
+        const byEmail = await engine.find('sys_user', {
+          where: { [emailField!]: emails.length === 1 ? emails[0] : { $in: emails } },
+          fields, limit: emails.length, context: { isSystem: true },
+        });
+        for (const row of Array.isArray(byEmail) ? byEmail : []) {
+          const email = text(row?.[emailField!]);
+          if (email) add(email, row);
+        }
+      }
+    } catch {
+      // Nobody is named from a read that failed: the line names whom it can.
+    }
+    return people;
+  };
+
   /** The flow a request runs (`process_name` without `flow:`), the key its step label is translated by. */
   const flowOf = async (requestId: unknown, transaction: unknown): Promise<string | null> => {
     if (requestId == null) return null;
@@ -437,11 +641,11 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
     const governed = text(action.object_name);
     if (!governed || objectMutesActivities(engine, governed)) return;
     const actorId = text(action.actor_id);
-    const row = approvalActivityRow(
-      action,
-      actorId ? await actorOf(actorId) : { name: null, avatarUrl: null },
-      await flowOf(action.request_id, ctx?.transaction),
-    );
+    const actor = actorId ? await actorOf(actorId) : { name: null, avatarUrl: null };
+    const handoff = text(action.action) === REASSIGN_ACTION_KIND
+      ? handoffOf(action, await peopleOf([text(action.reassign_from), text(action.reassign_to)]), actor.name)
+      : undefined;
+    const row = approvalActivityRow(action, actor, await flowOf(action.request_id, ctx?.transaction), handoff);
     if (!row) return;
     const organizationId = text(action.organization_id);
     if (organizationId && has(ACTIVITY_OBJECT, 'organization_id')) row.organization_id = organizationId;
@@ -671,10 +875,34 @@ export function localizeApprovalActivityRow(
   const separator = named && fields.length > 1
     ? labels.sentence(approvalMessageKey(named.separator), {}) ?? enMessages[named.separator]
     : '';
-  const message = approvalActivityMessage(kind, step, variant, fields.join(separator));
+  const message = approvalActivityMessage(kind, step, variant, fields.join(separator), handoffPartiesOf(metadata, labels));
   if (!message) return;
   const line = labels.sentence(approvalMessageKey(message.id), message.params);
   if (line) row.summary = line.slice(0, SUMMARY_MAX);
+}
+
+/**
+ * A hand-off entry's parties for `labels`' reader: each stored label, a
+ * non-person slot's in the reader's language where the pack holds it (a
+ * position's label, the platform administrators' slot). `undefined` for an
+ * entry that names none.
+ */
+function handoffPartiesOf(metadata: Record<string, unknown>, labels: ReaderLabels): ApprovalActivityParties | undefined {
+  if (metadata.action !== REASSIGN_ACTION_KIND) return undefined;
+  const slotLabel = (slot: unknown): string | undefined => {
+    const address = text(slot);
+    if (!address) return undefined;
+    if (isPlatformAdminAddress(address)) {
+      return labels.sentence(approvalMessageKey('approvalPlatformAdminSlotLabel'), {}) ?? undefined;
+    }
+    const position = addressedPosition(address);
+    return position !== undefined ? labels.positionLabel(position) : undefined;
+  };
+  return {
+    from: slotLabel(metadata.from_slot) ?? text(metadata.from_label),
+    to: slotLabel(metadata.to_slot) ?? text(metadata.to_label),
+    by: text(metadata.by_label),
+  };
 }
 
 /** One field of an object's served definition, `undefined` when it serves none by that name. */
