@@ -34,6 +34,11 @@ export type ConnectorPullRefusalReason =
     | 'connector_provider_unsupported'
     | 'connector_action_unknown'
     | 'upsert_key_empty'
+    /**
+     * [ADR-0153 D4] The mapping writes in a mode this source cannot be pulled
+     * in: a source that reads the same rows again writes in `upsert` only.
+     */
+    | 'write_mode_unhonourable'
     | 'unsupported_transform'
     | 'watermark_field_unmapped'
     | 'input_query_not_object'
@@ -77,6 +82,8 @@ export type ConnectorPullRefusalReason =
     | 'watermark_start_invalid'
     // [ADR-0153 D1, D2, D8] The datasource source's binding, judged before the
     // first read (`./datasource-pull.ts`): the build's tokens where it has one.
+    // `job_organization_missing` is a connector source's too, under a walled
+    // posture (`./sync-organization-wall.ts`).
     | 'source_key_missing'
     | 'source_binding_invalid'
     | 'source_organization_scope_unstated'

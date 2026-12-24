@@ -13,7 +13,6 @@ import {
   ExpressionEvaluator,
   isObjectUIError,
   type ObjectUIError,
-  ERROR_CODES,
   debugLog,
   debugTime,
   debugTimeEnd,
@@ -45,6 +44,7 @@ import { reportUnevaluatedExpressions } from './utils/unevaluatedExpression.js';
 import { reportDroppedPropsBag, reportRefusedPropsPredicate } from './utils/propsBagDiagnostic.js';
 import { reportRefusedDataPropSpread } from './utils/refusedDataPropDiagnostic.js';
 import { isChunkFetchError } from './chunkFetchError.js';
+import { UnknownComponentPanel } from './UnknownComponentPanel.js';
 import { expressionBindableTextKeysFor } from '@objectstack/spec/browser-safe';
 import {
   reportUnresolvableVisibilityPredicate,
@@ -2401,30 +2401,15 @@ export const SchemaRenderer: ForwardRefExoticComponent<
     }
 
     debugLog('schema', 'Component not found in registry', { type: evaluatedSchema.type });
-    const errorInfo = ERROR_CODES['OBJUI-001'];
     // objectui#5247 — the lookup above still missed and this node still fails.
-    // The suggestion only names the spelling that would have resolved.
-    const caseSuggestion = suggestTypeByCase(evaluatedSchema.type);
+    // The suggestion only names the spelling that would have resolved. Who is
+    // told what: `UnknownComponentPanel`.
     return (
-      <div className="p-4 border border-red-500 rounded text-red-500 bg-red-50 my-2" role="alert">
-        <p className="font-medium">
-          Unknown component type: <strong>{evaluatedSchema.type}</strong>
-          {caseSuggestion !== undefined ? (
-            <>
-              {" — did you mean '"}
-              <strong>{caseSuggestion}</strong>
-              {"'?"}
-            </>
-          ) : null}
-        </p>
-        {lazyError && (
-          <p className="text-xs mt-1">Failed to load plugin: {lazyError.message}</p>
-        )}
-        {(globalThis as any).process?.env?.NODE_ENV !== 'production' && (
-          <p className="text-xs mt-1">💡 {errorInfo.suggestion} (OBJUI-001)</p>
-        )}
-        <pre className="text-xs mt-2 overflow-auto">{JSON.stringify(evaluatedSchema, null, 2)}</pre>
-      </div>
+      <UnknownComponentPanel
+        schema={evaluatedSchema}
+        caseSuggestion={suggestTypeByCase(evaluatedSchema.type)}
+        loadError={lazyError}
+      />
     );
   }
 

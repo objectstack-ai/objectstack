@@ -264,7 +264,7 @@ import {
   CLAIM_ATTEMPTS, LostTransitionClaim, REQUEST_ID_PREFIX, claimTransition, recordClaimedAction, retriedDoor,
   type TransitionClaim, type TransitionHost,
 } from './approval-service/request-transition.js';
-import { attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
+import { askedToSendBack, attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
 import { BranchMissingError, WAITING_REQUEST_FLOW } from './approval-service/decision-branch.js';
 import {
   type ApprovalJudgement,
@@ -5970,7 +5970,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The next round only exists if the resume lands, so a run that is already
     // gone fails the resubmit outright rather than recording a round that can
     // never open (#4420).
-    await this.runs.assertRunResumable(runId, requestId);
+    await this.runs.assertRunResumable(runId, requestId, 'resubmit');
     const windows = await this.runs.reviseWindowsOf(raw);
     await this.runs.assertRunWaitsOn(runId, requestId, 'resubmit', windows);
     // Rule: a resubmit is taken only when the revise window has a branch for it.
@@ -8001,8 +8001,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         }
         if (!status || !TERMINAL_RUN_STATUSES.has(status)) continue;
 
-        await this.abandonForDeadRun(raw, runId, status);
-        released++;
+        if (await this.abandonForDeadRun(raw, runId, status)) released++;
       } catch (err: any) {
         // One bad row never stops the sweep (mirrors runEscalations).
         this.logger?.warn?.('[approvals] dead-run release failed for request', {
@@ -8026,7 +8025,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       },
       goneBefore: this.runsGoneBefore,
       overdue: (raw) => this.clock.now().getTime() - new Date(raw.updated_at ?? raw.created_at).getTime() >= RECONCILER_AGE_BOUND_MS,
-      latestRequestIdOfRun: (runId) => this.latestRequestIdOfRun(runId),
+      superseded: async (raw) => (await supersededReturnedIds(this.engine, [raw])).has(String(raw.id)),
       resubmitted: async (requestId) => {
         const rows = await this.engine.find('sys_approval_action', {
           where: { request_id: requestId, action: 'resubmit' }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
@@ -8085,17 +8084,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       fields: ['id'], orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
     });
     return Array.isArray(newest) && String(newest[0]?.id ?? '') === String(raw.id);
-  }
-
-  /** [#40803] The id of the newest request `runId` opened, read as the system; `undefined` for none. */
-  private async latestRequestIdOfRun(runId: string): Promise<string | undefined> {
-    // SortNode's key is `order` (spec/data/query.zod.ts), as in `assertLatestForRun`.
-    const rows = await this.engine.find('sys_approval_request', {
-      where: { flow_run_id: runId }, fields: ['id'],
-      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
-    });
-    const latest = Array.isArray(rows) ? rows[0] : undefined;
-    return latest?.id != null ? String(latest.id) : undefined;
   }
 
   /**
@@ -8159,8 +8147,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * [#43144] What another approval on the record since holds is left to it
    * ({@link leftToOtherApprovals}); the request is closed the same way.
+   *
+   * [#43127] Answers whether it closed the request: `false` where another
+   * action moved it first, and nothing was written.
    */
-  private async abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void> {
+  private async abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<boolean> {
     const org = raw.organization_id ?? null;
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const now = this.clock.now().toISOString();
@@ -8185,7 +8176,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       this.logger?.info?.('[approvals] a request of an ended run was moved by another action first; it was not closed here', {
         request: raw.id, run: runId, runStatus,
       });
-      return;
+      return false;
     }
     await recordClaimedAction(this.transitions, claim, { kind: 'recall', actorId: null }, async () =>
       this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
@@ -8229,6 +8220,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       request: raw.id, run: runId, runStatus, object: raw.object_name, record: raw.record_id,
       ...(left.open ? { valuesLeftToAnotherApproval: true } : {}),
     });
+    return true;
   }
 
   /**
@@ -8364,15 +8356,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   closeReturnedForEndedRun(input: {
     runId: string; runStatus: EndedRunStatus;
-  }): Promise<Exclude<EndedRunCloseAnswer, 'other-run'>> {
+  }): Promise<Extract<EndedRunCloseAnswer, 'closed-now' | 'moved' | 'none'>> {
     return closeReturnedRequestForEndedRun({
-      readLatestRequestOfRun: async (runId) => {
-        const id = await this.latestRequestIdOfRun(runId);
-        if (!id) return undefined;
+      readRequestsInReviseWindow: async (runId) => {
         const rows = await this.engine.find('sys_approval_request', {
-          where: { id }, limit: 1, context: SYSTEM_CTX,
+          where: { flow_run_id: runId, status: 'returned' }, limit: 500, context: SYSTEM_CTX,
         });
-        return Array.isArray(rows) ? rows[0] : undefined;
+        const returned: any[] = Array.isArray(rows) ? rows : [];
+        const superseded = await supersededReturnedIds(this.engine, returned);
+        return returned.filter((raw) => !superseded.has(String(raw.id)));
       },
       abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
     }, input);
@@ -8676,12 +8668,42 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * have ended the request already, and its approvers are not listed again.
    */
   private async syncMovedSlate(requestId: string, org: string | null, now: string): Promise<void> {
+    let stored = await this.storedSlate(requestId);
+    for (let attempt = 1; ; attempt++) {
+      await this.syncApproverIndex(requestId, stored.slate, org, now, stored.platformSlotOpened);
+      // [#43127] A door that moved the slate between that read and that write
+      // may have written its index first: the older slate then stands in it. So
+      // the slate is read once more, and written again when it moved.
+      let latest: typeof stored;
+      try {
+        latest = await this.storedSlate(requestId);
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] could not read a request again after its approvers were listed; if they changed meanwhile, the inbox lists the earlier ones until the next change', {
+          request: requestId, error: err?.message ?? String(err),
+        });
+        return;
+      }
+      if (latest.slate.join() === stored.slate.join() && latest.platformSlotOpened === stored.platformSlotOpened) return;
+      if (attempt >= CLAIM_ATTEMPTS) {
+        this.logger?.warn?.('[approvals] the approvers of a request kept changing while they were listed; the inbox may list earlier ones until the next change', {
+          request: requestId,
+        });
+        return;
+      }
+      stored = latest;
+    }
+  }
+
+  /** The approvers the request waits on as it reads now: none unless it is still `pending`. */
+  private async storedSlate(requestId: string): Promise<{ slate: string[]; platformSlotOpened: boolean }> {
     const rows = await this.engine.find('sys_approval_request', {
       where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
     });
     const row: any = Array.isArray(rows) ? rows[0] : undefined;
-    const slate = row?.status === 'pending' ? pendingSlateOf(row) : [];
-    await this.syncApproverIndex(requestId, slate, org, now, platformAdminSlotOpened(row?.node_config_json));
+    return {
+      slate: row?.status === 'pending' ? pendingSlateOf(row) : [],
+      platformSlotOpened: platformAdminSlotOpened(row?.node_config_json),
+    };
   }
 
   /**
@@ -9503,7 +9525,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
     const raws = Array.isArray(rows) ? rows : [];
     this.attachViewers(list, context, caller, raws, await supersededReturnedIds(this.engine, raws));
-    await attachCanSendBack(list, raws, (r, node) => this.runs.assertReviseEdge(r, node));
+    // [#43126] The runs behind the rows, read once for the page.
+    const page = await this.runs.readPage(askedToSendBack(list, raws));
+    await attachCanSendBack(list, raws, (r, node) => this.runs.assertReviseEdge(r, node, undefined, page));
     return list;
   }
 

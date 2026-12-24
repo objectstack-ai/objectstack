@@ -43,10 +43,12 @@
  *   keyboard does not cover the list until the user asks to type.
  */
 import { render, screen, fireEvent, waitFor, act, cleanup, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { Drawer, DrawerTitle, FocusedDrawerContent } from '@object-ui/components';
 import { LookupField } from './LookupField';
 
 const TARGET = 'crm_account';
@@ -179,5 +181,61 @@ describe('LookupField opens its candidate panel in a bottom drawer on a phone (o
     const drawer = await screen.findByTestId('lookup-drawer');
     await waitFor(() => expect(within(drawer).getAllByRole('option')).toHaveLength(25));
     expect(within(drawer).getByRole('combobox')).not.toHaveFocus();
+  });
+});
+
+/**
+ * The keyboard in an open drawer (objectstack#44179): it takes the focus
+ * itself, no field does; Tab and Shift+Tab stay inside; Escape gives the focus
+ * back to the button.
+ */
+async function holdsTheKeyboard(user: ReturnType<typeof userEvent.setup>, drawer: HTMLElement, button: HTMLElement) {
+  await waitFor(() => expect(drawer).toHaveFocus());
+  for (const shift of [true, false, false, false, true]) {
+    await user.tab({ shift });
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+  }
+  await user.keyboard('{Escape}');
+  expect(drawer).toHaveAttribute('data-state', 'closed');
+  // No animation runs here: the end of the slide out is what unmounts it.
+  const slideOut = Object.assign(new Event('animationend'), { animationName: getComputedStyle(drawer).animationName });
+  act(() => { drawer.dispatchEvent(slideOut); });
+  await waitFor(() => expect(button).toHaveFocus());
+}
+
+describe('the open drawer holds the keyboard (objectstack#44179)', () => {
+  const lookup = () => (
+    <LookupField field={field} value={undefined} onChange={vi.fn()} readonly={false} dataSource={makeDataSource(3, 3) as any} />
+  );
+  async function pressTrigger(user: ReturnType<typeof userEvent.setup>) {
+    const trigger = screen.getByTestId('lookup-trigger-account');
+    act(() => trigger.focus());
+    await user.keyboard('{Enter}');
+    const drawer = await screen.findByTestId('lookup-drawer');
+    await waitFor(() => expect(within(drawer).getAllByRole('option')).toHaveLength(3));
+    return { trigger, drawer };
+  }
+
+  it('it takes the focus, not its search box; Tab stays inside; Escape gives the focus back to the field', async () => {
+    const user = userEvent.setup();
+    render(<><button type="button">Before</button>{lookup()}<button type="button">After</button></>);
+    const { trigger, drawer } = await pressTrigger(user);
+    await holdsTheKeyboard(user, drawer, trigger);
+  });
+
+  it('in a form that is itself in a drawer: the same, and the form stays open', async () => {
+    const user = userEvent.setup();
+    render(
+      <Drawer defaultOpen>
+        <FocusedDrawerContent aria-describedby={undefined} data-testid="form-drawer">
+          <DrawerTitle>New deal</DrawerTitle>
+          {lookup()}
+        </FocusedDrawerContent>
+      </Drawer>,
+    );
+    await waitFor(() => expect(screen.getByTestId('form-drawer')).toHaveFocus());
+    const { trigger, drawer } = await pressTrigger(user);
+    await holdsTheKeyboard(user, drawer, trigger);
+    expect(screen.getByTestId('form-drawer')).toHaveAttribute('data-state', 'open');
   });
 });
