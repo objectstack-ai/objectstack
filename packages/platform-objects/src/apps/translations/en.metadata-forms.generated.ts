@@ -1769,7 +1769,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "Interface (list pages)",
-        description: "Interface mode (Airtable parity): the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view."
+        description: "Interface mode: the page defines its own data surface directly — columns, filters, visualizations and toolbar — no inheriting from a separate view."
       },
       advanced: {
         label: "Advanced",

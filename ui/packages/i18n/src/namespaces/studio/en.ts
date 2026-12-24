@@ -2101,7 +2101,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.createForm.page.name.label': 'Name',
   'engine.createForm.page.name.help': 'Page key (snake_case).',
   'engine.createForm.page.type.label': 'Page type',
-  'engine.createForm.page.type.help': 'List / Interface page = a data view (Airtable-style: columns, filters, visualizations). Record page renders one object record.',
+  'engine.createForm.page.type.help': 'List / Interface page = a data view (columns, filters, visualizations). Record page renders one object record.',
   'engine.createForm.page.object.label': 'Object',
   'engine.createForm.page.object.help': 'The object this page reads from — the data source for a list page, or the record object for a record page.',
   'engine.createForm.page.kind.label': 'Kind',

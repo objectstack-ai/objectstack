@@ -1768,8 +1768,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "页面区块与组件"
       },
       interface: {
-        label: "Interface（列表页）",
-        description: "Interface 模式（对标 Airtable）：页面直接定义自己的数据展现面——列、筛选、可视化与工具栏——不再继承独立视图。"
+        label: "界面（列表页）",
+        description: "界面模式：页面直接定义自己的数据展现面——列、筛选、可视化与工具栏——不再继承独立视图。"
       },
       advanced: {
         label: "高级设置",
@@ -1791,7 +1791,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       type: {
         label: "类型",
-        helpText: "页面种类。\"List / Interface\" 把来源视图绑定为经过编排的界面——它的展现形式（grid / kanban / calendar / …）是在 Interface 中设置的可视化，不是页面类型。",
+        helpText: "页面种类。“列表 / 界面页”把来源视图绑定为经过编排的界面——它的展现形式（表格 / 看板 / 日历 / …）是在“界面”分区中设置的可视化，不是页面类型。",
         options: {
           list: "列表 / 界面页",
           record: "记录页",
@@ -1851,7 +1851,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "组件"
       },
       interfaceConfig: {
-        label: "Interface 配置",
+        label: "界面配置",
         helpText: "页面本身就是视图：source 选择对象，columns/filterBy 直接在这里定义；appearance.allowedVisualizations 限定可用的渲染器（只有一项即锁定）；userActions 控制工具栏开关。"
       },
       "interfaceConfig.source": {
@@ -1886,7 +1886,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "interfaceConfig.appearance": {
         label: "外观",
-        helpText: "允许的可视化（Grid / Kanban / Calendar / …）与描述是否显示"
+        helpText: "允许的可视化（表格 / 看板 / 日历 / …）与描述是否显示"
       },
       "interfaceConfig.userFilters": {
         label: "用户筛选器",

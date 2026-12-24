@@ -1769,7 +1769,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       interface: {
         label: "Interface (páginas de lista)",
-        description: "Modo interface (paridade com o Airtable): a página define diretamente sua própria superfície de dados — colunas, filtros, visualizações e barra de ferramentas — sem herdar de uma visualização separada."
+        description: "Modo interface: a página define diretamente sua própria superfície de dados — colunas, filtros, visualizações e barra de ferramentas — sem herdar de uma visualização separada."
       },
       advanced: {
         label: "Avançado",

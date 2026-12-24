@@ -1769,7 +1769,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "Oberfläche (Listenseiten)",
-        description: "Oberflächenmodus (wie bei Airtable): Die Seite definiert ihre Datenoberfläche direkt – Spalten, Filter, Visualisierungen und Symbolleiste –, ohne von einer separaten Ansicht zu erben."
+        description: "Oberflächenmodus: Die Seite definiert ihre Datenoberfläche direkt – Spalten, Filter, Visualisierungen und Symbolleiste –, ohne von einer separaten Ansicht zu erben."
       },
       advanced: {
         label: "Erweitert",

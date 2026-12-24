@@ -1768,8 +1768,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         description: "頁面區塊與元件"
       },
       interface: {
-        label: "Interface（清單頁）",
-        description: "Interface 模式（對標 Airtable）：頁面直接定義自己的資料展現面——欄、篩選、視覺化與工具列——不再繼承獨立檢視。"
+        label: "介面（清單頁）",
+        description: "介面模式：頁面直接定義自己的資料展現面——欄、篩選、視覺化與工具列——不再繼承獨立檢視。"
       },
       advanced: {
         label: "進階設定",
@@ -1791,7 +1791,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       type: {
         label: "類型",
-        helpText: "頁面種類。\"List / Interface\" 把來源檢視繫結為經過編排的介面——它的展現形式（grid / kanban / calendar / …）是在 Interface 中設定的視覺化，不是頁面類型。",
+        helpText: "頁面種類。「清單 / 介面頁」把來源檢視繫結為經過編排的介面——它的展現形式（表格 / 看板 / 日曆 / …）是在「介面」分區中設定的視覺化，不是頁面類型。",
         options: {
           list: "清單 / 介面頁",
           record: "記錄頁",
@@ -1851,7 +1851,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "元件"
       },
       interfaceConfig: {
-        label: "Interface 設定",
+        label: "介面設定",
         helpText: "頁面本身就是檢視：source 選擇物件，columns/filterBy 直接在這裡定義；appearance.allowedVisualizations 限定可用的呈現器（只有一項即鎖定）；userActions 控制工具列開關。"
       },
       "interfaceConfig.source": {
@@ -1886,7 +1886,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "interfaceConfig.appearance": {
         label: "外觀",
-        helpText: "允許的視覺化（Grid / Kanban / Calendar / …）與描述是否顯示"
+        helpText: "允許的視覺化（表格 / 看板 / 日曆 / …）與描述是否顯示"
       },
       "interfaceConfig.userFilters": {
         label: "使用者篩選器",

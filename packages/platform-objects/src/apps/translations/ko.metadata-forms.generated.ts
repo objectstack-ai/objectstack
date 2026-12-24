@@ -1769,7 +1769,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "인터페이스(목록 페이지)",
-        description: "인터페이스 모드(Airtable 동등): 페이지가 별도의 뷰를 상속하지 않고 열, 필터, 시각화, 도구 모음 등 자체 데이터 화면을 직접 정의합니다."
+        description: "인터페이스 모드: 페이지가 별도의 뷰를 상속하지 않고 열, 필터, 시각화, 도구 모음 등 자체 데이터 화면을 직접 정의합니다."
       },
       advanced: {
         label: "고급",

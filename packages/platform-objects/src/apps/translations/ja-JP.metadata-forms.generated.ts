@@ -1769,7 +1769,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       interface: {
         label: "Interface（リストページ）",
-        description: "Interface モード（Airtable 互換）：ページが自身のデータサーフェスを直接定義します——列、フィルター、可視化、ツールバー——独立したビューを継承しません。"
+        description: "Interface モード：ページが自身のデータサーフェスを直接定義します——列、フィルター、可視化、ツールバー——独立したビューを継承しません。"
       },
       advanced: {
         label: "詳細",
