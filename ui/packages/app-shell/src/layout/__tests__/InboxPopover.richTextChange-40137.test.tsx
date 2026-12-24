@@ -76,11 +76,11 @@ describe("The bell's Activity tab draws a field change as the record tab does (o
     expect(whats()).toEqual(['Description: Empty → 回电要点：报价\n• 确认交期']);
   });
 
-  it('a markdown change drops its syntax; the row stays one truncated line titled with the whole line', () => {
+  it('a markdown change drops its syntax; the row stays clamped to two lines, titled with the whole line', () => {
     renderBell('zh-CN', [item(served('a2', 'biz_article', 'body', '正文', '∅', MARKDOWN))]);
     expect(whats()).toEqual(['正文： 空 → 欢迎\n这是加粗文字。…']);
     const line = screen.getByTestId('inbox-activity-line');
-    expect(line).toHaveClass('truncate');
+    expect(line).toHaveClass('line-clamp-2');
     expect(line).toHaveAttribute('title', 'Dev Admin 正文： 空 → 欢迎\n这是加粗文字。…');
   });
 
