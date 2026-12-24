@@ -147,6 +147,12 @@ describe('what the door says and does not refuse', () => {
     expect(verdict.advisories).toEqual([expect.objectContaining({ rule: SOURCED_MAPPING_NOT_EXACT, message: expect.stringMatching(sentence) })]);
   });
 
+  it('an inexact key beside a refusal: the refusal stands, and the advisory does not say the mapping is saved', () => {
+    const verdict = door(datasource({ upsertKey: ['note'] }, { object: 'sm_numkey' }));
+    expect(verdict.errors).toEqual([expect.objectContaining({ rule: SOURCED_MAPPING_REFUSED })]);
+    expect(verdict.advisories).toEqual([expect.objectContaining({ rule: SOURCED_MAPPING_NOT_EXACT, message: expect.not.stringContaining('is saved') })]);
+  });
+
   it.each([
     ['target', connector({ targetObject: 'sm_absent' }), 'targetObject'],
     ['source', datasource({}, { object: 'sm_absent' }), 'datasourceSource.object'],

@@ -18,9 +18,10 @@ export const SOURCED_MAPPING_REFUSED_EXPLANATION: RuleExplanation = {
       '`datasourceSource` names a federated object (one with an `external` binding) whose `columnMap` maps a column onto `id`, of a string type or ' +
       'an exact integer one; its `watermark.field` is a `datetime`, a `date` or an exact integer; and an entry ' +
       'copies that field unchanged onto a target field of the same type.',
-    'An exact integer is a `number` field with `scale: 0` and a `precision` of 15 or fewer digits. A number that ' +
-      'declares neither may still pull correctly while its values are small, so only the build refuses it, and a ' +
-      'metadata door saves the mapping with the warning `sourced-mapping-not-exact`.',
+    'An exact integer is a `number` field with `scale: 0` and a `precision` of 15 or fewer digits. A number key, or ' +
+      'an integer watermark with no `precision`, may still pull correctly while its values are small, so only the ' +
+      'build refuses it, and a metadata door answers the warning `sourced-mapping-not-exact`. A number watermark ' +
+      'with no `scale: 0` is refused by both, because every run refuses it.',
   ],
 };
 

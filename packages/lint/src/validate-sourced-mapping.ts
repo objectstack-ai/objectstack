@@ -132,8 +132,8 @@ export function validateSourcedMapping(
           rule: SOURCED_MAPPING_NOT_EXACT,
           where,
           path: at,
-          message: `${finding.message} The mapping is saved. A run copies its rows while every such value reads back ` +
-            'exactly, and stops at the first that does not. The build refuses this declaration.',
+          message: `${finding.message} The build refuses this declaration; a save does not, because a run copies the rows ` +
+            'while every such value reads back exactly, and stops at the first that does not.',
           hint: 'Correct the field of the source object as the message says, or key the source on a string column',
         });
         continue;
