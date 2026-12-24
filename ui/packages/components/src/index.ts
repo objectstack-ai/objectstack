@@ -173,6 +173,12 @@ export { SuggestedFieldsContext, SuggestedFieldChangesContext } from './renderer
 export { FormSectionNavContext } from './renderers/form/section-nav-context';
 export type { FormSectionNavItem, FormSectionNavSink } from './renderers/form/section-nav-context';
 
+// The form's computed-default slot (objectstack#44589): a create form's host
+// answers what the server would store for the fields left out, and the form
+// shows it (`@object-ui/plugin-form`).
+export { ComputedDefaultsContext } from './renderers/form/computedDefaults';
+export type { ComputedDefaultsForm, ComputedDefaultsSource } from './renderers/form/computedDefaults';
+
 // The field-face seam (objectui#13216): the slot `@object-ui/fields` fills
 // with its read-face registry when it loads, so `page:header` can draw a
 // declared `nameField` through its widget's face without importing that

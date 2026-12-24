@@ -871,7 +871,8 @@ export const AdminScopeSchema = lazySchema(() => strictObject(
    * granting a set that itself carries an adminScope additionally requires the
    * grantor's scope to STRICTLY contain the granted one.
    */
-  assignablePermissionSets: z.array(z.string()).default([]).describe('Allowlist of permission-set names the delegate may hand out'),
+  // `xReference: 'permission'`: read by the reference index, as `PositionSchema.permissionSets` is.
+  assignablePermissionSets: z.array(z.string()).meta({ xReference: 'permission' }).default([]).describe('Allowlist of permission-set names the delegate may hand out'),
 }));
 
 export type AdminScope = z.input<typeof AdminScopeSchema>;

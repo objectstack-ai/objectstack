@@ -2794,10 +2794,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const typedObjects = objectsWithoutTiedFields({ objects: servedObjects, tied });
   const fieldIndex = buildFieldIndex(servedObjects);
   const attachedOnReadIndex = buildAttachedOnReadIndex(objects);
-  // [#41977] Every reader but two types the injected columns, as the door does.
-  // The hook traversal index joins them itself, and a sharing rule reads the
-  // declared fields alone because #41977 does not narrow a sharing rule: a
-  // scope line, not a claim that the rule is sound there.
+  // [#41977] Every reader but one types the injected columns, as the door does:
+  // the hook traversal index joins them itself.
   const declaredFieldTypeIndex = buildFieldTypeIndex(typedObjects);
   const fieldTypeIndex = buildFieldTypeIndex(typedObjects, servedObjects);
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
@@ -3241,8 +3239,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * evaluated as CEL (a sharing rule's `condition`), handed to the shared
      * validator as `ExprSchemaHint.filterCompiled`, so the `list-equality`
      * prescription is the membership spelling that lowers there
-     * (`record.<field>.contains(…)`). [#41977] It also types the declared fields
-     * alone, not the injected columns: that card does not narrow a sharing rule.
+     * (`record.<field>.contains(…)`).
      * Absent, the call is byte for byte what it was.
      */
     filterCompiled?: boolean,
@@ -3266,7 +3263,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // Field types feed the #1928 tier-4 soundness check, at both scopes: the
       // `record.<field>` read at a `record` site; the bare name and its
       // `record.<field>` / `previous.<field>` read at a flattened one (#29959).
-      fieldTypes: objectName ? (filterCompiled ? declaredFieldTypeIndex : fieldTypeIndex).get(objectName) : undefined,
+      fieldTypes: objectName ? fieldTypeIndex.get(objectName) : undefined,
       // [#36167] The list-valued fields, so a list compared with a scalar is refused.
       multiValueFields: objectName ? multiValueFieldIndex.get(objectName) : undefined,
     });
