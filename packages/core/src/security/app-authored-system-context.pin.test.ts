@@ -177,6 +177,7 @@ const HAND_WRITTEN: Rows = {
   'packages/runtime/src/security/oauth-subject-ban.ts': [1, "a read of the subject's ban"],
   'packages/runtime/src/seed-locale.ts': [1, "a read of the organization's locale"],
   'packages/runtime/src/stored-pull-jobs.ts': [1, 'reads of the stored jobs and of the organization one names; the pull itself runs under `jobExecutionContext`'],
+  'packages/services/service-automation/src/plugin.ts': [1, "the question which time zone `today()` has in a run, for its organization and user; only the zone is taken from the answer"],
   'packages/services/service-automation/src/runtime-identity.ts': [1, "a `runAs: 'system'` run's data context, which `flowRunId` identifies"],
 };
 
