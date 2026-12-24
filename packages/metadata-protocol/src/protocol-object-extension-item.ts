@@ -221,6 +221,7 @@ export interface ObjectExtensionItemSubject {
  *     platform object, whatever its package's scope, no object without a
  *     package and no app's object (ADR-0146 D3, "The interface stage"). Asked
  *     before 5, whose remedy, a declared dependency, this package cannot take.
+ *     Another kernel object is left to 5a, which refuses it into every package.
  *  5. The target lies inside the written package's dependency closure — the
  *     package's own objects, its declared dependencies' and platform objects
  *     (`narrowObjectsToPackageClosure`, the one predicate), refused with the
@@ -270,8 +271,8 @@ export interface ObjectExtensionItemSubject {
  *     names its master), an object with no owner field. The registry fold
  *     would leave it unapplied; refused here so nothing is stored that the
  *     runtime does not serve.
- *  8b. In the organization customization package an expression names each
- *     field it reads, and nothing names a column another package declares
+ *  8b. In the organization customization package an expression is CEL and names
+ *     each field it reads, and nothing names a column another package declares
  *     `internal: true` ({@link extensionReadRefusal}).
  *  9. Ruling 7411414171 (B): in a `.custom` package, a validation rule the
  *     extension adds may not carry the name of a rule another package ships
@@ -341,7 +342,8 @@ export function objectExtensionItemRefusal(
             );
         }
         // 4a.
-        if (!isExtensibleIdentityObject(target)
+        const kernel = kernelOwnerOf(registry, target, object);
+        if (!kernel && !isExtensibleIdentityObject(target)
             && isInstalledOrganizationCustomizationPackage(binding, (id) => registry.getPackage?.(id))) {
             return refusal(
                 `Object extension '${name}' in package '${binding}': this package takes fields and rules of `
@@ -359,7 +361,6 @@ export function objectExtensionItemRefusal(
         }
 
         // 5a.
-        const kernel = kernelOwnerOf(registry, target, object);
         if (kernel && kernel.packageId !== binding && !organizationCustomizationExtends(registry, target, binding)) {
             const takes = isExtensibleIdentityObject(target)
                 ? `which takes fields and rules from package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}' only. Save it there, or keep`
@@ -439,8 +440,8 @@ export function objectExtensionItemRefusal(
                 read.column !== undefined
                     ? `${what} names '${read.column}', which object '${target}' declares \`internal: true\`: its value is `
                         + 'never returned to anyone. Use another field.'
-                    : `${what}: an expression here names each field it reads, as in \`record.email\`. A computed member `
-                        + 'name, and `record` or `previous` used as a value, are refused.',
+                    : `${what}: an expression here is CEL and names each field it reads, as in \`record.email\`. Another `
+                        + 'dialect, a computed member name, and `record` or `previous` used as a value, are refused.',
                 read.path,
             );
         }

@@ -189,6 +189,9 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     ['a formula with a computed member name', ORG, {
       extend: USER, fields: { seen__c: { type: 'formula', label: 'Seen', returnType: 'text', expression: cel("record['em' + 'ail']") } },
     }, 400],
+    ['a default in another dialect', ORG, {
+      extend: USER, fields: { seen__c: text({ defaultValue: { dialect: 'template', source: '{{ record.email }}' } }) },
+    }, 400],
     ['another writable package', OTHER, { extend: USER, fields: { employee_number: text() } }, 400],
   ])('refused: %s', async (_what, packageId, body, status) => {
     const { registry } = (await source.kernel.getServiceAsync('objectql')) as any;
@@ -196,7 +199,11 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     expect(registry.getObject(body.extend), `${body.extend} is registered`).toBeDefined();
     const refused = await saveInto(source, admin, packageId, body);
     expect(refused.status, JSON.stringify(refused.body)).toBe(status);
-    if (body.extend !== USER) expect(errorOf(refused).message).toContain("takes fields and rules of 'sys_user' and 'sys_organization' only");
+    if (body.extend !== USER) {
+      expect(errorOf(refused).message).toContain(body.extend === 'sys_team'
+        ? 'takes no fields or rules from another package'
+        : "takes fields and rules of 'sys_user' and 'sys_organization' only");
+    }
     if (packageId === OTHER) expect(errorOf(refused).message).toContain(`takes fields and rules from package '${ORG}' only`);
   });
 

@@ -10,8 +10,9 @@
  *
  *  - it names no column declared `internal: true`, whose value is never
  *    returned on a generic data exit;
- *  - an expression names each field it reads, as in `record.email`: a computed
- *    member name, and `record` or `previous` used as a value, are refused.
+ *  - an expression is CEL and names each field it reads, as in `record.email`:
+ *    another dialect, a computed member name, and `record` or `previous` used
+ *    as a value, are refused.
  *
  * Asked wherever in the body it stands, so no reader has to know every slot
  * that takes an expression, and only where the organization customization
@@ -27,7 +28,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 export interface ExtensionReadRefusal {
     /** The path in the item, e.g. `fields.note__c.expression.source`. */
     path: string;
-    /** The internal column named there; `undefined` where the expression does not name its fields. */
+    /** The internal column named there; `undefined` where the expression is not CEL that names its fields. */
     column: string | undefined;
 }
 
@@ -81,8 +82,8 @@ function* valuesOf(root: Record<string, unknown>): Generator<{ value: unknown; p
 
 /**
  * The first place `item` names a column one of `definitions` declares
- * `internal: true`, or holds an expression that does not name its fields; else
- * `undefined`.
+ * `internal: true`, or holds an expression that is not CEL or does not name its
+ * fields; else `undefined`.
  *
  * `parsed` is the item through its own schema, which writes every expression as
  * `{ dialect, source }`: the one reading of which strings are expressions.
@@ -105,7 +106,9 @@ export function extensionReadRefusal(
     }
 
     for (const { value, path, keys } of valuesOf(parsed)) {
-        if (!isRecord(value) || typeof value.source !== 'string' || (value.dialect ?? 'cel') !== 'cel') continue;
+        if (!isRecord(value) || typeof value.source !== 'string') continue;
+        // The test the engine tells an expression default by (`isExpressionDefault`): any dialect, not the declared ones.
+        if (value.dialect && value.dialect !== 'cel') return { path: `${path}.dialect`, column: undefined };
         const read = rowRead(parseCelToAst(value.source), columns);
         if (read === undefined) continue;
         const written = keys.reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], item);

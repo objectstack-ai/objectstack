@@ -93,13 +93,16 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         expect(ask(ORG, 'sys_organization')).toBeUndefined();
         expect(ask(ORG, 'sys_session')?.issues?.map((i) => i.path)).toEqual(['extend']);
         expect(ask(ORG, 'cloud_tenant')?.issues?.map((i) => i.path)).toEqual(['extend']);
+        // No other package takes one either, so the sentence sends its author to an object of their own.
+        for (const target of ['sys_session', 'cloud_tenant']) {
+            expect(ask(ORG, target)?.message).toContain('which takes no fields or rules from another package. Keep the data in an object of your own');
+        }
         // The package is the id AND the namespace: a package under the id with another namespace is an author's.
         const other = { ...registry, getPackage: (id: string) => (id === ORG ? { manifest: { id, namespace: 'mine' } } : registry.getPackage(id)) };
         expect(ask(ORG, 'sys_user', other)?.issues?.map((i) => i.path)).toEqual(['extend']);
     });
 
     it.each([
-        ['a kernel object', 'sys_session'],
         ['an object of a business package the platform delivers', 'sys_task'],
         ['an app\'s object', 'todo_task'],
         ['an object of no package', 'loose_thing'],
@@ -110,7 +113,7 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
             message: expect.stringContaining("takes fields and rules of 'sys_user' and 'sys_organization' only"),
         });
         // CONTROL: the same object, the same registry, an app's pair.
-        if (target !== 'sys_session') expect(ask(PAIR, target, reg)).toBeUndefined();
+        expect(ask(PAIR, target, reg)).toBeUndefined();
     });
 
     it.each<[string, Record<string, unknown>, string | undefined]>([
@@ -129,6 +132,18 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         }) as Refusal;
         expect(refused?.issues?.map((i) => i.path)).toEqual(path && [path]);
         if (path) expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining("names 'seed_hash'") });
+    });
+
+    it('nor an internal column another contributor adds', () => {
+        const added = (packageId: string, name: string) => ({ packageId, definition: { name: 'sys_user', fields: { [name]: { type: 'text', internal: true } } } });
+        const reg = { ...registry, getObjectContributors: () => [added(APP, 'app_seed'), added(ORG, 'own_seed__c')] };
+        const paths = (source: string) => (objectExtensionItemRefusal('object_extension', {
+            item: { extend: 'sys_user', fields: { f__c: { type: 'formula', expression: { dialect: 'cel', source } } } },
+            name: 'sys_user', binding: ORG, registry: reg as never, scope: undefined,
+        }) as Refusal)?.issues?.map((i) => i.path);
+        expect(paths('record.app_seed')).toEqual(['fields.f__c.expression.source']);
+        // CONTROL: the package's own earlier version is no other contributor.
+        expect(paths('record.own_seed__c')).toBeUndefined();
     });
 
     const askBody = (body: Record<string, unknown>, target = 'sys_user'): Refusal => objectExtensionItemRefusal('object_extension', {
@@ -163,6 +178,18 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         expect(askBody({ validations: [{ type: 'script', name: 'r__c', message: 'm', condition }] })?.issues?.map((i) => i.path))
             .toEqual(['validations[0].condition.source']);
         expect(askBody(formula(source))?.issues?.map((i) => i.path)).toEqual(['fields.f__c.expression']);
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+        ['a default', { fields: { f__c: { type: 'text', label: 'F', defaultValue: { dialect: 'template', source: '{{ record.email }}' } } } }, 'fields.f__c.defaultValue.dialect'],
+        ['a default of an undeclared dialect', { fields: { f__c: { type: 'text', label: 'F', defaultValue: { dialect: 'other', source: 'record.email' } } } }, 'fields.f__c.defaultValue.dialect'],
+        ['a formula', formula({ dialect: 'template', source: '{{ record.email }}' }), 'fields.f__c.expression.dialect'],
+        ['a rule\'s condition', { validations: [{ type: 'script', name: 'r__c', message: 'm', condition: { dialect: 'template', source: '{{ record.email }}' } }] }, 'validations[0].condition.dialect'],
+    ])('an expression of the package is CEL; another dialect is refused here: %s', (_what, body, path) => {
+        expect(askBody(body)).toMatchObject({
+            code: 'VALIDATION_ERROR', status: 400, issues: [{ path }],
+            message: expect.stringContaining('an expression here is CEL and names each field it reads'),
+        });
     });
 
     it.each([
