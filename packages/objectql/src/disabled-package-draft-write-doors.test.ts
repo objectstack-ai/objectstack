@@ -124,7 +124,8 @@ const BODIES: Record<string, (label: string) => Row> = {
     position: (label) => ({ name: NAME, label }),
     doc: (label) => ({ name: NAME, label, content: label }),
     skill: (label) => ({ name: NAME, label, description: label, instructions: label, tools: [] }),
-    package: (label) => ({ name: NAME, label }),
+    // A package's answer carries its declared keys only; `label` is none of them, `description` is.
+    package: (label) => ({ name: NAME, label, description: label }),
     dashboard: (label) => ({ name: NAME, label, widgets: [] }),
     flow: (label) => ({ name: NAME, label, type: 'autolaunched', nodes: [], edges: [] }),
     permission: (label) => ({ name: NAME, label, objects: {} }),
@@ -324,7 +325,7 @@ describe('[#42826] beside another holder or row, a draft address that is still a
         ['the environment\'s own published row', [['live', 'active', null]]],
     ])('CONTROL: package, %s: a disable hides no `package` item, so its draft is read, saved, discarded and published as before', async (_cell, beside) => {
         const d = await arrange('package', [...beside, HIDDEN]);
-        expect((await d.readDraft()).item).toMatchObject({ label: 'hidden' });
+        expect((await d.readDraft()).item).toMatchObject({ description: 'hidden' });
         const live = beside.map(([label, state]) => `${state}:${label}@null`);
         await d.save();
         expect(d.stored()).toEqual([...live, `draft:new@${OFF}`]);
