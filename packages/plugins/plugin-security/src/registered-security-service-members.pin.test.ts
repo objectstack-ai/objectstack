@@ -78,6 +78,7 @@ const DECLARED_MEMBERS = {
   canWriteObject: 'optional',
   hasWriteBypass: 'required',
   resolveWriteScope: 'required',
+  resolveWriteDepth: 'optional',
   describeDelegationNarrowing: 'optional',
   checkAuthoredRowWrite: 'optional',
   getAuthoredRowWriteFilter: 'optional',

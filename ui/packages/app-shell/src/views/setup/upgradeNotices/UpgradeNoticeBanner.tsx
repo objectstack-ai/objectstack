@@ -3,9 +3,9 @@
 /**
  * Setup → upgrade notices (objectstack#41804, scope 2): the same findings
  * where the administrator already is — a banner on an adjusted permission
- * set's or position's page and a line on an object's row in the access
- * overview — each
- * linking to the notices page. The banner draws nothing when there is no
+ * set's or position's page (also the page of the name a position was renamed
+ * to, objectstack#44018) and a line on an object's row in the access overview,
+ * each linking to the notices page. The banner draws nothing when there is no
  * finding about the row, or the findings were not read (a caller who cannot
  * manage metadata).
  */
@@ -15,7 +15,7 @@ import { Link } from 'react-router-dom';
 import { Alert, AlertDescription } from '@object-ui/components';
 import { UPGRADE_NOTICES_PATH } from '../accessDirectoryRef.js';
 import { useUpgradeNoticesCopy } from './upgradeNoticesCopy.js';
-import { findingsFor, type AdjustmentRowType, type UpgradeFindingsAnswer } from './upgradeNoticesModel.js';
+import { findingsFor, lostToRename, type AdjustmentRowType, type UpgradeFindingsAnswer } from './upgradeNoticesModel.js';
 import { useUpgradeFindings } from './useUpgradeFindings.js';
 
 /** A page's banner for one row: reads the findings itself. */
@@ -28,11 +28,13 @@ export function UpgradeNoticeBanner(props: {
   const { read } = useUpgradeFindings(props.enabled);
   const answer = read.state === 'ready' ? read.answer : null;
   const n = findingsFor(answer, props.type, props.name).length;
-  if (n === 0) return null;
+  const renamed = props.type === 'position_extension' && lostToRename(answer, props.name).length > 0;
+  if (n === 0 && !renamed) return null;
   return (
     <Alert data-testid="upgrade-notice-banner" data-name={props.name}>
       <AlertDescription>
-        {c(props.type === 'position_extension' ? 'banner.position' : 'banner.set', { n })}{' '}
+        {renamed ? <span data-testid="upgrade-notice-banner-renamed">{c('banner.renamed')} </span> : null}
+        {n > 0 ? <>{c(props.type === 'position_extension' ? 'banner.position' : 'banner.set', { n })} </> : null}
         <Link to={UPGRADE_NOTICES_PATH} className="text-primary hover:underline" data-testid="upgrade-notice-banner-link">
           {c('banner.open')}
         </Link>

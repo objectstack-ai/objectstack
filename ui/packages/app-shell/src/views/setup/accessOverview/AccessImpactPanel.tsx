@@ -43,7 +43,7 @@ import {
 } from '@objectstack/spec/security';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { apiBase } from '../../../utils/apiBase.js';
-import { useAccessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
+import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 
 /** The door's path under the API base. */
 export const ACCESS_IMPACT_PATH = '/security/access-impact';
@@ -124,7 +124,7 @@ function labelsWithDefaults(labels: Partial<ImpactLabels> | undefined): ImpactLa
   };
 }
 
-type Copy = (key: AccessOverviewCopyKey, values?: Record<string, string | number>) => string;
+type Copy = AccessOverviewC;
 
 /** The object cells, in the order they are said. */
 const CELL_ORDER = [
@@ -228,7 +228,11 @@ function countedAsMore(people: readonly AccessImpactPersonParsed[]): string[] {
 
 const quoted = (names: readonly string[], c: Copy) => names.map((name) => c('impact.quoted', { name })).join(c('impact.sep'));
 
-/** What a delta (or a remaining source) gives, as the parts after 「将不能」/「将能」/「仍能」. */
+/**
+ * What a delta (or a remaining source) gives, as the parts after 「将不能」/「将能」/「仍能」.
+ * Each part is a list of its own, so the parts are joined by the clause mark,
+ * never by the mark inside them.
+ */
 function whatParts(
   d: Pick<AccessImpactDeltaParsed, 'objects' | 'systemPermissions'> & {
     fields: ReadonlyArray<{ field: string; cells: readonly string[] }>;
@@ -280,14 +284,14 @@ export function personImpactDetail(
   const l = labelsWithDefaults(labels);
   const clauses: string[] = [];
   const lost = whatParts(person.lost, c, l);
-  if (lost.length > 0) clauses.push(c('impact.lose', { what: lost.join(c('impact.sep')) }));
+  if (lost.length > 0) clauses.push(c('impact.lose', { what: lost.join(c('impact.clauseSep')) }));
   const gained = whatParts(person.gained, c, l);
   if (gained.length > 0) {
     // S24, the reveal direction: a gained field another held set hides names that set.
     const overriding = person.gained.fields
       .filter((f) => (f.overriding ?? []).length > 0)
       .map((f) => c('impact.overriding', { sets: quoted((f.overriding ?? []).map(l.set), c), fields: quoted([l.field(f.field)], c) }));
-    clauses.push(c('impact.gain', { what: gained.join(c('impact.sep')) }) + overriding.join(''));
+    clauses.push(c('impact.gain', { what: gained.join(c('impact.clauseSep')) }) + overriding.join(''));
   }
   for (const r of [...person.lost.records, ...person.gained.records]) {
     clauses.push(
@@ -308,7 +312,7 @@ export function personImpactDetail(
       continue;
     }
     const kept = whatParts(r, c, l);
-    if (kept.length > 0) clauses.push(c('impact.keep', { what: kept.join(c('impact.sep')), source: sourceWords(r, c, l) }));
+    if (kept.length > 0) clauses.push(c('impact.keep', { what: kept.join(c('impact.clauseSep')), source: sourceWords(r, c, l) }));
   }
   if (!person.changed) {
     return clauses.length > 0
@@ -526,7 +530,8 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
           {c('impact.unchanged', { n: answer.counts.unchanged })}
         </p>
       )}
-      {answer.counts.unchangedStillAllowed > 0 && (
+      {/* A default visibility takes no permission from anyone, so nobody holds "what this takes away". */}
+      {answer.change.kind !== 'sharing_model' && answer.counts.unchangedStillAllowed > 0 && (
         <p className="text-muted-foreground" data-testid="access-impact-unchanged-kept">
           {c('impact.unchangedStillAllowed', { n: answer.counts.unchangedStillAllowed, unchanged: answer.counts.unchanged })}
         </p>

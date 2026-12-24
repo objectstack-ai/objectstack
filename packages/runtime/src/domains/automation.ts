@@ -77,7 +77,7 @@ import {
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
 import { flowStartRefusal, systemStartMark } from '../flow-start-admission.js';
-import { flowRunPrincipal } from '../flow-run-principal.js';
+import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-principal.js';
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
@@ -243,6 +243,7 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     if (userIdFromAuth) automationContext.userId = userIdFromAuth;
     if (Array.isArray(ec?.positions) && ec.positions.length) automationContext.positions = ec.positions;
     if (Array.isArray(ec?.permissions) && ec.permissions.length) automationContext.permissions = ec.permissions;
+    Object.assign(automationContext, flowRunPermissionSetAddresses(ec));
     if (ec?.tenantId) automationContext.tenantId = ec.tenantId;
     // [ADR-0093 D8.1, as amended] The caller's membership set, already
     // resolved for this request — forwarded, never re-derived, and forwarded

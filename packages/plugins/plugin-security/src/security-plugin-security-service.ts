@@ -65,9 +65,11 @@ import type {
   ISecurityService,
   PlatformBaselineSetAdmission,
   PlatformBaselineSetContribution,
+  RecordDepth,
 } from '@objectstack/spec/contracts';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
+import { resolveRecordDepth } from './record-depth.js';
 import {
   resolveDelegatorContext,
   delegatedOrganizationRefusal,
@@ -75,6 +77,7 @@ import {
   d10NarrowingStatement,
 } from './explain-engine.js';
 import { organizationBoundaryFailure } from './delegated-admin-gate.js';
+import { withEngineTimezone } from './engine-context-timezone.js';
 import { writeBypassWithheld } from './modify-all-holder-record-access.js';
 import type { OwnershipFloorAlternate } from './platform-ownership-policies.js';
 import type { PlatformBaselineRegistry } from './platform-baseline-sets.js';
@@ -141,6 +144,28 @@ export function registerSecurityService(
   ql: IObjectQLEngine,
   metadata: IMetadataService,
 ): void {
+  // [ADR-0111 D1 DEPTH] The caller's whole write depth, as the CRUD write path
+  // stamps it: what canManageShares' hierarchy-manager branch turns into an
+  // owner set, so share management covers the records the write path covers.
+  // Fails CLOSED to 'own' on error / principal-less / on-behalf-of. Returns
+  // 'org' for system and for Modify-All holders — AND for the fail-open
+  // unmatched-object case, which is why the sharing gate treats 'org' from here
+  // as non-authoritative on its own.
+  const resolveWriteDepth = async (object: string, context?: any): Promise<RecordDepth> => {
+    if (context?.isSystem) return { scope: 'org' };
+    if (!context?.userId || context?.onBehalfOf?.userId) return { scope: 'own' };
+    try {
+      const meta = await this.getObjectSecurityMeta(object);
+      const sets = await this.resolvePermissionSetsForContext(context);
+      return await resolveRecordDepth(this, 'write', object, context, sets, { isPrivate: meta.isPrivate });
+    } catch (e) {
+      this.logger.warn?.(
+        `[security] the write depth on object '${object}' could not be resolved (user ${context?.userId ?? 'unknown'}) — narrowing to 'own' (fail-closed)`,
+        e instanceof Error ? e : new Error(String(e)),
+      );
+      return { scope: 'own' };
+    }
+  };
   try {
     // [ADR-0090 D5/D9] Suggested audience bindings — shared deps for the
     // list/accept/dismiss surface: the posture the deployment authority is
@@ -157,8 +182,12 @@ export function registerSecurityService(
     // drift from what cross-package consumers are promised: a renamed method,
     // a dropped one, or a changed return type fails THIS build rather than
     // silently degrading a consumer's feature detection at runtime.
+    // [ADR-0053 D-D1 items 11-18] The members that judge rows read a bare day in
+    // the organization's zone, so a caller's context without one is completed
+    // first (`engine-context-timezone.ts`), as the middleware chain completes it.
+    const zoned = <C>(context: C): Promise<C> => withEngineTimezone(ql, context);
     const securityService: ISecurityService = {
-      getReadFilter: (object: string, context?: any) => this.getReadFilter(object, context),
+      getReadFilter: async (object: string, context?: any) => this.getReadFilter(object, await zoned(context)),
       // The OBJECT-level half of the same read. `getReadFilter` answers
       // "which rows" and answers `undefined` for a caller with NO grant at
       // all, so a door holding only the filter cannot tell "unrestricted"
@@ -186,8 +215,8 @@ export function registerSecurityService(
       // 2.5's own verdict on the stored row, so a row-conditioned lock (`when`)
       // disables a field only on the rows it names. A record's edit form reads
       // it. See getRecordFieldAccess.
-      getRecordFieldAccess: (object: string, recordId: string, context?: any) =>
-        this.getRecordFieldAccess(object, recordId, context),
+      getRecordFieldAccess: async (object: string, recordId: string, context?: any) =>
+        this.getRecordFieldAccess(object, recordId, await zoned(context)),
       // [#20935] Its query-side twin: the fields steps 2.5b and 2.9 would not
       // refuse as a group key, an aggregate input, a filter or a sort key. A
       // field served MASKED is readable and NOT queryable, so a door that
@@ -223,27 +252,10 @@ export function registerSecurityService(
           return false;
         }
       },
-      // [ADR-0111 D1 DEPTH] Effective WRITE scope — the DEPTH primitive behind
-      // canManageShares' hierarchy-manager branch. Same evaluator the CRUD
-      // write path uses; fails CLOSED to 'own' on error / principal-less /
-      // on-behalf-of. Returns 'org' for system and for Modify-All holders —
-      // AND for the fail-open unmatched-object case, which is why the sharing
-      // gate treats 'org' from here as non-authoritative on its own.
-      resolveWriteScope: async (object: string, context?: any): Promise<'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org'> => {
-        if (context?.isSystem) return 'org';
-        if (!context?.userId || context?.onBehalfOf?.userId) return 'own';
-        try {
-          const meta = await this.getObjectSecurityMeta(object);
-          const sets = await this.resolvePermissionSetsForContext(context);
-          return this.permissionEvaluator.getEffectiveScope('write', object, sets, { isPrivate: meta.isPrivate });
-        } catch (e) {
-          this.logger.warn?.(
-            `[security] resolveWriteScope failed for object '${object}' (user ${context?.userId ?? 'unknown'}) — narrowing to 'own' (fail-closed)`,
-            e instanceof Error ? e : new Error(String(e)),
-          );
-          return 'own';
-        }
-      },
+      // [ADR-0111 D1 DEPTH] Effective WRITE scope — the scope of the depth
+      // `resolveWriteDepth` answers, for a caller that reads no legs.
+      resolveWriteScope: async (object: string, context?: any): Promise<ObjectAccessScope> => (await resolveWriteDepth(object, context)).scope,
+      resolveWriteDepth,
       // [ADR-0090 D10 — maintainer ruling 2026-09-08, consequence 2] The
       // delegated-read diagnostic. NOT an enforcement path: it decides
       // nothing, narrows nothing, and never throws outward. It answers the
@@ -274,7 +286,7 @@ export function registerSecurityService(
           const meta = await this.getObjectSecurityMeta(object);
           const sets = await this.resolvePermissionSetsForContext(context);
           const delegatorSets = await this.resolvePermissionSetsForContext(del.context);
-          const delegatorScope = this.permissionEvaluator.getEffectiveScope('read', object, delegatorSets, { isPrivate: meta.isPrivate });
+          const delegatorScope = (await resolveRecordDepth(this, 'read', object, del.context, delegatorSets, { isPrivate: meta.isPrivate })).scope;
           const declared = this.permissionEvaluator.getDeclaredScope('read', object, sets, { isPrivate: meta.isPrivate });
           const folded = intersectDelegatedScope(declared, delegatorScope);
           if (!folded.narrowedByCeiling) return none;
@@ -308,30 +320,30 @@ export function registerSecurityService(
       // RLS admits" hands transferred records back to their former creators
       // (#5493 probe E-A). Verdict-shaped and fail-closed to `abstain`; see
       // the method for why a null Layer 1 is an abstention.
-      checkAuthoredRowWrite: (
+      checkAuthoredRowWrite: async (
         object: string,
         recordId: string,
         operation: AuthoredRowWriteOperation,
         context?: any,
-      ) => this.checkAuthoredRowWrite(object, recordId, operation, context),
+      ) => this.checkAuthoredRowWrite(object, recordId, operation, await zoned(context)),
       // [#37535, ruling record 7190344023 (2a)] Its filter-shaped twin, for a
       // predicate write that names no row: the authored policies' own scope,
       // floor taken out, tenant wall kept, which the record sharing middleware
       // ORs into its bulk write scope verb for verb. `undefined` (widens
       // nothing) on every abstention the verdict takes and on any failure.
-      getAuthoredRowWriteFilter: (
+      getAuthoredRowWriteFilter: async (
         object: string,
         operation: AuthoredRowWriteOperation,
         context?: any,
-      ) => this.getAuthoredRowWriteFilter(object, operation, context),
+      ) => this.getAuthoredRowWriteFilter(object, operation, await zoned(context)),
       // [ADR-0055] The master-detail write check's answer for a by-id update
       // of one record — the write path's own composition, served for a gate
       // outside it (the `sys_attachment` and `sys_comment` parent gates)
       // that must judge a `controlled_by_parent` parent as its own update is
       // judged. Served on the typed literal, so the compiler holds it to the
       // contract's signature and outcome type.
-      checkControlledByParentWrite: (object: string, recordId: string, context?: any) =>
-        this.checkControlledByParentWrite(object, recordId, context),
+      checkControlledByParentWrite: async (object: string, recordId: string, context?: any) =>
+        this.checkControlledByParentWrite(object, recordId, await zoned(context)),
       // [ADR-0046 §6.7] Effective permission-set NAMES for a caller — the
       // primitive the REST read layer needs to evaluate a permission-set-
       // gated book/doc audience ({ permissionSet: '…' }). Same resolution
@@ -393,16 +405,16 @@ export function registerSecurityService(
       // [ADR-0090 D6] First-class access explanation. Same code paths as
       // the middleware (resolution/evaluator/RLS compiler) — explained by
       // construction. Explaining ANOTHER user requires `manage_users`.
-      explain: (request, callerContext?: any) =>
+      explain: async (request, callerContext?: any) =>
         this.explainAccessForCaller(
           { ...request, operation: String(request.operation) },
-          callerContext,
+          await zoned(callerContext),
         ),
       // [#42434] Several operations of one object (and record) in one call:
       // the caller and the explained context settle once, fresh, and each
       // operation gets its own settled answer.
-      explainOperations: (request, callerContext?: any) =>
-        this.explainOperationsForCaller(request, callerContext),
+      explainOperations: async (request, callerContext?: any) =>
+        this.explainOperationsForCaller(request, await zoned(callerContext)),
       // [ADR-0090 D12 / ADR-0105 D8] What the CALLER may delegate — the read
       // half of the delegated-admin gate. A scoped-invitation form narrows
       // its unit/position pickers with this instead of listing the whole

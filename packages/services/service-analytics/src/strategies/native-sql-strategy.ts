@@ -6,6 +6,7 @@ import { AggregationMetricType, NUMERIC_VALUE_TYPES, type AggregationFunction } 
 import type { AnalyticsStrategy, StrategyContext, DatasetScopedStrategyContext, DurationMeasureSpec } from './types.js';
 import {
   declaredDatetimeLowering,
+  queryDayZone,
   declaredDateColumn,
   findNestedRelationCondition,
   invalidFilterError,
@@ -1618,6 +1619,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       ctx,
       (member) => this.resolveStorageTarget(cube, member, tableName, joins.referenceOf),
       'type-blind',
+      queryDayZone(query, ctx),
     );
     // [#27172] Which `dateRange` member binds a `date` column, asked of the
     // SAME target (`dateRangeWindowBounds`).

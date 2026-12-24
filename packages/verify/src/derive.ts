@@ -26,7 +26,10 @@ import {
   referenceCarrierOf,
   standardUnitOf,
 } from '@objectstack/spec/data';
+import { SystemObjectName } from '@objectstack/spec/system';
+import { evaluateValidationRules } from '@objectstack/objectql';
 import { declaredCollection } from './artifact-collections.js';
+import type { VerifyStack } from './harness.js';
 import { isManagedDatasource } from './managed-datasource-stand-in.js';
 
 const COMPUTED = new Set(['formula', 'summary', 'autonumber', 'rollup', 'vector']);
@@ -38,12 +41,20 @@ const SYSTEM_NAMES = new Set([
   'space', 'instance_state', 'record_id', 'is_deleted',
 ]);
 
+/**
+ * The object a `user` field references. No app declares it, so no family
+ * creates a record of it: a reference to it takes the id of the user a write is
+ * signed as ({@link createdIdsFor}), or the one the family names.
+ */
+export const USER_OBJECT: string = SystemObjectName.USER;
+
 export type AssertKind = 'equal' | 'set' | 'none';
 export interface DerivedAssert {
   field: string;
   /**
    * The field's declared type, or {@link UNIT_CODE_ASSERT} for a text field
-   * that holds a unit code. A family that picks a plain-text field to
+   * that holds a unit code, or {@link VALUE_DOMAIN_ASSERT} for one that
+   * declares a `valueDomain`. A family that picks a plain-text field to
    * overwrite (`rls.ts`'s mutation probe) picks by this, so it never picks a
    * field whose free text the engine refuses: the refusal would read as the
    * access rule holding.
@@ -104,6 +115,16 @@ function declaredMultiValued(type: string, f: any): boolean {
 
 /** What {@link DerivedAssert.type} says of a text field that holds a unit code. */
 const UNIT_CODE_ASSERT = 'unit-code';
+
+/** What {@link DerivedAssert.type} says of a text field that declares a `valueDomain`. */
+const VALUE_DOMAIN_ASSERT = 'value-domain';
+
+/** One member of each `valueDomain`, the values its field admits. */
+const VALUE_DOMAIN_SAMPLES: Readonly<Record<string, string>> = {
+  iso_4217_currency: 'USD',
+  iso_3166_alpha2: 'US',
+  iana_time_zone: 'UTC',
+};
 
 /** The types {@link synth} answers with free text. */
 const FREE_TEXT = new Set(['text', 'textarea', 'string', 'markdown', 'html', 'richtext', 'code']);
@@ -166,6 +187,7 @@ export function unitCodeFields(fields: Record<string, any>): Map<string, UnitCod
 function synth(type: string, f: any): { value: unknown; kind: AssertKind } | null {
   switch (type) {
     case 'text': case 'textarea': case 'string':
+      return { value: VALUE_DOMAIN_SAMPLES[f?.valueDomain] ?? 'verify-sample', kind: 'equal' };
     case 'markdown': case 'html': case 'richtext': case 'code':
       return { value: 'verify-sample', kind: 'equal' };
     case 'email': return { value: 'verify@example.com', kind: 'equal' };
@@ -263,12 +285,95 @@ function rejectedReferenceAlias(f: any): string | null {
   return null;
 }
 
+/**
+ * Whether the field references {@link USER_OBJECT}: a `user` field, whose
+ * target the type fixes, or a `lookup` that names it.
+ */
+function referencesUser(type: string, f: any): boolean {
+  return type === 'user' || (type === 'lookup' && relationTarget(f) === USER_OBJECT);
+}
+
+// ── Fields required only in one state ───────────────────────────────────────
+
+/** The source text of a field's `requiredWhen`, or undefined when it declares none. */
+function requiredWhenSource(def: any): string | undefined {
+  const condition = def?.requiredWhen;
+  const source = typeof condition === 'string' ? condition : condition?.source;
+  return typeof source === 'string' && source !== '' ? source : undefined;
+}
+
+/**
+ * The fields whose `requiredWhen` holds on a create of `body` and that `body`
+ * leaves empty: the ones the engine would refuse it for. The engine's own judge
+ * answers (`evaluateValidationRules`, the function its insert calls), ⛔ never a
+ * second reading of the condition here.
+ *
+ * What the engine adds before it judges and this can know is added too: an
+ * absent field's literal `defaultValue`. A field with any `defaultValue` is
+ * never in the answer, because the engine fills it. A condition that cannot be
+ * decided on the record alone (it reads `parent`, the master record) is not in
+ * the answer either: the insert decides it, and a refusal names the field and
+ * the condition ({@link requiredWhenNote}).
+ */
+function requiredWhenMissing(fields: Record<string, any>, body: Record<string, unknown>): string[] {
+  const candidates = new Set(
+    Object.keys(fields).filter((name) => requiredWhenSource(fields[name]) && fields[name].defaultValue == null),
+  );
+  if (candidates.size === 0) return [];
+  const record: Record<string, unknown> = { ...body };
+  for (const [name, def] of Object.entries(fields)) {
+    if (record[name] === undefined && def?.defaultValue != null && typeof def.defaultValue !== 'object') record[name] = def.defaultValue;
+  }
+  try {
+    evaluateValidationRules({ fields }, record, 'insert');
+    return [];
+  } catch (e) {
+    return refusedFields(e).filter((f) => f.code === 'required' && candidates.has(f.field)).map((f) => f.field); // adr0112-ok: D6 a field-addressed validator code in the refusal's fields[], not an error.code
+  }
+}
+
+interface RefusedField { field: string; code?: string; constraint?: { rule?: unknown } }
+
+/** The `fields[]` of a validation refusal: the engine's own error, or the REST answer's body as text. */
+function refusedFields(refusal: unknown): RefusedField[] {
+  let answer = refusal;
+  if (typeof refusal === 'string') {
+    try {
+      answer = JSON.parse(refusal);
+    } catch {
+      return [];
+    }
+  }
+  const fields = (answer as { fields?: unknown } | null | undefined)?.fields;
+  return Array.isArray(fields) ? fields.filter((f) => typeof f?.field === 'string') : [];
+}
+
+/**
+ * What a refused create of `objectDef` says about its `requiredWhen` fields,
+ * naming each field and its condition, or undefined when the refusal is about
+ * none of them. `refusal` is the engine's error, or the REST answer's text.
+ */
+export function requiredWhenNote(objectDef: any, refusal: unknown): string | undefined {
+  const notes = refusedFields(refusal).flatMap((f) => {
+    const def = objectDef?.fields?.[f.field];
+    const condition = requiredWhenSource(def);
+    if (condition === undefined) return [];
+    if (f.code === 'required') return [`${def.type} field "${f.field}" is required when \`${condition}\`, and the sample record holds no value for it`]; // adr0112-ok: D6 a field-addressed validator code in the refusal's fields[], not an error.code
+    return f.constraint?.rule === 'requiredWhen'
+      ? [`whether ${def.type} field "${f.field}" is required could not be decided: \`${condition}\` failed to evaluate`]
+      : [];
+  });
+  return notes.length > 0 ? notes.join('; ') : undefined;
+}
+
 interface Draft {
   name: string;
   body: Record<string, unknown>;
   asserts: DerivedAssert[];
   skippedFields: Array<{ name: string; type: string; reason: string }>;
   relationalRefs: RelationalRef[];
+  /** Optional references to a user that declare a `requiredWhen`: filled only when it holds. */
+  conditionalUsers: RelationalRef[];
   requiredTargets: string[]; // referenced objects that MUST exist + be ordered-before
   blocked?: string;
   /** Blocked on purpose: verify withholds writes from it (or from a required target of it). */
@@ -289,6 +394,12 @@ interface Draft {
  *  - a required non-relational field that can't be synthesized (unchanged from v0), or
  *  - a required unit code field whose declared `unitDimension`s no one code
  *    satisfies, or a required quantity pointing at such a field.
+ *
+ * A required reference to a user (a `user` field, or a `lookup` to `sys_user`)
+ * is a relational ref to {@link USER_OBJECT}, which each family fills with the
+ * user its writes are signed as. An optional one is left out, and so is every
+ * optional reference no earlier record fills, unless its `requiredWhen` holds
+ * on the sample: then it counts as required, and its target is created first.
  */
 export function deriveCrudCases(config: any): CrudCase[] {
   // ADR-0130 D4 (#15229): the flattened top level answers first and
@@ -312,7 +423,7 @@ export function deriveCrudCases(config: any): CrudCase[] {
     const fields: Record<string, any> = obj?.fields ?? {};
     const unitCodes = unitCodeFields(fields);
     const d: Draft = {
-      name: obj.name, body: {}, asserts: [], skippedFields: [], relationalRefs: [], requiredTargets: [],
+      name: obj.name, body: {}, asserts: [], skippedFields: [], relationalRefs: [], conditionalUsers: [], requiredTargets: [],
     };
 
     // An object on an external (federated, ADR-0015) datasource is never
@@ -354,8 +465,24 @@ export function deriveCrudCases(config: any): CrudCase[] {
     for (const [name, f] of Object.entries(fields)) {
       const type = String((f as any)?.type ?? '').toLowerCase();
       const isRequired = !!(f as any)?.required;
-      if (SYSTEM_NAMES.has(name) || (f as any)?.system || (f as any)?.readonly) continue;
+      const toUser = referencesUser(type, f) && !(type === 'lookup' && byName.has(USER_OBJECT));
+      const conditional = requiredWhenSource(f) !== undefined;
+      // `owner` is on the list as a column the platform may own. A reference to
+      // a user the app itself requires is the app's: nothing else fills it.
+      const ownField = name === 'owner' && toUser && (isRequired || conditional);
+      if ((SYSTEM_NAMES.has(name) && !ownField) || (f as any)?.system || (f as any)?.readonly) continue;
       if (COMPUTED.has(type)) continue;
+
+      if (toUser) {
+        const ref: RelationalRef = { field: name, target: USER_OBJECT, required: isRequired, multiple: declaredMultiValued(type, f) };
+        if (isRequired) {
+          d.relationalRefs.push(ref);
+          continue;
+        }
+        d.skippedFields.push({ name, type, reason: type === 'user' ? 'no-synth' : `relation-target-external:${USER_OBJECT}` });
+        if (conditional) d.conditionalUsers.push(ref);
+        continue;
+      }
 
       if (RELATIONAL.has(type)) {
         const target = relationTarget(f);
@@ -427,7 +554,8 @@ export function deriveCrudCases(config: any): CrudCase[] {
         continue;
       }
       d.body[name] = s.value;
-      if (s.kind !== 'none') d.asserts.push({ field: name, type, value: s.value, kind: s.kind });
+      const assertAs = FREE_TEXT.has(type) && s.value !== 'verify-sample' ? VALUE_DOMAIN_ASSERT : type;
+      if (s.kind !== 'none') d.asserts.push({ field: name, type: assertAs, value: s.value, kind: s.kind });
     }
 
     drafts.set(obj.name, d);
@@ -459,25 +587,64 @@ export function deriveCrudCases(config: any): CrudCase[] {
   }
 
   // ── Pass 3: topological order (targets before dependents) over required edges ─
-  const emitted = new Set<string>();
-  const order: string[] = [];
   const live = [...drafts.values()].filter((d) => !d.blocked).map((d) => d.name);
-  let progress = true;
-  while (progress) {
-    progress = false;
-    for (const name of live) {
-      if (emitted.has(name)) continue;
-      const d = drafts.get(name)!;
-      if (d.requiredTargets.every((t) => emitted.has(t))) {
-        emitted.add(name);
-        order.push(name);
-        progress = true;
+  const ordered = (): string[] => {
+    const emitted = new Set<string>();
+    let progress = true;
+    while (progress) {
+      progress = false;
+      for (const name of live) {
+        if (emitted.has(name)) continue;
+        if (drafts.get(name)!.requiredTargets.every((t) => emitted.has(t))) {
+          emitted.add(name);
+          progress = true;
+        }
       }
     }
-  }
+    return [...emitted];
+  };
+  let order = ordered();
   // Residue = a required-reference cycle (incl. required self-reference).
   for (const name of live) {
-    if (!emitted.has(name)) drafts.get(name)!.blocked = 'unsatisfiable required-reference cycle';
+    if (!order.includes(name)) drafts.get(name)!.blocked = 'unsatisfiable required-reference cycle';
+  }
+
+  // ── Pass 4: optional references whose `requiredWhen` holds on the sample ───
+  // Judged on the record as it will be written, so once more whenever one is
+  // added or the order moves. A target that cannot come first (blocked, or
+  // itself waiting for this object) leaves the reference optional: it adds no
+  // block, and the insert answers.
+  const waitsFor = (from: string, to: string): boolean =>
+    from === to || drafts.get(from)!.requiredTargets.some((t) => waitsFor(t, to));
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const name of order) {
+      const d = drafts.get(name)!;
+      const fields: Record<string, any> = byName.get(name)?.fields ?? {};
+      const pending = [
+        ...d.relationalRefs.filter((r) => !r.required && requiredWhenSource(fields[r.field])),
+        ...d.conditionalUsers,
+      ];
+      if (pending.length === 0) continue;
+      const before = order.slice(0, order.indexOf(name));
+      const filled = d.relationalRefs.filter((r) => r.required || (!pending.includes(r) && before.includes(r.target)));
+      const record = { ...d.body, ...Object.fromEntries(filled.map((r) => [r.field, r.multiple ? ['id'] : 'id'])) };
+      const wanted = new Set(requiredWhenMissing(fields, record));
+      for (const ref of pending) {
+        if (!wanted.has(ref.field)) continue;
+        if (ref.target === USER_OBJECT) {
+          d.relationalRefs.push({ ...ref, required: true });
+          d.conditionalUsers = d.conditionalUsers.filter((r) => r !== ref);
+          d.skippedFields = d.skippedFields.filter((s) => s.name !== ref.field);
+        } else {
+          if (!order.includes(ref.target) || waitsFor(ref.target, name)) continue;
+          ref.required = true;
+          d.requiredTargets.push(ref.target);
+        }
+        moved = true;
+      }
+    }
+    if (moved) order = ordered();
   }
 
   // ── Assemble: ordered live cases first, then blocked ones ──────────────────
@@ -518,6 +685,23 @@ export function fillRelationalRefs(
     body[ref.field] = ref.multiple ? [id] : id;
   }
   return { body };
+}
+
+/**
+ * A registry of created record ids to fill relational fields from, holding from
+ * the start the one record every run has: the user `token` is signed in as.
+ * That is the user a reference to a user takes. The writer is always a user it
+ * may itself reference, and in the access-rule proofs it is never the persona
+ * the row is probed with. A token that resolves to no user leaves the registry
+ * empty, and an object that requires a user is then reported with that reason.
+ */
+export async function createdIdsFor(stack: Pick<VerifyStack, 'contextFor'>, token: string): Promise<Map<string, string>> {
+  try {
+    const { userId } = await stack.contextFor(token);
+    return new Map(userId ? [[USER_OBJECT, String(userId)]] : []);
+  } catch {
+    return new Map();
+  }
 }
 
 // ── Fixture helpers the proof families share ────────────────────────────────
@@ -579,7 +763,8 @@ export function uniqueFields(objectDef: any): Set<string> {
  * The unit code fields a record of `objectDef` built from `body` carries, each
  * with its value: the required ones, and one a required quantity points at,
  * required or not, because the engine refuses a quantity beside a blank code
- * (ADR-0158 U5); with `full`, every one the case synthesized. A
+ * (ADR-0158 U5); with `full`, every one the case synthesized, or every one it
+ * names. A
  * unique-constrained field takes the `n`-th code it admits, around again past
  * the end of that closed list; any other keeps the case's code.
  */
@@ -587,26 +772,48 @@ export function fixtureUnitCodes(
   body: Record<string, unknown>,
   objectDef: any,
   n: number,
-  full = false,
+  full: boolean | ReadonlySet<string> = false,
 ): Map<string, unknown> {
   const unique = uniqueFields(objectDef);
   const fields: Record<string, any> = objectDef?.fields ?? {};
+  const asked = (name: string): boolean => fields[name]?.required === true || (typeof full !== 'boolean' && full.has(name));
   const pointedAt = new Set(
-    Object.entries(fields).flatMap(([name, def]) => (def?.required === true && name in body ? unitFieldOf(def) ?? [] : [])),
+    Object.entries(fields).flatMap(([name, def]) => (asked(name) && name in body ? unitFieldOf(def) ?? [] : [])),
   );
   const out = new Map<string, unknown>();
   for (const [name, { codes }] of unitCodeFields(fields)) {
-    if (!(name in body) || (!full && fields[name]?.required !== true && !pointedAt.has(name))) continue;
+    if (!(name in body) || (full !== true && !asked(name) && !pointedAt.has(name))) continue;
     out.set(name, unique.has(name) && codes.length > 0 ? codes[n % codes.length] : body[name]);
   }
   return out;
 }
 
 /**
+ * The smallest record `build` makes that no `requiredWhen` refuses. `build` is
+ * handed the fields to carry beside the ones the object requires: none at
+ * first, then each field whose condition holds on the record it built and that
+ * `body` has a value for.
+ */
+export function withRequiredWhen(
+  body: Record<string, unknown>,
+  objectDef: any,
+  build: (also: ReadonlySet<string>) => Record<string, unknown>,
+): Record<string, unknown> {
+  const also = new Set<string>();
+  for (;;) {
+    const record = build(also);
+    const more = requiredWhenMissing(objectDef?.fields ?? {}, record).filter((name) => name in body && !also.has(name));
+    if (more.length === 0) return record;
+    for (const name of more) also.add(name);
+  }
+}
+
+/**
  * A record of `objectDef` built from the `body` a CRUD case synthesized (its
  * required relations already filled). By default it is the smallest: the
- * values for the fields the object REQUIRES, so every optional field takes the
- * app's own default. With `full` it carries every field the case synthesized,
+ * values for the fields the object REQUIRES, always or in the state this record
+ * is in ({@link withRequiredWhen}), so every other field takes the app's own
+ * default. With `full` it carries every field the case synthesized,
  * which is what an app rule that requires a field only in some state asks for.
  * Each `date` / `datetime` value is one day after the one declared before it,
  * so a "starts before it ends" rule holds. Each unique-constrained value is
@@ -621,8 +828,20 @@ export function fixtureBody(
   tag: string,
   full = false,
 ): Record<string, unknown> {
+  if (!full) return withRequiredWhen(body, objectDef, (also) => fixtureRow(body, objectDef, n, tag, also));
+  return fixtureRow(body, objectDef, n, tag, true);
+}
+
+/** {@link fixtureBody}'s record of the required fields and `also`, or of every field when `also` is `true`. */
+function fixtureRow(
+  body: Record<string, unknown>,
+  objectDef: any,
+  n: number,
+  tag: string,
+  also: true | ReadonlySet<string>,
+): Record<string, unknown> {
   const unique = uniqueFields(objectDef);
-  const unitCodes = fixtureUnitCodes(body, objectDef, n, full);
+  const unitCodes = fixtureUnitCodes(body, objectDef, n, also);
   const out: Record<string, unknown> = {};
   let dates = 0;
   for (const [name, def] of Object.entries<any>(objectDef?.fields ?? {})) {
@@ -630,7 +849,7 @@ export function fixtureBody(
       out[name] = unitCodes.get(name);
       continue;
     }
-    if ((!full && def?.required !== true) || !(name in body)) continue;
+    if ((also !== true && def?.required !== true && !also.has(name)) || !(name in body)) continue;
     let value = body[name];
     if ((def?.type === 'date' || def?.type === 'datetime') && typeof value === 'string') value = laterBy(value, dates++);
     if (unique.has(name) && (typeof value === 'string' || typeof value === 'number')) value = vary(value, n, tag);

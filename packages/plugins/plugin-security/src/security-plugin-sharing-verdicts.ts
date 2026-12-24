@@ -67,9 +67,10 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import type { SharingWriteVerdict } from '@objectstack/spec/contracts';
+import type { RecordDepth, SharingWriteVerdict } from '@objectstack/spec/contracts';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
+import { resolveRecordDepth } from './record-depth.js';
 import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import { isExternalAudienceContext, withoutOperationPrivateKeys } from '@objectstack/core';
@@ -110,30 +111,30 @@ type RlsFilterOptions = NonNullable<Parameters<SecurityPlugin['computeLayeredRls
 
 /** The body of `SecurityPlugin#resolveSharingReadFilter`; the method's docblock there is its contract. */
 export async function resolveSharingReadFilter(
-  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'permissionEvaluator' | 'resolveKernelService' | 'resolvePermissionSetsForContext'>,
+  this: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext'>,
   object: string,
   context: any,
   resolvedSets?: PermissionSet[],
   /**
-   * [ADR-0090 D10] The depth to stamp instead of the one `getEffectiveScope`
+   * [ADR-0090 D10] The depth to stamp instead of the one {@link resolveRecordDepth}
    * answers for `resolvedSets` — what step 2.6 stamps on a DELEGATED read,
    * where the agent leg carries the intersected depth and the delegator leg
    * its own ({@link computeDelegatedReadFilter}). Absent on every
    * non-delegated call, which resolves the depth here as before.
    */
-  depth?: string,
+  depth?: RecordDepth,
 ): Promise<Record<string, unknown> | null> {
   const sharing = this.resolveKernelService?.('sharing') as
     | { buildReadFilter?: (o: string, c: any) => Promise<unknown | null> }
     | undefined;
   if (!sharing || typeof sharing.buildReadFilter !== 'function') return null;
-  // Mirror the middleware's ADR-0057 D1 depth stash. `getEffectiveScope`
-  // needs the resolved sets and the object's posture — the same two inputs
+  // Mirror the middleware's ADR-0057 D1 depth stash. `resolveRecordDepth`
+  // needs the context, its resolved sets and the object's posture — the inputs
   // the middleware feeds it — so the owner-match widens identically here.
   // [#5386] `resolvedSets` lets an in-middleware caller (the
   // controlled_by_parent derivation) pass the sets it already resolved for
   // THIS identity, instead of re-resolving them from the context.
-  let readScope: string | undefined = depth;
+  let readScope: RecordDepth | undefined = depth;
   let heldSets: PermissionSet[] | undefined = resolvedSets;
   if (readScope === undefined) {
     try {
@@ -141,12 +142,7 @@ export async function resolveSharingReadFilter(
       heldSets = permissionSets;
       if (permissionSets.length > 0) {
         const meta = await this.getObjectSecurityMeta(object);
-        readScope = this.permissionEvaluator.getEffectiveScope(
-          'read',
-          object,
-          permissionSets,
-          { isPrivate: meta.isPrivate },
-        );
+        readScope = await resolveRecordDepth(this, 'read', object, context, permissionSets, { isPrivate: meta.isPrivate });
       }
     } catch {
       // Depth is a WIDENING input: failing to resolve it leaves the owner-match
@@ -228,21 +224,16 @@ export async function resolveSharingCanEdit(
 
 /** The body of `SecurityPlugin#resolveWriteScopeForSharing`; the method's docblock there is its contract. */
 export async function resolveWriteScopeForSharing(
-  this: Pick<SharingVerdictsHost, 'getObjectSecurityMeta' | 'permissionEvaluator' | 'resolvePermissionSetsForContext'>,
+  this: Pick<SharingVerdictsHost, 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext'>,
   object: string,
   context: any,
   resolvedSets?: PermissionSet[],
-): Promise<string | undefined> {
+): Promise<RecordDepth | undefined> {
   try {
     const permissionSets = resolvedSets ?? (await this.resolvePermissionSetsForContext(context));
     if (permissionSets.length === 0) return undefined;
     const meta = await this.getObjectSecurityMeta(object);
-    return this.permissionEvaluator.getEffectiveScope(
-      'write',
-      object,
-      permissionSets,
-      { isPrivate: meta.isPrivate },
-    );
+    return await resolveRecordDepth(this, 'write', object, context, permissionSets, { isPrivate: meta.isPrivate });
   } catch {
     return undefined;
   }
