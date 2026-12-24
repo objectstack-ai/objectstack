@@ -115,12 +115,12 @@ fan-out.
 - **Writing a `readonly` field? Set `runAs: 'system'`.** Under the default
   `runAs: 'user'` the engine **strips** it and the step succeeds. A button
   starts a system flow only as `screen` / `api`, or through a `subflow` node.
-- **Elevation stops at identity assignment**: a `runAs: 'system'` write of
-  `sys_user_position`, `sys_user_permission_set`, `sys_invitation` or
-  `sys_member` is refused `PERMISSION_DENIED`. Grant a position or permission
+- **Elevation stops at identity assignment**: a `runAs: 'system'` flow, or a
+  job, writing `sys_user_position`, `sys_user_permission_set`, `sys_invitation`
+  or `sys_member` is refused `PERMISSION_DENIED`. Grant a position or permission
   set from a `runAs: 'user'` flow: the delegated-administration gate judges it
   as the user the run acts for (past an approval, the decider) and records
-  them as `granted_by`, or refuses it.
+  them as `granted_by`.
 - **A guest's write (public form, anonymous door) keeps the `runAs: 'system'`
   record-change run it fires in that guest's organization**: no decider
   widens it, and it starts no `runAs: 'system'` child (`subflow`, `map`).

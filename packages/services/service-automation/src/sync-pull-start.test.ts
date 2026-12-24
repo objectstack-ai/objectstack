@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LiteKernel } from '@objectstack/core';
+import { appAuthoredSystemContext, appAutomationElevationOf, LiteKernel } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { pullConnectorSource, type ConnectorPullDeps } from './connector-pull.js';
@@ -57,6 +57,8 @@ async function rig(over: { mapping?: Rec; declared?: boolean; drainMs?: number; 
     const erp = source();
     const reads = vi.fn(erp.read);
     const warnings: string[] = [];
+    /** The context each row write of a pull arrives with. */
+    const wrote: unknown[] = [];
     const logger = { debug() {}, info() {}, warn: (message: string) => { warnings.push(message); }, error() {} } as never;
     const items: Rec = { mapping: { orders: over.mapping ?? MAPPING }, object: { order_copy: TARGET } };
     const deps: ConnectorPullDeps = {
@@ -69,7 +71,7 @@ async function rig(over: { mapping?: Rec; declared?: boolean; drainMs?: number; 
                 const { object: _object, count: _count, ...rest } = (query ?? {}) as Rec;
                 return { object, records: await ql.find(object, { ...rest, context }) };
             },
-            async createData({ object, data, context }) { return ql.insert(object, data, { context }); },
+            async createData({ object, data, context }) { wrote.push(context); return ql.insert(object, data, { context }); },
             async updateData({ object, id, data, context }) { return ql.update(object, data, { where: { id }, context }); },
         },
         registry: {
@@ -89,7 +91,7 @@ async function rig(over: { mapping?: Rec; declared?: boolean; drainMs?: number; 
         ...(over.drainMs === undefined ? {} : { drainMs: over.drainMs }),
     });
     return {
-        starter, erp, reads, warnings,
+        starter, erp, reads, warnings, wrote,
         start: (request: Rec = {}) => starter.start({ mapping: 'orders', context: { ...SYSTEM, tenantId: ORG } as never, trigger: 'manual', requestedBy: 'usr_1', ...request }),
         rows: async () => ((await ql.find(TARGET.name, { context: SYSTEM })) as Rec[]).length,
         runs: async () => (await ql.find(SYNC_RUN_OBJECT, { context: SYSTEM })) as Rec[],
@@ -107,6 +109,17 @@ describe('SyncPullStarter', () => {
         expect(await h.runs()).toMatchObject([{ id: runId, status: 'completed', created_count: 2 }]);
         expect(await h.rows()).toBe(2);
         expect(h.warnings).toEqual([]);
+    });
+
+    it('hands the pull the context the start was given: each row is written as the job it was started for', async () => {
+        const h = await rig();
+        await h.start({ context: appAuthoredSystemContext('job', { tenantId: ORG }) });
+        h.erp.answer([{ no: 'A-1' }]);
+        await h.starter.stop();
+        expect(await h.rows()).toBe(1);
+        expect(h.wrote).toHaveLength(1);
+        expect(h.wrote[0]).toMatchObject({ isSystem: true, tenantId: ORG });
+        expect(appAutomationElevationOf(h.wrote[0] as never)).toBe('job');
     });
 
     it('refuses a second start of the mapping, naming the run that is going on', async () => {

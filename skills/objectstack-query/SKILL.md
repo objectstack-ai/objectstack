@@ -75,9 +75,10 @@ value is equality, sibling keys AND, `$and` / `$or` take arrays and `$not` one c
 Each is accepted and answers, wrong or slow, with no error.
 
 1. **A read with no `context` runs as whatever identity the caller carried.** In a hook, job
-   or endpoint the org-scoping hooks then return **fewer rows**, indistinguishable from
-   "there is no data". Pass `{ isSystem: true }` for a system read, otherwise the caller's
-   own context. On a read it may also be a trailing `{ context }` argument, which wins.
+   or endpoint the org-scoping hooks then return **fewer rows**, which looks like
+   "there is no data". In a job's `handler` pass its `executionContext`, else
+   `{ isSystem: true }` for a system read or the caller's own. On a read a trailing
+   `{ context }` wins.
 2. **`$contains`, `$notContains`, `$startsWith` and `$endsWith` compare CASE-SENSITIVELY.**
    Text a user typed wants `$icontains` (ASCII folding only):
    `{ email: { $icontains: '@company.com' } }`. `$like` / `$ilike` match the WHOLE value and
