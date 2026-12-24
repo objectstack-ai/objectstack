@@ -39,7 +39,7 @@ type Groups = (typeof enCatalogue)['setupAccess'];
 export type SetupAccessGroup = keyof Groups;
 
 type Leaves<T> = { [K in keyof T & string]: T[K] extends string ? K : `${K}.${Leaves<T[K]>}` }[keyof T & string];
-type WithoutPluralSlot<K extends string> = K extends `${string}_${'one' | 'other'}` ? never : K;
+type WithoutPluralSlot<K extends string> = K extends `${string}_${'zero' | 'one' | 'other'}` ? never : K;
 
 /** A key of one group, as a page asks for it: a plural family by its base key. */
 export type SetupAccessKey<G extends SetupAccessGroup> = WithoutPluralSlot<Leaves<Groups[G]>>;
@@ -83,11 +83,12 @@ export function twoLanguageTable<G extends SetupAccessGroup>(group: G, locale: s
   return TWO_LANGUAGES[group][isZhLocale(locale) ? 'zh' : 'en'] as Record<SetupAccessKey<G>, string>;
 }
 
-/** A formatter over {@link twoLanguageTable}. A counted sentence reads its `_one` slot for 1, where the language has one. */
+/** A formatter over {@link twoLanguageTable}. A counted sentence reads its `_zero` slot for 0 and `_one` for 1, where it has one. */
 export function twoLanguageSay<G extends SetupAccessGroup>(group: G, locale: string): SetupAccessSay<G> {
   const table = twoLanguageTable(group, locale) as Record<string, string>;
   return (key, values) => {
-    const template = (values?.count === 1 ? table[`${key}_one`] : undefined) ?? table[key];
+    const slot = values?.count === 0 ? table[`${key}_zero`] : values?.count === 1 ? table[`${key}_one`] : undefined;
+    const template = slot ?? table[key];
     return values ? fill(template, values) : template;
   };
 }

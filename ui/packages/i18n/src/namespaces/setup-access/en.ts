@@ -215,6 +215,9 @@ const en = {
       delete: {
         title: "Delete position “{{position}}”?",
         body: "What this position grants ends at once for {{who}}. The permission sets themselves are not deleted. This cannot be undone.",
+        body_zero: "Nobody holds this position, so nobody loses anything. The permission sets themselves are not deleted. This cannot be undone.",
+        body_one: "What this position grants ends at once for {{who}}. The permission sets themselves are not deleted. This cannot be undone.",
+        body_other: "What this position grants ends at once for {{who}}. The permission sets themselves are not deleted. This cannot be undone.",
         whoCount: "{{count}} people",
         whoCount_one: "{{count}} person",
         whoCount_other: "{{count}} people",

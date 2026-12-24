@@ -186,7 +186,7 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
                             <span className="font-medium">{positionLabelOf(p)}</span>
                             {adjustmentOf(p)?.adjusted && <AdjustedBadge testId="setup-position-adjusted" />}
                           </div>
-                          {note && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{note}</div>}
+                          {note && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground"><span dir="auto">{note}</span></div>}
                           {/* A narrow screen reads the row as one column: source, count and sets below the name. */}
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground md:hidden">
                             <SourceBadge source={sourceOfItem.position(p)} className="whitespace-normal" testId="position-source-compact" />

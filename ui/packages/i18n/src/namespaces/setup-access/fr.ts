@@ -220,6 +220,10 @@ const fr = {
       delete: {
         title: "Supprimer le poste « {{position}} » ?",
         body: "Ce que ce poste accorde prend fin immédiatement pour {{who}}. Les ensembles d’autorisations eux-mêmes ne sont pas supprimés. Cette action est irréversible.",
+        body_zero: "Personne n’occupe ce poste, donc personne ne perd d’accès. Les ensembles d’autorisations eux-mêmes ne sont pas supprimés. Cette action est irréversible.",
+        body_one: "Ce que ce poste accorde prend fin immédiatement pour {{who}}. Les ensembles d’autorisations eux-mêmes ne sont pas supprimés. Cette action est irréversible.",
+        body_many: "Ce que ce poste accorde prend fin immédiatement pour {{who}}. Les ensembles d’autorisations eux-mêmes ne sont pas supprimés. Cette action est irréversible.",
+        body_other: "Ce que ce poste accorde prend fin immédiatement pour {{who}}. Les ensembles d’autorisations eux-mêmes ne sont pas supprimés. Cette action est irréversible.",
         whoCount: "{{count}} personnes",
         whoCount_one: "{{count}} personne",
         whoCount_many: "{{count}} de personnes",

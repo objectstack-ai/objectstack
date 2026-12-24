@@ -87,6 +87,7 @@ import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
 import { setCarriesAdministratorCapability } from '../../permission-sets/permissionSetAdjustment.js';
 import { isAssignedPosition, listedSetsOf } from '../positionsModel.js';
+import { usePositionsCopy } from '../positionsCopy.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
 import { addMembers, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
@@ -223,6 +224,7 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
 export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const adapter = useAdapter() as unknown as DataSource | null;
   const { c } = useMembersCopy();
+  const colon = usePositionsCopy().c('ops.colon');
   const { timezone } = useLocalization();
   const zone = calendarZone(timezone);
   const auth = useAuth();
@@ -621,13 +623,13 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                 </div>
                 <div className="text-sm">{v.validity}</div>
                 <div className={cn('text-xs', !v.row.businessUnitId && 'text-muted-foreground')}>
-                  {c('col.department')}: {v.department}
+                  {c('col.department')}{colon}{v.department}
                 </div>
                 <div className="text-sm">
                   <MemberNote view={v} c={c} />
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {c('col.addedBy')}: {v.grantedBy ?? c('none')}
+                  {c('col.addedBy')}{colon}{v.grantedBy ?? c('none')}
                   {v.addedOn ? ` · ${v.addedOn}` : ''}
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1 empty:hidden">

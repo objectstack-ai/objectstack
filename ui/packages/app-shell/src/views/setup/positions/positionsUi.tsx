@@ -157,9 +157,10 @@ const OP_KEY: Record<SummaryOp, PositionsCopyKey> = {
  * A permission set's one-line summary: its authored description when it has
  * one, else what it grants on objects, grouped by capability
  * ("Account, Contact: read, create; Quote: read"), with the system functions
- * counted. One set's own grants — never a merge of several.
+ * counted. One set's own grants — never a merge of several. The description is
+ * its author's text in its author's language, so it takes its own direction.
  */
-export function useSetSummary(): (set: ServedPermissionSet | undefined) => string {
+export function useSetSummary(): (set: ServedPermissionSet | undefined) => React.ReactNode {
   const { c } = usePositionsCopy();
   const { items } = useMetadataType('object');
   const labels = React.useMemo(() => {
@@ -172,7 +173,7 @@ export function useSetSummary(): (set: ServedPermissionSet | undefined) => strin
   return React.useCallback(
     (set: ServedPermissionSet | undefined) => {
       if (!set) return '';
-      if (typeof set.description === 'string' && set.description.trim()) return set.description.trim();
+      if (typeof set.description === 'string' && set.description.trim()) return <span dir="auto">{set.description.trim()}</span>;
       const groups = objectGrantGroups(set).map(
         (g) =>
           g.objects.map((o) => (o === '*' ? c('ops.allObjects') : labels.get(o) ?? o)).join(c('ops.objSep')) +

@@ -212,6 +212,9 @@ const zhHant = {
       delete: {
         title: "刪除職位「{{position}}」？",
         body: "{{who}}將立即失去這個職位帶來的權限。權限集本身不會刪除。刪除後無法恢復。",
+        body_zero: "目前沒有人擔任這個職位，不會有人因此失去權限。權限集本身不會刪除。刪除後無法恢復。",
+        body_one: "{{who}}將立即失去這個職位帶來的權限。權限集本身不會刪除。刪除後無法恢復。",
+        body_other: "{{who}}將立即失去這個職位帶來的權限。權限集本身不會刪除。刪除後無法恢復。",
         whoCount: "{{count}} 人",
         whoCount_one: "{{count}} 人",
         whoCount_other: "{{count}} 人",

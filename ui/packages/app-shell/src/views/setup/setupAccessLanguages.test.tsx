@@ -31,10 +31,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const POSITIONS = [
   { name: 'everyone', label: 'E1', _holderCount: 9, permissionSets: ['set_a'] },
-  { name: 'sales_rep', label: 'P1', _packageId: 'com.example.crm', _holderCount: 2, permissionSets: ['set_a'] },
+  { name: 'sales_rep', label: 'P1', _packageId: 'com.example.crm', _holderCount: 2, permissionSets: ['set_a'], description: 'Sells to new customers.' },
   { name: 'own_one', label: 'P2', _packageId: 'com.example.crm.custom', _holderCount: 5, permissionSets: [] },
 ];
-const SETS = [{ name: 'set_a', label: 'S1', _packageId: 'com.example.crm', objects: { o1: { allowRead: true } } }];
+const SETS = [{ name: 'set_a', label: 'S1', description: 'Reads every account.', _packageId: 'com.example.crm', objects: { o1: { allowRead: true } } }];
 const client = vi.hoisted(() => ({ list: null as unknown }));
 vi.mock('../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => client }));
 vi.mock('../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => true }));
@@ -202,6 +202,34 @@ describe('a counted sentence takes the form its language needs', () => {
   ] as const)('%s', async (language, expected) => {
     render(inLanguage(language, <SetupAccessFrame><Say asks={PEOPLE} /></SetupAccessFrame>));
     expect(await said()).toEqual(expected);
+  });
+});
+
+describe('the delete dialog of a position nobody holds', () => {
+  const ASK = [['delete.body', { who: 'WHO', count: 0 }], ['delete.body', { who: 'WHO', count: 2 }], ['delete.body', { who: 'WHO' }]] as const;
+
+  it.each(Object.keys(builtInLocales) as Array<keyof typeof builtInLocales>)('%s: says so, and counts only holders there are', async (language) => {
+    await loadSetupAccessCatalogue(language);
+    render(inLanguage(language, <SetupAccessFrame><Say asks={ASK} /></SetupAccessFrame>));
+    const [nobody, some, unknown] = await said();
+    expect(nobody).toBe(builtInLocales[language].setupAccess.positions.delete.body_zero);
+    expect(some).toContain('WHO');
+    expect(unknown).toBe(some);
+  });
+
+  it('with no i18next instance too', async () => {
+    render(<Say asks={ASK} />);
+    expect((await said())[0]).toBe(enCatalogue.setupAccess.positions.delete.body_zero);
+  });
+});
+
+describe('what an app wrote on these pages', () => {
+  it('reads in its own direction inside an Arabic page, and the page\'s own words in the page\'s', async () => {
+    const { container } = renderPage('ar', '/sales_rep/sets');
+    const description = await screen.findByText('Sells to new customers');
+    expect(description).toHaveAttribute('dir', 'auto');
+    expect(screen.getByText('Reads every account.')).toHaveAttribute('dir', 'auto');
+    expect(container.querySelectorAll('[dir="auto"]')).toHaveLength(2);
   });
 });
 

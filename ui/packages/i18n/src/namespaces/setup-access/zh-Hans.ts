@@ -215,6 +215,9 @@ const zh = {
       delete: {
         title: "删除岗位「{{position}}」？",
         body: "{{who}}将立即失去这个岗位带来的权限。权限集本身不会删除。删除后无法恢复。",
+        body_zero: "目前没有人担任这个岗位，不会有人因此失去权限。权限集本身不会删除。删除后无法恢复。",
+        body_one: "{{who}}将立即失去这个岗位带来的权限。权限集本身不会删除。删除后无法恢复。",
+        body_other: "{{who}}将立即失去这个岗位带来的权限。权限集本身不会删除。删除后无法恢复。",
         whoCount: "{{count}} 人",
         whoCount_one: "{{count}} 人",
         whoCount_other: "{{count}} 人",

@@ -73,7 +73,7 @@ function introOf(
   canWrite: boolean,
   c: ReturnType<typeof usePositionsCopy>['c'],
   adjustable = false,
-): string {
+): React.ReactNode {
   if (isEveryone(position.name)) return c('page.intro.everyone');
   if (isGuest(position.name)) return c('page.intro.guest');
   // Held through derived standing, so nobody here decides who holds it.
@@ -99,7 +99,13 @@ function introOf(
         : c(canWrite ? 'page.intro.own' : 'page.intro.ownReadOnly');
   // A description's closing full stop is dropped: the intro follows it after a dot.
   const description = typeof position.description === 'string' ? position.description.trim().replace(/[。.]+$/u, '') : '';
-  return description ? `${description} · ${intro}` : intro;
+  if (!description) return intro;
+  // The app wrote it, in its own language: its direction is its own, not the page's.
+  return (
+    <>
+      <span dir="auto">{description}</span> · {intro}
+    </>
+  );
 }
 
 /**
@@ -379,9 +385,11 @@ export function PositionPage(): React.ReactElement {
         <HeldDeleteDialog
           testId="position-delete-confirm"
           title={c('delete.title', { position: label })}
-          body={c('delete.body', {
-            who: count === null ? c('delete.whoUnknown') : c('delete.whoCount', { count }),
-          })}
+          body={
+            count === null
+              ? c('delete.body', { who: c('delete.whoUnknown') })
+              : c('delete.body', { who: c('delete.whoCount', { count }), count })
+          }
           confirm={c('delete.confirm')}
           object={MEMBER_OBJECT}
           readRows={async (source, where) => {

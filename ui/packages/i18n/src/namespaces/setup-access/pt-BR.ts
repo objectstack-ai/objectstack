@@ -220,6 +220,10 @@ const pt = {
       delete: {
         title: "Excluir o cargo “{{position}}”?",
         body: "O que este cargo concede termina imediatamente para {{who}}. Os conjuntos de permissões em si não são excluídos. Esta ação não pode ser desfeita.",
+        body_zero: "Ninguém ocupa este cargo, então ninguém perde acesso. Os conjuntos de permissões em si não são excluídos. Esta ação não pode ser desfeita.",
+        body_one: "O que este cargo concede termina imediatamente para {{who}}. Os conjuntos de permissões em si não são excluídos. Esta ação não pode ser desfeita.",
+        body_many: "O que este cargo concede termina imediatamente para {{who}}. Os conjuntos de permissões em si não são excluídos. Esta ação não pode ser desfeita.",
+        body_other: "O que este cargo concede termina imediatamente para {{who}}. Os conjuntos de permissões em si não são excluídos. Esta ação não pode ser desfeita.",
         whoCount: "{{count}} pessoas",
         whoCount_one: "{{count}} pessoa",
         whoCount_many: "{{count}} de pessoas",
