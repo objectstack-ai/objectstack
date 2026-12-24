@@ -269,13 +269,19 @@ export function renderLookupColumnValue(
       PICKER_SELF_LINKING_CELL_TYPES.has(descriptor.type) ? PICKER_TEXT_FACE : descriptor.type,
     );
     if (Renderer) {
+      // A number and its unit stay on one line in a narrow column.
+      if (declaresQuantityUnit(descriptor)) {
+        return (
+          <WithoutRecordLinks>
+            <span className="whitespace-nowrap">
+              <Renderer value={val} field={descriptor} dependentValues={record} />
+            </span>
+          </WithoutRecordLinks>
+        );
+      }
       return (
         <WithoutRecordLinks>
-          <Renderer
-            value={val}
-            field={descriptor}
-            {...(declaresQuantityUnit(descriptor) ? { dependentValues: record } : {})}
-          />
+          <Renderer value={val} field={descriptor} />
         </WithoutRecordLinks>
       );
     }

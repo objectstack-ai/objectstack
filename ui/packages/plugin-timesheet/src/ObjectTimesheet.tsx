@@ -491,12 +491,13 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
                   {binding.rowFields.map((f) => {
                     const def = fieldDef(f);
                     const Cell = getCellRenderer(resolveCellRendererType(def));
+                    const quantity = declaresQuantityUnit(def);
                     return (
-                      <td key={f} className="px-2 py-1">
+                      <td key={f} className={quantity ? 'whitespace-nowrap px-2 py-1' : 'px-2 py-1'}>
                         <Cell
                           value={row.values[f]}
                           field={def}
-                          {...(declaresQuantityUnit(def) ? { dependentValues: headingRecord(row) } : {})}
+                          {...(quantity ? { dependentValues: headingRecord(row) } : {})}
                         />
                       </td>
                     );
