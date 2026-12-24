@@ -113,6 +113,11 @@ function expectSites(lang: Lang, sites: Site[]) {
   if (lang === 'zh') for (const s of sites) zhRow(s.key);
 }
 
+/** None of the sites' rows is on the page in `lang`. */
+function expectNoSites(lang: Lang, sites: Site[]) {
+  expect(unrendered(lang, sites)).toHaveLength(sites.length);
+}
+
 /** Author data, identifiers and producer text: the same bytes in every locale. */
 function expectAsWritten(texts: string[]) {
   expect(texts.filter((x) => !rendered('text', x))).toEqual([]);
@@ -470,10 +475,10 @@ describe('JobPreview — the designer words read engine.jobPreview.* (objectui#1
       expectAsWritten(['Nightly', 'jobs.nightly', '5m']);
     });
 
-    it(`${lang}: a paused one-shot whose time has passed, with plain retries and no handler`, () => {
-      mountJob(lang, { name: 'once', active: false, schedule: { type: 'once', at: '2000-01-01T00:00:00Z' }, maxRetries: 2 });
+    it(`${lang}: a one-shot whose time has passed, with plain retries and no handler`, () => {
+      mountJob(lang, { name: 'once', schedule: { type: 'once', at: '2000-01-01T00:00:00Z' }, maxRetries: 2 });
       expectSites(lang, [
-        { key: 'engine.jobPreview.paused' },
+        { key: 'engine.jobPreview.active' },
         { key: 'engine.jobPreview.retries', vars: { count: '2' } },
         { key: 'engine.jobPreview.at', around: colon },
         { key: 'engine.jobPreview.nextRunOne', vars: { count: 1 } },
@@ -504,6 +509,51 @@ describe('JobPreview — the designer words read engine.jobPreview.* (objectui#1
     it(`${lang}: a job with no schedule and no handler`, () => {
       mountJob(lang, { name: 'z' });
       expectSites(lang, [{ key: 'engine.jobPreview.noSchedule' }, { key: 'engine.jobPreview.noHandler' }]);
+    });
+
+    it(`${lang}: a pull job names the mapping it pulls, not a missing handler`, () => {
+      mountJob(lang, { name: 'sync', schedule: { type: 'interval', intervalMs: 3_600_000 }, pull: { mapping: 'orders_in' } });
+      expectSites(lang, [
+        { key: 'engine.jobPreview.active' },
+        { key: 'engine.jobPreview.nextRunOther', vars: { count: 5 } },
+        { key: 'engine.jobPreview.pull' },
+        { key: 'engine.jobPreview.pullMapping' },
+      ]);
+      expectAsWritten(['orders_in']);
+      expectNoSites(lang, [{ key: 'engine.jobPreview.handler' }, { key: 'engine.jobPreview.noHandler' }]);
+    });
+
+    it(`${lang}: a pull with no mapping yet asks for the mapping, not for a handler`, () => {
+      mountJob(lang, { name: 'sync', pull: {} });
+      expectSites(lang, [{ key: 'engine.jobPreview.pullNoMapping' }]);
+      expectNoSites(lang, [{ key: 'engine.jobPreview.noHandler' }]);
+    });
+
+    it(`${lang}: a job stored \`enabled: false\` says it is switched off and lists no next runs`, () => {
+      for (const schedule of [
+        { type: 'interval', intervalMs: 3_600_000 },
+        { type: 'cron', expression: '0 9 * * *' },
+        { type: 'once', at: '2000-01-01T00:00:00Z' },
+      ]) {
+        mountJob(lang, { name: 'copy', enabled: false, schedule, handler: 'h' });
+        expectSites(lang, [
+          { key: 'engine.jobPreview.paused' },
+          { key: 'engine.jobPreview.switchedOff' },
+          { key: 'engine.jobPreview.schedule' },
+        ]);
+        expect(document.querySelectorAll('li'), schedule.type).toHaveLength(0);
+        expectNoSites(lang, [
+          { key: 'engine.jobPreview.nextRunOne', vars: { count: 1 } },
+          { key: 'engine.jobPreview.nextRunOther', vars: { count: 5 } },
+          { key: 'engine.jobPreview.noFireTime' },
+        ]);
+        cleanup();
+      }
+    });
+
+    it(`${lang}: a switched-off job still names a cron that parses to nothing`, () => {
+      mountJob(lang, { name: 'copy', enabled: false, schedule: { type: 'cron', expression: 'bogus' }, handler: 'h' });
+      expectSites(lang, [{ key: 'engine.jobPreview.switchedOff' }, { key: 'engine.jobPreview.noFireTime' }]);
     });
 
     it(`${lang}: an empty draft shows the empty prompt`, () => {

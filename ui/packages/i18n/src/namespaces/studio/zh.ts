@@ -3465,6 +3465,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.jobPreview.inNow': '即刻',
   'engine.jobPreview.handler': '处理程序',
   'engine.jobPreview.noHandler': '未绑定处理程序 —— 此任务不会执行任何操作。',
+  'engine.jobPreview.switchedOff': '此任务已停用，不会按计划运行。',
+  'engine.jobPreview.pull': '拉取数据',
+  'engine.jobPreview.pullMapping': '字段映射',
+  'engine.jobPreview.pullNoMapping': '尚未选择字段映射，没有可拉取的数据。',
   // objectui#10862 (slice 2) — the admin previews and the CEL lint advisories (see the en rows).
   'engine.appPreview.openTitle': '在新标签页中打开此应用',
   'engine.appPreview.open': '打开',

@@ -8,6 +8,7 @@
  *           | { type: 'interval', intervalMs: number }
  *           | { type: 'once',     at: string (ISO) }
  *   handler: string         — function key registered in defineStack({ functions })
+ *   pull?: { mapping: string } — the run form without code: pulls that mapping's source
  *   retryPolicy?: { maxRetries, backoffMs, backoffMultiplier }
  *   timeout?: number (ms)
  *   enabled?: boolean
@@ -21,7 +22,8 @@
  *
  * For cron schedules we compute the **next 5 fire times** here so
  * operators can sanity-check the schedule without waiting for the
- * runtime. The expression is read in the job's own `timezone` (`UTC` when it
+ * runtime. A switched-off job is not scheduled, so none are listed for it.
+ * The expression is read in the job's own `timezone` (`UTC` when it
  * declares none, the spec's default), as the scheduler reads it, and each
  * fire is shown in the display zone, as every other time in the console. The
  * cron parser handles standard 5-field cron with `*`,
@@ -37,6 +39,7 @@ import {
   Calendar,
   Clock,
   Code2,
+  Download,
   Globe2,
   PlayCircle,
   Power,
@@ -317,6 +320,8 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
     ?? (d.target as string | undefined)
     ?? (d.function as string | undefined)
     ?? (d.functionName as string | undefined);
+  const pull = d.pull && typeof d.pull === 'object' ? (d.pull as Record<string, unknown>) : undefined;
+  const pullMapping = typeof pull?.mapping === 'string' ? pull.mapping : '';
   const active = d.active !== false && d.enabled !== false;
   // Canonical: retryPolicy.{maxRetries,backoffMs,backoffMultiplier}; legacy: flat fields.
   const retryPolicy = d.retryPolicy as Record<string, unknown> | undefined;
@@ -346,7 +351,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
 
   const scheduleInvalid = (cron && nextFires.length === 0) || (every && !intervalMs);
 
-  if (!jobName && !cron && !every && !at && !handler) {
+  if (!jobName && !cron && !every && !at && !handler && !pull) {
     return (
       <PreviewShell hint="job">
         <PreviewMessage>{tr('engine.jobPreview.empty', locale)}</PreviewMessage>
@@ -425,8 +430,18 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
             </div>
           </Section>
 
+          {/* A switched-off job is not scheduled: no fire times, but a schedule that never fires is still named. */}
+          {!active && (
+            <div className="space-y-1 text-xs">
+              <div className="text-muted-foreground">{tr('engine.jobPreview.switchedOff', locale)}</div>
+              {cron && nextFires.length === 0 && (
+                <div className="text-warning">{tr('engine.jobPreview.noFireTime', locale)}</div>
+              )}
+            </div>
+          )}
+
           {/* Next 5 fires */}
-          {(cron || intervalMs || at) && (
+          {active && (cron || intervalMs || at) && (
             <Section
               title={tFormat(
                 nextFires.length === 1 ? 'engine.jobPreview.nextRunOne' : 'engine.jobPreview.nextRunOther',
@@ -458,17 +473,31 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
             </Section>
           )}
 
-          {/* Handler */}
-          <Section title={tr('engine.jobPreview.handler', locale)} icon={Code2}>
-            {handler ? (
-              <div className="rounded border bg-background px-2.5 py-1.5 text-xs flex items-center gap-2">
-                <PlayCircle className="h-3.5 w-3.5 text-muted-foreground" />
-                <code className="font-mono break-all">{handler}</code>
-              </div>
-            ) : (
-              <div className="text-xs text-amber-700">{tr('engine.jobPreview.noHandler', locale)}</div>
-            )}
-          </Section>
+          {/* What it runs: a pull has no handler, and the two are never declared together. */}
+          {pull && (
+            <Section title={tr('engine.jobPreview.pull', locale)} icon={Download}>
+              {pullMapping ? (
+                <div className="rounded border bg-background px-2.5 py-1.5 text-xs flex items-center gap-2">
+                  <span className="shrink-0 text-muted-foreground">{tr('engine.jobPreview.pullMapping', locale)}</span>
+                  <code className="font-mono break-all">{pullMapping}</code>
+                </div>
+              ) : (
+                <div className="text-xs text-warning">{tr('engine.jobPreview.pullNoMapping', locale)}</div>
+              )}
+            </Section>
+          )}
+          {(handler || !pull) && (
+            <Section title={tr('engine.jobPreview.handler', locale)} icon={Code2}>
+              {handler ? (
+                <div className="rounded border bg-background px-2.5 py-1.5 text-xs flex items-center gap-2">
+                  <PlayCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                  <code className="font-mono break-all">{handler}</code>
+                </div>
+              ) : (
+                <div className="text-xs text-amber-700">{tr('engine.jobPreview.noHandler', locale)}</div>
+              )}
+            </Section>
+          )}
         </div>
       </PreviewErrorBoundary>
     </PreviewShell>
