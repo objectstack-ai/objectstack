@@ -279,9 +279,16 @@ Both answer alike:
   and names it in `error.details.column`. That includes `account.id`, unless
   the related object declares an `id` field of its own.
 - A name the caller may not see is answered like a name that is not there: with
-  an empty column, headed by the name as written. The `400` for a name that is
-  not declared goes only to a caller who may read every field of the object it is
-  looked up on, the related object for a field and the exported one for a lookup.
+  an empty column. In `csv` and `xlsx` it is headed by the lookup's label, or its
+  name in words where the caller may not read the lookup, then by the field's name
+  in words: `account.tax_no` gives `Account › Tax no`. `json` carries the name as
+  written. The `400` for a name that is not declared goes only to a caller who may
+  read every field of the object it is looked up on, the related object for a
+  field and the exported one for a lookup.
+- When the security service gives no answer on what the caller may read, the name
+  counts as one the caller may not see. When that question fails, the request
+  fails with `503 SERVICE_UNAVAILABLE` before any row is written, and there is no
+  file.
 
 The export's `filter` and `orderby` do not take the dotted form.
 
