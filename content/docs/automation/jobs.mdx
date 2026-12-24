@@ -7,7 +7,8 @@ description: Run a sandboxed body, a connector pull, or a TypeScript function on
 A **job** runs work on a schedule. You declare the schedule as metadata; the
 platform's job service owns the timing, the retries, the per-attempt time limit,
 and the run history. The work is a sandboxed [`body`](#the-job-body) that travels
-with the metadata — the preferred form for code — a [`pull`](#pulling-a-mapping) of
+with the metadata — the preferred form for code, which the build can also write
+from a [function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic) — a [`pull`](#pulling-a-mapping) of
 a mapping's connector source, which is no code at all, or, deprecated, the name of a
 function in your bundle (`handler`). A job runs as the
 [organization it declares](#the-organization-a-job-runs-as).
@@ -53,7 +54,7 @@ administrator may reasonably need to re-sequence without a deploy, build a
 schedule-triggered flow.
 
 A job that runs code ships in a package, where it is reviewed with the package.
-`handler` names a key in the compiled bundle's function table, which a runtime
+A `handler` name is a key in the compiled bundle's function table, which a runtime
 writer cannot reach, and a `body` is code. Both are refused through the metadata
 API with `400 VALIDATION_ERROR`, never stored to fail later.
 
@@ -64,7 +65,7 @@ Two authoring doors, both first-class:
 - a `*.job.ts` (or `*.job.yml` / `*.job.json`) file anywhere in the package, or
 - an entry in the `jobs` collection of `defineStack()`.
 
-The handler is wired separately, by name, through `functions`:
+A deprecated `handler` name is wired separately, through `functions`:
 
 ```typescript
 export default defineStack({
@@ -149,7 +150,10 @@ between "no cron engine here" and a job that silently never runs.
 A job's `body` is the same sandboxed JavaScript body hooks and script actions
 carry — `{ language: 'js', source, capabilities }` — so the work travels with the
 metadata instead of living in a runtime module only some boots import. When a job
-declares both, `body` wins; `handler` is deprecated beside it. A job must declare
+declares both, `body` wins; a `handler` name is deprecated beside it. The build
+writes the `body` when `handler` is a
+[function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic)
+with `capabilities` beside it, and such a job declares no `body`. A job must declare
 one of `body`, `handler` or [`pull`](#pulling-a-mapping), and `pull` is refused
 beside either of the other two.
 
@@ -219,9 +223,10 @@ What running in the sandbox means for the code in `source`:
   on a job: an expression performs no I/O, so its only effect would be a returned
   value, and a job runs for its effects.
 
-`objectstack build` does not write a job's `body` for you: write it as data. The
-build cannot read the source of a function a `handler` names — `defineStack`
-parses `functions` into wrappers — and a handler written against
+`objectstack build` writes a job's `body` from an exported
+[function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic).
+It does not from a `handler` name: `defineStack` parses `functions` into wrappers,
+so the build cannot read their source, and a handler written against
 `JobHandlerContext` would not run in the sandbox as it stands.
 
 ### Time limit and long-running work
