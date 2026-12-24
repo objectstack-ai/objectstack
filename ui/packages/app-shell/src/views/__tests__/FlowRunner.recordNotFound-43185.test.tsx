@@ -12,7 +12,8 @@
  *
  * 1. **A flat screen keeps Submit** and the values, so another record can be
  *    picked and sent.
- * 2. **An `object-form` step withdraws its save.** The record is saved before
+ * 2. **An `object-form` step withdraws its save, and says the record was
+ *    saved** rather than the server's sentence. The record is saved before
  *    the resume, so a second save writes a duplicate and is refused again.
  *    `ScreenView` is replaced for that step by a stub that draws the form's Save
  *    only while the runner asks for it (`showSubmit`), because a real
@@ -50,6 +51,7 @@ const { FlowRunner } = await import('../FlowRunner');
 type ScreenSpec = import('../FlowRunner').ScreenFlowState['screen'];
 
 const REFUSAL = 'This record does not exist, or you do not have access to it.';
+const SAVED = "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.";
 const FLAT: ScreenSpec = {
   nodeId: 'pick', title: 'Pick', fields: [{ name: 'article', label: 'Article', type: 'text', required: true }],
 };
@@ -88,11 +90,13 @@ describe('FlowRunner — a resume refused for a record it names (objectstack#431
     expect(resumes).toHaveBeenLastCalledWith({ inputs: { article: 'hidden2' } });
   });
 
-  it('an `object-form` step shows the refusal and withdraws its save, so no second record is written', async () => {
+  it('an `object-form` step says its record was saved and withdraws its save, so no second one is written', async () => {
     const { resumes } = mount(OBJECT_FORM);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Stub save' }));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(REFUSAL));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(SAVED));
+    expect(screen.queryByText(REFUSAL)).toBeNull();
+    expect(toastError).toHaveBeenLastCalledWith(SAVED);
     expect(resumes).toHaveBeenCalledExactlyOnceWith({ inputs: { accountId: 'acc_1' } });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stub save' })).toBeNull());
   });

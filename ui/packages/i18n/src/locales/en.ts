@@ -6827,6 +6827,9 @@ const en = {
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',
     // ...or the run waits on no screen any more, so Submit is withdrawn.
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
+    // An `object-form` step's record was saved, and the person cannot read it
+    // (objectstack#43185): the run stays on this step, and Save is withdrawn.
+    savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",
     // The engine refused this step's values (objectstack#37526): the banner,
     // beside a message under each field it names. The engine's own sentence
     // names API field names and is never shown.

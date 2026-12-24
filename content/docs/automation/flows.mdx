@@ -1611,9 +1611,9 @@ variable instead of a field. The system principal is not read.
 An object form saves its record **before** the run resumes. When the person who
 fills it in cannot read the record it just saved (it is routed to another owner
 on create, for example), the record stays saved and the run stays parked on that
-step. Use an object form only where its users can read what they create;
-otherwise collect the values on a flat screen and write the record with a
-`create_record` node.
+step; the Console says so and offers no second save. Use an object form only
+where its users can read what they create; otherwise collect the values on a
+flat screen and write the record with a `create_record` node.
 
 Three shapes declare no contract and so keep the pass-through — the same way an
 action with no `params` is untouched, unless it is a declarative
