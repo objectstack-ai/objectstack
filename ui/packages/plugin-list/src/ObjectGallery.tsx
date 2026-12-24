@@ -738,6 +738,8 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // drawn in the header by the field's own cell renderer.
         // The empty section is DRAWN as the level's `nullLabel` where it declares
         // one; it sorts by `(empty)` either way, so naming it moves no section.
+        const optionsOf: Record<string, Array<{ value: string; label: string }> | undefined> =
+            Object.fromEntries(groupingFields.map((f) => [f.field, buildEnrichedField(f.field).options]));
         const segment = (level: (typeof groupingFields)[number], val: unknown): { key: string; label: string; node?: React.ReactNode } => {
             const field = level.field;
             const r = ref(field, val);
@@ -749,7 +751,12 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 const CellRenderer = getCellRenderer(resolveCellRendererType(enriched) || enriched.type || 'text');
                 return { key: json, label: json, node: <CellRenderer value={val} field={enriched as CellRendererProps['field']} /> };
             }
-            return { key: String(val), label: String(val) };
+            // [#44918] A choice is DRAWN by its option's label, translated as the
+            // card's cell draws it; a code the options do not list stays as it is.
+            // It keys and sorts by the stored code, so naming it moves no section.
+            const code = String(val);
+            const option = optionsOf[level.field]?.find((o) => o.value === code);
+            return { key: code, label: code, node: option?.label };
         };
         for (const item of items) {
             const parts = groupingFields.map((f) => segment(f, item[f.field]));
