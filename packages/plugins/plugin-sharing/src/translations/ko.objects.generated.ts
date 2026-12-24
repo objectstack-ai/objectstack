@@ -440,6 +440,33 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "순환 배정 위치",
+    pluralLabel: "순환 배정 위치",
+    description: "배정 규칙 항목마다 순환 배정이 어느 구성원까지 진행되었는지 나타냅니다.",
+    fields: {
+      rule: {
+        label: "배정 규칙",
+        help: "배정 규칙의 이름입니다."
+      },
+      rule_package: {
+        label: "배정 규칙 제공 앱",
+        help: "이 배정 규칙을 제공하는 앱입니다."
+      },
+      entry: {
+        label: "규칙 항목",
+        help: "이 순서를 사용하는 규칙 항목의 이름입니다."
+      },
+      last_user_id: {
+        label: "마지막으로 배정된 사용자",
+        help: "이 항목이 가장 최근에 레코드를 배정한 구성원입니다."
+      },
+      version: {
+        label: "버전",
+        help: "배정할 때마다 1씩 늘어납니다. 동시에 진행된 다른 배정이 이전 값을 읽었다면 다시 시도합니다."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",

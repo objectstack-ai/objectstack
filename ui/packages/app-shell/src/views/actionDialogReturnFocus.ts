@@ -16,6 +16,7 @@
  *   come back, as long as the user has not put focus somewhere else meanwhile.
  * - A dialog that hands over to the next one (a param dialog whose run ends
  *   in a result dialog). The next dialog returns to the first one's opener.
+ *   So does the next content of one dialog, when it changes shape while open.
  *
  * An opener that is gone when the dialog closes is replaced by its nearest
  * neighbour ({@link focusNeighbour}).
@@ -25,7 +26,8 @@
  *
  * ⚠️ An authored `dialog`, `sheet` or `alert-dialog` has its own trigger;
  * `components/src/renderers/overlay/trigger-return-focus.ts` is their half,
- * and that package cannot import from this one. The two keep the same
+ * and that package cannot import from this one. A record form's dialog or
+ * drawer is `plugin-form/src/initialFieldFocus.ts`. The three keep the same
  * neighbour rule.
  */
 
@@ -238,6 +240,13 @@ export function useActionDialogReturnFocus(open: boolean): {
   }, []);
 
   const onCloseAutoFocus = useCallback((event: Event) => {
+    // An open dialog replaced by one of another shape (objectstack#44279): this
+    // is the first content leaving, the second one is drawn already, and the
+    // opener is still the second one's to return to.
+    if (contentNodeRef.current && contentNodeRef.current !== event.currentTarget) {
+      event.preventDefault();
+      return;
+    }
     const opener = openerRef.current;
     openerRef.current = null;
     if (!opener) return;

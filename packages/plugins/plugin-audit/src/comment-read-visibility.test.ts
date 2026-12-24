@@ -231,8 +231,8 @@ describe('installCommentReadVisibility', () => {
         principalKind: 'agent',
         onBehalfOf: { userId: 'human_1', principalKind: 'human' },
         accessible_org_ids: ['org_1'],
-        __readScope: 'org',
-        __delegatorReadScope: 'org',
+        __readScope: { scope: 'org' },
+        __delegatorReadScope: { scope: 'org' },
         __expandRead: true,
       } as any,
     });

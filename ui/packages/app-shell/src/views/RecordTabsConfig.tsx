@@ -626,7 +626,7 @@ export function RecordTabsEditor({
       return { kind: 'base', text: t('designMode.recordTabs.sourceBase', { defaultValue: 'Original package' }) };
     }
     if (source.kind === 'environment') {
-      return { kind: 'environment', text: t('designMode.recordTabs.sourceEnvironment', { defaultValue: 'This environment' }) };
+      return { kind: 'environment', text: t('designMode.recordTabs.sourceEnvironment', { defaultValue: 'This system' }) };
     }
     return {
       kind: 'package',

@@ -440,6 +440,33 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "موضع الإسناد بالتناوب",
+    pluralLabel: "مواضع الإسناد بالتناوب",
+    description: "العضو الذي توقف عنده الإسناد بالتناوب، لكل بند من بنود قاعدة الإسناد.",
+    fields: {
+      rule: {
+        label: "قاعدة الإسناد",
+        help: "اسم قاعدة الإسناد."
+      },
+      rule_package: {
+        label: "تطبيق قاعدة الإسناد",
+        help: "التطبيق الذي تأتي منه قاعدة الإسناد."
+      },
+      entry: {
+        label: "بند القاعدة",
+        help: "اسم بند القاعدة الذي يخصه هذا التناوب."
+      },
+      last_user_id: {
+        label: "آخر مستخدم أُسند إليه",
+        help: "العضو الذي أسند إليه هذا البند سجلًا في آخر مرة."
+      },
+      version: {
+        label: "الإصدار",
+        help: "يزداد بمقدار واحد مع كل إسناد؛ وإذا قرأ إسناد متزامن قيمة أقدم فإنه يُعاد."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",
