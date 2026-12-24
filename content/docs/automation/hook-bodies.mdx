@@ -506,8 +506,8 @@ export const whole = (quantity: unknown) => Math.round(Number(quantity) * 1e5);
 import type { HookContext } from '@objectstack/spec/data';
 import { whole } from './quantities.js';
 
-export async function keepWarehouse(ctx: HookContext) {
-  const balance = await ctx.api!.object('stock_balance').findOne({ where: { warehouse: ctx.previous!.id } });
+export async function keepWarehouse(ctx: HookContext<'warehouse', 'beforeUpdate'>) {
+  const balance = await ctx.api.object('stock_balance').findOne({ where: { warehouse: ctx.previous.id } });
   if (balance && whole(balance.on_hand) > 0) throw { code: 'WAREHOUSE_HOLDS_STOCK' };
 }
 
@@ -548,6 +548,8 @@ The top level of such a file runs again in every run of the script, so a value k
 - A name the sandbox does not have, and everything under [What the sandbox forbids](#what-the-sandbox-forbids).
 - A use of `ctx` that needs a capability the list does not name. The build follows `ctx` through helper functions and says which call needs it. What it cannot follow, such as a method name that is computed, the sandbox refuses when the script runs.
 - A bundle over 32 KB for a hook, or 128 KB for an action or a job. A hook over 8 KB is a warning, because its text is read for every record it fires for.
+
+**Types.** `objectstack build` and `validate` also check the types of the files in a bundle, with the options of your `tsconfig.json`, so they say what `tsc` says about them. A type error stops the build, in code as in the slot: a function that expects another object, another event, or a context the definition does not have is refused with its line. `// @ts-expect-error` works as in `tsc`, and a `.js` file is checked only under `checkJs`. Object and field names are checked when the app holds the file that `os generate types` writes ([above](#checking-names-with-typescript)); the build says so when it does not. `lint`, `dev --no-compile` and `serve` do not check types.
 
 **What only a build can run.** The build reads the stack's own hooks, actions and jobs and those of its `packages`. A hook of this form that reaches the server in another way, in a plain bundle under `plugins` or from a host that composes its own kernel, is not bound: it never runs outside the sandbox. An action there answers as not found, and a job there is not scheduled. The server's log names each of them. Build the package that declares it, or write a `body`.
 

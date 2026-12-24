@@ -4,7 +4,8 @@
  * [#13718] What the commands do with a `handler` that names a function of
  * `logic/`: `os build` writes the bundle as the `body` into its one JSON file,
  * and refuses, as `os validate` and `os lint` do, a function it cannot bundle.
- * The bundling itself is judged in `src/utils/bundle-handlers.test.ts`.
+ * Build and validate also refuse one whose types do not hold. The two checks
+ * are judged in `src/utils/{bundle,typecheck}-handlers.test.ts`.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -56,6 +57,7 @@ async function run(command: { run: (argv: string[], options: { root: string }) =
 const config = (hook: string): string => `import { defineStack } from '@objectstack/spec';
 import { defineHook } from '@objectstack/spec/data';
 import { mark, outside } from './src/logic/mark.js';
+import { untrue } from './src/logic/untrue.js';
 
 export default defineStack({
   manifest: { id: 'com.example.bundled', name: 'Bundled', namespace: 'bnd', version: '1.0.0', type: 'app' },
@@ -76,6 +78,7 @@ const app = (label: string, hook: string): { config: string; dist: string } => {
     'export async function mark(ctx: any) { ctx.input.mark = SIGN; }',
     "export async function outside(ctx: any) { ctx.input.mark = await fetch('https://example.com'); }",
   ].join('\n'));
+  writeFileSync(join(dir, 'src/logic/untrue.ts'), "export function untrue(ctx: any) { const size: number = 'x'; ctx.input.mark = size; }\n");
   writeFileSync(join(dir, 'src/sign.ts'), "export const SIGN = 'x';\n");
   writeFileSync(join(dir, 'objectstack.config.ts'), config(hook));
   linkSpec(dir);
@@ -116,5 +119,23 @@ describe('a function that does not', () => {
     const lint = await run(Lint, [file, '--json']);
     expect(lint.code).toBe(1);
     expect(lint.stdout).toContain('handler-not-bundled');
+  }, RUN_TIMEOUT);
+});
+
+describe('a function whose types do not hold', () => {
+  it('stops `os build`, which writes nothing, and `os validate`', async () => {
+    const { config: file, dist } = app('untrue', 'handler: untrue, capabilities: []');
+    for (const command of [Compile, Validate]) {
+      const output = command === Compile ? ['--output', join(dist, 'objectstack.json')] : [];
+      const text = await run(command, [file, ...output]);
+      expect(text.code).toBe(1);
+      expect(text.stdout).toContain('Type errors in handler functions (1 problem)');
+      const machine = await run(command, [file, '--json', ...output]);
+      expect(machine.code).toBe(1);
+      expect(JSON.parse(machine.stdout).errors).toEqual([{
+        slot: 'hook', name: '"bnd_mark"', message: "src/logic/untrue.ts:1: Type 'string' is not assignable to type 'number'. (TS2322)",
+      }]);
+    }
+    expect(existsSync(dist)).toBe(false);
   }, RUN_TIMEOUT);
 });
