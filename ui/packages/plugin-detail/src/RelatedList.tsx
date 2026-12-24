@@ -99,6 +99,8 @@ import {
   type FilterNode,
   withHeaderSortPick,
   bulkDeleteRefusalLines,
+  formatDate,
+  toDisplayDate,
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
@@ -4595,11 +4597,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         | { type?: unknown; options?: unknown }
         | undefined;
       if (def?.type === 'date' || def?.type === 'datetime') {
-        const date = new Date(row[key]);
-        if (Number.isNaN(date.getTime())) return null;
+        if (Number.isNaN(toDisplayDate(row[key]).getTime())) return null;
         return (
           <span className="shrink-0 text-xs text-muted-foreground" data-related-card-chip="date">
-            {date.toLocaleDateString(displayLocale, { month: 'short', day: 'numeric' })}
+            {formatDate(row[key], undefined, { locale: displayLocale })}
           </span>
         );
       }

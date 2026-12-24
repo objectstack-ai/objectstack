@@ -12,6 +12,7 @@ import { MessageSquare, ChevronDown, ChevronRight, Send } from 'lucide-react';
 import type { FeedItem } from '@object-ui/types';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
+import { formatCommentTime } from './comments/commentTime';
 import { CommentBody } from './CommentAuthorControls';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 
@@ -43,35 +44,6 @@ export interface ThreadedRepliesProps {
   className?: string;
 }
 
-function formatTimestamp(
-  timestamp: string,
-  t: (key: string, options?: Record<string, unknown>) => string,
-  locale: string,
-): string {
-  try {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-
-    if (diffMins < 1) return t('detail.justNow');
-    if (diffMins < 60) return t('detail.minutesAgo', { count: diffMins });
-    const diffHours = Math.floor(diffMins / 60);
-    if (diffHours < 24) return t('detail.hoursAgo', { count: diffHours });
-    const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 7) return t('detail.daysAgo', { count: diffDays });
-    // The tag is DECLARED (objectui#9786): a bare call formats the past-a-week
-    // date in the machine's locale, which is neither channel.
-    return date.toLocaleDateString(locale);
-  } catch {
-    return timestamp;
-  }
-}
-
-/**
- * ThreadedReplies — Displays a collapsible thread of replies under a parent comment.
- * Supports adding new replies and showing reply count.
- */
 export const ThreadedReplies: React.FC<ThreadedRepliesProps> = ({
   parentItem,
   replies,
@@ -162,7 +134,7 @@ export const ThreadedReplies: React.FC<ThreadedRepliesProps> = ({
                 <div className="flex flex-wrap items-center gap-x-1.5">
                   <span className="text-xs font-medium">{reply.actor}</span>
                   <span className="text-xs text-muted-foreground whitespace-nowrap" data-feed-when="">
-                    {formatTimestamp(reply.createdAt, t, displayLocale)}
+                    {formatCommentTime(reply.createdAt, t, displayLocale)}
                   </span>
                   {/* A reply edited by its author reads as edited, as a root
                       comment does (objectui#12268). */}

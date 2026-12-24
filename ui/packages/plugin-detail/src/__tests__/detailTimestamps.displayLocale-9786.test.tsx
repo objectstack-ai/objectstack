@@ -159,40 +159,38 @@ interface Surface {
   reveal?: () => void;
 }
 
-/** The two faces of `STORED` that a bare `toLocaleDateString` would hide. */
-const DE_DATE = /4\.3\.2020/;
-const EN_DATE = /3\/4\/2020/;
-/** …and of a bare `toLocaleString`. */
-const DE_DATETIME = /4\.3\.2020, 15:30:00/;
-// ⚠️ `\s`, not a literal space: ICU puts a NARROW NO-BREAK SPACE before `PM`,
-// which `textUnder` collapses to an ASCII space — both spellings must match.
-const EN_DATETIME = /3\/4\/2020, 3:30:00\sPM/;
+/** `STORED`'s day, as the page's own fields write it (objectstack#44988). */
+const DE_DATE = /4\. März 2020/;
+const EN_DATE = /Mar 4, 2020/;
+/** …and its time, in the compact `datetime` cell's face. */
+const DE_DATETIME = /4\. März 2020 3:30 pm/;
+const EN_DATETIME = /Mar 4, 2020 3:30 pm/;
 
 const SURFACES: Surface[] = [
   {
     file: 'ActivityTimeline.tsx',
-    site: 'past-a-week toLocaleDateString tail',
+    site: 'past-a-week date tail',
     node: <ActivityTimeline activities={activities} />,
     de: DE_DATE,
     en: EN_DATE,
   },
   {
     file: 'RecordComments.tsx',
-    site: 'past-a-week toLocaleDateString tail',
+    site: 'past-a-week date tail',
     node: <RecordComments comments={comments} />,
     de: DE_DATE,
     en: EN_DATE,
   },
   {
     file: 'RecordActivityTimeline.tsx',
-    site: 'past-a-week toLocaleDateString tail',
+    site: 'past-a-week date tail',
     node: <RecordActivityTimeline items={feedItems} />,
     de: DE_DATE,
     en: EN_DATE,
   },
   {
     file: 'ThreadedReplies.tsx',
-    site: 'past-a-week toLocaleDateString tail',
+    site: 'past-a-week date tail',
     node: <ThreadedReplies parentItem={feedItems[0]} replies={replies} showReplyInput={false} />,
     de: DE_DATE,
     en: EN_DATE,
