@@ -20,10 +20,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
-import { SchemaRendererProvider } from '@object-ui/react';
+import { InlineEditProvider, RecordContextProvider, SchemaRendererProvider, useInlineEdit } from '@object-ui/react';
 import '@object-ui/components';
 import type { DetailViewSection } from '@object-ui/types';
 import { DetailSection } from '../DetailSection';
@@ -31,6 +31,8 @@ import { DetailView } from '../DetailView';
 import { RecordDetailPanel } from '../RecordDetailPanel';
 import { HeaderHighlight } from '../HeaderHighlight';
 import { RelatedList } from '../RelatedList';
+import { INLINE_PLAIN_TEXT_INPUT_TESTID } from '../InlineFieldInput';
+import { DefaultRecordPageContext } from '../defaultRecordPage';
 
 vi.stubGlobal(
   'fetch',
@@ -270,4 +272,117 @@ describe('a summary chip draws a unit by its name (objectstack#44599)', () => {
     });
     await waitFor(() => expect(['unit', 'weight', 'weight_unit'].map((name) => chip(c, name))).toEqual(expected));
   });
+});
+
+/*
+ * objectstack#44586 — a unit field a quantity points at is EDITED in the
+ * form's unit picker on the record page: in place, in the section's edit
+ * session and in the highlight strip. A text field nothing points at keeps its
+ * text box.
+ */
+describe('a unit field is edited in the unit picker on the record page (objectstack#44586)', () => {
+  const FIELDS_44586 = {
+    note: { name: 'note', type: 'text', label: 'Note' },
+    weight: { name: 'weight', type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit', unitDimension: 'mass' } },
+    weight_unit: { name: 'weight_unit', type: 'text', label: 'Weight unit' } as Record<string, unknown>,
+    unit: { name: 'unit', type: 'text', label: 'Unit', unitConfig: { unitMode: 'code' } },
+  };
+  const RECORD_44586 = { id: 'e1', note: 'plain', weight: 2, weight_unit: 'KGM', unit: 'H87', organization_id: ORG_A, updated_at: 'v1' };
+  const section = { title: 'S', fields: ['note', 'weight', 'weight_unit', 'unit'].map((name) => ({ name })) } as unknown as DetailViewSection;
+  const picker = () => document.querySelector<HTMLElement>('[data-unit-code]');
+  /** The unit field's own value, not the unit beside the quantity. */
+  const unitValue = () =>
+    waitFor(() => {
+      const value = [...document.querySelectorAll('[data-detail-field="weight_unit"] span')].find((el) => el.textContent === 'kilogram');
+      expect(value).toBeDefined();
+      return value!;
+    });
+  const pick = (code: string) =>
+    fireEvent.click(screen.getAllByRole('option').find((o) => o.textContent?.includes(code))!);
+
+  function Body({ fields, strip }: { fields: typeof FIELDS_44586; strip?: boolean }) {
+    const inline = useInlineEdit()!;
+    const data = { ...RECORD_44586, ...(inline.draft ?? {}) };
+    return (
+      <>
+        <button type="button" onClick={() => inline.enter('weight_unit')}>edit</button>
+        <output data-testid="draft">{JSON.stringify(inline.draft ?? {})}</output>
+        {strip ? (
+          <HeaderHighlight fields={[{ name: 'note' }, { name: 'weight_unit' }] as never} data={RECORD_44586} objectName="line" objectSchema={{ fields }} />
+        ) : (
+          <DetailSection
+            section={section}
+            data={data}
+            objectName="line"
+            objectSchema={{ fields }}
+            isEditing={inline.editing}
+            onFieldChange={inline.setField}
+            onEnterInlineEdit={inline.enter}
+          />
+        )}
+      </>
+    );
+  }
+  function mount(opts: { inPlace?: boolean; strip?: boolean; fields?: typeof FIELDS_44586 } = {}) {
+    const ds = { ...deliverySource(), update: vi.fn(async () => ({})) };
+    const fields = opts.fields ?? FIELDS_44586;
+    render(
+      <SchemaRendererProvider dataSource={ds as never}>
+        <RecordContextProvider objectName="line" recordId="e1" data={RECORD_44586} objectSchema={{ name: 'line', fields } as never} dataSource={ds as never} reread={vi.fn(async () => {})}>
+          <InlineEditProvider canEdit>
+            <DefaultRecordPageContext.Provider value={!!opts.inPlace}>
+              <Body fields={fields} strip={opts.strip} />
+            </DefaultRecordPageContext.Provider>
+          </InlineEditProvider>
+        </RecordContextProvider>
+      </SchemaRendererProvider>,
+    );
+    return ds;
+  }
+
+  it('in place: Enter opens the list, a pick then Enter saves the code in one write', async () => {
+    const ds = mount({ inPlace: true });
+    fireEvent.click(await unitValue());
+    await waitFor(() => expect(picker()).toHaveAttribute('data-unit-code', 'KGM'));
+    // Enter on the closed picker is left to the button, which opens its list.
+    expect(fireEvent.keyDown(picker()!, { key: 'Enter' })).toBe(true);
+    expect(picker()).not.toBeNull();
+    fireEvent.click(picker()!);
+    expect(screen.getAllByRole('option').some((o) => o.textContent?.includes('H87'))).toBe(false);
+    pick('GRM');
+    expect(ds.update).not.toHaveBeenCalled();
+    await waitFor(() => expect(picker()).toHaveAttribute('data-unit-code', 'GRM'));
+    fireEvent.keyDown(picker()!, { key: 'Enter' });
+    await waitFor(() => expect(ds.update).toHaveBeenCalledTimes(1));
+    expect((ds.update.mock.calls as unknown[][])[0][2]).toEqual({ weight_unit: 'GRM' });
+  });
+
+  it('in place: a text field nothing points at keeps its text box', async () => {
+    mount({ inPlace: true });
+    fireEvent.click(await screen.findByText('plain'));
+    await waitFor(() => expect(document.querySelector('[data-field-in-place-editor="note"] input')).toHaveValue('plain'));
+    expect(picker()).toBeNull();
+  });
+
+  it('in place: a read-only pointed-at field opens no editor', async () => {
+    mount({ inPlace: true, fields: { ...FIELDS_44586, weight_unit: { ...FIELDS_44586.weight_unit, readonly: true } } });
+    fireEvent.click(await unitValue());
+    expect(document.querySelector('[data-field-in-place-editor]')).toBeNull();
+    expect(picker()).toBeNull();
+  });
+
+  it.each([['section session', false, ['KGM', 'H87']], ['highlight strip', true, ['KGM']]] as const)(
+    '%s: the unit fields are pickers, the plain text field a text box, and a pick drafts the code',
+    async (_name, strip, codes) => {
+      mount({ strip });
+      fireEvent.click(screen.getByText('edit'));
+      await waitFor(() => expect(picker()).not.toBeNull());
+      expect([...document.querySelectorAll('[data-unit-code]')].map((b) => b.getAttribute('data-unit-code'))).toEqual(codes);
+      expect(screen.getAllByTestId(INLINE_PLAIN_TEXT_INPUT_TESTID)).toHaveLength(1);
+      expect(screen.getByTestId(INLINE_PLAIN_TEXT_INPUT_TESTID)).toHaveValue('plain');
+      fireEvent.click(picker()!);
+      pick('GRM');
+      expect(screen.getByTestId('draft')).toHaveTextContent('{"weight_unit":"GRM"}');
+    },
+  );
 });

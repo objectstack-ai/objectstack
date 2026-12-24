@@ -2265,12 +2265,12 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
                   {/* objectstack#30431 — the count, and the total, wait for the
                       records like the flat header's do (`LaneCountPending`). */}
                   {!collapsed && (
-                    <span className="ml-2 text-xs text-muted-foreground">
+                    <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">
                       {recordsSettled ? `(${countText(swimlaneColumnCount(laneCounts, col, countsAreWindowed))})` : <LaneCountPending />}
                     </span>
                   )}
                   {!collapsed && recordsSettled && (
-                    <LaneTotal laneId={String(col.id)} cards={col.cards} countsAreWindowed={countsAreWindowed} className="ml-2" />
+                    <LaneTotal laneId={String(col.id)} cards={col.cards} countsAreWindowed={countsAreWindowed} className="ms-2" />
                   )}
                 </div>
               )
@@ -2289,11 +2289,11 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
               <div key={lane} className="border rounded-lg bg-muted/10">
                 {/* Lane header */}
                 <button type="button"
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-muted/30 transition-colors"
+                  className="w-full flex items-center gap-2 px-3 py-2 text-start hover:bg-muted/30 transition-colors"
                   onClick={() => toggleLane(lane)}
                   aria-expanded={!isCollapsed}
                 >
-                  <span className={cn("transition-transform text-xs", isCollapsed ? "" : "rotate-90")}>▶</span>
+                  <span className={cn("transition-transform text-xs", isCollapsed ? "rtl:rotate-180" : "rotate-90")}>▶</span>
                   {swimlaneCaption && (
                     <span className="text-xs text-muted-foreground group-label-caption">{swimlaneCaption}</span>
                   )}
