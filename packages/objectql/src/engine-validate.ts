@@ -742,8 +742,8 @@ export async function validate(
         await this.assertReferencesResolve(schemaForValidation, row, rawRows[i], options?.context, messages, undefined, wallJudgesOrganizationOf(i));
       }
       // [#44465] Named limit: the rules answer their advisory hits only when
-      // they refuse nothing, so a row whose blank `requiredWhen` field the app
-      // may fill reports none.
+      // they refuse nothing, so a row reports none when the app may fill a blank
+      // they judge: a `requiredWhen` field, or a `required` one its `visibleWhen` shows.
       await admitBlanks(() => warnings.push(...evaluateValidationRules(schemaForValidation as any, row, mode, {
         // [#22445] The stored row, when this row named one: the by-id
         // update's `previous: priorRecord`. Absent, the record is the patch.

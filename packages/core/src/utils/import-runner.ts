@@ -105,11 +105,12 @@ export interface ImportRowResult {
    */
   errors?: ValidateDataIssue[];
   /**
-   * Findings this deployment ADMITS rather than rejects — today, ADR-0104
-   * value shapes under a warn-first posture (#4633). The row is `ok`: the
-   * write stores it and logs the same complaint. Present on dry-run rows,
-   * where they are the difference between "this row is fine" and "this row is
-   * fine HERE"; a real write has no equivalent channel to report them on.
+   * Findings that do not refuse the row: ADR-0104 value shapes a warn-first
+   * deployment admits (#4633), where the write stores the row and logs the same
+   * complaint; a blank a hook of the app may still fill (#44465), where the
+   * write stores the row only if the hook fills it; and the hits of advisory
+   * validation rules. Present on dry-run rows, which are `ok`; a real write has
+   * no equivalent channel to report them on.
    */
   warnings?: ValidateDataIssue[];
   /**
@@ -1362,7 +1363,8 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // A warn-first deployment ADMITS some findings; the row is ok
     // because the write would store it, and the complaint rides
     // along so "accepted for now" is visible rather than silent. [#44465] So
-    // does a blank a hook of the app may still fill.
+    // does a blank a hook of the app may still fill; that row is stored only
+    // if the hook fills it.
     const admitted = verdict?.warnings?.length ? { warnings: verdict.warnings } : {};
     // [#20701] What the write would strip from this row, from the same verdict.
     const drops = rowDrops(verdict?.droppedFields);
