@@ -219,7 +219,7 @@ the credential: an auth scheme with no `credentialsRef`, a `credentialsRef` with
 
 When a [connector instance](/docs/automation/connectors#declaring-a-provider-bound-instance)
 already authorizes the ERP for your flows, the datasource can borrow its credential instead
-of holding a secret of its own (ADR-0015 amendment D7). One credential, set where the
+of holding a secret of its own. One credential, set where the
 connector's is set, then serves the connector's actions and the datasource's records.
 Name the instance in `external.connector`, leave `credentialsRef` out, and create the
 plugin with `auth` left at `none`:

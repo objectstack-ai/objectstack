@@ -4,9 +4,8 @@ navTitle: Install Modes
 description: Declare which install modes a package permits with installModes, then pick one at install time. What a managed install keeps, and what an unmanaged copy keeps and drops, the vendor's protection locks included.
 ---
 
-A package reaches a running runtime in one of two **install modes**
-([ADR-0131](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0131-total-organization-ownership-no-null-organization-id.md)
-D6). The package author declares which modes it permits; whoever installs it
+A package reaches a running runtime in one of two **install modes**.
+The package author declares which modes it permits; whoever installs it
 picks one of those.
 
 |  | **managed** (the default) | **unmanaged** |
@@ -122,7 +121,7 @@ customized in the App's pair, `<app id>.custom`: the same door, asked for the
 module, answers that pair (its `packageId`), and a save names it:
 
 - an item the package ships, of a type that takes an override (a `view`,
-  `dashboard`, `flow` and the other types ADR-0146 lists), is replaced by
+  `dashboard`, `flow` and the other overridable types), is replaced by
   saving one of the same name into the pair that declares
   `overrides: { package: '<package id>', basedOn }`, and removing it from the
   pair brings the package's own back;
@@ -139,7 +138,6 @@ for example one whose manifest declares no `namespace`, is refused there with
 the reason.
 
 **The vendor's protection locks hold.** A package locks an item in either
-[ADR-0010](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0010-metadata-protection-model.md)
 spelling: the `_lock` envelope (`_lock`, `_lockReason`, `_lockDocsUrl`), or the
 author-facing `protection: { lock, reason, docsUrl }` block, which the install
 translates into the envelope with `_lockSource: 'package'`. The item is served

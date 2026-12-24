@@ -1,10 +1,8 @@
 ---
 title: Analytics datasets — modelling for reports
 navTitle: Analytics Datasets
-description: The dataset semantic layer (ADR-0021) — define a metric once, bind reports and dashboards to it by name.
+description: The dataset semantic layer — define a metric once, bind reports and dashboards to it by name.
 ---
-
-> **Related ADR:** [ADR-0021 — Analytics: one semantic `dataset` layer](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0021-analytics-dataset-semantic-layer.md)
 
 A **dataset** is a named, reusable analytical definition — a base object, the
 relationships to include, and the declared **dimensions** (groupable axes) and
@@ -117,7 +115,7 @@ export default defineStack({
   and label, so a question asked in a user's own words misses the governed
   metric; validation and publish warn with `dataset-member-no-vocabulary`.
 - **Metric certification** — a `certified` flag that marks a measure as a
-  human-blessed governance checkpoint — is a design goal of ADR-0021 but is **not
+  human-blessed governance checkpoint — is a design goal but is **not
   yet implemented**; `DatasetMeasureSchema` has no `certified` field today.
 - **Derived measures** are first-class but *closed*: they reference other
   measures by name only (`ratio` / `sum` / `difference` / `product`).
@@ -374,7 +372,7 @@ capability the inline single-object query could never reach:
 Joins are **derived from the dataset's `include` declarations**: list the relationship
 paths to join (`include: ['account', 'account.owner']`), and dimensions/measures then
 reference fields along them by **dotted path** (`account.owner.region`). Only declared
-paths are joinable. Paths may chain **multiple to-one hops** (ADR-0071 — declaring
+paths are joinable. Paths may chain **multiple to-one hops** (declaring
 `account.owner` implicitly includes `account`), are capped at **3 join hops (4 objects)**,
 and are **to-one only**; to-many traversal is rejected (aggregate the many-side as its
 own measure instead).
@@ -452,7 +450,7 @@ dataset is unchanged: a caller who may not query it is refused by the query
 itself (`403`).
 
 A stored row of the name that two or more holders could own is no one holder's
-customization (ADR-0150 D4). A row bound to no package is declined at each
+customization. A row bound to no package is declined at each
 holder's address for a dataset, so it changes no answer: the name is judged as
 if the row were not there. An App's customization-pair row that names none of
 the App's modules makes each module's own address refuse the name until the row
@@ -507,7 +505,7 @@ measure values by hand:
 
 ## Migrating from inline queries
 
-ADR-0021's terminal state is **one** author-facing shape, and the cutover is now
+There is **one** author-facing shape, and the cutover is now
 complete: `report`, `dashboard` widgets, and list-view charts are all
 dataset-bound today (`ReportSchema`, `DashboardWidgetSchema`,
 `ListChartConfigSchema` in `packages/spec/src/ui`). The migration ran in two
