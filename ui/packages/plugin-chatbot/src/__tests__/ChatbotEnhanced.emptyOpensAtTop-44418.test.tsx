@@ -14,7 +14,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
 
 const ROOM = 370;
@@ -37,10 +37,11 @@ async function contentGrowsTo(px: number) {
   });
 }
 
-/** Longer than `StickToBottom` keeps an animation alive after a resize. */
-const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)));
+/** Runs the animation frames of a scroll to its end; the clock is the test's. */
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(3000); });
 
 beforeEach(() => {
+  vi.useFakeTimers();
   contentHeight = 0;
   scrollTop = 0;
   observers = [];
@@ -69,6 +70,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -112,7 +114,8 @@ describe('ChatbotEnhanced: an empty conversation opens at its top (objectstack#4
   it('a conversation with messages opens at its end', async () => {
     render(<ChatbotEnhanced messages={[message('m1')]} renderEmptyState={emptyState} />);
     await contentGrowsTo(900);
-    await waitFor(() => expect(scroller().scrollTop).toBeGreaterThanOrEqual(endOf(900)));
+    await settle();
+    expect(scroller().scrollTop).toBeGreaterThanOrEqual(endOf(900));
   });
 
   it('follows the end from the first message on, in the same scroll area and composer', async () => {
@@ -131,7 +134,8 @@ describe('ChatbotEnhanced: an empty conversation opens at its top (objectstack#4
       />,
     );
     await contentGrowsTo(900);
-    await waitFor(() => expect(area.scrollTop).toBeGreaterThanOrEqual(endOf(900)));
+    await settle();
+    expect(area.scrollTop).toBeGreaterThanOrEqual(endOf(900));
     expect(scroller()).toBe(area);
     expect(screen.getByRole('textbox')).toBe(composer);
     expect(document.activeElement).toBe(composer);
@@ -140,7 +144,8 @@ describe('ChatbotEnhanced: an empty conversation opens at its top (objectstack#4
   it('goes back to the top when the conversation is cleared in place, and follows the next one', async () => {
     const { rerender } = render(<ChatbotEnhanced messages={[message('m1')]} renderEmptyState={emptyState} />);
     await contentGrowsTo(900);
-    await waitFor(() => expect(scroller().scrollTop).toBeGreaterThanOrEqual(endOf(900)));
+    await settle();
+    expect(scroller().scrollTop).toBeGreaterThanOrEqual(endOf(900));
 
     rerender(<ChatbotEnhanced messages={[]} renderEmptyState={emptyState} />);
     fireEvent.scroll(scroller());
@@ -150,6 +155,7 @@ describe('ChatbotEnhanced: an empty conversation opens at its top (objectstack#4
 
     rerender(<ChatbotEnhanced messages={[message('m2')]} renderEmptyState={emptyState} />);
     await contentGrowsTo(900);
-    await waitFor(() => expect(scroller().scrollTop).toBeGreaterThanOrEqual(endOf(900)));
+    await settle();
+    expect(scroller().scrollTop).toBeGreaterThanOrEqual(endOf(900));
   });
 });
