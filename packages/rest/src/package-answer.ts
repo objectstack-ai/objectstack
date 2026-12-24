@@ -97,7 +97,8 @@ function redactPackage(body: Dict, form: PackageAnswerForm): Dict {
  * One request's sources: the caller, the security service and each list are
  * read once however many packages are answered. The dataset arm's own reads
  * (`navDatasetReads`) are not memoized here: it asks them once per package
- * that holds an app with a dashboard or a report entry.
+ * whose apps hold a dashboard or a report entry, and once more where the
+ * package's navigation contributions hold one.
  */
 function memoizedSources(sources: MetaItemReadGateSources): MetaItemReadGateSources {
     const lists = new Map<string, ReturnType<MetaItemReadGateSources['listMetaItems']>>();
