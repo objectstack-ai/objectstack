@@ -73,7 +73,15 @@
  * which keeps declared keys only. A producer that parses a marked context
  * (`ObjectQL.createContext`) carries it across with
  * {@link carryAppAutomationElevation}.
+ *
+ * ## Whose body it is
+ *
+ * The mark says what kind of body elevated the context. Whose it is rides a
+ * second key beside it, written by the same constructor:
+ * `app-automation-owner.ts`.
  */
+
+import { APP_AUTOMATION_OWNER, appAutomationOwnerOf, withAppAutomationOwner, type AppAutomationOwner } from './app-automation-owner.js';
 
 /**
  * What derived the elevation: a hook's `runAs: 'system'`, an action body, or a
@@ -92,7 +100,9 @@ export const APP_AUTOMATION_ELEVATION: unique symbol = Symbol.for('objectstack.c
  * The system context app-authored code runs under: `base` (the envelope the
  * run is for, where it has one), elevated, with the mark of `source`. A fresh
  * object; `base` is not changed. A mark `base` already carries is replaced: a
- * caller that keeps one asks {@link appAutomationElevationOf} first.
+ * caller that keeps one asks {@link appAutomationElevationOf} first. So is an
+ * owner: `owner` is the one the context carries, and with none it carries none,
+ * so a body never runs under its caller's.
  *
  * The ONE constructor of that context. Every place that starts app-authored
  * code as system builds it here, so no such run is without its provenance; the
@@ -102,8 +112,9 @@ export const APP_AUTOMATION_ELEVATION: unique symbol = Symbol.for('objectstack.c
 export function appAuthoredSystemContext<T extends object = Record<never, never>>(
   source: AppAutomationElevation,
   base?: T,
+  owner?: AppAutomationOwner,
 ): T & { isSystem: true; [APP_AUTOMATION_ELEVATION]: AppAutomationElevation } {
-  return { ...(base as T), isSystem: true, [APP_AUTOMATION_ELEVATION]: source };
+  return withAppAutomationOwner({ ...(base as T), isSystem: true, [APP_AUTOMATION_ELEVATION]: source }, owner);
 }
 
 /**
@@ -127,23 +138,25 @@ export function appAutomationElevationOf(context: unknown): AppAutomationElevati
 }
 
 /**
- * `context` without the mark: the same object when it carries none, else a
- * fresh copy with every other own enumerable property. For the platform's own rows (see
+ * `context` without the mark and the owner: the same object when it carries
+ * neither, else a fresh copy with every other own enumerable property. For the platform's own rows (see
  * the module header); ⛔ never for a write the automation itself makes.
  */
 export function withoutAppAutomationElevation<T>(context: T): T {
   if (context === null || typeof context !== 'object') return context;
-  if (!Object.prototype.hasOwnProperty.call(context, APP_AUTOMATION_ELEVATION)) return context;
-  const { [APP_AUTOMATION_ELEVATION]: _taken, ...rest } = context as T & { [APP_AUTOMATION_ELEVATION]?: unknown };
+  const own = Object.prototype.hasOwnProperty;
+  if (!own.call(context, APP_AUTOMATION_ELEVATION) && !own.call(context, APP_AUTOMATION_OWNER)) return context;
+  const { [APP_AUTOMATION_ELEVATION]: _taken, [APP_AUTOMATION_OWNER]: _owner, ...rest } =
+    context as T & { [APP_AUTOMATION_ELEVATION]?: unknown; [APP_AUTOMATION_OWNER]?: unknown };
   return rest as T;
 }
 
 /**
- * `to` carrying the mark `from` carries: `to` itself when `from` has none, a
- * fresh copy of `to` with the mark otherwise. For a producer that rebuilds a
+ * `to` carrying the mark and the owner `from` carries: `to` itself when `from`
+ * has neither, a fresh copy of `to` with them otherwise. For a producer that rebuilds a
  * context (a schema parse) from one that may be marked.
  */
 export function carryAppAutomationElevation<T extends object>(from: unknown, to: T): T {
   const mark = appAutomationElevationOf(from);
-  return mark ? markAppAutomationElevation(to, mark) : to;
+  return withAppAutomationOwner(mark ? markAppAutomationElevation(to, mark) : to, appAutomationOwnerOf(from));
 }

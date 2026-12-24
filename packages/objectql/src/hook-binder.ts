@@ -26,6 +26,7 @@ import { normalizeFlowFunctionEntry, type FlowFunctionEntry } from '@objectstack
 import type { ObjectQL, HookHandler } from './engine.js';
 import { wrapDeclarativeHook, type HookDiagnosticsLogger } from './hook-wrappers.js';
 import type { HookMetricsRecorder } from './hook-metrics.js';
+import { appAutomationOwnerOf, shippedByPackage, type AppAutomationOwner } from '@objectstack/core';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
 
 export interface BindHooksOptions {
@@ -342,7 +343,12 @@ export function bindHooksToEngine(
       // the same set the `skipAutomations` opt-out keys on through `meta`
       // below — so its inherited elevation and its `sudo()` carry the
       // app-automation mark (`APP_AUTHORED_HOOK_API`, `hook-run-as.ts`).
-      const wrapped = wrapDeclarativeHook(hook, resolved, { logger, metrics: opts.metrics, appAuthored: true });
+      const wrapped = wrapDeclarativeHook(hook, resolved, {
+        logger,
+        metrics: opts.metrics,
+        appAuthored: true,
+        owner: hookOwner(hook, opts.packageId),
+      });
       const events = Array.isArray(hook.events) ? hook.events : [];
 
       for (const event of events) {
@@ -407,6 +413,18 @@ export function bindHooksToEngine(
  * skipped and recorded by the caller rather than widened: a wildcard hook is
  * legitimate, it just has to be spelled `'*'` so a reviewer can see it.
  */
+/**
+ * Whose hook this is, for the api it writes through
+ * (`app-automation-owner.ts`, `@objectstack/core`). A hook bound under a
+ * package's handler owner (`app:PACKAGE`) is that package's code. Any other
+ * owner says nothing about a package, so the answer is what the server stamped
+ * on a stored hook as it read its row, or `undefined`.
+ */
+function hookOwner(hook: Hook, handlerOwner: string | undefined): AppAutomationOwner | undefined {
+  const packageId = handlerOwner === undefined ? undefined : handlerOwnerPackageId(handlerOwner);
+  return packageId !== undefined && packageId !== handlerOwner ? shippedByPackage(packageId) : appAutomationOwnerOf(hook);
+}
+
 function normalizeObjects(target: Hook['object']): string[] {
   const names = Array.isArray(target) ? target : [target];
   return names.filter((name): name is string => typeof name === 'string' && name.trim().length > 0);

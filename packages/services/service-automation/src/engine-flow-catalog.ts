@@ -46,6 +46,7 @@ import type { AutomationContext, FlowDryRunOptions, FlowDryRunResult, Logger } f
 import type { FlowRegistration, FlowRegistrationRefusal } from '@objectstack/spec/api';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { flowContentChecksum } from './flow-identity.js';
+import { noteFlowBodyOwner } from './flow-body-owner.js';
 import {
     registrationChecks,
     registrationCheckRefusals,
@@ -469,6 +470,7 @@ export class FlowCatalogModule {
         if (checksum !== undefined) this.flowChecksums.set(parsed, checksum);
         this.flowSlots.noteBody(key, checksum);
         this.flowArms.set(parsed, arm);
+        noteFlowBodyOwner(parsed, () => this.readSlots().flowBodyOwner(name, arm));
         // [#39282] What an at-rest arming loaded the body past, keyed by the
         // parsed body as its arm is, so a replaced or withdrawn body takes its
         // findings with it; {@link getFlowRegistration} serves them. Said once

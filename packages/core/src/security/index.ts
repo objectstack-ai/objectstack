@@ -818,6 +818,17 @@ export {
   type AppAutomationElevation,
 } from './app-automation-elevation.js';
 
+// #44280 — whose app-authored body a context runs, beside the mark above.
+export {
+  APP_AUTOMATION_OWNER,
+  appAutomationOwnerOf,
+  sameAppAutomationOwner,
+  shippedByPackage,
+  storedInEnvironment,
+  withAppAutomationOwner,
+  type AppAutomationOwner,
+} from './app-automation-owner.js';
+
 // The mark a decided flow segment's data context carries naming the user the
 // run began for (or none). Set by service-automation, read by plugin-security's
 // organization wall.

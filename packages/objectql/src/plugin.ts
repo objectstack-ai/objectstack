@@ -18,7 +18,7 @@ import { ExtensionSignUpBoot } from './extension-sign-up-boot.js';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
-import { Plugin, PluginContext, isServiceNotRegisteredError } from '@objectstack/core';
+import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
 import { SECURITY_SERVICE_REGISTERED_SLOT } from './closed-state-lock.js';
 import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement } from '@objectstack/core';
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
@@ -4355,7 +4355,9 @@ export class ObjectQLPlugin implements Plugin {
           // so provenance-aware consumers of the bound hook can read it.
           const recPkg = row.package_id ?? undefined;
           if (recPkg && data._packageId === undefined) data._packageId = recPkg;
-          hooks.push(data);
+          // Whose hook it is, read off the ROW: the body's own `_packageId`
+          // is a value its author wrote.
+          hooks.push(withAppAutomationOwner(data, storedInEnvironment(row.package_id)));
         } catch {
           // Malformed row — skip it, keep the rest.
         }
@@ -4545,7 +4547,8 @@ export class ObjectQLPlugin implements Plugin {
         if (!data || typeof data !== 'object') return undefined;
         const recPkg = row.package_id ?? undefined;
         if (recPkg && data._packageId === undefined) data._packageId = recPkg;
-        return data;
+        // Whose action it is, read off the ROW, as readAuthoredHookRows does.
+        return withAppAutomationOwner(data, storedInEnvironment(row.package_id));
       } catch {
         return undefined; // malformed row — skip it, keep the rest
       }
@@ -4588,7 +4591,7 @@ export class ObjectQLPlugin implements Plugin {
         if (!obj || typeof obj.name !== 'string' || !Array.isArray(obj.actions)) continue;
         for (const action of obj.actions) {
           if (!action || typeof action !== 'object' || typeof action.name !== 'string') continue;
-          const copy = { ...action };
+          const copy = withAppAutomationOwner({ ...action }, appAutomationOwnerOf(obj));
           if (typeof copy.object !== 'string' && typeof copy.objectName !== 'string') {
             copy.object = obj.name;
           }
