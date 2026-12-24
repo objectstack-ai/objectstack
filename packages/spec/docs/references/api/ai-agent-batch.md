@@ -43,8 +43,9 @@ mean the agent that package holds: an unknown package, or one that holds no
 agent of the name, is 404 RESOURCE_NOT_FOUND. The list, the read and the stop
 then answer the batches started for that package's agent only, so a batch of
 another package's agent is 404. Absent, the bare name resolves, and the
-preview, the start and the list of a name two packages hold are refused, so
-the caller retries with `package`. A batch names its package in `packageId`.
+preview, the start and the list of a name two packages hold are refused 409
+RESOURCE_CONFLICT with no `details`, so the caller retries with `package`. A
+batch names its package in `packageId`.
 
 **One batch at a time for each agent name.** The holders of one name share its
 account and its switch (`./ai-agent-background.zod.ts`), and their batches do
@@ -81,7 +82,7 @@ const result = AiAgentBatchSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | ✅ | Batch id: the :batchId of the read and stop routes |
 | **agentName** | `string` | ✅ | The agent that runs |
-| **packageId** | `string` | optional | Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package |
+| **packageId** | `string` | optional | Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package, and on a batch started before the host recorded it |
 | **object** | `string` | ✅ | Object of the records |
 | **fields** | `string[]` | ✅ | The writeBack fields the runs write |
 | **status** | `Enum<'running' \| 'completed' \| 'stopped'>` | ✅ | running, completed or stopped |
@@ -339,7 +340,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **package** | `string` | optional | Id of the package that holds the agent. Given, the name resolves inside that package only, and an unknown package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and the preview, the start and the list of a name two packages hold are refused; retry with package |
+| **package** | `string` | optional | Id of the package that holds the agent. Given, the name resolves inside that package only, and an unknown package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and the preview, the start and the list of a name two packages hold are refused 409 RESOURCE_CONFLICT; retry with package |
 
 
 ---
@@ -402,7 +403,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | ✅ | Batch id: the :batchId of the read and stop routes |
 | **agentName** | `string` | ✅ | The agent that runs |
-| **packageId** | `string` | optional | Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package |
+| **packageId** | `string` | optional | Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package, and on a batch started before the host recorded it |
 | **object** | `string` | ✅ | Object of the records |
 | **fields** | `string[]` | ✅ | The writeBack fields the runs write |
 | **status** | `Enum<'running' \| 'completed' \| 'stopped'>` | ✅ | running, completed or stopped |

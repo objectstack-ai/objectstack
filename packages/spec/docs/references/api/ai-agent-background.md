@@ -9,8 +9,10 @@ background, read and written from the agent's page in Studio.
 
 | Method | Path | Request | `data` on success |
 |:--|:--|:--|:--|
-| GET | `/api/v1/ai/agents/:agentName/background` | none (no query parameter) | `AiAgentBackgroundSchema` |
+| GET | `/api/v1/ai/agents/:agentName/background` | none | `AiAgentBackgroundSchema` |
 | PUT | `/api/v1/ai/agents/:agentName/background` | [`AiAgentBackgroundSchema](AiAgentBackgroundUpdateRequestSchema`) |
+
+Both also take the run route's query, `AiAgentRunQuerySchema`.
 
 Like the run routes (`./ai-agent-run.zod.ts`), these describe the wire and
 not a protocol this repository serves. The producer is cloud's AI service,
@@ -40,16 +42,28 @@ is refused 403 PERMISSION_DENIED. `GET` answers `canChange`, the host's own
 answer to whether this caller may `PUT`, so a client draws a read-only face
 from it and derives no administrator predicate of its own.
 
-**By name alone.** The host keeps one binding and one switch for the agent's
-NAME, and neither route takes a `?package=`. When two packages hold an agent
-of the name, both agents share that one state: `GET` reads it and `PUT`
-writes it, for both. Unlike the run routes (ADR-0150 D4), neither refuses the
-shared name with 409. The answer names no package, so a client that shows one
-of the two agents says that a change applies to both. The agent itself is
-read from the one holder the host serves for the name, which need not be the
-agent the client shows: `notRunningReason` describes the agent the host
-serves, and reads that agent's own activation switch where its package is
-known.
+**Which agent a name means.** An agent's name is unique inside its package,
+not across packages (ADR-0150 D3/D4), so both routes take the run routes'
+optional `package`. The set is closed: another key, or an empty `package`, is
+400 VALIDATION_ERROR. Given, the name means the agent that package holds,
+published or saved as a draft only: an unknown package, or one that holds no
+agent of the name, is 404 RESOURCE_NOT_FOUND. Absent, the bare name resolves,
+and a name two packages hold is refused 409 RESOURCE_CONFLICT with no
+`details`, so the caller retries with `package`. The message names the holders
+only to a caller who may author metadata, so a client shows it as it stands
+and never matches on it.
+
+**One account and one switch for each agent name.** The host keeps one binding
+and one switch for the agent's NAME, whichever package holds it. When two
+packages hold an agent of the name, both agents share that one state:
+`account` and `switch` read the same through either package, and a `PUT`
+through one changes both, so a client that shows one of the two agents says
+that a change applies to both. An agent that takes a name already held, as a
+copied app's does, starts with the account and the switch the name has. The
+rest of the answer is the addressed agent's own: `notRunningReason` reads its
+trigger, its `active` and its activation switch, `writeBackAccess` its
+`writeBack`, and `lastRun`, `runsLast24Hours` and `lastRefusal` its runs, as
+its runs list does.
 
 **A binding grants nothing.** Binding an account adds no grant to it: a
 background run reads and writes with the account's own grants (D4, "The

@@ -56,7 +56,8 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
  * then answer the batches started for that package's agent only, so a batch of
  * another package's agent is 404. Absent, the bare name resolves, and the
  * preview, the start and the list of a name two packages hold are refused 409
- * RESOURCE_CONFLICT with no `details`, so the caller retries with `package`. A batch names its package in `packageId`.
+ * RESOURCE_CONFLICT with no `details`, so the caller retries with `package`. A
+ * batch names its package in `packageId`.
  *
  * **One batch at a time for each agent name.** The holders of one name share its
  * account and its switch (`./ai-agent-background.zod.ts`), and their batches do

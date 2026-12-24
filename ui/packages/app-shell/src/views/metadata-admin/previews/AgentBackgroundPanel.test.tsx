@@ -1280,7 +1280,7 @@ describe('#44632 the background calls name the package holding the agent', () =>
   it('reads and switches the agent of the package the page shows', async () => {
     const calls = stubHost();
     render(<Tab packageId="app.sales" />);
-    expect((await screen.findByTestId('agent-background-running-meta')).textContent).toContain('0');
+    await waitFor(() => expect(screen.getByTestId('agent-background-running-meta').textContent).toContain('0 in the last 24 hours'));
     fireEvent.click(switchEl());
     expect(await screen.findByTestId('agent-background-reason-paused')).toBeTruthy();
     expect(calls).toEqual([
@@ -1292,7 +1292,9 @@ describe('#44632 the background calls name the package holding the agent', () =>
   it('names no package for an agent that none holds, and says why when the host refuses the shared name', async () => {
     const calls = stubHost();
     render(<Tab />);
-    expect((await screen.findByTestId('agent-background-unreadable')).textContent).toBe(`The background status could not be read: ${SHARED}`);
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-background-unreadable').textContent).toBe(`The background status could not be read: ${SHARED}`),
+    );
     expect(calls).toEqual([{ method: 'GET' }]);
   });
 
@@ -1300,7 +1302,7 @@ describe('#44632 the background calls name the package holding the agent', () =>
     stubHost();
     renderPanel(ready(background()));
     fireEvent.click(switchEl());
-    expect((await screen.findByTestId('agent-background-write-error')).textContent).toBe(SHARED);
+    await waitFor(() => expect(screen.getByTestId('agent-background-write-error').textContent).toBe(SHARED));
   });
 
   it('never shows one package’s state for the other: the state is dropped, and a late write answer is not installed', async () => {
