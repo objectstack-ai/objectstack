@@ -1,0 +1,314 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A reference a delete CLEARS, on an object with a validation rule that reads
+ * through a reference: the delete of the referenced record is refused.
+ *
+ * ## Why
+ *
+ * Deleting a record clears each `set_null` reference to it with an UPDATE of the
+ * referencing record, and that update runs the object's validation rules. It
+ * resolves NO related record for them, on purpose (`resolvePredicateRelated`,
+ * `@objectstack/objectql`: a system read there would let a rule's verdict tell
+ * a deleter something about a record they cannot read). So a rule that reads
+ * one hop through ANY reference meets the bare id, faults, and refuses the
+ * update, and with it the delete (`referentialClearRefusal`). The person who
+ * reads that refusal deleted a record and wrote none of the metadata. Both
+ * halves are in the metadata, so the author hears it here, with the repairs the
+ * refusal prescribes, in its words.
+ *
+ * ## What is judged
+ *
+ * The reference: a `lookup` or `tree` whose `deleteBehavior` is `set_null`, the
+ * spec's default for both, or a `user` field that declares it (one that declares
+ * nothing is not cleared). ⛔ Not a `master_detail` (never cleared) and not a
+ * required single-valued reference, which the engine restricts instead.
+ *
+ * The rule: one the clean-up update runs (`active`, `events` with `update`) and
+ * that refuses a write (`severity: 'error'`; an advisory rule that faults is
+ * skipped). The top-level rule's `events` and `severity` govern its branches,
+ * as they do in the engine; a branch keeps its own `active`.
+ *
+ * Its predicates are followed as the engine follows them on that update
+ * ({@link outcomesOf}): the cleared reference is `null`, a plain read through a
+ * reference faults, `has()` of one is `false` (the id has no such key), and a
+ * `when` picks the branches it can reach. A rule none of whose reachable
+ * predicates can fault is not reported. That is what leaves alone the guard the
+ * refusal prescribes, and any other test that keeps the rule from the read once
+ * the reference is empty. Each verdict was measured on the engine.
+ *
+ * Left to the checks that own them: a predicate that reads one reference both
+ * through and as a value, or more than one hop deep, is refused on every write
+ * and is an `expression-invalid` error; so is a field conditional
+ * (`requiredWhen`, `readonlyWhen`, an option's `visibleWhen`) that reads
+ * through a reference at all. A reference the platform injects (`owner_id` on
+ * an object that does not declare it) is not reported: the author has no
+ * `deleteBehavior` to change there.
+ */
+
+import { analyzeRelationshipTraversals, findTraversalConflicts, parseCelToAst } from '@objectstack/formula';
+import { isMultiValueField, REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
+import { objectExtensionsByTarget, objectsAsServed, recordsOf } from './object-graph.js';
+import { injectedColumnDefsFor } from './system-fields.js';
+import { MAX_RULE_NESTING_DEPTH } from './validate-rule-compilability.js';
+
+export const CLEARED_REFERENCE_RULE_READS = 'cleared-reference-rule-reads';
+
+export interface ClearedReferenceRuleReadsFinding {
+  severity: 'warning';
+  rule: string;
+  /** The cleared reference, e.g. `object 'crm_deal' · field 'account'`. */
+  where: string;
+  /** Config path of that field, at the object or the extension that adds it. */
+  path: string;
+  message: string;
+  hint: string;
+}
+
+type AnyRec = Record<string, unknown>;
+
+const isRec = (v: unknown): v is AnyRec => !!v && typeof v === 'object' && !Array.isArray(v);
+const nameOf = (v: AnyRec): string => (typeof v.name === 'string' && v.name ? v.name : '?');
+
+/** What an expression can come to on the clean-up update; a value that is not a boolean counts as either. */
+interface Outcomes {
+  canBeTrue: boolean;
+  canBeFalse: boolean;
+  canFault: boolean;
+}
+
+const ANY: Outcomes = { canBeTrue: true, canBeFalse: true, canFault: false };
+const only = (value: boolean): Outcomes => ({ canBeTrue: value, canBeFalse: !value, canFault: false });
+const either = (list: readonly Outcomes[]): Outcomes => ({
+  canBeTrue: list.some((o) => o.canBeTrue),
+  canBeFalse: list.some((o) => o.canBeFalse),
+  canFault: list.some((o) => o.canFault),
+});
+const negated = (o: Outcomes): Outcomes => ({ ...o, canBeTrue: o.canBeFalse, canBeFalse: o.canBeTrue });
+
+/** The object's side of the question, for one cleared reference. */
+interface CleanUp {
+  isReference: (field: string) => boolean;
+  /** The cleared reference, when it is `null` afterwards. A multi-value one keeps its other members. */
+  emptied: string | undefined;
+}
+
+type Node = { op: string; args: unknown };
+const isNode = (v: unknown): v is Node => isRec(v) && typeof v.op === 'string';
+
+/**
+ * The read `node` is: `a.b`, `a['b']`, or an `optional` `a.?b` / `a[?'b']`,
+ * which reads a missing key as absent where the plain two fault.
+ */
+function memberOf(node: unknown): { receiver: unknown; name: string; optional: boolean } | undefined {
+  if (!isNode(node) || !Array.isArray(node.args)) return undefined;
+  const [receiver, member] = node.args as [unknown, unknown];
+  const optional = node.op === '.?' || node.op === '[?]';
+  const name = node.op === '.' || node.op === '.?'
+    ? member
+    : (node.op === '[]' || node.op === '[?]') && isNode(member) && member.op === 'value' ? member.args : undefined;
+  return typeof name === 'string' ? { receiver, name, optional } : undefined;
+}
+
+const isRecord = (node: unknown): boolean => isNode(node) && node.op === 'id' && node.args === 'record';
+
+/**
+ * What `node` can come to on the clean-up update. `&&` and `||` absorb a fault
+ * on one side when the other side decides, whichever side it is on, as CEL does.
+ */
+function outcomesOf(node: unknown, at: CleanUp): Outcomes {
+  if (Array.isArray(node)) return { ...ANY, canFault: node.some((n) => outcomesOf(n, at).canFault) };
+  if (!isNode(node)) return ANY;
+  const args = Array.isArray(node.args) ? (node.args as unknown[]) : [];
+  const isEmptied = (n: unknown) => {
+    const read = memberOf(n);
+    return read !== undefined && !read.optional && isRecord(read.receiver) && read.name === at.emptied;
+  };
+  /** The read `n` is, when it is one hop through a reference. */
+  const hopOf = (n: unknown) => {
+    const outer = memberOf(n);
+    const inner = outer && memberOf(outer.receiver);
+    return inner && isRecord(inner.receiver) && at.isReference(inner.name) ? outer : undefined;
+  };
+
+  switch (node.op) {
+    case 'value':
+      return typeof node.args === 'boolean' ? only(node.args) : ANY;
+    case '!_':
+      return negated(outcomesOf(node.args, at));
+    case '&&':
+    case '||': {
+      const and = node.op === '&&';
+      const [l, r] = args.map((a) => (and ? outcomesOf(a, at) : negated(outcomesOf(a, at)))) as [Outcomes, Outcomes];
+      const both: Outcomes = {
+        canBeTrue: l.canBeTrue && r.canBeTrue,
+        canBeFalse: l.canBeFalse || r.canBeFalse,
+        canFault: (l.canFault && (r.canBeTrue || r.canFault)) || (r.canFault && (l.canBeTrue || l.canFault)),
+      };
+      return and ? both : negated(both);
+    }
+    case '?:': {
+      const test = outcomesOf(args[0], at);
+      return either([
+        { canBeTrue: false, canBeFalse: false, canFault: test.canFault },
+        ...(test.canBeTrue ? [outcomesOf(args[1], at)] : []),
+        ...(test.canBeFalse ? [outcomesOf(args[2], at)] : []),
+      ]);
+    }
+    case '==':
+    case '!=': {
+      const other = isEmptied(args[0]) ? args[1] : isEmptied(args[1]) ? args[0] : undefined;
+      if (isNode(other) && other.op === 'value') return only((other.args === null) === (node.op === '=='));
+      break;
+    }
+    case 'in': {
+      const list = isNode(args[1]) && args[1].op === 'list' && Array.isArray(args[1].args) ? (args[1].args as unknown[]) : [];
+      if (isEmptied(args[0]) && list.length > 0 && list.every((n) => isNode(n) && n.op === 'value')) {
+        return only(list.some((n) => (n as Node).args === null));
+      }
+      break;
+    }
+    case 'call': {
+      const [fn, params] = args as [unknown, unknown];
+      const param = Array.isArray(params) ? params[0] : undefined;
+      if (fn === 'has') return hopOf(param) ? only(false) : ANY;
+      if (fn === 'isBlank' && isEmptied(param)) return only(true);
+      break;
+    }
+    default: {
+      const hop = hopOf(node);
+      if (hop) return hop.optional ? ANY : { canBeTrue: false, canBeFalse: false, canFault: true };
+    }
+  }
+  return { ...ANY, canFault: outcomesOf(Array.isArray(node.args) ? args : [node.args], at).canFault };
+}
+
+/** A predicate's CEL source: the bare string, or a CEL envelope's `source`. */
+function celSourceOf(raw: unknown): string | undefined {
+  if (typeof raw === 'string') return raw;
+  if (!isRec(raw) || (typeof raw.dialect === 'string' && raw.dialect !== 'cel')) return undefined;
+  return typeof raw.source === 'string' ? raw.source : undefined;
+}
+
+/** A rule the clean-up update can leave without a verdict, under the name the engine's refusal gives it. */
+interface FaultingRule {
+  name: string;
+  /** Reference field → the related fields its predicate names. */
+  reads: Map<string, string[]>;
+}
+
+/** `rule` and the branches the clean-up update can reach, each that can fault there added to `out`. */
+function collectFaulting(rule: AnyRec, at: CleanUp, out: FaultingRule[], depth = 0): void {
+  if (rule.active === false || depth > MAX_RULE_NESTING_DEPTH) return;
+  const conditional = rule.type === 'conditional';
+  if (!conditional && rule.type !== 'script' && rule.type !== 'cross_field') return;
+  const source = celSourceOf(conditional ? rule.when : rule.condition);
+  const ast = source?.trim() ? parseCelToAst(source) : null;
+  const analysis = ast ? analyzeRelationshipTraversals(source!) : null;
+  // No parse, or a shape the engine refuses on every write: another check's error.
+  if (!analysis || findTraversalConflicts(analysis, at.isReference).length > 0) return;
+  const outcomes = outcomesOf(ast, at);
+  if (outcomes.canFault) {
+    const reads = [...analysis.traversals].filter(([field]) => at.isReference(field));
+    out.push({ name: nameOf(rule), reads: new Map(reads.map(([field, names]) => [field, [...names].sort()])) });
+  }
+  if (!conditional) return;
+  if (outcomes.canBeTrue && isRec(rule.then)) collectFaulting(rule.then, at, out, depth + 1);
+  if (outcomes.canBeFalse && isRec(rule.otherwise)) collectFaulting(rule.otherwise, at, out, depth + 1);
+}
+
+/** Does an update run this rule, and does its fault refuse the write? */
+function refusesUpdates(rule: AnyRec): boolean {
+  return (rule.severity ?? 'error') === 'error' && (!Array.isArray(rule.events) || rule.events.includes('update'));
+}
+
+/** `referenceTargetOf`, with an unreadable carrier (which the reference rules report) read as no target. */
+function targetOf(field: unknown): string | undefined {
+  try {
+    return referenceTargetOf(field);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The object whose record's delete clears `field`, or `undefined` when none does. */
+function clearedWith(field: AnyRec): string | undefined {
+  const behavior = field.deleteBehavior ?? (field.type === 'user' ? undefined : 'set_null');
+  if (behavior !== 'set_null' || (field.type !== 'lookup' && field.type !== 'tree' && field.type !== 'user')) return undefined;
+  if (field.required === true && !isMulti(field)) return undefined;
+  const target = targetOf(field);
+  // An organization's delete is refused while rows name it, and never clears the column that scopes them.
+  return target === 'sys_organization' ? undefined : target;
+}
+
+const isMulti = (field: AnyRec): boolean =>
+  isMultiValueField({ type: String(field.type), multiple: field.multiple === true });
+
+const ticked = (names: readonly string[]): string => names.map((n) => `'${n}'`).join(', ');
+
+export function validateClearedReferenceRuleReads(stack: AnyRec): ClearedReferenceRuleReadsFinding[] {
+  const findings: ClearedReferenceRuleReadsFinding[] = [];
+  if (!isRec(stack)) return findings;
+  const extensions = objectExtensionsByTarget(stack);
+  const { objects, tied } = objectsAsServed(stack);
+
+  for (const obj of objects) {
+    if (typeof obj.name !== 'string' || !obj.name) continue;
+    const objectName = obj.name;
+    const added = extensions.get(objectName) ?? [];
+    // The registry's merge: a later layer's rule replaces the earlier one of its name.
+    let rules = recordsOf(obj.validations);
+    for (const { validations } of added) {
+      const names = new Set(validations.map((r) => r.name));
+      rules = [...rules.filter((r) => !names.has(r.name)), ...validations];
+    }
+    rules = rules.filter(refusesUpdates);
+    if (rules.length === 0) continue;
+
+    const fields = recordsOf(obj.fields).filter((f) => typeof f.name === 'string');
+    const references = new Set(fields.filter((f) => targetOf(f) !== undefined).map(nameOf));
+    const declared = new Set(fields.map(nameOf));
+    for (const [name, def] of injectedColumnDefsFor(obj)) {
+      if (!declared.has(name) && typeof def.type === 'string' && REFERENCE_VALUE_TYPES.has(def.type)) references.add(name);
+    }
+
+    for (const field of fields) {
+      const target = clearedWith(field);
+      const name = nameOf(field);
+      // Two packages tie on the field: which definition is served is not in the stack.
+      if (target === undefined || tied.get(objectName)?.has(name)) continue;
+      const multi = isMulti(field);
+      const faulting: FaultingRule[] = [];
+      const at: CleanUp = { isReference: (f) => references.has(f), emptied: multi ? undefined : name };
+      for (const rule of rules) collectFaulting(rule, at, faulting);
+      if (faulting.length === 0) continue;
+
+      const site = [...added].reverse().find((e) => e.fields.some((f) => f.name === name))?.path ?? `objects.${objectName}`;
+      const described = faulting.map(({ name: rule, reads }) =>
+        `'${rule}' (it reads ${[...reads].map(([through, names]) => `${ticked(names)} through \`${through}\``).join(' and ')})`);
+      const change =
+        `\`deleteBehavior\` on ${objectName}.${name}: 'cascade' deletes those records with the ${target}, ` +
+        `'restrict' refuses the delete while they exist.`;
+      // The guard is the refusal's own first repair, offered where it offers it: on a rule that reads
+      // through the cleared reference itself. On any other rule it would stop judging the records
+      // that hold no `name`, which the rule judges today.
+      const guard = !multi && faulting.every(({ reads }) => reads.has(name));
+      findings.push({
+        severity: 'warning',
+        rule: CLEARED_REFERENCE_RULE_READS,
+        where: `object '${objectName}' · field '${name}'`,
+        path: `${site}.fields.${name}`,
+        message:
+          `deleting a ${target} ${multi ? `removes it from \`${name}\`` : `clears \`${name}\``} on the ${objectName} ` +
+          `records that reference it, and a rule is given no related record while a delete clears references: ` +
+          `validation rule${faulting.length > 1 ? 's' : ''} ${described.join(' and ')} cannot be evaluated on that ` +
+          `write, so the delete is refused wherever ${faulting.length > 1 ? 'one of them' : 'the rule'} reaches that read`,
+        hint: guard
+          ? `Guard the rule on \`${name}\` being set: make it the \`then\` of a \`conditional\` rule whose \`when\` is ` +
+            `\`record.${name} != null\`. Or change ${change}`
+          : `Change ${change}`,
+      });
+    }
+  }
+  return findings;
+}
