@@ -17,5 +17,5 @@ A filter encoded twice (JSON text inside a JSON string) is refused too, as on th
 
 Unchanged: no `filter`, an empty one, `[]` and `{}` mean "no filter", and every filter object or array selects what it did.
 
-**BREAKING** for a client that sends the export a `filter` of `null`, `0`, `false`, `""` or a twice-encoded filter: it was answered `200` with a file; it is answered `400 INVALID_FILTER` and no file.
+**BREAKING** for a client that sends the export a `filter` of `null`, `0`, `false`, `""` or a twice-encoded filter: it was answered `200` with a file; it is answered `400 INVALID_FILTER` and no file. The client SDK's `data.export(object, { filter: null })` sends `null` and is refused the same way; `filter: undefined` sends none.
 The fix for a client: leave `filter` out to export every record, or send the filter once-encoded, as an object or an array.
