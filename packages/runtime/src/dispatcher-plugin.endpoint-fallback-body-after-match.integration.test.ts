@@ -6,6 +6,8 @@ import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { ApiEndpointSchema, type ApiEndpoint } from '@objectstack/spec/api';
 import type { ApiEndpointMatch, IHttpServer } from '@objectstack/spec/contracts';
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { createDispatcherPlugin } from './dispatcher-plugin.js';
 
 /**

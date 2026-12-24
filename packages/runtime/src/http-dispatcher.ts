@@ -774,7 +774,7 @@ export class HttpDispatcher {
         const guest: HttpProtocolContext = { ...placed };
         await this.resolveRequestIdentity(guest, cleanPath, true);
         const ec = guest.executionContext;
-        return ec?.principalKind === 'guest' && !ec.userId && ec.isSystem !== true ? guest : undefined;
+        return ec?.principalKind === 'guest' && !ec.userId ? guest : undefined;
     }
 
     /**

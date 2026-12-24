@@ -409,6 +409,8 @@ function executionServicesPlugin(): Plugin {
                 },
             });
             ctx.registerService('objectql', {
+                // A registry, so the identity resolution reads THIS engine.
+                registry: { getObject: () => null, getRegisteredTypes: () => [] },
                 async find(object: string, options: any) {
                     engineFinds.push({ object, options });
                     // A signed-in caller is a member of an organization, as who starts a flow by name is.

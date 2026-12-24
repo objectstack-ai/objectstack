@@ -17,6 +17,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { ApiEndpointSchema, type ApiEndpoint } from '@objectstack/spec/api';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { dispatchAction } from './action-dispatch.js';
 import { runAppEndpointStep, type AppEndpointExecutionInput } from './api-endpoint-step.js';
 import { buildEndpointExecutionContext, executeEndpointTarget } from './endpoint-executor.js';
@@ -140,7 +142,7 @@ describe('a person who is a member of no organization starts no flow by name', (
 });
 
 describe('a declared endpoint that needs no sign-in serves such a person as the guest', () => {
-    const limiter = () => createEndpointRateLimiterRegistry({ resolveCache: () => undefined });
+    const limiter = () => createEndpointRateLimiterRegistry({ resolveCache: async () => undefined });
     const execution = (h: ReturnType<typeof scripted>, ec: ExecutionContext): AppEndpointExecutionInput => ({
         request: { method: 'POST', path: '/api/v1/apps/fsm/start', query: {}, headers: {}, body: { params: { colour: 'blue' } } },
         deps: { callData: vi.fn(), automationService: h.service } as never,
