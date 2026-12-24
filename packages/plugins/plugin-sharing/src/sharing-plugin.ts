@@ -1281,6 +1281,7 @@ export class SharingServicePlugin implements Plugin {
         });
         this.zoneChanges.bind();
       }
+
       // A unit membership and a position assignment count within their dates,
       // and a date passes with no write for the hooks above to answer.
       await this.startPassedDateRecompute(engine, ctx);
