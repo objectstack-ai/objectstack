@@ -193,7 +193,13 @@ export class BareNamesFacet {
     put(namespace);
   }
 
-  /** The body of `SchemaRegistry#getNamespaceAddressOwners`; the method's docblock there is its contract. */
+  /**
+   * [ADR-0150 D5, ADR-0130 D4] The body of `SchemaRegistry#getNamespaceAddressOwners`,
+   * for a door that resolves a namespace address: the owners `getNamespaceOwners`
+   * answers, then each id a `packages[]` stack that declares `namespace` registers
+   * its own items under ({@link recordResidualOwnerNamespace}). ⛔ Not for an
+   * install rule, which reads who owns a namespace from `getNamespaceOwners`.
+   */
   static getNamespaceAddressOwners(this: Pick<BareNamesHost, 'getNamespaceOwners' | 'getPackage'>, namespace: string): string[] {
     const owners = [...this.getNamespaceOwners(namespace)];
     for (const [ownerId, declared] of residualOwnerNamespaces.get(this) ?? []) {

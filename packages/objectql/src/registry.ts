@@ -2375,41 +2375,25 @@ export class SchemaRegistry {
     return NamespacesAndClaimsFacet.registerNamespace.call(namespacesAndClaimsHost.of(this), namespace, packageId);
   }
 
-  /**
-   * Unregister a namespace when a package is uninstalled.
-   */
+  /** Unregister a namespace when a package is uninstalled. */
   unregisterNamespace(namespace: string, packageId: string): void {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.unregisterNamespace.call(namespacesAndClaimsHost.of(this), namespace, packageId);
   }
 
-  /**
-   * Get the packages that use a namespace.
-   */
+  /** Get the packages that use a namespace. */
   getNamespaceOwner(namespace: string): string | undefined {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.getNamespaceOwner.call(namespacesAndClaimsHost.of(this), namespace);
   }
 
-  /**
-   * Get all packages that share a namespace.
-   */
+  /** Get all packages that share a namespace. */
   getNamespaceOwners(namespace: string): string[] {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.getNamespaceOwners.call(namespacesAndClaimsHost.of(this), namespace);
   }
 
-  /**
-   * [ADR-0150 D5, ADR-0130 D4] The ids a namespace address reaches: the owners
-   * {@link getNamespaceOwners} answers, then each `packages[]` stack that
-   * declares `namespace` for the items it holds itself, under the id those
-   * items register with. Such an id has no package record; one that has a
-   * record (a stack whose id names one of its packages) is answered by that
-   * record alone.
-   *
-   * For a door that resolves an address. ⛔ Not for an install rule, which
-   * reads who owns a namespace from {@link getNamespaceOwners}.
-   */
+  /** [ADR-0150 D5] The ids an address in `namespace` reaches: its packages, then each `packages[]` stack that declares it for its own items. ⛔ An install rule reads {@link getNamespaceOwners}. */
   getNamespaceAddressOwners(namespace: string): string[] {
     return BareNamesFacet.getNamespaceAddressOwners.call(bareNamesHost.of(this), namespace);
   }
