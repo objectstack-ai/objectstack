@@ -93,6 +93,8 @@ Listen to every line, and take one that is unclear, or off in pitch from its nei
 `lead-form-4`, `discount-0`, `add-field-1` and `add-field-2`, and seed 10 for the line every film closes on
 (`access-4`, `lead-form-5`, `discount-5` and `add-field-4`).
 
+The platform film in Chinese uses seed 7, but seed 8 for `platform-4` and `platform-8`.
+
 ## What is downloaded, and under which licence
 
 Nothing below is committed. The npm tarballs are pinned by version and sha512 in

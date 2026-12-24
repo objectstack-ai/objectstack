@@ -90,9 +90,12 @@ def main():
                 text = text.replace(written, spoken)
             torch.manual_seed(a.seed)
             start = time.time()
+            limit = 20 + 4 * len(text)  # in tokens of 0.08 s; a line takes about 3 for each character
             (audio,), rate = tts.generate_custom_voice(
-                text=text, language='Chinese', speaker=a.voice, instruct=STYLE)
+                text=text, language='Chinese', speaker=a.voice, instruct=STYLE, max_new_tokens=limit)
             audio = np.asarray(audio, dtype=np.float64)
+            if len(audio) / rate > (limit - 4) * 0.08:
+                sys.exit(f'{take} ran on without an end; take it with another --seed: {line}')
             if len(audio) < rate * 0.5 or np.abs(audio).max() < 0.05:
                 sys.exit(f'{take} came out silent: {line}')
             audio = finish(audio, rate)
