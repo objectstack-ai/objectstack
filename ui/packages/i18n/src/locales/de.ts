@@ -1341,6 +1341,12 @@ const de = {
     readonlyTooltip: "Systemansicht — im Code definiert, schreibgeschützt.",
     malformedFilter: "Der Filter dieser Ansicht ist fehlerhaft, daher werden keine Datensätze angezeigt: Die Bedingung {{subject}} kann nicht angewendet werden.",
     exportNotPermitted: "Sie haben keine Berechtigung, diese Datensätze zu exportieren. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
+    exportColumnsLeftOut: "Die exportierte Datei enthält diese Spalten nicht: {{columns}}. Sie haben keine Berechtigung, die Datensätze zu exportieren, aus denen diese Spalten stammen. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
+    exportColumnsNotPermitted: "Sie haben keine Berechtigung, die Datensätze zu exportieren, aus denen diese Spalten stammen: {{columns}}. Wenden Sie sich an Ihren Administrator, wenn Sie sie exportieren müssen.",
+    exportColumnsSwitchedOff: "Diese Spalten können nicht exportiert werden: {{columns}}. Die Datensätze, aus denen sie stammen, sind nicht für den Export freigegeben.",
+    exportColumnsNotServed: "Die exportierte Datei enthält diese Spalten nicht: {{columns}}. Der verknüpfte Datensatz enthält diese Angabe nicht mehr, oder Angaben dieser Art können nicht exportiert werden. Blenden Sie diese Spalten aus oder entfernen Sie sie, damit diese Meldung nicht mehr erscheint.",
+    exportColumnsNothingToWrite: "Diese Spalten enthalten nichts, was exportiert werden kann: {{columns}}. Der verknüpfte Datensatz enthält diese Angabe nicht mehr, oder Angaben dieser Art können nicht exportiert werden. Blenden Sie sie aus oder entfernen Sie sie, zeigen Sie mindestens eine andere Spalte an und exportieren Sie erneut.",
+    exportNoFile: "Es wurde keine Datei exportiert. {{reasons}}",
     noObject: "Kein Objekt angegeben: Legen Sie {{property}} oder dataSource.object fest.",
   },
   designer: {

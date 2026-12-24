@@ -1363,6 +1363,12 @@ const pt = {
     readonlyTooltip: "Exibição do sistema — definida no código, somente leitura.",
     malformedFilter: "O filtro desta exibição é inválido, por isso nenhum registro é exibido: a condição {{subject}} não pode ser aplicada.",
     exportNotPermitted: "Você não tem permissão para exportar estes registros. Contate seu administrador se acha que deveria poder fazê-lo.",
+    exportColumnsLeftOut: "O arquivo exportado não inclui estas colunas: {{columns}}. Você não tem permissão para exportar os registros de onde elas vêm. Contate seu administrador se acha que deveria poder fazê-lo.",
+    exportColumnsNotPermitted: "Você não tem permissão para exportar os registros de onde vêm estas colunas: {{columns}}. Contate seu administrador se acha que deveria poder fazê-lo.",
+    exportColumnsSwitchedOff: "Estas colunas não podem ser exportadas: {{columns}}. Os registros de onde elas vêm não estão disponíveis para exportação.",
+    exportColumnsNotServed: "O arquivo exportado não inclui estas colunas: {{columns}}. O registro relacionado não contém mais essa informação, ou informações desse tipo não podem ser exportadas. Oculte ou remova essas colunas para não ver mais esta mensagem.",
+    exportColumnsNothingToWrite: "Estas colunas não contêm nada que possa ser exportado: {{columns}}. O registro relacionado não contém mais essa informação, ou informações desse tipo não podem ser exportadas. Oculte-as ou remova-as, mostre pelo menos outra coluna e exporte novamente.",
+    exportNoFile: "Nenhum arquivo foi exportado. {{reasons}}",
     noObject: "Nenhum objeto indicado: defina {{property}} ou dataSource.object.",
   },
   designer: {
