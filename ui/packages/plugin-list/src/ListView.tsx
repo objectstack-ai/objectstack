@@ -4644,8 +4644,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // decimal places (`useQuantityUnit` reads both off the row). The
           // code field through the speculative gate; `organization_id` is a
           // platform column every object carries but none declares.
-          for (const f of shownQuantityUnitReads(schema.columns, objectDef?.fields)) {
-            addPredicateField(f);
+          // A board draws its own card fields, which the columns need not name.
+          for (const columns of [schema.columns, schema.kanban?.columns]) {
+            for (const f of shownQuantityUnitReads(columns, objectDef?.fields)) addPredicateField(f);
           }
 
           // View-specific runtime fields. Each non-grid view binds to one
