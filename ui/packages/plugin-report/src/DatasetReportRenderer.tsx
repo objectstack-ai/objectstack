@@ -123,6 +123,7 @@ import {
   pivotBucketId,
   pivotDimensionValue,
   pivotCellKey,
+  chartBucketId,
   datasetBucketRows,
   // objectui#4906 — the report chart's per-category derivation, reusing the
   // exact chain `DatasetWidget` already runs (see the call site below): the
@@ -2039,8 +2040,14 @@ function DatasetReportChart({
   // a value-sized chart (pie, donut, funnel, treemap, sankey) draws a zero
   // group as nothing, or worse, and scatter refuses a select axis outright.
   const chartOrder = scopeOrder(order, queryDimensions, queryMeasures);
-  const chartRows = chart.showEmptyGroups === true && !chartOrder && chartDrawsEmptyGroups(chart.type)
-    ? fillEmptyOptionGroups(state.rows, {
+  //
+  // The groups are counted on the rows the chart keys by (`datasetBucketRows`),
+  // so two customers of one name are two series and each reads the empty value
+  // at an added option. An added row then draws the label the answer gives its
+  // series; its stored value goes to the key rows below.
+  const answerKeys = datasetBucketRows({ rows: state.rows, drillRawRows: state.drillRawRows }).rows;
+  const filledKeys = chart.showEmptyGroups === true && !chartOrder && chartDrawsEmptyGroups(chart.type)
+    ? fillEmptyOptionGroups(answerKeys, {
       xAxis,
       ...(seriesBy ? { seriesBy } : {}),
       measures: compareTo && !seriesBy ? [yAxis, compareKey] : [yAxis],
@@ -2049,8 +2056,25 @@ function DatasetReportChart({
       localizedOptions: xLocalizedOptions,
       ...(state.drillRawRows ? { rawRows: state.drillRawRows } : {}),
     })
-    : state.rows;
+    : answerKeys;
+  const addedRows = filledKeys.slice(state.rows.length);
+  const seriesLabelOf = (stored: unknown): unknown => {
+    const at = answerKeys.findIndex((row) => chartBucketId(row[seriesBy]) === chartBucketId(stored));
+    return at < 0 ? stored : state.rows[at][seriesBy];
+  };
+  const chartRows = [
+    ...state.rows,
+    ...addedRows.map((row) => (seriesBy in row ? { ...row, [seriesBy]: seriesLabelOf(row[seriesBy]) } : row)),
+  ];
   const displayRows = relabelDimensions(chartRows, dimensionLabels);
+  // Index-aligned with `displayRows`, the added groups included.
+  const { rows: bucketRows } = datasetBucketRows({
+    rows: displayRows,
+    drillRawRows: state.drillRawRows && [
+      ...state.rows.map((_, i) => state.drillRawRows?.[i] ?? {}),
+      ...addedRows.map((row) => Object.fromEntries(queryDimensions.filter((dim) => dim in row).map((dim) => [dim, row[dim]]))),
+    ],
+  });
   const categoryRank = chartOrder ? null : buildCategoryRank(categoryOrder);
   const plotLayout = arrangeByDeclaredOptions(
     displayRows,
@@ -2059,6 +2083,7 @@ function DatasetReportChart({
     categoryRank ? { [xAxis]: categoryRank } : null,
   );
   const plotRows = plotLayout ? plotLayout.map((i) => displayRows[i]) : displayRows;
+  const plotBucketRows = plotLayout ? plotLayout.map((i) => bucketRows[i]) : bucketRows;
   // The null bucket's name: the dataset's declared `nullLabel` when the answer
   // carries one the chart can use (`declaredNullCategoryLabel`), else the
   // chart's own default — as the dashboard widget names it.
@@ -2072,6 +2097,7 @@ function DatasetReportChart({
     {
       nullCategoryLabel,
       builtinAggregateLabels: builtinAggregateLabels(tt),
+      bucketRows: plotBucketRows,
     },
   );
   // The split's series in its DECLARED option order, the empty group last —
@@ -2117,6 +2143,7 @@ function DatasetReportChart({
       if (ev?.series === compareKey) return;
       const at = findChartSeriesRow(plotRows, queryDimensions, [yAxis], ev?.category, ev?.series, {
         nullCategoryLabel,
+        bucketRows: plotBucketRows,
         bucketId: ev?.categoryId,
       });
       if (at < 0) return;
@@ -2140,7 +2167,14 @@ function DatasetReportChart({
     }
     : undefined;
 
-  const authoredSeries = mergeAuthoredSeries(derivedSeries, chart.series);
+  // With a `seriesBy` split an authored entry names a VALUE of that dimension,
+  // which is the text a series reads. Its key is that text only while no other
+  // series reads alike, so the entry is matched on the label and the key is put
+  // back: an entry that names two customers of one name styles both.
+  const authoredSeries = seriesBy
+    ? mergeAuthoredSeries(derivedSeries.map((s) => ({ ...s, dataKey: s.label })), chart.series)
+      .map((s, i) => ({ ...s, dataKey: derivedSeries[i].dataKey }))
+    : mergeAuthoredSeries(derivedSeries, chart.series);
   // #4020's three-level display name OUTRANKS both of the labels above: the
   // derivation's `fields[].label` (level ② without the i18n field-label
   // convention `headerLabel` applies) and `mergeAuthoredSeries`' own pick,
@@ -2157,7 +2191,7 @@ function DatasetReportChart({
   // `pickLocalized`, for the same reason as the measure's.
   const chartSeries = authoredSeries.map((s, i) =>
     seriesBy
-      ? { ...s, label: authoredSeriesLabel(chart.series, s.dataKey, language) ?? derivedSeries[i].label }
+      ? { ...s, label: authoredSeriesLabel(chart.series, derivedSeries[i].label, language) ?? derivedSeries[i].label }
       : s.dataKey === yAxis ? { ...s, label: measureLabel } : s,
   );
   // 「Compare with previous period」 (objectstack#36645): the measure's

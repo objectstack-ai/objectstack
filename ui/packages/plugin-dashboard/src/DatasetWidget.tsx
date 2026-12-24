@@ -2318,6 +2318,11 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // axis with its count intact (cloud#667). `chartRows` stays index-aligned with
   // `state.rows`/`drillRawRows`, so drill-through still maps to the raw value.
   const chartRows = relabelDimensions(state.rows, dimensionLabels);
+  // The rows the chart keys its groups by, aligned with `chartRows`: the stored
+  // values where the answer states them, so two records of one name are two
+  // groups that read alike. The build below and the drill lookup key by the same
+  // rows, or a click opens another group's records.
+  const { rows: chartBucketRows } = datasetBucketRows({ rows: chartRows, drillRawRows });
   // objectui#4500 — the null-category bucket's LABEL. `@object-ui/core` is
   // React-free and cannot read the locale bundle, so it falls back to the
   // English `NULL_CATEGORY_LABEL`; the resolved label has to come from here
@@ -2377,18 +2382,17 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // own option order is the domain order (the Kanban lanes are drawn in it),
   // so the rows are put in it before they are
   // charted: declared options first, undeclared values next, the empty bucket
-  // last. Only the copy that is CHARTED is reordered; `chartRows` keeps its
-  // index alignment with `drillRawRows`, which the drill lookup below relies
-  // on. An explicit `options.sortBy` is the author's order and is kept as the
+  // last. Only the copy that is CHARTED is reordered, its bucket rows with it;
+  // `chartRows` keeps its index alignment with `drillRawRows`, which the drill
+  // lookup below relies on. An explicit `options.sortBy` is the author's order and is kept as the
   // dataset answered it.
   const categoryRank = measuresOnAxis || sortable ? null : buildCategoryRank(categoryOrder);
-  const plotRows = categoryRank
-    ? [...chartRows].sort(
-        (a, b) =>
-          declaredOptionPosition(a[dimensions[0]], categoryRank) -
-          declaredOptionPosition(b[dimensions[0]], categoryRank),
-      )
-    : chartRows;
+  const plotOrder = chartRows.map((_, i) => i);
+  if (categoryRank) {
+    const position = (i: number) => declaredOptionPosition(chartRows[i][dimensions[0]], categoryRank);
+    plotOrder.sort((a, b) => position(a) - position(b));
+  }
+  const plotRows = plotOrder.map((i) => chartRows[i]);
   const { data: chartData, xAxisKey, series: derivedSeries } = measuresOnAxis
     ? {
         data: values.map((m) => ({
@@ -2406,6 +2410,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     : buildChartSeries(plotRows, dimensions, values, state.fields, {
         nullCategoryLabel,
         builtinAggregateLabels: builtinAggregateLabels(tt),
+        bucketRows: plotOrder.map((i) => chartBucketRows[i]),
       });
   // The pivoted series — a second select dimension's values, which the legend
   // lists — in that dimension's declared order too (objectui#11809).
@@ -2548,11 +2553,12 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   const handleChartDrill = (ev: ChartSegmentClickEvent) => {
     // `categoryId` is the clicked bucket's IDENTITY (objectui#4508) and is
     // forwarded whenever the renderer could read one: it is what separates two
-    // bars painting the same axis text — a stored `'(None)'` beside the null
-    // bucket — so each drills to the rows its own bar was drawn from. Absent,
+    // bars painting the same axis text — two customers of one name, or a stored
+    // `'(None)'` beside the null bucket — so each drills to the rows its own bar was drawn from. Absent,
     // the category text identified the bucket on its own and the lookup says so.
     const idx = findChartSeriesRow(chartRows, dimensions, values, ev?.category, ev?.series, {
       nullCategoryLabel,
+      bucketRows: chartBucketRows,
       bucketId: ev?.categoryId,
     });
     if (idx < 0) return;
