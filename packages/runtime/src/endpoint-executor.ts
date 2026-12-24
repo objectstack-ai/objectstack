@@ -73,6 +73,14 @@ import { endpointPackageOf, flowServiceForCaller, flowWalkReads } from './flow-s
 import type { PackageScopedRegistry } from '@objectstack/objectql';
 import type { HttpProtocolContext } from './http-dispatcher.js';
 
+/**
+ * The trigger event a run started through a declared `type: 'flow'` endpoint
+ * carries: the webhook's own `'api'`, so the run reads as one with no person
+ * behind it (#43807, the maintainer's ruling A) and its run log records
+ * `trigger.type: 'api'`.
+ */
+export const ENDPOINT_RUN_EVENT = 'api';
+
 // ============================================================================
 // Request → execution context
 // ============================================================================
@@ -644,7 +652,17 @@ async function executeFlow(
         });
     }
 
-    const automationContext = buildAutomationContext(ctx.body, ctx.protocolContext) as AutomationContext;
+    // [#43807, the maintainer's ruling A, 2026-12-24] A call to a flow
+    // published as an endpoint, signed-in or guest, is a run with no person
+    // behind it, as a webhook run is: it carries the webhook's `'api'` event,
+    // so a text-only screen passes through it (`runHasPerson`) where the
+    // trigger route's `'manual'` would stop it and hand an API caller a run it
+    // may not be able to continue. Everything else is the trigger route's
+    // context, as #5040 §4 asks; a body `event` was already reserved.
+    const automationContext = {
+        ...(buildAutomationContext(ctx.body, ctx.protocolContext) as AutomationContext),
+        event: ENDPOINT_RUN_EVENT,
+    } as AutomationContext;
     // The third question every door that starts a flow by name asks, after the
     // two above and before `execute()`: each row slot the built context carries
     // (the same builder, so the same slots the trigger route judges) is loaded

@@ -1673,15 +1673,17 @@ on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel save
 ```
 
 - **Only on a run a person started.** A run started from the app, through the
-  trigger route, a `type: 'flow'` action (REST or MCP `run_action`) or a
-  declared `type: 'flow'` endpoint, stops there. A run with no person behind it passes through, so that it does not
-  wait for nobody: a record-change, schedule, time-relative or webhook run, and
-  a run the system principal starts. A `subflow` or `map` child answers as its
-  parent's run does.
+  trigger route or a `type: 'flow'` action (REST or MCP `run_action`), stops
+  there. A run with no person behind it passes through, so that it does not
+  wait for nobody: a record-change, schedule, time-relative or webhook run, a
+  call to a declared `type: 'flow'` endpoint (signed-in or guest; the run
+  carries the webhook's `api` event), and a run the system principal starts.
+  A `subflow` or `map` child answers as its parent's run does.
 - **`waitForInput: false` skips it** on every run. `waitForInput: true` stops
   it on every run, as before. Studio's **Stop for the user to confirm** switch
   shows what the screen does in its flow: ticked in a flow a person starts,
-  unticked in one a record change, schedule or webhook starts. Turning it off
+  unticked in one a record change, schedule or webhook starts (an endpoint call
+  is not visible there and passes through). Turning it off
   writes `false`; turning it back on removes the key again. Ticking it where it
   is unticked writes `true`, and unticking that removes the key again rather
   than writing `false`. On a screen with fields the switch keeps its old
@@ -1698,13 +1700,11 @@ on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel save
   [actions as tools](/docs/ai/actions-as-tools#completing-a-paused-screen-flow)).
   So an MCP caller is not left with a run it cannot continue. The params of the
   call never answer such a screen: it has no field to answer.
-- **A public endpoint's guest cannot continue it.** A declared `type: 'flow'`
-  endpoint answers `200` with the run paused and the screen, as the trigger
-  route does. For an endpoint declared `authRequired: false` the caller is a
-  guest, and the resume door answers a guest `401`, so the run stays paused
-  until a signed-in user who may read the flow's runs (an administrator)
-  continues or cancels it. In a flow a public endpoint starts, set
-  `waitForInput: false` on a screen that only has text.
+- **An endpoint call passes through.** A declared `type: 'flow'` endpoint is
+  an API, so its caller, signed-in or a guest of an `authRequired: false`
+  endpoint, gets the finished run back, never one paused on a confirmation it
+  may not be able to continue. Studio cannot see which endpoints start a flow,
+  so it draws the switch from the flow's own start.
 
 Before this change, such a screen passed through unless its author set
 `waitForInput: true`. Existing flows now stop on it; set `waitForInput: false`
