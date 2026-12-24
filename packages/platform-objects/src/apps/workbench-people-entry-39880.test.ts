@@ -11,9 +11,10 @@ import { BUILTIN_IDENTITY_ORG_EXTERNAL } from '@objectstack/spec/identity';
 import { WORKBENCH_APP } from './workbench.app';
 
 const entry = WORKBENCH_APP.navigation?.find((item) => item.id === 'nav_workbench_people');
+const visible = entry && 'visible' in entry ? entry.visible : undefined;
 
 const offeredTo = (positions: string[]) =>
-  ExpressionEngine.evaluate({ dialect: 'cel', source: String(entry?.visible) }, { user: { id: 'u1', positions } });
+  ExpressionEngine.evaluate({ dialect: 'cel', source: String(visible) }, { user: { id: 'u1', positions } });
 
 describe('the workbench People entry', () => {
   it('opens the people directory', () => {
