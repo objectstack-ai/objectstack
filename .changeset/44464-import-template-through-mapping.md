@@ -14,7 +14,7 @@ The import template writes the header of a required column with a mark, `Code *`
 
 - A saved mapping now reads `Code *` as its source `Code` when the file has no column named `Code`. The exact name always wins, and a mapping whose own source ends in ` *` reads that column as before.
 - The import wizard matches such a header the same way: it applies the only mapping to a filled template by itself, and a mapping picked by hand no longer holds Next.
-- `IMPORT_REQUIRED_HEADER_MARK` in `@objectstack/spec/data` is the mark: the template writes it, and the import door and the wizard read it where a saved mapping is applied.
+- `IMPORT_REQUIRED_HEADER_MARK` in `@objectstack/spec/data` (and in `@objectstack/spec/browser-safe`) is the mark: the template writes it, and the import door and the wizard read it where a saved mapping is applied.
 
 A changed meaning, which is why this is declared `semantic`: `fieldMapping[].source` used to name one header only. On upgrade, an imported file that has `Qty *` and no `Qty` now fills the target of the source `Qty`, where the field was left unwritten before. To keep such a column out, rename it in the file. The same holds for a pulled record that has `Qty *` and no `Qty`, on a pull that is not already refused because its source has no `Qty` at all.
 

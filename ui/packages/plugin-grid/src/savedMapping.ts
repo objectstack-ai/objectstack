@@ -3,7 +3,7 @@
 // alternative to hand-building the column mapping. The server owns the rename +
 // transform pipeline; the wizard only picks a mapping by name and previews it.
 
-import { IMPORT_REQUIRED_HEADER_MARK } from '@objectstack/spec/data';
+import { IMPORT_REQUIRED_HEADER_MARK } from '@objectstack/spec/browser-safe';
 
 export interface SavedMappingEntry {
   source: string | string[];

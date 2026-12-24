@@ -17,9 +17,12 @@
  * both consumers compare after `trim().toLowerCase()`; `import-coercion.test.ts`
  * enforces that, plus disjointness of the two boolean sets. The header mark is
  * not such a token: it starts with a space.
+ *
+ * Zod-free: the import wizard, which every list page's code carries, reads the
+ * mark through `@objectstack/spec/browser-safe` (#40029).
  */
 
-import { REFERENCE_VALUE_TYPES } from './field-value.zod';
+import { REFERENCE_VALUE_TYPES } from './field-value-types';
 
 /**
  * Truthy tokens the boolean cell coercion accepts (compared after
