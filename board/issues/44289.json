@@ -1,0 +1,38 @@
+{
+  "number": 44289,
+  "kind": "pull_request",
+  "title": "fix(fields): a QR code field draws its code in the browser",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "security",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:59:18Z",
+  "updated_at": "2026-12-23T20:38:01Z",
+  "closed_at": "2026-12-23T20:37:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T20:37:59Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44289",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs3GCttw3g62g1coJJdxkPtN)_\n\nClause-②: yes (widening) — widened face: three new `fields.qrCode` keys in @object-ui/i18n (its TranslationKeys and all eleven locale packs)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在表单里点「显示二维码」，二维码直接在浏览器里画出来；只读字段的按钮也能显示二维码；内容太长时给出一句说明。\n- 为什么做：让二维码字段自己在浏览器里画码，编辑和只读两种样子一致。\n- 出错会怎样：二维码画不出来时，用户看到一句提示，隐藏后再显示即可重试；字段里的内容不受影响，可以直接撤回本改动。\n- 要你做什么：无。\n\n## What changes\n\nA QR code field draws its code in the browser.\n\n- One component draws the code for both the editable and the read-only form, with the `qrcode` encoder already in the lockfile. The encoder loads when a code is first shown, so a form that shows no code does not load it.\n- \"Show QR\" on a read-only field shows the code under the value.\n- A value longer than the largest code holds says so in place of the picture. A code that could not be drawn for any other reason has its own sentence. Both are announced to a screen reader and translated in every language pack (`fields.qrCode.alt`, `.tooLong`, `.failed`).\n- While a new code is being drawn, the previous value's code is not shown, and a drawing that finishes late is dropped.\n\nRead first: `ui/packages/fields/src/widgets/QRCodeField.tsx`. The part that carries the risk is `drawQRCode`, which tells \"too long\" from every other failure by the encoder's exact message; the boundary tests run the real encoder, so a changed message turns them red.\n\n## Tests\n\n`ui/packages/fields/src/widgets/QRCodeField.test.tsx`, 20 tests:\n\n- The code is drawn in the browser, for the widget itself, the registry entry, the lazy form widget and the inline editor, each editable and read-only.\n- The picture equals the encoder's own output for the value, and another value has another picture.\n- The longest value that fits is drawn and one character more is too long, in Latin letters (2,331) and in Chinese (777).\n- An encoder that does not load, and any other refusal, show the other sentence; showing the code again retries.\n- A value change, or hiding the code, while a code is being drawn never shows a stale one.\n- The list cell shows the value as text, with no picture.\n\nResults: `@object-ui/fields` and `@object-ui/i18n` suites 8,019 passed, 20 skipped (498 files, 1 skipped). `ui/scripts` suite 5,275 passed, 2 skipped. `type-check` of both packages is clean. One ablation (the widget file restored from the base commit): 19 of 20 red; restored, 20 of 20 green.\n\n## Screenshots\n\nReal Console on the showcase app's Field Zoo form, light theme.\n\n- `desktop-1440-1-code.png`: 1440 px, code shown.\n- `desktop-1440-2-too-long.png`: 1440 px, value too long.\n- `desktop-1440-3-read-only.png`: 1440 px, read-only field, code shown.\n- `phone-390-1-code.png`: 390 px, code shown.\n- `phone-390-2-too-long.png`: 390 px, value too long.\n- `phone-390-3-read-only.png`: 390 px, read-only field, code shown.\n\nFor the two read-only pictures the field was made read-only by a rule added to the metadata the page received; the app itself is unchanged.\n\nQuality line: the code sits in its own bordered box (1); the buttons are beside the value they act on (2); no list (3); no status mark (4); no new empty area at desktop width (5); the new sentence uses the small text size and the muted text colour (6).\n\n## Acceptance notes\n\n- `carrier: none`. The widget's older texts stay hard-coded English and are not touched here: \"Show QR\", \"Hide QR\", \"Enter text for QR code\" and \"QR code contains: N characters\". The last one also stays on screen under the \"too long\" sentence.\n- A code for a value close to the limit is very dense in the 192 px picture and may be hard to scan.\n- No page under `content/docs/frontend/` and no README describes this field, so no docs change.\n- No new row was needed in the bundle, dependency or dynamic-import gates.\n\n## Verification\n\n- With the Console open in Chromium, the code was drawn in the browser at both widths and in both forms.\n- The picture on screen, decoded with a QR reader, gives back the field's value at both widths.\n- The built package keeps `import('qrcode')` external and dynamic.\n\nTwo-minute check: open Showcase, Field Zoo, edit a record, type a text in \"QR / Barcode\" and press the QR button. Expect the code under the field.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRbb3n1p5k6wrdBt5Z\n"
+}

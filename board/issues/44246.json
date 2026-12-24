@@ -1,0 +1,33 @@
+{
+  "number": 44246,
+  "kind": "issue",
+  "title": "engine: change a number by an amount with a bound, in one statement (\"take 3 if there are 3\")",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T17:45:54Z",
+  "updated_at": "2026-12-23T23:02:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44246",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ③ · Source: topic #32500. The maintainer (hotlong) chose 「批准，立卡开工」 on the decision card 「批准按这份设计开工并立卡？」 on 2026-12-23T17:37Z, for the design document 「设计：托管环境的业务单据事务（Turso）」 and its ten-task list.\nType: Feature · area:data\n\n## Problem\nAn app that sells stock reads the quantity, checks it and writes the new one. With two users at once this sells stock that is not there. Measured on 2026-12-23 with the engine on PostgreSQL 16, inside a transaction: the rollback works, and stock is still wrong because one write overwrites the other. #44157 reports the same shape (50 in stock, 40 buyers of 3: 120 shipped with read-then-write; 48 with a conditional update).\n\nThe engine has compare-and-set (`expect`), equality only. It is right but every other writer of the row makes it fail: 20 buyers needed about 180 retries. An app author has no way to say \"take 3 if there are 3\".\n\nWho gains: every app with stock, credit limits or balances, first HotERP (#44151).\n\n## Expected\nOne engine write that changes a number field by an amount, with an optional lower or upper bound, done by the database in one statement. For example: change `qty` by −3 and never below 0.\n\n- It is an ordinary write in every other way: permissions, row-level rules, field rules, hooks, audit, roll-ups, `updated_at`.\n- When the bound would be broken nothing is written and the caller gets a refusal with its own code, naming the field and the bound, so the app can say which item is short.\n- Callable from server code, from hooks and actions (`ctx.api`), and inside a transaction.\n- Every bundled SQL driver, the remote Turso arm, the memory driver and MongoDB support it. A driver that cannot must refuse it, never fall back to read-then-write.\n\nDecide on the card before writing code, with the precedent named: the member or option name, what a `before` hook sees when the new value is not known yet, and what a field that is null does.\n\n## Acceptance\n- 20 concurrent buyers of 10 units: 10 succeed, stock 0, on PostgreSQL and on a libSQL server. The same for one buyer line of 3 against 50 in stock and 40 buyers: 16 succeed, 2 left.\n- An unknown field, a non-number field, a read-only or computed field and a missing amount are each refused.\n- The data skill and the docs teach it as the way to take stock (`Skills-docs:` line on the PR).\n\n## Files\n`packages/spec/src/contracts/data-engine.ts`, `packages/objectql/src/**` (update path), `packages/drivers/*/src/**`, `packages/runtime/src/sandbox/quickjs-runner.ts` if the sandbox needs a new member. Contract surface: contract review owed.\n\nDedupe: \"decrement\", \"oversell\", \"conditional update\", open and closed: #44157 (a test harness) mentions the shape; no card asks for the write.\nReader: HotERP's stock and receivables, and the ERP acceptance step of topic #32500."
+}

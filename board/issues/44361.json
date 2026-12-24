@@ -1,0 +1,36 @@
+{
+  "number": 44361,
+  "kind": "pull_request",
+  "title": "fix(plugin-form): a press on a page's cleared create form with child rows writes nothing, and a line names the new record",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T21:54:36Z",
+  "updated_at": "2026-12-23T23:54:48Z",
+  "closed_at": "2026-12-23T23:54:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T23:54:45Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44361",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5MbFEsQxED3aaie8naBswq)_\n\nFixes #44210\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在页面上填写带明细行的新建表单，保存后表单照旧清空，上方多了一行“已创建「…」。查看”，点“查看”打开刚建的记录，原来在页面顶部弹出的“已创建”提示不再出现。表单清空后什么都没填就再点“创建”，不会再存东西。\n- 为什么做：以前清空后再点一次“创建”，会多存一条只有默认值的空记录。普通、分标签页、分步骤的新建表单已经改好，这次补上带明细行的这一种。\n- 出错会怎样：只影响页面上带明细行的新建表单。最坏的情况是新填的内容点一次“创建”没有存上，内容仍留在表单里。撤回代码即可还原，不涉及已存的数据。\n- 要你做什么：无\n\n## What changes\n\n`MasterDetailForm` (a page's create form with child rows) follows the rule of #43995 and #44199, through the same hook and the same line in `createdRecordLine.tsx`, which is not changed:\n\n- **a press on the cleared, untouched form writes nothing**: no batch, no create, no toast, and Create is ready again at once;\n- **one line names the new record and links to it**, in place of the \"Created\" toast. The notice about rows that were not saved stays;\n- **the next entry starts with the user's first change**, in the header, in a row, or in a row's own editor. Rows a collection is seeded with, and values the form writes itself, do not start it;\n- **a refused save keeps header and rows**, and the next press saves them.\n\nWhether the rule applies is asked of the whole form's schema, so the inner header form and the row editor start no rule of their own. A form whose host passes `onSuccess`, and an edit form, are unchanged.\n\nRisk to read first: `submitViaBatch` and `setRows` in `MasterDetailForm.tsx`.\n\n## Tests\n\n- `MasterDetailPageCreate-44210.test.tsx`, new, 23 cases, most of them for a flat and for a tabbed header: the empty press, the line and its link, a header change alone, a row alone, a double click, a refused save, a host with `onSuccess`, an edit form, seeded rows, the row editor.\n- Four of these cases cover values the cleared form writes by itself: a `suggestFrom` field that follows its source's default again, beside a seeded row with a computed amount. Two empty presses write nothing; then one header value, or one cell of the seeded row, saves at the first press.\n- `PageCreateLayouts-43891`, `MasterDetailForm`, `MasterDetailForm.outcomeToastSupersede` and `submitTargetRefusal` waited for the \"Created\" toast on such a form. They now expect the line.\n- Ablations: `await once(writeEntry)` replaced by `await writeEntry()`, 6 of the then 19 cases fail. The check that a user acted taken out of the shared hook, the 4 new cases fail. Both restored.\n\n**Stored records**, counted through the API in the running showcase app, 4 passes (flat and tabbed, 1280 and 390):\n\n| | Before | After |\n|---|---|---|\n| Fill the form, Create, then press Create again | 4 entries became 8 records; each second one held only the defaults of `place` and `level` | the second press added 0, each time |\n| The next entry, with a double click | not counted | 1 record, each time |\n\nThe page and its object were saved at run time through the metadata API. They are not in the repository.\n\n## Screenshots\n\nChinese interface, light theme, in `/mnt/project-files/seat-39410-12-22/em-ux2/44210/`.\n\n| Width | Header | State | Before | After |\n|---|---|---|---|---|\n| 1280 | flat | saved | `before-1280-flat-1-saved.png` | `after-1280-flat-1-saved.png` |\n| 1280 | flat | second press | `before-1280-flat-2-second-press.png` | `after-1280-flat-2-second-press.png` |\n| 1280 | tabs | saved | `before-1280-tabs-1-saved.png` | `after-1280-tabs-1-saved.png` |\n| 1280 | tabs | second press | `before-1280-tabs-2-second-press.png` | `after-1280-tabs-2-second-press.png` |\n| 390 | flat | saved | `before-390-flat-1-saved.png` | `after-390-flat-1-saved.png` |\n| 390 | flat | second press | `before-390-flat-2-second-press.png` | `after-390-flat-2-second-press.png` |\n| 390 | tabs | saved | `before-390-tabs-1-saved.png` | `after-390-tabs-1-saved.png` |\n| 390 | tabs | second press | `before-390-tabs-2-second-press.png` | `after-390-tabs-2-second-press.png` |\n\nQuality: the line is the one the other layouts draw. It sits under the page title, above the section heading or the tab strip, at the width of the fields. The old toast covered the page title. No new text, colour or control.\n\n## Acceptance notes\n\n- A React page's `ObjectForm` with child rows drops `submitBehavior`, `resetOnSuccess`, `navigateOnSuccess`, `submitHandler` and `successMessage`, before and after this change. No page metadata can write that combination, so `ObjectForm.tsx` stays as it is.\n- A line the user adds and then removes again counts as a started entry: the next press saves the defaults, as a header value typed and deleted does in the other layouts.\n\n## Verification\n\n<details><summary>Commands and results, on 1b468b2b4 with main merged</summary>\n\n- All 81 plugin-form test files that touch this form or the line: 970 passed.\n- Type-check of `@object-ui/plugin-form`, tests included: exit 0. eslint on the changed files: exit 0. `overlap-check`: clean.\n- `dispatch-gates --commands` derives 41 commands; 35 exit 0. `check-empty-changeset --correction-only` does not apply, since no existing changeset is corrected.\n- Left to CI. Over the 200 s limit: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`. Not run, too long or in need of a full build: `check:type-check-debt`, ui `vitest run scripts/`.\n\n</details>\n\nTwo-minute check: `pnpm --dir ui exec vitest run --maxWorkers=2 packages/plugin-form/src/MasterDetailPageCreate-44210.test.tsx`, expected 23 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyX2MuBssN3uGe2Y44\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44 -->\n"
+}

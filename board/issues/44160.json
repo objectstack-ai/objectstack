@@ -1,0 +1,37 @@
+{
+  "number": 44160,
+  "kind": "issue",
+  "title": "console chat: the notice under an answer that ended on its AI allowance says \"credits used up\" also when something is left, and while the unit is the weekly allowance",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T15:16:15Z",
+  "updated_at": "2026-12-23T20:05:58Z",
+  "closed_at": "2026-12-23T19:13:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44160",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmQ5kL6mjzDjG5B2Px\n\nFiling gate: ① (named landing: `ui/packages/plugin-chatbot/src/chat/composerNotices.tsx`, `CreditExhaustedTurnNotice`; reach: any hosted chat whose allowance runs out mid-answer, once objectstack-ai/cloud#5048's second PR is deployed) · Source: found while building objectstack-ai/cloud#5048, screenshots taken on a local stack\nGrade (proposed): area:ai · Bug → priority:p3\nIf-never-done: the person reads two sentences that disagree: the answer says what is left does not cover the request, or that the weekly allowance resets on a date, and the notice right under it says the AI credits are used up\nRelated: objectstack-ai/objectstack#41633 (closed; brought the notice), objectstack-ai/cloud#5048, objectstack-ai/cloud#5834 (the switch to credits)\n\n## What happens\nThe server ends such a turn with reason `credit_exhausted` and writes the accurate sentence into the answer itself, in the person's language, with the date. The console then draws a fixed notice titled \"AI credits used up\", with a text saying that the credits ran out during this answer. Both are wrong in two cases:\n\n1. the wrap-up left something, so the next message would still be admitted;\n2. the environment still counts the weekly allowance, not credits.\n\n## Expected\nThe notice does not contradict the answer above it, in either case, in all four languages. The button stays as it is.\n\n## Direction\nA neutral title and text that hold in every case (for example \"This answer ended early\" and \"The AI allowance left did not cover the whole request\"), or drop the text and keep the button. ⛔ No new key on the wire: the answer already carries the exact sentence.\n\n## Re-check\n`grep -n \"turnCreditExhausted\" ui/packages/plugin-chatbot/src/chat/composerNotices.tsx` shows the fixed text.\n\nSize: XS.\nReader: the seat that takes area:ai cards of the console. First act: open the two states with a scripted `turnEnd.reason` of `credit_exhausted`.\nDedupe: searched issues, open and closed, for `credit_exhausted notice` (first titles read). None covers this wording."
+}

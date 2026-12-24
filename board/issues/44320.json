@@ -1,0 +1,39 @@
+{
+  "number": 44320,
+  "kind": "pull_request",
+  "title": "fix(core): a signed-in user's memberships, positions and permission-set grants are read in full",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:51:37Z",
+  "updated_at": "2026-12-24T01:27:00Z",
+  "closed_at": "2026-12-24T01:26:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T01:26:58Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44320",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs23hKjUp74BpFLzngUaoghZ)_\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none, no page states these bounds\n\n## 维护者速读\n- 用户能看到什么变化：一个人的组织、岗位或权限集特别多时（组织或岗位满 200 个、权限集满 100 个），系统会全部读完再判断权限。其他人没有变化。\n- 为什么做：判断权限要依据一个人的全部组织、岗位和权限集，读不全就不放行。\n- 出错会怎样：读不完整时，这个人的请求会被拒绝并提示权限暂时不可用，不会按读到的一部分放行。撤回本次改动即可恢复原行为。\n- 要你做什么：请在 GitHub 上批准。\n\n## What changes\n\n`resolveUserAuthzGrants` (`packages/core/src/security/resolve-authz-context.ts`) counts every membership, position assignment and permission-set grant a person holds. The first reads keep their bounds of 200, 200 and 100 rows. A read that comes back at its bound is a first page, and the rows are read to the end in id order, 1,000 a page.\n\n- A principal under every bound issues the same reads as before, and no more.\n- A completion read that fails, or that a driver answers without honouring the cursor, refuses the resolution with the existing \"authorization store unavailable\" error. A list that cannot be read to its end is refused.\n- The walk is the one the organization membership read already used. It moves into a shared function; its behaviour does not change.\n\n## Tests\n\n- `resolve-authz-context.principal-rows-past-first-read.test.ts` (new, 6 cases): 1,100 rows of each kind are held in full, a principal under the bounds causes no extra read, and a failed completion read of each of the three kinds refuses. Five of the six fail on `main` without the change; the sixth pins what stays the same.\n- `resolve-authz-context.batch-equivalence`: one recorded case moves, `read-limits-truncate`, whose 205 memberships came back at the bound. It gains the five organizations and the one read. No other case moves.\n\n## Acceptance notes\n\n- The bounds themselves do not change.\n- The reads were not timed on a real database with this many rows.\n\n## Verification\n\n`pnpm --filter @objectstack/core exec vitest run src/security/resolve-authz-context.principal-rows-past-first-read.test.ts` should print 6 passed.\n\nLocal, on this branch: the whole core suite passes (199 files, 4486 tests) and its typecheck exits 0. The derived gates exit 0 on the main of 16:53Z, except the slow self-tests and those that need every package built, left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcULQpxhgf5awMnyXHR\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcULQpxhgf5awMnyXHR -->\n"
+}

@@ -14,19 +14,21 @@
     "area:workflow",
     "bug",
     "domain:devx",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T18:31:22Z",
-  "updated_at": "2026-12-23T19:20:25Z",
+  "updated_at": "2026-12-24T02:03:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44273",
-  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAjKqwmNS7DrVgBjsJJ\n\nFiling gate: ① product defect with a named location (`packages/lint/src/i18n-walk.ts`, the object-extension fold that PR #42794 added for extension fields) · Source: fleet (L2 note on PR #42794, comment 7934434519: \"Needs a carrier\")\nGrade: area:workflow · Bug · priority:p3\nIf-never-done: customer-visible — an app that relabels a base field through an object extension, or names its extension object, keeps that text in the source language in every other locale, and `os i18n extract --check` does not say so.\nCarries the i18n-extract row of #39770, which is struck there: this is a narrowing under `--strict` (a project that passed may start failing), so it cannot ship in a sweep PR.\n\n## What happens\nPR #42794 (merged 2026-12-22) made i18n extract and check read the fields an `objectExtensions` entry adds. Two neighbouring keys of the same extension are still not read:\n- the `label` a `fieldPatches` entry gives a base field of the target object;\n- the extension's own object `label` and `pluralLabel`.\nBoth are served to users; neither gets a translation key, so the text stays in the source language and no check reports it.\n\n## Done when\n- `os i18n extract` writes keys for a `fieldPatches` label and for the extension's own `label` / `pluralLabel`, under the keys the served (folded) object uses.\n- `os i18n extract --check` (and `--strict`) reports them when missing.\n- The PR declares the narrowing (`!` title, `Clause-②: no (narrowing)`), names the way through in its changeset, and owes the contract-tier review before the queue.\n- Pinned on one fixture with an extension that patches a base label and names itself.\n\nBusiness reason: teams who extend a shipped object for their own users see half-translated screens in every non-source language, and the tool that should warn them is silent.\nReader: the area:workflow seat's zone (hy-workflow on seat #38779) after triage's first touch.\nDedupe: REST search, is:issue, open and closed: `fieldPatches i18n extract` (5 hits: #39770 row, #42420 closed, #29564 closed, #33048 QA run), `extension pluralLabel extract` (15 hits, first four read: none covers these two keys)."
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmmhkgpMCZQojB5kDV\n\nFiling gate: ① product defect with a named location (`packages/lint/src/i18n-walk.ts`, the object-extension fold that PR #42794 added for extension fields) · Source: fleet (L2 note on PR #42794, comment 7934434519: \"Needs a carrier\")\nGrade: area:workflow · Bug · priority:p3\nIf-never-done: customer-visible — an app that relabels a base field through an object extension, or names its extension object, keeps that text in the source language in every other locale, and `os i18n extract --check` does not say so.\nCarries the i18n-extract row of #39770, which is struck there: this is a narrowing under `--strict` (a project that passed may start failing), so it cannot ship in a sweep PR.\n\n## What happens\nPR #42794 (merged 2026-12-22) made i18n extract and check read the fields an `objectExtensions` entry adds. Two neighbouring keys of the same extension are still not read:\n- the `label` a `fieldPatches` entry gives a base field of the target object;\n- ~~the extension's own object `label` and `pluralLabel`~~ — premise corrected (2026-12-24T02:03Z, see the `Premise corrected` comment): those are served as written in every locale, so no key is owed.\nThe `fieldPatches` text is served to users and gets no translation key, so it stays in the source language and no check reports it.\n\n## Done when\n- `os i18n extract` writes keys for what a `fieldPatches` entry gives a base field (label, help, option labels), at the field's own key, the key the served (folded) object uses.\n- `os i18n extract --check` (and `--strict`) reports them when missing.\n- The PR declares the narrowing (`!` title, `Clause-②: no (narrowing)`), names the way through in its changeset, and owes the contract-tier review before the queue.\n- Pinned on one fixture with an extension that patches a base field's label.\n\nBusiness reason: teams who extend a shipped object for their own users see half-translated screens in every non-source language, and the tool that should warn them is silent.\nReader: the area:workflow seat's zone (hy-workflow on seat #38779) after triage's first touch.\nDedupe: REST search, is:issue, open and closed: `fieldPatches i18n extract` (5 hits: #39770 row, #42420 closed, #29564 closed, #33048 QA run), `extension pluralLabel extract` (15 hits, first four read: none covers these two keys).\n"
 }

@@ -1,0 +1,36 @@
+{
+  "number": 44238,
+  "kind": "pull_request",
+  "title": "fix(ui): closing a dialog returns keyboard focus to the control that opened it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:42:06Z",
+  "updated_at": "2026-12-23T20:30:14Z",
+  "closed_at": "2026-12-23T20:30:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T20:30:12Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44238",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5MbFEsQxED3aaie8naBswq)_\n\nFixes #44169\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化:用键盘操作的人,在页面上关掉对话框、侧边面板或确认框后,焦点回到刚才按的那个按钮;以前会掉到页面最顶端。\n为什么做:减少操作负担,键盘和读屏用户每关一次对话框就要从页面开头重新找位置。\n出错会怎样:最坏是焦点落在相邻的按钮上,不影响数据,可直接撤回。\n要你做什么:无\n\n## What changes\n\nAfter Escape, the close button, cancel or confirm, keyboard focus returns to the control that opened the overlay. Before, it went to the page body.\n\n- **Authored `dialog`, `sheet`, `alert-dialog`** (`ui/packages/components`): a new internal module, `renderers/overlay/trigger-return-focus.ts`, reads the opener as the content mounts, from the trigger that names that content in `aria-controls`. This also covers a mouse click that leaves the button unfocused, an overlay that starts open (`defaultOpen`) and a trigger that wraps several buttons. The overlays stay uncontrolled and nothing is added to the package entry.\n- **Action dialog** (`useActionModal`): the `Dialog` and the `Sheet` use the existing `useActionDialogReturnFocus`, as the parameter, confirmation and result dialogs do. The `Drawer` block is untouched.\n- **The opener is gone:** focus goes to its nearest control in the closest container that is left: first one after it, then one before it, then the first one drawn there since. A tab or menu item that Tab skips is never chosen, so no tab switches by itself. If the opener leaves while the closed dialog still waits for it, the same rule applies.\n\nThe neighbour rule stands in both files, because `components` cannot import from `app-shell` and a shared name would be a new public export.\n\nFirst read: `trigger-return-focus.ts`, then `focusNeighbour` in `actionDialogReturnFocus.ts` (the three older dialogs share it).\n\n## Tests\n\n- New: `overlay-return-focus-44169.test.tsx` (three authored faces) and `useActionModal.returnFocus-44169.test.tsx` (action dialog). With the source files of `main`, all 26 cases fail; on this branch all pass, and `actionDialogFocus-27521.test.tsx` passes unchanged.\n- 71 neighbouring test files (dialogs, overlays, `useActionModal`, the action dialogs): 679 passed.\n- `type-check` of `@object-ui/components` and `@object-ui/app-shell`: exit 0. `eslint --quiet` on the changed files: exit 0.\n\n<details><summary>Ablations (one line each, restored and proven clean)</summary>\n\n| Line taken out | Result |\n|:--|:--|\n| the `aria-controls` lookup | 2 failed: unfocused click, `defaultOpen` |\n| the neighbour step, authored overlays | 5 failed: all \"opener is gone\" cases |\n| the neighbour step on close, action dialog | 2 failed |\n| the watch for an opener that leaves during the wait | 1 failed |\n\nOne rule (an inner overlay looking up the outer overlay's opener) stayed green without its line: React closes the outer one first. It was removed; the case stays as a test.\n</details>\n\n<details><summary>Browser reading (Chromium, showcase app, Chinese interface, 1280 and 390)</summary>\n\nEach overlay was opened by keyboard and by mouse, then closed by Escape and by each of its buttons. The reading is the focused element 0.9 s later.\n\n| Overlay | Before | After |\n|:--|:--|:--|\n| authored `dialog` | body | 续签 (opener) |\n| authored `sheet` | body | 查看详情 (opener) |\n| authored `alert-dialog`: Escape, cancel, confirm | body | 终止合同 (opener) |\n| action dialog, centred | body | 合同摘要 (opener) |\n| action dialog, side and full screen (`/dev/modal`) | body | the opener |\n| opener removed while open, all of the above but full screen | body | the neighbouring button |\n| \"Quick View\" in a task row's menu (390) | not read | that row's menu button |\n\nThese were read before `main` was merged and before the unreachable rule above was removed; the tests ran after both.\n</details>\n\n## Screenshots\n\nTaken after Escape, light theme, Chinese interface. Folder: `/mnt/project-files/seat-39410-12-22/em-ux2/44169/`\n\n| State | 1280 | 390 |\n|:--|:--|:--|\n| `dialog` closed | `before-1280-dialog-closed.png`, `after-1280-dialog-closed.png` | `before-390-dialog-closed.png`, `after-390-dialog-closed.png` |\n| `sheet` closed | `before-1280-sheet-closed.png`, `after-1280-sheet-closed.png` | `before-390-sheet-closed.png`, `after-390-sheet-closed.png` |\n| `alert-dialog` closed | `before-1280-alert-dialog-closed.png`, `after-1280-alert-dialog-closed.png` | `before-390-alert-dialog-closed.png`, `after-390-alert-dialog-closed.png` |\n| action dialog closed | `before-1280-action-closed.png`, `after-1280-action-closed.png` | `before-390-action-closed.png`, `after-390-action-closed.png` |\n| action side sheet closed | `before-1280-action-side-closed.png`, `after-1280-action-side-closed.png` | `before-390-action-side-closed.png`, `after-390-action-side-closed.png` |\n| opener gone | `before-1280-opener-gone.png`, `after-1280-opener-gone.png` | `before-390-opener-gone.png`, `after-390-opener-gone.png` |\n\nQuality lines: the only visible change is the existing focus ring on the button. ② holds: the ring marks the control the person used. ①, ③, ④, ⑤ and ⑥ are not touched: no layout, list, badge, text size or colour changes. The page shown is a throwaway page made for the reading, and `/dev/modal` is the console's own developer page, in English.\n\n## Acceptance notes\n\n- The parameter, confirmation and result dialogs still return to their opener. New for them: a neighbour takes the focus when the opener is gone.\n- An overlay with no opener at all (open on page load, no trigger) keeps today's behaviour.\n- An opener that disappears after focus has already returned to it (a list that refreshes and drops the row) is not covered.\n- The record form dialog (`ModalForm`) also leaves the focus on the page body after Escape. It is not one of this card's four faces and is reported on the card.\n\n## Verification\n\nTwo minutes, by keyboard: open the console, go to `/dev/modal`, Tab to \"Side drawer\", press Enter, then Escape. The focus ring is on \"Side drawer\". On `main` it is gone, and Tab starts at \"Center\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cyX2MuBssN3uGe2Y44\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44 -->\n"
+}

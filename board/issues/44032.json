@@ -2,8 +2,8 @@
   "number": 44032,
   "kind": "issue",
   "title": "The filter tag on a data page shows a field's API name when the app has no translation for its label",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T12:23:14Z",
-  "updated_at": "2026-12-23T13:26:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T22:19:39Z",
+  "closed_at": "2026-12-23T22:18:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44032",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① user-visible defect, reproduced in the running app · Source: fleet (os-dev report on PR #44001)\nType: Bug · area:ux · Grade: p2\nIf-never-done: customer-visible — users of an app in one language read `f_checkboxes` where the column header beside it says the field's name.\nreach: any menu entry or link that opens an object's list with a filter in the address, in an app that ships no translation file.\nDedupe: `data page Filtered by chip API name field label`, open and closed: #43869 is another fault on the same page (a refused query); #41947 (closed) is the audit log.\nReader: the seat that takes area:ux `domain:ui` cards, after PR #44001 (same file).\n\n## 维护者速读\n- 是什么：从菜单打开带筛选的列表时，顶部「筛选条件」标签显示的是字段的内部代码名，不是字段名称；同一页的列标题是对的。\n- 影响：没有做翻译的应用，用户都会看到代码名。\n- 要你做什么：无。\n\n## What happens\nShowcase app, Field Zoo, `/data?filter[f_checkboxes]=email`: the tag reads `f_checkboxes` although the object declares a label and the headers show labels.\n\n## Expected\nThe tag shows the field's label, as the column header does.\n\n## Fix direction\n`ui/packages/app-shell/src/views/ObjectDataPage.tsx` calls `fieldLabel(objectDef.name, field, field)`: the third argument, the fallback, is the API name. Pass the field's declared label first.\n\n## Re-check\nOpen the address above: the tag names the field by its label. A translated field still shows the translation.\n\nSize: XS."

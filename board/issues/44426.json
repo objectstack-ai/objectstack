@@ -1,0 +1,34 @@
+{
+  "number": 44426,
+  "kind": "pull_request",
+  "title": "refactor(plugin-approvals)!: the unused ApprovalService.actionLinkUrl is removed",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T01:09:59Z",
+  "updated_at": "2026-12-24T01:44:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44426",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xMVTcbGTTdrnuiufLuaZS18)_\nFixes #40784\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no published skill or docs page names the method\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感；审批邮件、提醒、确认页面和已经发出去的一键审批链接都和以前一样。\n- 为什么做：审批插件对外公开了一个拼一键审批链接的方法，自从提醒里不再带这种链接后就没人用了，留着只会让人误以为平台还在发这种链接。\n- 出错会怎样：只有自己写代码调用过这个方法的外部项目，升级后编译会报错，照变更说明里的一行写法改掉即可；可以直接撤回。\n- 要你做什么：这会去掉一个已经对外公开的方法，需要维护者批准合并。\n\n## What changes\n\n- **`ApprovalService.actionLinkUrl` is removed** from `@objectstack/plugin-approvals`. It joined the public base URL, the confirm page's path and a raw token. Its last caller went when PR #24620 took one-tap links out of reminders.\n- **BREAKING** for host code that calls it. The changeset carries the one-line replacement. The confirm page (`/api/v1/approvals/act`), `issueActionTokens`, `peekActionToken` and `redeemActionToken` are untouched.\n- **Docblocks the removal makes false follow it**: the two that named the method, and three that said `publicBaseUrl` prefixes an action link (`options.ts`, `approvals-plugin.ts`, `public-base-url.ts`). They now name what the option does feed: the approval e-mail's link to the request, and the action pages' inbox link.\n- **The platform checklist row** for the confirm page anchors on `issueActionTokens`. No clause, step or threshold changed.\n\nRead first: `approval-service.ts` (the deletion), then the changeset. The risk is a caller outside the repositories read below.\n\n**Callers, by repository**\n\n| Repository | Reading |\n|---|---|\n| objectstack, `main` at 94840c9a, and again on this head after merging `main` | none: outside this diff only released changelogs name it |\n| hotcrm, `main` | none |\n| cloud | NOT MEASURED, reason: this session has no read access. The zone has asked for that read, and landing waits for it |\n\n## Tests\n\n- `approval-service.test.ts`: the pin that held the method on the class now asserts that it is gone, and still asserts that `attachMessaging` stays.\n\n<details><summary>Local runs</summary>\n\nRead on f3d11291, before the merge of `main`; CI measures the merged head.\n\n- `pnpm --filter @objectstack/plugin-approvals test`: exit 0, 184 files, 3521 passed, 9 skipped.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0.\n- `node scripts/check-platform-checklist.mjs --changed-from origin/main`: OK, 18 anchors judged, 0 lost.\n- `node scripts/check-adr-0087-registration.mjs --base origin/main`: exit 0, `runtime-export-retired` verified for `ApprovalService.actionLinkUrl`.\n- eslint on the six source files: exit 0. The built `dist` no longer holds the name.\n- Derived gate set, 84 commands: 75 exit 0. `check-empty-changeset --correction-only` exit 1, which is the correction-only route not applying to a PR that adds its own changeset.\n- NOT MEASURED locally, 8, left to CI: `check:type-check-debt` (not run), `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check-comment-mask-corpus`, `check-adr-0087-registration --self-test` (each over my 280 s limit), `check:i18n`, `check:dual-build-cjs-loads`, `check-plugin-teardown-shape --self-test` (need a full build).\n- `overlap-check`: exit 0 against `main`, #44404, #43768, #44421 and `claude/project-thread-1k5ypm`.\n\n</details>\n\n## Acceptance notes\n\n- `docs/adr/0043-actionable-approval-links.md` still says this plugin builds the action links under the public origin. With the method gone, a host that issues a token builds that link itself. The ADR is not edited here; it is a row for the ADR revisions card.\n- The service's private `publicBaseUrl` field is now read only in its constructor. It stays, because other open work holds `approval-service.ts` and the agreed edit there is the deletion alone.\n\n## Verification\n\nTwo-minute check: `git grep actionLinkUrl` on this branch prints released changelogs, the changeset, the checklist history line and the test that asserts the absence, and nothing else.\n\n<!-- signed: repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAjiKYgYkxByCRyjMkx -->\n"
+}

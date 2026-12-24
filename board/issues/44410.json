@@ -1,0 +1,31 @@
+{
+  "number": 44410,
+  "kind": "issue",
+  "title": "The export of a booted app leaves out one of two actions of one name when the environment customized it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:35:42Z",
+  "updated_at": "2026-12-24T01:18:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44410",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `ownDocumentsOf`, `packages/runtime/src/domains/packages.ts`; reach: `GET /packages/ID/export`) · Source: fleet (os-dev report 8013363725 on #43762, out-of-scope finding 1)\nGrade (proposed): area:package · Bug · an exported app misses an action · rare → priority:p3\nRelated: #43762\nIf-never-done: customer-visible — an app exported from one server and installed on another misses a button\n\n## What happens\n\nAn app in the artifact the server starts from ships two actions of one name on two objects (or one on an object and one on none). The environment customizes one of them. The export of the app then holds the other one only. Measured in process on PR #44384's head 222c8f8d, both kernels. On `main` before that pull request the same happens where the customized action is the one declared last.\n\nBy reading: `ownDocumentsOf` finds an item's slot by type, name and member. For an action it does not look at the object, so the customized action counts as standing for both.\n\n## Expected\n\nThe export holds both actions of the app, each as the app ships it. For an action the slot takes the bound object too, and the shipped one is read with `getPackageOwnActions` (new in PR #44384).\n\nSize: S. Wait for PR #44384.\nBusiness reason: an exported app is the whole app.\nReader: the seat that claims the next card on package export.\nDedupe: searched (REST search, is:issue, open and closed) `export ownDocumentsOf action`, `package export action same name customized`; nothing near is open.\n\n**Dedupe words:** export, ownDocumentsOf, action, override, same name two objects"
+}

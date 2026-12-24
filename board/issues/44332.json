@@ -1,0 +1,36 @@
+{
+  "number": 44332,
+  "kind": "issue",
+  "title": "Six page blocks show an error while the package that added one of their fields is switched off",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "finding",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T20:16:54Z",
+  "updated_at": "2026-12-23T21:20:39Z",
+  "closed_at": "2026-12-23T21:20:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44332",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ① product defect · Source: fleet · follow-up of PR #44147 (card #44030), asked for by both reviews (8007259872, 8006798908)\nSuggested-grade: priority:p3 · Area: area:build · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — while a package is switched off, the people who open a page see an error block where the page names one of its fields.\nWho benefits: everyone who uses a page that carries a field added by a package that is switched off for a while.\nReader: the zone that takes `area:build` interface cards.\nRelated: #44031\nDedupe: searched open issues: `disabled package field page block read refused`. None is about this.\n\n## What happens\n`class: a` · read in the code, not seen in a running app.\n\nA page may name a field that a package adds to an object. While that package is switched off, the server refuses a read that asks for the field.\n\n| Blocks | Package off |\n|---|---|\n| grid, kanban, calendar, gantt, map, timeline, list view | leave the name out of the read and draw |\n| `object-metric`, `object-tree`, `element:number`, `record:related_list`, `record:line_items`, `record:reference_rail` | ask for the field, the read is refused, the block shows an error |\n\nThe page save says nothing about it. Older than PR #44147 for these blocks.\n\n## Done when\n- The second group does what the first does: it leaves the name out of the read and draws what is left. A block with nothing left to show says why, in a sentence for a person.\n- With the package on again, the block is as before.\n- A test for each block of the second group, with the field's package off.\n\nFirst step: switch a package off in a running showcase and open a page with each of the six blocks. Take off the list any block that already draws.\n\nBlocked-by: #44147"
+}

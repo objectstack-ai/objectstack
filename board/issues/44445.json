@@ -1,0 +1,31 @@
+{
+  "number": 44445,
+  "kind": "pull_request",
+  "title": "test(objectql): the rollback cases of a disabled package state the answers versions per package give",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "os-wangyibo",
+    "id": 318092878,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T01:52:22Z",
+  "updated_at": "2026-12-24T02:19:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44445",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB8Te2BFrbxHZh4aDdjQbXXs)_\n\nFixes #44440\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 主干的核心测试从今天凌晨起是红的：两个各自通过的改动先后合并，其中一个的测试还按旧规则写。这里把测试改成现在的规则，产品代码没有改动。\n- 为什么做：不修的话，凡是要跑这组测试的改动都合不进去。\n- 出错会怎样：只有两个测试文件和一段文档说明，不影响用户，可以直接撤回。\n- 要你做什么：无，由席位合并。\n\n## What changes\n\n#44299 pinned the rollback that names no package. At that time the rollback of `view`, `form`, `position` and `translation` took no `?package=`. #44052 gave these four types versions per package, so it does now, and a rollback that names no package is refused where more than one holder has the name. Each pull request was green by itself; on `main` 15 of the 149 cases of `disabled-package-draft-write-doors.test.ts` fail.\n\nThe expectations are out of date, not the product. What #44299 closed is still closed: in every case below a rollback naming no package leaves the hidden row unchanged.\n\n| Rows stored under the name, for the four types | Expected before | Answered now, and pinned |\n|---|---|---|\n| the disabled package's own row | `409`, enable the package | `409`, name the package; that rollback restores the row |\n| that row beside an enabled package's | the enabled package's row is restored | `409` naming both; each package's own version goes back only into its own row |\n| that row beside a row of no package, while an enabled package holds the name | the row of no package is restored | `409` naming the holders |\n| rows of two disabled packages beside a row of no package | `409`, enable the package | `409` naming the holders |\n\n- The four types move to the test group \"takes `?package=`\". `action` and `doc`, already in it, now have the same new cases.\n- The second row of the table is the pair asked for on #43742: a version that the disabled package wrote is never put into the enabled package's row. Both store orders and both writers of the version are run.\n- `object` and `capability` keep every case they had.\n- The case \"a body its own check refuses\" built its body from another package's version, which now answers `404`. It keeps the disabled package's version and gives it a body that does not fit.\n- `packages/rest/src/meta-item-history-package-selector.test.ts` used `view` as the type whose history and diff take no `?package=`; two cases failed for that. `view` joins the types that take it, and a `capability` stands for those that do not, with the same expected `400`. Every type whose history is gated per caller takes `?package=` now, so no gated type is left for that case.\n- `content/docs/api/metadata-api.mdx` listed the four types among those whose rollback takes no `?package=`; that is corrected.\n\n## Tests\n\n- The objectql file: 151 passed (15 failed of 149 before). The rest file: 35 passed (2 failed of 33 before). Both run again on this head.\n- Looked for a third file, on `main` 61343a31 with the packages rebuilt. All passed except the two rest cases above: the whole suites of `objectql` (16,275), `rest` (10,502) and `metadata-protocol` (25,253, 72 skipped); in `runtime`, `cli` and `dogfood` every file that names the history, diff or rollback doors (1,725, 73 and 232).\n- Type checks of `objectql` and `rest`, and ESLint on both files, pass. Of 68 derived gates 64 pass; `check:skill-examples`, `check:dual-build-cjs-loads`, `check:changeset-gate-self-tests` and `check:slot-lookup` were not measured here (missing builds, or over the local time limit).\n\n## Acceptance notes\n\n- A comment above `disabledRowAddressRefusal` in `protocol-save.ts` still names `view` and `position` as types whose rollback takes no `?package=`. Changing it would need a release note for a comment, so it goes with the next change to that package.\n\n## Verification\n\nAfter building `@objectstack/metadata-protocol`: `cd packages/objectql && pnpm exec vitest run --project local src/disabled-package-draft-write-doors.test.ts`. Expect `151 passed`. In `packages/rest`: `pnpm exec vitest run --project local src/meta-item-history-package-selector.test.ts`. Expect `35 passed`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint passes on the changed files (the full `pnpm lint` is CI's).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. No changeset: tests and one documentation page only.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, except the full `pnpm lint` and the full test run, which are left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziLYkVwCzpZRqea9LM\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM -->\n"
+}

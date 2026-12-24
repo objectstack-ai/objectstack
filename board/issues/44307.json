@@ -1,0 +1,31 @@
+{
+  "number": 44307,
+  "kind": "issue",
+  "title": "objectql: a stored computed field over a roll-up is recomputed for every line of a batch, so orders and invoices with tax or discount save no faster",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T19:33:12Z",
+  "updated_at": "2026-12-23T20:46:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44307",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ④ · Child of topic #32500 · Source: topic, from the reading `repo:objectstack@sunhaolin` reported while building #44239 (#42336 comment 8006022389, 2026-12-23).\nType: Feature · area:data\nBlocked-by: #44239\n\n## Problem\n#44239 makes `POST /batch` compute a parent's roll-up once per batch. In that seat's reading (statements at the driver, local SQLite), an expense report with 10 lines goes from 269 statements to 80. `showcase_invoice` gains nothing: its `amount` is a stored computed field over the roll-up `total`, and the engine keeps the recompute per line for such an object under ruling 6928862195 (B) on #33795.\n\nOrders and invoices with a tax or a discount on the header have the same shape. They are the main documents of an ERP, and on hosted Turso each extra statement lengthens the time the save keeps other writers waiting (#44244).\n\n## Expected\nWhen several lines of one parent are written in one batch, a stored computed field over a roll-up is computed once, after the last line, as long as nothing reads it, or the roll-up under it, in between. The stored values and every rule's answer are the same as today.\n\nRuling 6928862195 stays as it is: a total that a rule reads is not deferred. If the change needs that ruling amended, stop and write the case on this card. It then goes to the maintainer.\n\n## Acceptance\n- The reader is known: `summary-rule-reads.ts` counts every stored computed field of the object as read, bound or not, because each recompute's own write judges the value it stores (a bound, an option list, a value domain, a number that is not finite). Write on this card first which computed fields can stop counting with no change in any refusal, for example a plain number with no bound whose expression cannot fail for any line in between. If none can be proved so, say that; the choice then goes to the maintainer.\n- `showcase_invoice` with 10 lines through `POST /batch`, counted at the driver on local SQLite: before and after in the pull request, with and without the audit plugin.\n- `total` and `amount` equal the values from one-by-one saves, for insert, update and delete, atomic and not.\n- An object where a rule, a bound or a `parent.` predicate reads the total or the computed field keeps the recompute per line, with the same refusals as today. A test for each.\n- What a hook reads inside the batch is stated in the docs beside the existing sentence on roll-ups.\n\n## Files\n`packages/objectql/src/engine-summaries-and-expansion.ts`, `packages/objectql/src/summary-rule-reads.ts`, `content/docs/data-modeling/fields.mdx`. It follows #44239.\n\nDedupe: `deferSummaryRecompute`, \"stored computed field roll-up batch\", open and closed: #33795 (the ruling) and #34821 (bulk insert) are related and closed; no card for this case.\nReader: the opening bar of topic #32500 (10 lines, lock held at most 1.5 s)."
+}

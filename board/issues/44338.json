@@ -1,0 +1,37 @@
+{
+  "number": 44338,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): name a subscribed calendar in the language of the person who made the link",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T20:55:52Z",
+  "updated_at": "2026-12-24T01:27:03Z",
+  "closed_at": "2026-12-24T01:27:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T01:27:00Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44338",
+  "body": "🤖 Generated with [Claude Code](https://claude.com/claude-code)\nhttps://claude.ai/code/session_016WV4d1TGCXQjyYpyBt2AgJ\n\nFixes #44153\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：把日历视图订阅到手机或 Outlook 后，日历的名字以前是应用作者写的原文，现在是订阅人自己语言里的视图名字，和界面上看到的一样；「日历订阅」列表里也是这个名字。\n- 为什么做：用中文看英文应用的人，手机日历里出现的是平台从没给他显示过的名字。\n- 出错会怎样：翻译读不出来时用作者写的名字，日程照常显示；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nA subscribed calendar was named with the view's label as its author wrote it. It now has the name the console shows for that view, in the language of the person who made the link.\n\n- **The lookup** is the console's own. The console draws the label the `/meta` reads serve, and those reads translate it with `translateMetaList` (`@objectstack/rest`, already a dependency here, used the same way by the invitation mail). The feed now calls that function on the view's document, so the catalog entry `objects.<object>._views.<view>.label`, the locale matching and the fallbacks are the same. A view renamed after its package shipped it shows its new name, not the translation of the old one. A label written as a locale map is read with `resolveI18nLabel`.\n- **The language** is the one the \"Open in the platform\" line already used: the owner's own, else the organization's, else the app's default. It is now one function, `calendarFeedLanguage`, that both share.\n- **The list of subscriptions** shows the stored label. Create and reset store the current name, and the feed's existing hourly `last_used_at` write also stores the name when it differs. There is no extra write.\n- **Failures.** Translations or a language setting that cannot be read leave the label as written, with a warning in the log. A reset never fails because its view cannot be read: it keeps the stored name.\n- **A personal view** keeps its owner's words. Its own name is now used before a label inside its stored configuration, as the console does.\n- **The help text** of the subscription's Name field (`sys_calendar_feed.label`, `@objectstack/platform-objects`) said the name was the one the view had when the link was created. It now says \"The calendar view's name in the language of the person this link belongs to; calendar apps show it as the calendar's name.\", in every language pack.\n\nRead first, by risk: `calendarViewName` in `calendar-feed-words.ts`, `stampLastUsed` and `currentLabel` in `calendar-feed-routes.ts`, `resolveCalendarView` in `calendar-feed-source.ts`.\n\n**Two-minute check.** Set your language to one the app is translated into, open a calendar view and subscribe to it. The calendar's name in the calendar app (`X-WR-CALNAME` in the file) and in Calendar Subscriptions is the name on the view's tab.\n\n## Tests\n\n`calendar-feed.integration.test.ts`, over a real engine. Each case reads the create answer, the stored name (what the list shows) and the name in the feed:\n\n- a view translated into the owner's language, and one with no translation in it;\n- an owner with no own language: the organization's decides; with none named, the label as written;\n- an owner who changes language: the feed follows at once, the stored name with the next hourly write, and the number of writes does not change;\n- a personal view; a label written as a locale map; a view the object itself lists; a view renamed after its package shipped it; a view served by the real `protocol` service;\n- a reset; a reset whose view cannot be read; translations that cannot be read.\n\nAt `31441387158`: the calendar feed tests, 108 passed in 6 files; the full `platform-objects` suite, 3453 passed in 161 files; `platform-objects` typecheck clean. At `715455aef0d` (`plugin-auth` source unchanged since): `plugin-auth` build and typecheck, and eslint on the calendar feed files: clean.\n\n**Ablation.** At `715455aef0d`. With the translation step switched off (`ablation-replace`: 1 anchor replaced, blob changed), 8 of the 71 tests in the file fail. Restored: the blob equals HEAD.\n\nNOT MEASURED: the full `plugin-auth` suite, reason: it did not finish in 570 s on a shared container; CI runs it. A real calendar app was not used.\n\n<details><summary>Gates</summary>\n\n`dispatch-gates --commands` at `31441387158` derives 79 commands; 71 exit 0, `check:i18n` among them.\n\n- `check-empty-changeset --correction-only` exits 1: no existing changeset is corrected, so it does not apply.\n- NOT MEASURED locally, over a 110 s limit: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`. Needs a full build: `check:dual-build-cjs-loads`. The lint and type-check jobs of this pull request are green at this head.\n\n</details>\n\n## Acceptance notes\n\n- A view with no label at all is still named by its machine key in the feed. The console shows the object's plural name there. The card is about a view's label, so this is unchanged.\n- After a language or a name changes, the list follows at the calendar app's next read that makes the hourly write.\n\n## Verification\n\n`pnpm --filter @objectstack/plugin-auth exec vitest run src/calendar-feed`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. Release-owned files are not touched; in the generated language packs only the translated text was written, and the repo's extraction tool regenerated and checked them.\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1TGCXQjyYpyBt2AgJ -->\n"
+}

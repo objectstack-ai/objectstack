@@ -1,0 +1,37 @@
+{
+  "number": 44348,
+  "kind": "pull_request",
+  "title": "fix(studio): a saved draft shows a refused condition at its own rule",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T21:28:27Z",
+  "updated_at": "2026-12-23T23:54:48Z",
+  "closed_at": "2026-12-23T23:54:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T23:54:46Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44348",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5HZHsurRJB6DhvKKRLrQrr)_\n\nFixes #44267\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:搭建者打开一份没能发布的对象草稿时,哪条校验规则的条件被拒,原因就用红字直接写在那条条件下面,旁边一点就能改好;以前那里只有一句黄色提醒,看不出就是它挡住了发布。\n- 为什么做:以前只知道这个对象有问题,要自己翻诊断信息才能找到是哪条条件。\n- 出错会怎样:最多是红字没显示,或多拦一次保存,改一下条件就放行;不影响已有数据,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n**The refusal finds its condition.** A pending draft is served with the publish verdict on it, and the rule that catches a compared option label spells the path by the rule's name (`validations.NAME.condition`). The condition editor looks its refusals up by position, so it never met that path. The Data pillar now reads every served path into a position once, before it hands the verdict to the Validations panel (`standingDraftVerdict` in `refusedPublishVerdict.ts`, through the existing `publishIssuePath`). The panel's own second reading is gone. A name that two rules bear, or none, still places nothing. A condition stored as an expression envelope is compared by its text, as after a refused Save.\n\n**It holds Save, and lets go when it should.** The condition editor also holds Save while the refused text stands. The verdict therefore ends when the rule is switched on or off, or when the object's fields are edited: the server skips a switched-off rule, and a field's options are what the label is judged against. A refused Save already works this way.\n\n**The same finding is not drawn twice.** The row builder already says \"records store the option value, not its label\" as amber advice, with a \"Use closed\" button. With the refusal now arriving, the server's sentence would have stood under it saying the same thing. When the rows account for every label refusal, the row carries it in red with its button and the served sentence is not repeated. In the raw expression editor, which has no such row, the served sentence shows. Any other refusal is drawn as served.\n\nNo new text, no server change, nothing in `packages/spec` or `packages/lint`. `serverHoldAt` is untouched, so permission sets and flows read their verdicts as before.\n\n## Tests\n\nNew cases mount the real Data pillar with a draft whose findings come from the real publish rule of `@objectstack/lint`: the condition by name and by index, an envelope, a twin name, a conditional's `when`, a condition in its branch, edit and put back, the row's fix, and the switch.\n\n<details><summary>Readings</summary>\n\n- After merging main 0bd7f029db: 40 files, 518 tests passed (all `ObjectValidationsPanel.*`, `ConditionBuilder.*`, `refusedPublishVerdict`, `draftVerdict`, the Data pillar hold and panel files, and the permission set, flow and resource page verdict files).\n- At 01219e2e83, after a tests-only commit: the two changed test files, 31 passed; `@object-ui/app-shell` type-check exit 0; eslint on both, 0 errors.\n- Ablation, on `DataPillar.validationVerdictHold-27644.test.tsx`: path left as served, 6 failed; the row not marked as the refusal, 7 failed. Both restored, `git diff HEAD` empty.\n- Derived gates run locally: 24 of 27 exit 0 on the first run. `check:comment-mask-corpus` passed on a rerun with a longer limit. `check-empty-changeset --correction-only` answers \"route 0 does not apply\", because this PR corrects no changeset; the full check is exit 0. `check:test-source-alias` was red on one new test file and is exit 0 now.\n- NOT MEASURED here, CI runs them: `check:query-options-erasure`, `check:type-check-debt`, `vitest run scripts/` under `ui`, and the self-tests of scripts this diff does not touch.\n\n</details>\n\n## Screenshots\n\nRunning Studio on a real server, light theme, Chinese interface, scale 2, in `/mnt/project-files/seat-39410-12-22/em-build4/44267/`.\n\n| State | 1440 wide | 390 wide |\n|---|---|---|\n| Before: draft opened, refused condition | `before-condition-1440.png` | `before-condition-390.png` |\n| Before: refused \"when\" of a conditional rule | `before-when-1440.png` | `before-when-390.png` |\n| Before: refused condition in a branch | `before-branch-1440.png` | `before-branch-390.png` |\n| After: refused condition | `after-condition-1440.png` | `after-condition-390.png` |\n| After: refused \"when\" | `after-when-1440.png` | `after-when-390.png` |\n| After: condition in a branch (unchanged) | `after-branch-1440.png` | `after-branch-390.png` |\n| After: condition repaired with the row's button | `after-edited-1440.png` | `after-edited-390.png` |\n\nQuality lines at 1440: content in its card, the fix beside the row it repairs, the rule list as blocks, type as a badge, no new empty area, message in the size and red the page already uses. At 390 only the icon of the message can be seen, before and after: see the notes.\n\n## Acceptance notes\n\n- Three files outside the claim's list are changed: `ConditionBuilder.tsx` and `OptionValueField.tsx` (the finding would have stood twice) and `refusedPublishVerdict.ts` (the same reading for a refused Save lives there).\n- The release on a switch or a field edit applies to index-spelled refusals of a pending draft too. Before, those held Save until the condition itself was edited, even after the repair the message names.\n- If the author leaves the Validations tab and repairs the option on the field, Save stays held by name until that rule is opened again. Main does the same for index-spelled refusals.\n- At 390 px the rule list keeps its fixed width and leaves the editor a sliver. Unchanged from main; Studio says at the top of the page that it is made for desktop.\n- A branch and the raw editor show the server's sentence in English on a Chinese page, as on main.\n\n## Verification\n\nRead first: `standingDraftVerdict` in `ui/packages/app-shell/src/views/studio-design/refusedPublishVerdict.ts`, then `rowsStateRefusal` in `ConditionBuilder.tsx`.\n\nRun `pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/DataPillar.validationVerdictHold-27644.test.tsx` and expect 26 passing tests.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d16eTNWqQc22YHxS2D\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D -->\n\n"
+}

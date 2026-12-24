@@ -1,0 +1,36 @@
+{
+  "number": 44312,
+  "kind": "pull_request",
+  "title": "docs(ui): say how an action body asks for a second capability, and what a report period with one date counts",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:42:48Z",
+  "updated_at": "2026-12-23T20:32:08Z",
+  "closed_at": "2026-12-23T20:32:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T20:32:06Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44312",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao5E9A5mjCY3hQkmydH1MVbT)_\n\nFixes #44291\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：做应用的人在文档里能查到，按钮动作运行时怎么判断点按钮的人有没有第二个权限；看报表文档的人能查到只填一个日期时怎么算。\n- 为什么做：进销存应用的开发没找到这个写法，给每个权限多建了一个隐藏字段来绕；报表只填一个日期的规则刚上线，文档还没写。\n- 出错会怎样：只改了两页文档，不影响运行中的应用，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nTwo documentation pages, no code.\n\n- **`content/docs/ui/actions.mdx`, \"Authorization inside an action\".** What `ctx.user` carries in an action body, and that `ctx.user.systemPermissions` is the list `requiredPermissions` is checked against. An example asks for a second capability and refuses with a declared code. The page also says that a platform administrator does not hold an app's capability until a permission set grants it, and that a hook body's `ctx.user` has no such list.\n- **`content/docs/ui/reports.mdx`, \"Period and export\".** The sentence owed by #44212: what a custom period with one date counts, and that comparing with the previous period needs both dates.\n\n## Why\n\nThe list is there in 19.0.0, but no page named it. An app built a hidden formula field for each capability and object instead.\n\n## Tests\n\nThe example was read out of the page itself and run on a booted stack over HTTP, with four callers. Each called it on a sent and on a paid invoice.\n\n| Caller | Sent invoice | Paid invoice |\n|---|---|---|\n| Holds both capabilities | 200, reopened | 200, reopened |\n| Holds the first only | 200, reopened | 403, the declared message, still paid |\n| Platform administrator, granted neither | 403 at the action's own gate | 403 at the action's own gate |\n| Signed in, granted neither | 403 at the action's own gate | 403 at the action's own gate |\n\nFor all four, the list in the body and a second action gated on the same capability gave the same answer.\n\nThat run used the build of `fdb397f1`. `packages/runtime/src/security` and `packages/runtime/src/sandbox` have no source change from there to this branch's base. The report sentences describe what #44271 measured on the showcase app.\n\nLocal gates: 44 derived, 44 run, all exit 0.\n\n## Acceptance notes\n\n- No changeset: both files are documentation, and no gate asked for one.\n- A denied call answers `code: PERMISSION_DENIED` with the thrown code in `declaredCode`, as any declared refusal does. The page does not repeat that.\n- Not edited here: the action pages under `skills/`, which do not name the key either, and the description of `ReportSchema.dateRange` in `packages/spec/src/ui/report.zod.ts`.\n\n## Verification\n\nRead first: \"Asking for a second capability\" at the end of \"Authorization inside an action\" in `content/docs/ui/actions.mdx`. The risk is an example that does not work as printed.\n\nTwo minutes: compare that paragraph with `buildActorUser` in `packages/runtime/src/security/actor-user.ts` and `missingCapabilities` in `packages/core/src/security/flow-start-rules.ts`. Expect the same key, read from the same list.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; no linted file changed.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset: nothing here publishes. Both declaration lines are filled in here.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the maintainer summary is Chinese by rule).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxkmQMYfA3QZL1Sdb5\n"
+}

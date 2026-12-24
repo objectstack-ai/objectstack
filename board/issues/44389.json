@@ -1,0 +1,31 @@
+{
+  "number": 44389,
+  "kind": "issue",
+  "title": "A conditional multi update runs after-update hooks and flows for rows it did not change",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:02:36Z",
+  "updated_at": "2026-12-24T00:21:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44389",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, measured on published 19.0.0 with PostgreSQL 16 and two servers in its card 12)\n\n**Today.** `update({ is_low: true }, { multi: true, where: { id, is_low: false } })` is how an app lets one of several callers win. Two servers run the same check at the same time. The database changes each row once, and each caller gets a true count. But a `record_change` flow with `record.is_low == true && previous.is_low != true` starts on both servers for many of the rows: 1,500 rows gave 2,681 notices. One server gave 1,999 for 1,999.\n\n**On main, read by the seat.** In `packages/objectql/src/engine-update.ts` a multi update reads the matching rows first and keeps them (`bulkPerRowRows = rows`), then writes with the condition, then dispatches `afterUpdate` once for each row it had read. A row that another transaction changed in between is dispatched too, with a `previous` that is no longer true. The driver answers a count only, so the engine does not know which rows the write matched. `packages/objectql/src/engine-delete-and-aggregate.ts` keeps the read rows in the same way for `afterDelete`.\n\n**Asked.** After hooks and flows run only for the rows that the write changed.\n\n**Who is helped.** Everyone who uses the conditional update as a lock, which is the only one an app has. Whatever hangs on the after hook repeats today: notices, webhooks, follow-up records. Audit rows were not checked.\n\n**If never done.** On two servers a customer gets the same notice twice, and an app cannot trust \"this caller won\" in a flow.\n\n**Acceptance.** On PostgreSQL, two conditional updates of one row at the same time dispatch `afterUpdate` once, and the caller with count 0 dispatches nothing. The same for a conditional delete. The audit log has one row for one change. A multi update on one server dispatches as today.\n\n**Acts on it.** A developer of `packages/objectql`.\n\nDedupe: searched issues, closed included, for \"afterUpdate rows changed\", \"multi update hook\", \"bulk after hook\". #5574 and #14099 (closed) shaped the per-row dispatch; neither is about rows changed by somebody else. #44246 (open) adds a change by an amount; #44290 (open) is about speed."
+}

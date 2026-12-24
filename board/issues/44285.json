@@ -1,0 +1,35 @@
+{
+  "number": 44285,
+  "kind": "issue",
+  "title": "Studio fails at once while the system wakes up, where the rest of the console waits",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T18:44:47Z",
+  "updated_at": "2026-12-24T01:27:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44285",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44\n\nFiling gate: ① a defect with a named landing, read in the source · named landing: `ui/packages/data-objectstack/src/metadata-client.ts` · Source: fleet (os-steve 8000225152, from the work on #43217)\nreach: public door, Studio and every page that reads metadata through `MetadataClient`, opened while the system wakes up\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a builder who comes back to an open Studio tab after a pause gets a load error at once, and has to press Retry until the system is up.\nRelated: #43217\n\n## What happens\nSince #43217 the data adapter sends a read again while the server answers \"still starting, not executed\" (503 with `retryable` and `retryAfterSeconds`), for up to 60 seconds. `MetadataClient` has its own requests: each read calls `fetch` once and throws on any answer that is not ok (`listTypes`, `listResponse` and the reads after them). So in Studio the same answer is an error at once.\n\nRead at `main` 988c6642; the pull request of #43217 names it as not covered. Not run in a browser.\n\n## Done when\n- A metadata read that gets the declared answer is sent again after `retryAfterSeconds`, within the same 60 seconds, with the rule of `startingEnvironment.ts` and not a second one.\n- A write is never sent again by itself. Any other answer reaches the caller at once, as today.\n- The waiting line of #43217 shows in Studio meanwhile.\n- A test holds each of the three.\n\nDedupe: \"MetadataClient retryable 503\" 1 hit, \"Studio metadata client environment starting wait\" 45 hits, closed ones included: none is this. Not one card with the Home page's missing notice: that one is a layout without the banner, this one is a client without the wait.\nReader who acts: a zone of `repo:objectstack@os-elon-musk` (area:ux)."
+}

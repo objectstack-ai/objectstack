@@ -1,0 +1,40 @@
+{
+  "number": 44299,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol)!: a rollback naming no package never rewrites a published item a disabled package hides",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:contract-review",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:19:16Z",
+  "updated_at": "2026-12-24T01:26:08Z",
+  "closed_at": "2026-12-24T01:26:06Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-24T01:26:06Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44299",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #44182\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill text teaches this rollback; the docs page `content/docs/api/metadata-api.mdx` is updated here\n\n## 维护者速读\n\n- 管理员把某个项目恢复到旧版本时,如果它属于一个已停用的软件包,系统现在会拒绝并说明怎么办;以前会悄悄改掉看不见的内容,还回答成功。\n- 为什么做:保存、发布、删除已经会拒绝这种情况,只有恢复旧版本漏掉了;这次补上,属于 AI 员工系列的数据安全修补。\n- 出错会怎样:可能有人恢复版本时被拒绝,按提示先启用软件包再试即可;没有改动已存的数据,可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nA rollback that names no package is refused `409 RESOURCE_CONFLICT`, with nothing written, when the row it would restore into is hidden by a disabled package. It asks the check the save already asks; that function now takes a verb, and the save's messages are unchanged.\n\n- **The remedy works for the type.** `action` and `doc` are told to name the package, and that rollback succeeds. `object`, `view`, `position`, `translation`, `form` and `capability` are told to enable the package, because their rollback answers `400` to `?package=`. The choice reads the existing list of types in the spec.\n- **Other refusals keep their answer.** The new refusal is given last, after the version and its body have passed every other check. So \"no such version\", a sealed item, two holders and a body its own check refuses answer as before.\n- **An enabled package's row now takes the rollback.** With a stored row in both an enabled and a disabled package, the rollback wrote whichever row the store returned first. It now writes the enabled package's row, as the save does. Without this, a rollback of the enabled package's item could be refused, with a remedy that restores the other row.\n- `metadata-api.mdx` no longer lists the rollback as a known gap, and says how it is refused.\n\n## Why\n\nSuch a rollback changed an item that no read or list shows, and answered success. The next enable of the package then served it.\n\n## Tests\n\nMeasured on a real engine and registry, one row per type, version 7 restored with no package named:\n\n| Type | Before | After | Remedy sent, and its result |\n|---|---|---|---|\n| `object`, `view`, `position`, `translation`, `form`, `capability` | success, hidden row rewritten | `409`, row unchanged | enable, same rollback: restored |\n| `action`, `doc` | success, hidden row rewritten | `409`, row unchanged | `?package=`: restored |\n| `app`, `skill`, with an enabled package shipping the name | success, hidden row rewritten | `409`, row unchanged | `?package=`: restored |\n\n- The pins are in `disabled-package-draft-write-doors.test.ts`: 149 pass.\n- With the refusal taken out on disk and the package rebuilt, 15 of them fail. With only the enabled-row choice taken out, 5 fail. Restored, 149 pass.\n- A comparison of 561 rollback cells before and after shows no change other than the two described above.\n\n## Acceptance notes\n\n- **Reverting a commit, rolling back a package, publishing or discarding a package's drafts** still work on a disabled package. Run for `position`, `translation` and `doc`; the rollback door is not on their path.\n- **Studio's History tab** sends no package for a type whose rollback takes none. For a disabled package's item it now shows the refusal in its red error box; before, it showed success. Read in the code, not run.\n- **Two disabled packages with a row each, beside a row of no package:** the read by name still shows that last row for `view`, `position` and `translation`, yet the save refuses to write it as hidden. The rollback now answers as the save does. The read and the save disagree already on `main`; not changed here.\n\n## Verification\n\nFirst files to read: `protocol-package-commits.ts` (the row choice and where the refusal is thrown), then `disabledRowAddressRefusal` in `protocol-save.ts`.\n\nTwo-minute check, after building `@objectstack/metadata-protocol`: `cd packages/objectql && pnpm exec vitest run --project local src/disabled-package-draft-write-doors.test.ts`. Expect 149 passed.\n\n<details><summary>Other local runs</summary>\n\n- Tests that call a rollback or a revert: `metadata-protocol` 42 files, 726 pass; `objectql` 16 files, 523 pass; `runtime` 8 files, 454 pass. The other test files that only mention the word are left to CI.\n- Type check passes for `metadata-protocol` and `objectql`. eslint passes on the three changed source files.\n- 107 repository gates derived for this diff: 77 run, 30 left to CI (self-tests, whole-workspace builds, and three that ran past a 100-second limit). Of the 77, one answers \"not applicable\": the changeset-correction question.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the full `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, except the full `pnpm lint` and full test run, which are left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->"
+}

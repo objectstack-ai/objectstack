@@ -1,0 +1,31 @@
+{
+  "number": 44453,
+  "kind": "issue",
+  "title": "docs(spec,skills): the upgrade entry and the data skill say which kernel objects take a customer's field",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:docs",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-24T01:58:13Z",
+  "updated_at": "2026-12-24T02:18:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44453",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — Yibo Wang (os-wangyibo), 2026-12-24T00:01Z, a tap on 「开始，存进组织定制」, recorded as 8013899317 on #42761. ⛔ Not a claim.\nParent: #38172 · interface stage · card D2. Analysis: 8016685861 on #42761; \"question N\" and N1 to N6 below are its own. Rulings on the fields: #42783.\nDedupe: cut from the table of #38172, which held this work as a row without a card; the searches on #42766 and #42783 of 2026-12-22 stand.\nGrade: area:package · Task · p3 (the topic's grade; no named customer) · read at `origin/main` `b03b3a54`, nothing run; sizes are estimates\nIf-never-done: shipped-text — the upgrade entry `19.object-extension-kernel-object-refused` and the data skill say that every kernel object refuses a customer's field\nBlocked-by: #44447\n\n- **Files:** `packages/spec/src/migrations/entries/semantic/19.object-extension-kernel-object-refused.ts` (its text says every kernel object refuses); `skills/objectstack-data/SKILL.md`.\n- **Acceptance:**\n  - `check:spec-changes` and `check:upgrade-guide` pass.\n  - Negative: the texts name only the two objects and only the organization customization package.\n- **Domain:** spec and docs. **Clause-②:** no. **Metadata-protocol:** none. **Size:** S, 1 PR. **Governed:** yes (`packages/spec/src`, `skills/**`).\n\n**Dependency order:** #42763 → #42766 → #44446 → {#42771, #44447, #44449} → #44451 after #44449 → #42776 after #42771, #44452 after #44447 and #44449 → #42780, D2.\n\n---\n\nLine numbers are at `b03b3a54`; the builder reads them again on `main`."
+}

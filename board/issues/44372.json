@@ -1,0 +1,36 @@
+{
+  "number": 44372,
+  "kind": "pull_request",
+  "title": "fix(ui): a unit cell in a document's line grid is the unit picker",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T22:43:59Z",
+  "updated_at": "2026-12-23T23:54:47Z",
+  "closed_at": "2026-12-23T23:54:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T23:54:46Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44372",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao1eFAemY5juX7GvqCyfr79k)_\n\nFixes #44333\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:录单据明细的人,在表格的单位格里以前只能手敲「H87」这样的代码;现在敲几个字就能按名称或代码选单位,格子里显示「件」「千克」这样的名称。\n- 为什么做:仓库和采购人员不认识单位代码,只能背代码或逐行打开完整表单;这是进销存应用提出的平台任务。\n- 出错会怎样:只影响明细表格里的单位格,存进去的仍是原来的代码;可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\nIn an editable line grid, a unit code column is the unit picker the record form already has. It was a text box for the raw code.\n\n- **Which columns.** The two the form treats as unit codes: a `text` child field that declares `unitMode: 'code'`, and the `unitField` that a `record`-mode quantity of the same child object names (limited to that quantity's `unitDimension`). The column derivation carries the child field's `unitConfig` onto the column in memory, as it already does for a lookup's filters. No new metadata key.\n- **One picker.** The list inside `UnitCodeField` is now `UnitCodeList`. The form draws it in its popover and the grid draws it in the panel its people and tags cells already use.\n- **Keyboard.** Tab in, type letters of the name or the code, Enter to pick, Tab on. Esc closes the list and writes nothing.\n- **Paste, one cell at a time.** A code, or a unit's exact name, is written as the code. Other text writes nothing and opens the list searching for it. Pasting several rows at once does not exist in the grid today, and this does not add it.\n- **Display.** The cell, the read-only table and the at-a-glance line list show the unit's name. A retired or unknown code stays shown as the code until another is picked.\n\n`GridPanelCell` gets type-to-open and paste as an opt-in, so the people, tags and multi-select cells behave as before.\n\n## Why\n\nA clerk who enters lines does not know that a piece is `H87`. Neither the grid nor the derivation of its columns read `unitConfig`.\n\n## Tests\n\n- New `deriveMasterDetail.unitCode-44333.test.tsx`, 13 cases through the real derivation and the real grid: pick by name and by code, keyboard path, dimension limit, paste, Esc, retired and unknown codes, read-only table and list.\n- Reverse check, once: with the carry removed from `deriveMasterDetail.ts` all 13 fail. Restored to the same blob.\n- The 142 test files of `fields`, `plugin-form` and `plugin-detail` that name the grid, the picker or the master-detail form: 2,330 passed, before `main` was merged in. After the merge, the grid, derivation and unit files again: 33 files, 549 passed.\n- `type-check` of `fields` and `plugin-form`, tests included: exit 0.\n- In the running showcase, with a unit and a weight unit added to the expense line for the check only (not committed), in Chromium with a real keyboard and clipboard: every path above. Codes stored by the API come back as names in the edit grid. In Chinese the cell reads 件 and 千克, and searching 千克 finds `KGM`.\n\n## Screenshots\n\nShowcase app, light theme, two lines unless said, files under `/mnt/project-files/card-44333/`:\n\n- `desktop-1440-typed-search.png`: 1440, a new line, \"box\" typed in the cell\n- `desktop-1440-edit-two-lines.png`: 1440, editing a saved record\n- `desktop-1440-chinese.png`: 1440, Chinese, searching 千克\n- `phone-390-closed.png`, `phone-390-list-open.png`: 390, closed and with the list open; the cell is 44 px high and the list stays on the screen\n\nQuality lines ① to ⑥: nothing to change. The cell keeps the grid's row height and type size, and the list is the form's own.\n\n## Acceptance notes\n\nKnown limits:\n\n- A unit cannot be emptied from the cell once it is set. The form's picker and the grid's select cells are the same.\n- An input method cannot start in a closed cell: open it with Enter or a click, then type. The select cells are the same.\n- On a line not saved yet, a person who belongs to several organizations is offered the units of all of them, as on a new record's form.\n- The list ranks \"Box of 12\" above \"box\" when \"box\" is typed: the organization's own units come first. This is the form's order, unchanged.\n- A child object with many fields and no `formColumns` may start with the unit column in the column chooser, because the default column rule ranks text columns last. Unchanged.\n\nSeen beside this and not changed here, both on the record page's related list and not in the line grid:\n\n- Its phone card shows the raw code (`H87`) where the table shows \"piece\".\n- It shows an organization's own unit as its code (`BOX_12`), while a standard unit shows its name. Its read expands `organization_id`, and the unit lookup expects the id there.\n\n## Verification\n\nRead first: `GridUnitCell.tsx`, then `withUnitCode` in `deriveMasterDetail.ts`. The part to look at hardest is `GridPanelCell` in `gridCellPanels.tsx`, which other cells share.\n\nTwo minutes: open a record whose lines have a unit field, Tab into the unit cell, type `kilo`, press Enter, then Tab. The cell reads \"kilogram\" and the focus is on the next cell.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxoT7tLW43xfq46DCA\n"
+}

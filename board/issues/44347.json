@@ -1,0 +1,35 @@
+{
+  "number": 44347,
+  "kind": "pull_request",
+  "title": "fix(spec, service-storage, setup): a record locked by its status is no longer called closed",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:contract-review",
+    "protocol:system",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T21:28:21Z",
+  "updated_at": "2026-12-23T21:53:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44347",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao5E9A5mjCY3hQkmydH1MVbT)_\n\nPart of #44310 (this is PR 1, the words the server sends; the Console's own words are PR 2, and the card stays open for it)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：单据因为当前状态不能改时，提示改成“在当前状态下不能修改或删除，其明细行也不能”，不再说它“已关闭”；界面上的“已关闭”标签下一个改动再换。\n- 为什么做：已确认、已付款的单据并没有关闭，旧提示会让人去找怎么重新打开它。\n- 出错会怎样：只换了提示文字，哪些单据能改、哪些不能改都没变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nText only. A record that its status locks was called \"closed\" in what a person reads. Those sentences now give the reason: the current status.\n\n| Where | Now (English) |\n|---|---|\n| Changing or deleting the record or a line | Invoice 'INV-1010' cannot be changed or deleted in its current status, and neither can its lines |\n| Deleting something that would also remove a locked record | … cannot be deleted: deleting it would also remove a related Invoice that is locked by its current status, or one of its lines |\n| Upload link, page and refusal to create one | no file can be added to the record in its current status |\n\n- **Operation message catalog** (`packages/spec`): the `record_closed*` and `record_closed_delete_blocked*` sentences, in en, zh-CN, ja-JP and es-ES. `record_closed_unjudged` stays.\n- **Upload link** (`service-storage`): the page's sentence in its 11 languages, and the English refusal when a link is created.\n- **Setup help**, access page, en and zh: the bullet is now \"The record's status locks it.\"\n- **`closed-states.mdx`**, \"The refusal\": describes the new sentence.\n\nMessage keys, placeholders, `409 RECORD_LOCKED` and the rule itself are unchanged. As ADR-0162 D8 asks, no catalog sentence carries the state's value, the record id or an API name.\n\n## Why\n\n`closedStates` can name any status, such as a confirmed order. \"This Sales Order is closed\" sent people looking for a way to reopen an order that was never closed.\n\n## Tests\n\n- New pins: no locale of the catalog, and no language of the upload-link page, uses its word for \"closed\". Each locale must have an entry in the word list, so a new one cannot slip past.\n- With the three source files put back to their old text, three tests fail: the two new pins and the updated refusal when a link is created. They pass on this head.\n- Operation message catalog 115/115, upload link 102/102, Setup app 9/9, closed-state dogfood files 111/111, showcase paid-invoice lock 16/16. Type check of the four touched packages exits 0.\n- On a running showcase app, changing a paid invoice over HTTP answered `409 RECORD_LOCKED` with the new sentence in en, zh-CN, ja and es.\n- The sentence for a blocked delete was not seen on the running app: there, deleting the invoice's account is refused earlier with `DELETE_RESTRICTED`. The dogfood tests cover it.\n\nLocal gates: 125 derived, 124 run, 1 not measured (`check-plugin-teardown-shape.mjs --self-test` needs a commit this shallow clone lacks; left to CI). One of the 124 exits 1: `check-empty-changeset.mjs --correction-only`, a route for pull requests that add no changeset of their own, and this one adds one.\n\n## Screenshots\n\nShowcase app, light theme, English. The file is in the project folder `/mnt/project-files/card-44310/`.\n\n| State | 1280 | 390 |\n|---|---|---|\n| Edit form open while the invoice becomes paid, then saved | `refusal-edit-form-1280.png` | not captured |\n\n## Acceptance notes\n\n- Until PR 2 the Console still shows its own \"Closed\" badge and tooltip on the same record.\n- The developer-only message in `packages/objectql/src/closed-state-lock.ts` still says \"closed\". No screen shows it, and it names the declaration, so it is left alone. The docs keep \"closed states\" as the name of the feature.\n- The refusal to create an upload link starts with the object's API name and the record id, as it did before. Only its reason changed.\n- No other test or page outside this change quoted the old sentences.\n\n## Verification\n\nRead first: the `record_closed` sentences in `packages/spec/src/system/operation-message.ts`. The risk is a translation that reads wrongly or loses a placeholder.\n\nTwo minutes: in the showcase app open a sent invoice's edit form, mark it paid in a second tab, change the tax rate in the first and save, then choose Overwrite. Expect the sentence in the first table row.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint on the changed files reports nothing.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, with both declaration lines.\n- [x] 6. `packages/spec` touched: message text only; no generated artifact changed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the maintainer summary is Chinese by rule).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxkmQMYfA3QZL1Sdb5\n"
+}

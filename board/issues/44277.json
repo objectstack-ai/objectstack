@@ -1,0 +1,38 @@
+{
+  "number": 44277,
+  "kind": "issue",
+  "title": "Setup: the connector connections and credentials pages show a user id where they say who connected or changed something",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T18:35:15Z",
+  "updated_at": "2026-12-24T00:14:33Z",
+  "closed_at": "2026-12-23T22:18:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44277",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect · Source: fleet · L1's note on PR #44257 (8004205931)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — an administrator who asks who connected a service, or who changed a credential, reads an internal id in place of a person's name.\nWho benefits: administrators who manage connector connections and credentials under Setup.\nReader: the seat that takes `area:ux` for the Setup pages.\nDedupe: searched `connected_by` and `connector connections who connected user id name` (open and closed). None covers this.\n\n## What happens\n- The server stores the user's id: `connected_by: args.userId` (`packages/services/service-automation/src/connector-connections.ts`) and `set_by: args.userId` (`connector-credentials.ts`), and answers it as `connectedBy` and `updatedBy`.\n- The pages put that value in the sentence as the person: `ConnectorConnectionsPage.tsx` (\"Connected {{at}} by {{user}}\") and `ConnectorCredentialsPage.tsx` (\"{{at}} by {{user}}\").\n\nRead in the code on today's main, not yet seen in a running console. First step: connect one service and look.\n\n## Done when\n- Both pages name the person, the way other Setup pages show who did something.\n- A person who was deleted, or whom the reader may not see, gets a readable fallback, never a bare id.\n- A row that names nobody stays as it is today.\n- Screenshots of both pages, English and Chinese.\n"
+}

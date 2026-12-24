@@ -1,0 +1,36 @@
+{
+  "number": 44167,
+  "kind": "pull_request",
+  "title": "fix(spec,rest,runtime)!: a package answer carries no credential, and each item inside it as that item's own door serves it",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T15:27:17Z",
+  "updated_at": "2026-12-24T01:49:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 24,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44167",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsXtaEcf41e5X9EigDTxPNvu)_\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill under `skills/**` teaches what a package answer carries\n\n## 维护者速读\n\n- 用户能看到什么变化:查看、导出安装包时,任何人(管理员也一样)都看不到里面的密码、密钥这类内容;包里的每一项,只给有权打开它的人看;直接按元数据读安装包,现在和安装包列表要同样的权限。\n- 为什么做:安装包里装着各种配置,每种配置都有自己的查看规则,现在统一成一条规则,安装包的每个出口都照它执行。导出的文件照 #43948 的新规则带上初始数据;导出人看不到的内容会写明类型和数量,不写名字。\n- 出错会怎样:最多是有人看到的安装包内容比预期少,后台存的数据不变;把看到的内容原样存回去,没显示的真实值也会保留(个别类型自己规定不保留的除外)。\n- 要你做什么:席位审核和契约复审通过后,请在 GitHub 上批准。\n\n## What changes\n\nOne function, `createPackageAnswer` in `packages/rest/src/package-answer.ts`, gives the body of every package answer: `GET /packages`, `GET /packages/:id`, what `POST /packages` and the `PATCH` verbs answer, both exports, `GET /meta/package` with the reads below it on both transports, and the MCP tools `list_metadata_items` and `get_metadata_item`. It follows one rule: an item inside a package is served as its own type's door serves it to the same caller.\n\n- **Credentials** are withheld from every caller, by each type's existing redactor. This is the new built-in redactor of the type `package` (`packages/spec/src/kernel/package-manifest-redaction.ts`). Where no schema says which value is a credential, the value is withheld whole: an undeclared manifest or record key, the `config` of a datasource whose driver ships no contract here, the install's `settings`. Seed records are left out; the seed keeps its address. Only an export carries them.\n- **Items** pass the existing type-level read admission and per-item read gate. No rule about one type is restated in the new module.\n- **An export follows #43948.** It carries its starting data, to the callers the type `seed` is served to, and names what it leaves out. The items it leaves out for its caller are counted in `leftOut` by type, never named, under a new reason, `not_readable`. The enum value is in a served answer that no author writes and that an install sets aside, hence `Metadata-protocol: none`.\n- **Audience.** `GET /meta/package` and the MCP reads ask what `GET /packages` asks: `studio.access` or `setup.access`.\n- **Saving back.** `POST /packages` over an installed package and `POST /packages/publish` keep the stored value wherever the manifest sent for the same id and version carries that place as it was served. Each item follows its own type's save: a position the type never carries forward, or the sent body retires, is not given back; a value is given back only where the next read withholds it again; an element moved inside its item is followed by its `id`. Lists and maps take one path. What the caller's own answer did not carry is kept as stored when they leave it out, and what they send in its place is stored as sent, with nothing given back inside it. A list entry with no identity of its own keeps its values while it is sent exactly as served, wherever it stands.\n\nThe changeset is `patch` with a BREAKING banner. `content/docs` describes the rule in the metadata API page, the `os package export` section and the system-context table.\n\n## Tests\n\n- `packages/runtime/src/domains/package-answer-doors.test.ts` lists the doors. The `/packages` rows come from `ROUTE_LEDGER`, and each must be placed as answering a package or not, so a new route cannot be left out. The `/meta/:type` reads come from the two route tables. Each door is driven as an administrator and as a reader with `setup.access` only.\n- `packages/spec/src/kernel/package-manifest-redaction.test.ts` holds the served keys equal to the schemas, and the redaction and restore rules.\n- `packages/rest/src/package-answer.test.ts` holds the item gate, the audience and the publish route.\n- Existing tests: fixtures whose caller held no capability to read packages now hold `studio.access`; the record-key census excludes `settings` with its reason; the transport parity census gained a `package` cell.\n\n## Verification\n\nThe `spec` and `rest` rows, the package files of `runtime` (1,426 passed), the four export files of `packages/qa/dogfood` (28 passed) and the type checks ran on this head, with main merged in; the other suites ran on `50cd4664`, before the save-back rule was completed:\n\n| What | Result |\n|:---|:---|\n| `packages/runtime`, all four shards | 768 files, 19,915 passed, 42 skipped |\n| `packages/rest`, whole suite | 495 files, 10,756 passed, 451 skipped |\n| `packages/spec`, `src/kernel` and the package lifecycle file | 1,719 passed |\n| `packages/metadata-protocol`, the package, list and redaction files | 1,113 passed |\n| `packages/qa/dogfood`, the 70 files that read or install packages | 818 passed |\n| Ablation: two of the calls in `packages.ts` removed | 8 of 56 door tests red, green again after the restore |\n| Ablation: five steps of the save-back rule removed, one at a time | 2, 1 and 5 of 23 tests red on `a62f3721`, 3 and 5 of 31 on `4a92e04e`; green again after each restore |\n| Type check of `spec`, `rest`, `runtime` and `cli` | clean |\n\nThe derived gates ran. Four are left to CI: the ADR-0087 self-test, `check-comment-mask-corpus`, `check:changeset-gate-self-tests` and `check:query-options-erasure`, each longer than five minutes here. `check-empty-changeset --correction-only` answers 1, as it does for any pull request that is not only a changeset correction.\n\n## Acceptance notes\n\n- A new version is the publisher's own word: nothing is restored across versions, which is how a stored value is removed.\n- An item left out of an answer other than an export is not marked in it, and a package save does not name a position it drops.\n- `GET /packages` admits a system context; `GET /meta/package` asks the capability of it too.\n- An export made without `manage_metadata` carries each app with the menu the exporter is served and does not mark the entries it lacks; one made without `studio.access` as well carries skills without their `instructions`. The CLI page says so.\n\nWaits-on: main-red #44440\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVm79znjbTaazvPVWZ\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcVm79znjbTaazvPVWZ -->\n"
+}

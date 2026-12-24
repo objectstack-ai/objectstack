@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
@@ -24,7 +23,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T14:50:05Z",
-  "updated_at": "2026-12-23T19:13:08Z",
+  "updated_at": "2026-12-23T20:31:31Z",
   "closed_at": "2026-12-23T19:13:08Z",
   "closed_by": {
     "login": "os-zhuang",
@@ -32,7 +31,7 @@
     "type": "User"
   },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44140",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj\n\nFiling gate: ① named landing, `.claude/skills/spec-property-retirement/SKILL.md`, convention 5 · Source: fleet (contract review 7988875781 of PR #43874)\nType: Bug · area:build · Grade: p2 (the seat's word, 7991231275). This sentence is the pattern each new refusal text is copied from.\nIf-never-done: customer-visible — the next key retired on a minor names the wrong start again, and an author who follows it with `--write` gets changes their app does not need.\nreach: named producer: twelve refusal texts of the 18.x line were written this way; #42982 measured the effect on the conversion chain and PR #43874 repairs them.\nDedupe: searched issues, open and closed: `spec-property-retirement \"migrate meta --from\"` (37, first titles read), 0 on this line. #42982 names the texts, not the skill.\nReader: the seat that takes a `domain:skills` card.\n\n## 维护者速读\n- 是什么：内部技能教「删掉一个配置项」时，报错里的升级命令一律写「从上一个大版本开始」；在小版本里删掉的配置项，这样写是错的。\n- 为什么：升级提示是照这句话抄出来的，不改会再写错。\n- 影响谁：以后照着报错升级应用的客户。\n- 要你做什么：这是受管文本，合并前需要批准。\n\n## What happens\nConvention 5 (lines 154 and 157 at `main` 97e934080) gives ``Run `os migrate meta --from <N-1>` `` in both permitted shapes. That is right for a key retired at a major. For a key retired in a minor, the start is the release its conversion names in `retiredAfter`, and the text must add that an app on the older major starts from that major. The rule is written in the docblock of `packages/spec/src/shared/retired-key.ts` as PR #43874 leaves it.\n\n## Done when\n- Convention 5 gives both cases, in the wording of that docblock, inside the file's size limit.\n- The rest of the skill holds no other `<N-1>` that is wrong for a minor.\n\nBlocked-by: #43874"

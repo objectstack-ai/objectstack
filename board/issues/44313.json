@@ -1,0 +1,32 @@
+{
+  "number": 44313,
+  "kind": "issue",
+  "title": "A seed load on a remote Turso database inserts its rows one at a time, so an app with 619 sample rows still takes over two minutes to install",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T19:46:00Z",
+  "updated_at": "2026-12-23T20:18:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44313",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/drivers/driver-turso/src/turso-driver.ts` `bulkCreate`, `packages/metadata-protocol/src/seed-loader.ts`; reach: a gallery install, a reseed and the replay into a new organization, on a hosted environment) · Source: fleet (os-dev of #44126)\nGrade (proposed): area:package · Bug · a person who installs an app with sample data on a hosted environment waits minutes → priority:p2\nRelated: #44126, #44245, #44239\nIf-never-done: customer-visible — the first thing a person does with a new hosted environment is to try an app, and one with 619 sample rows answers after two to three minutes\n\n## Problem\n\n#44126 asks for an install with sample data in under 60 s. Its two pull requests (#44303, #44304) take the 619-row install from 408 s to 161 s (an unmanaged copy) and from 356 s to 127 s (managed), at 32 ms per round trip. What is left is one round trip for each row: the remote arm's `bulkCreate` sends the rows of a batch one after the other, and the audit line and the activity line of each row go one by one as well.\n\nCounted on the same run, trips of the load itself before those two pull requests: 1,238 for the rows and their read-back, 2,476 for audit and activity, 1,246 for the record of which key landed where, 1,152 for the totals of parents.\n\n## Expected\n\n- A batch of rows of one object goes to a remote database in few statements, with the same answer per row as today: when one row collides, the others are stored and that row alone is refused.\n- Record numbers are reserved before the batch, so two writers never get the same one.\n- A batch has a size limit that the remote service accepts.\n- The keys the loader records for the landed rows are written together.\n- For an unmanaged copy, the import before the load is read too: 722 of its 2,027 trips read `sys_metadata` and 582 are audit and activity.\n\nThe audit and activity rows of a batch are #44245. This card starts after it and does not repeat it.\n\nBy arithmetic from the same trace, with #44126 and all of the above: 78 s for the copy, 40 s managed.\n\n## Re-check\n\nInstall the 619-row app on an environment with a remote Turso database: count the trips and the seconds. All rows equal those of a build before the change, cell by cell, except `created_at` and `updated_at`, and one row that collides costs only itself.\n\n**Dedupe words:** bulkCreate remote, seed insertMany turso, sample data batch, 619 rows\n\nSize: L.\nReader: the seat that takes area:package cards."
+}

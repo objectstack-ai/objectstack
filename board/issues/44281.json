@@ -1,0 +1,38 @@
+{
+  "number": 44281,
+  "kind": "pull_request",
+  "title": "fix(i18n): the calendar subscription dialog names the Account page as the menu does",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:41:34Z",
+  "updated_at": "2026-12-23T20:28:05Z",
+  "closed_at": "2026-12-23T20:28:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T20:28:03Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44281",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi96oJQR3mNAJDviaZxcTS7km)_\nFixes #43954\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no `skills/` or `content/` text quotes this dialog's sentence\n\n## 维护者速读\n\n- 用户能看到什么变化：订阅日历的窗口提示「链接丢了就到『账户 → 日历订阅』里重置」。日语、法语、俄语、繁体中文和英语里，这个路径和左侧菜单上的字对不上，现在一样了。\n- 为什么做：照着提示去找菜单的人，找不到那个名字。\n- 出错会怎样：只改了五句提示文字，不动功能和数据。\n- 要你做什么：无需决定。\n\n## What changes\n\nThe dialog tells a person where to reset a lost link. In five of the eleven languages the path named entries the Account menu does not have.\n\n| Language | Dialog and menu now say |\n|:--|:--|\n| en | Account → Calendar Subscriptions (capitals only) |\n| fr | Compte → Abonnements d’agenda |\n| ja | アカウント → カレンダー購読 |\n| ru | Учётная запись → Подписки на календарь |\n| zh-Hant | 帳戶 → 行事曆訂閱 |\n\nThe card named Japanese, French and Traditional Chinese; the comparison also found Russian and English. The other six already agreed.\n\n- **`zh-hant.mjs`**: the Traditional Chinese catalogue is generated from the Simplified one, and the platform's menu uses other words than a character conversion gives. A new short table, `MENU_PATHS`, holds that one path. It is keyed on the whole path, so no other string changes.\n- **`setup-paths-in-runtime-text.pin.test.ts`**: a new case per language reads the path out of the dialog's sentence and compares it with the Account app's own labels.\n- **`i18n-en-drift-baseline.json`**: one entry, and its test's count goes from 8 to 9. The check `check:i18n-drift` asks every language to follow a changed English sentence. English only took the menu's capitals here, and the six languages left alone already matched their menu, so they had nothing to follow.\n\nRead first, by risk: `MENU_PATHS` and its use in `generateZhHantNamespaceCatalogue`, then the new cases in the pin test.\n\n## Tests\n\nOn main `3bcb7849`:\n\n- The pin test: 133 passed. With the old catalogues put back, 5 fail (en, fr, ja, ru, zh-Hant) and 128 pass.\n- `packages/i18n` and the dialog's tests: 2179 passed, 13 skipped. `gen:zh-hant` leaves every file unchanged.\n- `ui/scripts`: passed. Three of its files failed first because my container lacked a dependency main had added; after an install and a build those three pass (141 tests).\n- `check:i18n-drift` failed in CI on the first push (`502ef812`), because I had not run it; with the entry above it passes, and its test file too (65 tests). The other steps of that job up to the per-package type-check pass here as well.\n- eslint and type-check of what changed: clean.\n\nThe pin test lives in `packages/spec`, beside the same comparison for the Setup paths. A pull request that changes only the ui catalogues does not start it; the merge queue's full run does. That is already so for the cases there.\n\n**Live.** The showcase in Chromium, signed in, with the dialog and the Account menu read in `en`, `zh-CN`, `zh-Hant`, `ja`, `fr` and `ru`: the two say the same in each. The showcase declares only `en` and `zh-CN`, so for this check I declared the others on my machine; that edit is not in this pull request.\n\n<details><summary>Gates</summary>\n\n`dispatch-gates --commands` derives 95 commands; 89 were run and 88 exit 0. The other is the `ui/scripts` run, described under Tests.\n\n- `check-empty-changeset --correction-only` does not apply: no existing changeset is corrected.\n- NOT MEASURED here, left to CI, because each runs for many minutes or needs every package built: `check:query-options-erasure`, `check:type-check-debt`, `check:changeset-gate-self-tests`, `check-adr-0087-registration --self-test`, `check:dual-build-cjs-loads`.\n\n</details>\n\n## Screenshots\n\nProject folder `card-43954/shots/`, Chromium, light theme: `after-dialog-LANG-1280` and `account-menu-LANG-1280` for the six languages above, and `after-dialog-LANG-390` for en, ja and ru. No overflow at 390 px.\n\n## Acceptance notes\n\n- In a language the app does not declare, the server answers the menu in the app's own language while the dialog follows the person's. The two then differ, as the whole menu differs from the console around it. This change does not touch that.\n\n## Verification\n\n`pnpm --filter @objectstack/spec exec vitest run --project repo src/ui/setup-paths-in-runtime-text.pin.test.ts`\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: 0 errors.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. In `packages/spec` only a test changes.\n- [x] 7. No hand edits to generated or release-owned files (`zh-Hant` is regenerated by `gen:zh-hant`).\n- [x] 8. Title, body and comments are in English, apart from the maintainer's summary.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRkVEG6ya1pgN9ARDf)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRkVEG6ya1pgN9ARDf -->"
+}

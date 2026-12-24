@@ -1,0 +1,38 @@
+{
+  "number": 44214,
+  "kind": "pull_request",
+  "title": "docs(spec,plugin-form): say what a create form in a page does when resetOnSuccess is left out",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "protocol:ui",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T16:57:18Z",
+  "updated_at": "2026-12-24T01:26:08Z",
+  "closed_at": "2026-12-24T01:26:06Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-24T01:26:06Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44214",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D2hKwKcgEmP4KftZsP3zkoZ)_\n\nFixes #44019\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: updated here — skills/objectstack-ui/references/react-blocks.md (regenerated), content/docs/ui/components/plugins.mdx (regenerated), content/docs/references/ui/component.mdx (regenerated)\n\n## 维护者速读\n\n- 用户能看到什么变化：搭应用的人（包括搭应用的 AI）查「保存后是否清空表单」这个选项时，说明里现在写清了不填时的效果：放在页面里的新建表单保存后会自动清空，并给出新记录的链接；想保留填写内容就明确写「不清空」。产品行为没有变。\n- 为什么做：页面里的新建表单保存后自动清空已经上线，但说明还是旧的，照着旧说明搭出来的页面和实际效果对不上。\n- 出错会怎样：只改了说明文字，最坏的情况是说明写得不准，可以直接撤回。\n- 要你做什么：两级审核都通过后，请批准本 PR，因为它改了对外发布的技能包里的文字。\n\n## What changes\n\nText only. No behaviour and no schema shape changes.\n\nAfter the page create form changes shipped, an `object-form` with `mode: 'create'` placed in a page clears after a save and shows a line naming the new record, when `resetOnSuccess` is left out. Every description of `resetOnSuccess` still described only the declared `true`. They now state the undeclared default, its conditions, that `false` keeps the saved values, and which forms do not read the key at all.\n\nWhat the code on `main` does after the tabbed and wizard page forms landed, read under `ui/packages/plugin-form/src` at this head (a form in a page: no host `onSuccess` or `submitHandler`):\n\n| Layout | `true` | left out | `false` |\n|---|---|---|---|\n| simple, wizard, phone steps | clears, unless `submitBehavior` | clears and shows the line, unless `submitBehavior` or `navigateOnSuccess` | keeps |\n| tabs | clears, shows the line | clears and shows the line, also with `submitBehavior` or `navigateOnSuccess`, which it does not read | keeps |\n| drawer, modal | not read | not read | not read |\n| `subforms` (React block only) | clears | clears, no line | clears |\n\nRounds. The first wording was right for the simple form and wrong for other layouts; the review named four places and they were fixed. Then the PR that clears tabbed and wizard page forms merged, so the sentences were written again for that behaviour on this head: the tabs, wizard and `mobile.stepper` exceptions are gone from the text because they are gone from the code.\n\nSources, four lines:\n\n- `packages/spec/src/ui/component.zod.ts`, the `.describe()` of the page component's `resetOnSuccess`\n- `ui/packages/types/src/zod/objectql.zod.ts`, the same sentence\n- `ui/packages/plugin-form/src/index.tsx`, the registry input description\n- `packages/spec/src/ui/react-blocks.ts`, the React `ObjectForm` block prop. Worded for a React author: it names `onSuccess`, `submitHandler` and `subforms`, which only that surface can write, and leaves out `navigateOnSuccess` and `mobile`, which that contract does not publish.\n\nRegenerated, not hand-edited:\n\n- `skills/objectstack-ui/references/react-blocks.md` by `gen:react-blocks`\n- `content/docs/references/ui/component.mdx` by `gen:docs`\n- `sdui.manifest.json` and `scripts/sdui-manifest.record.json` by `node scripts/gen-sdui-manifest-node.mjs`\n- `content/docs/ui/components/plugins.mdx` by `node scripts/gen-sdui-reference.mjs`\n\nFile surface: the claim lists seven paths. This diff adds three it did not name: `sdui.manifest.json` and `scripts/sdui-manifest.record.json`, because `plugins.mdx` is generated from the manifest and the manifest from the registry, and the changeset.\n\nSkill size (lines, then bytes): `skills/objectstack-ui/references/react-blocks.md` 113 lines before and after, 14137 to 14450 bytes. All `SKILL.md` files together: 2147 lines before and after. One table cell grew; no line was added.\n\n## Tests\n\nAt head `7c52953e`, in the card's worktree, after merging `main`. Each exit code was captured before any pipe.\n\n<details><summary>Local gates, all exit 0</summary>\n\n- `pnpm --filter @objectstack/spec build`\n- `pnpm --filter @objectstack/spec run check:generated` (after regenerating, exit 0)\n- `node scripts/check-sdui-manifest.mjs`\n- `pnpm check:sdui-reference`\n- `pnpm check:doc-authoring`, `pnpm check:nul-bytes`\n- `pnpm check:skill-links`, `pnpm check:skill-identifier-liveness`, `pnpm --filter @objectstack/spec run check:skill-refs`\n- `node scripts/check-empty-changeset.mjs --base origin/main`\n\nRun on the first head `915bb0e7` only, exit 0, and not repeated since the files they read changed by one sentence: `pnpm check:issue-citations`, `pnpm check:docs-spec-enumerations`, `pnpm check:published-files`, `node scripts/check-changeset-no-major.mjs --base origin/main`, `node ui/scripts/check-skill-eval-tokens.mjs`, `node scripts/docs-audit/check-affected-docs.mjs`.\n\n</details>\n\nDeclared narrowing: `dispatch-gates.mjs --commands` derives 132 commands for this diff. The ones above read the changed files. The rest, mostly `--self-test` runs of scripts this diff does not touch, are left to CI. `NOT-MEASURED node scripts/check-adr-0087-registration.mjs --self-test :: did not finish in 300 s on the shared container`.\n\nNo package test or typecheck was run locally: the diff changes four string literals and no test pins the old sentence (`git grep` for both old sentences finds none outside changelogs).\n\n## Live check\n\nNOT MEASURED: skill-evals for `objectstack-ui`, reason: the container has no Claude Code login (`claude auth status` answers `loggedIn: false`). The eval seat can run it; the change is one description cell in a generated reference.\n\n## Acceptance notes\n\n- `ui/packages/types/src/objectql.ts` already carries the new default in its TSDoc, written by the PR that shipped the behaviour. Left as is.\n- `resetOnSuccess: true` clears only a create form (`schema.mode === 'create'` in `ObjectForm.tsx`), so the new sentence says \"a create form\" where the old one said \"the form\".\n- A tabbed form with `resetOnSuccess: true` in a page shows the line as well as clearing, since that layout treats `true` as left out. The text does not go into it.\n- The link in the line is drawn only where the reader may open the record; the text says \"a line naming the new record\".\n\n## Verification\n\nRead first, by risk:\n\n1. `packages/spec/src/ui/component.zod.ts`, the one changed `.describe()`: is each clause true of the table above?\n2. `packages/spec/src/ui/react-blocks.ts`, the one changed description: the React wording.\n3. `sdui.manifest.json`: one description changed, nothing else.\n\nTwo-minute check: `git diff origin/main...HEAD --stat` shows ten files, each with one or two changed lines.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwF6bFevsQ8UNWn5W4)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwF6bFevsQ8UNWn5W4 -->\n"
+}

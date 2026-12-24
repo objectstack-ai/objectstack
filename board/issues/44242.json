@@ -2,8 +2,8 @@
   "number": 44242,
   "kind": "issue",
   "title": "docs(adr): amend ADR-0119: short write transactions on remote Turso, three callers, 5 s cap",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-23T17:43:44Z",
-  "updated_at": "2026-12-23T18:20:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T00:53:14Z",
+  "closed_at": "2026-12-24T00:53:14Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

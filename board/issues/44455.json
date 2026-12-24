@@ -1,0 +1,35 @@
+{
+  "number": 44455,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol,plugin-security)!: a position's name has one definition",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "security",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:02:15Z",
+  "updated_at": "2026-12-24T02:04:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44455",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsMjuF7jLMZzeny7GSm6BZBj)_\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — skills/objectstack-platform/references/bootstrap.md already teaches one position slot per environment and the namespace prefix; the docs pages are updated here\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员或应用作者在设计器里保存、发布或恢复一个岗位时,如果岗位名已由另一个应用或本环境定义,会被拒绝,并看到是谁在用这个名字。\n- 为什么做:一个岗位名只能有一份定义,因为给人分配岗位时只记岗位名。\n- 出错会怎样:作者碰到拒绝时改个名字即可,什么都没有写入;库里已存有两份同名定义的环境,权限保持不变,每次启动会提示管理员清理;本改动可以直接撤回。\n- 要你做什么:请在 GitHub 上批准并同意合并。\n\n## What changes\n\nA position's name has one definition per environment: one package holds it, or the environment does (ADR-0150 D7).\n\n- The metadata door refuses a `position` under a name another holder defines with `422 NAMESPACE_CONFLICT`, naming the holder, at the live save, the draft save, the per-item publish, the package publish, the version rollback and the commit revert. The envelope and the holder readings are the ones permission sets and capabilities use (`permissionSetNameCollisionRefusal`).\n- The environment's stored definition beside a package's is a holder of its own. A disabled package still holds its names.\n- A position a package ships in code keeps its `403` at every door, and so do the built-in names.\n- A package duplicate copies a position with the source's namespace prefix under the target's. It lists one it cannot rename in `failed`, with the rename that clears it, and copies the rest, as it does for a capability.\n- The boot's catalog reference report has a new item: each position name with more than one stored definition, every holder, the permission sets each one grants and the one in force. It changes nothing.\n- Docs: `content/docs/permissions/positions.mdx` has a section for the rule. The upgrade ledger has the entry `position-second-definition-refused`.\n\nRead first, by risk:\n\n1. `packages/metadata-protocol/src/protocol-save-door-refusals.ts`: the position arm of the predicate, and the early return for a sealed item at publish and restore.\n2. `packages/metadata-protocol/src/package-namespace-rename.ts`: the refusal of a position the copy cannot rename.\n3. `packages/plugins/plugin-security/src/position-double-definitions.ts`: the boot reading.\n\n## Tests\n\n- Unit, in the existing suites: the save (draft and live), both publishes, both spellings of the restore, the install claim, two stored definitions and their repair, move-in, the sealed item, the duplicate, and the boot report.\n- `packages/qa/dogfood/test/position-name-one-definition.dogfood.test.ts`: over HTTP, in the single-organization and the isolated posture, with a restart.\n- Ablation, one line at a time, restored and rebuilt: the predicate's position arm (10 of 31 unit cases red, 8 of 10 dogfood cases red), the save door's condition (7 red), the environment-row rule (1 red), the duplicate's refusal (2 red), the report (3 red).\n- `packages/objectql/src/disabled-package-draft-write-doors.test.ts`: two cases stored two positions of one name; they now state the rule.\n- `packages/runtime/src/meta-rollback-seven-types-per-package-43742.integration.test.ts`: the two-holder cases of a `position` lay the second definition into the store. Its history, diff and removal answer per package as before; a rollback that would keep two is refused.\n\n<details><summary>Suites run locally</summary>\n\nRead on the branch before `main` was merged in, except where a line says otherwise.\n\n- `metadata-protocol`: 451 files passed, 25240 tests passed.\n- `plugin-security`: 342 files passed, 9788 tests passed.\n- `objectql` (local project): 690 files passed, 16028 tests passed.\n- `spec` migrations and conversions: 41 files passed, 1327 tests passed.\n- Every position suite that drives a metadata door in the runtime, rest, cli, cloud-connection, approvals, auth, lint, http-conformance and dogfood packages: green.\n- After the merge of `main`: the `runtime` rollback suites (529 tests) and the `dogfood` position and history suites (41 tests): green.\n\n</details>\n\n## Acceptance notes\n\n- Moving an item into a package keeps working: the position changes its holder and stays one definition.\n- `os migrate meta --stored` re-saves stored items through the same door, so it reports a stored second definition as a failed row, as it does for a permission set.\n- The draft verdict on a draft read does not name the conflict, as for permission sets and capabilities; the publish does.\n\n## Verification\n\nTwo minutes: in two writable packages, save a position `region_lead` in the first, then in the second. Expected: the second answers `422 NAMESPACE_CONFLICT` and names the first package. Or run `pnpm --filter @objectstack/dogfood exec vitest run --maxWorkers=1 test/position-name-one-definition.dogfood.test.ts`; expected 10 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTtLvL2x1z3sPEFA3n\n"
+}

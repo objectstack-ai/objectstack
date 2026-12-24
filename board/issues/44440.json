@@ -1,0 +1,33 @@
+{
+  "number": 44440,
+  "kind": "issue",
+  "title": "Core tests fail on main: the rollback tests of a disabled package still expect the answers from before #44052",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T01:42:24Z",
+  "updated_at": "2026-12-24T02:17:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44440",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\n## What is wrong\n\n`Test Core` fails on `main` since #44052 was merged on top of #44299 (both 2026-12-24). 15 cases of `packages/objectql/src/disabled-package-draft-write-doors.test.ts` fail, all in the `[#44182]` group. Every pull request that runs the objectql tests on that base goes red.\n\n## Why\n\n- #44299 pinned the rollback that names no package for the types whose rollback took no `?package=` then: `view`, `form`, `position`, `translation` and others.\n- #44052 gave `view`, `form`, `position` and `translation` versions per package. Their rollback takes `?package=` now, and one that names no package is refused `409` when more than one holder has the name.\n- Each pull request was green by itself. The merge queue does not run Test Core, so the pair was not seen.\n\nThe product answers as #44052 records it. Only the tests describe the older rule.\n\n## What to do\n\n- Move the four types to the group \"the rollback takes `?package=`\" in that file, and state their answers there: the `?package=` remedy, and `409` naming the holders where there is more than one.\n- Pin the pair asked for on #43742: one row bound to a disabled package, one to an enabled package. A rollback naming no package writes neither, and a version that the disabled package wrote never lands in the enabled package's row.\n- Loosen and skip nothing: each case that changes keeps an exact expected answer.\n\n## Acceptance\n\n- `pnpm exec vitest run --project local src/disabled-package-draft-write-doors.test.ts` in `packages/objectql` passes on `main`, and so does the whole objectql suite.\n\nIf-never-done: every pull request that touches objectql, or a package it depends on, stays red in Test Core and cannot merge; this blocks #43947 and #43670 now."
+}

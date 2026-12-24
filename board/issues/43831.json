@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T07:31:48Z",
-  "updated_at": "2026-12-23T08:25:23Z",
+  "updated_at": "2026-12-24T01:27:59Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43831",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23): 「第 2 项列表带出关联字段 同意」, then, after a feasibility study, an independent review and a risk assessment, 「立这 6 张卡」\nReader: an objectstack lane with `domain:server`.\nBlocked-by: #43828\nDedupe: titles searched, closed included: 关联字段, related field column, lookup column list, dotted column, nested projection expand, narrow expand → no card for a related field as a list column. Near: #20802 (closed: the related filter, served), #14282, #7532 and #7589 (closed: dotted names refused at the doors), #42686 and #43151 (open: expand cost of a record page's related lists).\nGrading: area:ux · Feature · priority:p2 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n列表里加了「所属客户 › 行业」，导出的表格也要有这一列，表头和内容与列表一致。没有权限看的字段不能通过导出拿到。\n\n## Reading (`origin/main`, 2026-12-23)\n- The export route takes `fields=a,b,c` and writes exactly those columns. It looks each name up among the object's own fields, for the label and the format, and expands every reference column whole (`packages/rest/src/data-action-routes.ts:1458-1560`, `packages/rest/src/export-format.ts`).\n- Local, 5000 rows: two related fields 32 ms and 0.6 MB; the whole related record 47 ms and 7.9 MB.\n\n## Ask\n1. `fields=` accepts the related form of the column format card, under the same rules: one relationship, single-valued, declared.\n2. The header is the list's header, 「所属客户 › 行业」, in the request's language. Values are formatted by the related field's type, as own fields are, in csv and xlsx. json carries the related column under its dotted name.\n3. The export reads only the related fields it writes, plus what names the lookup.\n4. A related record or field the caller may not read is an empty cell. An undeclared related field answers 400 naming it, before any row is written.\n5. The list's export button sends its related columns.\n\n## Acceptance (lane-run, readings in the PR body)\n- csv, xlsx and json of a deal list with 「所属客户 › 行业」: header, option label and row order match the screen.\n- As an ordinary member with export permission: a customer the member cannot read, and a customer field the member cannot read, both leave no value in the file.\n- An export without related columns is byte-for-byte the same as before.\n- 5000 rows with two related columns: time and size, beside the same export without them.\n\n## 总监席自己加的（不是维护者原话）\n- 验收条目和「字段名写错先报错、不写出半个文件」是总监席提的。"

@@ -2,8 +2,8 @@
   "number": 43766,
   "kind": "issue",
   "title": "仪表盘、报表、审批中心等页面的顶部栏改用和列表页同一条栏：48 高、14 号标题、去掉彩色细线，描述收起",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:blocked",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T05:52:03Z",
-  "updated_at": "2026-12-23T06:40:38Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T22:19:37Z",
+  "closed_at": "2026-12-23T22:18:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43766",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23): 「改成 48，立卡」, answering a proposal whose second item was one bar height on every page\nReader: the objectstack lane that holds `ui/packages/app-shell/src/layout/PageHeader.tsx` (domain:ui), one PR after the card below.\nBlocked-by: #43758\nDedupe: `repo:objectstack-ai/objectstack dashboard page header description 18px` → 1, `dashboard header height list 44` (open) → 2 seat posts, `PageHeader height` → 3 (closed included). #36111 gave reports and custom pages the shared header; none covers its height or title size.\nGrading: area:ux · Feature · priority:p2 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n列表页和仪表盘用的是同一个页头组件的两种写法，高度和标题都不一样，切换页面时顶部会上下跳。这张卡让仪表盘、报表、审批中心这类页面也用列表页那条栏。\n\n![现状和目标高度](https://github.com/objectstack-ai/objectstack/blob/c9a52b8f6f9d92d1677e9340a50f25275d604341/top-bar-48.png?raw=true)\n\n## Reading (hosted console, desktop 1415 px wide, 2026-12-22)\n\n| Page | Bar | Title |\n|---|---|---|\n| List | 44 | 14px / 500 |\n| Dashboard, report, approvals inbox | 53 | 18px / 600, 36px icon tile, description beside it, 2px accent line on top |\n\nSource: `PageHeader.tsx` draws the second form whenever a caller passes no `posture` (`data-posture=\"row\"`). Attio draws one height on its list, record, home and reports pages.\n\n## Ask (from 768px up)\n1. A page that draws the `row` form takes the shared bar: its height, the small icon, a 14px/500 title that stays the page's `h1`.\n2. No accent line. Buttons in the bar are 28px high (the dashboard's 「全部刷新」 is 36 today).\n3. The description leaves the bar. Where the page has a ⋮ menu it goes there, as the list page does; where it has none, an info icon beside the title shows it on hover, focus and tap.\n4. Badges and edit-mode controls that sit in the header keep working (`DashboardView.tsx:452`: the editing badge, 「添加卡片」, the \"saved for everyone\" hint, which stays visible while editing).\n5. Setup pages that draw their own `setup` form are not changed here.\n\n## Acceptance (lane-run, readings in the PR body)\n- Playwright at 1440px: list → dashboard → report → approvals inbox, each bar the same height, each title 14px/500, exactly one `h1` per page.\n- The description of a dashboard that has one can be read by mouse, keyboard and touch.\n- Dashboard edit mode: enter, add a card, save, cancel still work from the bar.\n- A narrow window (800px) with a long title: actions fold as before, nothing overflows.\n- Before/after screenshots, light and dark, of the three pages.\n\n## 总监席自己加的（不是维护者原话）\n- 没有 ⋮ 菜单的页面，描述用标题旁的说明图标；编辑中的提示保持可见。"

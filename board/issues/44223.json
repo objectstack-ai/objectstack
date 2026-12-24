@@ -1,0 +1,37 @@
+{
+  "number": 44223,
+  "kind": "pull_request",
+  "title": "fix(plugin-email, example-starter): the invitation prints its expiry as a person writes it, and the starter has one name per language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:14:41Z",
+  "updated_at": "2026-12-23T20:38:01Z",
+  "closed_at": "2026-12-23T20:37:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T20:37:59Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44223",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBYX1Myd5anuu5UahhFA76b2)_\n\nFixes #44123\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：被邀请的人在邮件里看到的过期时间不再夹着时区代码，从「2026年12月25日 GMT-8 03:08:39」变成「2026年12月25日 03:08:39」；入门应用在每种语言里只剩一个名字。\n- 为什么做：邀请邮件是新成员收到的第一封信，入门应用是新客户看到的第一个应用，两处的写法都不像人写的。\n- 出错会怎样：只影响邮件里这一行时间和入门应用的显示名称，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n**The invitation mail.** The expiry line prints the day and the time, without the time zone's code. The hour is still the one in the time zone the mail is sent with. For 2026-12-25T11:08:39Z in Los Angeles:\n\n| | Before | After |\n|---|---|---|\n| English | December 25, 2026 at 3:08:39 AM PST | Dec 25, 2026, 3:08:39 AM |\n| Chinese | 2026年12月25日 GMT-8 03:08:39 | 2026年12月25日 03:08:39 |\n| Japanese | 2026年12月25日 3:08:39 GMT-8 | 2026/12/25 3:08:39 |\n| Spanish | 25 de diciembre de 2026 a las 3:08:39 GMT-8 | 25 dic 2026, 3:08:39 |\n\nThe eight holes (four languages, HTML and text) now use `datetime:medium`. The template engine is not touched, so every other template that uses `datetime:long` prints what it printed.\n\n**The starter app.** The package and its two permission sets take the app's name in all ten translated languages. English already agreed.\n\n| Language | Package, before | Package and app, now | Permission sets, now |\n|---|---|---|---|\n| zh-Hans | 入门示例 | 入门应用 | 入门应用成员, 入门应用员工 |\n| zh-Hant | 入門範例 | 入門應用 | 入門應用成員, 入門應用員工 |\n| ja | スターター | 入門アプリ | 入門アプリのメンバー, 入門アプリのスタッフ |\n| ko | 스타터 | 입문 앱 | 입문 앱 구성원, 입문 앱 직원 |\n| de | Starter-App | Starter | Starter-Mitglieder, Starter-Mitarbeitende |\n| es | Aplicación de inicio | Arranque | Miembros de Arranque, Personal de Arranque |\n| fr | Application de démarrage | Démarrage | Membres de Démarrage, Personnel de Démarrage |\n| pt-BR | Aplicativo inicial | Começo | Membros do Começo, Equipe do Começo |\n| ru | Стартовое приложение | Старт | Участники приложения «Старт», Сотрудники приложения «Старт» |\n| ar | تطبيق البداية | البداية | أعضاء «البداية», موظفو «البداية» |\n\n## Why\n\nThe long time style is the only thing that printed the zone, and it prints a code, in the middle of the Chinese date. The short style has no seconds, but its English form (05/06/27) can be read as another day abroad, so the medium style is used in all four languages.\n\nRead first: `auth-templates.ts` (the comment beside `expiresAt`), then `one-name-44123.test.ts`.\n\n## Verification\n\nTwo-minute check: `cd examples/app-starter && npx vitest run test/one-name-44123.test.ts`. Expect 12 passed.\n\nAll on the tree of `0f8c7ef6` (run before its commit messages were reworded; the files are the same), based on main `d5e607ef`:\n\n- `@objectstack/plugin-email`, all tests: 58 files, 1,125 passed. Type-check: exit 0.\n- `@objectstack/example-starter`, all tests, with the new `one-name-44123.test.ts`: 5 files, 38 passed. Type-check: exit 0.\n- `@objectstack/cli`, `starter-field-consumers.test.ts`: 28 passed.\n- `create-objectstack`, the four files that read the starter's text: 227 passed. These ran one commit earlier; only two mail tests changed after.\n- eslint on the changed files: exit 0.\n- With the templates and the translations put back to main, the four new mail cases and the ten translated-language cases fail. Restored, all pass.\n\nThe mail test refuses a zone code, first proves that its check catches what the long style prints, and renders one instant in UTC, Shanghai and Los Angeles, each with its own hour.\n\n<details><summary>Gates</summary>\n\nThe commands `dispatch-gates --commands` derives were run here, with these exceptions.\n\n- `check-empty-changeset --correction-only` answers exit 1: it does not apply, since this change corrects no existing changeset.\n- NOT MEASURED, left to CI: `check:dual-build-cjs-loads` and `check:i18n-coverage` (they need packages that were not built here), the self-test of `check-plugin-teardown-shape` (it needs a deeper clone), the self-test of `check-adr-0087-registration` and `check:slot-lookup` (stopped at a time limit on a shared machine), and `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt` (not started).\n\n</details>\n\n## Screenshots\n\nThe invitation's HTML rendered from the template before and after, as a static page: light theme, 2x, in the project folder `osw-ux/card-44123/shots/`.\n\n| Language | Width | Before | After |\n|---|---|---|---|\n| Chinese | 1440 | `before-zh-CN-1440.png` | `after-zh-CN-1440.png` |\n| Chinese | 390 | `before-zh-CN-390.png` | `after-zh-CN-390.png` |\n| English | 1440 | `before-en-US-1440.png` | `after-en-US-1440.png` |\n| English | 390 | `before-en-US-390.png` | `after-en-US-390.png` |\n\n## Acceptance notes\n\n- The line no longer says which time zone its hour is in. A reader in another zone sees the sending organization's hour with nothing to mark it. The card allows the zone in words or not at all; words would need a change of the template engine.\n- The seconds stay: no style of the engine gives an unambiguous day without them.\n- `publish-starter-marketplace.mjs` still spells the old names 入门示例 and スターター. They are its self-test's own fixture and do not read the starter.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files: exit 0. The full `pnpm lint` is left to CI.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nhttps://claude.ai/code/session_01WGufziEfngCumavyjoT2Eo\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 44365,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the metadata item page stacks preview over properties on a phone",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T22:23:33Z",
+  "updated_at": "2026-12-24T00:52:50Z",
+  "closed_at": "2026-12-24T00:52:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T00:52:48Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44365",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLep5aBZ78RxwTp1rqPc8mj4Aw)_\n\nFixes #43171\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员在手机或窄窗口打开元数据条目页时,预览在上、属性在下,各占满宽;以前左右各挤一半。外部数据源的表格太宽时可以左右滑动,每行的“导入”按钮不再被切掉。电脑宽度的样子不变。\n- 为什么做:手机上预览只剩一半宽,按钮跑出卡片,没法用。\n- 出错会怎样:只影响窄屏的排版,不动数据;可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nIn `ResourceEditPage`, below the 768 px phone breakpoint (the existing `usePhoneViewport` hook):\n\n- The preview / properties split changes its orientation to vertical, so the preview sits above the properties at full width. Only the orientation follows the width, never the tree, so crossing the breakpoint does not mount the form again.\n- The stacked split keeps a height of at least 576 px and the item page scrolls when the window is shorter. By the split's percentages, a 667 px high phone would otherwise leave about 60 px of form (an estimate).\n- The stacked divider is as thick as the side-by-side one, and its grip is drawn above the properties' sticky header.\n\nIn `external/SchemaBrowser.tsx`, the remote tables list scrolls sideways inside its rounded card (`overflow-x-auto`, as `PermissionPreview` already does) instead of clipping. The table needs 376 px and the card is 256 px wide on a phone, so `overflow-hidden` hid each row's Import button altogether.\n\n## Tests\n\n<details><summary>Readings</summary>\n\n- New cases in `ResourceEditPage.panelPercentSizes-42449.test.tsx` (the shared harness for this split): stacked at 390 and 767 px, side by side at 768 and 1280 px; and an unsaved edit, the focused input, the canvas and the selected inspector tab are the same elements after 1280 → 390 → 1280.\n- New case in `SchemaBrowser.batchImport-27745.test.tsx`: the table's wrapper scrolls sideways, does not clip, and keeps its rounded border. With `overflow-hidden` back, it fails.\n- With the neighbouring `detailTabs-36901`, `lockedCanvas-26888` and the UI style ratchet: 4 files, 34 tests passed. The tables list, its three neighbours and the split's own file, with the ratchet: 6 files, 92 tests passed.\n- Reverse checks: with the orientation fixed to horizontal, 3 cases fail; with the split keyed on the breakpoint (a remount), the state case fails.\n- `@object-ui/app-shell` type-check and eslint on the four touched files: exit 0.\n\n</details>\n\n## Screenshots\n\nTaken from the real Console on the showcase backend, light theme, device scale factor 2, at `/apps/setup/metadata/datasource/showcase_external`. The files are in the project's build-zone folder `43171`, `before-` and `after-` at 390, 768 and 1280 px, plus `after-390-tables-rows` and `after-390-tables-scrolled`.\n\n| Width | Before: preview / properties | After |\n|---|---|---|\n| 390 px | side by side, 207 / 127 px wide | stacked, both 340 px wide |\n| 768 px | side by side, 441 / 271 px | same layout; only the table's text antialiasing differs, as it is now a scroll area |\n| 1280 px | side by side, 600 / 368 px | pixel-identical |\n\nControls past their card at 390 px: 9 before, none after outside the scrolling table.\n\nImport, in the browser:\n\n| Width | Table / card width | Tab to Import | Click on Import |\n|---|---|---|---|\n| 390 px | 376 / 254 px | the table scrolls 122 px; the button is fully inside the card | opens the import dialog |\n| 768 px | 376 / 355 px | focused where it is; the label is visible, its last 10 px of padding are past the edge until the table is scrolled | opens the import dialog |\n| 1280 px | 514 / 514 px | focused, no scroll | opens the import dialog |\n\n## Acceptance notes\n\n- The split's proportion is one stored preference for both layouts, so a divider dragged while stacked also moves the side-by-side one, as it already did across window sizes.\n- 768 px keeps two columns: it is the first width above the shared phone breakpoint.\n\n## Verification\n\nRead first: the `ResizablePanelGroup` block in `ResourceEditPage.tsx`, then the second `describe` in the test file.\n\nOpen any datasource in Setup, Metadata, narrow the window below 768 px while typing in a field: the preview moves above the form, and the text and cursor stay.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8FLwJ6DXqsuG4p1TNM)_\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FLwJ6DXqsuG4p1TNM -->\n"
+}

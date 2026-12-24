@@ -1,0 +1,33 @@
+{
+  "number": 44418,
+  "kind": "issue",
+  "title": "On a phone, the AI drawer's empty conversation opens scrolled to its end and cuts the greeting",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:45:01Z",
+  "updated_at": "2026-12-24T01:19:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44418",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44\n\nFiling gate: ① a defect with a named landing and a repro · named landing: `ui/packages/plugin-chatbot/src/elements/conversation.tsx` and `ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx` (the empty state's host) · Source: fleet (first seen in PR #44185, handed over in 8000225152 on #42379)\nreach: public door, the console on a phone: the AI button in the top bar, with some recent conversations\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person who opens the AI drawer on a phone finds its first line cut in half, each time they start a new conversation.\nRelated: #37862\n\n## What happens\nAn empty conversation in the AI drawer shows a greeting, what to ask, suggestions and the recent conversations. When that is taller than the room it has, the drawer opens scrolled to its end, and the greeting at the top is cut off.\n\n## Measured\n`main` b03b3a5431, showcase app, Chromium at 390 px wide, Chinese interface. The example apps have no AI service, so `/api/v1/ai/**` was stubbed with one agent and 0 or 3 recent conversations; the rest is the real console on a real server.\n\n| Window height | Recent conversations | Scrolled by | Greeting |\n|:--|:--|:--|:--|\n| 844 | 0 and 3 | nothing to scroll | whole |\n| 664 (about what a phone browser leaves between its bars) | 0 | nothing to scroll | whole |\n| 664 | 3 | 69 px, the end (content 440 px in 370 px) | cut: it stands at 149–177 px, the visible area starts at 162 px |\n\nPicture: `/mnt/project-files/seat-39410-12-22/em-ux2/greeting/short-3.png` in the seat's project folder. In PR #44185 the same cut stood under the \"Scope: all apps\" chip, with a limit notice taking the room. The chip does not cover the greeting: it stands above the scrolling area.\n\n## Cause, read and not proven by a change\n`Conversation` keeps to the bottom from the start (`initial=\"smooth\"`, `resize=\"smooth\"`, `conversation.tsx:26`). That is right for messages. The empty state is drawn inside the same area (`chat-empty-state-host` in `ChatbotEnhanced.tsx`), so it is scrolled to its end too.\n\n## Done when\n- An empty conversation that is taller than its room opens at its top: the greeting is whole, and the rest is reached by scrolling.\n- It stays at the top when the recent conversations arrive after the first drawing.\n- The first message, and a conversation with messages, still keep to the bottom as today.\n- A test holds the first two points and goes red without the fix. Pictures at 390 px, with and without recent conversations.\n\nDedupe: \"empty conversation opens scrolled to the end\", \"chat drawer greeting cut off phone scroll\", \"StickToBottom empty state\" and \"scope all apps greeting hidden phone drawer empty conversation\": 0 hits each, closed ones included.\nReader who acts: triage, then the seat that holds area:ux."
+}

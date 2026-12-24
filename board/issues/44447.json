@@ -1,0 +1,31 @@
+{
+  "number": 44447,
+  "kind": "issue",
+  "title": "feat(metadata-protocol,cloud-connection): a __c field on Users or Organizations is stored in the organization customization package under a closed attribute list, and what would stop sign-up is refused at the save",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T01:55:08Z",
+  "updated_at": "2026-12-24T02:18:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44447",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — Yibo Wang (os-wangyibo), 2026-12-24T00:01Z, a tap on 「开始，存进组织定制」, recorded as 8013899317 on #42761. ⛔ Not a claim.\nParent: #38172 · interface stage · card S2. Analysis: 8016685861 on #42761; \"question N\" and N1 to N6 below are its own. Rulings on the fields: #42783.\nDedupe: cut from the table of #38172, which held this work as a row without a card; the searches on #42766 and #42783 of 2026-12-22 stand.\nGrade: area:package · Feature · p3 (the topic's grade; no named customer) · read at `origin/main` `b03b3a54`, nothing run; sizes are estimates\nIf-never-done: customer-visible — an administrator cannot add an employee number to Users in the interface\nBlocked-by: #44446\n\n- **Files:** `packages/metadata-protocol/src/protocol-object-extension-item.ts` (step 5a exception; a new step for the closed list and for `judgeExtensionSignUp`; the boot line at `:815-838`); `protocol-extension-field-suffix.ts` (the role as an input); `protocol-class-head.ts:258-270` (hand the role and the value check); `protocol-customization-package.ts:405-408` (wording); `packages/cloud-connection/src/marketplace-install-local-plugin.ts:3595-3605` (suffix judge) and `:7400-7403` (order); `packages/cloud-connection/src/marketplace-install-local-organization-check.ts`; pins in `packages/metadata-protocol/src/protocol-object-extension-item.kernel-owner.test.ts`; `scripts/engine-double-contract.pinned.json` if the engine gains a member.\n- **Scope:** exactly the closed list of question 3; reuse of `judgeExtensionSignUp`; the legacy-pair wording.\n- **Acceptance:**\n  - `employee_no__c` (text) saved and published into the package on `sys_user`: the column exists; a new person can sign up; the value survives a profile update.\n  - The same on `sys_organization`.\n  - Negative, each 4xx naming the key, with no row and no column: a field without `__c`; a field named like a shipped field; `required`; `unique`; `requiredWhen`; a lookup; a formula; a default below `min` (the sign-up judge's sentence); `validations`; `indexes`; `fieldPatches`; `fieldGroups`.\n  - Negative: the same extension on `sys_session`; the same extension from a business app's pair (step 5a's sentence, unchanged).\n  - A restart logs no `metadata_kernel_object_extension` line for the admitted row, and still logs it for a planted row in another package.\n  - Export and install into a fresh environment: the field arrives before a view or a permission set that names it.\n  - Ablation at save, publish, restore and install.\n- **Domain:** server. **Clause-②:** yes. **Metadata-protocol:** added. **Size:** M to L, 1 PR (about 1,000 lines with tests). If it passes 1,200, the install half becomes a second PR. **Governed:** no. Security review.\n\nLine numbers are at `b03b3a54`; the builder reads them again on `main`."
+}

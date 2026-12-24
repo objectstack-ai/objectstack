@@ -1,0 +1,32 @@
+{
+  "number": 44397,
+  "kind": "issue",
+  "title": "A dropdown-menu block with a button as its trigger opens its menu outside the page",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:18:54Z",
+  "updated_at": "2026-12-24T01:16:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44397",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ① a product defect with a reproduction · named landing: `renderTriggerSlot` in `ui/packages/components/src/lib/utils.tsx`, drawn by `ui/packages/components/src/renderers/overlay/dropdown-menu.tsx` · Source: fleet (found by the card thread of #44164, 8014068659)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: seen in a browser by that thread on `d32e1c09`, in every language: a page with a `dropdown-menu` block whose trigger is a button.\nIf-never-done: customer-visible — a person presses the menu button of a page and no menu appears.\nWho benefits: everyone who uses a page with such a menu, and whoever builds it.\nReader: the seat that takes area:ux cards.\n\n## What happens\nA `dropdown-menu` block whose `trigger` is a component node (`type: 'button'`) opens its menu outside the page. The menu gets no anchor and stays at `translate(0, -200%)`. A trigger that is plain text works.\n\nThe block's own default in the registry (`dropdown-menu.tsx`, about line 130) is a button trigger, so the ordinary way to write it is the one that fails.\n\nProbable cause, read and not proven by a run: the trigger is drawn with `asChild`, and the element it wraps does not hand the anchor's ref on to the button in the page.\n\n## Not measured\n`popover`, `tooltip` and `hover-card` place themselves by the same anchor and go through the same helper. Whether they fail too is open; look at them first.\n\n## Done when\n- The menu opens beside its button, at 390 and 1280, in a left-to-right and a right-to-left language.\n- The same is read for `popover`, `tooltip` and `hover-card`, and mended where it fails.\n- A test fails when a trigger that is a node loses its anchor.\n\nDedupe: `dropdown-menu trigger` and `renderTriggerSlot`, open and closed: no card on this. #29215 is about the height of menu rows."
+}

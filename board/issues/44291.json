@@ -1,0 +1,36 @@
+{
+  "number": 44291,
+  "kind": "issue",
+  "title": "docs: say that an action body can ask whether its caller holds a capability",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T19:05:51Z",
+  "updated_at": "2026-12-23T20:34:22Z",
+  "closed_at": "2026-12-23T20:32:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44291",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:workflow · Docs · priority:p2 as triaged · changed 2026-12-23 from a feature request after the premise was measured (8005848670 and the comment after it)\n\n**What is there already, on 19.0.0 and on main.** An action body can ask whether its caller holds a capability: `ctx.user.systemPermissions.includes('erp_post_correction')`. The list is the one an action's `requiredPermissions` is checked against. HotERP ran it with four callers beside a gated action, and list and gate agreed each time: holder by position (200), holder by a direct set (200), non-holder (403), administrator without the capability (403).\n\n**What is missing.** No page says so. HotERP did not find it and built a hidden formula field for each capability and object instead.\n\n**Asked.** `content/docs/ui/actions.mdx`, \"Authorization inside an action\": what `ctx.user` carries in an action body, how to ask for a second capability with a short example that refuses with a code, and that a platform administrator does not hold an app's capability unless a permission set grants it. Say in one line that a hook body's `ctx.user` has no such list.\n\n**Not in this card.** A new call such as `hasCapability()` in a body, and the hook half. HotERP needs neither. The skill pages under `skills/` are named in the report, not edited here.\n\n**Acceptance.** The page names the key and the example works as written on a running app. The key and its value are already pinned by `packages/runtime/src/action-ctx-user-shape.test.ts`.\n\n**Acts on it.** This seat's developer.\n\nDedupe: searched issues, closed included, for \"action body caller capability\", \"ctx.user capabilities body\", \"hasPermission sandbox body\". #40212 (closed) is about record ids in params, #24414 (closed) about predicates.\n"
+}

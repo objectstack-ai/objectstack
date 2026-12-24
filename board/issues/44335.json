@@ -1,0 +1,33 @@
+{
+  "number": 44335,
+  "kind": "issue",
+  "title": "Data skill: the afterDelete result is listed as an object with the id, the engine passes true, or a count in bulk",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T20:32:53Z",
+  "updated_at": "2026-12-24T01:57:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44335",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj\n\nFiling gate: ① named landing, `skills/objectstack-data/references/data-hooks.md`, the `result` listing, `// afterDelete` · Source: fleet (dev reading while correcting another entry of the same listing, PR #44334)\nType: Bug · area:build · Grade: p2 proposed, the grade of #43490, the same listing (triage sets it)\nIf-never-done: customer-visible — an author or an AI that writes a delete hook from the listing reads `ctx.result.id`, gets `undefined`, and the hook does nothing.\nreach: named producer: the published data skill.\nDedupe: searched issues, open and closed: `afterDelete result data-hooks` (3, titles read), none is about this entry; #43490 corrected the `input` listing.\nReader: the seat that takes a `domain:skills` card.\n\n## 维护者速读\n- 是什么：对外的数据技能写「删除后的钩子」会拿到一个带记录编号的对象，平台实际只给「是否删除成功」，批量删除给条数。\n- 为什么：照着写的钩子取不到编号，也不报错。\n- 影响谁：让 AI 写删除钩子的应用作者。\n- 要你做什么：这是受管文本，合并前需要批准。\n\n## What happens\nThe page shows `result: { success: true, id: '123' }`. A probe hook on a single-record delete was handed `true` (real engine, memory driver, at `main` bc1436575). `packages/objectql/src/verb-hook-result-shape.ts` declares the delete result as `boolean | number`: a boolean by id, the affected count for a bulk delete. The same file gives a bulk update the count too, which the `// afterUpdate` entry does not say; that half was read, not run.\n\n## Done when\n- The `// afterDelete` entry shows what the engine passes, by id and in bulk, and points to `ctx.previous` or `ctx.input.id` for the record, whichever the engine fills there (measure it).\n- The `// afterUpdate` entry is checked for the bulk case.\n- The page stays inside its token ceiling, which it fills exactly today.\n\nBlocked-by: #44334"
+}

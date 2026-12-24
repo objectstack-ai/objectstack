@@ -1,0 +1,37 @@
+{
+  "number": 44206,
+  "kind": "issue",
+  "title": "Chat \"How this was computed\": a period bound such as `{quarter_start}` is drawn as a token, so a quarter-to-date range is half in words",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T16:43:22Z",
+  "updated_at": "2026-12-23T21:13:08Z",
+  "closed_at": "2026-12-23T21:01:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44206",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (PR #44200, card #43955)\nSuggested-grade: priority:p2 · Area: area:ai · Domain: domain:ui · Type: Enhancement\nreach: seen in a browser in PR #44200's harness, en and zh-CN; not driven with a live server or a model.\nIf-never-done: customer-visible — a business user who asks for \"this quarter so far\" reads a machine token in the line that explains the number.\n\n## 维护者速读\n- 是什么：聊天答案的「计算方式」里，「本季度到今天」现在显示成「预计成交日期 介于 {quarter_start} – 今天」。\n- 影响：句子已经能读，但起点还是一个代码词；「本月至今」「本年至今」也一样。\n- 要你做什么：无。\n\n## Problem\n`ui/packages/plugin-chatbot/src/AnswerSource.tsx` has words only for a date token that is a preset's own name (`{today}`), and for a range whose two bounds are a preset's own. A period bound that stands alone (`{quarter_start}`, `{month_start}`, `{year_start}`, `{next_quarter_start}` and the other `*_start` / `*_end` tokens of `packages/spec/src/data/date-macros.zod.ts`) has no words in the locale packs and is drawn as the token. Since PR #44200 the filter around it reads in words, so this is what is left of the line. `$between` and the date window of a metric answer draw it the same way.\n\n## Change\nGive the period bounds words in every locale pack, for example \"start of this quarter\" / 「本季度初」, or word a range from a period's start to today as \"this quarter to date\". Use one rule for the filter, `$between` and the date window. A token the packs do not name stays as it is.\n\n## Done when\n- `{ close_date: { $gte: \"{quarter_start}\", $lte: \"{today}\" } }` reads without a token in en and zh, for a dataset answer and for an object query.\n- Month and year read the same way, and no locale pack lacks a key.\n\nBlocked-by: #43955\nDedupe: `quarter_start chat answer`, `date macro words label token`, `\"How this was computed\" quarter_start` (is:issue), read 2026-12-23: nearest #43847, closed (preset names), and #43955."
+}

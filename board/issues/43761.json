@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T05:49:31Z",
-  "updated_at": "2026-12-23T14:56:50Z",
+  "updated_at": "2026-12-24T00:52:45Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43761",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: the engine's action list and the served listing disagree on a self-hosted kernel; reach: `POST /api/v1/actions/...` and the action switch) · Source: fleet (os-dev report 7980043625 on #43414, out-of-scope finding 1)\nGrade (proposed): area:package · Bug · two answers for one action until a restart or a reload · rare → priority:p3\nRelated: #43414\nIf-never-done: customer-visible — a button an app replaced still runs its old version on a self-hosted server until the next reload\n\n## What happens\n\nAn administrator authors an action in the environment. Later a package is installed that ships a standalone action of the same name. The served listing then shows the package's action only. On a self-hosted kernel (one with an `environmentId`) the environment's action stays reachable until the stored metadata is read again. Two effects, measured in process on `main` a07b84c2a and on PR #43517's head:\n\n- The environment's action names no object: it still runs, although the listing serves the package's action. One switch stops both, without a refusal.\n- The environment's action names another object: with PR #43517 the switch answers `409` until the stored metadata is read again, then `200`. Before that pull request it answered `200` throughout.\n\nA kernel without an environment gives the later answer from the start.\n\n## Expected\n\nAfter the install has answered, the list, the run door and the switch agree on which actions exist, and give what a restart gives.\n\nSize: S to M.\nBusiness reason: what runs is what the list shows.\nReader: the seat that claims the next card on installs and stored metadata.\nDedupe: searched (REST search, is:issue, open and closed) `standalone action same name two objects`, `action overwritten registry same name package`, `global action still runs sys_metadata`, `package-less action row`, `sharedActionSwitches`, `upgrade impact report shared action`; only #43414 and #43524 are near, and both are about the switch itself.\n\n**Dedupe words:** package-less action row, folded listing, global action still runs, sys_metadata reload, action after install"

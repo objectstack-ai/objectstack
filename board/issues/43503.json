@@ -2,8 +2,8 @@
   "number": 43503,
   "kind": "issue",
   "title": "CI: Dogfood Regression Gate runs in six shards instead of four",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,24 @@
   "labels": [
     "area:build",
     "domain:devx",
-    "pm:blocked",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T22:01:13Z",
-  "updated_at": "2026-12-22T22:25:05Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T01:18:55Z",
+  "closed_at": "2026-12-24T00:53:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43503",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: nothing — kept: maintainer-directed — 「用fable 分析后立卡」\n\nFiling gate: ③ a direct order of the maintainer, 2026-12-22 · Source: maintainer\n\n## 维护者速读\n- 是什么：端到端测试从 4 份拆成 6 份。\n- 为什么：它现在是合并队列里最常排在最后的检查。拆成 6 份后，每组的中位等待约从 25.4 分钟降到 22.8 分钟。\n- 为什么不是 8 份：再拆也不会更快，因为接下来卡在类型检查和界面构建上，还多花约一倍的额外机器时间。\n- 要你做什么：这是工作流文件，合并时需要你批准。\n\n## What we know\nMeasured on the merge-queue runs of 2026-12-22:\n- `Dogfood Regression Gate` is the last required check in most groups. A shard takes 15.2 min at the median; the slowest of the four 17.1.\n- About 4.7 min of each shard is fixed cost: checkout, setup and its own build. In the run that was read (51153949812), the tests took 11 to 16 min.\n- With this gate 5 minutes faster, the required checks would be green after 22.8 min instead of 25.4 at the median. The slowest tenth stays at 28.0: there `TypeScript Type Check`, `Build & E2E UI` and `Type Check UI` come last.\n\n| Shards | Slowest shard (estimate) | Extra machine minutes per run (estimate) |\n|---|---|---|\n| 6 | about 14 min | about 9 |\n| 8 | about 12 min | about 19 |\n\n## Wanted\n1. The `dogfood` job in `ci.yml` runs six shards. The number 4 is written in several places there: the job name, the matrix, the shard arguments, the attestation pair and its counter.\n2. `dogfood-optin.yml` has its own four shards. Say in the pull request whether it follows, and why.\n3. Before the change, list the time per test file of one run. Vitest splits by file and not by time, so one long file could set the floor. If it does, say so here first.\n\n## Done when\n- A queue run shows six shards, the required check `Dogfood Regression Gate` counts six, and a missing shard makes it red.\n- Every dogfood file still runs exactly once.\n- A comment here gives the time to green of 20 queue groups before and after.\n\nLand it after the card that takes `Test Core` and `Test UI` off the queue: both edit `ci.yml`, in separate jobs.\n\nSize S. Tier H (`.github/workflows/**`). Related: #36646.\n\n## Triage\nFiled and first touched by triage, 2026-12-22: `area:build` · `domain:devx` · Task · p2.\n"

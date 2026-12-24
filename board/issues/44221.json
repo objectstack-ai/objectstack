@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "domain:server",
-    "needs-user-decision",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T17:11:33Z",
-  "updated_at": "2026-12-23T18:57:12Z",
+  "updated_at": "2026-12-24T02:01:45Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44221",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:package · Feature · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**Today** on 19.0.0. The first administrator holds `admin_full_access` only (`packages/plugins/plugin-security/src/bootstrap-platform-admin.ts`). The capabilities an app declares are not in it, a position cannot name its holders, and `isDefault` binds to everyone. So the person who installs an app is refused by every one of its actions and exports until they find Setup and give themselves the app's administrator position.\n\n**Asked.** A declaration in the package, for example on a position, that the platform offers to whoever installs the app: shown at install or first sign-in, given only with their consent, and recorded in the audit log. Never given silently.\n\n**Who is helped.** Every customer who installs an app with its own capabilities. Seen in HotERP's skeleton (hoterp PR 17) as 403 on every app action.\n\n**If never done.** Each app explains the step in its README, as HotERP does now, and a customer's first try of a new app is a refusal.\n\n**Design first.** It touches who gets rights, so the shape goes to the maintainer before code. Nearest ruling: #22801 (2026-10-11, letter A) on how the permission sets a package suggests take effect; #42698 (closed) is about sets suggested to all members. Neither names the installer.\n\n**Acts on it.** An area:package seat.\n\nDedupe: searched issues, closed included, for \"installer position\", \"installing administrator position\", \"install app who gets access\", \"default position install\". No card asks for this."

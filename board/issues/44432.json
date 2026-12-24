@@ -1,0 +1,33 @@
+{
+  "number": 44432,
+  "kind": "pull_request",
+  "title": "fix(runtime): the server log names why a paused run was refused to everyone",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T01:20:09Z",
+  "updated_at": "2026-12-24T01:22:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44432",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsGsCFMxTNGrUDTcS8hLmkeM)_\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — no published skill names the member or the log line\n\n## 维护者速读\n\n- 用户能看到什么变化：没有。谁能审批、谁能继续流程都不变。\n- 为什么做：收尾 #44328 的复审小项；自带自动化服务缺少一个成员时，服务器日志会说明为什么所有人都被拒绝。\n- 出错会怎样：最多是一条多余的日志；可以直接撤回，不改已有数据。\n- 要你做什么：不需要你操作，席位复审通过后入队。\n\n## What changes\n\nThe open notes of the contract review on #44328 (records 8011245677 and 8011949395). Nothing narrows or widens.\n\n- **N10**: with an automation service that does not implement `IAutomationService.suspendedRunOrganization`, the resume and screen doors refuse every person but a platform administrator. The server log now names the missing member, once per service. A failed read of a run's organization is logged on each request. The answers do not change, and the screen read has its own case.\n- **N9**: the contract jsdoc and `flows.mdx` say exactly who is admitted without that member.\n- **N2**: the approvals membership read (`current-members.ts`) applies the ADR-0091 validity bounds as the authorization resolver does. `sys_member` declares none today, so no answer changes.\n- **N7**: `organization-membership-doors.dogfood.test.ts` also asks every approvals and inbox door as an administrator's session impersonating the member, and as an AI service account, which is judged by its own membership and not its owner's. The impersonated session also goes through the run doors.\n- **N12**: the platform checklist's dead-link clause carries the answer for a person who is not a member.\n- **N15**: `approvals.mdx` states how the slate of a request that names no organization is judged.\n\nNot here: N13 (a note in ADR-0043) goes with the next ADR note; N14 is outside the diff of #44328.\n\nLands after #44404, which changes the same doors test and `packages/runtime/src/domains/automation.ts`.\n\n## Verification\n\n- `organization-membership-doors.dogfood.test.ts`: 7 of 7 pass.\n- plugin-approvals, full suite: 3733 pass, 9 skipped. The validity cases are red without the change.\n- runtime, the 101 files on automation, runs, resume and MCP: 2358 pass.\n\n<details><summary>Gates</summary>\n\n126 of the 130 commands `dispatch-gates.mjs --commands` derives ran locally. 125 exit 0. `check-empty-changeset.mjs --correction-only` exits 1 because this pull request corrects no existing changeset, so that route does not apply. Left to CI, over the local time limit: `check:query-options-erasure`, `check:changeset-gate-self-tests`, `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVxprLVUFb4ARQRgqx\n"
+}

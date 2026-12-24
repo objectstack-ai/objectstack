@@ -1,0 +1,31 @@
+{
+  "number": 44429,
+  "kind": "issue",
+  "title": "The build accepts a report, dashboard or dataset filter on a formula field, which can never answer",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:devx",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T01:15:09Z",
+  "updated_at": "2026-12-24T02:16:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44429",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: the card thread of #44367, measured on `main` at 0494debf; child of the HotERP topic #44151\nGrade: area:data · Bug · Suggested-grade: priority:p3 (triage sets the grade and domain)\n\n**Today.** A formula field has no column, so a report cannot filter by it. #44367 makes the server say so with a 400 in every face. But an author hears nothing when the metadata is built. Five places were measured with a filter on a formula field, and with a misspelt field as the control: dataset filter, measure filter, widget filter, dashboard global filter, report `runtimeFilter`. All five accept the formula field, and all five refuse the misspelt one.\n\n**On main.** `packages/lint` already refuses the same thing for a list view, with the rule `list-view-filter-field-virtual`. The validators of the five places are `validate-dataset-references.ts`, `validate-widget-bindings.ts` and `validate-report-runtime-filter.ts`.\n\n**Asked.** The five places refuse a filter on a field without a column, in the words of the list-view rule, and name the ways out that the server's sentence names.\n\n**Contract.** Metadata that builds today would be refused, although its report cannot answer. So `Clause-②: no (narrowing)`, and it goes to the contract review.\n\n**Who is helped.** Authors of reports and dashboards, people and AI: they learn it at the build and not from a user who opens the report.\n\n**If never done.** A broken report ships with a green build. Its first reader sees the server's 400.\n\n**Acceptance.** The five cases are refused by `os validate`, with the field and the place named. The same filter through a dimension's own path (`batch.expires_on`) passes. No example app in the repository turns red.\n\n**Order.** After #44367.\n\nDedupe: searched issues, closed included, for \"lint formula filter\", \"dataset filter formula\", \"widget filter virtual\". #44367 is the server's half. None covers the build."
+}

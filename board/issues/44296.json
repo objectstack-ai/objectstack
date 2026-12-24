@@ -1,0 +1,32 @@
+{
+  "number": 44296,
+  "kind": "issue",
+  "title": "objectstack-ui skill: a param's `visible` can read the preflight answer",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:skills",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T19:12:04Z",
+  "updated_at": "2026-12-23T23:08:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44296",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ③ follow-up a reviewer asked for · Source: fleet (the #44049 card thread, PR #44292; L1 8005352008 and its split ruling moved the skill line here, since SKILL.md:316 lets `Skills-docs: updated here` touch skills/** only on a domain:skills PR)\nSuggested-grade: priority:p2 · area:ux · domain:skills · Type: docs follow-up of #44049.\n\nIf-never-done: an AI agent building an action reads the objectstack-ui skill, does not learn that a param's `visible` can read the preflight answer, and cannot author the dialogs cloud#6223 needs; nor does it learn that an empty optional seeded param is not drawn (#44168).\n\n## What changes\n- `skills/objectstack-ui/rules/actions.md`, the `preflight` line: a param's `visible` can read `preflight`, the answer the action's preflight read selected (null until it arrives and when the read fails). Keep the caution: the server never evaluates `visible`, so a param the answer may hide stays optional (the door's params check enforces `required`, so a hidden required param is refused at Confirm). Also say that an empty optional seeded param is not drawn.\n- One eval case in `evals/views-apps-actions-pages.json` that exercises the line.\n\n## Where the text is\nA prepared line at the file's 4470-token ceiling: project file `card-44049/skills-follow-up/actions-md.patch`. L1 read it and would accept it together with its eval. The eval case is still to be written.\n\n## Done when\n- The line and the eval case are on main, the skill stays within its token ceiling, and the eval case passes.\n\nBlocked-by: #44292 (the runtime half must merge first)\n"
+}

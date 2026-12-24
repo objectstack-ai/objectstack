@@ -1,0 +1,33 @@
+{
+  "number": 44356,
+  "kind": "issue",
+  "title": "A cross-tab report drops numbers when two records have the same name (two customers, two products)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T21:43:55Z",
+  "updated_at": "2026-12-24T02:08:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44356",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: fleet · reach: measured in a renderer probe by the card thread of #44341 on main `f0812d95`; not yet seen in a browser\nGrade: area:ux · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; wrong numbers without any sign of it)\n\n**Today.** A dataset query groups by the stored value and then replaces it with the label a reader sees. When two groups have the same label, for example two customers with the same name, the server still answers two rows. Two layouts of the report renderer then group by the label:\n\n- The cross-tab draws one column (or row) and keeps only one of the two numbers in each cell. The probe lost 200 and 201 while the grand total still said 1203, so the table no longer adds up.\n- The two-level summary merges both groups under one heading with one subtotal (601 instead of 401 and 601).\n\nThe one-level table is right: it keeps two rows.\n\n**Read on main.** `ui/packages/plugin-report/src/DatasetReportRenderer.tsx` keys its cross-tab cells and its groups on `row[dimension]`, which holds the label by then. The dashboard's cross-tab does the same (`ui/packages/plugin-dashboard/src/DatasetWidget.tsx`, `pivotBucketId(rowDims.map(…row[d]))`); that half is read, not run.\n\n**Expected.** Two records stay two groups in every layout. The stored values are already in the answer (`drillRawRows`, and `drillRawTotals` for the totals), where the answer carries them.\n\n**Who is helped.** Everyone who reads a cross-tab by customer, product or person. Same names are ordinary in all three.\n\n**If never done.** A sales cross-tab silently leaves out one of two customers with the same name.\n\n**Acceptance.** With two referenced records of the same name: the cross-tab and the two-level summary show both, in reports and dashboards, each cell and subtotal is right, and a drill opens the right record's rows.\n\n**Acts on it.** A developer of the report and dashboard renderers.\n\nDedupe: searched issues, closed included, for \"cross-tab same label\", \"report group same display name merged\", \"pivot duplicate label\", \"matrix report same name\". None covers it."
+}

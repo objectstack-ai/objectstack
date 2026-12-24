@@ -1,0 +1,32 @@
+{
+  "number": 44399,
+  "kind": "issue",
+  "title": "In Arabic table headers stand off their columns and controls cover the start of an input box",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:18:56Z",
+  "updated_at": "2026-12-24T01:43:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44399",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ① a product defect with named places · Source: fleet (found by the card thread of #44164, 8014068659, outside that card's rows)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: seen in a browser by that thread in Arabic, on the shared table and the shared input boxes.\nIf-never-done: customer-visible — in Arabic a table's headers do not stand over their columns, and buttons cover the first letters a person types.\nWho benefits: everyone who works in Arabic.\nReader: the seat that takes area:ux cards.\nRelated: #44164\n\n## What happens\n#44164 cures menu rows and searchable lists. Three more things keep the left-to-right side in Arabic:\n\n1. **Tables.** The shared table head is `text-left`, so a header stands off its column's text. Frozen columns and the edges for resizing are fixed to the left and the right.\n2. **Input boxes.** The controls at the end of a box lie over the start of the text: the full-screen button, the character counter, the eye of a password field, the percent sign.\n3. **Arrows.** Previous and next arrows point one way in every language in many files that #44164 does not list. Its parts turn the arrows in the files they change; the rest belongs here.\n\n## Done when\n- In Arabic each header stands over its column's text, and frozen columns and resize edges work from the side the table is read from.\n- No control lies over the text of an input box.\n- A previous or next arrow points the way the person moves.\n- A left-to-right language stays the same, at 390 and 1280.\n\nDedupe: `Arabic table header`, `right-to-left`, `RTL frozen column`, open and closed: only #44164."
+}

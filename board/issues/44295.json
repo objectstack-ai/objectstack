@@ -1,0 +1,37 @@
+{
+  "number": 44295,
+  "kind": "pull_request",
+  "title": "feat(mcp): list_actions says on an action's row that its button condition is display-only",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:11:18Z",
+  "updated_at": "2026-12-23T21:40:53Z",
+  "closed_at": "2026-12-23T21:40:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T21:40:51Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44295",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nPart of #42024\n\nThis is the second part of the card; the first landed as PR #42124. The save-door half is still open (see Acceptance notes).\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户的 AI 助手列出可用动作时，会看到某个动作的「显示条件」只是藏按钮，并不拦住执行；以前只在工具说明里笼统说一次。\n- 为什么做：避免 AI 把按钮的显示条件当成限制，对不该操作的记录直接执行动作。\n- 出错会怎样：最多是列表里多或少一个提示，动作能不能执行完全不变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **`list_actions`.** The row of an action that declares a `visible` or `disabled` condition now carries `displayOnlyConditions`: `['visible']`, `['disabled']` or both. It lists the names only, never the expression, because an expression can read fields the caller is not shown. A plain `true` / `false`, a blank string or no condition gives no member.\n- **`McpActionSummary`.** The same optional member, with a comment that says what an agent should do with it: read the record and decide, or ask, before running the action.\n- **The `list_actions` description** names the member. It is reworded to stay under the ceiling: `tools/list` is 39,507 bytes, the ceiling is 39,510 and is unchanged.\n- **The lint warning `action-visible-only-guard`.** When both conditions read record fields, its `path` is now the action's own path. It pointed at `visible` alone before.\n- **The docs page** on actions as tools says the same in one short paragraph.\n\nNo call is accepted or refused differently.\n\n## Why\n\n`run_action` does not check these conditions. The description said so once, for every action, but no row said that this particular action has one.\n\n## Verification\n\n- A new test calls the real `list_actions` tool over the real runtime bridge, with one action that has both conditions, one with plain booleans and one with none. It also checks that a field named only in the condition appears nowhere in the answer.\n- `@objectstack/mcp`: 91 files, 1,747 tests passed. The runtime tests around the action listing: 21 files, 348 passed. The lint rule: 13 passed. Type check passes for all three packages.\n\n<details><summary>Each change broken on disk, one at a time, then restored</summary>\n\n| Broken | Result |\n|---|---|\n| the member is not put on the row | 6 of 10 failed |\n| a boolean counts as a condition | 3 of 10 failed |\n| a blank string counts as a condition | 2 of 10 failed |\n| the envelope shape is ignored | 4 of 10 failed |\n| `disabled` is ignored | 4 of 10 failed |\n| the description does not name the member | 1 of 27 failed |\n| the warning's old `path` | 1 of 13 failed |\n\n</details>\n\nRepository gates: 106 are derived for this diff and 98 ran. 97 pass; `check-empty-changeset --correction-only` answers 1, which only says that this pull request is not a changeset correction. Eight were not measured here: six hit my own 90 s limit and two need packages I did not build. CI runs them.\n\n**Read first:** `displayOnlyConditionSlots` in `packages/runtime/src/action-execution.ts`; it decides what counts as a condition.\n\n**Two-minute check:** `pnpm --filter @objectstack/runtime exec vitest run src/action-display-only-condition-42024.test.ts` prints 10 passed (after a build).\n\n## Acceptance notes\n\n- **Changeset level is `patch`.** The changeset gate wants that with `Metadata-protocol: none`, as in the first part.\n- **No other slot belongs in the list.** `requiresFeature` and `requiresMembershipReach` are folded into `visible` when the action is parsed, so they show up as `visible`. `pressed` only changes how the button looks. `requiredPermissions` is checked by `run_action`.\n- **One limit of the wording.** On a cloud-managed environment, `run_action` does refuse an action whose `visible` names a feature the deployment withholds. That row also carries `unavailable`, which says so.\n- **Still open: the warning when metadata is saved.** The save check is given no list of the object's hooks, so it would warn about an object a hook already guards.\n- **Still open: any hook on the object silences the lint warning**, even one that has nothing to do with the field.\n- **Not checked:** a live agent reading the new member.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passes on the changed files, the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (English, except the four-line maintainer summary.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (The full build and lint are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->"
+}

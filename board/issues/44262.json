@@ -1,0 +1,37 @@
+{
+  "number": 44262,
+  "kind": "pull_request",
+  "title": "fix(verify): objectstack verify writes a real unit code into a field that holds one",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:17:01Z",
+  "updated_at": "2026-12-23T21:00:26Z",
+  "closed_at": "2026-12-23T21:00:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T21:00:24Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44262",
+  "body": "Fixes #44213\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用开发者对带计量单位的应用运行平台自检时，自检工具会往单位字段填真实的单位代码（如件、千克），不再因为自己编的假值判应用失败。\n- 为什么做：HotERP 因为这个问题把自检从流水线里拿掉了，行级权限的证明也跟着没了；所有按单位记数量的应用都会遇到。\n- 出错会怎样：只影响自检工具的报告，不影响线上数据，可以直接撤回。单位字段要求唯一时，删除行为、唯一性、引用值三项检查现在也能证明；某类单位可用的代码太少（例如计数单位只有三个）时，报告会写明“可选值太少，无法证明”，不算失败。必填的人员字段、按状态才必填的字段另开卡处理。\n- 要你做什么：无。\n\n## What changes\n\n`objectstack verify` wrote `verify-sample` into every text field. The engine admits only a unit code in two kinds of them (ADR-0158 U5): a field declaring `unitMode: 'code'`, and the field a quantity names in `unitField`.\n\n- **`derive.ts`, the sample.** Both kinds take a standard code from the spec's own table: `H87` with no dimension, a unit of the declared `unitDimension` otherwise. The dimension is read from the whole field map, so declaration order does not matter.\n- **Two dimensions for one field.** No standard code is a unit of both. A required field (the code field, or a quantity pointing at it) blocks the object, and the reason names both dimensions. When all are optional they are skipped together, since a quantity beside a blank code is refused. The spec refuses this declaration at parse; only an unparsed app (`strict: false`) reaches it.\n- **Fixture rows.** `fixtureUnitCodes`, read by the shared `fixtureBody`, gives a unique unit code distinct codes of its own dimension, and keeps an optional unit code beside the required quantity that points at it.\n- **`delete-behavior.ts`** keeps its own `fixtureBody` (its plain `-n` and its date steps differ from the shared one) and takes unit codes from `fixtureUnitCodes`. Before, it wrote `H87-2` into a unique unit code, and dropped an optional unit code beside a required quantity, so the create was refused.\n- **`unique-scope.ts`** reads a field's codes from the whole object, so a field that only a quantity's pointer makes a unit code no longer gets `verify-sample-u15`. Each value is a code no record of the object holds yet. A door takes three values, so a field with fewer than three codes per door is `not-derivable`, with the file's \"value space is too small\" reason: `count`, `area`, `volume` and `time` through both doors. Six mass codes are exactly enough for one organization; on a multi-organization boot the across probes are then `not-run`, with that reason.\n- **`reference-shape.ts`** moves a unique unit code to another code instead of `H87-1`. Its proofs held before only because the shape check answers first.\n- **The RLS probe.** It overwrites the first field whose assert says `text`. Over a unit code the engine would refuse that write whatever the access rule does, and the refusal would count as the rule holding. The assert of such a field now says `unit-code`, so the probe takes another field or reports that there is none.\n- **`verify.ts`, the verdict.** `ERR_UNIT_CODE_REQUIRED` is now `needs-fixture`. One case still reaches it: a `readonly` unit code field, which only the app may fill, beside a writable quantity. The other three unit refusals stay `create-failed`: they judge a code that is there, and the tool offers only standard codes of the declared dimension, so the app put it there.\n\nRead first: `unitCodeFields`, `fixtureUnitCodes` and the `unit` branch in `deriveCrudCases` (`derive.ts`), then `valueSource` and `freeCode` (`unique-scope.ts`), then `isBlankUnitAnswer` (`verify.ts`).\n\n## Why\n\nA verifier that fails an app over a value it made up gets removed from CI, and takes the row-level-security proof with it.\n\n## Tests\n\n- `verify.unit-code.test.ts` (new) boots the real stack: both kinds of field are refused with free text and verified with the derived code, and the RLS probe leaves them alone. The delete behaviour, unique scope and reference shape families each run on objects of their own there, unique scope also with two organizations. For reference shape the shape check is relaxed, so a unit refusal would show.\n- `derive.test.ts` covers both kinds, all seven dimensions, order, conflict, unique fields and the optional code. `verify.create-refusal-verdict.test.ts` pins all four unit refusals.\n- With only the three family files put back to the first round's head, 6 of the 67 cases in these three files fail. With all five source files put back to `main`, 24 of 67 fail. With the fix all 67 pass.\n- Every other value is unchanged: the existing suites of the three families pass unedited. A one-off comparison of each family at `main` and here, over 20 field types and no unit code, recorded the same writes (17, 163 and 26).\n- The other suites that write derived records pass too: 174 cases in 12 files of this package, and dogfood's `derive-topology` (10).\n\n## Acceptance notes\n\n- The delete behaviour family counts its codes with one counter over all objects, so an app with many references to an object whose unique unit code has few codes repeats one, and those fields read \"inconclusive\". Nothing fails.\n- An object with both a unique unit code and other unique fields shares its codes between their probes. When they run out, the report says so.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/verify exec vitest run src/verify.unit-code.test.ts`, which should show 10 passed.\n\nNOT MEASURED: `check:dual-build-cjs-loads`, reason: it needs a full build. `check-plugin-teardown-shape --self-test`, reason: shallow clone. CI runs them.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files, and CI runs `pnpm lint`.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary, which is in Chinese by the fleet's rule.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, apart from the full build and suite, which CI runs.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1XNFPt7WLCqzbdjgj\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj -->"
+}

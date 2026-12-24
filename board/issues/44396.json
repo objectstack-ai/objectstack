@@ -1,0 +1,37 @@
+{
+  "number": 44396,
+  "kind": "pull_request",
+  "title": "fix(runtime): a related record several rows share reaches a hook, action or job body on every row",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T00:17:12Z",
+  "updated_at": "2026-12-24T01:45:07Z",
+  "closed_at": "2026-12-24T01:45:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T01:45:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44396",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoHMPQWgPMqbYcAU34VvgUWK)_\n\nFixes #44371\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：脚本一次读多行、几行指向同一个仓库、物料或客户时，每一行都能读到它；以前只有第一行有，后面的行悄悄变空，库存、价格和合计会算错且不报错。\n- 为什么做：HotERP 的后台作业按仓库读补货点时碰到，属于平台缺少能力的专题。\n- 出错会怎样：只影响数据进入脚本的那一步；一次读上万行、又带出很大的关联记录时，占用内存比以前多，超限会明确报错；能直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `safeJsonStringify` (`packages/runtime/src/sandbox/quickjs-runner.ts`) drops an object only when it is **its own ancestor**. It kept one set for the whole value, so it dropped every object it met twice: rows read with `expand` share one parent object, and every row after the first lost it.\n- An object that appears twice without a cycle is written in both places.\n- One bound stays: a **class instance found under another class instance** (what a timer handle or a socket links to) is still written once. The next section has the numbers behind it.\n- The comment above the function now says what the code does. `EncodedJson` moved above it, because it stood between the comment and the function.\n\nEvery value that enters a hook, an action or a job goes through this one function, on both threads, so there is no second edit.\n\n## Size: why \"ancestor only\" is not enough on its own\n\nBytes written for live host objects (Node 22):\n\n| Value | Before | Ancestor check alone | This PR |\n|:--|--:|--:|--:|\n| One `setTimeout` handle | 170 | 262 | 170 |\n| A timer in a list of 1,000 | 93,585 | 187,092 | 93,585 |\n| An HTTP request object | 2,276 | 5,282 | 2,276 |\n| 20 client requests of one agent | 28,646 | 927,468 | 43,219 |\n| 40 client requests of one agent | 56,926 | 3,706,128 | 86,839 |\n| 80 client requests of one agent | 113,486 | 14,817,048 (133 ms) | 174,079 (3 ms) |\n\nThe ancestor check alone grows with the square of the requests. Each request in the last three rows is held by a plain array, so each is written, which is the growth over \"before\".\n\n**What a record is on the shipped drivers.** A plain object on all of them: read in the client source for better-sqlite3, `pg`, `mysql2`, `@libsql/client`, sql.js and `mongodb`. Not measured on a live MySQL or MongoDB. A cell can be a class instance (a 64-bit `Long` from MongoDB), and a cell held by a plain row is written in every row.\n\n**What rows now cost.** An action that reads N rows sharing one parent, at the default 32 MB:\n\n| Rows | Parent of 10 fields | Parent of 40 fields | Rows with their parent, before |\n|--:|--:|--:|--:|\n| 1,000 | 53 ms | 71 ms | 1 of 1,000 |\n| 5,000 | 173 ms | 786 ms | 1 of 5,000 |\n| 10,000 | 256 ms | 891 ms | 1 of 10,000 |\n| 20,000 | 545 ms | refused: out of memory | 1 of 20,000 |\n\nThis is what the same rows cost when each has a parent of its own. A body that read 20,000 such rows and never looked at the parent ran before and is now refused with `failed to marshal host value: InternalError: out of memory`; it can select fewer fields in `expand`, or declare a larger `memoryMb`.\n\n## Tests\n\nNew `shared-related-record.integration.test.ts`: a real engine on SQLite; a hook, an action and a job each read three rows that share one parent with `expand`. The job runs on its real worker thread.\n\n`quickjs-runner.test.ts` gains: the card's smallest case; a true cycle; a shared bigint, date, null-prototype row, class-instance cell and class-instance row; linked host objects and a real timer list; one object under three action parameters, and one returned twice. The existing #2674 timer and bigint cases are unchanged and pass.\n\n- Before the fix: 7 of the 8 new cases fail; each of the three bodies reads `1:Main*2 2:missing 3:missing`. The eighth pins the bound, and fails when the bound is taken out (575,413 characters against a limit of 2,000).\n- On `36e4f79e`: both files, 85 passed. On the commit before it, which differs in one test's size: `src/sandbox` and `app-plugin.jobs.test.ts`, 60 files, 727 passed, 2 skipped. `typecheck` passes.\n\nNOT MEASURED: the rest of the package's suite, reason: it did not finish in 20 minutes here, so it is left to CI.\n\n## Acceptance notes\n\n- Known limit, stated on the function: any class instance found under another class instance is written once, whether or not it is a live host object.\n\n## Verification\n\nRead `safeJsonStringify` first; the risk is the one line that tests `hostObjects`.\n\n`pnpm --filter @objectstack/runtime exec vitest run src/sandbox/shared-related-record.integration.test.ts` prints 3 passed.\n"
+}

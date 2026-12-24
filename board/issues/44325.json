@@ -1,0 +1,37 @@
+{
+  "number": 44325,
+  "kind": "pull_request",
+  "title": "fix(plugin-chatbot,i18n): a date bound in an answer's filter, such as the start of this quarter, reads in words",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T20:03:06Z",
+  "updated_at": "2026-12-23T21:01:27Z",
+  "closed_at": "2026-12-23T21:01:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T21:01:25Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44325",
+  "body": "Fixes #44206\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：点开聊天答案的「计算方式」，「本季度到今天」现在显示成「预计成交日期 介于 本季度初 – 今天」，不再出现代码词；本月、本年、上季度、下季度等的开头和结尾也一样，十一种语言都有文字。\n- 为什么做：问「本季度至今」这类问题很常见，业务用户看不懂起点那个代码词；这是把筛选说明写成人话的最后一步。\n- 出错会怎样：最多是说明文字不够顺，数字和权限都没有改动，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nIn the \"How this was computed\" block, a bound that is a fixed date token now reads in words. `useDateWords().bound` in `AnswerSource.tsx` is the one place that words a bound, so the filter of a metric answer, the filter of an object query, `$between` and a metric answer's date window all follow.\n\n| Filter | Before | Now |\n|:---|:---|:---|\n| `{ close_date: { $gte: \"{quarter_start}\", $lte: \"{today}\" } }` | Close Date Between {quarter_start} – Today | Close Date Between Start of this quarter – Today |\n| the same, zh | 预计成交日期 介于 {quarter_start} – 今天 | 预计成交日期 介于 本季度初 – 今天 |\n| `{ close_date: { $gte: \"{year_start}\", $lt: \"{next_quarter_start}\" } }` | Close Date Greater than or equal {year_start} / AND Close Date Less than {next_quarter_start} | Close Date Greater than or equal Start of this year / AND Close Date Less than Start of next quarter |\n\n- New group `dashboard.filters.bound` in the eleven packs, right after `dashboard.filters.range`: 26 keys. They are the start and end of this, last and next week, month, quarter and year, plus `tomorrow` and `now`. With `{today}` and `{yesterday}`, which already had words, that is every fixed token the spec lists. Each phrase is a whole string per locale.\n- `{current_quarter_start}` and `{quarter_start}` are one token and share one key.\n- A parameterised token (`{7_days_ago}`) and an unknown one stay as sent.\n- Casing: a phrase starts with a capital, as `Today` and `This quarter` do on the same line.\n- In Chinese the week's bounds are 「本周第一天」 and 「本周最后一天」, because 「本周末」 means \"this weekend\".\n- The keys are spelled out at the call site, so `check:i18n-keys` checks each one and its English fallback.\n\n## Why\n\n\"This quarter so far\" is an everyday question, and its explanation still showed a machine token where the period starts.\n\n## Tests\n\n- `@object-ui/plugin-chatbot` and `@object-ui/i18n` suites: 224 files, 3304 passed, 13 skipped. Type check of both packages, with their test programs, and eslint on the changed files: exit 0.\n- New `dashboard-bound-labels-44206.test.ts` derives the keys from `DATE_MACRO_TOKENS`: every pack has words for each token and no other key, and no two tokens share a phrase.\n- `ChatbotEnhanced.answerSource-dataset-33734.test.tsx`: quarter, month and year to date for a metric answer and an object query, and the same bounds as `$between` and as a date window, all in en and zh; six controls that stay as sent; and every fixed token without a locale provider. Expectations from #44200 that pinned the token now pin the words.\n\n| Taken out | Failing cases, of 142 in the two files and the key parity test |\n|:---|:---|\n| `AnswerSource.tsx` of `main` | 14 |\n| that and the packs of `main` | 36 |\n| one key in one pack (`ko`) | 3 |\n| the check that a token is one the spec knows | 1 |\n\nSize, from a Console build of this branch with `main` merged:\n\n| Gate | Reading | Ceiling |\n|:---|:---|:---|\n| eager closure | 1411.7 KB gzipped | 1692.0 KB |\n| eager English catalogue | 74.2 KB gzipped | 78.7 KB |\n\nThe new group itself is about 0.9 KB raw and 0.2 KB gzipped of the English catalogue. `en` is still the only eager catalogue.\n\n<details><summary>Derived gates</summary>\n\n`dispatch-gates.mjs --commands` lists 45 commands. All 45 ran to a verdict on the pushed head; 44 ended 0, `pnpm --dir ui exec vitest run scripts/` (5276 passed) among them. `check-empty-changeset.mjs --correction-only` ended 1: it answers only for a PR that edits an existing changeset. The same script without the flag ended 0. Run as well, all exit 0: `check:eager-closure`, `check:eager-locale-catalogues`, `check:i18n-keys`, `check:i18n-drift`, `check:new-line-citations`.\n\n</details>\n\n## Screenshots\n\n16 pictures at device scale 2, light theme: before and after, en and zh-CN, 1440 and 390 wide, for a metric answer and for an object query. They are in the project files, `seat-39410-12-22/44206/`, named `BEFORE_OR_AFTER-KIND-LOCALE-WIDTH.png`. Only the text in the Filter row changes, and nothing overflows at 390.\n\nThis was a harness, not the running app: a throwaway page on the console's dev server with the real chat component, stylesheet and locale packs, and hand-written tool answers. No server and no model ran. \"Before\" is the same page with the source and packs of `main`. The page is not in the diff.\n\n## NOT MEASURED\n\n- The whole Console against a live server, and what a model sends. Reason: only the drawing of a served answer changes.\n- The nine languages other than English and Chinese were not read by a native speaker.\n- CI on this head: not read.\n\n## Acceptance notes\n\n- `chatbotQuota.turnCreditExhausted` stays in the packs. Its reader is gone since #44236, but the repository declares the removal of a pack key as `Clause-②: no (narrowing)` with an ADR-0087 disposition (`.changeset/retire-long-text-tab-add.md`). That does not fit this PR's widening line, so it needs a change of its own: #44327.\n- `plugin-chatbot.mdx` is not touched. Its sentence \"In both kinds of block a date token that names a preset (`{today}`) reads in that preset's words\" is still true and now says less than the block does.\n- Some languages would inflect the phrase after an operator (Russian after \"Между\"). The packs word a bound as a label, as they already do for \"Сегодня\".\n\n## Verification\n\nRead first: `boundWords` and `useDateWords` in `AnswerSource.tsx`.\n\nTwo minutes: `cd ui && pnpm exec vitest run packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.answerSource-dataset-33734.test.tsx packages/i18n/src/__tests__/dashboard-bound-labels-44206.test.ts`; both files pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg -->"
+}

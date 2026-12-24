@@ -1,0 +1,37 @@
+{
+  "number": 44331,
+  "kind": "pull_request",
+  "title": "feat(ui): a record offers New task and New note in the search panel, with the single keys E, T and N",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T20:15:47Z",
+  "updated_at": "2026-12-23T22:58:01Z",
+  "closed_at": "2026-12-23T22:57:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T22:57:59Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44331",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Fd4HsCcTmZFhCbvR4V1aJA)_\n\nFixes #43809\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：看着一条记录时，搜索面板里多了「新建任务」和「新建备忘」，打开的表单已经关联好这条记录。还可以直接按单键：E 编辑，T 新建任务，N 新建备忘。按键写在面板对应的行尾，也列在按「?」打开的快捷键表里。\n- **为什么做**：打完电话顺手记一条、约一件事，是记录页上最常做的事，现在按一个键就开始写。\n- **出错会怎样**：在输入框里打字、开着弹窗、正在编辑时，这几个键只打字，不触发操作。没有权限新建任务的人看不到这一行，按 T 也没反应。不改数据，不改权限。\n- **要你做什么**：不用做什么。这是三步里的最后一步。想让某个对象有「新建任务」「新建备忘」，在它的 `relatedLists` 里写上 `sys_task`、`sys_note`。\n\n## What changes\n\n- **New task and New note.** Offered after Edit on an object whose `relatedLists` names `sys_task` or `sys_note`, for a user who may create one. They are the \"+ New\" of the record's own task and note lists: same verdict, same handler, so the form opens with the record linked and locked, whether or not the list's tab is on screen.\n- **E, T and N.** `RecordPageShortcuts` runs what the record reports under those names. `useRecordActionKeys` (`@object-ui/components`) reuses `keyEventOwnedByTarget`, the guard of `J` / `K`, and adds: no open dialog, no key repeat, no composition. No key during an inline edit or in the edit state.\n- **The topmost record.** `chrome/recordScopes.ts` replaces `palettePageActions.ts`: each record view holds its own store, and one opened in a drawer or a pane is above the page. The panel's group, the chip and the keys all follow the top one.\n- **Hints.** A row whose key works shows it, not on a phone. The `?` sheet lists the keys under \"This record\", only while they work.\n- **A record page the app declares** reads only the objects it binds, so it did not know `sys_task` and `sys_note`. `readPageObjectScope` now asks for them when the record's object lists them, in the presence read it already makes; the route does not wait for them.\n- **The QA checklist** item on keyboard shortcuts said that `N` is neither listed nor bound. Revision 10 holds that to an object list with no record open, and names the record's keys.\n\nNew public names in `@object-ui/components` (hence `Clause-②: yes`): the hook `useRecordActionKeys` and the type `RecordActionKey`. `@object-ui/i18n` gains four keys in every pack.\n\n## Behaviour to know about\n\n- **\"An object whose records can carry one\"** is read as: its `relatedLists` names the object. A task or a note can point at any record, so without that declaration there is nothing to tell an object that uses them from one that does not.\n- The rows and the Chinese sheet say 「新建备忘」, the object's own label, where the card's picture has 「新建备注」.\n- The panel over a list with a record in its drawer lists that record first, then \"Current view\". Before, a record in a drawer listed nothing.\n\n## Screenshots\n\nLight theme, Chinese, from the running showcase app, with `sys_task` and `sys_note` added to the project object's `relatedLists` for the run only. Files are in the seat's project folder, `objectstack-seat-os-steve/card-43809/shots/`, handed to the reviewer.\n\n| State | 1280 px | 390 px |\n|---|---|---|\n| Panel on a project record | `pr3-record-1280.png` | `pr3-record-390.png` |\n| The same in Arabic | `pr3-record-ar-1280.png` | |\n| 「任务」 typed | `pr3-typed-1280.png` | |\n| Panel over a list with a record in the drawer | `pr3-drawer-1280.png` | |\n| The form `T` opens | `pr3-T-form-1280.png` | |\n| The `?` sheet | `pr3-sheet-1280.png` | |\n\n## Acceptance (Playwright, showcase app, a project record, 1280 px unless said)\n\nThe card's own example is a deal; the showcase has none, so the readings were taken on a project.\n\n- `T` opens the task form with the project linked and read-only; `N` the note form; `E` the edit form.\n- With the served permission changed in the browser to refuse creating tasks: no New task row, and `T` does nothing.\n- `e`, `t`, `n` typed in an inline field are typed; with the inline edit open and the focus on the page, `t` does nothing. With the delete dialog or the `?` sheet open, nothing happens.\n- With a drawer over the list, the chip names the drawer's record, and `T` links that record.\n- 390 px: the same rows, no key hints.\n- No page errors.\n\n## Verification\n\nHead `4b18db620`, with `main` merged at `f2a3ef3ca`. The merges took no conflict, and the change itself is the one accepted at `83941aa1f`.\n\n- At `4b18db620`: 288 ui test files (the palette, the record view, the object scope, the record top bar and all of i18n), 3,605 tests passed, 13 skipped.\n- One merge of `main` earlier, 566 ui test files: every one that reads source files, and those named above. 9,201 tests passed, 17 skipped. The Console's eager closure was 1414.1 KB of 1692.0 KB.\n- The same change before that: 914 ui test files, 13,335 passed, 30 skipped. The browser readings and the screenshots are from then too.\n- `type-check` of `i18n` and `app-shell` exits 0, of `components` one merge earlier; eslint on the changed files, 0 errors.\n- Before the last two merges of `main`: the ui `scripts/` suite, 5,276 passed, 2 skipped; `@object-ui/components` whole package 5,284 passed, 24 skipped.\n- Two new test files: `RecordPageShortcuts-43809` (12 tests, over the real related-list bridge, palette and shortcuts dialog) and `appObjectScope.recordPointers-43809` (2). The record page harness covers the wiring.\n- `dispatch-gates --commands`, before the last two merges of `main`: 53 derived, 52 exit 0 (47 before the checklist text, 6 for it). `check-empty-changeset --correction-only` exits 1 and does not apply: this change corrects no changeset.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; lint passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` untouched.\n- [x] 7. No hand edits to generated references, changelogs or release notes.\n- [x] 8. Title, body and comments are in English (the maintainer summary is in Chinese by rule).\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSdyLTjaMrX2LQvxGp)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSdyLTjaMrX2LQvxGp -->"
+}

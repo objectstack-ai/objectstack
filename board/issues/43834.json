@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T07:33:24Z",
-  "updated_at": "2026-12-23T08:25:31Z",
+  "updated_at": "2026-12-23T23:11:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43834",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-23): 「第 2 项列表带出关联字段 同意」, then, after a feasibility study, an independent review and a risk assessment, 「立这 6 张卡」\nReader: the `domain:ui` lane that built the card before this one, in its own PR: both change `ListView.tsx`.\nBlocked-by: #43830\nDedupe: titles searched, closed included: 关联字段, related field column, lookup column list, dotted column, nested projection expand, narrow expand → no card for a related field as a list column. Near: #20802 (closed: the related filter, served), #14282, #7532 and #7589 (closed: dotted names refused at the doors), #42686 and #43151 (open: expand cost of a record page's related lists).\nGrading: area:ux · Feature · priority:p2 (the grade is the director's; the maintainer named none)\n\n## 维护者速读\n列表的筛选里可以选关联字段，例如只看客户行业是科技的商机，条件能随视图保存。后端已经支持，这张卡做界面。选「不是科技」时没有客户的商机不会出现，界面要讲清楚，并提供「没有客户」的选项。\n\n## Reading (`origin/main` and a hosted environment, 2026-12-23)\n- The data door serves `{ \"crm_account\": { \"industry\": \"technology\" } }`, as the caller, in one statement (`packages/objectql/src/relation-semi-join.ts`). The client can already put it on the wire (`ui/packages/core/src/utils/filter-converter.ts`).\n- An author's own condition of this kind shows as a locked chip; a reader cannot make one (`ui/packages/plugin-list/src/conditions/conditionModel.ts`).\n- 107 deals: \"is technology\" → 19, \"is not technology\" → 39. The other 49 match neither: old demo rows whose customer value is not a record id, so nothing resolves. A deal with no customer behaves the same way: an empty relation is never selected, whatever the operator (`relation-semi-join.ts`).\n- Where the engine cannot use one statement, for example when the related object has an `afterFind` hook, it reads at most 1000 related ids and refuses above that. Drivers without the `readableIdsLeaf` capability refuse the condition outright.\n- A condition on a related field that no longer exists answers 400, and the list does not open.\n- Local, 200,000 deals and 20,000 customers: 3.4 ms with an index on the related field, 10.4 ms without; a \"contains\" that matches everything 113–146 ms.\n\n## Ask\n1. The filter's field list offers the same related fields as 「添加列」, labelled 「所属客户 › 行业」, with the operators and value picker of the related field's type. A related column's menu has 「按这一列筛选」.\n2. The condition is saved with the view, reopens as an editable condition, and an author's nested condition reads the same way.\n3. For \"is not\", \"does not contain\" and \"is empty\", the panel says that records with no customer are left out, and offers 「没有所属客户」 as a condition of its own.\n4. A refusal at the 1000 limit is a sentence that says what to narrow, with the filter still editable.\n5. A condition whose related field no longer exists is marked and can be removed, and the list opens without it, saying so.\n6. No related fields are offered where the driver cannot serve them.\n\n## Acceptance (lane-run, readings in the PR body)\n- Playwright: filter deals by 「所属客户 › 行业 是 科技」, save, reload; the rows, the count and the editable condition are all there.\n- \"Is not\", \"is empty\" and 「没有所属客户」 each have a case with counted rows, and the note is on screen.\n- As an ordinary member, a customer the member cannot read never brings its deal into the result, and a field the member cannot read is not offered.\n- A related object with an `afterFind` hook and more than 1000 matches shows the sentence of Ask 4.\n- Select all matching with this filter, then a bulk edit: exactly the filtered records change.\n- Deleting the related field leaves a list that opens.\n\n## 总监席自己加的（不是维护者原话）\n- 「没有客户」的说明和选项、字段失效后的处理来自风险评估，是总监席提的。\n- 排在第 2 张之后，是为了避免两张卡同时改列表的核心文件。"

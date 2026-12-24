@@ -1,0 +1,35 @@
+{
+  "number": 44408,
+  "kind": "pull_request",
+  "title": "feat(service-automation)!: a pull refuses when its deletedField is gone, and writes rows of its job's organization only",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T00:34:28Z",
+  "updated_at": "2026-12-24T01:11:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44408",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgErTUSueEgPsEYQy9LsGCzC)_\n\nRefs #32062\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\n\n## 维护者速读\n\n- 用户能看到的变化一:外部数据源里表示「已删除」的那一列如果没了(被改名或删掉),同步现在会停下来报错,并说明是哪一列、怎么处理。以前同步照样显示「完成」,却把已经删除的行又显示成有效。\n- `rest` 接口分不清「列没了」和「这次没有已删除的行」,所以照旧同步,但运行记录会写明没看到这个字段,以及这次有几行的「已删除」标记被去掉。\n- 用户能看到的变化二:多组织部署里,同步任务的组织就是它写入的组织。映射给出别的组织时,那一行会被拒绝并列在运行记录里。\n- 出错会怎样:只影响同步任务,可以直接撤回。\n- 请看一眼下面的「Decision for review」。\n\n## What changes\n\n**1. A `deletedField` that is gone (ADR-0153 D3, D6).** A pull reads which rows the source deleted from this field. When the source no longer had it, every row read as not deleted, and the pull cleared `_sync_deleted_at` on each row it read.\n\n- Where the source can tell, the pull fails with `source_column_missing` before it writes, as it does for a mapped field: a `datasourceSource` whose remote table lacks the column, and an `openapi` connector whose document declares the record without the field.\n- A `rest` connector cannot tell. It clears marks as before. A run in which no record carried the field records `deletes: unjudged, deletedField not seen`.\n- `sys_sync_run` gains `cleared_deleted_count`: how many marks the run cleared, on every pull.\n\n**2. The organization a pull writes into (ADR-0153 D8).** The job's organization is the one it writes into. Under `isolated`, where a mapping gives another organization, that row is refused with the row code `ORGANIZATION_MISMATCH` and listed with the other refused rows; the rest are written. In such a deployment a pull names its organization: one that names none is refused whole, `job_organization_missing`. `single` has no such rule. The code is one new row in the error-code ledger.\n\n## Decision for review\n\n- **A `rest` connector clears the marks and says so.** Many sources send the flag on deleted records only, so \"no record carries it\" is an ordinary run there. The other choice is to clear nothing until a record carries the field: safe when the field is lost, but on such a source a row that came back would stay marked. `jobs.mdx` gives the advice: send the flag on every record, `false` included, or declare the field in an `openapi` document.\n- **One job for each organization.** The other choice, one job that writes each row into the organization the mapping gives, is what ADR-0153 D8 rules out.\n\n## Limits\n\n- An `openapi` document that leaves the record's shape open (a `$ref`, `allOf`, `additionalProperties`) is treated as a `rest` connector is.\n- On a plugin driver that cannot say which columns the table has, a column that is empty on every row read cannot be told from a gone one: the pull goes on, the run records it and one warning names the field.\n- Marks cleared before this change come back with one full pull once the field is back; the changeset says how to find them.\n\n## Tests\n\n`service-automation`: the whole suite, 5340 passed; the pull tests run on a real SQLite engine. `spec`: the migration and error-code ledger files, 304 passed. Typecheck clean.\n\n| Guard off | Failed tests |\n|---|---|\n| the OpenAPI document is asked for `deletedField` | 1 |\n| the remote table is asked for `deletedField` | 5 |\n| the run says that no record carried the field | 3 |\n| the run stores how many marks it cleared | 1 |\n| the organization rule, `datasourceSource` | 3 |\n| the organization rule, `connectorSource` | 2 |\n| a pull names its organization | 5 |\n\n## Verification\n\n`tsc` clean. The 105 gates run here of those `dispatch-gates` selects exit 0 on this head. `check:fetch-history` and `check:pm-dispatch-gates` are left to CI, with the self-tests of the gate scripts: on this machine the first fails on `main` too and the second does not end in time.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZ2nH3mY2SgWerVda6\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZ2nH3mY2SgWerVda6 -->\n"
+}

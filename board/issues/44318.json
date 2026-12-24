@@ -1,0 +1,33 @@
+{
+  "number": 44318,
+  "kind": "issue",
+  "title": "`os build` prints an information finding with the warning sign and counts it as a warning",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T19:49:36Z",
+  "updated_at": "2026-12-23T20:19:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44318",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziEfngCumavyjoT2Eo\n\nFiling gate: ① product defect (an information line is printed as a warning) · Source: fleet · developer finding on card #43746, confirmed in the reviews of PR #44301; older than that PR\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:cli · Type: Bug\nIf-never-done: customer-visible — an app author reads \"warning\" in `os build` for a line that asks nothing of them, and `os validate` prints the same line as information.\nWho benefits: app authors who run `os build`.\nReader: the seat that takes `area:ux`; first step: `printAuthoringAdvisories` in `packages/cli/src/utils/format.ts`.\nDedupe: searched `printAuthoringAdvisories` and `os build info notice printed as warning` (is:issue, open and closed): #11529, #11642 and #18780 are about lists cut short and are closed; no card on this.\n\n## What happens\n\n`reach:` `os build` on an app that draws any `info` finding, for example an approval step with `resolveAs` on an approver that is not of type `expression` (`packages/lint/src/validate-approval-approvers.ts`). Read in the code, not run.\n\n- `os build` calls `printAuthoringAdvisories`, which prints every finding with `printWarning`, so with the `⚠` sign, whatever its `severity`. The line that counts them says \"author-time warning(s)\".\n- `os init` prints its list through the same function.\n- `os validate` prints an `info` finding under `ℹ` in blue and leaves it out of what `--strict` fails on.\n\nNo exit code is wrong. Only the sign and the count are.\n\n## Done when\n\n- `os build` and `os init` print an `info` finding with the information sign, as `os validate` does.\n- The count line does not call an information finding a warning.\n- A test holds one `info` and one `warning` finding in the same list."
+}

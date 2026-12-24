@@ -1,0 +1,32 @@
+{
+  "number": 44460,
+  "kind": "issue",
+  "title": "A chart split by customer leaves out one of two customers with the same name, and a pie slice opens the other one's records",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:12:37Z",
+  "updated_at": "2026-12-24T02:12:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44460",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① product defect, measured in the running CRM app by the developer of #44356 (report 8017111471) · Source: fleet\nType: Bug · area:ux · Grade: p2\nIf-never-done: customer-visible — a chart split by customer leaves out one of two customers with the same name, and nothing says so.\nreach: a dashboard or report chart by customer, product or person, when two of them have the same name.\nDedupe: `chart same name series`, `pie slice drill wrong record`, `seriesBy same label`, open and closed: only #44356, which covers the cross-tab and the two-level summary and leaves charts out.\nReader: the seat that takes this area's report and dashboard cards; first act is the Re-check once #44356 is merged.\n\n## 维护者速读\n- 是什么：按客户分组的图表，遇到两个同名客户，只画出其中一个，另一个的金额直接不见了；饼图两块都画出来，但点第二块打开的是第一个客户的记录。\n- 影响：看图的人得到错的数字，而且没有任何提示。交叉表的同类问题由 #44356 修。\n- 要你做什么：无。\n\n## What happens\nSeven deals, two customers both called 华东商贸有限公司, one other. Grand total 588,000.\n- A bar chart split by customer (two dimensions on a dashboard, `seriesBy` in a report) draws one series for both customers. 120,000 and 200,000 are missing.\n- A one-dimension pie draws both slices. A click on the second opens the first customer's records.\n\nPictures: `before-dashboard-charts-1440-light-zh.png` and `before-report-chart-split-1440-light-zh.png` in `/mnt/project-files/seat-39410-12-22/em-build3/44356/`.\n\n## Cause\n`buildChartSeries`, `pivotSeriesBuckets` and `findChartSeriesRow` in `ui/packages/core/src/utils/chart-series.ts` key by the label. The stored values are in the answer (`drillRawRows`).\n\n## Expected\nTwo records stay two series, two categories and two slices, and a click opens the records of the one that was clicked. Take the keys from `datasetBucketRows` of #44356. The label stays what is drawn.\n\n## Re-check\nTwo customers of one name with deals in different stages: the drawn values add up to the total, and each slice, bar and legend entry opens its own customer's records.\n\nSize: M.\nBlocked-by: #44356"
+}

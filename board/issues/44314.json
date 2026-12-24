@@ -1,0 +1,35 @@
+{
+  "number": 44314,
+  "kind": "issue",
+  "title": "After a sample data load is cut off half way, loading it again leaves parents with a wrong total, although the error tells the person to load it again",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T19:47:00Z",
+  "updated_at": "2026-12-24T00:35:37Z",
+  "closed_at": "2026-12-23T23:53:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44314",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/metadata-protocol/src/seed-loader.ts`, the replay of rows that are already there; reach: a gallery install or a reseed on a remote database) · Source: fleet (os-dev of #44126)\nGrade (proposed): area:package · Bug · wrong totals on sample records after a lost connection, and the way out that the error names does not repair them → priority:p3\nRelated: #44126\nIf-never-done: wrong-data — orders show a total that is not the sum of their lines, with no sign of it, until somebody edits a line\n\n## Problem\n\nAn app with 120 orders and 240 order lines was loaded, and the connection was cut when the 240th line was stored. The lines were in the database. The total of 20 of the 120 orders was not written, because a batch writes the totals of its parents after its rows.\n\nLoading the sample data again is what the loader's own error asks for. It finds every line already there and unchanged, writes nothing, and so recomputes nothing: the same 20 orders still have a wrong total.\n\nMeasured on 2026-12-23 with the real remote driver on an in-process SQLite client, on `main` 854e8cb68. Neither pull request of #44126 changes it: 20 before, 20 after.\n\n## Expected\n\nAfter a load that was cut off, loading the sample data again ends with every total equal to the sum of its lines. A second load of a set that is complete does no more work than it does today.\n\n## Re-check\n\nLoad an app whose parents have a roll-up, cut the connection in the last batch of the children, load again, and compare each parent's stored total with the sum of its children.\n\n**Dedupe words:** seed roll-up stale, summariesStale reseed, interrupted sample load total\n\nSize: S.\nReader: the seat that takes area:package cards."
+}

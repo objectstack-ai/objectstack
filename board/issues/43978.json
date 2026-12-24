@@ -2,8 +2,8 @@
   "number": 43978,
   "kind": "issue",
   "title": "A rating field retyped to number keeps its integer column: MySQL stores 3.5 as 4, PostgreSQL refuses it, and os migrate plan says in sync",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T11:32:30Z",
-  "updated_at": "2026-12-23T14:47:08Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T01:30:52Z",
+  "closed_at": "2026-12-24T01:27:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43978",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n\nFiling gate: ① product defect with a reproduction · Source: fleet (leftover of #43343, measured after PR #43884 merged)\nType: Bug · area:data · Grade (suggested): p1 — Severe, data wrong × builders: a value a user enters is stored rounded with a success answer, and the decimal cannot be recovered. Of the databases measured, only MySQL loses the value; on PostgreSQL alone this would be Broken.\nIf-never-done: wrong-data — on MySQL every decimal written to the field is rounded with a 201 answer.\nreach: public HTTP doors, measured. `PUT /meta/object/:name?force=true`, then `POST /data/:object` and `POST /analytics/dataset/query`, on a running app-todo.\nDedupe: 11 issue searches, closed cards included (retyped field keeps its column, widen_date_to_datetime, manual_column_type_change, MySQL rounds decimal integer column, and others): no open card. Nearest: #32590 (closed, p0), the same gap for `date` → `datetime`; its fix covers that pair only.\n\n## 维护者速读\n- 是什么：把字段类型从「评分」改成「数字」后，数据库里那一列仍是整数。\n- 为什么：发布时没有把整数列改成数字列，`os migrate plan` 也查不出来，还显示「已同步」。\n- 影响谁：改过这类字段的客户。用 MySQL 时，填 3.5 会被悄悄存成 4，小数找不回来；用 PostgreSQL 时，3.5 存不进去，报表按 3.5 筛选会报内部错误。\n- 要你做什么：无。\n\n## What happens\n\nMeasured on main 8890abbb, which contains PR #43884, on a running app-todo with MySQL 8.0.46 and with PostgreSQL 16.16. An object with a `rating` field `stars` was published, and three records rated 3, 4 and 5 were created. Then `stars` was retyped to `number`. The save first answers `409 DESTRUCTIVE_CHANGE` (\"existing values may not convert cleanly\"), and `?force=true` accepts it. After that:\n\n| Step | MySQL | PostgreSQL |\n|:--|:--|:--|\n| the served field type | `number` | `number` |\n| create a record with `stars: 3.5` | **201, stored and answered as 4** | 400 \"stars is not a whole number its database column can store. Send a smaller whole number…\" |\n| list filter `stars > 3.5` | right for what is stored | right |\n| report filter `stars > 3.5` | right for what is stored | **500 `DATABASE_ERROR`** |\n| report filter `stars > 3` (control) | right | right |\n| `os migrate plan` | \"Physical schema is in sync with metadata — nothing to migrate.\" | the same |\n\nA second run, at the engine and driver level on the same commit, agrees and adds:\n\n- An update rounds too: 4.4 is stored as 4 on MySQL and refused with the same 400 on PostgreSQL.\n- On PostgreSQL the report also answers 500 for a dataset filter, a measure filter and an access rule.\n- The column is still `int` / `integer` after the sync. A `number` field created as one gets `decimal` / `numeric` and keeps 3.5.\n- `detectManagedDrift` returns nothing for `stars`. In the same call it reports a `date` field retyped to `datetime`, so the detector was running.\n- SQLite is right throughout.\n\nThe 409 does not cover this. It warns about the existing values, and those are all fine. The values written afterwards are the ones lost.\n\n## Cause\n\nThe additive sync never changes an existing column. `schema-drift.ts` has a check for a `datetime` field over a `date` column (#32590), and publishing applies that widening. It has no check for a number field over an integer column, so nothing changes the column and nothing reports it.\n\n## Done when\n\n- After a `rating` field is retyped to `number` and published, 3.5 is stored and read back as 3.5 on MySQL and PostgreSQL, and the ratings already stored are unchanged.\n- `os migrate plan` lists an object already in this state, and `os migrate apply` repairs it.\n- A report filtered by `> 3.5` on that field answers on PostgreSQL. With the column widened, the report's SQL needs no change.\n- `currency` and `percent` take the same column kind as `number`: retyping a `rating` to either is measured and gives the same result.\n- Pinned on a live MySQL and a live PostgreSQL.\n\n## Not measured\n\n- `rating` → `currency` or `percent`, MariaDB, Turso, SQL Server and Oracle.\n- A package upgrade that retypes the field (from reading, it goes through the same additive sync), and an object defined in project files.\n- How long the widening locks a large table. #32590 and #32883 are the place to look for how the `date` → `datetime` widening handles it.\n- Values already rounded on MySQL cannot be restored by any fix."

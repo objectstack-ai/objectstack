@@ -1,0 +1,32 @@
+{
+  "number": 44414,
+  "kind": "issue",
+  "title": "A save or an install that ends a flow's bare address does not name the flow or the address that is left",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:40:06Z",
+  "updated_at": "2026-12-24T01:18:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44414",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw\n\nFiling gate: ① product gap · Source: fleet (zone osw-package-c, while reviewing the repair of #44079) · `reach:` every save or install of a flow whose name a package of another namespace already holds\nGrade (proposed): area:package · Bug · an administrator is not told that callers have to change an address → priority:p3\nRelated: #44079\nIf-never-done: customer-visible — an outside system that calls the bare address is refused from then on, and the person who made the change does not learn of it from the answer\n\n## Problem\n\nTwo packages of different namespaces may each hold a flow of one name. From then on the bare address names neither (ADR-0150 D5) and each flow is called at its namespace address. The save or install that brings the second flow answers `200` and says nothing about it. This holds for ordinary packages too.\n\n## Expected\n\nThe answer of the save and of the install names the flow whose bare address stops answering, says whether it takes calls from outside, and gives the address that is left. Studio and the install page show it. Whether this is a line in the existing `warnings` or advisories of these answers is the first thing to measure.\n\nNot asked for: a refusal, or a bare address that keeps an owner.\n\nSize: S to M.\nBusiness reason: a change that moves an address says so.\nDedupe: REST search, is:issue, open and closed: `save install flow bare address stops warning`, `inbound hook address shared name`, first titles read. None on this."
+}

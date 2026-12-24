@@ -2,8 +2,8 @@
   "number": 44155,
   "kind": "issue",
   "title": "A job body freezes the whole server while it computes: 35 s of computation, 35 s with no request answered",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:workflow",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T15:14:02Z",
-  "updated_at": "2026-12-23T19:39:43Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T20:31:39Z",
+  "closed_at": "2026-12-23T20:30:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44155",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n\nFiling gate: ① · Source: fleet · reach: named producer (HotERP planning and costing jobs; any packaged job with a long body)\nGrade: area:workflow · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**Measured** on the published 19.0.0 packages. A body run with a job's limits (`timeoutMs` above 30 s, `memoryMb` 256) through `QuickJSScriptRunner` in the server's process, while a 50 ms timer in the same process records the longest gap:\n\n| Body | Took | Longest gap with nothing else served |\n|---|---|---|\n| pure computation, 35 s | 35.1 s, finished correctly | 35.0 s |\n| requirements planning, 30,000 items and 90,000 bill lines | 3.4 s, correct | 2.8 s |\n\nExpected: a body that is allowed to run for minutes does not stop other users' requests, or its computing time per slice is bounded and the docs say so. Actual: the sandbox runs on the main thread, so nothing else runs until the body awaits.\n\n**Limits of the reading.** The body ran through the action runner with job limits, on in-memory SQLite, not through a scheduled run, because the job runner factory is not exported.\n\n**Who is hurt.** Every user of a self-hosted server while a nightly or hourly job computes; health checks can time out as well.\n\n**Possible directions.** Run job bodies in a worker thread, or yield to the event loop from the interrupt handler. Until then, a sentence in the job docs.\n\nProbe: project file `/mnt/project-files/stock-app/probe-job.mjs`.\n\n**Acts on it.** An area:workflow developer.\n\nDedupe: searched issues, closed included, for \"QuickJS worker thread\", \"sandbox event loop blocked\", \"job worker process blocks event loop\": none about this."

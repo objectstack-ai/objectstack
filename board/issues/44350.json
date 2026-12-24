@@ -1,0 +1,33 @@
+{
+  "number": 44350,
+  "kind": "issue",
+  "title": "Studio's menu drawer on a phone has rows of 32 px, every other phone menu has 44",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T21:30:19Z",
+  "updated_at": "2026-12-23T22:17:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44350",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzg15unYSJgNmDfPFLv\n\nFiling gate: ① product defect, measured in the running app · Source: fleet · developer finding on card #43785 (PR #44258), confirmed in its review 8006858256; older than that PR\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — on a phone the rows of Studio's menu are smaller to tap than the rows of every other menu, and smaller than the labels above them.\nWho benefits: people who open Studio on a phone.\nReader: the seat that takes `area:ux`; first step: `StudioMenu.tsx` in `ui/packages/app-shell/src`, which passes no phone class to its rows.\nDedupe: searched `Studio menu drawer phone 44px` and `Studio phone drawer rows` (is:issue, open and closed): #43785 sets the desktop height and leaves the phone as it is; #29075 (closed) is an audit of page navigation. No card on this.\nRelated: #43785\n\n## What happens\n\n`reach:` Studio at 375 px wide, open the menu drawer. Its rows are 32 px high under group labels of 44 px. The menu rows of an app, of the workbench and of Setup are 44 px on a phone. Measured on `main` and on the head of PR #44258.\n\n## Done when\n\n- Below 768 px a row of Studio's menu drawer is 44 px high, as in the other phone menus.\n- From 768 px up nothing moves: the row stays at the 28 px of #43785.\n- A browser test reads the height at a phone width."
+}

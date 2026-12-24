@@ -1,0 +1,31 @@
+{
+  "number": 44309,
+  "kind": "issue",
+  "title": "Roll-up summary: an update that cannot move the total still runs the aggregate and writes the parent",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T19:34:36Z",
+  "updated_at": "2026-12-23T20:18:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44309",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Performance · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**Today** on 19.0.0, and on main by reading. An update of one child row runs every roll-up of its parent and writes the parent, whatever the patch holds. `engine-update.ts` calls `recomputeSummaries` (`packages/objectql/src/engine-summaries-and-expansion.ts`), which picks parents by the child's foreign key and does not look at what changed.\n\n**Measured by HotERP** (PostgreSQL 16, 100,000 child rows). Writing the delivered quantity on 500 order lines whose parent sums `amount` takes 8.6 to 9.2 s with the summary field, and 4.5 to 5.0 s without it. The sum never changes.\n\n**Asked.** An update recomputes a roll-up only when what is stored, after hooks and computed fields, changes the foreign key, the summed field or a field that the roll-up's filter reads. Insert and delete stay as they are.\n\n**Near at hand.** `summaryPatchCanMove` (`packages/objectql/src/summary-batch-accumulation.ts`) already answers this question for a predicate update's fold. Points to settle in the build:\n- a summed field that is itself computed from the patched one;\n- a filter that cannot be read, which must recompute, as that function already says;\n- a stored total that is already stale: today any child update repairs it. Say what does so afterwards.\n\n**Who is helped.** Every app with document lines and a total: posting, delivery and status changes on lines.\n\n**If never done.** HotERP writes the total in a hook in place of a declared summary, and other apps will copy that.\n\n**Acceptance.** 500 line updates that cannot move the total cost the same with and without the summary, within 10 percent. Updates of the amount, the parent key and a filter field still move it, on by-id and predicate updates and in a batch.\n\n**Acts on it.** An area:data developer. Order: #44239 and #44023 hold the two engine files now.\n\nDedupe: searched issues, closed included, for \"roll-up summary recompute unchanged field\", \"summary recompute child update\", \"rollup skip unchanged\". #33795 (closed) made it one aggregate per batch; #34821 (closed) is the fold of predicate updates. Neither covers a single update that moves nothing."
+}

@@ -1,0 +1,35 @@
+{
+  "number": 44126,
+  "kind": "issue",
+  "title": "Installing an app with sample data takes minutes: 619 rows took 5 min 50 s on a hosted environment, the last 2 min 30 s only to set the owner",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T13:59:25Z",
+  "updated_at": "2026-12-23T23:01:56Z",
+  "closed_at": "2026-12-23T22:58:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44126",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ① defect, measured · Source: director's staging trial of the scenario gallery, 2026-12-23\nReader: the lane that owns the install door (`packages/cloud-connection`) and the seed loader (`packages/metadata-protocol`).\nRelated: #35134 (gallery apps are installed exactly this way), #30324 (the owner rule for sample rows; its result stays), #44113\nDedupe: searched open and closed in objectstack and cloud: `sample data load slow`, `seed load minutes rows`, `install takes minutes`, `SEED_OWNER_STAMP_BATCH`. cloud#3053 and cloud#4563 are about page reads, not this write.\nGrading: bug · priority:p2 (the grade is the director's)\nIf-never-done: the first thing a person sees when trying a gallery app is a dialog that says 安装中 for six minutes.\n\n## 维护者速读\n从应用市场安装带示例数据的应用太慢：619 行数据用了近 6 分钟，窗口一直显示「安装中」。其中 2 分半只是把负责人再改一遍。目标是一分钟内装完。\n\n## Reading (staging, platform 19, database on Turso, 2026-12-23)\nThe app is `docs/qa/scenarios/builds/order_to_cash.json` with its card's 619 seed rows, installed from the marketplace page as an unmanaged copy with 包含示例数据 ticked. Times are the rows' own `created_at` and `updated_at` (UTC).\n\n| step | from | to | time |\n|---|---|---|---|\n| insert, 8 objects | 13:45:58 | 13:49:15 | 3 min 17 s |\n| owner stamp, 8 objects | 13:49:15 | 13:51:45 | 2 min 30 s |\n\n- During the insert, 240 order lines took about 75 s, 95 invoices 25 s and 72 payments 42 s. Order lines and payments roll up into their parent.\n- During the stamp, the same order lines took about 60 s and the 120 orders another 60 s, although only `owner_id` and `created_by` change.\n- All rows were readable from 13:49, two and a half minutes before the dialog said it was done.\n- The totals were right at the end: orders 546,400, open balance 124,240, the same as the package.\n\n## Where\n- `packages/cloud-connection/src/marketplace-install-local-plugin.ts`, `runInlineSeed`: `loadStored(...)`, then `stampLoadOwner(...)`.\n- `packages/cloud-connection/src/marketplace-install-local-seed-owner.ts`, `stampSeedOwner`: `engine.update(..., { multi: true })` in batches of 50 (`SEED_OWNER_STAMP_BATCH`), which touches every row a second time.\n\nNOT MEASURED: which part of each step is database round trips and which is recomputing the parents' totals. Measure that first.\n\n## Suggested change\n1. Write the owner with the insert, so there is no second pass. The rule of #30324 stays: the same rows get the same owner and creator, and a row that names its own keeps it.\n2. During a seed load, compute each parent's totals once at the end of an object, not for every child row.\n\nThe implementer decides after the measurement. Loading in the background after the install answers is a different design; do not start it here without asking.\n\n## Acceptance\n1. The same package on a hosted environment with a remote database installs in 60 s or less, both readings in the pull request. If the measurement shows that this is out of reach, say what is reached and why.\n2. Owner and creator of every row, and the totals above, are unchanged.\n3. A test counts the writes of a load with parents and children, and fails if a second pass over the rows comes back."
+}

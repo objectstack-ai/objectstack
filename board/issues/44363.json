@@ -1,0 +1,32 @@
+{
+  "number": 44363,
+  "kind": "issue",
+  "title": "The audit trail of a dashboard, app or book that two packages hold is a dead end, and the door takes no package",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T22:05:36Z",
+  "updated_at": "2026-12-23T22:20:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44363",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `packages/rest/src/meta-item-history-routes.ts` audit handler; reach: HTTP `GET /api/v1/meta/:type/:name/audit`, the door behind Studio's audit/history-trail read) · Source: fleet (found by the build of PR #44288, card #44063)\nGrade (proposed): area:package · Bug · a person who opens the audit trail of an item that two packages hold gets a refusal with no way past it → priority:p3\nRelated: #44063 (PR #44288), #43742, #43568\nIf-never-done: customer-visible — the audit trail of such an item opens to an error, and unlike history/diff there is no package selector to escape it\n\n## Problem\n\nTwo packages hold a `dashboard`, `app` or `book` of one name. `GET /meta/:type/:name/audit` reads the item's current document first (the same first read that history and diff use), and that read is ambiguous for a two-holder name, so the door answers 409. Unlike `history` and `diff`, the audit door takes no `?package=` selector, so the caller cannot name a holder to get past it.\n\nFound on 2026-12-23 while building #44063 (PR #44288). #44063 fixed history and diff by threading `?package=` to that first read and treating a precise-qualifier miss as \"no current document\"; the audit door was left untouched there, on purpose, because it needs a selector of its own first.\n\n## Expected\n\nThe audit trail of an item answers for the package that is named. The door accepts `?package=` (as history and diff do), threads it to the current-document read, and with no package named and two holders goes on answering 409.\n\n## Done when\n\n- `audit?package=A` of a dashboard/app/book two packages hold answers for A only; `?package=B` for B; neither call without `package` picks one by itself.\n- A dogfood (or route) test holds it.\n- In Studio, the audit/history-trail page of each opens.\n\n**Dedupe words:** audit door current read two packages 409, meta audit package selector, fetchCurrentMetaDocument audit dead end\n\nSize: S.\nReader: the seat that takes area:package cards."
+}

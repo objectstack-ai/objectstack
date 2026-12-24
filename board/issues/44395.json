@@ -1,0 +1,37 @@
+{
+  "number": 44395,
+  "kind": "pull_request",
+  "title": "feat(core,runtime,plugin-security,spec)!: what an app's job writes is judged as app automation",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "protocol:system",
+    "protocol:ui",
+    "security",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T00:10:04Z",
+  "updated_at": "2026-12-24T02:16:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44395",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsCGe9eCdqVdMLisXNxrwR4f)_\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — no published skill teaches what a job may write; `content/docs/automation/jobs.mdx` and `content/docs/permissions/system-context.mdx` carry the rule and are updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：应用里写的定时任务，和应用的按钮动作、钩子、流程遵守同一套写入规则：岗位分配、权限集分配、邀请和成员不能由它直接改，只增不改的台账也不能由它改或删。\n- 为什么做：这条规则早已定下，现在把定时任务也列进去，应用里的自动化代码只有一套写入规则。\n- 出错会怎样：定时任务里有这类操作的应用会受影响，那次运行被拒绝，并在任务历史里记为失败；写在任务脚本里的，保存时就报错。已经打包的应用要先改好、重新打包，再升级。普通业务数据的定时任务不受影响，改动可以直接撤回。\n- 要你做什么：这是一次收紧，席位审核和契约复审通过后，请在 GitHub 上批准。\n\n## What changes\n\nA scheduled job follows the same write rules as the app's other code: an action body, and a hook or a flow that runs as system. The rules hold for every write of a job's `body` and of its `pull`, and for every write a `handler` makes with the `executionContext` it is handed, run by the clock or started by hand.\n\n- **One constructor.** `appAuthoredSystemContext` in `@objectstack/core` builds the system context of app-authored code. The hook, action and job starts all use it, and a job's context carries the kind `job`.\n- **At run time.** A job's write to `sys_user_position`, `sys_user_permission_set`, `sys_invitation` or `sys_member`, and its update, delete, transfer, restore or purge of an object declared `managedBy: 'append-only'`, answers `403 PERMISSION_DENIED`. A `body` or `handler` run is recorded `failed` with the reason. A `pull` into one of these objects is refused before the source is read (`failed`); a refused write that a pulled row sets off refuses that row, and the run is recorded `degraded`.\n- **When saved.** `JobSchema` refuses a sandboxed `body` that names a write to one of those four objects, with one issue per object at `body.source`: at `os validate`, `defineStack`, `defineJob` and wherever an artifact is parsed.\n- **What to do instead** is in the changeset and in the new section of `content/docs/automation/jobs.mdx`: a flow with `runAs: 'user'` for a grant, the organization endpoints for invitations and members, `ctx.email.send` and `ctx.activity.append` from a job body.\n\nRead first: `packages/core/src/security/app-automation-elevation.ts` (the constructor and the list of kinds), `packages/runtime/src/job-execution-context.ts` (the job's one builder), `packages/spec/src/system/job.zod.ts` (the save-time check; this is the narrowing).\n\n## Why\n\nThe rule for app automation is already decided. This lists a scheduled job among the code it covers, so an app developer has one set of write rules to learn.\n\n## Tests\n\n- Real path: the job binder and job adapter, ObjectQL with the SQL driver, the security plugin and the sandbox. A job `body` and a job `handler`, each by the clock and by `trigger`, get the same refusals as an action, a hook and a flow. A job that writes ordinary records is the control.\n- A `pull`, from the automation service through the import runner to the engine and the security plugin: a refused write that a pulled row sets off is refused as the job's, that row with it, and the pull goes on. It was shown red with a context that carries no kind.\n- The new checks, at run time and when saved, were each shown red with the rule taken out and green with it in.\n- A source census in `packages/core` lists every place that builds this context or starts app code, with a reason per row, and fails on an unlisted one. It was shown red with three scratch builders. A second check keeps the sandbox's body kinds and the constructor's kinds equal.\n- The suites of core, objectql, plugin-security and runtime, the spec areas touched, and the job tests in cloud-connection, cli and dogfood passed on the branch before `main` was merged in. After the merge the full plugin-security suite, the runtime job, action, hook and sandbox files, the repo-level pins of core, runtime and spec, the census, the real-path file, the action tests, the spec job and identity tests, `check:generated` and the runtime typecheck were run and pass. After the contract review's text changes, the census, the spec job, identity and migration tests, the two pull integration files and the derived gates were run again and pass.\n\n## Acceptance notes\n\n- An artifact already built with such a job body is refused when it is parsed, as one with such an action or hook body is. Fix the job and rebuild before upgrading.\n- A `handler` is handed the raw engine as `ql`, with its `executionContext` beside it, so pass that as each `ql` call's `context`. A handler that adds a `userId` to it is judged by that user's organization.\n- An insert into an append-only object still lands, with one notice at `warn`, as for the app's other code.\n- Unchanged: reads, a job's writes to every other object, the job run history, and the audit and activity rows of a job's ordinary write.\n- NOT MEASURED locally, left to CI: `check:dual-build-cjs-loads` (needs packages that were not built), `check-plugin-teardown-shape --self-test` (shallow clone), and `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests` (over 300 s).\n\n## Verification\n\n`pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/app-automation-identity-write-refusal.integration.test.ts`\n\nExpected: 131 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSgH7S65K8PZ3yJ6Jg\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcSgH7S65K8PZ3yJ6Jg -->"
+}

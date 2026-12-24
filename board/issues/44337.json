@@ -1,0 +1,35 @@
+{
+  "number": 44337,
+  "kind": "issue",
+  "title": "Loading sample data stores rows twice when a hook that runs after the insert throws and the database cannot roll back",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T20:43:58Z",
+  "updated_at": "2026-12-24T01:27:22Z",
+  "closed_at": "2026-12-24T01:26:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44337",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/core/src/utils/bulk-write.ts` `bulkWrite` and its caller `flushPendingInserts` in `packages/metadata-protocol/src/seed-loader.ts`; reach: a gallery install or a reseed of an app with an `afterInsert` hook, on a remote Turso database) · Source: fleet (os-dev of #44126)\nGrade (proposed): area:package · Bug · sample records stored twice after an error in the app's own hook → priority:p3\nRelated: #44126, #22782\nIf-never-done: wrong-data — the sample data of the app has every row of the batch twice, and the totals over them count double\n\n## Problem\n\nThe loader inserts the rows of an object in one batch. An `afterInsert` hook of the app that throws runs when the rows are already stored. Where the driver has a transaction the insert is rolled back. A remote Turso database has none here, so the rows stay.\n\nThe batch is then taken for refused, and the fallback inserts its rows again one by one. Reproduced on 2026-12-23 with the real loader and engine on a driver without transactions: the two seed rows A and B ended as A, B, A, B, with 2 errors.\n\nA row whose object has a unique index on its key is refused the second time, so it takes rows without one. `main` does this; #44304 (owner written with the insert) does not change it, and its own second insert cannot do it.\n\n## Expected\n\nA row that is stored is never inserted again by the fallback. The load reports the hook's error, once for each row it is about.\n\n## Re-check\n\nAn app with an `afterInsert` hook that throws and two seed rows of an object without a unique index, on a driver without transactions: two rows are stored, not four. With a driver that rolls back: none, as today. A batch refused for one bad row still stores the good ones.\n\n**Dedupe words:** bulkWrite degradation, afterInsert throws, duplicate seed rows, insertMany fallback\n\nSize: S.\nReader: the seat that takes area:package cards."
+}

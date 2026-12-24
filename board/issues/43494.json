@@ -24,11 +24,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T21:46:25Z",
-  "updated_at": "2026-12-23T17:32:24Z",
+  "updated_at": "2026-12-24T00:25:52Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43494",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8FAsZRwqo5Ma1szcTE\n\nFiling gate: ① finding, class c · Source: fleet (contract review and os-dev report on PR #43229, card #42113)\nType: Bug · area:build · Grade: p3 (the skill teaches the guard in PR #43229; only a text without it fails)\nIf-never-done: customer-visible — a hook that validates and publishes makes ordinary list reads fail with `No such key: limit`.\nreach: named producer: the skill's read-event paragraph, which from PR #43229 on invites such conditions on a named object. Measured with the real lint and the real hook wrapper: `record.ast.limit > 1000` on `beforeFind` has no finding, and a read with no limit answers `HookConditionError`.\nDedupe: `record.ast.limit read hook condition \"No such key\"`, open and closed: #42113 only.\nReader: the seat that next works the hook condition lint.\n\n## 维护者速读\n- 是什么：只在读取时运行的钩子，条件里直接比较「本次读取要几行」；没写行数的普通读取会因此整个失败，而发布时不提醒。\n- 影响：写钩子的人和 AI；受害的是打开列表的用户。\n- 要你做什么：无。\n\n## What happens\n`record.ast` and `record.options` are the read's request, a sparse object. A member that was not set is absent, not null, so a bare comparison and a `!= null` test both fault. `has(record.ast.limit) && …` is safe.\n\n## Acceptance\n`os validate`, `os build` and publish report an unguarded read of an optional request member in a condition on a read event, and name the `has(...)` form. A guarded condition has no finding. Pinned on a named object and on `object: '*'`."

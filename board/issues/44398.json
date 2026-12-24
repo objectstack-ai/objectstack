@@ -1,0 +1,32 @@
+{
+  "number": 44398,
+  "kind": "issue",
+  "title": "Documentation keeps \"Failed to load documentation\" after Retry reached the system again",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:18:56Z",
+  "updated_at": "2026-12-24T01:17:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44398",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (PR #44394, cards #44284 and #44285)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: seen in a running console with the starting answer put in front of the server; it takes a system that needs more than 60 seconds to wake.\nIf-never-done: customer-visible — a reader presses Retry, the notice goes away, and the page still says it failed until it is reloaded.\n\n## 维护者速读\n- 是什么：系统唤醒超过一分钟时，文档页会显示加载失败；点「重试」成功后，提示条消失了，文档页却还停在「加载失败」。\n- 影响：读者以为没恢复，要自己刷新页面才行。\n- 要你做什么：无。\n\n## What happens\n`ConnectionBanner`'s Retry sends the data and the metadata refresh pulses. The documentation loaders listen to neither: `ui/apps/console/src/pages/use-book-data.ts`, `ui/apps/console/src/pages/DocPage.tsx` (`setErrorMessage`, about line 168) and the contents reader beside them. So a load that failed stays failed. `DocPage.tsx:412` also writes \"Failed to load documentation\" in English in every language, although `DocsIndex.tsx:95` has the translated `help.loadDocsFailed`.\n\nRead at `main` 94840c9a701a.\n\n## Done when\n- After a successful Retry, a documentation page whose load had failed loads again by itself; one that had loaded is left as it is.\n- The failure title on `DocPage` is translated.\n\nDedupe: `\"Failed to load documentation\"` (is:issue), read 2026-12-24: nearest #44285 (Studio, in PR #44394). None covers this."
+}

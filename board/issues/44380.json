@@ -1,0 +1,37 @@
+{
+  "number": 44380,
+  "kind": "pull_request",
+  "title": "fix(verify): fill a required user, and a field required only in one state",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T23:16:10Z",
+  "updated_at": "2026-12-24T01:27:00Z",
+  "closed_at": "2026-12-24T01:26:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T01:26:58Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44380",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DCbCYxpR8jaeJASQjDQW5vL)_\n\nFixes #44232\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 做应用的人运行自带的验证命令时,凡是必须填「负责人」这类人员的表单,以前整个跳过、权限也没验;现在会照常写入并验证。\n- 为什么做:这种表单几乎每个应用都有,跳过后还让人提供一份根本无处可交的样例;这次补上,属于 AI 员工系列。\n- 出错会怎样:某个应用可能多出几条以前没跑过的检查结果;只影响验证命令,不碰应用数据,可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`objectstack verify` writes sample records to prove an app. It now fills two kinds of required field it used to leave empty.\n\n- **A required user** takes the user the record is written as: the dev admin in `os verify`. This covers a `user` field, one or several, and a `lookup` to `sys_user`. All seven proof families fill it.\n- **A field required only in one state** (`requiredWhen`) is filled when its condition holds on the sample. The engine's own function judges the condition. A lookup required that way has its target created first.\n- **When it cannot be filled**, the report names the field and the condition. This is the case for an image, or for a condition that reads the parent record.\n- **The report no longer asks for a fixture.** It says that the app refused the sample, and that you can write the record in a test of your own through `bootStack`. The verdict name `needs-fixture` stays.\n- **A text field with a `valueDomain`** gets `USD`, `US` or `UTC` instead of `verify-sample`.\n\nAn access-rule probe never runs on a row that names the probe's own user. The row names the admin, so an app rule that shows a record to its assignee or owner cannot decide the verdict.\n\n## Why\n\nAn object that requires a user was skipped, and so was every object that requires that one. Their access rules were not proven, and no switch or file could supply the record.\n\n## Tests\n\nThe real command on a small app of 12 objects, every family on:\n\n| Family | Before | After |\n|---|---|---|\n| CRUD | 1 verified, 5 needs-fixture, 6 skipped | 10 verified, 2 needs-fixture (both name field and condition) |\n| Access rules | 1 of 12 proven | 10 of 12 proven |\n| Reference shapes | 0 of 11 proven | 9 of 11 proven |\n| Delete behaviour | 0 proven | 1 proven |\n| Unique scope | 0 proven | 1 proven |\n| Parent write reach | 0 of 2 proven | 2 of 2 proven |\n\nThe five example apps, compared verdict by verdict (437 in all): one moved. A `showcase` dashboard widget went from inconclusive to proven. Nothing proven became unproven, and there were no failures before or after.\n\n- New tests: 78 pass in the two files. With the old source, 27 of them fail.\n- Each part was taken out on disk in turn, and the tests for it failed: the user's id, the probe persona named instead of the admin, the condition, the note, the value domain, parent write reach, dashboard windows, the second organization.\n- Controls: a create the app refuses with `403` still reads `create-failed`. A `400` for another reason reads `needs-fixture` and names no condition.\n- The whole `packages/verify` suite passes: 606 pass, 5 skipped (no database server here).\n\n## Acceptance notes\n\n- **An optional user field stays empty.** Filling it would change what every app's sample holds, for no new proof.\n- **`deriveCrudCases` answers differently, with the same types.** An object that requires a user is no longer `blocked`; its `relationalRefs` names `sys_user`. A caller outside this package must put a user's id under `sys_user` in the map it fills from. The changeset says so.\n- **Parent write reach signs its own create as the persona**, and a writer may only name a user it can read. That one create names the persona itself. The seeded records name the family's owner.\n- **A required and unique user field** still reads inconclusive where a check needs several records, because each run fills one user.\n- **`packages/cli/src/commands/verify.ts` is in the claim but not changed.** It holds no sentence that asks for a fixture. No page under `content/docs` states the old behaviour either.\n\n## Verification\n\nFirst files to read: `derive.ts` (pass 4 and `requiredWhenMissing`), then `rls.ts` (`establishProbeTargets`).\n\nTwo-minute check: `pnpm --filter @objectstack/verify exec vitest run src/derive.test.ts src/verify.required-user-field-44232.test.ts`. Expect 78 passed.\n\n<details><summary>Other local runs</summary>\n\n- Type check passes for `@objectstack/verify` and `@objectstack/cli`. eslint passes on the changed files.\n- The four `dogfood` test files that use verify's families pass: 35 tests.\n- 74 repository gates derived for this diff: 69 run, 5 left to CI because each ran past a 240-second limit. Of the 69, one answers \"not applicable\": the changeset-correction question.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the full `pnpm lint` is left to CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done, except the full `pnpm lint` and full test run, which are left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxBkCoaTRthzDr8jzs\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs -->\n"
+}

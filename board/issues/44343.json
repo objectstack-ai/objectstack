@@ -1,0 +1,31 @@
+{
+  "number": 44343,
+  "kind": "issue",
+  "title": "A read by name serves a row of no package beside two disabled packages, while the save refuses it as hidden",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T21:08:22Z",
+  "updated_at": "2026-12-23T21:18:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44343",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs\n\nFiling gate: ② QA finding with a named location · Source: fleet (os-dev report 8005679206 on #44182; L1 record 8006609890 on PR #44299 asked for the card) · Parent: objectstack-ai/cloud#5023\nGrade (proposed): area:ai · Bug · priority:p3\nIf-never-done: customer-visible — the page shows an item that a save then refuses as hidden, and the message asks to enable a package the person does not see\nRelated: #44156 (an `action` across two objects), #43523 (reads that answer by registration order), #42953, #44182\nDedupe: searched open issues for `two disabled packages row of no package read`, `disabled package read serves` and `disabledHoldersCustomizationRefusal`: the four above are the nearest, and none has two disabled packages.\n\n## Reach\nreach: measured by the #44182 developer in the fixture of `packages/objectql/src/disabled-package-draft-write-doors.test.ts` (real engine and registry), not committed.\n- State: a `view`, `position` or `translation` with a row of no package, beside rows of TWO disabled packages. No enabled package holds the name.\n- The read by name naming no package serves the row of no package.\n- The save naming no package refuses to write that row as hidden (on `main` since PR #44117), and the rollback does the same once PR #44299 lands.\n- With ONE disabled package, the read and the writes agree: the row is hidden.\n\n## Where\n`packages/metadata-protocol/src`: the writes ask `everyHolderDisabled` in `protocol-save.ts`. The read takes its address from `packagelessReadAddress`. Which of its branches lets two disabled holders through was not traced.\n\n## What\nMake the read answer as it does beside one disabled package: a disabled package is no holder (ADR-0150 D3), so the count of disabled packages must not change the answer. The writes stay as they are.\n\n## Done when\nFor each type a save is refused for, the read by name, the list and the save agree beside one and beside two disabled packages, pinned in the test file above.\n\nSize: S."
+}

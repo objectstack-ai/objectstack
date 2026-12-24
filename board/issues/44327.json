@@ -1,0 +1,33 @@
+{
+  "number": 44327,
+  "kind": "issue",
+  "title": "i18n: `chatbotQuota.turnCreditExhausted` has no reader and is still in the eleven console packs",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T20:05:56Z",
+  "updated_at": "2026-12-23T21:21:30Z",
+  "closed_at": "2026-12-23T21:21:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44327",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (PR #44236, card #44160; L1 record 8002851945)\nSuggested-grade: priority:p3 · Area: area:ai · Domain: domain:ui · Type: Task\nreach: read in the source on main bc1436575c9; no reader of the key outside the packs.\nIf-never-done: none for a user — eleven unused strings stay in the packs.\n\n## 维护者速读\n- 是什么：聊天里「AI 积分用完了」这句提示已经不再显示，但它的文字还留在十一种语言的文案文件里。\n- 影响：用户看不到任何变化，只是多了没用的文字。\n- 要你做什么：无。\n\n## Problem\nPR #44236 removed the only reader of `chatbotQuota.turnCreditExhausted` (`ui/packages/plugin-chatbot/src/chat/composerNotices.tsx`). The key is still in the eleven packs of `ui/packages/i18n/src/locales/`.\n\nIt was meant to leave with #44206. PR #44325 leaves it in: removing a published pack key is declared `Clause-②: no (narrowing)` with an `adr-0087: not-required` marker (`.changeset/retire-long-text-tab-add.md`), and that PR widens.\n\n## Change\nDelete the key from the eleven packs, with a changeset like the one named above. Any PR that already carries a narrowing of these packs can take it along.\n\n## Done when\n- No file names `turnCreditExhausted` outside changesets, and the key parity test passes.\n\nDedupe: `turnCreditExhausted` (is:issue), read 2026-12-23: only #44160 (closed) and #44206, which this card relieves."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 44375,
+  "kind": "pull_request",
+  "title": "fix(analytics): a report shows a unit's name instead of its code",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T23:09:05Z",
+  "updated_at": "2026-12-24T00:53:16Z",
+  "closed_at": "2026-12-24T00:53:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T00:53:12Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44375",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao2mffYWQq4C6hvPXh1hxs6Z)_\n\nFixes #44341\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 看报表、图表和仪表盘的人，按计量单位分组时看到的是单位名称（中文「件」、英文 piece），不再是 H87 这样的代码。\n- 这是计量单位专题的一步：列表、表单早已显示名称，只有报表还显示代码。\n- 读不到单位资料时退回显示代码，报表照常打开；按代码读取报表结果的外部程序要改读另一处，变更说明里写明了；可以直接撤回。\n- 无。\n\n## What changes\n\nA dataset dimension that holds a unit code is now labelled like a list, a form and a record page label it (ADR-0158):\n\n- a standard unit shows the platform's name in the reader's language;\n- an organization's own unit shows the label of its Unit of Measure record;\n- a retired unit, an unknown code and a unit the reader may not read keep the bare code;\n- a label that another unit the reader can see also carries shows the code beside it: `Box (BOX_12)` and `Box (BOX_24)`. \"Shared\" is judged over every unit the reader can see, without case or outer spaces, never over the rows of one answer.\n\nIt covers a `text` field with `unitMode: 'code'`, and a plain `text` field that a quantity on the same object names as its `unitField`. The work is one new arm in the dataset label step, so the table, the group headings, the export, a chart and a dashboard filter's choices all take it, and no renderer changes. Filters and drill-down still use the stored code.\n\n**A caller that reads dataset rows by the unit code gets the name from now on**: an app's own code, an API client, the MCP `query_dataset` tool. The code is in the same answer at `drillRawRows[i]`. The changeset says so. I checked the first-party readers of dataset answers (build probes, the MCP and REST doors, the dashboard, chart and report renderers, the data adapter), and none uses a unit column's row value as a code. HotCRM and HotSRM have no unit field, and HotERP makes no dataset query of its own.\n\n## Why\n\nA report showed `H87` where the list beside it showed `piece`.\n\nRead first:\n\n1. `packages/services/service-analytics/src/dimension-labels.ts`, `unitCodeLabels`: the shared-label rule, and every failure ending in bare codes.\n2. `packages/services/service-analytics/src/plugin.ts`, `assertLabelScopeRunnable`: the existing scope guards moved out of `fetchRecordLabels` unchanged, so that the units read passes the same ones.\n\n## Tests\n\n- `dimension-labels.test.ts`: two languages, an organization unit, a shared label, retired and unknown codes, the `unitField` pointer, drill, filter and totals by code, sort with a limit on one read of the units, a refused read, a failed read, a scope that cannot be resolved, and one code held by two organizations.\n- `record-unit-analytics.test.ts`: only the expected keys change (`KGM` to `kilogram`, `LBR` to `pound`).\n- Whole package at d83bbd63: 243 files, 6669 passed, 539 skipped, none failed. Type check passes.\n- Ablation: with the arm switched off (one anchor replaced, on disk), 11 of 76 tests in those two files fail. Restored to the HEAD blob, `git diff HEAD` empty.\n\n## Live check\n\nThe CRM example with a temporary, uncommitted fixture (one object with a unit field, one dataset, five rows, four organization units), asked over HTTP on a fresh database.\n\n| Reader | Before | After |\n|---|---|---|\n| Admin, English | BOX_12, BOX_24, DRUM, H87, PALLET | Box (BOX_12), Box (BOX_24), DRUM, Pallet (PALLET), piece |\n| Admin, Chinese | BOX_12, BOX_24, DRUM, H87, PALLET | Box (BOX_12), Box (BOX_24), DRUM, Pallet, 件 |\n| Member, English | as the admin | as the admin |\n| MCP `query_dataset` | codes | names, with the codes in `drillRawRows` |\n\nDRUM is retired, so it keeps its code. Pallet carries its code in English only, because the platform's standard unit \"pallet\" has the same name there. A filter by `BOX_24` answers the one row. \"Before\" is the same tree with the two source files at the merge base and the package rebuilt, not a second worktree.\n\nWhat a model does with the answer is NOT MEASURED: this container has no subscription login. The seat or the eval seat measures it.\n\nRead cost: one read of the units for each query that groups by a unit. In-memory SQLite, median: 0.79 ms at 50 units, 1.55 ms at 500, 10.23 ms at 5000.\n\n## Acceptance notes\n\n- The renderer groups a cross-tab and a two-level summary by the label, for every label kind. That is an older bug with its own card, #44356. Marking a shared unit label keeps units clear of it: a renderer probe over the marked labels gave the right cells, subtotals, exports and drill.\n- Known limits: one code with two different labels in two organizations (group posture) shows the bare code. The report builder's \"+ Filter\" box still takes the typed code.\n- Skipped on purpose: a reader with no access to the units is covered by a test with a refused read, not by the live check.\n\n## Verification\n\nIn two minutes: `pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/dimension-labels.test.ts`. Expect 53 passed.\n\nLocal gates at d83bbd63: 77 derived, 77 run, 0 not measured. 76 exit 0. `check-empty-changeset.mjs --correction-only` exits 1 by design here: it asks whether the change is only a changeset correction, and it is not.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. ESLint passes on the changed source files; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is in Chinese by the fleet's rule.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Not walked item by item.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwSZF6rR34AeXxbSsm\n"
+}

@@ -2,8 +2,8 @@
   "number": 44232,
   "kind": "issue",
   "title": "verify: the sample writer fills neither a required user field nor a field required in one state, so the row-level checks stay unproven",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:build",
     "domain:devx",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T17:30:25Z",
-  "updated_at": "2026-12-23T18:18:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T01:29:06Z",
+  "closed_at": "2026-12-24T01:26:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44232",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1XNFPt7WLCqzbdjgj\n\nFiling gate: ① named landing, `packages/verify/src/derive.ts` · Source: fleet (part two of #44213, split off as its triage audit 8001824016 advises)\nType: Bug · area:build · Grade: p2 proposed (triage sets it)\nIf-never-done: customer-visible — an app with a required user field runs `objectstack verify --rls` and nearly every row-level security check stays unproven, with no way to supply what is missing.\nreach: named consumer: HotERP on 19.0.0, 88 of 90 checks of `--rls` \"not proven\" (measured there, reported on #44213; not re-run here).\nDedupe: searched issues, open and closed: `verify fixture user requiredWhen` (65) and `\"objectstack verify\" \"not proven\"` (338), first titles read: only #44213, whose first part is in work.\nReader: the seat that takes area:build cards.\n\n## 维护者速读\n- 是什么：平台的自检命令会自动造样例记录，但不会填「必填的用户字段」和「某个状态下才必填的字段」，也没有办法由使用者提供样例。\n- 为什么：这些对象造不出记录，后面的权限检查就全部显示「未证明」。\n- 影响谁：用自检命令验证权限的应用开发者，HotERP 已经遇到。\n- 要你做什么：无。\n\n## What happens\nRead at `main` 2fab5b519: `synth()` in `packages/verify/src/derive.ts` has no arm for the `user` field type, so an object that requires one is `blocked` and everything that refers to it is blocked with it. A field required only by `requiredWhen` is not looked at, so its insert is refused and reads `needs-fixture`. The report tells the reader to supply a fixture, and no switch or file takes one.\n\n## Done when\n- A required `user` field gets the id of a user the run already has.\n- For a field required only in one state, the sample record is either valid or the report names the field and the condition.\n- The report no longer asks for a fixture it cannot take: either `verify` accepts one, or the sentence goes. A new switch or file format is public surface; if the developer thinks it is needed, that is a question to bring back first.\n\nFollows: #44213 (same file; start after its pull request has merged)."

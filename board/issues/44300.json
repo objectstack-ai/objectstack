@@ -1,0 +1,37 @@
+{
+  "number": 44300,
+  "kind": "pull_request",
+  "title": "fix(plugin-security): the upgrade notification lists only the access adjustments the upgrade changed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:20:43Z",
+  "updated_at": "2026-12-24T01:27:01Z",
+  "closed_at": "2026-12-24T01:26:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T01:26:58Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44300",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #44012\n\nClause-②: yes (widening)\nMetadata-protocol: none\nRuling-ref: 8000446908 「只在升级影响到时才提醒」 (narrows 7910347415 on #42571 for the notification)\n\n## 维护者速读\n- 用户能看到什么变化：应用升级后，管理员收到的通知只列这次升级真正影响到、还没处理的权限调整；升级没碰到的、已经点过「保持」的不再出现。没有升级、只是重启服务器，不再发「你的访问调整与应用自带的设置不同」。岗位的补充权限集显示名称，不再显示内部名字。\n- 为什么做：以前每次升级都把所有调整列一遍，要处理的那一条被埋在里面，管理员会习惯性忽略这条通知。\n- 出错会怎样：最坏是通知少列或多列一条，权限本身不受影响；已失效的限制和读不出来的调整始终会通知，服务器日志仍列全部。可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **One reading of what an upgrade left as it was, in `@objectstack/core`.** The marking that `GET /security/access-adjustment-findings` did for itself (each finding's `basedOn`, and `unchanged` from the install door's record) moves to `readAccessAdjustmentStanding`. The route calls it; its answer is the same.\n- **What is still owed** (`isOwedAccessAdjustment`, core). Not owed: a cell the upgrade left as it was, and a value in force on a row saved or kept on the installed version. Always owed: a lost tightening, a harmless orphan, an unreadable row, and whatever is not known (no `basedOn`, no record).\n- **The boot report's notification** (`access-upgrade-report.ts`) tells only what is owed: its lines, opening, payload and digest. With nothing left it sends none. The log still lists every adjustment.\n- **The no-upgrade notice is retired.** A restart without an upgrade has nothing to tell, so its three texts are removed in all 11 locales.\n- **The administrator guide** says that keeping a value also takes it out of the upgrade notification, and that the server log still lists it.\n- **A supplemental set is named by its label**, read from the catalog when the app's own manifest does not have the set.\n\n## Why\n\nThe report classified the stored rows against the installed version alone. After an upgrade nothing in that comparison tells a cell the app changed from one it never touched. The install door already records the difference, and only the route read it.\n\nThe rule is not a copy of the Upgrade Notices page's. The page drops every finding on a row written on the installed version. Saving one cell stamps the whole row, so that would also hide a tightening the app renamed away.\n\n## Tests\n\nRead at `6d30b9729`, unless a line says otherwise.\n\n- New cases in `access-upgrade-report.test.ts`: an upgrade that changes one of four adjusted cells gives one line, and the log keeps four; the digest does not move with an adjustment nothing is owed on; an upgrade that changes none tells nobody, `single` and walled; a kept row is not told; a lost tightening is told, also on a row stamped with the installed version; the unknown is told; a supplemental set is named by label. One in the wiring test, over the real plugin start, and three in core. Nine of them fail on the old report.\n- Changed cases, by the ruling: the two cases of #42587 that pinned the no-upgrade notice now pin that nobody is told and the log lists all; its control and the text test follow.\n- `@objectstack/plugin-security`, access-report, upgrade-report and translation tests: 413 passed. The whole package was run on this change before its rebase onto #44067's merge: 9771 passed, 52 skipped, 0 failed. Core findings tests: 31 passed. Runtime route tests: 14 passed. Type-check of the three packages, tests included: passed.\n- **Running app** (before the rebase; showcase, CRM installed as a package, four adjustments made in Setup, app fixture 4.2.0 changing one app value), inbox read after each restart:\n\n| Step | Before | After |\n|:--|:--|:--|\n| Restart at 4.1.0, no upgrade | not run | no notification |\n| Upgrade to 4.2.0, restart | 4 lines, one naming `position_crm_sales_manager_extra` | 1 line: CRM Sales User, Account × Export |\n| Keep that set, restart | not run | no new notification |\n\n**Gates.** The families `dispatch-gates.mjs` derives passed (80 commands). The slow ones (`adr-0087-registration --self-test`, `comment-mask-corpus`, `changeset-gate-self-tests`, `dts-closure`, `dual-build-cjs-loads`, `query-options-erasure`, `type-check-debt`) were read before the rebase, the rest at this head. `check-empty-changeset --correction-only` exits 1 here because no earlier changeset is corrected; the plain run passes.\n\n## Acceptance notes\n\n- An environment that already holds the long notification may get one shorter one after this change, since the digest is of what is told.\n- An app loaded from code, or upgraded before the install door kept the record, has nothing to compare with, so its adjustments are listed as before.\n- The Upgrade Notices page has the gap described under Why, for a lost tightening on a re-saved row. Not changed here; it needs its own card.\n\n## Verification\n\nRead first: `isOwedAccessAdjustment` in `packages/core/src/security/access-adjustment-findings.ts`, then `toldAccessUpgradeReport` in `access-upgrade-report.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-security exec vitest run src/access-upgrade-report.test.ts` passes. By hand: adjust two cells of an installed app, install a version that changes the app value of one, restart, and count the lines of the notification.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH85XDt2nxLUs2Xfq3s\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH85XDt2nxLUs2Xfq3s -->"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 44412,
+  "kind": "issue",
+  "title": "A page block accepts an events map and every check passes, but nothing in the console reads it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:37:02Z",
+  "updated_at": "2026-12-24T01:18:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44412",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ② declared but not enforced: a published page key that nothing reads; found by the developer of #44381 (report 8014587259), read again at main by the seat · Source: fleet\nType: Bug · area:build · Grade: p3\nIf-never-done: customer-visible — an author writes a click handler on a page block, every check passes, and clicking does nothing.\nreach: `events` on any page component. The published guide's own component example used it until PR #44406.\nDedupe: `PageComponent events`, `page component events`, `events handlers map`, open and closed: no card on this key.\nReader: the seat that takes area:build cards; first act is the Re-check, then the enforce-or-remove choice of ADR-0049.\n\n## 维护者速读\n- 是什么：页面区块可以写 `events`（比如点击后跳转），校验和保存都通过，但控制台从来不读它，点了没有反应。\n- 影响：照文档写点击动作的人和 AI 以为做好了，实际上没有效果。\n- 要你做什么：无。\n\n## What is there\n- `packages/spec/src/ui/page.zod.ts`: `events: z.record(z.string(), z.string()).optional().describe('Event handlers map')`.\n- `ui/packages/types/src/zod/base.zod.ts` says in its own comment that nothing reads `schema.events`. No renderer reads it (by reading, not by a run).\n- `content/docs/ui/pages.mdx`, the component table, still lists it as \"Event handlers (action expressions)\".\n\n## Expected\nThe key does what it says, or it is retired with a message that names what to write instead (`drillDown` on a chart, an action on `record:quick_actions`, a link). The guide follows. By the project's rule for an unread key with no producer, retiring is the likely answer.\n\n## Re-check\nSearch the page packages for a reader of a component's `events`; then save a page whose block carries `events.onClick` and click it: no warning at the save, no effect on the click.\n\nSize: S."
+}

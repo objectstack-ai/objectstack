@@ -1,0 +1,40 @@
+{
+  "number": 44328,
+  "kind": "pull_request",
+  "title": "fix(approvals)!: who decides on a request is a member of its organization",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T20:12:17Z",
+  "updated_at": "2026-12-24T00:53:17Z",
+  "closed_at": "2026-12-24T00:53:15Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-24T00:53:15Z",
+  "comments": 11,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44328",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsGsCFMxTNGrUDTcS8hLmkeM)_\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no published skill states who may read, decide or continue; `content/docs/automation/approvals.mdx` and `content/docs/automation/flows.mdx` carry the rule and are updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：审批、继续流程页面和查看组织通知，都只对该组织的现任成员开放；新审批只会派给现任成员。\n- 为什么做：让审批、流程和通知与数据访问用同一条规则，凭现任成员身份判断。\n- 出错会怎样：不是成员的审批人看不到该审批，管理员可以把它转派给别人；改动可以直接撤回，不改已有数据。\n- 要你做什么：这是一次收紧，契约复审通过后请在 GitHub 上批准，批准后合并。\n\n## What changes\n\nWho decides on a request is a member of its organization. The same rule now holds for who continues a paused run of an organization and who lists its notices through `GET /notifications` (ADR-0093 D8.1).\n\n- **One check** in `packages/core/src/security/organization-membership.ts`, over the request context alone and with no reads: a record of an organization is served to that organization's members, a record of none to anyone who is a member somewhere. System callers and platform administrators are not asked.\n- **Approvals**: every door asks it, with or without an active organization, and list, count, search and read agree. The data door on requests and their actions carries the same condition. The action link has no session, so it asks the member directory about the person it was sent to; anyone else is answered with the page of a request that is not there, on render and submit alike.\n- **Slates** are built from current members, in one directory read per batch, for every approver kind, the out-of-office delegate, the reassignment target and the SLA escalation target. A deployment that keeps no `sys_member` row at all leaves nobody out; an organization without members, in one that does, has nobody to route to. A slate on a request that names no organization is left as it was resolved, and each door asks whoever acts. A read that fails or is truncated empties no slate and is logged. A slot opened before a membership ended stays, and an administrator reassigns it.\n- **Runs**: resume and screen read ask it for the run's own organization, for the starter and for a `sys_automation_run` reader alike. The MCP resume tool does too. The run's organization is read through a new optional `IAutomationService.suspendedRunOrganization`; without it the doors admit only the system and a platform administrator.\n- **Notices**: `GET /notifications` lists and counts the notices of the caller's organizations and those that name none.\n\n## Why\n\nADR-0093 D8.1: under every tenancy posture, a person's access requires a current membership in the organization, judged on each request. These doors now ask it as the data doors do.\n\n## Verification\n\n- `approval-organization-membership.dogfood.test.ts`, one boot per posture (`single` and `isolated`), over the real doors, also with no active organization and with another one active: 26 of 26 pass.\n- `organization-membership-doors.dogfood.test.ts`: every approvals, inbox, resume and screen route of the two route ledgers, and the MCP tools, asked with a session, an API key bound to the organization, one bound to none, and an agent's OAuth token. A new route is red until it has a row. 5 of 5 pass.\n- New unit tests in core, plugin-approvals, runtime, service-automation and service-messaging.\n- Full suites on this branch: core 4496, plugin-approvals 3521, runtime 19923 (in shards; fixtures corrected after a run were rerun green), service-automation 5213, service-messaging 1342.\n- 129 existing dogfood files on approvals, runs, notifications and memberships: 1331 tests pass.\n\n<details><summary>Gates</summary>\n\nThe families `dispatch-gates.mjs --commands` derives ran locally and are green. Left to CI: `check:query-options-erasure` (over the local time limit), `check:changeset-gate-self-tests`, `check-adr-0087-registration --self-test`.\n\n</details>\n\nRead first, by risk:\n\n1. `packages/plugins/plugin-approvals/src/approval-service/organization-scope.ts`: the condition every approval read carries.\n2. `packages/plugins/plugin-approvals/src/approval-service/current-members.ts`: who a slate leaves out, and when it leaves out nobody.\n3. `packages/runtime/src/paused-run-organization-admission.ts`: the run doors' question.\n\nTwo-minute check: `pnpm --filter @objectstack/dogfood exec vitest run --maxWorkers=2 test/approval-organization-membership.dogfood.test.ts` — both postures pass, 26 tests.\n\n## Acceptance notes\n\n- Existing tests that pinned an approver with no membership in the request's organization now give that person one, or pin the opposite answer: `admin-rescue-named-slate`, `status-mirror-envelope`, `manager-approver-org-screen`, `approval-service`, `team-member-org-screen`.\n- A slate resolved in another organization (`organization: $root`) is still judged by membership in the request's organization, as before.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVxprLVUFb4ARQRgqx\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcVxprLVUFb4ARQRgqx -->"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 44336,
+  "kind": "pull_request",
+  "title": "feat(plugin-list): add a field of the related record from the column picker",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T20:34:48Z",
+  "updated_at": "2026-12-23T22:20:14Z",
+  "closed_at": "2026-12-23T22:20:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T22:20:13Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44336",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9TfxFoYEa6er8ojgthB1ifC)_\nPart of #43830\n\nClause-②: yes (widening)\nMetadata-protocol: none\nSkills-docs: follow-up #44059\n\n## 维护者速读\n\n- 用户能看到什么变化：在列表的「视图设置 › 添加列」里点开「客户」，就能选客户的行业、年收入等字段，点一下就加成一列；也可以直接搜字段名。\n- 为什么做：上一个 PR 让这种列能显示，这个 PR 让普通用户自己就能加，不用找人改配置。\n- 出错会怎样：只多了选择入口，不改原有的列和已保存的视图。可以直接撤回；已经加了的列照样显示。\n- 要你做什么：无\n\n## What changes\n\n**Add column** (Ask 3). In View settings → Add column, a lookup's row opens to the fields of the record it points at. A search finds them under 「关联对象的字段」. One click adds 「Account › Industry」 as a column.\n\n- **Offered:** fields this person may read, through a lookup they may read, business fields first.\n- **Not offered:** a field that is a reference itself, a field its object declares hidden, a lookup that holds several records or points at a user. The first and the last are what `os validate` refuses too.\n- **Saved** as every other added column is: unsaved until the reader saves the view, their own views included. Hiding it takes it off again.\n- **Cost:** the related objects' definitions are read when the picker is opened, not with the list.\n- **Color by field** no longer lists a related column. It never coloured a row, because the value does not stand on the row.\n\n**Two saves on one row** (from the review of #44230). A cell save that points a row at another record leaves its related cells blank until the list reads the row again. A second save on that row before the read lost this, and the cells said 「No access」 for a moment. The mark is now carried over.\n\nThe wide toolbar (`compactToolbar: false`) keeps its short tick list and does not offer related fields.\n\nRead first: `useRelatedFieldChoices` in `ui/packages/plugin-grid/src/relatedColumns.tsx`, then `ui/packages/plugin-list/src/conditions/FieldList.tsx`.\n\n**New for hosts:** `useRelatedFieldChoices` in `@object-ui/plugin-grid`. `ListView`'s `onAddedFieldsChange` can now hand over a dotted name (`account.industry`), which the host appends to `schema.columns` like any other; the package README says so.\n\n## Where each Ask landed\n\n| Ask | |\n|---|---|\n| 1, 2, 4, 6, 7 | the previous pull request, #44230 |\n| 3 | this one |\n| 5 | the list opens and the column can be removed: #44230. The mark 「字段已不存在」 is not built: a member cannot be told whether a field is gone or withheld. Who may see it is asked of `director#1` on #44162 (comment 8003007018) |\n\n## Tests\n\n- New `ListView.relatedFieldPicker.test.tsx` (8 cases, over the real list, grid and permission provider): open a lookup, add, stop offering, take off again; which lookups open; the search group and Enter; each denied right; no related object read before the picker opens; the colour list.\n- A search typed before the related definitions have arrived says 「Loading fields…」 and not that nothing matches (in the same test file).\n- `relatedColumns.test.tsx` gains the second save on a repointed row.\n- All tests of `plugin-list` and `i18n`, and the grid's related-column and cell-save tests, pass on the main of 18:02Z (4,596). On the main this branch starts from, all `i18n` tests, the related-column tests and the picker's own pass again (2,227), and after the review's fixes all of `plugin-list` (2,299). Type checks of `plugin-list`, `plugin-grid` and `i18n`, sources and tests, pass; eslint reports no error.\n\n## Acceptance notes\n\nWalked in a copy of the showcase app, signed in as an ordinary member. The copy is not in the diff.\n\n- 「客户 › 行业」 and 「客户 › 生命周期」 were added through the menu, saved as an own view and the page loaded again: both are there, with translated labels and colours. 「客户 › 生命周期」 was hidden, the view saved and loaded again: gone.\n- A search for 税号, a customer field this member may not read, answers 「没有匹配的字段」.\n\n### List request on 55,008 projects and 5,015 customers\n\n**Local reading, not the hosted one the card asks for:** this session reaches no hosted environment. PostgreSQL 16, the server and the client share one 4-core container; an ordinary member, 50 rows a page. On the page read, 36 projects have a readable customer, 9 a hidden one and 5 none.\n\n| `GET /data/showcase_project` | without | with 2 related columns |\n|---|---|---|\n| one person, 20 runs | median 14 ms, p90 18 ms | median 18 ms, p90 20 ms |\n| ten people at once, 20 rounds | median 108 ms, p90 144 ms | median 129 ms, p90 143 ms |\n| body | 11 kB | 33 kB |\n\n\"Without\" is the same list with no customer column at all. A second round gave 12 / 15 and 16 / 18 ms for one person, 112 / 127 and 140 / 152 ms for ten. The body grows because the lookup is served whole; asking for less is the narrower-request card.\n\nThe cost is that of the lookup, not of the columns: a list that already shows the customer sends the same request with and without related columns. **Hosted reading: owed, asked on the card.**\n\nThe card stays open for that reading and for the mark 「字段已不存在」, once the question on #44162 is answered.\n\n## Screenshots\n\nIn the project folder, `card-43830/shots/`: `10-picker-open`, `11-picker-search`, `12-own-view-after-reload`, `13-phone-own-view`, `14-phone-picker` (390 px, a lookup open) and `15-arabic-picker` (1280 px, right to left, one lookup open and one closed).\n\n## Verification\n\nOpen Projects in the showcase, View settings → Add column, open Account and pick Industry. Save as your own view and load the page again.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRkFq7mTnWobHM31wL\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRkFq7mTnWobHM31wL -->\n"
+}

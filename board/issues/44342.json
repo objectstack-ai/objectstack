@@ -1,0 +1,31 @@
+{
+  "number": 44342,
+  "kind": "issue",
+  "title": "Chat: Continue, then Stop or a broken stream, takes the text streamed since Continue off the screen until a reload",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T21:07:16Z",
+  "updated_at": "2026-12-23T21:18:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44342",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBkCoaTRthzDr8jzs\n\nFiling gate: ② QA finding with a named location · Source: fleet (os-dev report 8008761883 on #43669; L1 record 8003956528 on PR #44150 asked for the card)\nGrade (proposed): area:ai · Bug · priority:p3\nIf-never-done: customer-visible — a person presses Continue on a long answer, then Stop, and the text they just read leaves the screen until they reload\nRelated: #40046 (closed; it added the look after a Stop), #43669\nDedupe: searched open and closed issues for `isStoredAnswerOfTurn` (#40046 closed, #43669), `Stop resumed answer reconcile` and `Continue Stop streamed text disappears`: none covers this.\n\n## Reach\nreach: measured by a throwaway page test, not committed: the real `ChatPane` and its hooks over a stubbed AI service, on PR #44150 at `86f833ae`. The two files below are not changed by that pull request.\n1. Open a conversation whose last answer ended resumable (time limit, resumes left).\n2. Press Continue. Text streams into that answer.\n3. Press Stop while it streams. The store does not have the new text yet.\n4. The console looks at the store at once and finds the answer from before the Continue, under the same turn id.\n\nWhat the person sees: the text streamed since Continue leaves the screen, the old answer stands alone, and Continue is offered again. The console stops looking after that first look, so the text is still missing 9 seconds later, when the store has it. A reload shows it.\n\nThe same happens when the stream breaks off during a resumed answer: the text goes and no Retry banner is shown.\n\n## Where\n- After a Stop: `isStoredAnswerOfTurn` (`ui/packages/app-shell/src/console/ai/reconcileTurn.ts`) compares the turn id only, and a resumed answer keeps its turn id. It is used in `ui/packages/app-shell/src/hooks/useReconcileOnError.ts`.\n- After a broken stream: `isReconcilableCompletedTurn`, asked in `handleChatError` of the same hook, looks at no turn at all.\n\n## What\nA stored answer counts as the stopped or broken one only when it is not the answer the turn already had when Continue was pressed. PR #44150 makes the same distinction for the conversation window, by the turn's stored end: start from that rule, do not write a second one.\n\n## Done when\n- Continue then Stop, and Continue then a broken stream: the streamed text stays, and the stored answer replaces it once the store has it. Both are pinned.\n- A Stop and a broken stream on a first run answer as today.\n\nSize: S."
+}

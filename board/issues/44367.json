@@ -1,0 +1,33 @@
+{
+  "number": 44367,
+  "kind": "issue",
+  "title": "A report filter on a formula field answers 500, or no rows at all, instead of saying that a formula cannot be filtered",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T22:35:39Z",
+  "updated_at": "2026-12-24T02:15:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44367",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which met it on published 19.0.0 in its card 10)\n\n**Today.** A dataset query whose filter names a `formula` field of the dataset's object is sent to the database as if the formula were a stored column.\n\n- When the statement joins another table (a dimension of a related record is selected): `500 DATABASE_ERROR`, log \"no such column: erp_stock_balance.expires_on\".\n- When it joins nothing: HotERP got `200` with no rows on its in-process SQLite (sql.js), though one record matches. SQLite reads a quoted name that it does not know as a text. With better-sqlite3 the seat's run answers 500 here too. The silent answer is the worse half.\n\nThe engine refuses the same filter with a sentence, for `find` and for `aggregate`: `INVALID_FIELD`, \"filters on 'expires_on', a virtual formula field … computed on read, so no driver materialises a column to filter on\".\n\n**How an author gets here.** `erp_stock_balance` has a formula `expires_on` that shows the batch's expiry date. A dataset on it has a dimension of the same name on `batch.expires_on`. The author filters by the dimension's name. A dataset filter names a field of the object first (#25814, by design), so the formula is taken and not the dimension. The name clash is only the way in: with the dimension renamed, a filter on `expires_on` still answers 500.\n\n**On main.** Read by the seat: `packages/services/service-analytics/src` asks the spec's `isVirtualSearchField` for dimensions (#29304, #30773) and measures (#24426), and not for a filter member. `assertWhereFields` in `analytics-service.ts` checks only that the field exists. The runs were on published 19.0.0, not on main.\n\n**Asked.** The analytics door refuses a filter member that is a formula field, `400 INVALID_FIELD`, in the engine's words, on both strategies and in the draft preview: `runtimeFilter`, the dataset's own `filter` and a measure's `filter`. When a declared dimension has the same name, the sentence says so and names the two ways out: write the dimension's path (`batch.expires_on`), which works today, or rename the dimension. If the authoring checks for dataset, widget and report filters accept such a field, they report it too.\n\n**Who is helped.** Every author who filters a report or a dashboard by a calculated field.\n\n**If never done.** A dashboard shows nothing or an error, and nothing tells the author that the formula is the reason.\n\n**Acceptance.** On a real database, with an object that has a formula field: a dataset filter on it answers 400 with the sentence, with and without a join, with and without a dimension of the same name. The dotted path still answers the right rows. No answer is an empty 200.\n\n**Acts on it.** A developer of the analytics service.\n\nDedupe: searched issues, closed included, for \"filter formula field dataset\", \"runtimeFilter formula field\", \"dimension name collides\", \"dimension name shadows field\". #29304 (closed) covers grouping by a formula, #25814 (closed) sets that a filter names the object's field. None covers a filter on a formula."
+}

@@ -2,8 +2,8 @@
   "number": 43585,
   "kind": "issue",
   "title": "\"New\" for an object extension or a picklist extension shows only a name field, and its save always fails",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T00:14:21Z",
-  "updated_at": "2026-12-23T19:23:20Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T23:14:08Z",
+  "closed_at": "2026-12-23T21:29:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 5,
   "locked": false,

@@ -1,0 +1,34 @@
+{
+  "number": 44411,
+  "kind": "pull_request",
+  "title": "test(service-automation): run the pull family on live PostgreSQL and MySQL",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T00:36:53Z",
+  "updated_at": "2026-12-24T00:58:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44411",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgMuQA2Vgpe13yB1hA5UR35W)_\n\nRefs #32062\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — tests and CI only\n\n## 维护者速读\n\n- 只加测试和一个 CI 步骤,产品代码不变。\n- 为什么做:同步的读取位置、字段检查和运行记录,在不同数据库上的行为可能不一样,以前只在 SQLite 上测。现在同一组用例在 SQLite、PostgreSQL、MySQL 上各跑一遍,本地全部通过。\n- 这一步加在已有的「Temporal Conformance」任务里,它已经启动了这两个数据库。\n- 要你做什么:改了 CI 流程文件,需要维护者批准。\n\n## What changes\n\n- **`pull-live-dialects.integration.test.ts`**, nine cases on each of SQLite, PostgreSQL and MySQL, source and target alike: reading on from the committed position to the millisecond; a row finer than a millisecond; more rows than a page stamped by one statement; a full pull that marks a row the source no longer has; a dropped mapped column; a refused row listed and cleared; a connector's position and absence mark; two pulls at the same moment, of one mapping and of two mappings into one object (#44184).\n- **`ci.yml`**: one build step and one run step in `Temporal Conformance (live PG + MySQL)`, and `temporal_live` rows for the files the test loads, which `check-temporal-live-filter` asks for.\n\nIt cannot run without the workflow edit: the job's steps each name a package and a file pattern, no existing one can load `service-automation` without a dependency cycle, and the filter gate wants the rows for any live test.\n\nThe two-pull cases fail on all three databases when the leases are switched off.\n\n## Time\n\nAbout half a minute on one four-core machine: the test step takes 18 s on its own (27 tests), and the build step adds two packages the job did not build before (`service-automation` 12 s, `service-push` 6 s); the other 36 it needs are built by the job's earlier steps.\n\nThe job runs in the merge queue, not on a pull request, so the new step's first run on GitHub is there. It lands after #44184, whose leases the two-pull cases check.\n\n## Verification\n\nAt `77d4da956c`, on `main` with #44184: 27 tests pass on SQLite, PostgreSQL 16 and MySQL 8.0; `tsc` and eslint clean. Of the 94 commands `dispatch-gates` selects, 63 ran on this commit and exit 0. `check-dts-closure` first went red while another gate was rebuilding packages beside it, and is green on its own.\n\nNOT MEASURED here, left to CI:\n- `check-self-test-workflow-commands`: it runs every other self-test, and one of them hit its time limit on this machine.\n- `check:dual-build-cjs-loads`: needs all packages built.\n- the self-tests of the gate scripts, the `check:pm-*` family and `check:fetch-history`: no gate script is changed.\n- the new CI step itself: its first run on GitHub is in the merge queue.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaYyzrosnhj2r3gh4N\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaYyzrosnhj2r3gh4N -->\n"
+}

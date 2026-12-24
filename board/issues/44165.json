@@ -14,18 +14,20 @@
     "area:ux",
     "domain:ui",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T15:19:10Z",
-  "updated_at": "2026-12-23T18:20:47Z",
+  "updated_at": "2026-12-24T00:16:59Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44165",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPnRFi5oVTJMNYfks1\n\nFiling gate: ① product defect read from the code, not yet seen in a browser · Source: fleet · L1 review of PR #44058 (card #43826), comment 7997293761\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — a person asks the assistant to change a record, opens the list, and first sees the old value.\nWho benefits: people who let the assistant change records and then look at a list.\nReader: the seat that takes `area:ux`; first step: see it in a browser with 2 s of added latency.\nDedupe: searched `held list rows assistant write`, `announceActionWrite chat` (issues, open and closed). #43826 brings the held rows; no card on writes from the chat.\n\n## What happens\n`class: a` · `reach:` a list that was open before, and a record that the assistant changes from its chat page.\n\nPR #44058 keeps a list's rows, so that a return to it shows them at once while the new read runs. A write drops the held rows: a save through the data adapter, or an action that ran on the server. The assistant writes on the server during a chat turn, and nothing tells the held lists. So a list opened just after shows the old value until its read answers, and then the right one.\n\n## Expected\nWhen a chat turn that may have written ends, the held rows are dropped, as after an action.\n\n## Where\n`announceActionWrite()` in `ui/packages/core/src/actions/actionWrites.ts` (new in PR #44058) is the call. The chat page has to make it when a turn ends.\n\n## Done when\n- After a chat turn that changed a record, a list opened next never shows the old value.\n- A chat turn that only read keeps the held rows, if the client can tell the two apart; if it cannot, every turn drops them.\n\nBlocked-by: #43826\n\nSize: XS."

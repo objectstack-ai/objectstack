@@ -1,0 +1,33 @@
+{
+  "number": 44416,
+  "kind": "pull_request",
+  "title": "fix(core): an import row shows why the platform refused it",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T00:40:46Z",
+  "updated_at": "2026-12-24T01:08:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44416",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao1eFAemY5juX7GvqCyfr79k)_\n\nFixes #44369\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:导入表格时单位写错的那一行,现在会说明是哪个字段、哪个值不对、应该怎么写;以前只说「数据库拒绝了这一行」。\n- 为什么做:导入物料、价格和订单的人看得到失败却查不出原因,每个单位错误都要来问人;进销存应用导入主数据时遇到的。\n- 出错会怎样:只影响失败行显示的文字,不影响哪些行能导入;数据库自己的报错仍然隐藏;可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\nA failed import row now shows the platform's own reason.\n\nThe row's text was cleaned as driver text when it opened with an SQL verb, and the engine's refusals open with \"Insert on\" or \"Update on\". So a refused unit read \"The database rejected this row …\", while the dry run and the create route gave the reason.\n\nThe decision is now made from what the error declares. When it declares a 4xx status and a code from the registered vocabulary, the row takes its sentence whole. Everything else is cleaned as before.\n\nWhich errors this covers:\n\n- the four unit refusals: unknown, retired, wrong dimension, missing\n- the other engine refusals with the same opening, such as a missing currency code\n- a hook refusal with a registered code, and an author's validation message, that open with a word such as \"Update\" or run past 300 characters\n\nA status alone is not enough. The OData driver and libSQL's client put the remote HTTP status on an error that carries the remote service's text and no code, so those stay cleaned.\n\n## Why\n\nPeople who import items, prices or orders saw that a row failed and could not find out why.\n\n## Tests\n\n- New `import-runner-declared-refusal-row.test.ts` (core), 15 cases: the sentence, code and field on each write path; driver text, dialect codes, a declared 5xx, and the OData and libSQL error shapes stay cleaned.\n- New `import-row-unit-refusal-44369.test.ts` (runtime), 5 cases over the real engine, the real `sys_unit` and SQLite: for each unit refusal the dry run, the real import and `POST /data/:object` give the same sentence and code. An update beside a stored code that is no unit gives the same whole sentence in the dry run and the real import.\n- Reverse check, once: with the new read removed, 8 of the 15 and all 5 fail. The 7 that stay green are the cases that must not change. Restored to the same blob.\n- `import-runner-error-sanitize.test.ts` is unchanged and passes.\n- Existing import tests: core 22 files, 310 passed; rest 42 files, 1470 passed; objectql 9 files, 153 passed.\n\n## Acceptance notes\n\n- The two `objectql` files of the claim need no edit.\n- A system write with no organization declares a 500 on purpose, and the create route withholds its sentence. Its import row is unchanged, so a row shows no more than REST does.\n- Past 500 characters the create route cuts a sentence and the row does not, so that the dry run and the import agree.\n- A plain plugin hook that throws with no registered code, and a sentence that opens with an SQL verb, still reads as the database sentence. Nothing on such an error tells it from a driver's.\n\n## Verification\n\nRead first: `declaredRefusalSentence` in `import-runner.ts`. Then the \"nothing vouches for\" cases in the core test.\n\nTwo minutes: import a row whose unit field holds `pcs`, once as a dry run and once for real. Both rows name the field and the value and say what to write.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxoT7tLW43xfq46DCA\n"
+}

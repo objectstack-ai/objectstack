@@ -1,0 +1,31 @@
+{
+  "number": 44452,
+  "kind": "issue",
+  "title": "feat(studio): Add field on Users and Organizations, stored in 「组织定制」",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-24T01:57:16Z",
+  "updated_at": "2026-12-24T02:18:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44452",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172 — Yibo Wang (os-wangyibo), 2026-12-24T00:01Z, a tap on 「开始，存进组织定制」, recorded as 8013899317 on #42761. ⛔ Not a claim.\nParent: #38172 · interface stage · card U2. Analysis: 8016685861 on #42761; \"question N\" and N1 to N6 below are its own. Rulings on the fields: #42783.\nDedupe: cut from the table of #38172, which held this work as a row without a card; the searches on #42766 and #42783 of 2026-12-22 stand.\nGrade: area:package · Feature · p3 (the topic's grade; no named customer) · read at `origin/main` `b03b3a54`, nothing run; sizes are estimates\nIf-never-done: customer-visible — Studio offers no way to add a field to Users or Organizations\nBlocked-by: #42766, #44447, #44449\n\n- **Files:** `ui/packages/app-shell/src/views/studio-design/DataPillar.tsx`; `StudioMetadataArea.tsx`; `studioMenuData.ts`; `packages-io.ts`; `ui/packages/app-shell/src/views/metadata-admin/extensionDoor.tsx:66-70`; `ResourceListPage.tsx`; the i18n namespace files; tests beside each.\n- **Scope:**\n  - The entry: under 「组织定制」 in Studio, the two objects open with Add field.\n  - The popover offers only the types of N3.\n  - The notice of N4.\n  - Studio lists the package's views and extensions.\n- **Acceptance (browser):**\n  - Add a text field 「工号」 to Users: it is named with `__c`, shows on the user page after publish, and an administrator fills it in.\n  - The same for 「成本中心」 on Organizations.\n  - Negative: no \"required\" or \"unique\" switch is offered; no lookup or formula type is offered; a shipped field shows no edit control.\n  - Negative: a kernel object off the allow-list offers no Add field.\n  - Negative: a person without `manage_metadata` sees no entry.\n  - Screenshots in Chinese and English.\n- **Domain:** ui. **Clause-②:** no. **Metadata-protocol:** none. **Size:** L, 2 PRs (PR 1: entry and lists; PR 2: Add field and its limits). **Governed:** no. Mockup owed before code: the entry, the popover, the notice.\n\nLine numbers are at `b03b3a54`; the builder reads them again on `main`."
+}

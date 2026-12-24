@@ -1,0 +1,36 @@
+{
+  "number": 44333,
+  "kind": "issue",
+  "title": "Line grid: a unit-code cell is a text box for the raw code, where the form has a unit picker",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T20:20:55Z",
+  "updated_at": "2026-12-23T23:59:59Z",
+  "closed_at": "2026-12-23T23:54:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44333",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: fleet · reach: seen in the browser on published 19.0.0 by the HotERP thread (HotERP PR 20, `erp_stock_movement_line.unit`, text with `unitConfig: { unitMode: 'code' }`)\nGrade: area:ux · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**Today.** #37471 gave a unit-code field a searchable picker in the record form (`UnitCodeField`, reached through `TextField`). The editable line grid on a master record does not use it: the cell is a text box, so the user must know that a piece is `H87` and a box is `XBX`. The full form of the same row has the picker.\n\n**On main.** Read by the seat in `ui/packages/fields/src/widgets/grid-field/GridFieldWidget.tsx`: a text column is drawn with the plain cell input, and neither this file nor `ui/packages/plugin-form/src/deriveMasterDetail.ts`, which derives the grid's columns, reads `unitConfig`. Re-check: `git grep -n unitConfig origin/main -- ui/packages/fields/src/widgets/grid-field ui/packages/plugin-form/src`.\n\n**Expected.** The unit cell of the line grid offers the same picker and shows the unit's label.\n\n**Who is helped.** Everyone who enters lines: stock movements now, purchase and sales orders next. A warehouse clerk does not know unit codes.\n\n**If never done.** Clerks type codes from memory, or open the full form for every line.\n\n**Acceptance.** In the grid, the picker lists the catalogue and the organization's units, stores the code and shows the translated label. Keyboard entry of a line still works.\n\n**Acts on it.** A developer of the line grid.\n\nDedupe: searched issues, closed included. #37471 (closed) covers the form only, #35490 (closed) covers display."
+}

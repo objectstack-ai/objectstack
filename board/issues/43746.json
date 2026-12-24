@@ -2,8 +2,8 @@
   "number": 43746,
   "kind": "issue",
   "title": "os validate stays silent on a wrong action name when the object is the platform's own",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -15,18 +15,21 @@
     "domain:devx",
     "enhancement",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T05:24:03Z",
-  "updated_at": "2026-12-23T09:18:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T21:01:41Z",
+  "closed_at": "2026-12-23T21:00:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43746",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ② review follow-up with a named location: `packages/lint` (the row-table action check of PR #43722; its silence is pinned in `validate-row-table-action-refs.test.ts`) · Source: fleet (os-dev report 7980067738 on #41401, L1 reading)\nSuggested-grade: priority:p3 · Area: area:ux · Type: Feature\nIf-never-done: customer-visible — a wrong action name on a platform object passes validation, and the row menu entry is missing without a word.\nRelated: #41401\n\n## What happens\nA row-table entry can run an action that an object declares. `os validate`, `os build` and `os lint` refuse an action name that an object of the stack does not declare. They stay silent when the object comes from the platform or another package, such as `sys_invitation`, which is the example in #41401. The check knows the names of the platform's objects, not their actions. At run time the entry is never offered. Only the page save in Studio warns.\n\n## Expected\nAn action name on a platform object is judged against the actions that object declares. For an object the check cannot see, the author gets a line that says the name was not checked.\n\n## Done when\n- A wrong action name on `sys_invitation` is reported by `os validate`, and a right one passes.\n- An object of a package that is not at hand gives the \"not checked\" line, not an error.\n\nDedupe: searched `os validate action name object not defined in stack` (open): no card on it."

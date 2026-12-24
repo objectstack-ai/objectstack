@@ -1,0 +1,34 @@
+{
+  "number": 44330,
+  "kind": "issue",
+  "title": "A switched-off package's field breaks six page blocks: metric, tree, number, related list, line items and reference rail show an error",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T20:14:49Z",
+  "updated_at": "2026-12-24T01:48:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44330",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① product defect, read in the code by the contract review of PR #44147 (8006798908, first nit); not yet reproduced in the running app · Source: fleet\nType: Bug · area:package · Grade: p2\nIf-never-done: customer-visible — switching one package off turns working blocks of other pages into an error box, for every user.\nreach: an administrator switches off a package that adds a field to an object; a page of another package shows that field.\nDedupe: `disabled package withheld field block`, open and closed: #40991 and #41020 fixed the standalone views (grid, list and the views beside them), #40959 datasets, reports and dashboards. None covers the blocks below.\nReader: the seat that takes area:package cards; first act is the Re-check.\n\n## 维护者速读\n- 是什么：停用某个包后，它加的字段暂时不可用。表格、看板这些区块会自动略过这个字段照常显示；但指标卡、树、单个数字、相关列表、明细行和引用栏仍然去读它，结果整块报错。\n- 影响：管理员停用一个包，别的页面上原本好好的区块就坏了，直到重新启用。\n- 要你做什么：无。\n\n## What happens\nRead at a9554c32, to be measured first: while a package is off, the server refuses a read that names a field only that package declares. `object-grid`, `object-kanban`, `object-calendar`, `object-gantt`, `object-map`, `object-timeline` and `list-view` leave such a name out of their read (`ui/packages/core/src/utils/withheld-fields.ts`). No such handling was found in `object-metric`, `object-tree`, `element:number`, `record:related_list`, `record:line_items` and `record:reference_rail`.\n\n## Expected\nThese blocks do what the grid does with a withheld name in a column, and what the standalone views do with a withheld filter clause: say that it is left out (#40991), never show more records in silence. A block whose one value is that field (a metric's aggregate) has nothing to draw: it says in the user's words that the field belongs to a package that is switched off, with no developer text.\n\n## Fix direction\nReuse the helper and the notice the grid uses (`withheld-fields-notice.tsx`). An aggregate field and a relationship field cannot be left out without changing the meaning of the block, so those need the sentence and not the omission.\n\n## Re-check\nPackage P adds `crm_project` to an object. A page of another package shows a metric, a tree and a related list that name it. Switch P off and open the page: no block shows a raw error.\n\nSize: M."
+}

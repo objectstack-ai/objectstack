@@ -1,0 +1,37 @@
+{
+  "number": 44306,
+  "kind": "pull_request",
+  "title": "refactor(objectql): move the pure ordering of extension placements to @objectstack/metadata-core",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:27:03Z",
+  "updated_at": "2026-12-23T23:21:35Z",
+  "closed_at": "2026-12-23T23:21:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T23:21:33Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44306",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nFixes #44203\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:这是一次内部代码整理,把计算对象扩展版面(字段分组与相关列表)先后顺序的纯逻辑,挪到一个更底层的共享包,最终排版结果与之前完全一致。\n- 属于「对象扩展版面排序」这块能力的底层整理,目的是让负责多语言翻译检查的工具日后能直接复用同一套顺序规则,而不必各留一份副本。\n- 终端用户和管理员都不会直接看到任何变化;若出问题,随本 PR 整体回退即可。\n- 需要你做的:新增了一个对外公共导出,请走一次合约审查确认;其余无。\n\n## What changes\n\nThe order in which an extension's groups and lists stand on an object — the rounds-based anchor splice and the placement-order sort — was computed only inside `applyExtensionPlacements` in `@objectstack/objectql` (`packages/objectql/src/registry-extension-placement.ts`). `@objectstack/lint` may not import a runtime, so its translation check could not reproduce which of two groups or lists with the same child table a page takes (anchors `after: main`, `before: lines`, `before: main`): it drew the extension's heading while the check asked for the owner's.\n\n- The PURE part of that ordering (no registry, no engine) moves into a new module `packages/metadata-core/src/extension-placement-order.ts` and is exported from `@objectstack/metadata-core` **by name**: `placeInRounds`, `inPlacementOrder`, `placementAnchorOf`, and the `PlacementSlot` and `PlacementJob` types. The `splice` helper stays module-internal (only `placeInRounds` and the package unit test call it) and the note-prose helper stays in `objectql`; no second package needs either. (L1/contract rework 8006875952 / 8006852022: narrowed the public surface and renamed `Slot`→`PlacementSlot`, `anchorOf`→`placementAnchorOf`.) Both `objectql` and `lint` already depend on `@objectstack/metadata-core` (ADR-0008), so `lint` can now import the one rule instead of a copy.\n- `objectql`'s `applyExtensionPlacements` imports these and keeps the registry/engine-touching wrapper (`childPackageOf` / `lookupPackageOf`, the notes). The old local bodies are removed: there is now one copy of the ordering rule, not two. `inPlacementOrder` is generalised to any carrier of `priority` + `packageId`, so its behaviour is identical.\n- A new `@objectstack/metadata-core` unit test pins the moved rule directly (ordering by priority then package id, the anchor splice, the rounds resolution across jobs, and the two-at-one-anchor reading-order case the translation check needs).\n\nThis is a new public export of `@objectstack/metadata-core` — a code-API widening (`Clause-②: yes`); it moves no metadata-author surface (`Metadata-protocol: none`). The second shape of card #43696 depends on this move; it is **not** attempted here.\n\n## Tests\n\n<details><summary>metadata-core new unit test — 16 passed</summary>\n\n```\npnpm --filter @objectstack/metadata-core exec vitest run src/extension-placement-order.test.ts\nTest Files  1 passed (1)\n     Tests  16 passed (16)\n```\n</details>\n\n<details><summary>objectql placement tests — UNCHANGED, 58 passed</summary>\n\n```\npnpm --filter @objectstack/objectql exec vitest run \\\n  src/registry-extension-placement.test.ts src/registry-extension-placement-fk-41412.test.ts\nTest Files  2 passed (2)\n     Tests  58 passed (58)\n```\nTheir expectations were not altered.\n</details>\n\n<details><summary>typecheck — metadata-core, objectql, lint all clean</summary>\n\n```\npnpm --filter @objectstack/metadata-core typecheck   # tsc --noEmit (+ tsconfig.test.json) OK\npnpm --filter @objectstack/objectql  exec tsc --noEmit  # EXIT=0\npnpm --filter @objectstack/lint       typecheck         # EXIT=0\n```\n</details>\n\n## Acceptance notes\n\n- `packages/spec/src/conversions/entries/19/field-inline-grid-keys-to-placing-group.ts` carries a structurally similar helper (`placedChild`, a `splice` with `placedAfter`, a rounds loop) for the protocol-19.1 ADR-0087 conversion `findPlacingGroup`. It is **not** consolidated and that is correct, not an omission: `@objectstack/spec` sits below `@objectstack/metadata-core` in the dependency graph (metadata-core depends on spec; spec depends only on `pg-connection-string` and `zod`), so it physically cannot import the moved rule; and an ADR-0087 conversion is version-frozen by design — coupling it to the living rule would silently change a frozen conversion when the rule evolves. The \"no second copy\" the card targets is the `objectql` body, which this PR removes.\n\n## Verification\n\n**Read first (≤3, by risk):**\n1. `packages/metadata-core/src/extension-placement-order.ts` — the moved rule. Risk hunk: `inPlacementOrder` was `(readonly PlacementContributor[])` and is now generic over `{ priority, packageId }`; same sort keys, same stable input-order tie-break.\n2. `packages/objectql/src/registry-extension-placement.ts` — the diff is deletion of the moved bodies plus one import; the wrapper is untouched.\n3. `.changeset/44203-extension-placement-order-to-metadata-core.md` — level and declarations.\n\n**Two-minute check (one command):**\n\n```\npnpm --filter @objectstack/objectql exec vitest run src/registry-extension-placement.test.ts\n```\nExpected: `Test Files 1 passed`, 50+ placement tests green — the public behaviour of `applyExtensionPlacements` is unchanged by the move.\n\n<details><summary>Local gate battery — 55/57 derived families pass; 2 NOT MEASURED (CI-owned)</summary>\n\n```\nnode scripts/pm/dispatch-gates.mjs --commands  → 57 families; ran all.\n55 PASS (incl. check:issue-citations, check:doc-authoring, check:nul-bytes,\n         check:dts-closure, check:lean-entry-closure, check:undeclared-dep-imports,\n         check:type-check-coverage/-debt, check:published-files, check:cross-package-test-inputs).\ncheck:adr-0087-registration + check:changeset-no-major (changeset gates) — PASS.\nNOT MEASURED (prerequisite, not a red from this diff):\n  · check-plugin-teardown-shape.mjs --self-test — shallow clone cannot reach the pinned\n    positive-control commit (its non-self-test main run PASSED). Unrelated to this diff.\n  · check:dual-build-cjs-loads — \"PREREQUISITE NOT MET … some package has no dist\"\n    (only metadata-core + objectql were built locally; needs a full `pnpm build`). Self-test PASSED.\nBoth run green on CI's full clone + full build. Farm-wide scans (pnpm lint, etc.) are CI-owned.\n```\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ -->\n\n"
+}

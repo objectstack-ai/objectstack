@@ -1,0 +1,35 @@
+{
+  "number": 44253,
+  "kind": "pull_request",
+  "title": "docs(spec,automation): the restore outcome, the resume refusals and the screen of a calling run say what holds",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:58:36Z",
+  "updated_at": "2026-12-23T21:46:28Z",
+  "closed_at": "2026-12-23T21:46:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T21:46:26Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44253",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg6ag5uYzxsrY4zk837RYK7z)_\n\nRefs #39770\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：几乎没有。只改说明文字，外加两条报错的措辞：存储中断时恢复流程失败，提示里多说一种重试后可能得到的答复；重新提交时找不到流程，提示改为请撤回。\n- 为什么做：审批和流程的几处说明没有跟上已经合入的行为，照着写代码的人会判断错，比如以为“正在恢复”这个答复总是可以忽略。\n- 出错会怎样：最坏是说明仍有不准的地方；平台行为不变，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nText only. Each sentence was read against the code.\n\n1. **`ApprovalRestoreOutcome`** (`contracts/approval-service.ts`). Where approvals overlap on one record, the one that ends last carries `restore` for the fields of all of them, also when its own node switches the restore off or it holds no prior values. The member is absent while another approval that opened on the record since is still open. `restored` says which value those fields hold.\n2. **`approvals.mdx`, decision admission.** \"Nothing is recorded\" holds for the door that was asked. The page now lists what the action link, the SLA sweep and the action call leave around a refused decision, as the contract does since #43195.\n3. **`RESUME_IN_PROGRESS`** (`contracts/automation-service.ts`). Its three cases, each with what the caller does; the third names `ResumeSignal.correlation`. Only the first is benign. The comparisons under `RESUME_CHILD_PENDING` and `STORE_UNAVAILABLE` follow.\n4. **`getSuspendedScreen`** (same file). A run that waits for a run it called answers the screen that run is paused at, `null` where that run waits on anything else, and the screen the call first paused at where the called run has no pause to read.\n5. **The `STORE_UNAVAILABLE` message of a resume whose claim did not answer** (`run-resume.ts`). A retry that finds the run parked continues it, or answers `RESUME_IN_PROGRESS` where the result of a run it called was not taken.\n6. **`ResumeSignal`** (`contracts/automation-service.ts`). `output`, `variables` and `branchLabel` each say that they are not taken where the run waits for a called run or a `map` item that ended without a result: the run goes on with its own values.\n7. **The refusal of a resubmit whose run has no flow to resume on** (`approval-runs.ts`). It says that a recall ends the request; before, it asked for a retry.\n\nFirst read: point 3, against the places in `run-resume.ts` that answer the code.\n\n## Tests\n\nNo behaviour changes. `batch-item-recall-resumes-batch.test.ts` now tells the two texts of point 7 apart; no test pins the others.\n\n## Acceptance notes\n\n- Points 5 and 7 are the only changes a running system shows: one English sentence each. Code and status stay.\n\n## Verification\n\n- `plugin-approvals`: the test files that resubmit or read these refusals, 1559 passed, 9 skipped. `service-automation`: the test files on `STORE_UNAVAILABLE`, 247 passed.\n- Type checks of both packages, `check:api-surface`, the ADR-0087 gate, the changeset gate and `check:doc-authoring` exit 0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYAV6h3zwaE2ZNoanH\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYAV6h3zwaE2ZNoanH -->\n"
+}

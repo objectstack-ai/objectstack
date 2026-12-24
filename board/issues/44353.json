@@ -1,0 +1,31 @@
+{
+  "number": 44353,
+  "kind": "issue",
+  "title": "A document whose object has a sharing rule still recomputes its total after every line in a batch, except for administrators",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T21:35:47Z",
+  "updated_at": "2026-12-23T22:18:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44353",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTvkXUKowJYK36UhBC\n\nFiling gate: ④ · Child of topic #32500 · Source: fleet, measured while building #44239 (PR #44329)\nType: Feature · area:data\nBlocked-by: #44239\nGrade (proposed): priority:p2, as #44307: the same documents, for the ordinary users who save them\nIf-never-done: customer-visible: an order whose object has a sharing rule takes as many statements to save as before, for every user whom sharing limits. Only administrators get the gain of #44239\n\n## Problem\n\n#44239 makes `POST /batch` compute a parent's roll-up once per batch. When the parent object has a sharing rule, and the user's access is limited by sharing, the roll-up is still recomputed after every line.\n\nMeasured with 10 lines through the real route, with the security and sharing plugins on local SQLite (table in PR #44329):\n\n| The order | Who saves | before | after |\n|:--|:--|:--|:--|\n| no sharing rule | a user whom sharing limits | 109 | 73 |\n| one sharing rule | a user whom sharing limits | 146 | 146 |\n| one sharing rule | an administrator | 126 | 63 |\n\nThe reason is correctness. A sharing rule whose criteria name the total grants or ends access when the total changes, so the next line must be judged on the current total. The engine cannot see which fields a rule reads. It sees only that the sharing plugin has an update hook on that object, so it treats every rule as if it read the total. Most rules read an owner, a region or a status.\n\nHotCRM has this shape: expense reports, projects and opportunities have sharing rules, and their totals come from their lines.\n\n## Expected\n\nWhen no sharing rule of the parent object reads a pending roll-up, or a computed field over one, the lines of a batch recompute that parent once, for every user. When a rule does read it, each line recomputes as today, with the same refusals.\n\n## Acceptance\n\n- The sharing plugin tells the engine which fields decide its grants on an object, from the criteria of the active rules, and the answer follows when a rule is added, changed or switched off. A rule whose criteria cannot be read counts as reading everything.\n- The criteria may reach the total through a formula or a stored computed field. Both count as reading it.\n- Every other hook registered in code on the object that does not say what it reads counts as today.\n- A test through the real route and plugins for each: a rule on another field (one recompute), a rule on the total (per line, the next line refused as in `batch-roll-up-sharing-rule-44239.dogfood.test.ts`), a rule changed from one to the other on a running system.\n- The table above, measured again.\n\n## Files\n\n`packages/objectql/src/summary-batch-current-reads.ts`, `packages/plugins/plugin-sharing/src/` (where the rule hooks are bound), `packages/spec/src/contracts/` if the statement needs a published shape.\n\nDedupe: \"sharing rule roll-up batch\", `needsPendingRollUps`, `deferSummaryRecompute`, open and closed: #44239, #44307 (stored computed fields) and #44244 (remote) are related; no card for this case.\nReader: the opening bar of topic #32500 (10 lines, lock held at most 1.5 s), which ordinary users meet, not administrators."
+}

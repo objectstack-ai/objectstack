@@ -2,8 +2,8 @@
   "number": 44213,
   "kind": "issue",
   "title": "`objectstack verify` fails every app whose object has a required unit code: it writes \"verify-sample\" into it",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:build",
     "domain:devx",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T16:55:41Z",
-  "updated_at": "2026-12-23T19:06:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T21:13:26Z",
+  "closed_at": "2026-12-23T21:00:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44213",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ① · Source: fleet · reach: `objectstack verify` with any switch, measured on 19.0.0 in HotERP\nGrade: area:build · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**Steps** on 19.0.0:\n1. Declare an object with `base_unit: { type: 'text', required: true, unitConfig: { unitMode: 'code' } }`.\n2. Run `objectstack verify --rls`.\n\n**Actual.** Exit 1: `erp_item create-failed (400): Insert on 'erp_item' was REFUSED: 'base_unit' holds 'verify-sample', which is not a unit code` (`ERR_UNIT_CODE_UNKNOWN`). Everything that refers to that object is then not proven either: 1 of 27 references, 1 of 28 delete behaviours, 3 of 9 unique fields, 0 of 3 lines following their document.\n\n**Expected.** The sample writer (`packages/verify/src/derive.ts`) answers a real code such as `H87` for a field with `unitMode: 'code'`, and a unit field that a quantity points at gets one too. A refusal of a value the tool made up is `needs-fixture`, not a failure of the app.\n\n**Same cause, wider (second part, may be split off).** A required `user` field and a field required only in one state (`requiredWhen`) are not filled in either, so 88 of 90 checks of `--rls` stay \"not proven\". The report says \"supply a fixture\", but no switch or file takes one.\n\n**On main.** `packages/verify/src/derive.ts` at 92bbadb4 still writes `verify-sample` into every text field and knows no `unitMode`.\n\n**Who is hurt.** Every app that keeps quantities in units. HotERP takes `verify --rls` out of its CI until this is fixed, and loses the row-level security proof with it.\n\n**Acts on it.** An area:build developer; HotERP then puts the switches back.\n\nDedupe: searched issues, closed included, for \"verify-sample unit\" and \"verify synthesize user field\" (HotERP thread) and \"verify-sample\" (seat): none covers this."

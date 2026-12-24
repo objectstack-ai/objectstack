@@ -1,0 +1,36 @@
+{
+  "number": 44360,
+  "kind": "pull_request",
+  "title": "fix(studio): a flow's on/off switch no longer shows a \"Saved\" toast when its publish is refused",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T21:54:13Z",
+  "updated_at": "2026-12-23T23:54:48Z",
+  "closed_at": "2026-12-23T23:54:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T23:54:46Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44360",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D5HZHsurRJB6DhvKKRLrQrr)_\n\nFixes #43060\n\nClause-②: no\nMetadata-protocol: none\nChangeset-correction: .changeset/43060-refused-publish-no-saved-toast-studio.md — this change makes its sentence \"The on/off switch of a flow in Studio still announces a draft finding at once\" false, so that sentence is removed\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在应用搭建里打开或关闭一个流程时，如果发布被拒，只显示被拒的原因，不再同时弹出「已保存」；发布成功时，每条提示只出现一次，写「已发布」。\n- 为什么做：这是「发布被拒却提示已保存」这个问题的最后一处，其他保存和新建入口此前已经修好。\n- 出错会怎样：最坏是一条建议性提示没显示或多显示一次；流程的开关、保存和数据都不受影响，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe on/off switch of a flow in Studio writes the flow's draft and then publishes it. The draft's answer can carry advisory findings, and they were toasted as \"Saved\" before the publish answered. The switch's press now runs inside `withAdvisoriesHeldPerItem`, the hold #44027 added for Studio's Save. It is one line at the press; `toggleEnabled` itself is not touched, so its roll-back, its `reloaded` returns, `setSaving` and its toasts for on and off are as they were. The `HeldAdvisories` docblock in `saveAdvisoryToast.ts` lists the switch.\n\nWhat the hold does on each way out of `toggleEnabled`:\n\n| Way out | The held finding |\n| --- | --- |\n| The save throws | No draft was written, so nothing was held. The refusal shows as before. |\n| `reloaded` after the save | The same: the save was refused by the version check, so there is nothing to tell. |\n| `reloaded` after the publish | `publishSavedItem` settles it as not landed: dropped, with the draft it described. |\n| The publish is refused | Dropped. Only the refusal shows, and the switch goes back. |\n| The publish lands | Told once under \"Published\", less any finding the publish itself announced. |\n\nWhich pull request covered which caller of the card:\n\n- #44027: the create-app step (`newAppStep`), `DataPillar`, the flow editor's Save (`AutomationsPillar.doSave`), `PackageOwdOverviewPanel`, `objectHooksBuffer`, `pairObjectActions`, `PermissionMatrixEditor`, `MetadataListCreateDialog`, `ConsoleCreateAppPage`.\n- This one: the flow switch (`AutomationsPillar.toggleEnabled`), the last caller.\n- Before the card, #42941 (Setup's editors) and #43058 (the metadata item page) covered the callers outside Studio.\n\nAgainst the card's \"Done when\": every caller listed now shows only the refusal, or each finding once; no caller turned out to be exempt; the docblock names every kind of caller. No other press in `AutomationsPillar.tsx` saves and then publishes outside a hold: it has two such saves, and `doSave` runs only from the top bar's Save, which holds.\n\n## Tests\n\n- Seven new cases press the real switch in the real `AutomationsPillar`, in the existing suite `AutomationsPillar.publishPinned-36726.test.tsx`: publish refused; publish landed, with the publish silent about the finding and with it announcing the finding too; no finding; the save refused; reload at the publish's conflict; reload at the save's conflict.\n- On unchanged `main` four of the seven fail, with `Saved — the authoring check raised 1 advisory finding(s)`. The other three pin what must stay as it was.\n- Ablation on the final code, the wrap taken out of the press: the same four fail, 11 pass. Put back by blob hash, and all pass. The suite reads source, so no rebuild was needed.\n- Every suite of the flow page that presses its switch, plus `saveAdvisoryToast.test.ts`: 15 files, 177 passed. `ui/scripts`: 5276 passed, 2 skipped.\n- `tsc` for `@object-ui/app-shell`, sources and tests: exit 0. ESLint on the changed files: 0 errors.\n\n## Screenshots\n\nLight theme, Chinese interface, `deviceScaleFactor` 2. The relay cannot upload images, so they are in the project files, under `/mnt/project-files/seat-39410-12-22/em-build4/43060/`:\n\n- Refused switch, before, 1440 wide: `/mnt/project-files/seat-39410-12-22/em-build4/43060/before-refused-1440.png` (\"已保存\" over the refusal)\n- Refused switch, before, 390 wide: `/mnt/project-files/seat-39410-12-22/em-build4/43060/before-refused-390.png`\n- Refused switch, after, 1440 wide: `/mnt/project-files/seat-39410-12-22/em-build4/43060/after-refused-1440.png` (only the refusal, the switch is on again)\n- Refused switch, after, 390 wide: `/mnt/project-files/seat-39410-12-22/em-build4/43060/after-refused-390.png`\n- Landed switch, after, 1440 wide: `/mnt/project-files/seat-39410-12-22/em-build4/43060/after-landed-1440.png` (switched off, the finding once as \"已发布\")\n- Landed switch, after, 390 wide: `/mnt/project-files/seat-39410-12-22/em-build4/43060/after-landed-390.png`\n\nNothing new is drawn; the change removes a toast. The six quality lines hold on the after pictures: the refusal sits in its own strip in the page's section, above the canvas and under the switch it answers; no list, badge, type size or colour is added.\n\n## Acceptance notes\n\n- No rule of today's server raises a finding on a flow's draft write; #44027 measured that only the permission-set rule does. So this caller is proven with a finding added to the draft save's answer, and a user meets it once such a rule exists for flows.\n- The corrected changeset is one #44027 added and no release has consumed yet. It therefore also conflicts, textually, with the standing Version Packages pull request (#40633), which is regenerated from `main`.\n\n## Verification\n\nOn `examples/app-showcase` with the Console dev server, a flow in a writable package. For the refused case a broken condition was put into the draft request in flight, so the server itself refused the publish; the finding was added to the draft's answer.\n\n- The wire, before and after alike: draft `PUT` 200, publish `POST` 422, draft `DELETE` 200, and the switch back on.\n- Toasts before: \"已保存 — 编辑检查提出了 1 条建议\". After: none.\n- Landed, after: publish `POST` 200, the live flow's status changed, and two toasts: \"已停用，立即生效\" and \"已发布 — 编辑检查提出了 1 条建议\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d16eTNWqQc22YHxS2D\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D -->\n"
+}

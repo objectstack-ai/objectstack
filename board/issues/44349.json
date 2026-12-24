@@ -1,0 +1,36 @@
+{
+  "number": 44349,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the connector connections and credentials pages name the person, never a user id",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T21:29:14Z",
+  "updated_at": "2026-12-23T22:18:20Z",
+  "closed_at": "2026-12-23T22:18:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T22:18:19Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44349",
+  "body": "Fixes #44277\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在「系统设置」里打开「连接器连接」和「连接器凭据」，以前写的是「由一串内部编号连接」，现在写的是人名；这个人查不到时，只写时间，不再出现编号。\n- 为什么做：管理员想知道是谁接通了一个服务、谁改了一份凭据，一串编号回答不了这个问题。\n- 出错会怎样：最多是人名没显示、只剩时间；连接和凭据本身没有改动，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe server stores and answers a user id for who connected an instance and who last set a credential. Both pages put that id into the sentence. They now read the names with the hook the permission set, history and Studio pages already use (`useHistoryActorNames`): one `sys_user` read for all the people on the page.\n\n| The row records | Before | Now |\n|:---|:---|:---|\n| a person the reader can see | Connected 12/23/2026, 8:31:29 PM by kW0PHEP6H8kx… | Connected 12/23/2026, 8:31:29 PM by Maria Lopez |\n| a person the directory answers no row for, or a failed read | the id | Connected 12/23/2026, 8:31:29 PM |\n| a person, while the name is being read | the id | Connected 12/23/2026, 8:31:29 PM, then the name is added |\n| nobody | Connected 12/23/2026, 8:31:29 PM | the same |\n\nThe credentials page reads the same way, with the date alone in its cell.\n\n**Why the fallback drops the person.** The page cannot tell a deleted user from one the reader may not see, so it must not claim either.\n\n- The date-only sentence exists in all eleven languages and is already what a row that records nobody says. It is true in every case.\n- It is also what shows while the name is being read, so nothing flashes and an unresolved row never changes.\n- \"Someone\" in the template reads badly in several languages (Korean adds an honorific to the name), and \"Unknown\" makes a sentence about the person that is not known to be true.\n- The credentials page does not load the `settings-pages` namespace, so a new word there would need that page put under the namespace gate as well.\n\nThe cost: a row whose person cannot be shown looks like a row that records nobody.\n\nNo locale key is added or changed.\n\n## Tests\n\n- `views/setup/` in `@object-ui/app-shell`: 56 files passed, 1106 tests, before the last test split; the two pages' four files again on the final tree: 67 passed.\n- Ten new cases, five per page: a name (and one read for everybody), a person with no row, a failed read, still asking then named, and nobody. The first four also assert that no id is in the page's text.\n- Type-check of `@object-ui/app-shell`, its test program included, and eslint on the four files: exit 0.\n\nWith both pages as on `main`, 10 cases fail: the eight that involve a person, and the two list cases whose fixture is now an id. For example `Received: \"Connected 11/1/2026, 10:00:00 AM by usr_gone_2mXw8P\"`. The two \"nobody\" cases pass on both sides, as they should.\n\n<details><summary>Derived gates</summary>\n\n`dispatch-gates.mjs --commands` lists 40 commands. All 40 ran to a verdict and 39 ended 0, `pnpm --dir ui exec vitest run scripts/` (5276 passed) and `pnpm check:type-check-debt` among them. `check-empty-changeset.mjs --correction-only` ended 1: it answers only for a PR that edits an existing changeset. The same script without the flag ended 0.\n\n</details>\n\n## Screenshots\n\n12 pictures at device scale 2, light theme, in the project files under `seat-39410-12-22/44277/`, named `BEFORE_OR_AFTER-PAGE-LOCALE-WIDTH.png`:\n\n- before and after, both pages, en and zh-CN, 1440 wide;\n- after, both pages, en and zh-CN, 390 wide (the connections table is scrolled sideways to its details column).\n\nEach shows one named person, one person who cannot be named, and one row with nobody. The layout is unchanged and the new text fits.\n\nThey come from the running console against the showcase app's server, with made-up connectors added for the pictures and not in this diff. The connections were made through the real connect flow against a small local stand-in for the vendor; the credentials were set through the server's own route. The missing person is a stored id changed in the database to one no user has.\n\n## NOT MEASURED\n\n- CI on this head: not read.\n- A reader who may open these pages but may not read users: covered by the failed-read and no-row tests, not driven in the browser.\n\n## Acceptance notes\n\n- `main` moved during the work and is not merged in; none of the incoming files is one of these four or a file they take the names from.\n- A failed read of the names is not asked again by the page's Refresh button; reloading the page does. That is how the shared hook works on every page that uses it.\n- The connections page shows the server's reason for an unconnected instance as it came, and that reason names an API route and a decision record. It was there before and is not touched.\n\n## Verification\n\nRead first: the \"Details\" cell in `ConnectorConnectionsPage.tsx`, then the \"Last changed\" cell in `ConnectorCredentialsPage.tsx`.\n\nTwo minutes: `cd ui && pnpm exec vitest run packages/app-shell/src/views/setup/ConnectorC`; expect 67 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czANAqvLAFrAuh2RDg\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg -->\n"
+}

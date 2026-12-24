@@ -1,0 +1,28 @@
+{
+  "number": 44464,
+  "kind": "issue",
+  "title": "With an app's import mapping, the wizard's own \"Download template\" is refused in every row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:24:10Z",
+  "updated_at": "2026-12-24T02:24:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44464",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, measured on published 19.0.0 in a browser with PostgreSQL 16 in its card 11)\n\n**Today.** An app declares an import mapping for its items (source columns `Code`, `Name`, …). In the import wizard the user presses **Download template**, fills it in and imports it. The template writes a required column as `Code *`. The mapping does not know `Code *`, so every row is refused with \"Code: This field is required\". A column named `code` is refused in the same way. The person used the product's own template and is told that the code they typed is missing.\n\n**On main, read by the seat, not run.** `packages/rest/src/import-template.ts` writes the header as the label plus ` *` when the column is required. `packages/core/src/utils/import-mapping.ts` takes each value as `row[source]`, the exact name. Nothing between them removes the star, and the template does not ask which mapping applies. Without a mapping the wizard matches columns by a normalized name, so the star does no harm there.\n\n**Asked.** The template that the wizard offers can be imported as it is, also when a mapping applies: it carries the mapping's own column names, or the star is dropped when a mapping looks for its columns.\n\n**Who is helped.** Every new customer of an app with import mappings, on the first day. HotERP's manual tells people not to use the button.\n\n**If never done.** The first import of a new customer fails in every row, with a reason that is not true.\n\n**Acceptance.** With and without a mapping, the downloaded template with one filled row imports that row, in English and in Chinese. A mapping whose own source column ends in ` *` still works.\n\n**Acts on it.** A developer of `packages/rest` and `packages/core`.\n\nDedupe: searched issues, closed included, for \"import template mapping\", \"template saved mapping import header\" and \"import mapping in title\". #44370 (open) is about the template's wording and shares `import-template.ts`, so this comes after it. #37359 (closed) is about where a shared mapping is managed."
+}

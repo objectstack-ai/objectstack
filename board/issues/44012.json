@@ -2,8 +2,8 @@
   "number": 44012,
   "kind": "issue",
   "title": "After an app upgrade, the administrator's notification lists every access adjustment as changed, also the ones the upgrade did not touch",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T12:11:32Z",
-  "updated_at": "2026-12-23T13:24:20Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T01:31:30Z",
+  "closed_at": "2026-12-24T01:26:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44012",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: ① (named landing: `packages/plugins/plugin-security/src/access-upgrade-report.ts`, the adjustments part of the boot report (`classifyAccessAdjustments`); reach: walked by hand in the running console) · Source: the console check of phase 2 for the last acceptance line of #41807, made for the maintainer on 2026-12-23\nGrade (proposed): area:ux · Bug → priority:p2\nIf-never-done: customer-visible — the one line that needs a decision is hidden among lines that do not, on every upgrade, so administrators learn to ignore the notice that is meant to catch a lost restriction\nRelated: #42652 (closed: the same fault in the dry run and on 应用升级提示; the notification was not covered); #42587 (closed: upgrade wording on a restart without an upgrade)\n\n_Measured on 2026-12-23 at main 11090b801d: examples/app-showcase as code, CRM installed as a package at 4.0.0 and upgraded with local fixtures to 4.1.0 and 4.2.0, new SQLite database, Chinese interface. Access was read back with each person's own session._\n\n## What happens\n\n- Seven adjustments stand on CRM. Upgrade 4.1.0 → 4.2.0 changes the app value behind one of them (客户 × 导出). The next start sends 「升级改变了你的访问设置所覆盖的范围」.\n- The notification lists all seven. Three say 「比应用的值更宽。请在系统设置中查看：采用应用的值，或保持你的设置。」 although the app did not change those values, and the administrator confirmed them when saving.\n- 应用升级提示 at the same moment lists only the one that changed. The dry run also puts the other six under \"Access adjustments this upgrade does not change\". So the three places disagree.\n- Cause, read in the code: the report classifies the stored rows against the installed version alone. It does not read the record of unchanged cells that #42652 added to the install ledger and that the findings door uses.\n- One line also shows the machine name `position_crm_sales_manager_extra` instead of 「销售经理 · 补充权限」.\n\n## Expected\n\nThe notification names what 应用升级提示 names, no more. When nothing is owed, no upgrade notification is sent. Sets are named by label.\n\n## Direction\n\nRead the same \"unchanged\" judgement as the findings door instead of a second one, and leave marked findings out of the notification and its digest. The full list may stay in the log. Pin it with an upgrade that changes one of several adjusted cells.\n\n## Re-check\n\nAdjust two cells of an installed app, install a version that changes the app value of one, restart, and count the lines of the `security.access_upgrade` notification.\n\nSize: M.\nBusiness reason: the design relies on this notice as one of the ways an administrator learns that a restriction no longer holds.\nReader: the seat that takes area:ux cards (first act: the Re-check on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `security.access_upgrade notification`: 10 hits, first titles read, none covers this.\n\n**Dedupe words:** security.access_upgrade, unchanged, boot report, notification, basedOn, classifyAccessAdjustments"

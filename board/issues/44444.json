@@ -1,0 +1,33 @@
+{
+  "number": 44444,
+  "kind": "pull_request",
+  "title": "fix(analytics): a dataset filter on a formula field is refused with the reason",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T01:50:59Z",
+  "updated_at": "2026-12-24T02:15:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44444",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao2mffYWQq4C6hvPXh1hxs6Z)_\n\nFixes #44367\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用公式字段筛选报表或仪表盘的人，以前看到服务器错误，草稿预览里看到空结果或合计 0；现在看到一句说明：公式字段不能筛选，以及可以怎么写。\n- 替编写 HotERP 报表的人解决：以前没有任何提示告诉他原因在公式字段。\n- 原本能查出正确结果的筛选不受影响；可以直接撤回。\n- 无。\n\n## What changes\n\nA dataset query whose filter names a `formula` field is refused `400 INVALID_FIELD`, in the engine's words, on the native strategy, the ObjectQL strategy and the draft preview. It covers `runtimeFilter`, the dataset's own `filter`, a measure's `filter`, the same key at the cube door, and a path to a related object's formula field.\n\n- The check sits in the two gates that already ask whether a filter field exists, `assertWhereFields` and `assertRelationshipColumnsExist`. The verdict is the spec's `isVirtualSearchField`, on the declared type the service already reads.\n- The dataset's `filter` and a measure's `filter` reach the same gate, because the executor hands all three over as one `where`. The card's hypothesis 4 did not hold, and no second check is needed.\n- The sentence names the key the author wrote, not the member the dataset door mints for it.\n- When a dimension has the same name, the sentence says so and gives two ways out: write its path (`batch.expires_on`), or rename the dimension and filter by the new name.\n\n## Why\n\nMeasured on main `0494debf`, real SQLite (better-sqlite3), a filter on a formula field in each of the three positions:\n\n| Face | Before | After |\n|---|---|---|\n| Native strategy, with and without a join | 500 `DATABASE_ERROR` | 400 `INVALID_FIELD` |\n| ObjectQL strategy | 400, the engine's refusal | 400, the same sentence as the other two |\n| Draft preview | 200 with no rows, or a total of 0 | 400 `INVALID_FIELD` |\n\nThe preview's answer was the worse one: it looks served.\n\nRead first: `packages/services/service-analytics/src/analytics-service.ts`, `assertFilterFieldStored`.\n\n## Tests\n\n- New `filter-on-formula-field.test.ts`, 17 cases on real SQLite: three filter positions, with and without a dimension of the same name, with and without a join, under `$or`, on a related object, at the cube door, and one message on all faces. A control asserts that both ways out answer the right row.\n- Whole package: 244 files, 6686 passed, 539 skipped, none failed.\n- Ablation: with the check switched off (one anchor replaced, on disk), 16 of the 17 cases fail and the control passes. Restored to the HEAD blob, `git diff HEAD` empty.\n\n## Live check\n\nThe CRM example with a temporary, uncommitted fixture (a balance object with a formula `expires_on` on its batch's date, a dataset with a dimension of the same name, two rows), on a fresh database.\n\n| Filter | Before | After |\n|---|---|---|\n| `expires_on`, no join, REST and MCP `query_dataset` | 500 | 400 with the sentence |\n| `expires_on`, joined, REST and MCP | 500 | 400 with the sentence |\n| `batch.expires_on`, REST and MCP | the one right row | the one right row |\n\n\"Before\" is the same tree with the two source files at the merge base and the package rebuilt, not a second worktree.\n\nWhat a model does with the sentence is NOT MEASURED: this container has no subscription login. The seat or the eval seat measures it.\n\n## Acceptance notes\n\n- **A build still accepts such a filter.** The authoring checks for a dataset filter, a measure filter, a widget filter, a dashboard filter and a report filter all pass a formula field, and refuse a misspelt one. The report then answers the 400 with its sentence. The seat files the authoring half as its own card.\n- The nested form (`{ batch: { title: 'a' } }`) already answered the engine's 400 on the live faces, and is unchanged.\n- The draft preview joins no related object, so there the path `batch.expires_on` is still refused with the preview's own reason. It works once the draft is published.\n- A host that cannot name a field's type is not judged, as in the neighbouring gates.\n\n## Verification\n\nIn two minutes: `pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/filter-on-formula-field.test.ts`. Expect 17 passed.\n\nLocal gates at 254a6f79: 77 derived, 77 run, 0 not measured. 76 exit 0. `check-empty-changeset.mjs --correction-only` exits 1 by design here: it asks whether the change is only a changeset correction, and it is not.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. ESLint passes on the changed files; the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The four-line maintainer summary is in Chinese by the fleet's rule.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Not walked item by item.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwSZF6rR34AeXxbSsm\n"
+}

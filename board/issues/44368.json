@@ -1,0 +1,32 @@
+{
+  "number": 44368,
+  "kind": "pull_request",
+  "title": "fix(chat): a list opened right after the assistant changed a record does not show the old value first",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T22:35:50Z",
+  "updated_at": "2026-12-24T01:52:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44368",
+  "body": "Fixes #44165\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:让助手在聊天里改了一条记录,或在助手的审批页批准了一项改动,再回到之前打开过的列表,不再先闪出旧值;列表先显示加载状态,然后直接是新值。\n- 为什么做:列表会先显示上次留下的行,好让返回更快;助手的改动没有通知列表,所以旧值会停留到新数据读回来。\n- 出错会怎样:最多是聊天或批准之后第一次回到列表时少了「立刻显示」,要等一次读取;不影响数据,可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\n- **A chat turn that ends drops the rows a list holds**, as a server action already does: when it finishes, ends in an error, is stopped, or its chat closes while it runs. It is one line in the effect of `useObjectChat` that follows the chat status; the effect's cleanup covers all four.\n- **An approved write drops them too, in the chat and on the AI Approvals page.** It runs by its own request, and a turn follows only an approval in the chat that succeeded. So `useHitlInChat` (the chat) and `usePendingActions` (the page) each say it after every approval, whatever the answer. They are two separate requests; neither calls the other. A rejection writes nothing and says nothing.\n- **Every turn drops the rows, a turn that only read as well**: nothing on a turn's parts says for certain that it did not write, and a tool's name is not a sign.\n\n## Why\n\nA list the reader returns to shows its held rows at once while the new read runs (#43826). The assistant writes on the server, past the data source, so nothing told the holder.\n\nRead first: the last line of the status effect in `ui/packages/plugin-chatbot/src/useObjectChat.ts`, then the `finally` in `useHitlInChat.ts` and in `approve` of `usePendingActions.ts`.\n\n## Tests\n\nNew file `chatTurnWrites-44165.test.tsx`, 12 cases: a turn that finishes, fails, is stopped, or whose chat closes; a chat nobody asks; an approval that executed; one that failed or lost its answer; a rejection; and the same decisions on the approvals page, where a failed approval still throws. The turns run through the real chat runtime on a stream the test writes.\n\n- `@object-ui/plugin-chatbot`: 102 files, 1108 passed. Type check of source and tests: clean. ESLint on the changed files: no error.\n- Ablation (`scripts/ablation-replace.mjs`): without the call in the effect the four turn cases are red and the other four green. Without the call in `usePendingActions.approve` its three approval cases are red and the other nine green. Restored to the committed bytes each time, all passed.\n\n## Screenshots\n\nCRM example, Console, 1280 px, light theme, about one second after the return to Leads. They show a state, not a new layout. Files are in the project folder `seat-39410-12-22/em-ux/44165/`.\n\n- `before-ok-after-return.png`: the chat says \"Done. The company is updated.\", the list says the old company.\n- `after-ok-after-return.png`: the same moment, the list shows its loading rows.\n- `before-` and `after-` for `error` (the stream ends in an error), `http500` (the request is refused after the write) and `stop`; `after-leave` for a chat closed during the turn.\n- `after-approvals-after-return.png`: back on Leads after an approval on the AI Approvals page, the list shows its loading rows.\n\n## Acceptance notes\n\n**In the browser.** The open repository has no AI service, so the page answered the chat's HTTP routes and wrote the record through the real data API during the turn. The list's read was delayed by 2 s. Steps, with no reload: open Leads, open the chat, go to Accounts, ask for the change, wait for the end of the turn, go back to Leads.\n\n| The turn | Before: what the row showed after the return | After |\n|:--|:--|:--|\n| finished | old value from 0.6 s to 2.9 s, then the new one | loading rows, then the new value; the old one never |\n| ended in an error | old, 1.1 s to 3.3 s | never |\n| request answered 500 after the write | old, 0.7 s to 2.8 s | never |\n| stopped | old, 0.9 s to 3.0 s | never |\n| chat closed during the turn | not measured | never |\n| no turn: approved on the AI Approvals page | old, 0.6 s to 2.8 s | never; the new value at 2.9 s |\n\nThe last row was read on `20dedc85902`; its \"before\" is the same tree without the call. The others were read on `45b64316b9c`, before that call was added. An approval inside the chat is covered by the tests, not in a browser.\n\n**What stays open**\n\n- A write that the server finishes after the chat was closed or the turn was stopped tells nobody. A list read before that write is held with the old value and shows it once more on the next return, until its read answers. The same holds for a list opened while a turn still runs.\n- A list that is on screen beside the chat does not read again when the turn ends. It is not part of this card (a list opened next); it is #44385.\n\n## Verification\n\nIn an environment with the assistant: open a list, go to another list, ask the assistant to change a record of the first, and go back when it has answered. Expected: loading rows, then the new value, never the old one.\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; ESLint passes on the changed files (the whole-tree run is CI's).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. The changeset is in the diff, with both declaration lines here and there.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to generated references, changelogs or release notes.\n- [x] 8. Title, body and comments are in English (the four summary lines are in Chinese, by the repo's rule).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1TGCXQjyYpyBt2AgJ\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1TGCXQjyYpyBt2AgJ -->\n"
+}

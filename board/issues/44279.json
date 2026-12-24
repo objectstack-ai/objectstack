@@ -2,8 +2,8 @@
   "number": 44279,
   "kind": "issue",
   "title": "Closing a record form with Escape drops the keyboard focus to the page body",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -15,18 +15,23 @@
     "bug",
     "domain:ui",
     "finding",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T18:40:40Z",
-  "updated_at": "2026-12-23T19:21:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-24T02:12:14Z",
+  "closed_at": "2026-12-24T02:07:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44279",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cyX2MuBssN3uGe2Y44\n\nFiling gate: ① a defect with a named landing and a repro · named landing: `ui/packages/plugin-form/src/initialFieldFocus.ts` (used by `ModalForm.tsx` and `DrawerForm.tsx`) and `ui/packages/app-shell/src/views/actionDialogReturnFocus.ts` · Source: fleet (work and review of #44169, PR #44238)\nreach: public door, the console: a list's toolbar button that opens a record form, then Escape\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person who works by keyboard loses their place every time they close a record form, and has to press Tab from the top of the page again.\nRelated: #44169\n\n## What happens\n#44169 returns the keyboard focus to the control that opened a dialog. Two ways of closing still drop it on the page body:\n\n1. **The record form, as a dialog and as a side drawer.** Press the button that opens the form, press Escape: the form closes and `document.activeElement` is `body`.\n2. **An action's dialog that is replaced, while it is open, by one of another shape** (centred by side, or side by centred). Escape on the second one leaves the focus on `body`. Centred by centred, and centred by full screen, are right.\n\n## Measured\n- 1, console at 1280 wide, showcase app, on the branch of PR #44238: the toolbar button of the accounts list that opens a form, then Escape. 0 dialogs open, focus on `body`.\n- 1, in jsdom on `main` 988c6642, `ObjectFormContainer` with `formType` `modal` and `drawer`, opened by a button that holds the focus: focus is in the first field while open, on `body` after Escape, in both.\n- 2, in jsdom on the branch of PR #44238, by its reviewer (8003413349). Not tried in a browser.\n\n## Cause\n1. The form has no trigger of its own, so the dialog library has nothing to return to. `onCloseAutoFocus` in `initialFieldFocus.ts` only stops its own watch.\n2. The first content's `onCloseAutoFocus` runs as it unmounts and clears the opener that `useActionDialogReturnFocus` remembers, so the second one finds none.\n\n## Done when\n- After Escape, the Close button and Cancel, the focus is on the control that opened the record form, in the dialog and in the drawer. When that control is gone, it is on its nearest neighbour, as #44169 does it.\n- A record form that opens from a row's menu returns to the menu's button.\n- The replaced action dialog returns to the control that opened the first one.\n- A test holds each of the three, and goes red without the fix.\n\nBlocked-by: #44169 (the same helper; PR #44238)\n\nDedupe: \"ModalForm focus Escape\" 8 hits, \"form dialog return focus\" 61 hits, closed ones included: only #44169 is about this, and it closes with PR #44238, which does not cover these two.\nReader who acts: zone em-ux2 of `repo:objectstack@os-elon-musk`, as soon as PR #44238 has merged."

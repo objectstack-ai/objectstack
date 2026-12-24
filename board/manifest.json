@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-23T20:19:18.918Z",
+  "generated_at": "2026-12-24T02:24:35.706Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -10,9 +10,9 @@
       "cursor": null
     },
     "delta": {
-      "complete": false,
-      "cursor": "2026-12-23T19:45:43Z",
-      "since": "2026-12-23T13:57:27Z",
+      "complete": true,
+      "cursor": "2026-12-24T02:09:07.054Z",
+      "since": "2026-12-23T19:45:43Z",
       "slice": 300
     },
     "history": {
@@ -20,53 +20,93 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-23T13:57:27Z",
-  "since_reason": "resuming the previous run at 2026-12-23T13:57:27Z",
-  "next_since": "2026-12-22T08:12:49.265Z",
-  "resume": {
-    "since": "2026-12-23T19:45:43Z",
-    "phase": "incremental",
-    "stopped_by": "budget",
-    "reason": "the per-run budget of 800 requests is spent"
-  },
+  "since": "2026-12-23T19:45:43Z",
+  "since_reason": "resuming the previous run at 2026-12-23T19:45:43Z",
+  "next_since": "2026-12-24T02:09:07.054Z",
+  "resume": null,
   "counts": {
-    "issues_open": 456,
-    "issues_closed": 20034,
+    "issues_open": 468,
+    "issues_closed": 20117,
     "issues_transferred": 16,
-    "pulls_open": 76,
-    "pulls_closed": 21554,
-    "records": 42136
+    "pulls_open": 108,
+    "pulls_closed": 21637,
+    "records": 42346
   },
   "board": {
-    "open_issues_count": null,
-    "open_pull_requests": null,
-    "read_at": null
+    "open_issues_count": 509,
+    "open_pull_requests": 103,
+    "read_at": "2026-12-24T02:24:34.443Z"
   },
   "count_check": {
-    "verdict": "pending",
-    "reason": "the board's own count was not read this run, so there is nothing to compare the census with",
-    "expected": 0,
-    "archived": 456,
-    "shortfall": null,
-    "surplus": null,
+    "verdict": "ok",
+    "reason": null,
+    "expected": 406,
+    "archived": 468,
+    "shortfall": 0,
+    "surplus": 0,
     "gone_ledger": 62,
-    "ok": null
+    "ok": true
   },
   "freshness": {
-    "verdict": "stale",
-    "pending_since": "2026-12-22T14:20:38.841Z",
-    "reason": "no run has reached a count-check verdict since 2026-12-22T14:20:38.841Z, longer than the 24 h this archive accepts — it is behind the live board by an unknown amount"
+    "verdict": "fresh",
+    "pending_since": null,
+    "reason": null
   },
-  "requests": 800,
+  "requests": 790,
   "run": {
-    "numbers_read": 438,
-    "files_written": 835,
-    "walk_complete": false,
+    "numbers_read": 420,
+    "files_written": 797,
+    "walk_complete": true,
     "open_set_completed_here": false,
     "delta_ran": false,
     "delta_completed_here": false,
     "delta_requests": 0,
     "blank_pages_reasked": 0,
-    "reconcile": null
+    "reconcile": {
+      "first": {
+        "verdict": "ok",
+        "expected": 406,
+        "archived": 467,
+        "shortfall": 0,
+        "surplus": 0
+      },
+      "listed": 509,
+      "candidates": 6,
+      "left": 0,
+      "reread": [
+        {
+          "number": 44464,
+          "state": "open"
+        }
+      ],
+      "transferred": [],
+      "destroyed": [
+        {
+          "number": 19374,
+          "kind": "pull_request"
+        },
+        {
+          "number": 19471,
+          "kind": "pull_request"
+        },
+        {
+          "number": 19478,
+          "kind": "pull_request"
+        },
+        {
+          "number": 19538,
+          "kind": "pull_request"
+        },
+        {
+          "number": 19540,
+          "kind": "pull_request"
+        }
+      ],
+      "unreadable": [],
+      "blank_pages_reasked": 0,
+      "reason": null,
+      "wrote": 1,
+      "cut_short": false
+    }
   }
 }

@@ -1,0 +1,36 @@
+{
+  "number": 44203,
+  "kind": "issue",
+  "title": "Move the pure ordering of extension placements to a package the checks can import",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T16:41:09Z",
+  "updated_at": "2026-12-23T23:22:34Z",
+  "closed_at": "2026-12-23T23:21:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44203",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `packages/objectql/src/registry-extension-placement.ts`, whose pure ordering moves to `packages/metadata-core`; reach: `os i18n check`, measured) · Source: fleet (found by the build of PR #44161, card #43696)\nGrade (proposed): area:package · Task · developers who translate an app that a package extends → priority:p3\nIf-never-done: customer-visible — a heading over a line-item table stays in the source language, and the check asks for another key instead\n\n## Problem\n\nThe order in which an extension's groups and lists stand on an object is computed by `applyExtensionPlacements` in `@objectstack/objectql`. `packages/lint` may not import a runtime, so its translation check cannot know which of two groups with the same child table the page takes. For the anchors `after: main`, `before: lines` and `before: main` the page draws the extension's heading, and the check asks for the owner's (measured for PR #44161).\n\n## Expected\n\nThe pure part of the ordering (no registry, no engine) lives in a package that both can import. `@objectstack/metadata-core` is one that `objectql` and `lint` already depend on or may. There is one copy of the rule.\n\n## Done when\n\n- `objectql` uses the moved function, and its placement tests pass unchanged.\n- `metadata-core` exports it, with a contract review for the new export.\n- No second copy of the ordering exists.\n\nThe second shape of #43696 follows and is blocked by this card.\n\nBusiness reason: a check that asks for the wrong key costs a translator the work and leaves the page untranslated.\nReader: the seat that claims the next `area:package` card.\nRelated: #43696, PR #44161.\nDedupe: REST search, is:issue, open and closed, for `extension placement ordering metadata-core lint applyExtensionPlacements`: none.\n\n**Dedupe words:** move applyExtensionPlacements ordering to metadata-core, lint cannot compute extension placement, inPlacementOrder shared"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 44369,
+  "kind": "issue",
+  "title": "Import hides why a unit code was refused: the row says \"The database rejected this row\" instead of the reason",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T22:36:16Z",
+  "updated_at": "2026-12-24T01:08:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44369",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:data · Bug · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which met it on published 19.0.0 while importing master data)\n\n**Today.** Importing a row whose unit field (text with `unitConfig: { unitMode: 'code' }`) holds an unknown code answers \"The database rejected this row (a value may be invalid or already in use).\" The same value written over REST is refused with a sentence that says which field and which value is wrong, and what to write instead.\n\n**Cause, read by the seat on main.** `sanitizeRowError` in `packages/core/src/utils/import-runner.ts` hides text that looks like SQL. Its test, `looksLikeSql`, is \"starts with insert, update, delete, select, with or replace, followed by a space\". The engine's own refusals start that way: \"Insert on 'erp_item' was REFUSED: …\" (`packages/objectql/src/validation/unit-code-membership.ts`; the refusal in `tenancy/system-write-organization.ts` has the same start). So the platform's own sentence is taken for a leaked statement. The database never saw the row.\n\n**Asked.** A refusal that the platform wrote itself reaches the import row with its sentence, its code and its field, for all unit refusals (unknown, retired, wrong dimension, missing). Text from a driver stays hidden as today. The decision is made from the error's kind and not from its first word.\n\n**Who is helped.** Everyone who imports items, prices or orders with units. Today they see that a row failed and cannot find out why.\n\n**If never done.** Every unit mistake in a spreadsheet costs a support question.\n\n**Acceptance.** An import row with an unknown, a retired and a wrong-dimension unit code each shows the sentence that a REST write of the same row shows, with the field named. A driver error that carries a statement still shows none of it. An ordinary hook refusal whose sentence starts with \"Update …\" or \"With …\" is shown as written.\n\n**Acts on it.** A developer of the import runner.\n\nDedupe: searched issues, closed included, for \"import row error\", \"import refusal sentence\", \"import unit code\", \"looksLikeSql\". #3566 (closed) added the backstop, #22694 and #22718 (closed) are about hook faults. None covers the platform's own refusals."
+}

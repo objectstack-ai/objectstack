@@ -1,0 +1,33 @@
+{
+  "number": 44403,
+  "kind": "pull_request",
+  "title": "fix(objectql,metadata-protocol): an environment's own action keeps working beside an installed package's action of the same name",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T00:21:54Z",
+  "updated_at": "2026-12-24T00:51:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44403",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBHpQNJp5p3By6nYa7Nb18k9)_\n\nFixes #43761\nFixes #43917\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：环境里自己写的操作按钮，和后来安装的软件包里同名、但放在别的对象上的按钮，现在两个都在、各跑各的；以前自己写的那个会从列表里消失，点了报“找不到”，或者跑成软件包的。放在同一个对象上时，跑的是软件包的按钮，重启之后也一样。\n- 为什么做：按已定的规则，操作按“对象加名称”区分，放在不同对象上就是两个操作；以前按名称一刀切，丢了用户自己的。\n- 出错会怎样：只影响“环境里有同名旧操作”的服务器，最坏是同名按钮跑错一个；不改任何已存数据，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nAn action is keyed by its object and its name, and an action on no object is its own key (ADR-0150 D4, ruling 6902014292). The reads, the served object and the binding of authored actions now judge by that key.\n\n- `protocol-lock-state.ts`: `declinesStoredRow` serves the environment's package-less action on a key no package ships.\n- `protocol-package-bindings.ts`: such an action takes no envelope from a package's action on another object.\n- `protocol-exact-qualifier.ts`: a package's own address still declines it.\n- `registry-object-registration.ts`: a served object keeps the package's button beside it, and carries no leftover of a disabled package's action.\n- `plugin.ts`: `isArtifactShippedAction` compares keys; for the environment's stored row a disabled package ships nothing; the authored actions are bound again at `kernel:bootstrapped` when packages came back after `kernel:ready`.\n\nMeasured on a real kernel with the real installer, with and without an `environmentId`:\n\n| state | before | after |\n|---|---|---|\n| different keys, list | the package's; none while it is disabled | both; the environment's while it is disabled |\n| different keys, call on the environment's key | 404 (after a re-read, or booted with the app), or the package's body where that action is on no object | 200, the environment's body |\n| different keys, read by name with no package, and at `_env` | the package's, 404 or 409 | the environment's |\n| different keys, call, read and list at the package | the package's | the same |\n| different keys, the switch | 200, stopping both | 409 `RESOURCE_CONFLICT`: at first, after a re-read, after a restart |\n| different keys, `?package=` of the uninstalled package after a re-read | 200, the environment's | 409, as in every other state |\n| same key, call after a restart | the environment's body | the package's, as the install gave |\n| same key on one object, package disabled, self-hosted | the package's body; after a restart the environment's | 404 |\n\nWhat opens: 404 to 200 for the environment's own action. A package's action that needs a permission the caller lacks still answers 403 in every state, on both kernels.\n\n## Tests\n\n`environment-action-own-key-43761.integration.test.ts` (runtime) covers both cards in one file: 2 kernels, package installed or booted, 6 pairings, through install, re-read, restart, disable, enable and uninstall. 16 passed, 4 skipped (the uninstall cases of a booted package). Each arm removed alone, package rebuilt and its digest changed, turns it red. In `plugin-authored-actions.test.ts` three cases stated the rule by name; they now state it by object and name.\n\nOn `d4161bf18`, which holds main b03b3a543: the new file and the switch's own test 82 passed, 4 skipped; the related files of objectql 1,931 and of metadata-protocol 2,398 passed.\n\n<details><summary>Suites on db46e02ad, one merge of main earlier</summary>\n\n- objectql, whole package: 688 files, 15,995 passed\n- metadata-protocol, whole package: 459 files, 25,199 passed, 72 skipped\n- runtime, files about actions, sealed rows and the switch: 223 files, 9,278 passed, 12 skipped\n- rest, files about the same: 24 files, 1,342 passed\n- mcp and cloud-connection, whole packages: 1,746 and 1,824 passed\n- service-automation, files about actions: 50 files, 1,366 passed\n- type check of metadata-protocol, objectql and runtime, and ESLint on the changed files: exit 0\n\n</details>\n\n## Acceptance notes\n\n- The boot warning `metadata_sealed_overlay_unserved` still names these environment actions as unserved. That is now untrue for different keys. Its census is in a file other claims hold.\n- Same key, self-hosted, right after an install or a restart: the by-name read shows the stored body under the package's name until a metadata re-read, and `_env` runs the package's body. Unchanged from main.\n- The new test file takes about 17 s here, over the 10 s line: it boots a kernel for every install and restart.\n\n## Verification\n\nRead first: `isEnvironmentActionOnOwnKey` in `protocol-lock-state.ts`, then the hunk at `kernel:bootstrapped` in `plugin.ts`.\n\nTwo minutes: `pnpm --filter @objectstack/runtime exec vitest run src/environment-action-own-key-43761.integration.test.ts` prints 16 passed, 4 skipped.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgNWzzMmEA7H9vufBb\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb -->\n"
+}

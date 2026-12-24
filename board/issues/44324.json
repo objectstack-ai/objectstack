@@ -1,0 +1,36 @@
+{
+  "number": 44324,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the menu inspector previews the address of an entry that opens {data}",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:54:51Z",
+  "updated_at": "2026-12-23T22:18:22Z",
+  "closed_at": "2026-12-23T22:18:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T22:18:19Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44324",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBXvYgEoy4c5XAHhpQZV28uP)_\n\nFixes #43557\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 Studio 里编辑应用菜单的人，选中一个「打开服务器指定那条记录」的菜单项时，「运行期落点」以前显示「#」，现在显示完整地址；地址里的变量也按作者写的样子显示，不再是一串百分号编码。\n- 为什么做：菜单项本来是对的，界面却说它没有去处，编辑的人会以为自己配错了。\n- 出错会怎样：只影响属性面板里这一行预览文字，不影响保存的内容和菜单实际打开的页面；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nIn the menu inspector of Studio's app designer, the \"Resolved link\" line:\n\n- An `object` entry whose `recordId` is `{data}`, read from the entry's own data source, shows `/apps/APP/OBJECT/record/{data}`. It showed `#`.\n- `{current_user_id}` and `{current_org_id}` are shown as written, in a record address, in a filter and in the params of a page or component. They were percent-encoded.\n\nWhat does not change:\n\n- An entry with no target still shows `#`.\n- `{data}` on an entry with no data source still shows the object's list, which is what the menu opens.\n- Only these three variables are decoded. Any other encoded text stays, and a `url` entry's address is never touched: it is the author's own text, so a `%7Bdata%7D` written there is shown as `%7Bdata%7D`.\n\nThe menu itself and `resolveHref` are not changed.\n\n## Why\n\nThe preview is built by the same function as the menu, with a context that stands in for the values. That context had no stand-in for the entry's own data, so a correct entry read as one with no target.\n\n## Tests\n\n- New file `AppNavInspector.previewData-43557.test.tsx`, 12 cases: 4 on the variables, 8 controls for what does not change.\n- Reverse check, once. With the source file from the base commit, the 4 variable cases fail (`#`, `%7Bcurrent_user_id%7D`, `%7Bcurrent_org_id%7D`) and the 8 controls pass. With only the `url` exception removed, the control for a `url` entry's own encoded text fails and the other 11 pass. Restored to the same blob each time.\n\n<details><summary>Local runs</summary>\n\n- vitest, the 9 `AppNavInspector` test files: 65 tests pass. The metadata designer's preview tests and the `resolveHref` tests pass too (run on the same source file).\n- `@object-ui/app-shell` type check, sources and tests: exit 0. eslint on the two changed files: 0 errors.\n- Gates: of the 40 commands that `dispatch-gates.mjs --commands` derives, 39 exit 0, `vitest run scripts/` among them (5275 tests pass, 2 skipped). `check:changeset-gate-self-tests` was run as its three commands. The other one, `check-empty-changeset.mjs --correction-only`, exits 1 by design: it asks if this change corrects an older changeset, and it does not.\n- NOT MEASURED locally: Firefox and WebKit, dark theme, and the rest of CI's matrix.\n\n</details>\n\n## Screenshots\n\nStudio on the showcase app, light theme, deviceScaleFactor 2. The app \"Client Desk\" was made for these pictures: \"Our Company\" has `recordId: '{data}'` and a data source, \"My Profile\" has `recordId: '{current_user_id}'`. The files are under `/mnt/project-files/osw-ux-b/`, in the folder `pr-` followed by this pull request's number. Each `before-` file has an `after-` file with the same name.\n\n- `before-data-1280-light.png`, `after-data-1280-light.png`: 1280, light, \"Our Company\" selected; `#`, then `/apps/client_desk/showcase_account/record/{data}`\n- `before-data-390-light.png`, `after-data-390-light.png`: 390, light, the same entry\n- `before-current-user-1280-light.png`, `after-current-user-1280-light.png`: 1280, light, \"My Profile\" selected; `%7Bcurrent_user_id%7D`, then `{current_user_id}`\n- `before-current-user-390-light.png`, `after-current-user-390-light.png`: 390, light, the same entry\n\nOnly the text of one line changes, no layout. It fits: a long address wraps inside its box at both widths.\n\n## Acceptance notes\n\n- The help text under Record ID says it supports `{current_user_id}` and `{current_org_id}`; it does not name `{data}`. Not changed here.\n- An app's own context selectors (for example `{active_package}`) are still left out of the preview, as before.\n- At 390 the inspector is cramped and cuts labels. It was so before; Studio says on that screen that it is built for a desktop.\n\n## Verification\n\nRead first:\n1. `ui/packages/app-shell/src/views/metadata-admin/inspectors/AppNavInspector.tsx`: `previewAddress` and `ENCODED_PREVIEW_VAR`. This is the whole change.\n2. `AppNavInspector.previewData-43557.test.tsx`: the controls.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/AppNavInspector.previewData-43557.test.tsx` reports 12 passed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the full `pnpm lint` is CI's).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer's summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzg15unYSJgNmDfPFLv\n"
+}

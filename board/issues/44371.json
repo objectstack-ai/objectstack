@@ -1,0 +1,36 @@
+{
+  "number": 44371,
+  "kind": "issue",
+  "title": "In a hook, action or job body, a related record that two rows share is missing from the second row on",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T22:38:54Z",
+  "updated_at": "2026-12-24T01:53:14Z",
+  "closed_at": "2026-12-24T01:45:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44371",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:workflow · Bug · Suggested-grade: priority:p1 (wrong data with no error; triage sets the grade and domain; filed by the seat for the HotERP thread, measured on published 19.0.0 in its card 12)\n\n**Today.** A job body reads two reorder levels of one warehouse with `find(…, { expand: { warehouse: … } })`. The first row has `warehouse: { id, active }`. The second row has no `warehouse` key at all. A body that reads `level.warehouse.id` throws. A body that tests `level.warehouse?.active` goes on and computes with nothing. The same happens wherever rows share a parent: the lines of one item, the orders of one customer.\n\n**Cause, read by the seat on main.** `safeJsonStringify` in `packages/runtime/src/sandbox/quickjs-runner.ts` keeps one `WeakSet` of every object that it has visited, and drops any object that it meets again. Its comment promises \"ancestors on the current path\", which is only a true cycle. A record that two rows share is not a cycle. Smallest case: `const w = { id: 1 }; safeJsonStringify([{ w }, { w }])` gives `[{\"w\":{\"id\":1}},{}]`.\n\n**Reach.** Every value that enters a body goes through this function: the answers of `ctx.api`, the record and its previous state, action parameters. `quickjs-job-worker-host.ts` and `quickjs-job-worker.ts` use it too, so background jobs are affected in both directions.\n\n**Asked.** Only an ancestor on the current path is dropped. An object that appears twice without a cycle is written in both places.\n\n**Who is helped.** Everyone whose hook, action or job reads related records.\n\n**If never done.** Bodies compute wrong stock, prices or totals for every row after the first, and nobody sees an error.\n\n**Acceptance.** On a real engine, a hook, an action and a job each read three rows that share one parent with `expand`, and all three rows carry it. The cyclic host objects of #2674 still do not break a body. The same shared object in action parameters and in a returned value arrives in both places.\n\n**Acts on it.** A developer of the script sandbox.\n\nDedupe: searched issues, closed included, for \"safeJsonStringify\", \"expand body related record missing\", \"sandbox shared reference dropped\", \"expand undefined second row hook\". #2674 (closed) introduced the guard. None reports this."
+}

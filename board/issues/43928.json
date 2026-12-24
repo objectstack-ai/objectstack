@@ -2,7 +2,7 @@
   "number": 43928,
   "kind": "pull_request",
   "title": "feat(drivers): the drivers can sort an option field in its declared order",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-23T10:03:47Z",
-  "updated_at": "2026-12-23T15:06:04Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 7,
+  "updated_at": "2026-12-24T00:53:18Z",
+  "closed_at": "2026-12-24T00:53:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T00:53:15Z",
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43928",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #43735\n\nThis is PR A of three. PR B turns the order on (the engine sends the declared codes, remote Turso reads them, the spec sentence and docs follow) and PR C covers the console's own client-side sorts. The card stays open until both are in.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：这一步还看不到变化，列表顺序和现在一样。\n为什么做：列表按「优先级」这类选项字段排序时，应该按选项定义的顺序排，这一步先让各种数据库学会这种排法。\n出错会怎样：新排法还没有人调用，出错也不影响现有列表。\n要你做什么：不用做什么。\n\n## What changes\n\nA `find` can now be handed the declared option codes of a sorted single-choice field, on a symbol key that only the engine can set. No request, metadata key or exported name changes, and **nothing sends the codes in this PR**, so no order changes yet.\n\nWhen the codes are there (ruling comment 7986059903):\n\n- ascending is the declared order, descending its reverse;\n- a value that is no longer an option comes after every listed one, and an empty value comes last, in both directions;\n- values of one rank are ordered by the stored value, then by the keys that follow.\n\nPer backend:\n\n- **`driver-sql`**: a `case` expression in `ORDER BY`, compared as text, so a code that is not a number cannot fail or match 0 on a numeric column. The millisecond cut for datetime sorts counts the extra parameters.\n- **`driver-memory`** and the engine's in-memory ordering for external plugin drivers: the same rank in the comparator.\n- **`driver-mongodb`**: a `find` cannot sort by a computed value, so a read with the codes runs as a pipeline. A read without them is the same `find` as before.\n- **`driver-odata`**: external datasources are ordered by the engine, which keeps the codes to itself. Only a datasource outside that floor (`schemaMode: 'managed'`) hands the codes to the driver, which refuses with `INVALID_SORT` (400) rather than answer the order of the stored codes.\n\n## Tests\n\n- New tests per backend cover both directions, unlisted and empty values, paging, `findOne`, the order as a later key, and the same sort without the codes.\n- `driver-sql` new test on live PostgreSQL 16, MySQL 8.0, SQL Server 2022, Oracle 23 and SQLite, managed and external tables: 54 passed.\n- `driver-sql` whole suite on the same servers: 8837 passed, 39 skipped, 1 file failed. That file needs the `vector` extension, which the local PostgreSQL image does not carry.\n- `driver-mongodb` whole suite on a live MongoDB 7.0: 996 passed. CI skips the live half, as it does for every MongoDB suite.\n- `driver-memory` 1820, `driver-odata` 1456 and `objectql` 15747 passed.\n- The merge queue removed the first head: the new `driver-sql` test demanded a SQL Server under `OS_EXPECT_LIVE_DIALECT_MATRIX=1`, a flag that promises only PostgreSQL and MySQL. The SQL Server cell now answers to `OS_EXPECT_MSSQL_FEDERATION`, as in the neighbouring tests. Only the test changed.\n- On this head, with `main` merged: the new `driver-sql` test under the CI flag with live PostgreSQL and MySQL, 42 passed; with SQL Server added, 48 passed. The whole `driver-sql` suite in that setup passes except the same `vector` file. The new tests of the other packages passed again, MongoDB without a server. The remaining runs above were made on the first head or before it.\n\n## Acceptance notes\n\n- Three files are outside the claimed list: `memory-option-order.ts` and `mongodb-option-order.ts` (new concern in a driver file near or over the size limit, so a sibling module), and one line in `scripts/check-tenant-chokepoint.mjs`, which requires every new `sql-driver-*.ts` module to be declared there.\n- The OData refusal has no caller today. It becomes reachable with PR B, on a `managed` OData datasource only.\n- Not measured: timings on MySQL, SQL Server, Oracle and MongoDB, and very long option lists.\n- A few checker self-tests did not finish locally (time limit, shallow clone, packages not built); CI runs them.\n\n## Verification\n\nRead first, by risk:\n\n1. `packages/drivers/driver-sql/src/sql-driver-option-order.ts`\n2. `packages/drivers/driver-mongodb/src/mongodb-option-order.ts`\n3. `packages/objectql/src/driver-query-in-memory.ts`\n\nTwo-minute check: `pnpm --filter @objectstack/driver-sql exec vitest run src/sql-driver-43735-option-order.test.ts` answers 16 passed and 6 skipped without servers.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH9hYgnsTFoskTWESkQ\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH9hYgnsTFoskTWESkQ -->\n"

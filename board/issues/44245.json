@@ -13,18 +13,18 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-23T17:45:20Z",
-  "updated_at": "2026-12-23T18:40:08Z",
+  "updated_at": "2026-12-23T23:19:47Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44245",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQ9wxcGhsJQGURK7nb\n\nFiling gate: ③ · Source: topic #32500. The maintainer (hotlong) chose 「批准，立卡开工」 on the decision card 「批准按这份设计开工并立卡？」 on 2026-12-23T17:37Z, for the design document 「设计：托管环境的业务单据事务（Turso）」 and its ten-task list.\nType: Feature · area:data\n\n## Problem\nEach record written writes its audit row and its activity row on its own, each followed by a read. With the audit plugin on, saving 1 header and 20 lines took 268 statements, about 12 to 13 per line; the audit row, the activity row and their reads are the largest part. On hosted Turso that is seconds of waiting per order (8 to 11 s measured for 20 lines, local libSQL server, 20 ms added per request), and inside a transaction it keeps everyone else waiting.\n\n## Expected\nWhen several records are written in one batch or one transaction, their audit rows and activity rows are written together, in one insert per object, before the unit commits. Content, order, actor and redaction are the same as today. If the unit rolls back, none of them stay. A single save behaves as today.\n\n## Acceptance\n- With the audit plugin on, 1 header + 10 lines through `POST /batch` on the remote Turso arm takes at most 60 requests, together with the round-trip card of this topic. A test counts them.\n- The same rows (every column except ids and times) are in `sys_audit_log` and `sys_activity` as before the change, for insert, update and delete.\n- An audit write that fails has the same effect on the business write as today.\n\n## Files\n`packages/plugins/plugin-audit/src/audit-writers.ts`, `packages/plugins/plugin-audit/src/audit-plugin.ts`. If the engine needs a \"before this unit commits\" point that does not exist, say so on this card before adding one.\n\nDedupe: \"audit bulk insert\", \"activity bulk\", open and closed: none.\nReader: the opening bar of topic #32500 (10 lines, at most 60 requests)."

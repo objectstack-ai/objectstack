@@ -2,7 +2,7 @@
   "number": 44228,
   "kind": "pull_request",
   "title": "fix(console): a hosted sample-data purge says what it kept and stays on offer",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-23T17:23:21Z",
-  "updated_at": "2026-12-23T19:45:43Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-23T20:30:14Z",
+  "closed_at": "2026-12-23T20:30:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T20:30:12Z",
   "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/44228",

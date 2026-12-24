@@ -1,0 +1,35 @@
+{
+  "number": 44382,
+  "kind": "pull_request",
+  "title": "test(plugin-grid): the related-column cases wait for the related definition",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T23:16:51Z",
+  "updated_at": "2026-12-24T00:53:18Z",
+  "closed_at": "2026-12-24T00:53:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-24T00:53:15Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44382",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9TfxFoYEa6er8ojgthB1ifC)_\nPart of #43830\n\nClause-②: no\nMetadata-protocol: none\nskip-changeset: the diff touches one test file. No package ships it.\n\n## 维护者速读\n\n- 用户能看到什么变化：没有，只改一个测试文件。\n- 为什么做：#44230 带来的一个测试读得太早，在别的 PR 上偶尔会红。\n- 出错会怎样：只影响检查结果，不影响产品。可以直接撤回。\n- 要你做什么：无\n\n## The fault\n\n`relatedColumns.test.tsx`, case \"opens the list with a column whose field is gone, empty\", failed once in Test UI on #44339, which does not touch the grid (8012340151). It waited for the headers and then read the cells at once. The headers stand before the related object's definition is in hand, so on a slow run the cell was still blank.\n\n**It is only the test.** Until the definition arrives, `RelatedColumnCell` draws nothing: no value, no mask and no 「No access」. A reader sees a blank cell for a moment, never a wrong one.\n\n## What changes\n\n- **The failing case** waits for the refused record's 「No access」, which only the settled column says. Then it reads the headers and the other cells.\n- **\"is not drawn for a reader who may not read the related field\"** had the same early read. It could not fail by it, but it could pass before any value was drawn. It now waits for the neighbour column's value.\n- **\"draws no value until the related field's type is known\"** now also says that neither 「No access」 nor the mask stands there while the definition is out.\n\nThe file's other cases already wait for a value that needs the definition, or do not depend on it.\n\n## Tests\n\n- Before the fix, with the related definition delayed by 60 ms: that one case fails with the reported message, and the other 24 pass.\n- After it, with the definition delayed by 0, 1, 5, 20, 60, 150 and 300 ms: 20 runs of the file, all 25 cases pass each time. The delay was a local edit and is not in this diff.\n- After it, as committed: 5 runs, all pass. eslint is clean.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRkFq7mTnWobHM31wL\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRkFq7mTnWobHM31wL -->"
+}

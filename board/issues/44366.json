@@ -1,0 +1,33 @@
+{
+  "number": 44366,
+  "kind": "issue",
+  "title": "Tell action, hook and job bodies the organization's time zone",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-23T22:25:53Z",
+  "updated_at": "2026-12-24T02:17:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44366",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ③ · Source: maintainer (Tesla, 2026-12-23T15:06Z, verbatim: 「平台缺少的能力，通过车队技能给平台l立 issue」)\nGrade: area:workflow · Feature · Suggested-grade: priority:p2 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft; its cards 7 and 9 on published 19.0.0)\n\n**Today.** A default value and a formula use the organization's day for `today()`. A body has `Intl` and `Date`, but nothing tells it the zone, so it cannot say on which business day a stored moment falls. HotERP needs that for stock counts: a movement posted on a later day than its own date has to be found, and a count carries the day of its \"counted at\".\n\n**On main.** Read by the seat: the table of what a body's `ctx` holds (`content/docs/automation/hook-bodies.mdx`, \"Sandbox surface\") has no zone, and `packages/runtime/src/sandbox/body-runner.ts` says that `HookContext` declares no `timezone`. The effective zone is already resolved for a request: `resolveLocalizationContext` in `packages/core/src/security/resolve-authz-context.ts` fills `ExecutionContext.timezone`.\n\n**What the app does meanwhile.** Its body reads the setting `localization/timezone` from `sys_setting`. That misses a zone pinned by `OS_LOCALIZATION_TIMEZONE`, and an app should not read the settings table.\n\n**Asked.** The effective zone of the caller's organization in the body's context, for example `ctx.timezone`, for actions, hooks and jobs, from the same place as `today()` in a formula: environment pin, organization setting, platform default. The name follows `ExecutionContext.timezone`.\n\n**Who is helped.** Every app whose body turns a moment into a day: stock, attendance, deadlines, daily totals.\n\n**If never done.** Each app reads the settings table in its own way, or counts days in UTC and is wrong by a day for part of every day.\n\n**Acceptance.** With the zone set in Setup, and with the zone pinned by the environment variable, a body answers the same day as a formula's `today()`, on both sides of UTC, in an action, a hook and a job.\n\n**Acts on it.** A developer of the script sandbox.\n\nDedupe: searched issues, closed included, for \"body timezone\", \"action body time zone organization\", \"hook body today timezone\". #44023 (open) is about `today()` in validation rules, #41301 (closed) about the browser's zone. None covers a body."
+}

@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-23T14:16:29Z",
-  "updated_at": "2026-12-23T17:00:19Z",
+  "updated_at": "2026-12-24T02:23:04Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44135",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What happens\nA flow condition or filter written in CEL with `today()` (for example `isoDate(today())`) is evaluated on the UTC calendar. After PR #43902, a bare day in a filter and a flow's own filters read the organization's day, so the same flow can name two different days around midnight in any zone other than UTC.\n\nFound by the at-tier contract review of PR #43902 (#42999 PR 2, record 7995553063, S3). #43902 states this as a named exception in its changeset and migration entry.\n\n## Expected\n`today()` in a flow's CEL names the organization's day (the deployment's default when no organization is named, as ADR-0053 item 16 will say after PR #44121).\n\n## Where\n`packages/services/service-automation/src/engine.ts`, `plugin.ts` and `engine-evaluation.ts` (held today by #43800 and #32062). The change affects `today()` in every flow condition, so it needs its own reading.\n\n## Re-check\nIn a zone of UTC+8, between 00:00 and 08:00 local, a flow condition `isoDate(today())` yields the previous local day."

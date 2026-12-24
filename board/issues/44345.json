@@ -1,0 +1,40 @@
+{
+  "number": 44345,
+  "kind": "pull_request",
+  "title": "fix(service-automation)!: two pulls at the same moment no longer write a new row twice",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T21:22:41Z",
+  "updated_at": "2026-12-24T00:05:25Z",
+  "closed_at": "2026-12-24T00:05:23Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-24T00:05:23Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44345",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgErTUSueEgPsEYQy9LsGCzC)_\n\nFixes #44184\n\nClause-②: yes (narrowing)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 问题:两个同步任务同时往同一个对象写数据时,新行会各写一遍,两次运行却都显示「完成」。之后这些行在来源有改动,每次同步都会被拒绝。\n- 修好后:同一个映射同时只跑一个,第二个跳过,运行记录写明是被哪一次挡住的;两个映射写同一个对象时轮流写,不会重复。\n- 多台服务器要共用集群锁才有效,和定时任务本来的要求一样。锁服务不通时,同步不开始,并说明原因。\n- 已经重复的行不会自动修好:文档写了怎么找,以及用「清除后重新同步」来修。修好后行的编号会变。\n- 出错会怎样:只影响同步任务和清除,可以直接撤回。\n\n## What changes\n\nA pull looks each row up by the `upsertKey` and creates it when it finds none. Two pulls that look at the same moment both find none and both create. Two leases on the cluster lock (`holdLease`) now keep them apart, in the new `sync-lease.ts`:\n\n- **One per mapping, held for the whole run**, on the organization, the package and the mapping. A second pull, or a purge, of the mapping is refused with `409 RESOURCE_CONFLICT` before it reads anything: reason `pull_running` or `sync_purge_running`, with the `sys_sync_run` id of the run in the way as `runId`. A scheduled job is skipped: `degraded`, a reason that starts `skipped:`, no retry, no second `sys_sync_run` row, one log line.\n- **One per target object, held for one batch's look-up and write.** Two mappings may fill one object, such as an hourly incremental one and a nightly full one: they write in turn, batch by batch, and each finds the other's rows. The lock keeps no queue, so a run that waits first takes a short `…:turn` lease; without it a long pull won the lock back after every batch and a small one beside it waited until the end. Purge batches and the delete marks of a full pull take it too, so neither acts on a row between the other mapping's look-up and its write.\n\nA lock that does not answer lets no pull or purge read or remove anything; the pull leaves a `failed` run row that says so. A run that loses a lease, or waits five minutes for its turn, stops before its next batch and ends `failed` with `sync_lease_unavailable`: no position is stored, and what was written stays. With no cluster service the lock is the kernel's own. Every key starts with `OS_ENVIRONMENT_ID`, so two environments on one Redis do not meet (pinned).\n\n`@objectstack/service-cluster` moves from `devDependencies` to `dependencies` of `service-automation`.\n\n## Why the second pull is skipped and does not wait\n\nA waiting full read would pile up behind each tick of an hourly job. The next tick reads what the skipped run would have read: the read position is untouched, and a full read starts from the beginning anyway.\n\n## Behaviour to know\n\n- **BREAKING**: a second pull of a mapping, which ran before, is refused. The changeset has the FROM → TO table. No authored key changes and no job needs an edit; the migration entry `overlapping-pull-refused` tells code that calls `pullConnectorSource`.\n- A job that meets a purge of its mapping is now skipped. It used to fail and retry.\n- A skipped run is told from one that refused rows by its reason, which starts `skipped:`. One kept out by another run of the mapping leaves no `sys_sync_run` row; one kept out by a purge of rows with no package or no source, or by a purge row that a stopped server left `running`, leaves a `failed` row, as before. It moves no read position (pinned), and the job's next tick runs as usual.\n- Several servers with no shared cluster driver each have only their own lock, so a row can still be created twice there. `jobs.mdx` says so. A server refuses to start in that state when `OS_CLUSTER_REPLICAS` or `OS_EXPECT_MULTI_NODE` declares the servers (the existing split-brain guard); undeclared, nothing warns.\n- After a server dies, its mappings can be pulled again within 45 seconds.\n- Two mappings that overlap take longer: at 1500 rows in 10 pages the waiting pull took about 7.5 s instead of about 4.9 s.\n\n## Limits\n\n- A script that creates a row of the object as the system, while a pull writes the same key, can still make a second one.\n- A process that serves several environments has one `OS_ENVIRONMENT_ID` for all of them. There the organization's id in the key tells their runs apart. Where two of them hold the same id, their runs of one mapping keep each other out and their batches take turns; no row is written twice.\n- A batch already being written when the lock store stays unreachable for 45 seconds is not stopped, and another server may then write the same keys.\n- Rows already doubled stay. `jobs.mdx` says how to find them, and that a purge and a new pull repair them; the rows come back with new ids.\n\n## Tests\n\nTwo real processes on PostgreSQL 16 with the lock on Redis, 49 source rows, three runs each:\n\n| | Without the leases | With them |\n|---|---|---|\n| two pulls of one mapping | 49, 57, 57 | 49, 49, 49 |\n| two mappings into one object | 49, 62, 51 | 49, 49, 49 |\n\nThe tests in this PR run on SQLite, where two pulls started together double every row; one of them shows that with the leases off. The case on a live PostgreSQL goes into the live dialect test of #32062. `service-automation`: 5300 passed. `runtime`: the job files, 176 passed. Typecheck clean.\n\n| Guard off | Failed tests |\n|---|---|\n| the target's lease around a `datasourceSource` batch | 1 |\n| the target's lease around the delete marks | 1 |\n| the target's lease around a purge batch | 1 |\n| the check that both leases are held, before a batch | 1 |\n| the same check after a batch | 1 |\n| the check before the position is stored | 1 |\n| the organization of a pull that names none | 2 |\n| the shared lease of an object with no organization column | 1 |\n| the lease given back when a purge cannot start | 1 |\n| the cluster service's lock in the plugin | 1 |\n| the environment in the keys | 1 |\n| the turn before the target's lease | 1 |\n\n## Verification\n\n`tsc` clean. The 131 gates `dispatch-gates` selects for these files exit 0. `check:fetch-history` and `check:pm-dispatch-gates` are left to CI: on this machine the first fails on `main` too and the second does not end in time.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZ2nH3mY2SgWerVda6\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZ2nH3mY2SgWerVda6 -->\n"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 44456,
+  "kind": "pull_request",
+  "title": "feat(runtime): a hook, action or job body reads its organization's time zone as ctx.timezone",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-24T02:02:43Z",
+  "updated_at": "2026-12-24T02:21:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44456",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoHMPQWgPMqbYcAU34VvgUWK)_\n\nFixes #44366\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：钩子、操作和定时任务的脚本能读到组织的时区。以前脚本只能按世界标准时间算\"今天\"，北京时间每天前 8 小时会算成昨天。\n- 为什么做：HotERP 的脚本要按天算账时碰到，属于平台缺少能力的专题。\n- 出错会怎样：只多给脚本一个只读的值，已有脚本不受影响；能直接撤回。定时任务自己保存的记录里，公式和默认值中的\"今天\"仍是世界标准时间的那天，另有一张卡处理。\n- 要你做什么：无\n\n## What changes\n\nA hook, action or job body reads `ctx.timezone`: an IANA name, always present, needing no capability. One rule for all three (`bodyTimezone`, `packages/runtime/src/sandbox/body-runner.ts`):\n\n1. The zone the execution context behind the body's `ctx.api` names. A signed-in request has one, so nothing is read, and it is the zone `today()` is computed in there.\n2. `UTC` for a context that names neither a user nor the system. An anonymous request stays on UTC (ADR-0053 D-D1 item 16).\n3. Otherwise `resolveLocalizationContext`, the resolver requests use, for the body's organization: the environment's pin, the organization's setting, the deployment's, `UTC`. The answer is cached per organization.\n\nAn inline hook `handler` run in process has the same key, by the same rule. Without it, `Intl.DateTimeFormat` would get `timeZone: undefined` there and use the server's zone.\n\n`HookContext` in `packages/spec` is unchanged, so an annotated inline handler needs a cast to read the key, as it does for `ctx.title`.\n\n### A hook on the settings tables\n\nThe resolver reads settings through the engine, and a hook on `*` fires on that read. If it asked for the zone there, it would join the resolution that waits for it. So a hook on a **system read of a platform table** (`sys_*`) gets `UTC`, and nothing its handler sets off resolves a zone. With that guard taken out, both `*` / `afterFind` tests hang until their 20 s limit.\n\n## Tests\n\n`body-timezone.integration.test.ts`: the real engine on SQLite, the real settings service and the real sandbox, with the job on its worker thread.\n\n- East and west of UTC, hook, action and job name the zone set for the organization and the day a formula's `today()` gives a signed-in user of it. `Pacific/Kiritimati` and `Pacific/Pago_Pago` are used because one of them is on another day than UTC at any moment.\n- `OS_LOCALIZATION_TIMEZONE` over the organization's setting; a job with no organization; no zone set; an anonymous write.\n- No settings read where the context names the zone, and one for four runs where it does not.\n- Inside a transaction; the in-process handler; the `*` / `afterFind` hook, as a body and as a handler.\n\n## Acceptance notes\n\n- **Known limit, #44419:** in a record that a job, or a hook under a system write, saves or reads, `today()` in a formula, a default or a dated autonumber still uses the UTC day. So for those two the tests compare `ctx.timezone` with the day a signed-in request gets. The docs say so.\n- An action `handler` registered in code has no `ctx.timezone`.\n- A job's zone is its organization's, not the `timezone` of its schedule. The docs say so.\n- A formula title read in a hook (`ctx.title()`) could now be computed in this zone at no cost. Left out; the comment on `executionContextFromHook` says what is true now.\n- With `OS_LOCALIZATION_CACHE_TTL_MS=0`, each run whose context names no zone reads the setting once.\n- **Owed in `skills/**`:** a `ctx.timezone` row in the `ctx` table of `skills/objectstack-data/references/data-hooks.md`, and the action body notes in `skills/objectstack-ui/rules/actions.md`.\n\n## Verification\n\n- The new file: 9 passed. `src/sandbox` and `app-plugin.jobs.test.ts`: 61 files, 736 passed, 2 skipped.\n- `tsc --noEmit` for `@objectstack/runtime` and ESLint on the changed files: clean.\n- NOT MEASURED: the full runtime suite locally (left to CI), PostgreSQL, MySQL, a server in its own process.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibve7jy1gzpvG6qPZau\n"
+}

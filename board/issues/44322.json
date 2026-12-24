@@ -1,0 +1,32 @@
+{
+  "number": 44322,
+  "kind": "issue",
+  "title": "Skill objectstack-api: name the POST export door for filters too long for a URL",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:skills",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-23T19:53:19Z",
+  "updated_at": "2026-12-23T21:12:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44322",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nFiling gate: ① product defect · Source: fleet · skills follow-up of PR #44282 (card #44103), asked for by its L1 review\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:skills\nIf-never-done: shipped-text — an AI assistant that writes an export with a long filter uses the GET door it was taught, gets 431, and has to find the POST door by itself.\nWho benefits: everyone who has an AI assistant write an export call.\nReader: the zone that takes `skills/**` cards; first step: `skills/objectstack-api/SKILL.md` line 45.\nDedupe: searched open issues: `objectstack-api export skill`. None is about this.\n\n## What happens\n`skills/objectstack-api/SKILL.md` lists only `GET …/export`. PR #44282 adds `POST /api/v1/data/:object/export`, with the same parameters in the body, for filters too long for a URL. The skill line stays true but does not name the new door.\n\nIt was left out of PR #44282 on purpose: a change under `skills/**` needs a person's approval.\n\n## Done when\n- The line names both doors and says when to use the POST: the filter is too long for a URL.\n- The skill's token ceiling holds, without raising it.\n- An eval case covers a long filter.\n\nBlocked-by: #44282"
+}

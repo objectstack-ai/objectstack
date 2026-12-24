@@ -1,0 +1,34 @@
+{
+  "number": 44381,
+  "kind": "issue",
+  "title": "Docs: the first page example uses two block names that do not exist, so the copied page shows neither block",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "documentation",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T23:16:29Z",
+  "updated_at": "2026-12-24T02:18:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44381",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwitgLAG3ZRiFKB7za\n\nFiling gate: ① published docs that teach a page the console cannot draw; found by the developer of #43572 (report 8012520547) and confirmed at main by a scan of every page example in `content/docs` and `skills` · Source: fleet\nType: Documentation · area:build · Grade: p2\nIf-never-done: customer-visible — a person or an agent who copies the first page example of the docs gets a page with two blocks that do not show.\nreach: the first example of the published guide on page metadata.\nDedupe: `metric_card`, open and closed: only #43572 names it, and it changes no example.\nReader: the seat that takes area:build cards; first act is the Re-check.\n\n## 维护者速读\n- 是什么：页面文档的第一个示例用了两个不存在的区块名（`metric_card`、`list_view`）。照抄能保存，打开后这两块都显示不出来。\n- 影响：照文档学写页面的人和 AI，第一步就写错。\n- 要你做什么：无。\n\n## What is wrong\n`content/docs/ui/pages.mdx`, \"Basic Structure\", lines 23 and 39 of main: `type: 'metric_card'` and `type: 'list_view'`. Neither name is in `sdui.manifest.json`, and the console registers neither. The `properties` beside them (`object`, `field`, `aggregate: 'sum'`, `view`, `limit`) are to be checked against the real blocks too. The scan found no other page example in `content/docs` or `skills` with a name without a namespace that the manifest lacks.\n\n## Expected\nThe example uses the real blocks (`object-metric`, and `list-view` or `object-grid`) with the properties those blocks read, and `os validate` on it prints nothing about its blocks. The text around it stays true.\n\n## Re-check\nPut the example in a project that has the object, run `os validate`, and open the page: both blocks draw, no warning.\n\nSize: XS."
+}

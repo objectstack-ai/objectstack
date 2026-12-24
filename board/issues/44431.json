@@ -1,0 +1,33 @@
+{
+  "number": 44431,
+  "kind": "issue",
+  "title": "Comments on a phone: the keyboard's menu key opens a comment's actions once, then never again until a click",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T01:19:45Z",
+  "updated_at": "2026-12-24T02:17:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44431",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d16eTNWqQc22YHxS2D\n\nFiling gate: ① a defect with a named landing and a repro · named landing: `ui/packages/plugin-detail/src/comments/useCommentPress.ts` · Source: fleet (work on #44179, PR #44428)\nreach: public door, the console: a record page at phone width, its comments page, by keyboard\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — a person who works by keyboard can open the actions of a comment (reply, edit, delete) only once, and the next click on a comment is swallowed.\nRelated: #44179\n\n## What happens\nShowcase app, a record page at 390 wide, comments page. Focus a comment and press Shift+F10: its actions open. Press Escape, then Shift+F10 again: nothing. A third time: nothing. Read in Chromium on the branch of PR #44428; the file is the same on `main`.\n\n## Cause\nRead in the code: the `onContextMenu` handler sets `press.current.fired = true` and opens the actions only when it was false. The flag is cleared in two places only, the next press of the main button or a finger (`onPointerDown`) and the next click (`onClickCapture`). The keyboard's menu key brings neither. The same path would hold for a second right click, and the first click after the menu key is taken as \"the click that ends a hold\" and dropped; these two are read in the code, not tried.\n\n## Done when\n- The menu key opens the actions every time, on the same comment and on another one.\n- After it, the first click on a comment does what a click does.\n- Held by a finger on Android, where the hold and the context menu both arrive, the actions still open once.\n- A test holds each of the three, and goes red without the fix.\n\nDedupe: \"comment context menu keyboard\", \"Shift+F10\", \"comment delete confirm focus\": no card about this, closed ones included.\nReader who acts: triage, for the grade."
+}

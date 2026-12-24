@@ -2,8 +2,8 @@
   "number": 44123,
   "kind": "issue",
   "title": "Invitation mail prints its expiry as 「2026年12月25日 GMT-8 03:08:39」, and the starter app has two Chinese names (入门示例 / 入门应用)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,17 +12,22 @@
   },
   "labels": [
     "area:ux",
-    "bug"
+    "bug",
+    "domain:server"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-23T13:55:11Z",
-  "updated_at": "2026-12-23T13:55:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-23T20:39:14Z",
+  "closed_at": "2026-12-23T20:38:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/44123",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ① (named landing: `packages/plugins/plugin-email/src/templates/auth-templates.ts`, `examples/app-starter/src/translations/zh-Hans.translation.ts` and `zh-Hant.translation.ts`) · Source: objectstack-ai/cloud#6227, whose direction is \"a line that turns out to live in the framework is named in the PR and filed there once\"\nGrade (proposed): area:ux · Bug → priority:p2, as cloud#6227 was triaged\nIf-never-done: customer-visible wording only: an invited person reads a date nobody writes that way, and one app keeps two Chinese names\nRelated: objectstack-ai/cloud#6227 (its cloud half is fixed there), #43605 (the refusal drawn twice, already fixed)\n\n## What happens\n\nRead on main `bd2873e0`; the first was seen in a real invitation mail during the walk behind cloud#6227.\n\n1. The invitation mail's expiry in Chinese reads 「此邀请将于 2026年12月25日 GMT-8 03:08:39 过期。」. All four languages use `{{ expiresAt | datetime:long }}`, and `datetime:long` gives `Intl` a long time style, which puts the zone's code and the seconds in the line (`packages/formula/src/template-engine.ts`).\n2. The starter app has two names in one language. In Simplified Chinese the package is 「入门示例」 (line 14) and its two permission sets are 「入门示例成员」 and 「入门示例员工」 (lines 150 and 151), while its app is 「入门应用」 (line 109). Traditional Chinese has the same split: 「入門範例」 and 「入門應用」. The marketplace and the install wizard show the package's name, the home and the menu show the app's.\n\n## Done when\n\n- The invitation mail prints a date a person reads in every language it is written in, with the hour, and the time zone in words or not at all. Decide it in the mail templates: other readers of `datetime:long` keep what they have, unless the change is meant for them too.\n- The starter has one name per language: package, app and permission sets. 「入门应用」 is the name the starter's changelog already settled on.\n- A test holds the package's and the app's name equal in each language.\n\nSize: S.\nBusiness reason: the mail is the first thing an invited person reads from us, and the starter is the first app a new customer sees.\nReader: the seat that takes area:ux cards (first act: `grep -n \"datetime:long\" packages/plugins/plugin-email/src/templates/auth-templates.ts` on current `main`).\nDedupe: searched (REST search, is:issue, open and closed) `invitation mail expiry date time zone`, `auth-templates datetime:long`, `入门示例`, `app-starter zh-Hans name`: no card for either. #39768 is the weekly ux sweep and does not list them.\n"

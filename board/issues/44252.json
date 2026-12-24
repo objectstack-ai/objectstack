@@ -1,0 +1,40 @@
+{
+  "number": 44252,
+  "kind": "pull_request",
+  "title": "fix(plugin-security)!: a delegated scope covers units only where its name is one unit of the organization",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T17:52:45Z",
+  "updated_at": "2026-12-24T01:25:12Z",
+  "closed_at": "2026-12-24T01:25:10Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-24T01:25:10Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44252",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsD5J1gE5R5zzjsLjqbdBGNV)_\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no published skill teaches how a delegated scope names its business unit\n\n## 维护者速读\n\n- **用户能看到什么变化**：分级管理员的管理范围按部门名称指定。同一组织里有两个以上部门同名时，这个范围不再生效：指派岗位和授予权限会被拒绝，并提示哪个部门名称需要修正。名称唯一的部门不受影响。\n- **为什么做**：管理范围必须明确对应一个部门，对应不上就不放行。\n- **出错会怎样**：只影响范围所写的部门在本组织内重名的分级管理员，把部门改成不同名称即可恢复；没有数据结构变化，可以直接撤回。\n- **要你做什么**：这是一次收紧，审查通过后请在 GitHub 上批准。\n\n## What changes\n\n`adminScope.businessUnit` must be the name of exactly one business unit of the active organization, inactive units included.\n\n- **Held by no unit or by several, the scope covers nothing.** Its holder is refused `403 DELEGATION_SCOPE_VIOLATION` on position assignments and direct permission-set grants, unless another of their scopes allows the write. It covers no unit and no user in `my-delegable-scope`, in the units it lets its holder read, and in access explanations.\n- **A scope that covers nothing contains nothing.** Granting a permission set that itself carries an `adminScope` needs a held scope that covers a unit and strictly contains the carried one. `my-delegable-scope` offers no position for a scope that covers no unit.\n- **Held by one unit, it works as before.** Units of the same name in other organizations do not matter, however many there are.\n- **The refusal names what to repair**: \"the scope's business unit 'sales' does not resolve to exactly one business unit of the active organization\". The words are the same for none and for several. A scope that covers units keeps its texts; class, code, status and the order of the checks are unchanged.\n- The schema description and `delegated-administration.mdx` state the rule and the repair. What the schema accepts is unchanged.\n\n## Tests\n\n- `delegated-admin-gate-cross-organization.test.ts` (real engine, SQLite): assignment insert and delete, direct grant, the scope report, the unit read and user cover, each with and without the subtree, for a second unit that is active or inactive; the same name in another organization; the repair by renaming; the one reason.\n- `delegated-admin-gate.test.ts` (a store that scopes nothing): one and two units of the organization beside 60 elsewhere, an inactive one, a failed read, a returned row of another organization.\n\n- The same file, for a delegate with one scope that covers a unit and one that would contain the granted scope: admitted while that one covers its unit, refused when no unit or two units have its name, as a direct grant and through a position. The scope that covers its unit keeps working.\n\nRed check: with the source at the merge base, 10 of the 14 cases on units are red, the other 4 are controls. With the containment rule taken out, 3 of its 4 cases are red, the other is the control. Restored: all pass.\n\n## Acceptance notes\n\n- One existing control now asserts status and code instead of the sentence.\n- `resolveOwnOrganizationRow` had no caller left and is removed; it was never exported from the package.\n\n## Verification\n\nRead first: `resolveSubtree`, `assertScopeGrantContainment` and `outsideSubtree` in `packages/plugins/plugin-security/src/delegated-admin-gate.ts`.\n\nTwo-minute check, expected all green: `pnpm --filter @objectstack/plugin-security exec vitest run src/delegated-admin-gate.test.ts src/delegated-admin-gate-cross-organization.test.ts`\n\n- `@objectstack/plugin-security`: full suite in 8 shards, 9,806 passed, 52 skipped; `typecheck` passes. `@objectstack/spec` `src/security` and the repo-level pins of `@objectstack/core` pass. The 7 dogfood files that carry an `adminScope` passed on the first head (95 tests); on this head the battery covers them.\n- `main` is merged once, without a conflict, as a commit of its own. All of the above ran on the merged tree.\n- Derived gates: 127. 114 exit 0. `check-empty-changeset --correction-only` exits 1 because it does not apply: this PR corrects no changeset. NOT MEASURED locally, CI runs them: `check:query-options-erasure`, `check:changeset-gate-self-tests`, `check:slot-lookup`, `check:type-check-debt`, `check:skill-examples`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:i18n`, `check:i18n-stale-fill`, `check-comment-mask-corpus`, and the ADR-0087 and `check-plugin-teardown-shape` self-tests.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passes on the changed files, the full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (No issue: work assigned directly.)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, but for the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSNy3z9S5XmdTNUke3\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcSNy3z9S5XmdTNUke3 -->\n"
+}

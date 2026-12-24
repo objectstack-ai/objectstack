@@ -1,0 +1,36 @@
+{
+  "number": 44323,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the filter tag on a data page names the field by its label",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T19:53:54Z",
+  "updated_at": "2026-12-23T22:18:22Z",
+  "closed_at": "2026-12-23T22:18:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-23T22:18:20Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/44323",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBXvYgEoy4c5XAHhpQZV28uP)_\n\nFixes #44032\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：从菜单打开带筛选的列表时，顶部「筛选条件」标签显示字段名称（如「Checkboxes」），不再显示内部代码名；和列标题一致。电脑和手机都一样。\n- 为什么做：没有做翻译的应用，用户一直看到代码名，看不懂筛的是什么。\n- 出错会怎样：只影响这个标签上的文字，不动数据和筛选结果；不满意可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe tag above a list opened with a filter in its address asked for the field's translation with the API name as the fallback. The fallback is now the label the object declares; the API name is drawn only when no label is declared.\n\n- The declared label is read with `metadataText`, which this page's title already uses through `servedObjectLabel`. It takes a plain string or a locale map, and a blank label counts as none. The order is the column header's: translation, then declared label.\n- A key that is no field of the object (a dotted path such as `account.name`, an unknown name) reads as before.\n\n## Why\n\nThe field beside it in the column header was named correctly; the tag was the one place that showed `f_checkboxes`.\n\n## Tests\n\nRead in Chromium on the showcase app:\n\n| Address | Language | Tag before → after |\n|---|---|---|\n| Field Zoo, `filter[f_checkboxes]=email` | English | `f_checkboxes` → `Checkboxes` |\n| Field Zoo, `filter[f_number][gte]=1` | English | `f_number` → `Number` |\n| Field Zoo, `filter[f_lookup.name]=x` | English | `f_lookup.name`, unchanged |\n| Field Zoo, `filter[no_such_field]=x` | English | `no_such_field`, unchanged |\n| Tasks, `filter[status]=todo` | Chinese | 「状态」 after, the same as its column header; before not read |\n\nCheckboxes is not among the six columns this page shows, so its own header is not on the screen. `filter[f_email]` reads `Email`, as the Email column does.\n\n<details><summary>Local runs</summary>\n\n- New `ObjectDataPage.filterLabel-44032.test.tsx`, 10 cases: no translation, a translation in another language only, a translated field, a locale-map label in two languages, no label, blank label, dotted path, unknown name, a name every object inherits.\n- Reverse check, once: with the source file put back to its base, 4 of the 10 fail (`expected 'f_checkboxes' to be 'Checkboxes'`, and the two locale-map cases); the 6 that pass are the controls. Restored to the same blob.\n- Every `ObjectDataPage*` and `drillUrlFilters*` test file: 13 files, 228 tests pass. No existing test pinned the old text.\n- `ui/scripts/` suite: 176 files pass, 2 skipped; 5275 tests pass, 2 skipped.\n- Type check of `@object-ui/app-shell`, sources and tests: exit 0. eslint on the two changed files: 0 errors.\n- Of the 40 commands `dispatch-gates.mjs --commands` derives, 39 exit 0. The other, `check-empty-changeset.mjs --correction-only`, exits 1 because this change corrects no existing changeset, so that route does not apply; the full form of the same gate exits 0.\n- NOT MEASURED locally: Playwright specs, Firefox and WebKit, and the rest of CI's matrix.\n\n</details>\n\n## Screenshots\n\nShowcase app, Field Zoo at `/data?filter[f_checkboxes]=email`, English, deviceScaleFactor 2, files under `/mnt/project-files/osw-ux-b/pr-44032/`. Only a word changes, so the layout quality lines are not judged.\n\n- `before-filter-tag-1280-light.png`, `after-filter-tag-1280-light.png`: 1280, light, the tag reads `f_checkboxes`, then `Checkboxes`\n- `before-filter-tag-390-light.png`, `after-filter-tag-390-light.png`: 390, light, the same change; the tag stays on one line\n\n## Acceptance notes\n\n- The tag's remove button is named for screen readers with the API name in every language (「移除筛选 status」, beside a tag that reads 「状态」). Not changed here: the card is about the visible tag.\n- `metadataText` accepts a locale map although `FieldSchema.label` declares a string. The column header takes both as well, so the two agree.\n\n## Verification\n\nRead first: `ui/packages/app-shell/src/views/ObjectDataPage.tsx`, the first `span` inside each filter tag. It is the only hunk besides the import.\n\nTwo-minute check: in the showcase app open Field Zoo at `/data?filter[f_checkboxes]=email`. The tag reads \"Checkboxes Contains Email\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzg15unYSJgNmDfPFLv\n"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 44400,
+  "kind": "issue",
+  "title": "Home on a phone: the first-run checklist bar lays its step names under its buttons",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-24T00:18:56Z",
+  "updated_at": "2026-12-24T01:34:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44400",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ② finding with a named location · Source: fleet (PR #44394, cards #44284 and #44285)\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nreach: seen in a running console at 390 px, Chinese; it is the first thing a new administrator sees on a phone.\nIf-never-done: customer-visible — on a phone the steps of the first setup are written one character per line, half under their own buttons.\n\n## 维护者速读\n- 是什么：手机上打开首页，「完成初始设置」那一条里，步骤名称被挤成一个字一行，还有一半压在「设置」按钮下面。\n- 影响：新客户的管理员在手机上第一眼就看到乱的版面，步骤名看不清。\n- 要你做什么：无。\n\n## What happens\n`ui/apps/console/src/pages/settings/FirstRunChecklist.tsx` (the bar, about line 723) is a wrapping row: the title with its count, then a step list with `min-w-0 flex-1`, then the \"Show completed\" button and the close button. At 390 px the list keeps its place on the first line and shrinks to about 90 px, so each name wraps to one character per line and the buttons that do not shrink are drawn over it.\n\nRead at `main` 94840c9a701a; the picture is `home-2-failed-zh-390.png` of PR #44394.\n\n## Done when\n- At 390 px every step name reads on one line (or wraps by words) and no button covers it; the close button stays easy to find.\n- The bar at 1440 px looks as it does today.\n- Screenshots in English and Chinese, at both widths.\n\nDedupe: `FirstRunChecklist` in title and body, `first-run checklist phone` (is:issue), read 2026-12-24: nearest #43333, closed (the popover ran off the top) and #34596, closed (the checklist took half the screen). Neither covers this."
+}

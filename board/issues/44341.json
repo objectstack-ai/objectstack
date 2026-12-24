@@ -1,0 +1,36 @@
+{
+  "number": 44341,
+  "kind": "issue",
+  "title": "A report shows the raw unit code (H87) where a list shows the unit's name",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-23T21:06:49Z",
+  "updated_at": "2026-12-24T01:01:30Z",
+  "closed_at": "2026-12-24T00:53:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44341",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFiling gate: ② · Source: fleet · reach: seen on published 19.0.0 by the HotERP thread (HotERP PR 20, report \"Stock on a Past Date\")\nGrade: area:ux · Bug · Suggested-grade: priority:p3 (triage sets the grade and domain; filed by the seat for the HotERP thread, which wrote the draft)\n\n**Today.** A list and a record page show *piece* for a unit field, and for the unit of a quantity (`unitField`). A report grouped by the same field shows `H87`. A total over a quantity whose unit differs from record to record must be grouped by the unit (#35491), so every quantity report shows codes.\n\n**On main.** Read by the seat: `packages/services/service-analytics/src/dimension-labels.ts` turns a stored value into a label for a field with `options` and for a reference; a unit-code field (`text` with `unitConfig: { unitMode: 'code' }`) is neither, and `ui/packages/plugin-report/src` reads no `unitConfig`. Re-check: `git grep -n unitConfig origin/main -- packages/services/service-analytics/src/dimension-labels.ts ui/packages/plugin-report/src`.\n\n**Expected.** The report's column, its group headings, the filter values and the export of a unit field show the unit's label, as #35490 decided for the grid, the form and the record page.\n\n**Who is helped.** Everyone who reads a stock, purchase or sales report by quantity.\n\n**If never done.** Readers of quantity reports need a list of unit codes beside them.\n\n**Acceptance.** In a report grouped by a unit-code field, the reader sees the translated label in the table, the headings, the filter and the export. The filter still works by the stored code.\n\n**Acts on it.** A developer of the dataset labels.\n\nDedupe: searched issues, closed included. #35490 (closed) covers grid, form and detail; #35491 (closed) covers the refusal of a mixed total. None covers a report."
+}

@@ -1,0 +1,36 @@
+{
+  "number": 44261,
+  "kind": "issue",
+  "title": "Merge queue: a Dogfood shard on a slow machine is killed at its 30-minute limit, and every pull request behind it starts again",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-23T18:15:35Z",
+  "updated_at": "2026-12-24T01:18:57Z",
+  "closed_at": "2026-12-24T00:53:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/44261",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ · Source: maintainer, standing rule: 「每个测试失败都应该派  p1 任务吧？」 — a check that takes an unrelated pull request out of the merge queue gets a p1 card at its first hit.\nGrade: area:fleet · Task · priority:p1 · domain:devx\nIf-never-done: customer-visible, later — each time a slow machine is met, the whole queue loses about half an hour, and every fix behind it lands later.\nDedupe: searched issues, open and closed: `dogfood shard 30 minutes budget`, `\"Dogfood Regression Gate\" cancelled timeout-minutes`. The nearest is #41677 (closed): the opt-in battery had the same limit and went from three shards to four. None covers the queue's own four shards.\nReader: the seat that takes `area:fleet`.\n\n## 维护者速读\n- 是什么：合并队列的集成测试分成 4 份跑，每份上限 30 分钟。平时 16 分钟左右，遇到慢机器会翻倍，超过上限就被强制结束。\n- 影响：18:05 UTC 时 #44215 因此离开队列，它自己没有问题；后面 15 个 PR 全部重新检查，其中不少已经通过。\n- 建议：再多分一份，或把最慢的几个测试分匀，让慢一倍的机器也跑得完。\n- 要你做什么：改动在工作流文件里，修复 PR 需要你批准。\n\n## What happened\n- Run 51395273873, group of #44215, 2026-12-23. `Dogfood Regression Gate (1/4)` ran from 17:34 to 18:04Z and was cancelled at 30m17s, the job's `timeout-minutes: 30`. No test had failed. The aggregate read the missing shard as a failure, and the queue took #44215 out at 18:05Z.\n- #44215 changes the text of one console dialog and its translations. Nothing in this shard reads it.\n- 15 groups behind it were built again. When they were last read, at 17:57Z, no check in them had failed, and three were complete.\n\n## Why it was too slow\n- The machine was slow, and no test hung. 114 of the shard's 137 test files had passed when it was stopped. The same 114 files took 1,127 s in run 51396171302 and 2,413 s here: 2.1 times as long.\n- The shards have little room. 249 passed shard jobs in the queue and on `main`, 15:52Z to 17:57Z on 2026-12-23: median 16 minutes, p90 23, max 25. 27 of them took 23 minutes or more.\n- The retry of #43323 runs a failed test file again. It does nothing for a job that is cancelled.\n\n## Directions\n- **A (proposed).** Five shards, as #41677 did for the opt-in battery. About 13 minutes at the median, so a machine that is twice as slow still ends in time. It costs one more job in each group. The required check is the aggregate `Dogfood Regression Gate`, so the ruleset does not change. `dogfood-optin.yml` should follow in the same pull request.\n- **B.** Keep four, and balance them by measured time. The slowest files here were `package-export-bundle-round-trip` (113 s), `install-local-unmanaged-mode` (78 s) and `comment-thread-parent-pair` (66 s). It costs no job, but it only gains what the shards differ by.\n- ⛔ Not a longer limit: the note in `ci.yml` on this job keeps the limit as the instrument that shows when the battery grows.\n\n## Done when\n- Over one day of queue groups, the slowest passed shard stays under 20 minutes.\n- A shard that runs at half speed still ends before its limit, shown by the measured times.\n\nTier H: `.github/workflows/**` needs the maintainer's approval.\nSize: S."
+}
