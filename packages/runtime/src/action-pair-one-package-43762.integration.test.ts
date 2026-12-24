@@ -444,6 +444,20 @@ describe('[#43762] a package ships two actions of one name on different objects'
             await own();
         }, CASE_MS);
 
+        it('with the package itself disabled, a call is refused, and a host with no protocol reads the action on the route\'s own key', async () => {
+            const at = await started(environmentId, 'installed');
+            await install(at, [GONE_MANIFEST, LEFT_MANIFEST]);
+            for (const objects of ['there', 'gone']) {
+                if (objects === 'gone') await uninstall(at, GONE);
+                expect((await http(at, 'PATCH', `/packages/${LEFT}/disable`)).status).toBe(200);
+                expect(await declared(at, NO_PROTOCOL), objects).toEqual(declaredOnItsOwn);
+                for (const { name, actions } of LEFT_PAIRS) for (const { on } of actions) expect(await call(at, MEMBER, `${on}/${name}`), `${name} on ${on}`).toMatch(/^40[34]/);
+                expect((await http(at, 'PATCH', `/packages/${LEFT}/enable`)).status).toBe(200);
+                expect(await runs(at, LEFT_PAIRS), objects).toEqual(eachItsOwn(LEFT_PAIRS));
+                expect(await declared(at, NO_PROTOCOL), objects).toEqual(declaredOnItsOwn);
+            }
+        }, CASE_MS);
+
         it('beside a second package that ships the name on the same object, that object refuses while both are enabled, and each runs once the second is disabled', async () => {
             const at = await started(environmentId, 'installed');
             await install(at, [GONE_MANIFEST, LEFT_MANIFEST, SAME_MANIFEST]);

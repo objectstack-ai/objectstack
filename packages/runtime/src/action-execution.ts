@@ -7657,7 +7657,12 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         if (onRoute !== undefined) return { action: onRoute, obj };
         const resolved = pairedActionOfRoute(ql, objectName, actionName);
         if (resolved !== undefined) return { ...resolved, obj };
-        if (fromRegistry && ownsRoute(fromRegistry)) return { action: fromRegistry, obj };
+        // [ADR-0150 D4] …and the by-name answer gives way to its package's own
+        // action on the route's key, as in the protocol's arm above. This copy
+        // keeps a disabled package's items, which the rule above leaves out.
+        const own = packageActionOnRoute(ql, objectName, actionName, undefined, fromRegistry, { keepsDisabled: true });
+        if (own === undefined && fromRegistry) return { action: undefined, obj };
+        if (own && ownsRoute(own)) return { action: own, obj };
     } catch {
         /* registry without an item lookup → fall through to the metadata service */
     }
@@ -7682,6 +7687,9 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         // reads the contract instead of guessing at it.
         const meta = await deps.resolveService(requestContext, 'metadata', envId);
         if (meta && typeof meta.loadDiagnosed === 'function') {
+            // [ADR-0150 D4] By name alone, with no choice by the route's key: a
+            // package's actions stand in the registry as well, so a package
+            // that ships two of the name was answered above, on that key.
             const diag: any = await meta.loadDiagnosed('action', actionName);
             if (diag?.data && ownsRoute(diag.data)) return { action: diag.data, obj };
             if (diag?.degraded) {
@@ -7891,9 +7899,10 @@ function packagelessActionOnRouteBeside(ql: any, objectName: string, actionName:
  * not own the route). Otherwise the answer is the package's action on that key
  * as the registry serves it, a customization over it included; `undefined`
  * when that one cannot be told or is withheld: no declaration, never the
- * other action's.
+ * other action's. A read that answers a disabled package's items itself
+ * (`keepsDisabled`) is answered the route's own one of them.
  */
-function packageActionOnRoute(ql: any, objectName: string, actionName: string, packageId: string | undefined, answered: any): any {
+function packageActionOnRoute(ql: any, objectName: string, actionName: string, packageId: string | undefined, answered: any, read: { keepsDisabled?: true } = {}): any {
     if (answered === null || typeof answered !== 'object' || answered.name !== actionName) return answered;
     const holder = packageId ?? (packagedItem(answered) ? answered._packageId as string : undefined);
     const registry = packageScopedRegistryOf(ql);
@@ -7907,7 +7916,7 @@ function packageActionOnRoute(ql: any, objectName: string, actionName: string, p
     if (routeKey === undefined || routeKey === keyOf(answered)) return answered;
     const resolution = resolveActionByPackage<any>(registry!, { objectName: routeKey, actionName, callerPackageId: holder });
     if (resolution.status !== 'resolved' || resolution.holder.kind !== 'package' || resolution.holder.packageId !== holder) return undefined;
-    return (registry as any).isActionWithheldByDisabledPackage?.(resolution.item) === true ? undefined : resolution.item;
+    return read.keepsDisabled !== true && (registry as any).isActionWithheldByDisabledPackage?.(resolution.item) === true ? undefined : resolution.item;
 }
 
 /**
