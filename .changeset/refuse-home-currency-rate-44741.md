@@ -1,5 +1,5 @@
 ---
-'@objectstack/objectql': minor
+'@objectstack/objectql': patch
 '@object-ui/components': patch
 '@object-ui/fields': patch
 ---
