@@ -13,6 +13,8 @@
  *
  *  - `resolves`: builds the entries from the grants;
  *  - `forwards`: hands entries it was given to another context, whole;
+ *  - `restates`: hands on a copy of the entries without the posts an earlier
+ *    moment stored, so that the posts held now are read;
  *  - `drops`: removes them with the grants they address;
  *  - `reads`: reads entries and hands them to no context;
  *  - `declares`: the type.
@@ -40,7 +42,7 @@ const SCAN_TIMEOUT_MS = 60_000;
 
 const FIELD = 'permissionSetAddresses';
 
-type Role = 'resolves' | 'forwards' | 'drops' | 'reads' | 'declares';
+type Role = 'resolves' | 'forwards' | 'restates' | 'drops' | 'reads' | 'declares';
 
 const CARRIERS: Readonly<Record<string, Role>> = {
   'packages/core/src/security/access-impact.ts': 'reads',
@@ -65,6 +67,7 @@ const CARRIERS: Readonly<Record<string, Role>> = {
   'packages/runtime/src/flow-run-principal.ts': 'forwards',
   'packages/services/service-automation/src/engine-extension-contracts.ts': 'declares',
   'packages/services/service-automation/src/plugin.ts': 'forwards',
+  'packages/services/service-automation/src/resumed-run-posts.ts': 'restates',
   'packages/services/service-automation/src/run-decision-delegation.ts': 'drops',
   'packages/services/service-automation/src/run-resume.ts': 'forwards',
   'packages/services/service-automation/src/runtime-identity.ts': 'forwards',
