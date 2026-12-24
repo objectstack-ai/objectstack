@@ -158,10 +158,10 @@
  * someone else, 「审批已由 A 转给 B」: `{{from}}` the slot handed over and
  * `{{to}}` the slot it went to, by display name (an account's name, a
  * position's label), never an id; `…FromToBy` names `{{by}}`, who moved it,
- * when that is not the holder of the slot; `…To` is the line of a hand-off
- * whose earlier holder the decision log does not name (an administrator's
- * rescue of a slate that held nobody), and the bare line one whose new holder
- * cannot be named either. Each has its `…Step` twin.
+ * when the slot they took is not the one handed over; `…To` is the line of a
+ * hand-off whose earlier holder has no name (an id no account answers to any
+ * more), and the bare line one whose new holder has none either. Each has its
+ * `…Step` twin.
  * `approvalRestoreRefused*` is the notice the administrators get of a refused
  * restore where nobody is at the door (`restore-refused-notice.ts`): `…Body`
  * for a rule or a hook of the app, with its `{{reason}}`, and one body per

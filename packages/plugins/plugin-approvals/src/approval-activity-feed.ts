@@ -96,15 +96,14 @@
  * A `reassign` row's entry names its parties by display name, never by id
  * ({@link handoffOf}): the slot handed over (`reassign_from`) and the slot it
  * went to (`reassign_to`), a person by their account's name and a position by
- * its name, and who moved it (`actor_id`) when that is not the holder of the
- * slot handed over: an administrator, or an approver moving a position's
- * slot. The labels ride in the metadata (`from_label`, `to_label`,
+ * its name, and who moved it (`actor_id`) when the slot they took on the
+ * request (`acted_as`) is not the slot handed over: an administrator, or an
+ * approver moving a position's slot. The labels ride in the metadata (`from_label`, `to_label`,
  * `by_label`), so a reader's line is re-composed from them; a slot that names
  * no person also keeps its address (`from_slot`, `to_slot`), so a reader with
  * a locale reads a position by its label in that locale. A person's address
- * (an id) is never stored on the entry. An administrator's rescue of a slate
- * that held nobody names no earlier holder: the decision log does not record
- * the slate it replaced.
+ * (an id) is never stored on the entry. The parties are named as the
+ * decision log records them, as the approvals tab names them for the same row.
  *
  * ## Who reads it
  *
@@ -472,66 +471,42 @@ function literalSlotLabel(address: string): string | null {
   return text(address.slice(address.indexOf(':') + 1));
 }
 
-/** A person as the hand-off names them: their account's name, and the e-mail address the account carries. */
-export interface HandoffPerson {
-  name: string | null;
-  email: string | null;
-}
-
 /**
  * The parties of a `reassign` row, by display name ({@link ApprovalActivityHandoff}):
  * `reassign_from` / `reassign_to` are slot addresses (a user id, an e-mail
  * address, a `type:value` literal), labelled as the approvals door labels a
- * slot: a person by their account's name (an e-mail address no account
- * carries, by itself), a literal by {@link literalSlotLabel}; an id no account
- * answers to has no name. `by` is the actor, named when they are not the
- * holder of `reassign_from` (neither its id nor its e-mail address).
+ * slot: a person by their account's name (`people`, keyed by the address; an
+ * e-mail address no account carries, by itself), a literal by
+ * {@link literalSlotLabel}; an id no account answers to has no name.
  *
- * An administrator's rescue of a slate that held nobody (`via_override`, the
- * handed-over slot defaulted to the administrator's own id) names no `from`:
- * the decision log does not record the slate the request held.
+ * `by` is `mover`, the display name of the person who moved it, named when
+ * the slot they took on the request (`acted_as`) is not the slot handed over:
+ * an administrator acting through the override holds none, an approver moving
+ * a position's slot holds their own. Who held a slot is a SLOT question, asked
+ * of `acted_as` and never of the person column (`approver-address-readers.test.ts`).
+ * The parties are named as the decision log records them, so an entry says
+ * what the approvals tab says for the same row.
  */
 export function handoffOf(
   action: Record<string, unknown>,
-  people: ReadonlyMap<string, HandoffPerson>,
+  people: ReadonlyMap<string, string>,
+  mover: string | null,
 ): ApprovalActivityHandoff {
-  const actorId = text(action.actor_id);
-  const rawFrom = text(action.reassign_from);
-  const rawTo = text(action.reassign_to);
-  const rescue = action.via_override === true && rawFrom !== null && rawFrom === actorId;
-  const fromAddress = rescue ? null : rawFrom;
+  const from = text(action.reassign_from);
+  const to = text(action.reassign_to);
   const labelOf = (address: string | null): string | null => {
     if (!address) return null;
     if (namesNoPerson(address)) return literalSlotLabel(address);
-    const person = people.get(address);
-    return person?.name ?? (address.includes('@') ? address : null);
+    return people.get(address) ?? (address.includes('@') ? address : null);
   };
-  const actor = actorId ? people.get(actorId) : undefined;
-  const heldByActor = fromAddress !== null && actorId !== null
-    && (fromAddress === actorId || (!!actor?.email && actor.email === fromAddress));
-  const by = fromAddress !== null && actorId !== null && !heldByActor ? actor?.name ?? null : null;
+  const heldByMover = from !== null && text(action.acted_as) === from;
   return {
-    parties: { from: labelOf(fromAddress), to: labelOf(rawTo), by },
+    parties: { from: labelOf(from), to: labelOf(to), by: heldByMover ? null : text(mover) },
     slots: {
-      from: fromAddress && namesNoPerson(fromAddress) ? fromAddress : null,
-      to: rawTo && namesNoPerson(rawTo) ? rawTo : null,
+      from: from && namesNoPerson(from) ? from : null,
+      to: to && namesNoPerson(to) ? to : null,
     },
   };
-}
-
-/**
- * [ADR-0019 amendment R5, #40399] How a `restore` row ended, read off the row
- * as written (the hook is handed the whole stored row): a `comment` is written
- * only on a refusal, and names its cause (`restoreRefusalCauseOfNote`); a
- * `restore_outcome` that names no field as `restored` put back nothing.
- * `undefined` for a restore that put a field back.
- */
-function restoreActivityVariant(action: Record<string, unknown>): ApprovalActivityVariant | undefined {
-  const cause = restoreRefusalCauseOfNote(action.comment);
-  if (cause) return cause === 'app' ? 'refused' : `refused_${cause}`;
-  const fields = storedRestoreFields(action[RESTORE_OUTCOME_COLUMN]);
-  if (fields && restorePutBackNothing(fields)) return 'unchanged';
-  return undefined;
 }
 
 /**
@@ -585,8 +560,8 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
    * under the system context, as the approvals door names the hand-off's
    * parties; a read that fails names nobody (the entry is still written).
    */
-  const peopleOf = async (addresses: readonly (string | null)[]): Promise<Map<string, HandoffPerson>> => {
-    const people = new Map<string, HandoffPerson>();
+  const peopleOf = async (addresses: readonly (string | null)[]): Promise<Map<string, string>> => {
+    const people = new Map<string, string>();
     const persons = [...new Set(addresses.filter((a): a is string => !!a && !namesNoPerson(a)))];
     if (persons.length === 0) return people;
     const schema: any = (() => { try { return engine.getSchema?.('sys_user'); } catch { return undefined; } })();
@@ -597,7 +572,8 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
     if (!nameField) return people;
     const fields = ['id', nameField, ...(emailField ? [emailField] : [])];
     const add = (key: string, row: any) => {
-      people.set(key, { name: text(row?.[nameField]), email: emailField ? text(row?.[emailField]) : null });
+      const name = text(row?.[nameField]);
+      if (name) people.set(key, name);
     };
     try {
       const rows = await engine.find('sys_user', {
@@ -650,15 +626,11 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
     const governed = text(action.object_name);
     if (!governed || objectMutesActivities(engine, governed)) return;
     const actorId = text(action.actor_id);
+    const actor = actorId ? await actorOf(actorId) : { name: null, avatarUrl: null };
     const handoff = text(action.action) === REASSIGN_ACTION_KIND
-      ? handoffOf(action, await peopleOf([text(action.reassign_from), text(action.reassign_to), actorId]))
+      ? handoffOf(action, await peopleOf([text(action.reassign_from), text(action.reassign_to)]), actor.name)
       : undefined;
-    const row = approvalActivityRow(
-      action,
-      actorId ? await actorOf(actorId) : { name: null, avatarUrl: null },
-      await flowOf(action.request_id, ctx?.transaction),
-      handoff,
-    );
+    const row = approvalActivityRow(action, actor, await flowOf(action.request_id, ctx?.transaction), handoff);
     if (!row) return;
     const organizationId = text(action.organization_id);
     if (organizationId && has(ACTIVITY_OBJECT, 'organization_id')) row.organization_id = organizationId;

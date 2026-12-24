@@ -417,23 +417,21 @@ describe('a reassignment on the record activity stream', () => {
     expect(kindOf(entry)).toMatchObject({ from_label: 'Ada Approver', to_label: 'Otto Other', by_label: 'Aria Admin' });
   });
 
-  it('names no earlier holder where the decision log records the administrator as the slot handed over', async () => {
+  it('names the parties as the decision log records them where the administrator names no slot to hand over', async () => {
     const rig = await boot();
     await withHandoffPeople(rig);
-    const recordId = `${SHEET}_handoff_rescue`;
+    const recordId = `${SHEET}_handoff_unnamed_slot`;
     const requestId = await open(rig, SHEET, recordId);
-    // No `from`: the service takes its rescue branch and records the
-    // administrator's own id as the slot handed over, not the approver's.
+    // No `from`: the service records the administrator's own id as the slot
+    // handed over, and the entry says what the approvals tab says for the row.
     await rig.svc.reassign(requestId, { actorId: ADMIN, to: OTHER }, asAdmin());
     const actions = (await rig.engine.find('sys_approval_action', {
       where: { request_id: requestId, action: 'reassign' }, context: SYSTEM,
     })) as any[];
-    expect(actions.map((a) => [a.reassign_from, a.reassign_to, a.via_override])).toEqual([[ADMIN, OTHER, true]]);
+    expect(actions.map((a) => [a.reassign_from, a.reassign_to, a.acted_as ?? null])).toEqual([[ADMIN, OTHER, null]]);
 
     const [entry] = await handoffsOf(rig, recordId);
-    expect(entry.summary).toBe(`Approval reassigned to Otto Other · ${STEP}`);
-    expect(entry.actor_name).toBe('Aria Admin');
-    expect(kindOf(entry)).not.toHaveProperty('from_label');
+    expect(entry.summary).toBe(`Approval reassigned from Aria Admin to Otto Other by Aria Admin · ${STEP}`);
   });
 
   it('serves a zh-CN reader the hand-off in zh-CN, its step label from the flows pack', async () => {
@@ -468,43 +466,42 @@ describe('a reassignment on the record activity stream', () => {
 });
 
 describe('a hand-off entry\'s parties', () => {
-  const people = new Map([
-    ['u_a', { name: 'Ada', email: 'ada@example.com' }],
-    // An e-mail slot is keyed by its address, as the producer's lookup keys it.
-    ['ada@example.com', { name: 'Ada', email: 'ada@example.com' }],
-    ['u_c', { name: 'Cy', email: 'cy@example.com' }],
-  ]);
+  // Keyed by the address the producer's lookup names a person by: an id, or an e-mail address.
+  const people = new Map([['u_a', 'Ada'], ['ada@example.com', 'Ada'], ['u_c', 'Cy']]);
   const reassign = (row: Record<string, unknown>) => ({
     action: 'reassign', object_name: SHEET, record_id: 'r1', request_id: 'q1', ...row,
   });
   const none = { name: null, avatarUrl: null };
 
   it('names no step where the request has no step label', () => {
-    const action = reassign({ actor_id: 'u_a', reassign_from: 'u_a', reassign_to: 'u_c' });
-    expect(approvalActivityRow(action, none, null, handoffOf(action, people))?.summary)
+    const action = reassign({ acted_as: 'u_a', reassign_from: 'u_a', reassign_to: 'u_c' });
+    expect(approvalActivityRow(action, none, null, handoffOf(action, people, 'Ada'))?.summary)
       .toBe('Approval reassigned from Ada to Cy');
   });
 
-  it('reads a mover named by the e-mail address of the slot handed over as its holder', () => {
-    const action = reassign({ actor_id: 'u_a', reassign_from: 'ada@example.com', reassign_to: 'u_c' });
-    expect(handoffOf(action, people).parties).toEqual({ from: 'Ada', to: 'Cy', by: null });
+  it('reads the mover as the holder when the slot they took is the slot handed over, an e-mail slot included', () => {
+    const action = reassign({ acted_as: 'ada@example.com', reassign_from: 'ada@example.com', reassign_to: 'u_c' });
+    expect(handoffOf(action, people, 'Ada').parties).toEqual({ from: 'Ada', to: 'Cy', by: null });
   });
 
   it('names a position by its name, and an id no account answers to by nothing', () => {
-    const moved = reassign({ actor_id: 'u_a', reassign_from: 'position:finance_lead', reassign_to: 'u_c' });
-    expect(handoffOf(moved, people)).toEqual({
+    const moved = reassign({ acted_as: 'u_a', reassign_from: 'position:finance_lead', reassign_to: 'u_c' });
+    expect(handoffOf(moved, people, 'Ada')).toEqual({
       parties: { from: 'finance_lead', to: 'Cy', by: 'Ada' },
       slots: { from: 'position:finance_lead', to: null },
     });
-    const gone = reassign({ actor_id: 'u_a', reassign_from: 'u_a', reassign_to: 'u_gone' });
-    const row = approvalActivityRow(gone, none, null, handoffOf(gone, people));
+    const gone = reassign({ acted_as: 'u_a', reassign_from: 'u_a', reassign_to: 'u_gone' });
+    const row = approvalActivityRow(gone, none, null, handoffOf(gone, people, 'Ada'));
     expect(row?.summary).toBe('Approval reassigned');
     expect(String(row?.metadata)).not.toContain('u_gone');
+    const left = reassign({ acted_as: null, reassign_from: 'u_left', reassign_to: 'u_c' });
+    expect(approvalActivityRow(left, none, null, handoffOf(left, people, 'Ada'))?.summary)
+      .toBe('Approval reassigned to Cy');
   });
 
   it('serves a reader a position by its label in the reader\'s pack', () => {
-    const action = reassign({ actor_id: 'u_a', reassign_from: 'position:finance_lead', reassign_to: 'u_c' });
-    const row = approvalActivityRow(action, none, null, handoffOf(action, people))!;
+    const action = reassign({ acted_as: 'u_a', reassign_from: 'position:finance_lead', reassign_to: 'u_c' });
+    const row = approvalActivityRow(action, none, null, handoffOf(action, people, 'Ada'))!;
     const zh: Record<string, string> = {
       'messages.approvalActivityReassignedFromToBy': '{{by}} 将审批由 {{from}} 转给 {{to}}',
     };
