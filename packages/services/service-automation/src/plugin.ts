@@ -121,6 +121,7 @@ import {
     type PendingAuthorizationStore,
 } from './oauth2-grant/index.js';
 import { CONNECTOR_CREDENTIALS_UI_BUNDLE } from './connector-credentials-ui.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import {
     FlowCredentialChannel,
     SAVE_FLOW_CREDENTIAL_AGAIN,
@@ -2505,6 +2506,7 @@ export class AutomationServicePlugin implements Plugin {
         } else {
             this.syncRunObjectRegistered = this.registerCredentialObject(ctx);
         }
+        contributeObjectTranslations(ctx);
 
         // Seed the platform's built-in node executors. A bare
         // `new AutomationServicePlugin()` is thus a self-contained automation
