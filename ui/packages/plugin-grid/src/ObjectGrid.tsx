@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -105,7 +105,7 @@ import { RowActionMenu, formatActionLabel } from './components/RowActionMenu';
 import { BulkActionBar, FloatingSelectionBarAnchor } from './components/SelectionBar';
 import { RowContextMenuItems, SelectionContextMenuItems } from './components/RowContextMenu';
 import { BulkActionDialog } from './components/BulkActionDialog';
-import type { BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
+import type { AggregateSuccessReport, BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
 import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
@@ -1095,6 +1095,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const displayLocale = useDisplayLocale();
   const { t, language: uiLanguage } = useGridTranslation();
   const { fieldLabel: resolveFieldLabel, fieldOptionLabel: resolveFieldOptionLabel, translateOptions, actionLabel: resolveActionLabel } = useSafeFieldLabel();
+  const localizeActionTexts = useActionTextLocalizer();
   // The session's object metadata (objectui#12105) — what a promoted bulk
   // action's `objectOverride` param resolves against, as on the record page.
   // The CONTEXT VALUE is closed over, never a snapshot of its `objects`
@@ -3235,14 +3236,19 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // per-record rationale (one modal per record stalls the run) does not
   // apply to a single call, and a one-shot reveal of the aggregate result
   // (download URL, generated codes) is exactly this mode's use case.
+  // Nor is the action's success copy: the call ran once, so there is one
+  // message, and `reportsSuccess` has the runner hand it over as it would
+  // toast it on one record (objectstack#44799). Its texts are localized first,
+  // as every surface that dispatches an action does.
   const runBulkActionAggregate = async (
     def: BulkActionDef,
     rows: Array<Record<string, unknown>>,
     params: Record<string, unknown>,
+    reportSuccess: (report: AggregateSuccessReport) => void,
   ): Promise<unknown> => {
     const source = def.actionDef as Record<string, any> | undefined;
     if (!source) return undefined;
-    const rest = stripCollectedActionKeys(source);
+    const rest = stripCollectedActionKeys(localizeActionTexts(schema.objectName, source));
     const ids = rows.map((r) => (r.id != null ? String(r.id) : '')).filter(Boolean);
     // Publish the EXPANDED, eligibility-filtered rows the run actually covers
     // — the standing selection effect only carries the current page's ticks,
@@ -3250,11 +3256,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // change the real set. Handlers and `${ctx.selection.*}` interpolation
     // read this. The next selection change re-publishes, so no cleanup here.
     updateActionContext({ selectedRecords: rows });
-    const res = await executeAction({
+    const res = await actionRunner.execute({
       ...rest,
       params: { ...params, _selectedIds: ids },
-      toast: { showOnSuccess: false, showOnError: false },
-    } as any);
+      toast: { ...source.toast, showOnError: false },
+    } as any, { reportsSuccess: true });
     if (!res?.success) {
       // The refusal's producer-marked `userMessage` rides on the rejection,
       // so the result reports the ONE outcome for the selection in the words
@@ -3263,6 +3269,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const error = new Error(res?.error || `Action ${def.name} failed`);
       throw res?.userMessage ? Object.assign(error, { userMessage: res.userMessage }) : error;
     }
+    if (res.successReport) reportSuccess(res.successReport);
     // The handler's own return value, one level below the action envelope:
     // the executor reads a `BulkActionResult` (`{ succeeded, failed }`) in it
     // per row.
