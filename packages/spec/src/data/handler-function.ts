@@ -43,6 +43,11 @@ export function handlerFunction(message: string) {
  */
 export const openHandlerFunction = z.any() as unknown as z.ZodType<HandlerFunction, HandlerFunction>;
 
+/** The answer to `memoryMb` on a definition: the form has no memory limit to set, and dropping one silently would lose it. */
+export const MEMORY_LIMIT_ONLY_IN_BODY =
+  '`memoryMb` is a key of `body` only. The script of a `handler` function runs with the default limit of 32 MB. One '
+  + 'that needs more memory takes a hand-written `body`, with `memoryMb` in it.';
+
 type Slot = 'hook' | 'action' | 'job';
 
 interface HandlerSlots {

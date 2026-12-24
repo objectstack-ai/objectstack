@@ -16,7 +16,7 @@ import { AgentChainSchema } from '../kernel/execution-context.zod';
 // conversion chain) has no business in this schema's import graph.
 import { STORED_METADATA_BODY_PRESCRIPTION, isStoredMetadataBodyObject } from '../kernel/stored-metadata-body-objects';
 import { HookBodyCapability, HookBodySchema } from './hook-body.zod';
-import { handlerFunction, refuseHandlerFunctionContradictions } from './handler-function';
+import { handlerFunction, MEMORY_LIMIT_ONLY_IN_BODY, refuseHandlerFunctionContradictions } from './handler-function';
 // [#25653] The save-time half of the identity-assignment refusal — the set, the
 // body-source reading and the refusal text, shared with `ActionSchema`. An
 // import-free leaf, so this schema's import graph is unchanged.
@@ -528,6 +528,7 @@ export const HookSchema = lazySchema(() => strictObject(
       runas: 'runAs',
     },
     guidance: {
+      memoryMb: MEMORY_LIMIT_ONLY_IN_BODY,
       enabled:
         '`enabled` is not a hook key — a hook has no on/off switch. Gate it with `condition` '
         + '(the hook is skipped when the predicate is false), or remove the hook.',

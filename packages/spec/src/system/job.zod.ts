@@ -14,7 +14,7 @@ import { retiredKey } from '../shared/retired-key';
 import { isValueDomainMember } from '../shared/value-domain.zod';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { HookBodyCapability, ScriptBodySchema } from '../data/hook-body.zod';
-import { handlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
+import { handlerFunction, MEMORY_LIMIT_ONLY_IN_BODY, refuseHandlerFunctionContradictions } from '../data/handler-function';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { ScheduleOrganizationSchema } from '../automation/schedule-organization.zod';
 import { bannedKeys, requiredOneOf } from '../shared/refinement-projection';
@@ -301,7 +301,7 @@ export const JobSchema = lazySchema(() => strictObject({
     // `org_id` and `tenant_id` are caught by the camelCase entries.
     organizationId: 'organization', orgId: 'organization', tenantId: 'organization', tenant: 'organization',
   },
-  guidance: { id: JOB_ID_RETIRED },
+  guidance: { id: JOB_ID_RETIRED, memoryMb: MEMORY_LIMIT_ONLY_IN_BODY },
 }, {
   // `id` removed in 17.0.0 (#4667) — see JOB_ID_RETIRED. `name` is the identity.
   name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Job name (snake_case)'),

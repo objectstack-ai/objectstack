@@ -58,7 +58,7 @@ import {
 } from './action-copy-template';
 import { templateExpressionInput } from '../shared/typed-expression-input';
 import { HookBodyCapability, HookBodySchema } from '../data/hook-body.zod';
-import { openHandlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
+import { MEMORY_LIMIT_ONLY_IN_BODY, openHandlerFunction, refuseHandlerFunctionContradictions } from '../data/handler-function';
 // [#34273] An action's refusal catalogue: the hook catalogue's entry shape,
 // code spelling, literal-throw reading and sentences — import-free leaves.
 // [#34374 PR2] …and its declared texts: the hook texts' entry shape, key
@@ -1538,6 +1538,7 @@ const actionObject = () => strictObject({
     acl: 'requiredPermissions',
   },
   guidance: {
+    memoryMb: MEMORY_LIMIT_ONLY_IN_BODY,
     // `visible` / `disabled` are the trap worth naming on this surface: they
     // look like access control and are not. The real gate is
     // `requiredPermissions`, which is why the near-misses above rename onto it

@@ -44,6 +44,11 @@ describe('`handler` as a function, with `capabilities` beside it', () => {
     expect(problems(slot, { handler: fn, capabilities: ['api.reed'] })).not.toEqual([]);
   });
 
+  it.each(slots)('%s: a memory limit is refused in words, never dropped', (slot) => {
+    expect(problems(slot, { handler: fn, capabilities: [], memoryMb: 64 }))
+      .toEqual([expect.stringMatching(/`memoryMb` is a key of `body` only.*default limit of 32 MB/)]);
+  });
+
   it('limits the time of a hook and an action to what a sandboxed body may have, and a job to its own', () => {
     for (const timeoutMs of [0, 1.5, 30_001]) {
       expect(problems('hook', { handler: fn, capabilities: [], timeoutMs })).toContainEqual(expect.stringMatching(/^timeoutMs: /));

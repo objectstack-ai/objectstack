@@ -283,10 +283,12 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
         // [#39182] 55 → 56: `notices` (the notices the action's confirm or
         // param dialog draws, each while its condition holds) joined the
         // accepted set, and the sample names it.
+        // [#13718] 57 → 60: `handler`, `capabilities` and `timeoutMs`, the function
+        // form of the script, authored in source only.
         // [#40960] 56 → 57: `outcomeSeverity` (the toast tone per handler
         // outcome, beside `outcomeMessages`) joined the accepted set, and the
         // sample names it.
-        expect(Object.keys(properties).length + retiredTopLevelCount('action')).toBe(57);
+        expect(Object.keys(properties).length + retiredTopLevelCount('action')).toBe(60);
         // A sample an author would actually address, and the one #17500's
         // repeater titles need a node to sit on.
         for (const key of ['name', 'label', 'objectName', 'type', 'params', 'locations', 'outcomeMessages', 'requiresMembershipReach', 'disabledReason', 'pressed', 'submitText', 'cancelText', 'overrides', 'preflight', 'refusals', 'texts', 'notices', 'outcomeSeverity']) {
@@ -400,6 +402,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // holders the security plugin moves to the renamed position at boot.
     // [#34167] `skill` 16 → 17: `mcpPrompt`, the owner's opt-out of MCP
     // prompt projection for a skill written for the in-product agents only.
+    // [#13718] `hook` 24 → 25: `capabilities`, what a `handler` function may use.
     // [#34374] `hook` 23 → 24: the declared texts, `texts`, a hook's
     // sentences written into records in the organization's language.
     // [#34655] `flow` 23 → 24: `defaultActive`, the default of the
@@ -443,7 +446,7 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // suggested value is drawn from.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
         agent: 28, app: 24, dashboard: 21, dataset: 17, field: 90, flow: 24,
-        hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 19, tool: 17,
+        hook: 25, object: 56, page: 28, position: 14, report: 24, skill: 19, tool: 17,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(

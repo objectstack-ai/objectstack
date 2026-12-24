@@ -461,7 +461,7 @@ export default defineHook({
 | Action (`type: 'script'`) | `(input, ctx)` | required | 1 to 30000 |
 | Job | `(ctx)` | required | the job's own limit |
 
-Write `handler` without `body` or `target`: the build writes the `body`.
+Write `handler` without `body` or `target`: the build writes the `body`. There is no `memoryMb` beside `handler`: such a script runs with the default limit of 32 MB, and one that needs more keeps a `body` written by hand.
 
 **Where the code may be.** `src/logic/` for the whole app, `src/PACKAGE/logic/` for one package. The file must export the function by name (or as its default), and a file in `logic/` may import, by relative path:
 
