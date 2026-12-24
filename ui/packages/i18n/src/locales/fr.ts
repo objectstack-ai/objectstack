@@ -163,6 +163,12 @@ const fr = {
     ungroupedSection: "Autres",
   },
   actions: {
+    nav: {
+      notConfigured: "Cet élément de menu n’est pas configuré pour exécuter une action.",
+      loadFailed: "Impossible de charger l’action « {{name}} ».",
+      notDefined: "L’action « {{name}} » n’est pas définie.",
+      runFailed: "L’action « {{name}} » n’a pas pu être exécutée.",
+    },
     decisionOutput: {
       help: 'Transmis au flux comme sortie de décision.',
     },
@@ -1116,6 +1122,10 @@ const fr = {
       attachments: "Pièces jointes : {{count}}",
     },
     uncategorized: "Non catégorisé",
+    laneFull: "Pleine",
+    boardLabel: "Tableau Kanban",
+    swimlaneBoardLabel: "Tableau Kanban avec couloirs",
+    loadError: "Erreur de chargement des données du tableau Kanban : {{message}}",
     loadMore: "Charger plus",
     columns: "colonnes",
     addCard: "Ajouter une carte",
@@ -1175,6 +1185,9 @@ const fr = {
     unconfigured: {
       noDateAxis: "Axe de dates requis pour la timeline — cette vue ne déclare aucun champ de date, et une timeline liée à un objet n'en invente pas. Déclarez l'un de : {{fields}}. Le premier est l'orthographe de la spec, les autres sont des alias hérités.",
     },
+    loadError: "Erreur de chargement de la chronologie : {{message}}",
+    loading: "Chargement de la chronologie…",
+    itemTitle: "Élément de la chronologie",
   },
   gantt: {
     viewMode: {
@@ -1995,6 +2008,13 @@ const fr = {
     drillTooMany: 'Trop d’enregistrements sont liés à cette valeur pour les lister ici. Affinez les filtres du tableau de bord et réessayez.',
     drillUnavailable: 'Les enregistrements correspondant à cette valeur ne peuvent pas être listés ici.',
     drillFailed: 'Les enregistrements correspondant à cette valeur n’ont pas pu être chargés. Réessayez plus tard.',
+    dataLoadFailed: "Impossible de charger les données",
+    metricLoadFailed: "Impossible de charger l’indicateur",
+    pivot: {
+      unsupportedAggregation: "Agrégation « {{aggregation}} » non prise en charge : ce tableau croisé accepte {{supported}}.",
+      drillHeader: "Voir le détail de {{field}} : {{value}}",
+      drillCell: "Voir le détail de {{row}}, {{column}}",
+    },
     config: {
       breadcrumb: {
         dashboard: "Tableau de bord",
@@ -4406,6 +4426,8 @@ const fr = {
     noAppsConfiguredDescription: "Aucune application n'est enregistrée. Créez votre première application ou configurez votre système dans les paramètres système.",
     appNotAvailable: "Application non disponible",
     appNotAvailableDescription: "Cette application n'est pas disponible — réessayez dans un instant.",
+    componentNotRegistered: "Composant non enregistré",
+    componentNotRegisteredDescription: "Aucun composant n’est enregistré pour {{ref}}. Vérifiez que le plugin qui fournit cet écran est installé et qu’il a appelé {{call}}.",
     appNotFound: "Impossible d'ouvrir cette application",
     appNotFoundDescription: "Le serveur n'a pas renvoyé cette application pour votre compte.",
     appUnreachable: "Impossible de joindre le serveur",
@@ -6387,6 +6409,25 @@ const fr = {
       retry: "Réessayer la carte",
       listLabel: "Lieux",
       listEmpty: "Aucun lieu à afficher.",
+      loading: "Chargement de la carte…",
+      searchPlaceholder: "Rechercher des lieux…",
+      showMyLocation: "Afficher ma position",
+      yourLocation: "Votre position",
+      geolocationUnavailable: "La géolocalisation n’est pas disponible dans ce navigateur.",
+      locationFailed: "Impossible d’obtenir la position.",
+      detailsTitle: "Détails du lieu",
+      detailsLabel: "Détails du lieu",
+      closeDetails: "Fermer les détails",
+      untitledMarker: "Marqueur",
+      clusterCount: "{{count}} marqueurs",
+      clusterCount_one: "{{count}} marqueur",
+      clusterCount_many: "{{count}} de marqueurs",
+      clusterCount_other: "{{count}} marqueurs",
+      canvasLabel: "Carte",
+      markerLabel: "Marqueur de la carte",
+      closePopup: "Fermer la fenêtre contextuelle",
+      resetBearing: "Faites glisser pour faire pivoter la carte, cliquez pour la réorienter vers le nord",
+      toggleAttribution: "Afficher ou masquer les attributions",
     },
     timeline: {
       sourceUnresolved: "La source de données de cette chronologie n’a pas pu être résolue",
@@ -6397,6 +6438,9 @@ const fr = {
       apiRefused: "La source de données API de ce composant est refusée",
       apiUnreadable: "La source de données API de ce composant n’a pas pu être lue",
       unavailable: "Cette partie de la page ne peut pas être affichée.",
+      unknownType: "Type de composant inconnu : {{type}}",
+      unknownTypeSuggestion: "Type de composant inconnu : {{type}}. Vouliez-vous dire « {{suggestion}} » ?",
+      pluginLoadFailed: "Impossible de charger le plugin : {{message}}",
     },
     metadataViewer: {
       missingKey: "{{key}} manquant pour cette vue.",

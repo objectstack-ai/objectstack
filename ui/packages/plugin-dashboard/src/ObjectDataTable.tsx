@@ -707,6 +707,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
     const hasInline = Array.isArray(schema.data) && schema.data.length > 0;
     return !hasInline && !!(schema.objectName);
   });
+  // The read's own message; `''` when it threw something that carries none.
   const [error, setError] = useState<string | null>(null);
 
   // --- Drill-to-record ---------------------------------------------------
@@ -844,7 +845,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
       } catch (e) {
         console.error('[ObjectDataTable] Fetch error:', e);
         if (isMounted) {
-          setError(e instanceof Error ? e.message : 'Failed to load data');
+          setError(e instanceof Error ? e.message : '');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -1169,7 +1170,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
   }
 
   // Error state
-  if (error) {
+  if (error !== null) {
     return (
       <div className={cn('overflow-auto', className)} data-testid="table-error">
         <div className="flex flex-col items-center justify-center py-8 text-destructive" data-testid="table-error-message">
@@ -1178,7 +1179,7 @@ export const ObjectDataTable: React.FC<ObjectDataTableProps> = ({ schema, dataSo
             <line x1="12" y1="8" x2="12" y2="12" />
             <line x1="12" y1="16" x2="12.01" y2="16" />
           </svg>
-          <p className="text-xs">{failureMessage ?? error}</p>
+          <p className="text-xs">{failureMessage ?? (error || t('dashboard.dataLoadFailed', { defaultValue: 'Failed to load data' }))}</p>
         </div>
       </div>
     );

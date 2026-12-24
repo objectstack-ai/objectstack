@@ -36,6 +36,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { useMetadataClient } from './useMetadata.js';
+import { isZhLocale, t, tFormat, tOptional, translateMetadataType, useMetadataLocale } from './i18n.js';
 import { listAnchorsFor, type MetadataAnchor } from './registry.js';
 
 export interface RelatedPanelProps {
@@ -74,6 +75,9 @@ export type RelatedTarget =
       embeddedPath?: string;
     };
 
+/** The name an item without one is held under; the table draws `engine.related.unnamed` for it. */
+const UNNAMED = '(unnamed)';
+
 interface ChildItem {
   name: string;
   label?: string;
@@ -89,6 +93,19 @@ interface GroupState {
   items: ChildItem[];
 }
 
+/**
+ * A group's heading. The built-in groups are named in the console's language;
+ * a type a plugin anchors keeps the label its registration declares.
+ */
+function groupHeading(g: Pick<GroupState, 'anchor' | 'childType'>, locale: string): string {
+  return tOptional(`engine.related.group.${g.childType}`, locale) ?? g.anchor.groupLabel ?? g.childType;
+}
+
+/** The child type inside a sentence: English reads the type id ("New hook"), Chinese the type's label. */
+function typeWord(childType: string, locale: string): string {
+  return isZhLocale(locale) ? translateMetadataType(childType, locale) : childType;
+}
+
 export function RelatedPanel({
   type,
   name,
@@ -96,6 +113,7 @@ export function RelatedPanel({
   onOpen,
 }: RelatedPanelProps) {
   const client = useMetadataClient();
+  const locale = useMetadataLocale();
   const navigate = useNavigate();
   const anchors = React.useMemo(() => listAnchorsFor(type), [type]);
   const [groups, setGroups] = React.useState<GroupState[]>([]);
@@ -170,11 +188,15 @@ export function RelatedPanel({
   if (anchors.length === 0) {
     return (
       <Empty>
-        <EmptyTitle>No related metadata</EmptyTitle>
+        <EmptyTitle>{t('engine.related.emptyTitle', locale)}</EmptyTitle>
         <EmptyDescription>
-          No metadata types are configured to anchor at <code>{type}</code>.
-          You can register one via{' '}
-          <code className="font-mono">registerMetadataResource</code>.
+          {t('engine.related.emptyDescription', locale)
+            .split(/(\{type\}|\{call\})/)
+            .map((part, i) => {
+              if (part === '{type}') return <code key={i}>{type}</code>;
+              if (part === '{call}') return <code key={i} className="font-mono">registerMetadataResource</code>;
+              return part;
+            })}
         </EmptyDescription>
       </Empty>
     );
@@ -190,7 +212,7 @@ export function RelatedPanel({
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute start-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search related…"
+            placeholder={t('engine.related.searchPlaceholder', locale)}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="ps-8 h-8 text-sm"
@@ -198,8 +220,8 @@ export function RelatedPanel({
         </div>
         <div className="text-xs text-muted-foreground">
           {anyLoading
-            ? 'Scanning…'
-            : `${totalCount} item${totalCount === 1 ? '' : 's'}`}
+            ? t('engine.related.scanning', locale)
+            : tFormat(totalCount === 1 ? 'engine.related.itemsOne' : 'engine.related.items', locale, { count: totalCount })}
         </div>
       </div>
 
@@ -231,7 +253,7 @@ export function RelatedPanel({
                   )}
                 />
                 <div className="text-sm font-medium">
-                  {g.anchor.groupLabel ?? g.childType}
+                  {groupHeading(g, locale)}
                 </div>
                 <Badge variant="outline" className="text-[10px]">
                   {g.loading ? '…' : matches.length}
@@ -261,8 +283,8 @@ export function RelatedPanel({
                 }}
                 title={
                   g.anchor.source === 'embedded'
-                    ? `Edit in Form tab`
-                    : `New ${g.childType}`
+                    ? t('engine.related.editInForm', locale)
+                    : tFormat('engine.related.new', locale, { type: typeWord(g.childType, locale) })
                 }
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -274,17 +296,17 @@ export function RelatedPanel({
                 {g.loading && (
                   <div className="px-3 py-3 text-xs text-muted-foreground flex items-center gap-2">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Loading {g.childType}…
+                    {tFormat('engine.related.loading', locale, { type: typeWord(g.childType, locale) })}
                   </div>
                 )}
                 {!g.loading && g.error && (
                   <div className="px-3 py-3 text-xs text-destructive">
-                    Failed: {g.error}
+                    {tFormat('engine.related.failed', locale, { message: g.error })}
                   </div>
                 )}
                 {!g.loading && !g.error && matches.length === 0 && (
                   <div className="px-3 py-3 text-xs text-muted-foreground">
-                    {q ? 'No matches.' : 'Nothing here yet.'}
+                    {q ? t('engine.related.noMatches', locale) : t('engine.related.empty', locale)}
                   </div>
                 )}
                 {!g.loading && !g.error && matches.length > 0 && (
@@ -292,10 +314,10 @@ export function RelatedPanel({
                     <thead>
                       <tr className="bg-muted/30 text-[10px] uppercase tracking-wider text-muted-foreground">
                         <th className="text-start font-medium px-3 py-1.5 w-[45%]">
-                          Name
+                          {t('engine.related.colName', locale)}
                         </th>
                         <th className="text-start font-medium px-3 py-1.5">
-                          Label
+                          {t('engine.related.colLabel', locale)}
                         </th>
                         <th className="w-8" />
                       </tr>
@@ -313,8 +335,7 @@ export function RelatedPanel({
                                     kind: 'embedded',
                                     parentType: type,
                                     parentName: name,
-                                    groupLabel:
-                                      g.anchor.groupLabel ?? g.childType,
+                                    groupLabel: groupHeading(g, locale),
                                     itemName: it.name,
                                     raw: it.raw,
                                     editAs: g.anchor.editAs,
@@ -335,7 +356,7 @@ export function RelatedPanel({
                           className="hover:bg-accent/50 cursor-pointer"
                         >
                           <td className="px-3 py-1.5 font-mono text-xs truncate max-w-0">
-                            {it.name}
+                            {it.name === UNNAMED ? t('engine.related.unnamed', locale) : it.name}
                           </td>
                           <td className="px-3 py-1.5 text-xs text-muted-foreground truncate max-w-0">
                             {it.label && it.label !== it.name ? it.label : ''}
@@ -358,7 +379,7 @@ export function RelatedPanel({
 }
 
 function normaliseItem(raw: Record<string, unknown>): ChildItem {
-  const nameVal = pickString(raw, ['name', 'id', 'key']) ?? '(unnamed)';
+  const nameVal = pickString(raw, ['name', 'id', 'key']) ?? UNNAMED;
   const labelVal = pickString(raw, ['label', 'title', 'displayName']);
   const descVal = pickString(raw, ['description', 'summary']);
   return {

@@ -138,7 +138,7 @@ describe('ActionResultDialog — an inline per-locale map resolves against the d
     // absent `title` does — the fallback chain, not an empty heading.
     open({ title: {}, fields: [{ path: 'secret', format: 'text' }] }, { secret: 's3cr3t' });
 
-    expect(screen.getByText('actions.resultDialog.defaultTitle')).toBeInTheDocument();
+    expect(screen.getByText('actions.resultDialog.defaultTitle(defaultValue=Save this value now)')).toBeInTheDocument();
   });
 });
 
