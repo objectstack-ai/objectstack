@@ -25,6 +25,7 @@ function scene(count: number, taken: string[], supports: Record<string, unknown>
   const statements: QueryAST[] = [];
   const holds = (row: Row, where: Row): boolean => Object.entries(where).every(([key, want]) => {
     if (key === '$and') return (want as Row[]).every((w) => holds(row, w));
+    if (key.startsWith('$')) throw new Error(`stub driver: unsupported combinator ${key}`);
     const set = (want as { $in?: unknown[] } | null)?.$in;
     return Array.isArray(set) ? set.includes(row[key]) : row[key] === want;
   });
