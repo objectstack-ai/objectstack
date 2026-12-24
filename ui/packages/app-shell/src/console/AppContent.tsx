@@ -667,7 +667,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // levels live in its component state rather than the URL: they report here.
   const [recordPageDrawersOpen, setRecordPageDrawersOpen] = useState<RecordPageDrawersOpen>(NO_RECORD_PAGE_DRAWERS_OPEN);
   // objectstack#44390 — and so does the record form (`?form=`), on every
-  // route: only the form waits for the registry (`recordFormShown`, below).
+  // route. It waits for its own object's definition alone (`formObjectDef`,
+  // below): a form of an object the scope holds opens at once, one of an
+  // object outside it once the registry has brought that object.
   const overlayReadsRegistry =
     searchParamsHasRecordForm(location.search) ||
     (!!objectScope && (searchParamsHasRecordDrawer(location.search) || recordPageDrawersOpen.size > 0));
@@ -1203,7 +1205,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     }, { replace: true });
   }, [genericCreateClosed, perms.isLoaded, setSearchParams]);
   const recordFormShown = useRecordFormOpensOverDrawers(
-    isDialogOpen && !!formObjectDef && !genericCreateClosed && overlayRegistrySettled && routeReadsSettled && routeSlotShown,
+    isDialogOpen && !!formObjectDef && !genericCreateClosed && routeReadsSettled && routeSlotShown,
     recordDrawersOpening,
   );
   // objectstack#37444: the record form mounts the first time it opens, not with
