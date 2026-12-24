@@ -62,7 +62,6 @@ afterEach(() => {
 const cell = (row: number, col: number) => document.querySelector(`[data-cell="${row}-${col}"]`) as HTMLInputElement | null;
 const editor = () => document.querySelector('[data-testid="md-row-form"]') as HTMLElement | null;
 const edited = (name: string) => editor()?.querySelector(`[data-field="${name}"] input`) as HTMLInputElement | null;
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
 describe('MasterDetailForm', () => {
   const mount = (detail: Record<string, unknown> = {}) => {
@@ -105,7 +104,6 @@ describe('MasterDetailForm', () => {
     const { save } = mount();
     await waitFor(() => expect((document.querySelector('[data-field="quote_date"] input') as HTMLInputElement)?.value).toBe('12/24/2026'));
     await screen.findByTestId('line-items-add');
-    await settle();
     fireEvent.click(screen.getByTestId('line-items-add'));
     await waitFor(() => expect(cell(0, 2)?.value).toBe('L-7'));
     fireEvent.change(cell(0, 1)!, { target: { value: '3' } });
@@ -119,7 +117,8 @@ describe('MasterDetailForm', () => {
   it('an untouched form with starting lines is not dirty', async () => {
     const { reports } = mount({ initialRows: 2 });
     await waitFor(() => expect(cell(1, 2)?.value).toBe('L-7'));
-    await settle();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields one macrotask to prove that no dirty report follows the fill
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(reports).not.toContain(true);
   });
 
