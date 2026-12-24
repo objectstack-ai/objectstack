@@ -414,7 +414,7 @@ describe('#12166 — pre-delete reference check runs as SYSTEM (ruling A)', () =
     //
     // The maintainer ruled that residue away on 2026-08-28 (#12597, second
     // round, option B): the FK-clear UPDATE is exempted from the object-level
-    // CRUD check, scoped by the `__referentialFieldClear` marker. So the case
+    // CRUD check, scoped to the engine's own clear. So the case
     // below now SUCCEEDS by ruling, and the old expectation is falsified rather
     // than merely stale. ⛔ The `cascade` arm is untouched and still requires
     // the caller's own delete authority on the child rows.
@@ -941,7 +941,7 @@ describe('#40712 — the engine\'s own referential clear passes the engine-owned
   it('the guard admits only an update whose patch is that one lookup: another verb or a wider patch is refused', () => {
     const schema = { name: 'os_ehr_delivery_log', managedBy: 'engine-owned', userActions: DELIVERY_LOG.userActions };
     const context = { userId: 'u_lead' };
-    const clear = { id: 'd1', field: 'product' };
+    const clear = { kind: 'clear', id: 'd1', field: 'product', value: null } as const;
     const refused = (operation: string, data: unknown) => {
       try {
         assertEngineOwnedWriteAllowed(schema, operation, context, { referentialClear: clear, data });
@@ -955,6 +955,7 @@ describe('#40712 — the engine\'s own referential clear passes the engine-owned
     expect(refused('update', { id: 'd1', product: null, note: 'x' })?.code).toBe('PERMISSION_DENIED');
     expect(refused('update', { id: 'd2', product: null })?.code).toBe('PERMISSION_DENIED');
     expect(refused('update', { id: 'd1', note: null })?.code).toBe('PERMISSION_DENIED');
+    expect(refused('update', { id: 'd1', product: 'p2' })?.code).toBe('PERMISSION_DENIED');
     expect(refused('delete', { id: 'd1' })?.code).toBe('PERMISSION_DENIED');
     expect(refused('insert', { product: null })?.code).toBe('PERMISSION_DENIED');
     // No engine-issued clear: the plain refusal.

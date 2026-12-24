@@ -159,7 +159,7 @@ import {
   queueOrganizationOf,
   writesQueue,
 } from './ownership-queue-gate.js';
-import { assertEngineOwnedWriteAllowed } from './system-write-guard.js';
+import { assertEngineOwnedWriteAllowed, fieldsBesideReferentialWrite, isBareReferentialWrite } from './system-write-guard.js';
 import {
   hasEmptyOwner,
   isActionBodyElevation,
@@ -538,6 +538,17 @@ function labelList(ctx: PluginContext, labels: readonly string[], locale: Denial
 }
 
 /**
+ * Is this operation the engine's own `set_null` clear of one lookup, with no
+ * other field beside it? Read off the operation, ⛔ never off its execution
+ * context: a write a hook issues while the clear runs shares that context and
+ * is an ordinary write.
+ */
+function isReferentialFieldClear(opCtx: any): boolean {
+  return opCtx.referentialClear?.kind === 'clear' &&
+    isBareReferentialWrite(opCtx.operation, opCtx.referentialClear, opCtx.data);
+}
+
+/**
  * [ADR-0090 D12; ruling of record 5985885287] What a by-id write the
  * delegated-administration gate refused answers a caller the read door
  * refuses — that door's refusal — and a caller whose read returns no row for
@@ -584,8 +595,7 @@ async function readDoorAnswerForGateRefusal(
 ): Promise<unknown> {
   const status = declaredHttpStatus(refusal);
   if (status === undefined || status >= 500 || isRowWriteProbe(opCtx)) return refusal;
-  const referentialFieldClear = opCtx.operation === 'update' && opCtx.context?.__referentialFieldClear === true;
-  const addressedId = this.addressedByIdWriteId(opCtx, nestedInOperation, referentialFieldClear);
+  const addressedId = this.addressedByIdWriteId(opCtx, nestedInOperation, isReferentialFieldClear(opCtx));
   if (addressedId === undefined) return refusal;
   let row: Record<string, unknown> | null;
   try {
@@ -1355,11 +1365,9 @@ export function registerAuthzMiddleware(
     // makes the engine clear every optional lookup pointing at it
     // (`deleteBehavior: 'set_null'`). That UPDATE is engine-owned referential
     // integrity, not an exercise of the caller's authority over the
-    // referencing object, and it already says so: `cascadeDeleteRelations`
-    // stamps the server-DERIVED `__referentialFieldClear` marker on its
-    // context (#3023). The marker cannot be forged from a request —
-    // `assembleExecutionContext` builds an inbound envelope from a CLOSED
-    // field set and no `__` operation-private key is in it (commit f586f1a89 / #7284).
+    // referencing object, and the engine says so on the operation itself
+    // (`OperationContext.referentialClear`), from a module-private option no
+    // request, no caller's options and no hook's `ctx.api` write can carry.
     //
     // What it fixes: a role holding full delete rights on A and NO grant at
     // all on B could delete an A only while B was EMPTY. The moment a real row
@@ -1381,11 +1389,11 @@ export function registerAuthzMiddleware(
     // `delete-reference-cleanup-system-identity.test.ts`, whose `#12597`
     // describe carries one arm per surviving guard.
     //
-    // Two narrowings the bare marker would not give:
-    //   • `update` ONLY. A marker rides a context, and a context reaches
-    //     whatever that write's own hooks do next; the engine stamps this one
-    //     on the `set_null` UPDATE alone, so any other operation carrying it is
-    //     INHERITANCE, never the ruled write.
+    // What it covers, exactly:
+    //   • the engine's own clear and no write made while it runs: ⛔ never read
+    //     off the execution context, which a hook's own writes share.
+    //   • the one lookup, at the value the engine wrote. A field that stands
+    //     beside it here is the caller's write and is asked for as one.
     //   • the ADR-0090 D10 delegator half goes with it, because it is the SAME
     //     object-level grant question asked of the second principal. An agent
     //     whose delegator is exempt here does not act beyond that user's reach;
@@ -1393,11 +1401,10 @@ export function registerAuthzMiddleware(
     //     on-behalf-of — the invisible coupling this card exists to remove.
     //
     // ⛔ The `cascade` arm (the child-row DELETE) is NOT covered: it carries no
-    // marker, keeps the operator's own delete authority, and stays excluded by
+    // mark, keeps the operator's own delete authority, and stays excluded by
     // ruling for the third time. Deleting whole rows is data destruction, not
     // integrity maintenance.
-    const referentialFieldClearWrite =
-      opCtx.operation === 'update' && opCtx.context?.__referentialFieldClear === true;
+    const referentialFieldClearWrite = isReferentialFieldClear(opCtx);
 
     // 2. CRUD permission check ([#12597] except the referential FK clear).
     //
@@ -2251,17 +2258,20 @@ export function registerAuthzMiddleware(
     // every dependent (owner_id included). That `owner_id = null` is an
     // integrity-mandated consequence of an already-authorized parent delete,
     // NOT a user disown, so the transfer guard must not fire and abort the
-    // cascade. The marker rides a server-DERIVED context (never client-built —
-    // same trust model as `__expandRead`), so it cannot be forged from a
-    // request to slip an ordinary ownership write past the guard.
+    // cascade. Told by the operation's own mark, at the value the engine wrote:
+    // the guard judges what stands beside that lookup, and every other write,
+    // inserts included, whole.
+    const besideReferentialClear = opCtx.referentialClear?.kind === 'clear'
+      ? fieldsBesideReferentialWrite(opCtx.operation, opCtx.referentialClear, opCtx.data)
+      : undefined;
     if (
       (opCtx.operation === 'insert' || opCtx.operation === 'update') &&
       opCtx.data &&
-      typeof opCtx.data === 'object' &&
-      !opCtx.context?.__referentialFieldClear
+      typeof opCtx.data === 'object'
     ) {
       const isInsert = opCtx.operation === 'insert';
-      const rows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
+      const judged = besideReferentialClear ?? opCtx.data;
+      const rows = (Array.isArray(judged) ? judged : [judged]) as Record<string, unknown>[];
       // `writesOwner` is an own-property test only — never read `owner_id`
       // through the prototype chain (a polluted `Object.prototype.owner_id`
       // must not make ordinary field-only updates look like ownership

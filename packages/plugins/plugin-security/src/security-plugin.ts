@@ -4663,7 +4663,7 @@ export class SecurityPlugin implements Plugin {
    *
    *  - **a nested write** ({@link engineOperationScope}): a cascade or a hook
    *    issued it under the caller's context, so the caller addressed nothing;
-   *  - **the referential FK clear** (`__referentialFieldClear`, server-derived,
+   *  - **the referential FK clear** (`OperationContext.referentialClear`,
    *    update only): the engine's own integrity write on a row the caller never
    *    named — the same carve-out step 2 makes for it;
    *  - **anything the engine does not route by id.** By-id versus predicate is
@@ -4712,7 +4712,7 @@ export class SecurityPlugin implements Plugin {
    *  - **a nested write** ({@link engineOperationScope}): a cascade or a hook's
    *    own predicate write, issued under the caller's context on rows the
    *    caller never addressed, keeps today's behaviour;
-   *  - **the referential FK clear** (`__referentialFieldClear`, server-derived):
+   *  - **the referential FK clear** (`OperationContext.referentialClear`):
    *    the engine's own integrity write;
    *  - **anything the engine does not route down its predicate path.** By-id
    *    versus predicate is the ENGINE's decision, read from its own dispatch

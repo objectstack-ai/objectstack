@@ -1739,15 +1739,12 @@ export const HookContextSchema = lazySchema(() => z.object({
    *
    * The engine already stamps the operation-private
    * `__referentialFieldClear: true` on the cleanup write's ExecutionContext.
-   * That key stays: it is the AUTHORIZATION channel — plugin-security's
-   * ownership-anchor exemption reads it off the operation context, before any
-   * hook runs — and the `__` prefix is the platform's own "not part of the
+   * That key stays, and the `__` prefix is the platform's own "not part of the
    * contract" convention (`packages/core/src/security/operation-private-keys.ts`),
    * which is exactly why an app must not build correctness on it. THIS key is
-   * the declared, read-only projection of the same fact onto the hook context,
-   * populated at the engine's update hook-context assembly whenever the
-   * operation's envelope carries the private marker, and — being declared —
-   * carried across the QuickJS sandbox boundary by contract
+   * the declared, read-only statement about one write, populated at the
+   * engine's update hook-context assembly for the cleanup write itself, and —
+   * being declared — carried across the QuickJS sandbox boundary by contract
    * (`buildSandboxContext` / `installCtx` in `packages/runtime`), which the
    * operation-private spelling never was: `buildSandboxApi` can hand a body a
    * shim with no `executionContext` at all, so a predicate reading the `__`
@@ -1761,10 +1758,8 @@ export const HookContextSchema = lazySchema(() => z.object({
    * Server-derived, like `session.isSystem`: the marker is set by the engine at
    * the cascade site and transports never accept an operation-private key from
    * a client, so it cannot be forged from a request. A write a hook itself
-   * issues through `ctx.api` DURING a cleanup dispatch runs on the same
-   * inherited envelope and so carries the marker too — the operation-envelope
-   * semantics the `__` key has always had, projected faithfully rather than
-   * re-scoped.
+   * issues through `ctx.api` DURING a cleanup dispatch is a write of its own:
+   * its hooks do not get this key, and it is authorized like any other write.
    *
    * OPTIONAL for the same reason `dispatch` is: making it required would
    * reject the partial contexts `HookContextSchema.parse` accepts today. The
