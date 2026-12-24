@@ -2521,8 +2521,10 @@ export interface IAutomationService {
      * first read of the source can refuse it; the pull goes on in the
      * background and its `sys_sync_run` row says how it ends. Rejects as
      * `pullConnectorSource` does, `409 RESOURCE_CONFLICT` included when a pull
-     * or a purge of the mapping is running. `requestedBy` is who asked, for the
-     * record; it grants nothing.
+     * or a purge of the mapping is running, and with `503 SERVICE_UNAVAILABLE`
+     * where no run record is served, or while the server stops: there would be
+     * no run to answer with. `requestedBy` is who asked, for the record; it
+     * grants nothing.
      *
      * Optional: absent on an implementation that serves no pull.
      */

@@ -12,8 +12,8 @@
  * `sys_job_run` row, and the job's `retryPolicy` and `timeoutMs`, which shape an
  * unattended run, do not apply.
  *
- * The organization is judged first, then whether the host lets this kernel run
- * scheduled work at all, then the job itself. The deployment's own switch does
+ * Once the one job is found, its organization is judged first, then whether the
+ * host lets this kernel run scheduled work at all, then the job itself. The deployment's own switch does
  * not govern a start by hand; a host that turned the kernel off does.
  *
  * Who may ask is the door's question (`./domains/automation-sync-gate.ts`).
