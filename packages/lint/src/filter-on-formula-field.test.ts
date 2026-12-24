@@ -222,6 +222,50 @@ describe.each(POSITIONS)('[#44429] $label on a formula field', ({ rule, at, type
   });
 });
 
+/**
+ * Two packages that each add `score` to the stock line, as a stored `number`
+ * and as a `formula`. At one priority the registry serves whichever registered
+ * last, which a stack does not state; at two, the higher one.
+ */
+const scoreExtensions = (numberPriority: number, formulaPriority: number): Rec => ({
+  packages: [
+    { manifest: { id: 'com.acme.count', objectExtensions: [
+      { extend: 'erp_stock', priority: numberPriority, fields: { score: { type: 'number', label: 'Score' } } },
+    ] } },
+    { manifest: { id: 'com.acme.rate', objectExtensions: [
+      {
+        extend: 'erp_stock',
+        priority: formulaPriority,
+        fields: { score: { type: 'formula', label: 'Score', expression: '1', returnType: 'number' } },
+      },
+    ] } },
+  ],
+});
+
+describe('[#44429] a field that two packages define, one as a formula', () => {
+  const rulesOf = (stack: Rec) => errorsOf(stack).map((f) => f.rule).filter((r) => r.includes('-filter-field-'));
+
+  it.each(POSITIONS)('$label: not judged on a tie, judged when the formula has the higher priority', ({ rule, stack }) => {
+    expect(rulesOf({ ...stack({ score: 1 }), ...scoreExtensions(200, 200) })).toEqual([]);
+    expect(rulesOf({ ...stack({ score: 1 }), ...scoreExtensions(300, 200) })).toEqual([]);
+    expect(rulesOf({ ...stack({ score: 1 }), ...scoreExtensions(200, 300) })).toEqual([rule]);
+  });
+
+  it.each(['date', 'number', 'text', 'select'])('a dashboard-level %s filter: the same', (type) => {
+    const stack = { datasets: [dataset()], dashboards: [dashboard({ globalFilters: [{ name: 'flt', field: 'score', type }] })] };
+    expect(rulesOf({ ...stack, ...scoreExtensions(200, 200) })).toEqual([]);
+    expect(rulesOf({ ...stack, ...scoreExtensions(200, 300) })).toEqual([DASHBOARD_FILTER_FIELD_VIRTUAL]);
+  });
+
+  it('is not offered as the path of a dimension that shares a name', () => {
+    const [finding] = errorsOf({
+      datasets: [dataset({ dimensions: [{ name: 'is_low', field: 'score' }, { name: 'counted_on', field: 'counted_on' }], filter: { is_low: true } })],
+      ...scoreExtensions(200, 200),
+    }).filter((f) => f.rule === DATASET_FILTER_FIELD_VIRTUAL);
+    expect(finding.hint).toContain('Filter on the stored fields the formula reads');
+  });
+});
+
 describe('[#44429] a dashboard-level filter whose effective field is a formula', () => {
   const board = (over: Rec, widget: Rec = {}) =>
     errorsOf({ datasets: [dataset()], dashboards: [dashboard(over, widget)] }).filter((f) => f.rule.startsWith('dashboard-filter-'));

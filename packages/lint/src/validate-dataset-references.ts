@@ -187,6 +187,10 @@ export function validateDatasetReferences(stack: AnyRec): DatasetRefFinding[] {
   if (datasets.length === 0) return findings;
 
   const graph: ObjectGraph = indexServedObjectGraph(stack);
+  // [#44429] The same graph for the one question here about a field's TYPE.
+  // Which of two tied definitions is served is registration order, so a tied
+  // field is left out and not judged.
+  const typeGraph: ObjectGraph = indexServedObjectGraph(stack, { tied: 'drop' });
 
   datasets.forEach((ds, di) => {
     const dsName = strName(ds.name) ?? `#${di}`;
@@ -375,7 +379,7 @@ export function validateDatasetReferences(stack: AnyRec): DatasetRefFinding[] {
         // [#44429] The key names a real field, but one no query can filter by.
         // Before the `include` clause in `checkFieldPath`: declaring the prefix
         // would not make the field filterable.
-        const verdict = resolveFieldPath(graph, object, field);
+        const verdict = resolveFieldPath(typeGraph, object, field);
         if (resolvesToVirtualField(verdict)) {
           findings.push({
             severity: 'error',
@@ -386,7 +390,7 @@ export function validateDatasetReferences(stack: AnyRec): DatasetRefFinding[] {
               verdict,
               field,
               'every query this filter is in (400 INVALID_FIELD)',
-              dimensionNamesakePath(graph, ds, field),
+              dimensionNamesakePath(typeGraph, ds, field),
             ),
           });
           return;

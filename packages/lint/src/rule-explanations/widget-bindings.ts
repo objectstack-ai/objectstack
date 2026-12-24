@@ -105,7 +105,7 @@ export const DASHBOARD_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       '`text` field that holds fixed-width ISO date text (`2026-09-19`) counts the right rows today, ' +
       'because that text orders like the calendar; the rule reads the declared type, not the stored ' +
       'values, so it is refused from this release as well. The same rule refuses every declared type ' +
-      'other than `date` or `datetime`: publish answers `422 INVALID_METADATA`, while a draft still ' +
+      'other than `date` or `datetime`, except a `formula`, which is `dashboard-filter-field-virtual`: publish answers `422 INVALID_METADATA`, while a draft still ' +
       'saves and its `_diagnostics` report the same verdict. The fix: point the binding (or ' +
       '`dateRange.field`) at a `date` or `datetime` field; or, for a `text` field holding ISO date ' +
       'text, re-type it to `date` (or `datetime`; saving the object answers 409 `destructive_change` until the ' +

@@ -93,13 +93,14 @@ export function validateReportRuntimeFilters(stack: AnyRec): ReportRuntimeFilter
   if (reports.length === 0) return findings;
   const datasets = indexResolvableDatasets(stack);
   const graph = indexServedObjectGraph(stack);
+  const typeGraph = indexServedObjectGraph(stack, { tied: 'drop' });
 
   const judge = (filter: unknown, path: string, dsName: string | undefined, where: string): void => {
     if (filter === undefined || filter === null) return;
     const dataset = dsName ? datasets.get(dsName) : undefined;
     // Unbound or unresolvable: the shape rule and `chart-dataset-unknown` own it.
     if (!dsName || !dataset) return;
-    for (const verdict of judgeDatasetFilterKeys(graph, dataset, filter, path)) {
+    for (const verdict of judgeDatasetFilterKeys(graph, typeGraph, dataset, filter, path)) {
       if (verdict.kind === 'not-included') continue; // the twin's second id, not this rule's
       if (verdict.kind === 'virtual') {
         findings.push({

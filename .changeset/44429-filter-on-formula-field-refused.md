@@ -19,6 +19,6 @@ A `formula` field is computed when a record is read and has no stored column, so
 - `dashboard-filter-field-virtual`: the effective field of the dashboard `dateRange` or of a `globalFilters` entry on a bound widget, `filterBindings` included, whatever the filter's type. A date filter on a formula was reported as `dashboard-filter-field-unknown` before; it now has this id;
 - `report-filter-field-virtual`: a report's `runtimeFilter`, or a joined block's.
 
-A path such as `batch.expires_on` is judged on the related object's field it ends on, so a path to a stored field passes. A formula on an object of another package that the stack does not carry is not judged.
+A path such as `batch.expires_on` is judged on the related object's field it ends on, so a path to a stored field passes. Not judged: a formula on an object of another package that the stack does not carry, a field that two packages define at the same priority, and the report a page metric tile opens (`drillDown.report`).
 
 Fix: filter on the stored fields the formula reads, or keep the value in a stored field written when its sources change and filter on that. When a formula and a dimension share a name, the bare key means the formula: write the dimension's path as the key. A widget can leave a dashboard filter with `filterBindings: { NAME: false }`. `os explain <id>` prints each rule, and `os migrate meta --from 18` lists the entry `dataset-filter-on-formula-field-refused`.

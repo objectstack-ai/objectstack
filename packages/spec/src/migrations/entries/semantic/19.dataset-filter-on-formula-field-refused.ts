@@ -9,11 +9,12 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'dataset-filter-on-formula-field-refused',
   surface:
-    'every filter a dataset query carries, keyed on a `formula` field: a dataset\'s own `filter` and a measure\'s '
+    'a filter keyed on a `formula` field in one of these places: a dataset\'s own `filter` and a measure\'s '
     + '`filter` (`dataset-filter-field-virtual`), a dashboard widget\'s `filter` (`widget-filter-field-virtual`), the '
     + 'effective field of a dashboard `dateRange` or `globalFilters` entry on each bound widget, `filterBindings` '
     + 'included (`dashboard-filter-field-virtual`), and a report\'s or joined block\'s `runtimeFilter` '
-    + '(`report-filter-field-virtual`). A dotted path is judged on the related object\'s field it ends on',
+    + '(`report-filter-field-virtual`). A dotted path is judged on the related object\'s field it ends on. The '
+    + 'report a page metric tile opens (`drillDown.report`) is not judged',
   replacement:
     'one of three edits, each accepted by the rules: filter on the stored fields the formula reads; or keep the '
     + 'value in a stored field written when its sources change, and filter on that; or, when a dimension of the same '

@@ -59,8 +59,8 @@ dashboard, widget, filter, field, and object. Opt a widget out with
 `filterBindings: { <name>: false }`, or re-target the filter to one of that
 object's own fields.
 
-A filter field that exists but is a **`formula`** is refused too, wherever a
-dataset query carries it. A formula is computed on read and has no stored column,
+A filter field that exists but is a **`formula`** is refused too, in the places
+listed below. A formula is computed on read and has no stored column,
 so the query answers `400 INVALID_FIELD` and the report or widget shows the error
 instead of numbers. Each place has its own id: a dataset's own `filter` and a
 measure's `filter` (`dataset-filter-field-virtual`), a widget's own `filter`
@@ -70,7 +70,8 @@ measure's `filter` (`dataset-filter-field-virtual`), a widget's own `filter`
 formula reads, or on a stored field written when its sources change. A bare key
 names the object's own field first, so when a formula and a dimension share a
 name, write the dimension's path as the key (`batch.expires_on`). A formula on an
-object of another package that this stack does not carry is not judged.
+object of another package that this stack does not carry is not judged, and
+neither is the report that a page metric tile opens (`drillDown.report`).
 
 The keys of `filterBindings` are checked too. Each must name a filter the
 dashboard declares (a `globalFilters[]` entry's `name`, or its `field` when it

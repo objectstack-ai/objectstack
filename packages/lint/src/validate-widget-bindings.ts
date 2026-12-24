@@ -1129,9 +1129,15 @@ export type DatasetFilterKeyVerdict =
  * (skips 1 and 2: an object this stack does not define, or one with no readable
  * field map), and never a verdict {@link isUnjudgeable} answers (skip 3, a
  * registry-injected system column, among them).
+ *
+ * `typeGraph` is `graph` with every field two packages tie on left out
+ * (`{ tied: 'drop' }`): the storage clause reads a field's type, and which of
+ * two tied definitions is served is registration order, so a tied field is not
+ * judged there. Existence and joinability hold whichever wins.
  */
 export function judgeDatasetFilterKeys(
   graph: ObjectGraph,
+  typeGraph: ObjectGraph,
   dataset: AnyRec,
   filter: unknown,
   path: string,
@@ -1185,13 +1191,14 @@ export function judgeDatasetFilterKeys(
 
     // [#44429] The key RESOLVES to a field with no column. Before the `include`
     // clause: declaring the prefix would not make such a field filterable.
-    if (resolvesToVirtualField(verdict)) {
+    const typed = resolveFieldPath(typeGraph, object, field);
+    if (resolvesToVirtualField(typed)) {
       out.push({
         kind: 'virtual',
         field,
         path: at,
-        resolved: verdict,
-        namesake: dimensionNamesakePath(graph, dataset, field),
+        resolved: typed,
+        namesake: dimensionNamesakePath(typeGraph, dataset, field),
       });
       return;
     }
@@ -1214,12 +1221,13 @@ export function judgeDatasetFilterKeys(
  * bare key as the object's field first, so a formula `expires_on` beside a
  * dimension `expires_on` over `batch.expires_on` is refused, and the path is
  * what the author meant. The server's refusal offers the same path (#44367).
+ * Asks a type, so it takes the graph without tied fields.
  */
-export function dimensionNamesakePath(graph: ObjectGraph, dataset: AnyRec, key: string): string | undefined {
+export function dimensionNamesakePath(typeGraph: ObjectGraph, dataset: AnyRec, key: string): string | undefined {
   if (typeof dataset.object !== 'string') return undefined;
   const path = recordsOf(dataset.dimensions).find((d) => d.name === key)?.field;
   if (typeof path !== 'string' || path === key) return undefined;
-  const verdict = resolveFieldPath(graph, dataset.object, path);
+  const verdict = resolveFieldPath(typeGraph, dataset.object, path);
   return verdict?.kind === 'ok' && !resolvesToVirtualField(verdict) ? path : undefined;
 }
 
@@ -1293,6 +1301,8 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
   // `validate-dataset-references.ts` does one level down — the same seam, so
   // the two positions cannot drift into two accounts of one object graph.
   const graph: ObjectGraph = indexObjectGraph({ objects: served });
+  // [#44429] The same graph for a question about a field's TYPE: tied fields out.
+  const typeGraph: ObjectGraph = indexObjectGraph({ objects: objectsWithoutTiedFields(servedStack) });
   const datasetList = recordsOf(stack.datasets);
   for (let i = 0; i < datasetList.length; i++) {
     const ds = datasetList[i];
@@ -1602,13 +1612,14 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
             // [#44429] The field RESOLVES, but is computed on read: whatever the
             // filter's type, the engine refuses the query. Before the type
             // clauses, whose verdict ("reads zero") is not what happens here.
-            if (resolvesToVirtualField(verdict)) {
-              const target = dimensionNamesakePath(graph, dataset, field) ?? '<stored field>';
+            const typed = resolveFieldPath(typeGraph, datasetObject, field);
+            if (resolvesToVirtualField(typed)) {
+              const target = dimensionNamesakePath(typeGraph, dataset, field) ?? '<stored field>';
               push({
                 severity: 'error',
                 rule: DASHBOARD_FILTER_FIELD_VIRTUAL,
                 message:
-                  `${provenance}it is a \`${verdict.meta.type}\` field with no stored column, so the engine ` +
+                  `${provenance}it is a \`${typed.meta.type}\` field with no stored column, so the engine ` +
                   `refuses the widget's query (400 INVALID_FIELD)`,
                 hint: eff.explicit
                   ? `Point filterBindings: { ${def.name}: '${target}' }, or opt out with ` +
@@ -1628,8 +1639,9 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
             // the same (re-type it to `date`). Same rule id: the binding names a field
             // the filter cannot use, and the fix is the same edit (point the
             // binding elsewhere, or opt out). A leaf of no declared type is not
-            // judged.
-            const leafType = verdict.meta?.type;
+            // judged, nor is a formula that two packages tie on: the clause
+            // above is the one that judges formulas, and it leaves a tie alone.
+            const leafType = resolvesToVirtualField(verdict) ? undefined : verdict.meta?.type;
             if (def.date && leafType !== undefined && !isDateFilterFieldType(leafType)) {
               // Every string-stored type (`text`, `textarea`, `email`, …) may
               // hold ISO date text the window matches by text order, so none
@@ -1742,7 +1754,7 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
       // KEYS. The condition is ANDed into the dataset query as `runtimeFilter`,
       // so a key naming no column either widens the scope (the condition is
       // dropped) or empties it — and the widget renders successfully either way.
-      for (const verdict of judgeDatasetFilterKeys(graph, dataset, w.filter, `${path}.filter`)) {
+      for (const verdict of judgeDatasetFilterKeys(graph, typeGraph, dataset, w.filter, `${path}.filter`)) {
         if (verdict.kind === 'unknown') {
           push({
             severity: 'error',
