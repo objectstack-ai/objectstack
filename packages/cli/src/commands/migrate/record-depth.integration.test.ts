@@ -11,11 +11,13 @@
  * (`packages/plugins/plugin-security/src/record-reach-report.test.ts`). These
  * cases hold what the command adds: the boot that reaches the positions and
  * permission sets a compiled app ships, the two printed forms, the refusals,
- * and the exit status.
+ * and the exit status. The packages installed on the deployment (#44895) are
+ * read from its install ledger: the same app gives the same list from there,
+ * and one the boot cannot load is named instead of passed over.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -263,5 +265,89 @@ describe('os migrate record-depth', () => {
     expect(payload).toMatchObject({ checked: 0, changed: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], mixedDepths: [], membershipsOutsideDates: 0, owners: [], uncountedObjects: [] });
     expect(exitCode).toBe(0);
     expect(() => readFileSync(absent)).toThrow(/ENOENT/);
+  }, CASE_TIMEOUT_MS);
+});
+
+/**
+ * The same app and the same database, the app installed from a file: its
+ * record is in the install ledger and the composed artifact is another app.
+ */
+describe('os migrate record-depth, with packages installed on the deployment (#44895)', () => {
+  const HOST = { manifest: { id: 'com.example.host', name: 'host', version: '1.0.0', type: 'app', namespace: 'hst' } };
+  let ledger: string;
+  let artifact: string;
+
+  const record = (id: string, manifest: unknown) => ({
+    packageId: id, versionId: '1.0.0', manifestId: id, version: '1.0.0', manifest,
+    installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
+  });
+  const install = (id: string, manifest: unknown, into = ledger): void => {
+    mkdirSync(into, { recursive: true });
+    writeFileSync(join(into, `${id}.json`), JSON.stringify(record(id, manifest)));
+  };
+  /** Every file of a ledger directory and its bytes. */
+  const files = (at: string) => readdirSync(at).sort().map((name) => [name, readFileSync(join(at, name), 'utf8')]);
+
+  beforeEach(() => {
+    artifact = readFileSync(process.env.OS_ARTIFACT_PATH!, 'utf8');
+    writeFileSync(process.env.OS_ARTIFACT_PATH!, JSON.stringify(HOST));
+    ledger = join(dir, 'home', 'installed-packages');
+  });
+  afterEach(() => {
+    writeFileSync(process.env.OS_ARTIFACT_PATH!, artifact);
+    rmSync(ledger, { recursive: true, force: true });
+    rmSync(join(dir, '.objectstack', 'installed-packages'), { recursive: true, force: true });
+  });
+
+  it('gives the list the composed artifact gives, and writes neither the database nor the ledger', async () => {
+    const { manifest, ...sections } = ARTIFACT;
+    install(manifest.id, { ...manifest, ...sections });
+    const [before, ledgerBefore] = [await digest(db), files(ledger)];
+
+    const { payload, exitCode } = await run(['--database-url', `file:${db}`, '--json']);
+    expect(payload.error, JSON.stringify(payload).slice(0, 600)).toBeUndefined();
+    expect(exitCode).toBe(0);
+    expect(payload.installedPackages).toEqual({ ledger, read: [{ id: 'com.example.rdc', version: '1.0.0' }], notRead: [] });
+    expect(payload).toMatchObject({ checked: 6, changed: 4, gaining: 1, losing: 4, membershipsOutsideDates: 1, uncountedObjects: [] });
+    expect(payload.people.map((p: any) => p.name)).toEqual(['Lee', 'Kim', 'Ola', 'Pat']);
+    expect(payload.owners).toEqual([expect.objectContaining({ name: 'Una', records: 3 })]);
+
+    expect(await digest(db)).toBe(before);
+    expect(files(ledger)).toEqual(ledgerBefore);
+  }, CASE_TIMEOUT_MS);
+
+  it('reads the ledger an earlier release kept in the project, and leaves it where it is', async () => {
+    const { manifest, ...sections } = ARTIFACT;
+    const earlier = join(dir, '.objectstack', 'installed-packages');
+    install(manifest.id, { ...manifest, ...sections }, earlier);
+
+    const { payload } = await run(['--database-url', `file:${db}`, '--json']);
+    expect(payload.installedPackages.read).toEqual([{ id: 'com.example.rdc', version: '1.0.0' }]);
+    expect(payload).toMatchObject({ changed: 4 });
+    expect(existsSync(ledger)).toBe(false);
+  }, CASE_TIMEOUT_MS);
+
+  it('names the installed packages the boot does not load, and does not answer "nobody"', async () => {
+    const { manifest, ...sections } = ARTIFACT;
+    install(manifest.id, { ...manifest, ...sections, engines: { protocol: '^3' } });
+    writeFileSync(join(ledger, 'com.example.torn.json'), '{"manifestId": "com.exa');
+
+    const { payload, exitCode } = await run(['--database-url', `file:${db}`, '--json']);
+    expect(exitCode).toBe(0);
+    expect(payload.changed).toBe(0);
+    expect(payload.installedPackages).toEqual({
+      ledger, read: [],
+      notRead: [
+        expect.objectContaining({ file: 'com.example.torn.json', id: null, reason: 'unreadable_file' }),
+        expect.objectContaining({ file: 'com.example.rdc.json', id: 'com.example.rdc', version: '1.0.0', reason: 'incompatible_protocol' }),
+      ],
+    });
+    expect(payload.notCovered.slice(0, 2)).toEqual([expect.stringContaining('com.example.torn.json'), expect.stringContaining('com.example.rdc@1.0.0')]);
+
+    const { printed } = await run(['--database-url', `file:${db}`]);
+    expect(printed).not.toContain("Nobody's reach changes");
+    expect(printed).toContain('com.example.torn.json');
+    expect(printed).toContain('com.example.rdc@1.0.0');
+    expect(printed).toContain('This list is INCOMPLETE: 2 installed package(s)');
   }, CASE_TIMEOUT_MS);
 });
