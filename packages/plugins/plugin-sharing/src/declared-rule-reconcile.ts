@@ -23,10 +23,14 @@
  * - The REVOKE half walks the rule's existing grants in keyset pages of
  *   {@link DECLARED_RULE_RECONCILE_PAGE}. It revokes the grants the rule no
  *   longer warrants and lowers a level the rule now grants lower. It creates
- *   no grant and raises no level, so it only ever narrows access.
+ *   no grant and raises no level, so it only ever narrows access. It judges
+ *   the rows on the page and no others: a page names up to a page of records,
+ *   and reading every grant of each of them again would read the rule's grants
+ *   many times over.
  * - The GRANT half walks the rule's matched records in keyset pages of the same
- *   size. It writes the grants those records are owed (and raises a level),
- *   and revokes any grant on them that is no longer warranted (a recipient
+ *   size, each cut into groups of at most {@link RECONCILE_GROUP_PAIRS} grants.
+ *   It writes the grants those records are owed (and raises a level), and
+ *   revokes any grant on them that is no longer warranted (a recipient
  *   changed).
  *
  * Each matched record is attributed to the organization its tenant column
@@ -39,26 +43,29 @@
  * ## Every write is decided from a fresh read of the records it touches
  *
  * The pass runs while the write hooks serve traffic, so a page read is a
- * candidate list, never the truth it acts on. For each page the pass reads the
- * current grants of those record ids and then the records themselves (in that
- * order: a write the hooks make between the two reads is then seen on the
- * record side, and the pass converges to it). It derives what those records
+ * candidate list, never the truth it acts on. For each group the grant half
+ * reads the current grants of its record ids and then the records themselves
+ * (in that order: a write the hooks make between the two reads is then seen on
+ * the record side, and the pass converges to it). It derives what those records
  * are owed now, and writes the difference: per organization, revokes before
  * grants. It then reads the records it wrote to once more and settles any
- * difference a concurrent write left. A record that changed between the page
+ * difference a concurrent write left. The revoke half's page of grants is such
+ * a read already, so it reads the records after it; a level it lowered is
+ * checked against its record once more, because lowering writes a grant and
+ * could bring back one a hook had just revoked. A record that changed between the page
  * read and the fresh read, or that needed the second settling, is counted in
  * `changedDuringPass`; the backfill records no version for such a pass, so the
  * next boot runs it again.
  *
  * ## Bounded memory
  *
- * The pass holds one page of records and their grants at a time, plus the
- * failed organizations and a bounded cache of rule-wide recipient expansions
+ * The pass holds one page of grants or of records at a time, plus the failed
+ * organizations and a bounded cache of rule-wide recipient expansions
  * ({@link EXPANSION_CACHE_LIMIT}). A page is at most
- * {@link DECLARED_RULE_RECONCILE_PAGE} records; its grants and its desired set
- * are at most that many records times the recipients each is owed, which for
- * a rule-wide recipient (a position, a group, a queue) is the size of that
- * recipient's expansion in the record's organization. Nothing is capped:
+ * {@link DECLARED_RULE_RECONCILE_PAGE} rows. The grants a page of records is
+ * owed are that many records times each one's recipients, so they are read and
+ * written a group at a time: at most {@link RECONCILE_GROUP_PAIRS} of them, or
+ * one record's when that record alone is owed more. Nothing is capped:
  * pages are read until an empty one, never until a short one (an `afterFind`
  * hook may drop rows from a page that is not the last).
  *
@@ -106,6 +113,9 @@ export const DECLARED_RULE_RECONCILE_PAGE = 1000;
  * materialise all of them (the engine clamps no `limit`).
  */
 export const KEYSET_HIDDEN_RUN_MAX_PAGES = 16;
+
+/** The most (record, recipient) pairs a pass reads grants for and writes at once ({@link pairGroups}). */
+export const RECONCILE_GROUP_PAIRS = 10_000;
 
 /** Rule-wide recipient expansions held at once; the cache is cleared past it. */
 const EXPANSION_CACHE_LIMIT = 1000;
@@ -187,6 +197,13 @@ interface Desired {
   organization: string;
   recordId: string;
   recipientId: string;
+}
+
+/** One matched record and whom it is shared with. */
+interface Owed {
+  organization: string;
+  recordId: string;
+  recipients: ReadonlySet<string>;
 }
 
 interface Current extends Desired {
@@ -330,9 +347,8 @@ export async function* keysetPages(
  * {@link keysetPageSize} rows ({@link keysetPages}); `fields` must
  * name `id`. All or nothing: a page that fails to read rejects the whole read
  * with that page's error, and the rows read before it are never answered, so
- * no caller can act on a truncated set as if it were the whole one. This is
- * the per-projection whole-rule pass's criteria read
- * (`SharingRuleService.findMatchingRows`) as well as this module's own.
+ * no caller can act on a truncated set as if it were the whole one. It
+ * holds them all, so it is for a filter that bounds its answer.
  */
 export async function readEveryKeysetPage(
   port: KeysetReadPort,
@@ -344,6 +360,27 @@ export async function readEveryKeysetPage(
   const out: Record<string, unknown>[] = [];
   for await (const rows of keysetPages(port, object, filter, fields, atMost)) out.push(...rows);
   return out;
+}
+
+/**
+ * `rows` in order, cut into groups whose `pairsOf` adds up to at most
+ * {@link RECONCILE_GROUP_PAIRS}. A row wider than that is a group of its own:
+ * one record's recipients are never split.
+ */
+export function* pairGroups<T>(rows: readonly T[], pairsOf: (row: T) => number): Generator<T[]> {
+  let group: T[] = [];
+  let pairs = 0;
+  for (const row of rows) {
+    const width = pairsOf(row);
+    if (group.length > 0 && pairs + width > RECONCILE_GROUP_PAIRS) {
+      yield group;
+      group = [];
+      pairs = 0;
+    }
+    group.push(row);
+    pairs += width;
+  }
+  if (group.length > 0) yield group;
 }
 
 /** The engine's declared client errors for a query it can never run. */
@@ -586,8 +623,10 @@ function organizationOf(row: Record<string, unknown>, column: string): string | 
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+const recordKey = (organization: string, recordId: string): string => `${organization}::${recordId}`;
+
 const keyOf = (organization: string, recordId: string, recipientId: string): string =>
-  `${organization}::${recordId}::${recipientId}`;
+  `${recordKey(organization, recordId)}::${recipientId}`;
 
 /** A read failed: said once, then rethrown. Never read as "matches nothing". */
 class DeclaredRuleReadFailed extends Error {
@@ -635,14 +674,15 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   const served = (organization: string | undefined): organization is string =>
     organization !== undefined && byOrganization.has(organization) && !failed.has(organization);
 
-  const expansions = new Map<string, string[]>();
-  async function recipientsFor(organization: string, row: Record<string, unknown>): Promise<string[] | null> {
+  const expansions = new Map<string, ReadonlySet<string>>();
+  /** Whom `row` is shared with in `organization`; `null` once the expansion failed there. */
+  async function recipientsFor(organization: string, row: Record<string, unknown>): Promise<ReadonlySet<string> | null> {
     const projection = byOrganization.get(organization)!;
-    if (fieldRule) return port.recipientsOnRow(projection, row);
+    if (fieldRule) return new Set(port.recipientsOnRow(projection, row));
     let expanded = expansions.get(organization);
     if (!expanded) {
       try {
-        expanded = await port.expandRecipient(projection);
+        expanded = new Set(await port.expandRecipient(projection));
       } catch (err) {
         failed.set(organization, err);
         return null;
@@ -667,39 +707,34 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     }
   }
 
-  /** What `rows` (fresh reads of the rule's object) are owed, keyed by {@link keyOf}. */
-  async function owed(rows: Record<string, unknown>[]): Promise<Map<string, Desired>> {
-    const desired = new Map<string, Desired>();
-    if (!grantsOwed) return desired;
-    const users = new Set<string>();
+  /** The recipients of each of `rows` (reads of the rule's object), by {@link recordKey}. */
+  async function owed(rows: Record<string, unknown>[]): Promise<Map<string, Owed>> {
+    const out = new Map<string, Owed>();
+    if (!grantsOwed) return out;
     for (const row of rows) {
       const organization = organizationOf(row, tenantColumn!);
       if (!served(organization) || row.id == null || String(row.id) === '') continue;
       const recipients = await recipientsFor(organization, row);
-      if (!recipients) continue;
       const recordId = String(row.id);
-      for (const recipientId of recipients) {
-        desired.set(keyOf(organization, recordId, recipientId), { organization, recordId, recipientId });
-        users.add(`${organization}::${recipientId}`);
-      }
+      if (recipients) out.set(recordKey(organization, recordId), { organization, recordId, recipients });
     }
-    result.expandedUsers += users.size;
-    return desired;
+    return out;
   }
 
-  /**
-   * Reconcile `ids` against fresh reads: their current grants first, then the
-   * records. Per organization, revokes before grants. `create` false (the
-   * revoke half) writes no new grant. Answers the ids it wrote to and the
-   * fresh rows.
-   */
-  async function settle(ids: string[], create: boolean): Promise<{ acted: Set<string>; rows: Record<string, unknown>[] }> {
-    const acted = new Set<string>();
-    if (ids.length === 0) return { acted, rows: [] };
+  /** What the records `ids` are owed now, read afresh; the rows read beside it. */
+  async function owedNow(ids: string[]): Promise<{ owes: Map<string, Owed>; rows: Record<string, unknown>[] }> {
+    const rows = grantsOwed
+      ? await readAll(first.object_name, { $and: [criteria, { id: { $in: ids } }] }, recordFields, ids.length)
+      : [];
+    return { owes: await owed(rows), rows };
+  }
+
+  /** Grant rows gathered per grant, those of an organization not served left out. */
+  function heldGrants(rows: readonly Record<string, unknown>[]): Map<string, Current> {
     const current = new Map<string, Current>();
-    for (const row of await readAll('sys_record_share', { ...grantScope, record_id: { $in: ids } }, GRANT_FIELDS)) {
+    for (const row of rows) {
       const organization = organizationOf(row, 'organization_id');
-      if (!served(organization)) continue;
+      if (!served(organization) || row.record_id == null) continue;
       const recordId = String(row.record_id);
       const recipientId = String(row.recipient_id);
       const key = keyOf(organization, recordId, recipientId);
@@ -712,30 +747,23 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
         current.set(key, { ids: [String(row.id)], organization, recordId, recipientId, accessLevel });
       }
     }
-    const rows = grantsOwed ? await readAll(first.object_name, { $and: [criteria, { id: { $in: ids } }] }, recordFields, ids.length) : [];
-    const desired = await owed(rows);
+    return current;
+  }
 
+  /**
+   * Write `revokes`, then `writes`, organization by organization; an error ends
+   * that organization's work only. Answers the grants it wrote to.
+   */
+  async function apply(revokes: readonly Current[], writes: ReadonlyArray<Desired & { update: boolean }>): Promise<Desired[]> {
+    const acted: Desired[] = [];
     const work = new Map<string, { revokes: Current[]; writes: Array<Desired & { update: boolean }> }>();
     const workOf = (organization: string) => {
       let w = work.get(organization);
       if (!w) work.set(organization, (w = { revokes: [], writes: [] }));
       return w;
     };
-    for (const [key, have] of current) {
-      if (!desired.has(key)) workOf(have.organization).revokes.push(have);
-    }
-    for (const [key, want] of desired) {
-      const have = current.get(key);
-      if (have) {
-        // The revoke half only lowers a level; raising one is the grant half's.
-        const change = (create && have.ids.length > 1) || (have.accessLevel !== first.access_level &&
-          (create || rank(first.access_level) < rank(have.accessLevel)));
-        if (change) workOf(want.organization).writes.push({ ...want, update: true });
-      } else if (create) {
-        workOf(want.organization).writes.push({ ...want, update: false });
-      }
-    }
-
+    for (const r of revokes) workOf(r.organization).revokes.push(r);
+    for (const w of writes) workOf(w.organization).writes.push(w);
     for (const [organization, w] of work) {
       stopIfAsked(port);
       if (failed.has(organization)) continue;
@@ -744,11 +772,11 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
         for (const r of w.revokes) {
           for (const id of r.ids) await port.revoke(id);
           result.grantsRevoked += 1;
-          acted.add(r.recordId);
+          acted.push(r);
         }
         for (const g of w.writes) {
           const outcome = await port.grant(projection, g.recordId, g.recipientId);
-          acted.add(g.recordId);
+          acted.push(g);
           if (outcome === 'granted') {
             if (g.update) result.grantsUpdated += 1;
             else result.grantsCreated += 1;
@@ -759,14 +787,70 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
         failed.set(organization, err);
       }
     }
-    return { acted, rows };
+    return acted;
   }
 
-  /** One page: settle it, then settle what it wrote to once more. */
-  async function settlePage(ids: string[], create: boolean): Promise<Record<string, unknown>[]> {
-    const { acted, rows } = await settle(ids, create);
+  const isOwed = (owes: ReadonlyMap<string, Owed>, grant: Desired): boolean =>
+    owes.get(recordKey(grant.organization, grant.recordId))?.recipients.has(grant.recipientId) ?? false;
+
+  /** Revoke or lower the grants among `rows` the rule no longer warrants. Answers the ones it lowered. */
+  async function narrow(rows: readonly Record<string, unknown>[]): Promise<Desired[]> {
+    const current = [...heldGrants(rows).values()];
+    if (current.length === 0) return [];
+    const { owes } = await owedNow([...new Set(current.map((have) => have.recordId))]);
+    // An organization whose expansion just failed is owed an unknown set: `apply` skips it.
+    const revokes = current.filter((have) => !isOwed(owes, have));
+    const lowers = current
+      .filter((have) => isOwed(owes, have) && rank(first.access_level) < rank(have.accessLevel))
+      .map((have) => ({ ...have, update: true }));
+    await apply(revokes, lowers);
+    return lowers;
+  }
+
+  async function revokeHalf(): Promise<void> {
+    // Every grant the rule holds, page by page.
+    try {
+      for await (const page of keysetPages(port, 'sys_record_share', grantScope, GRANT_FIELDS)) {
+        const lowered = await narrow(page);
+        if (lowered.length === 0) continue;
+        const { owes } = await owedNow([...new Set(lowered.map((g) => g.recordId))]);
+        const changed = [...new Set(lowered.filter((g) => !isOwed(owes, g)).map((g) => g.recordId))];
+        if (changed.length === 0) continue;
+        result.changedDuringPass += changed.length;
+        const again = { ...grantScope, record_id: { $in: changed } };
+        for await (const rows of keysetPages(port, 'sys_record_share', again, GRANT_FIELDS)) await narrow(rows);
+      }
+    } catch (err) {
+      if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
+      throw new DeclaredRuleReadFailed(err, 'sys_record_share');
+    }
+  }
+
+  /**
+   * Reconcile the records `ids` against fresh reads: their current grants
+   * first, then the records. Answers the ids it wrote to and the fresh rows.
+   */
+  async function settle(ids: string[]): Promise<{ acted: Set<string>; rows: Record<string, unknown>[] }> {
+    const current = heldGrants(await readAll('sys_record_share', { ...grantScope, record_id: { $in: ids } }, GRANT_FIELDS));
+    const { owes, rows } = await owedNow(ids);
+    const revokes = [...current.values()].filter((have) => !isOwed(owes, have));
+    const writes: Array<Desired & { update: boolean }> = [];
+    for (const { organization, recordId, recipients } of owes.values()) {
+      for (const recipientId of recipients) {
+        const have = current.get(keyOf(organization, recordId, recipientId));
+        if (have && have.ids.length === 1 && have.accessLevel === first.access_level) continue;
+        writes.push({ organization, recordId, recipientId, update: have !== undefined });
+      }
+    }
+    const acted = await apply(revokes, writes);
+    return { acted: new Set(acted.map((g) => g.recordId)), rows };
+  }
+
+  /** One group: settle it, then settle what it wrote to once more. */
+  async function settleGroup(ids: string[]): Promise<Record<string, unknown>[]> {
+    const { acted, rows } = await settle(ids);
     if (acted.size > 0) {
-      const again = await settle([...acted], create);
+      const again = await settle([...acted]);
       result.changedDuringPass += again.acted.size;
     }
     return rows;
@@ -776,37 +860,31 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   const signature = (row: Record<string, unknown>): string =>
     `${String(row[tenantColumn!] ?? '')}::${fieldRule ? JSON.stringify(row[first.recipient_id] ?? null) : ''}`;
 
-  async function revokeHalf(): Promise<void> {
-    // Every grant the rule holds, page by page.
-    try {
-      for await (const page of keysetPages(port, 'sys_record_share', grantScope, ['id', 'record_id', 'organization_id'])) {
-        const ids = new Set<string>();
-        for (const row of page) {
-          if (served(organizationOf(row, 'organization_id')) && row.record_id != null) ids.add(String(row.record_id));
-        }
-        await settlePage([...ids], false);
-      }
-    } catch (err) {
-      if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
-      throw new DeclaredRuleReadFailed(err, 'sys_record_share');
+  /** Recipients of one page's records, distinct within the page. */
+  function recipientsOnPage(page: Iterable<Owed>): number {
+    const users = new Set<string>();
+    const wide = new Map<string, number>();
+    for (const { organization, recipients } of page) {
+      if (fieldRule) for (const user of recipients) users.add(`${organization}::${user}`);
+      else wide.set(organization, recipients.size);
     }
+    return users.size + [...wide.values()].reduce((sum, size) => sum + size, 0);
   }
 
   async function grantHalf(): Promise<void> {
     // Every record the rule matches, page by page.
     try {
       for await (const page of keysetPages(port, first.object_name, sweepFilter, recordFields)) {
-        const snapshot = new Map<string, string>();
-        for (const row of page) {
-          if (served(organizationOf(row, tenantColumn!)) && row.id != null && String(row.id) !== '') {
-            snapshot.set(String(row.id), signature(row));
-          }
+        const snapshot = new Map(page.map((row) => [String(row.id), signature(row)]));
+        const owes = [...(await owed(page)).values()];
+        result.expandedUsers += recipientsOnPage(owes);
+        for (const group of pairGroups(owes, (o) => o.recipients.size)) {
+          const ids = group.map((o) => o.recordId);
+          const fresh = await settleGroup(ids);
+          result.matchedRecords += fresh.length;
+          const now = new Map(fresh.map((row) => [String(row.id), signature(row)]));
+          for (const id of ids) if (now.get(id) !== snapshot.get(id)) result.changedDuringPass += 1;
         }
-        if (snapshot.size === 0) continue;
-        const fresh = await settlePage([...snapshot.keys()], true);
-        result.matchedRecords += fresh.length;
-        const now = new Map(fresh.map((row) => [String(row.id), signature(row)]));
-        for (const [id, was] of snapshot) if (now.get(id) !== was) result.changedDuringPass += 1;
       }
     } catch (err) {
       if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;
