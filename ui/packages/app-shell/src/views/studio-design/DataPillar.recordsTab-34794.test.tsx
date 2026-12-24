@@ -174,7 +174,7 @@ describe('Data pillar Records tab (objectstack#34794)', () => {
     expect(screen.queryByTestId('grid-add-column')).not.toBeInTheDocument();
   });
 
-  it("a header click selects the field and opens its properties, and does not sort; the caret's menu sorts and hides", async () => {
+  it("a header click selects the field and opens its properties, and does not sort; the caret's menu sorts, filters and hides", async () => {
     await renderGrid();
     const before = firstTitles();
     await userEvent.click(within(header('title')).getByText('Meeting name'));
@@ -185,9 +185,13 @@ describe('Data pillar Records tab (objectstack#34794)', () => {
     const caret = within(header('title')).getByRole('button', { name: COLUMN_MENU });
     await userEvent.click(caret);
     const menu = screen.getByTestId('column-context-menu');
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(3);
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(
+      ['Sort ascending', 'Sort descending', 'Filter by this column', 'Hide column']);
     // The caret's click selected nothing else and did not sort either.
     expect(firstTitles()).toEqual(before);
+    // objectstack#43834 — this tab has the list's own filter, so the entry opens its panel here too.
+    await userEvent.click(within(menu).getByTestId('column-menu-filter'));
+    await waitFor(() => expect(screen.getByTestId('filter-panel-values')).toHaveTextContent('Meeting name'));
   });
 
   it("a click on a column the author's buffer does not declare (the served owner column) selects nothing", async () => {
