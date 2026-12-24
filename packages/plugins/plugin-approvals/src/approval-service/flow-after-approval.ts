@@ -40,23 +40,37 @@ export interface ResumingRun {
   recordRunId?: string | null;
 }
 
-/** The approvals `resuming` passed, one per record. */
-function approvalsPassed(resuming: ResumingRun): ApprovalPassed[] {
+/**
+ * The approvals `resuming` passed, one per record. A run can name no object of
+ * its own, and its approval step then reads the one its record names: what
+ * such a step was on is read off the requests its run opened.
+ */
+async function approvalsPassed(host: StopHost, resuming: ResumingRun): Promise<ApprovalPassed[]> {
   const approvals = new Map<string, ApprovalPassed & { runIds: string[] }>();
-  for (const { runId, object, recordId } of resuming.passed) {
-    if (!object || !recordId) continue;
+  const add = (runId: string, object: string, recordId: string): void => {
     const key = JSON.stringify([object, recordId]);
     const one = approvals.get(key) ?? { object, recordId, rootRunId: resuming.rootRunId, runIds: [] };
-    one.runIds.push(runId);
+    if (!one.runIds.includes(runId)) one.runIds.push(runId);
     approvals.set(key, one);
+  };
+  const unnamed: string[] = [];
+  for (const { runId, object, recordId } of resuming.passed) {
+    if (object && recordId) add(runId, object, recordId);
+    else unnamed.push(runId);
+  }
+  if (unnamed.length > 0) {
+    const opened = await readAgain(() => host.engine.find('sys_approval_request', {
+      where: { flow_run_id: { $in: unnamed } }, fields: ['id', 'flow_run_id', 'object_name', 'record_id'], limit: 500, context: host.systemContext,
+    }));
+    for (const r of opened ?? []) add(String(r.flow_run_id), String(r.object_name), String(r.record_id));
   }
   return [...approvals.values()];
 }
 
 /** Whether `approval` is on the record `resuming` is on. */
 function onItsRecord(approval: ApprovalPassed, resuming: ResumingRun): boolean {
-  const own = resuming.context as { object?: unknown; record?: { id?: unknown } } | undefined;
-  return approval.object === own?.object && approval.recordId === String(own?.record?.id);
+  const own = resuming.context as { object?: unknown; record?: { id?: unknown; object_name?: unknown } } | undefined;
+  return approval.object === (own?.object ?? own?.record?.object_name) && approval.recordId === String(own?.record?.id);
 }
 
 /**
@@ -67,7 +81,7 @@ function onItsRecord(approval: ApprovalPassed, resuming: ResumingRun): boolean {
 export async function judgeResumingFlow(host: StopHost, resuming: ResumingRun, putBack: boolean): Promise<{ ended: string } | undefined> {
   const { runId, nodeId, nodeType } = resuming;
   const atOwnStep = !putBack && (nodeType === APPROVAL_NODE_TYPE || nodeType === APPROVAL_REVISE_NODE_TYPE);
-  for (const approval of approvalsPassed(resuming)) {
+  for (const approval of await approvalsPassed(host, resuming)) {
     if (atOwnStep && onItsRecord(approval, resuming)) continue;
     const row = await readAgain(async () => {
       const found = await newerApprovalSinceOutcome(host, approval);

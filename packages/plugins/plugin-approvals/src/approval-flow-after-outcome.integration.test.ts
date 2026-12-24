@@ -378,6 +378,23 @@ describe('the flow after an approval, where a newer approval opened on the recor
     await expectStopped({ id, run, request });
   });
 
+  it('does not go on where its run names no object of its own, and the record names it', async () => {
+    const id = `r${++records}`;
+    await create('crm_invoice', id);
+    declares(automation, 'quiet', false);
+    const { runId: run } = await automation.execute('holds', {
+      record: { ...(await recordOf('crm_invoice', id)), object_name: 'crm_invoice' }, userId: 'owner',
+    } as any) as any;
+    declares(automation, 'quiet', true);
+    await decide(id);
+    const [request] = await requestsOn(id);
+    await newer(id);
+
+    await automation.resume(run);
+
+    await expectStopped({ id, run, request });
+  });
+
   it('does not go on after a restart', async () => {
     const older = await waiting('waits');
     await newer(older.id);
