@@ -78,9 +78,10 @@ export async function drawTitles({ browser, scenes, lang, font, mono, cjk, icon,
   for (const scene of scenes) {
     const text = scene.text[lang];
     if (scene.lines) {
-      // A title scene that says more than a name: one layer per line, each with its own moment.
+      // A title scene that says more than a name: one layer per line, each with its own moment. A language that
+      // breaks its lines elsewhere brings its own `layout`.
       scene.titles = [];
-      for (const [i, { style, ...item }] of scene.lines.entries()) {
+      for (const [i, { style, ...item }] of (text.layout ?? scene.lines).entries()) {
         const line = text.lines[i];
         const inner = { command: () => pill(line), promise: () => line.split('|').map((p) => pill(p)).join(''), mark: () => `<span class="u">${readFileSync(icon, 'utf8')}${esc(line)}</span>` }[style];
         const drawn = await draw(style, inner ? inner() : units(line));

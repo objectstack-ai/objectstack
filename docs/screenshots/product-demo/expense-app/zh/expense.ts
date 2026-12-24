@@ -2,6 +2,7 @@
 //
 // The expense app of the Chinese overview film: what an expense holds, who sees it and who approves it. The film
 // shows lines of this file and photographs the app it runs as, so its labels and comments are Chinese.
+// ../en holds the same app in English.
 
 import { cel, defineAction, defineFlow, definePermissionSet, defineView, P } from '@objectstack/spec';
 import { Field, ObjectSchema } from '@objectstack/spec/data';

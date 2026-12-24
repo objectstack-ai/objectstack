@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// The walk of the Chinese overview film: one small expense app (expense-app/), from its definition to a
-// changed rule, and four screens of HotCRM for the departments the last scene names.
+// The walk of the ObjectOS overview film, in Chinese and in English: one small expense app (expense-app/), from its
+// definition to a changed rule, and four screens of HotCRM for the departments the last scene names. What the story
+// says in each language, and the labels it looks for, are under `languages` in overview.json.
 //
 // The walk is one story on one database, so its order matters: the lists are filmed before anything is
 // submitted, and the rule is changed after the first expense has gone through.
@@ -32,12 +33,12 @@ async function client(browser, base, { email, password }) {
 }
 
 /** The people of the story and the expenses they filed before it starts, each through its own account. */
-async function stage({ browser, base, people, expenses }) {
+async function stage({ browser, base, people, names, expenses, comments }) {
   const as = { admin: await client(browser, base, people.admin) };
-  await as.admin('POST', 'auth/update-user', { name: people.admin.name });
+  await as.admin('POST', 'auth/update-user', { name: names.admin });
   for (const [who, { position, ...person }] of Object.entries(people)) {
     if (who === 'admin') continue;
-    const made = await as.admin('POST', 'auth/admin/create-user', { ...person, mustChangePassword: false });
+    const made = await as.admin('POST', 'auth/admin/create-user', { ...person, name: names[who], mustChangePassword: false });
     if (position) await as.admin('POST', 'data/sys_user_position', { user_id: made.data.user.id, position });
     as[who] = await client(browser, base, person);
   }
@@ -49,8 +50,8 @@ async function stage({ browser, base, people, expenses }) {
       request = data.find((r) => r.record_id === id);
       if (!request) await new Promise((r) => setTimeout(r, 300));
     }
-    if (!request) throw new Refusal(5, `no approval reached ${people[who].name} for the expense ${id}`);
-    await as[who]('POST', `approvals/requests/${request.id}/${verdict}`, { comment: verdict === 'reject' ? '缺少参加人名单，请补充后再提交' : '同意' });
+    if (!request) throw new Refusal(5, `no approval reached ${names[who]} for the expense ${id}`);
+    await as[who]('POST', `approvals/requests/${request.id}/${verdict}`, { comment: comments[verdict] });
   };
   const month = new Date().toISOString().slice(0, 8);
   for (const { by, day, ends, ...data } of expenses) {
@@ -69,7 +70,7 @@ async function stage({ browser, base, people, expenses }) {
  * the refusal it got and what it said. The film is about the refusal of the server, so a model that reads the
  * rule and declines without trying is asked again.
  */
-async function askAgent({ base, key, chat, log }) {
+async function askAgent({ base, key, model, chat, log }) {
   let id = 0;
   const rpc = async (method, params) => {
     const res = await fetch(`${base}/api/v1/mcp`, {
@@ -86,7 +87,7 @@ async function askAgent({ base, key, chat, log }) {
     let say;
     for (let turn = 0; turn < 12 && !say; turn++) {
       const res = await fetch(GATEWAY, {
-        method: 'POST', body: JSON.stringify({ model: chat.model, messages, tools: offered }),
+        method: 'POST', body: JSON.stringify({ model, messages, tools: offered }),
         headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.AI_GATEWAY_API_KEY}` },
       });
       const { choices } = await res.json();
@@ -112,7 +113,7 @@ async function askAgent({ base, key, chat, log }) {
 }
 
 /** The lines of the definition that the film speaks of, found in the file the app was booted from. */
-export async function drawDefinition({ cards, repo, excerpt }) {
+export async function drawDefinition({ cards, repo, excerpt, definition }) {
   const source = readFileSync(join(repo, excerpt.file), 'utf8').split('\n');
   const lines = excerpt.lines.map(({ starts, id }) => {
     if (!starts) return { html: dim('…') };
@@ -121,23 +122,24 @@ export async function drawDefinition({ cards, repo, excerpt }) {
     const [, before, comment = ''] = /^(.*?)(\/\/.*)?$/.exec(found);
     return { html: code(before) + dim(comment), id };
   });
-  for (const [i, lit] of excerpt.states.entries()) {
+  for (const [i, lit] of definition.states.entries()) {
     await cards.draw(`code${i}`, {
-      width: 1190, font: 20, title: excerpt.title, note: excerpt.note,
+      width: excerpt.width, font: 20, title: definition.title, note: excerpt.note,
       lines: lines.map((l) => ({ ...l, mark: lit.includes(l.id) ? 'lit' : '' })),
     });
   }
 }
 
 export async function captureOverview({ browser, base, repo, storyboard, text, dir, log, fonts }) {
-  const { people, expenses, excerpt, chat, rule, trip, lunch, table } = storyboard;
+  const { people, rule, model, definition } = storyboard;
+  const { labels, names, expenses, comments, excerpt, chat, trip, lunch, table, branch } = text;
   const app = '/_console/apps/com.example.expense';
   const shots = {};
   const cards = await openCards({ browser, ...fonts, dir, shots, log });
-  const api = await stage({ browser, base, people, expenses });
+  const api = await stage({ browser, base, people, names, expenses, comments });
   const as = (who, at = app) => openScreens({ browser, base, app: at, persona: { email: people[who].email, password: people[who].password }, text, dir, log, shots });
 
-  await drawDefinition({ cards, repo, excerpt });
+  await drawDefinition({ cards, repo, excerpt, definition });
 
   // ── what it runs as ────────────────────────────────────────────────────────
 
@@ -145,15 +147,16 @@ export async function captureOverview({ browser, base, repo, storyboard, text, d
   const listed = async (s, name, { count, sum }) => {
     s.at(name);
     await s.open('/bx_expense');
-    const seen = s.exact(`${count} 条记录`);
+    const records = labels.records.replace('{n}', count);
+    const seen = s.exact(records);
     await s.shoot([], {
-      count: await s.textBox(seen, `"${count} 条记录"`),
+      count: await s.textBox(seen, `"${records}"`),
       sum: await s.box(s.main.getByText(sum).last(), `the sum ${sum}`),
       table: union([await s.box(s.page.locator('tbody').getByRole('row'), 'the first row'), await s.box(seen, 'the count')]),
     });
   };
   await listed(manager, 'list', table.manager);
-  for (const [name, path, expect] of [['board', '/bx_expense/view/board', trip], ['calendar', '/bx_expense/view/calendar', trip], ['dashboard', '/dashboard/bx_overview', '报销总额']]) {
+  for (const [name, path, expect] of [['board', '/bx_expense/view/board', trip.title], ['calendar', '/bx_expense/view/calendar', trip.title], ['dashboard', '/dashboard/bx_overview', labels.total]]) {
     manager.at(name);
     await manager.open(path);
     await manager.shoot([], { seen: await manager.box(manager.exact(expect), `"${expect}"`) });
@@ -170,36 +173,37 @@ export async function captureOverview({ browser, base, repo, storyboard, text, d
     await s.settle();
   };
   const { data: { key } } = await api.luo('POST', 'keys', { name: 'overview film' });
-  const said = await askAgent({ base, key, chat, log });
+  const said = await askAgent({ base, key, model, chat, log });
   const dialogue = [
     { html: dim(chat.asker) },
     { html: plain(chat.ask), id: 'ask', mark: 'lit' },
     { html: '' },
-    { html: dim('AI 助手') },
+    { html: dim(chat.assistant) },
     { html: `${plain(said.name)} ${code(JSON.stringify(said.data))}` },
-    { html: `系统拒绝：${plain(said.code)}`, id: 'refused', mark: 'bad' },
+    { html: `${chat.refused}${plain(said.code)}`, id: 'refused', mark: 'bad' },
     { html: plain(said.say), id: 'say' },
   ];
   for (const [i, shown] of [2, 5, 6, 7].entries()) {
-    await cards.draw(`chat${i}`, { width: 760, font: 25, title: 'AI 助手', note: '通过 MCP 连接', ...(i > 1 && { glow: BAD }), lines: dialogue.map((l, n) => ({ ...l, off: n >= shown })) });
+    await cards.draw(`chat${i}`, { width: chat.width, font: 25, title: chat.assistant, note: chat.note, ...(i > 1 && { glow: BAD }), lines: dialogue.map((l, n) => ({ ...l, off: n >= shown })) });
   }
   luo.at('locked');
   await openRecord(luo, chat.expense);
-  await luo.shoot(['审批中'], { status: await luo.box(luo.exact('审批中').last(), '"审批中"') });
+  await luo.shoot([labels.inApproval], { status: await luo.box(luo.exact(labels.inApproval).last(), `"${labels.inApproval}"`) });
 
   // ── one expense, from its draft to the finance desk ────────────────────────
 
   const amount = (s, value) => s.exact(value).last();
   nina.at('trip');
-  await openRecord(nina, trip);
-  await nina.shoot([trip], { amount: await nina.box(amount(nina, '¥2,600.00'), 'the amount'), submit: await nina.box(button(nina.page, '提交审批'), '"提交审批"') });
+  await openRecord(nina, trip.title);
+  const submit = button(nina.page, labels.submit);
+  await nina.shoot([trip.title], { amount: await nina.box(amount(nina, trip.amount), 'the amount'), submit: await nina.box(submit, `"${labels.submit}"`) });
   nina.at('tripSent');
-  await button(nina.page, '提交审批').click();
-  const sent = nina.page.locator('[data-sonner-toast]').filter({ hasText: '已提交' });
+  await submit.click();
+  const sent = nina.page.locator('[data-sonner-toast]').filter({ hasText: labels.submitted });
   await nina.must(sent, 'the notice that it was submitted');
-  await nina.must(nina.page.getByText('等待以下审批人'), 'the approval on the record');
+  await nina.must(nina.page.getByText(labels.waitingOn), 'the approval on the record');
   await nina.page.waitForTimeout(900);
-  await nina.shoot([], { sent: await nina.box(sent, 'the notice'), approval: await nina.box(nina.page.getByText('等待以下审批人'), 'the approver') });
+  await nina.shoot([], { sent: await nina.box(sent, 'the notice'), approval: await nina.box(nina.page.getByText(labels.waitingOn), 'the approver') });
 
   const finance = await as('finance');
   const activity = (s) => s.page.getByTestId('approval-decision-activity');
@@ -218,35 +222,35 @@ export async function captureOverview({ browser, base, repo, storyboard, text, d
   };
   const review = async (s, name, title) => {
     const waiting = await queued(s, name, title);
-    await s.exact('报销审批', waiting).first().click();
+    await s.exact(labels.approval, waiting).first().click();
     await s.settle();
-    const next = s.page.getByRole('checkbox', { name: '处理后打开下一条' });
+    const next = s.page.getByRole('checkbox', { name: labels.openNext });
     if (await next.count() && await next.isChecked()) await next.click();
     s.at(`${name}Request`);
     await s.shoot([title], {
-      approve: await s.box(button(s.page, '通过'), '"通过"'),
-      amount: await s.box(s.page.getByText(/^¥[\d,.]+$/), 'the amount'),
+      approve: await s.box(button(s.page, labels.approve), `"${labels.approve}"`),
+      amount: await s.box(s.page.getByText(/^[¥$][\d,.]+$/), 'the amount'),
       activity: await s.box(activity(s), 'the approval activity'),
     });
   };
   const approve = async (s, name, who) => {
-    await button(s.page, '通过').first().click();
-    const sure = s.page.locator('[role=dialog],[role=alertdialog]').getByRole('button', { name: /通过|确认/ }).last();
+    await button(s.page, labels.approve).first().click();
+    const sure = s.page.locator('[role=dialog],[role=alertdialog]').getByRole('button', { name: new RegExp(`${labels.approve}|${labels.confirm}`) }).last();
     await (await s.must(sure, 'the button that confirms')).click();
-    await s.must(activity(s).filter({ hasText: who }).filter({ hasText: '通过' }), `the approval by ${who}`);
+    await s.must(activity(s).filter({ hasText: who }).filter({ hasText: labels.approve }), `the approval by ${who}`);
     await s.page.locator('[data-sonner-toast]').first().waitFor({ state: 'detached', timeout: WAIT_MS }).catch(() => {});
     await s.settle();
     s.at(name);
     await s.shoot([], { activity: await s.box(activity(s), 'the approval activity') });
   };
-  await review(manager, 'manager', trip);
-  await approve(manager, 'managerDone', people.manager.name);
-  await review(finance, 'finance', trip);
-  await approve(finance, 'financeDone', people.finance.name);
+  await review(manager, 'manager', trip.title);
+  await approve(manager, 'managerDone', names.manager);
+  await review(finance, 'finance', trip.title);
+  await approve(finance, 'financeDone', names.finance);
   nina.at('trail');
-  await openRecord(nina, trip);
-  const trail = nina.exact('审批动态').locator('xpath=ancestor::div[contains(@class, "rounded") and contains(@class, "border")][1]');
-  await nina.must(trail.filter({ hasText: people.manager.name }).filter({ hasText: people.finance.name }), 'both decisions on the record');
+  await openRecord(nina, trip.title);
+  const trail = nina.exact(labels.activity).locator('xpath=ancestor::div[contains(@class, "rounded") and contains(@class, "border")][1]');
+  await nina.must(trail.filter({ hasText: names.manager }).filter({ hasText: names.finance }), 'both decisions on the record');
   await nina.shoot([], { trail: await nina.box(trail, 'the approval on the record') });
   await nina.context.close();
 
@@ -255,16 +259,16 @@ export async function captureOverview({ browser, base, repo, storyboard, text, d
   const studio = await as('admin', '/_console/studio/com.example.expense/metadata');
   studio.at('rule');
   await studio.open('/flow/bx_expense_approval');
-  await (await studio.must(button(studio.page, '定制'), '"定制"')).click();
+  await (await studio.must(button(studio.page, labels.customize), `"${labels.customize}"`)).click();
   await studio.page.waitForTimeout(1200);
-  const edge = studio.exact(rule.edge, studio.page.locator('body')).first();
+  const edge = studio.exact(branch, studio.page.locator('body')).first();
   const step = (name) => studio.box(studio.page.locator('[role="button"]').filter({ has: studio.page.getByText(name, { exact: true }) }), `the step "${name}"`);
-  await (await studio.must(edge, `the branch "${rule.edge}"`)).click();
+  await (await studio.must(edge, `the branch "${branch}"`)).click();
   const condition = studio.page.getByPlaceholder(/CEL/).first();
   const regions = async () => ({
-    condition: await studio.box(condition, 'the condition'), edge: await studio.box(edge, `the branch "${rule.edge}"`),
-    manager: await step('主管审批'), finance: await step('财务审批'),
-    ...(await button(studio.page, '保存').count() && { save: await studio.box(button(studio.page, '保存'), '"保存"') }),
+    condition: await studio.box(condition, 'the condition'), edge: await studio.box(edge, `the branch "${branch}"`),
+    manager: await step(labels.managerStep), finance: await step(labels.financeStep),
+    ...(await button(studio.page, labels.save).count() && { save: await studio.box(button(studio.page, labels.save), `"${labels.save}"`) }),
   });
   if (await (await studio.must(condition, 'the condition')).inputValue() !== rule.from) throw new Refusal(5, `the condition is not \`${rule.from}\``);
   await studio.page.waitForTimeout(600);
@@ -274,12 +278,12 @@ export async function captureOverview({ browser, base, repo, storyboard, text, d
   await studio.page.waitForTimeout(700);
   await studio.shoot([], await regions());
   studio.at('ruleSaved');
-  await button(studio.page, '保存').first().click();
-  const saved = studio.page.locator('[data-sonner-toast]').filter({ hasText: '已保存并生效' });
+  await button(studio.page, labels.save).first().click();
+  const saved = studio.page.locator('[data-sonner-toast]').filter({ hasText: labels.saved });
   await studio.must(saved, 'the notice that the rule is live');
   await studio.page.waitForTimeout(900);
   // Studio also gives two hints on who approves when a position is empty; a reader closes them, and so does the walk.
-  const hints = studio.page.locator('[data-sonner-toast]').filter({ hasText: '条建议' });
+  const hints = studio.page.locator('[data-sonner-toast]').filter({ hasText: labels.hints });
   if (await hints.count()) await hints.locator('[data-close-button]').click();
   await hints.waitFor({ state: 'detached', timeout: WAIT_MS });
   await studio.page.waitForTimeout(500);
@@ -291,7 +295,7 @@ export async function captureOverview({ browser, base, repo, storyboard, text, d
   const { id } = await api.luo('POST', 'data/bx_expense', { ...lunch, spent_on: new Date().toISOString().slice(0, 10) });
   await api.luo('PATCH', `data/bx_expense/${id}`, { status: 'submitted' });
   await review(manager, 'managerLunch', lunch.title);
-  await approve(manager, 'managerLunchDone', people.manager.name);
+  await approve(manager, 'managerLunchDone', names.manager);
   await queued(finance, 'financeLunch', lunch.title);
 
   for (const s of [manager, finance, luo]) await s.context.close();
@@ -303,7 +307,10 @@ export async function captureOverview({ browser, base, repo, storyboard, text, d
 /** The screens of HotCRM behind "sales, contracts, projects, service". */
 export async function captureDepartments({ browser, base, storyboard, text, dir, log }) {
   const { people, screens } = storyboard.departments;
-  for (const { name, ...person } of people) {
+  const { names, expect } = text.departments;
+  for (const person of people) {
+    const name = names[person.email];
+    if (!name) continue; // HotCRM's own name stays
     const call = await client(browser, base, person);
     await call('POST', 'auth/update-user', { name });
     await call.close();
@@ -311,10 +318,10 @@ export async function captureDepartments({ browser, base, storyboard, text, dir,
   const shots = {};
   const { password, email } = people[0];
   const s = await openScreens({ browser, base, app: '/_console/apps', persona: { email, password }, text, dir, log, shots });
-  for (const [name, { path, expect }] of Object.entries(screens)) {
+  for (const [name, path] of Object.entries(screens)) {
     s.at(name);
     await s.open(path);
-    await s.shoot(expect);
+    await s.shoot(expect[name]);
   }
   await s.context.close();
   return shots;

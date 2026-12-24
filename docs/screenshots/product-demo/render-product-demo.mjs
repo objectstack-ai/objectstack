@@ -6,14 +6,14 @@
 //   node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <dir> --out <dir>
-//   node docs/screenshots/product-demo/render-product-demo.mjs --film overview --voice <dir> --out <dir>
+//   node docs/screenshots/product-demo/render-product-demo.mjs --film overview [--lang en] --voice <dir> --out <dir>
 //
 // One run, from nothing to <dir>/<film>-overview-en.mp4 (3840 x 2160, 60 frames a second): it boots the
 // app on a new database, photographs every screen of the story, speaks the narration offline, and
 // composes picture, score and voice. `hotcrm` (the default) films HotCRM; `platform` films ObjectStack
 // itself through the showcase app of this repository; `shorts` films four short Chinese films on HotCRM,
-// from one boot, with the spoken lines read from `--voice`; `overview` films ObjectOS in Chinese, through the
-// small expense app in expense-app/. README.md has the prerequisites, the licences of
+// from one boot, with the spoken lines read from `--voice`; `overview` films ObjectOS in Chinese, or in
+// English with `--lang en`, through the small expense app in expense-app/. README.md has the prerequisites, the licences of
 // what is downloaded, and the exit codes.
 //
 // ## Honesty rules this script enforces rather than trusts
@@ -85,7 +85,7 @@ function run(cmd, argv, { code = 6, what = cmd, ...options } = {}) {
 
 // ── what the run needs ───────────────────────────────────────────────────────
 
-async function preflight(film, storyboard) {
+async function preflight(film, storyboard, lang) {
   const out = opt('--out');
   if (!out) throw new Refusal(2, 'say where the film goes: --out <dir>');
   const root = film.checkout();
@@ -93,7 +93,7 @@ async function preflight(film, storyboard) {
     if (!existsSync(join(root, file)) || !readFileSync(join(root, file), 'utf8').includes(text)) throw new Refusal(5, `the film says "${says}", but ${file} no longer contains \`${text}\``);
   };
   for (const { says, file, text } of storyboard.sourceFacts) for (const t of text) holds(says, file, t);
-  for (const { chips = [] } of film.stories(storyboard).flatMap((s) => s.scenes)) for (const { file, key } of chips) holds(`${file} ${key}`, join(storyboard.sources, file), key);
+  for (const { chips = [] } of film.stories(storyboard, lang).flatMap((s) => s.scenes)) for (const { file, key } of chips) holds(`${file} ${key}`, join(storyboard.sources, file), key);
   const executablePath = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? '/opt/pw-browsers', 'chromium');
   if (!existsSync(executablePath)) throw new Refusal(2, `no preinstalled Chromium at ${executablePath}: set PLAYWRIGHT_BROWSERS_PATH; this script never runs playwright install`);
   for (const tool of ['ffmpeg', 'ffprobe', 'python3', 'npm', 'tar']) {
@@ -101,7 +101,7 @@ async function preflight(film, storyboard) {
   }
   const version = (await run('python3', ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { code: 2 })).trim();
   if (!['3.12', '3.13'].includes(version)) throw new Refusal(2, `python3 is ${version}; the speech packages need 3.12 or 3.13`);
-  film.preflight?.(storyboard);
+  film.preflight?.(storyboard, lang);
   mkdirSync(out, { recursive: true });
   return { out: resolve(out), root, executablePath };
 }
@@ -200,9 +200,9 @@ async function startServer({ what, cmd, argv, cwd, base, env = {}, printed }) {
 }
 
 /** Boot the expense app of the overview film, on the packages HotCRM has installed. */
-async function bootExpenses(hotcrm) {
+async function bootExpenses(hotcrm, lang) {
   const app = join(work, 'expense-app');
-  cpSync(join(HERE, 'expense-app'), app, { recursive: true });
+  cpSync(join(HERE, 'expense-app', lang), app, { recursive: true });
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'expense-app', private: true, type: 'module' }));
   symlinkSync(join(hotcrm, 'node_modules'), join(app, 'node_modules'));
   const port = await freePort();
@@ -254,12 +254,13 @@ const hotcrmCheckout = () => {
   return root;
 };
 
-/** A Chinese film: its voice is recorded beforehand, and its screens are drawn with this machine's fonts. */
+/** A film whose voice is recorded beforehand; the screens of a Chinese one are drawn with this machine's fonts. */
 const recorded = {
   voice: (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`),
-  preflight(storyboard) {
+  preflight(storyboard, lang) {
     if (!opt('--voice')) throw new Refusal(2, 'this film takes its voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
-    for (const story of this.stories(storyboard)) for (const i of story.scenes.keys()) if (!existsSync(this.voice(story, i))) throw new Refusal(2, `no recording at ${this.voice(story, i)}`);
+    for (const story of this.stories(storyboard, lang)) for (const i of story.scenes.keys()) if (!existsSync(this.voice(story, i))) throw new Refusal(2, `no recording at ${this.voice(story, i)}`);
+    if (lang !== 'zh') return;
     // The screens are drawn with this machine's fonts, unlike the titles.
     const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
     if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
@@ -314,20 +315,22 @@ const FILMS = {
   },
   overview: {
     lang: 'zh',
+    langs: ['zh', 'en'],
     storyboard: 'overview.json',
     icon: null, // the ObjectOS mark, beside this script
     playwright: 'package.json',
     checkout: hotcrmCheckout,
-    stories: (storyboard) => [{ ...storyboard, id: 'overview', file: 'objectos-overview-zh', seconds: { min: 75, max: 90 } }],
+    stories: (storyboard, lang) => [{ ...storyboard, id: 'overview', file: `objectos-overview-${lang}`, seconds: { min: 75, max: 95 } }],
     ...recorded,
-    preflight(storyboard) {
+    preflight(storyboard, lang) {
       if (!process.env.AI_GATEWAY_API_KEY) throw new Refusal(2, 'one scene asks a real model: set AI_GATEWAY_API_KEY (Vercel AI Gateway)');
-      recorded.preflight.call(this, storyboard);
+      recorded.preflight.call(this, storyboard, lang);
     },
     async record({ root, storyboard, ...run }) {
-      const departments = await captureDepartments({ ...run, base: await bootHotcrm(root, storyboard.languages.zh.browserLocale), storyboard });
+      const { id: lang, browserLocale } = run.text;
+      const departments = await captureDepartments({ ...run, base: await bootHotcrm(root, lang === 'zh' ? browserLocale : undefined), storyboard });
       await stopServer();
-      return { ...departments, ...await captureOverview({ ...run, base: await bootExpenses(root), repo: REPO, storyboard }) };
+      return { ...departments, ...await captureOverview({ ...run, base: await bootExpenses(root, lang), repo: REPO, storyboard }) };
     },
   },
 };
@@ -351,9 +354,10 @@ async function main() {
   const name = opt('--film') ?? 'hotcrm';
   const film = Object.hasOwn(FILMS, name) ? FILMS[name] : undefined;
   if (!film) throw new Refusal(2, `there is no film "${name}": --film takes ${Object.keys(FILMS).join(' or ')}`);
-  const { lang } = film;
+  const lang = opt('--lang') ?? film.lang;
+  if (!(film.langs ?? [film.lang]).includes(lang)) throw new Refusal(2, `the film "${name}" is not in "${lang}"`);
   const storyboard = JSON.parse(readFileSync(join(HERE, film.storyboard), 'utf8'));
-  const { out, root, executablePath } = await preflight(film, storyboard);
+  const { out, root, executablePath } = await preflight(film, storyboard, lang);
   log('→ tools');
   const spoken = !film.voice; // the narration is synthesised here, not handed in
   const [inter, plex, cjk, model, voices] = await Promise.all([
@@ -372,7 +376,7 @@ async function main() {
     const shots = await film.record({ root, storyboard, browser, fonts, text: { id: lang, ...storyboard.languages[lang] }, dir: work, log });
     await stopServer();
 
-    for (const story of film.stories(storyboard)) {
+    for (const story of film.stories(storyboard, lang)) {
       const dir = join(work, story.file);
       mkdirSync(dir);
       log(`→ narration and titles (${story.file})`);

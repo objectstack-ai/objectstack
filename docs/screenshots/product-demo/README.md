@@ -13,7 +13,7 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out
 # Eight Chinese shorts on HotCRM, 35 to 50 seconds each, to /tmp/film/short-<film>-zh.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
 
-# ObjectOS in Chinese, about 85 seconds, to /tmp/film/objectos-overview-zh.mp4
+# ObjectOS, about 90 seconds, in Chinese to /tmp/film/objectos-overview-zh.mp4; `--lang en` makes objectos-overview-en.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film overview --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
 ```
 
@@ -23,7 +23,7 @@ corrected and undone), `lead-form` (a public form becomes a lead), `discount` (a
 `add-field` (a field added in Studio). They share one boot, on Chinese sample data. `excel-import` uploads
 `trade-show-leads.xlsx`, whose fourth line lacks its company on purpose.
 
-The Chinese overview follows one expense through `expense-app/`, a small app written for this film: the definition, what
+The ObjectOS overview follows one expense through `expense-app/zh` or `expense-app/en`, a small app written for this film: the definition, what
 it runs as, an approval, who sees what, and a rule changed in Studio. In one scene a person asks an AI to skip the
 approval. The AI is a real model with that person's MCP key: the card shows the change it tried, the code it was
 refused with and its answer, word for word. A model that declines without trying is asked again, up to six times.
@@ -37,8 +37,8 @@ The films are not committed.
 2. Signs in as a demo person, walks the story, and photographs every screen at three times its size.
    Approvals are clicked and confirmed for real. The platform film also sends an MCP call twice, with an
    admin's key and with a read-only key, and stops if the second one is not refused.
-3. Speaks the narration on this machine, with no account and no API key. The Chinese films take theirs from recordings
-   instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json` and `overview.json`,
+3. Speaks the narration on this machine, with no account and no API key. The shorts and the ObjectOS overview take
+   theirs from recordings instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json` and `overview.json`,
    and `narrate-qwen.py` speaks them (see below).
 4. Draws the titles, synthesises the score and the interface sounds, and composes the film.
 
@@ -51,7 +51,7 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 - For the platform film, this workspace built: `pnpm install`, `pnpm build`, `pnpm console:build`.
 - For the HotCRM film, a HotCRM checkout with `pnpm install` done. Pass it with `--hotcrm`; the default is `../hotcrm`,
   next to this repository. The film shows the platform version that checkout installs.
-- For the Chinese overview, `AI_GATEWAY_API_KEY`, a Vercel AI Gateway key: one scene asks a model named in `overview.json`.
+- For the ObjectOS overview, `AI_GATEWAY_API_KEY`, a Vercel AI Gateway key: one scene asks a model named in `overview.json`.
 - For the Chinese films, Noto Sans CJK on this machine (`fonts-noto-cjk`): the screens are drawn with it.
 - The preinstalled Chromium (`PLAYWRIGHT_BROWSERS_PATH`, default `/opt/pw-browsers`).
 - `ffmpeg` with `libx264`, Python 3.12 or 3.13 with `venv`, and `npm`.
@@ -69,6 +69,9 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 | `screens.mjs`, `cards.mjs` | photographing a screen; drawing code, terminal and request cards |
 | `titles.mjs`, `timeline.mjs` | the title layers; scene lengths, which follow the spoken lines and the beat |
 | `compose.py`, `soundtrack.py`, `narrate.py`, `narrate-qwen.py` | picture, score and sounds, voice |
+
+In `overview.json`, what differs between the languages (people, expenses, labels, the question to the AI) is under
+`languages`, and the scenes are shared: `cues` says which words of each language a moment such as `"@amount"` waits for.
 
 A moment in a scene is a share of its length (`0.4`) or a spoken word: `"@board"` is when the voice says
 "board", `"@board-0.3"` is 0.3 s earlier, and a final `!` moves it to the nearest half beat.

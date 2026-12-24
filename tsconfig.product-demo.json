@@ -1,4 +1,4 @@
-// The type-check program of the app that the ObjectOS overview film records, run by the root `typecheck:root` script.
+// The type-check program of the app that the ObjectOS overview film records, in both languages, run by the root `typecheck:root` script.
 // The recorder boots the app on the packages of a HotCRM checkout; here it is checked against the source of this
 // workspace, which needs no build.
 {
@@ -12,5 +12,5 @@
       "@objectstack/spec/*": ["./packages/spec/src/*/index.ts"]
     }
   },
-  "include": ["docs/screenshots/product-demo/expense-app/*.ts"]
+  "include": ["docs/screenshots/product-demo/expense-app/**/*.ts"]
 }
