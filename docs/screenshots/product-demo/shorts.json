@@ -1,16 +1,24 @@
 {
   "app": "/_console/apps/app.objectstack.hotcrm",
   "studio": "/_console/studio/app.objectstack.hotcrm/metadata",
+  "setup": "/_console/apps/com.objectstack.setup",
   "people": {
     "admin": {"email": "admin@objectos.ai", "password": "admin123", "name": "陈立"},
     "manager": {"email": "sales.manager@objectos.ai", "password": "demo1234", "name": "孟婷"},
     "north": {"email": "na.rep@objectos.ai", "password": "demo1234", "name": "倪娜"},
-    "europe": {"email": "eu.rep@objectos.ai", "password": "demo1234", "name": "罗毅"}
+    "europe": {"email": "eu.rep@objectos.ai", "password": "demo1234", "name": "罗毅"},
+    "service": {"email": "service.manager@objectos.ai", "password": "demo1234", "name": "唐越"},
+    "agent": {"email": "service.agent@objectos.ai", "password": "demo1234", "name": "夏雨"},
+    "finance": {"email": "finance.controller@objectos.ai", "password": "demo1234", "name": "孔琳"},
+    "receivables": {"email": "ar.accountant@objectos.ai", "password": "demo1234", "name": "周正"}
   },
   "visitor": {"first": "晓雯", "last": "林", "email": "lin@xinghe.example", "company": "星河制造", "need": "想了解报价和审批流程，大约五十人使用。"},
   "quote": {"number": "QTE-0005", "name": "英泰科技云迁移估价", "discount": "35"},
   "field": {"name": "竞品报价", "type": "货币", "deal": "维特分析扩展", "value": "85000"},
-  "languages": {"zh": {"browserLocale": "zh-CN"}},
+  "views": {"deal": "英泰科技云迁移", "beside": "艾克美平台升级", "stage": "提案", "chance": "60%", "contract": "艾克美平台订阅"},
+  "lost": {"name": "柯敏", "company": "擎天建设"},
+  "sheet": {"name": "展会名单.xlsx", "file": "trade-show-leads.xlsx", "columns": 6, "companies": ["澄光科技", "远帆物流", "禾木家居", "青田食品", "云杉医疗"], "fix": "青田食品"},
+  "languages": {"zh": {"browserLocale": "zh-CN", "timezone": "Asia/Shanghai"}},
   "bpm": 120,
   "theme": {
     "accent": [129, 140, 248],
@@ -429,6 +437,357 @@
           ],
           "clicks": ["@打开+0.15", "@就能填+1.4"],
           "tail": 3.4
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@你定", "stagger": 0.06}],
+          "text": {"zh": {"say": "ObjectOS，你定规矩，系统照办。", "lines": ["ObjectOS", "你定规矩，**系统照办**"]}},
+          "tail": 2.6
+        }
+      ]
+    },
+    "dashboard": {
+      "title": "打开首页就是经营数据",
+      "seconds": {"min": 28, "max": 50},
+      "wall": ["home", "nextQuarter", "owners", "overview"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [{"style": "hook", "y": 930, "at": 0}],
+          "text": {"zh": {"say": "老板问业绩，还要现做报表吗？", "lines": ["老板问业绩，还要**现做报表**吗？"]}},
+          "tail": 2.0
+        },
+        {
+          "id": "home",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {"zh": {"say": "打开首页，数字已经在了。今年收入一百二十九万，活跃客户九个。", "headline": "打开首页，**数字已经在了**", "line": "今年收入 1,290,000，活跃客户 9 个"}},
+          "states": [[0, "home"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 6}],
+            ["@今年", {"on": [840, 300], "zoom": 1.2, "ry": 3, "rx": 3}],
+            [1, {"on": [860, 310], "zoom": 1.25, "ry": 5, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "home.revenue", "from": "@今年", "to": 0.985, "scale": 1.5, "dx": 60, "dy": 60},
+            {"box": "home.customers", "from": "@活跃", "to": 0.985, "scale": 1.5, "dx": 250, "dy": 60}
+          ],
+          "tail": 1.0
+        },
+        {
+          "id": "charts",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {"zh": {"say": "收入走势、行业分布，都按系统里的记录直接算。", "headline": "走势和分布，**按记录直接算**", "line": "收入趋势，行业收入分布"}},
+          "states": [[0, "home"]],
+          "camera": [[0, {"on": [800, 520], "zoom": 1.15, "ry": 5, "rx": 3}], [1, {"on": [880, 560], "zoom": 1.25, "ry": -4, "rx": 3}]],
+          "lifts": [
+            {"box": "home.trend", "from": "@收入", "to": "@行业-0.1", "scale": 1.08},
+            {"box": "home.industries", "from": "@行业", "to": 0.985, "scale": 1.12, "dx": -40}
+          ],
+          "tail": 1.0
+        },
+        {
+          "id": "quarter",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "想看下个季度，换个日期。十个商机在谈，走到哪个阶段，看得清清楚楚。", "headline": "换个日期，**看下个季度**", "line": "10 个进行中的商机，按阶段排开"}},
+          "states": [[0, "overview"], ["@换个日期+0.35", "periods"], ["@十个-0.3", "nextQuarter"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 5}],
+            ["@换个日期", {"on": [640, 330], "zoom": 1.3, "ry": 3, "rx": 3}],
+            ["@十个", {"on": [780, 330], "zoom": 1.2, "ry": 3, "rx": 3}],
+            [1, {"on": [760, 470], "zoom": 1.22, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "nextQuarter.open", "from": "@十个", "to": "@走到-0.1", "scale": 1.5, "dx": 60, "dy": 40},
+            {"box": "nextQuarter.stages", "from": "@走到", "to": 0.985, "scale": 1.02, "dx": 40, "dy": -60}
+          ],
+          "cursor": [[0, [900, 300]], ["@换个日期+0.1", "overview.period"], ["@十个-0.6", "periods.next"], ["@十个+0.2", [700, 560]]],
+          "clicks": ["@换个日期+0.25", "@十个-0.45"],
+          "tail": 1.0
+        },
+        {
+          "id": "owners",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {"zh": {"say": "每个销售手上有多少，也排好了。", "headline": "每个销售手上**有多少**", "line": "按负责人统计：总金额，商机数，平均单笔金额"}},
+          "states": [[0, "owners"]],
+          "camera": [[0, {"on": [860, 560], "zoom": 1.1, "ry": 5, "rx": 3}], [1, {"on": [880, 620], "zoom": 1.22, "ry": -3, "rx": 3}]],
+          "lifts": [{"box": "owners.table", "pad": [12, 14, 12, 14], "from": "@手上", "to": 0.985, "scale": 1.08, "dy": -30}],
+          "tail": 1.4
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@你定", "stagger": 0.06}],
+          "text": {"zh": {"say": "ObjectOS，你定规矩，系统照办。", "lines": ["ObjectOS", "你定规矩，**系统照办**"]}},
+          "tail": 2.6
+        }
+      ]
+    },
+    "views": {
+      "title": "一份数据，换着看",
+      "seconds": {"min": 28, "max": 50},
+      "wall": ["board", "table", "calendarNext", "gantt"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [{"style": "hook", "y": 930, "at": 0}],
+          "text": {"zh": {"say": "同一份数据，要做几张表？", "lines": ["同一份数据，要做**几张表**？"]}},
+          "tail": 2.0
+        },
+        {
+          "id": "board",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {"zh": {"say": "商机按阶段排成看板。谈到哪一步，就拖到哪一列。", "headline": "谈到哪一步，**拖到哪一列**", "line": "商机看板，按阶段排列"}},
+          "states": [[0, "board"], ["@就拖到", "boardDrag"], ["@哪一列+0.3", "boardMoved"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 6}],
+            ["@谈到", {"on": [1130, 310], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [1, {"on": [1180, 340], "zoom": 1.36, "ry": -3, "rx": 3}]
+          ],
+          "cursor": [
+            [0, [820, 560]],
+            ["@谈到", "board.deal"],
+            ["@就拖到-0.05", "board.deal"],
+            ["@就拖到+0.3", [1310, 320]],
+            ["@哪一列+0.3", [1310, 390]],
+            [1, [1310, 470]]
+          ],
+          "clicks": ["@就拖到-0.15"],
+          "tail": 1.4
+        },
+        {
+          "id": "table",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "切到表格，阶段变成了提案，成交概率也从百分之四十变成六十。", "headline": "表格里，**跟着就变了**", "line": "阶段：提案；成交概率：40% 变成 60%"}},
+          "states": [[0, "tableBefore"], ["@阶段", "table"]],
+          "camera": [
+            [0, {"on": [900, 330], "zoom": 1.1, "ry": -6, "rx": 5}],
+            ["@阶段", {"on": [920, 310], "zoom": 1.25, "ry": 3, "rx": 3}],
+            [1, {"on": [960, 300], "zoom": 1.32, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "table.stage", "pad": [8, 14, 8, 14], "from": "@提案-0.2", "to": 0.985, "scale": 2.4, "dy": 60},
+            {"box": "table.chance", "pad": [8, 14, 8, 64], "from": "@六十-0.3", "to": 0.985, "scale": 2.2, "dx": -20, "dy": 60}
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "calendar",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "换成日历，下个月哪天有单子要成交，一眼就看到。", "headline": "换成日历，**看下个月**", "line": "按预计成交日期排在日历上"}},
+          "states": [[0, "calendar"], ["@下个月+0.2", "calendarNext"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 7, "rx": 5}],
+            ["@下个月", {"on": [820, 330], "zoom": 1.15, "ry": 2, "rx": 3}],
+            [1, {"on": [880, 400], "zoom": 1.2, "ry": -3, "rx": 3}]
+          ],
+          "cursor": [[0, [800, 300]], ["@下个月", "calendar.next"], ["@哪天+0.4", [640, 420]]],
+          "clicks": ["@下个月+0.1"],
+          "tail": 1.0
+        },
+        {
+          "id": "gantt",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "合同也能换着看。甘特图上，哪天开始、哪天到期，都排好了。", "headline": "合同排成**甘特图**", "line": "哪天开始，哪天到期"}},
+          "states": [[0, "gantt"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 5}],
+            ["@哪天开始", {"on": [840, 260], "zoom": 1.25, "ry": 3, "rx": 3}],
+            [1, {"on": [1000, 270], "zoom": 1.35, "ry": -3, "rx": 3}]
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@你定", "stagger": 0.06}],
+          "text": {"zh": {"say": "ObjectOS，你定规矩，系统照办。", "lines": ["ObjectOS", "你定规矩，**系统照办**"]}},
+          "tail": 2.6
+        }
+      ]
+    },
+    "recycle-bin": {
+      "title": "误删了，找得回来",
+      "seconds": {"min": 28, "max": 50},
+      "wall": ["bin", "lead", "audit", "leadBack"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [{"style": "hook", "y": 930, "at": 0}],
+          "text": {"zh": {"say": "重要的线索误删了，还找得回来吗？", "lines": ["重要的线索误删了，还**找得回来**吗？"]}},
+          "tail": 2.0
+        },
+        {
+          "id": "delete",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {"zh": {"say": "删除之前，系统先提醒你，哪些相关记录会一起删掉。", "headline": "删除之前，**先提醒你**", "line": "相关的活动参与者和营销活动成员会一起删除"}},
+          "states": [[0, "lead"], ["@系统-0.3", "leadMenu"], ["@提醒-0.1", "leadConfirm"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 6}],
+            ["@系统-0.4", {"on": [1150, 260], "zoom": 1.25, "ry": 3, "rx": 3}],
+            ["@提醒", {"on": [830, 430], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [1, {"on": [820, 440], "zoom": 1.36, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [{"box": "leadConfirm.dialog", "from": "@提醒+0.3", "to": 0.985, "scale": 1.25}],
+          "cursor": [[0, [1200, 420]], ["@系统-0.5", "lead.more"], ["@提醒-0.3", "leadMenu.remove"], ["@哪些", [1200, 480]]],
+          "clicks": ["@系统-0.4", "@提醒-0.2"],
+          "tail": 1.4
+        },
+        {
+          "id": "bin",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "删掉的先进回收站。谁删的、什么时候删的、保留到哪天，都写着。", "headline": "删掉的，**先进回收站**", "line": "删除人、删除时间、保留到哪天"}},
+          "states": [[0, "bin"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            ["@谁删的", {"on": [1000, 230], "zoom": 1.25, "ry": 2, "rx": 3}],
+            [1, {"on": [1060, 220], "zoom": 1.32, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [{"box": "bin.row", "pad": [0, 0, 0, 14], "from": "@谁删的", "to": 0.985, "scale": 1.12, "dy": 40}],
+          "tail": 1.0
+        },
+        {
+          "id": "restore",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {"zh": {"say": "点一下恢复，线索和相关记录一起回来。", "headline": "点一下，**就恢复**", "line": "线索回到列表里"}},
+          "states": [[0, "bin"], ["@恢复+0.3", "binRestored"], ["@一起回来-0.2", "leadBack"]],
+          "camera": [
+            [0, {"on": [1150, 220], "zoom": 1.3, "ry": -3, "rx": 3}],
+            ["@恢复+0.3", {"on": [800, 200], "zoom": 1.2, "ry": 3, "rx": 3}],
+            ["@一起回来", {"on": [860, 260], "zoom": 1.18, "ry": 3, "rx": 3}],
+            [1, {"on": [860, 250], "zoom": 1.24, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "binRestored.toast", "from": "@恢复+0.4", "to": "@一起回来-0.3", "scale": 1.6, "dx": 60, "dy": 50},
+            {"box": "leadBack.row", "pad": [0, -76, 0, 0], "from": "@一起回来", "to": 0.985, "scale": 1.06}
+          ],
+          "cursor": [[0, [1300, 330]], ["@恢复", "bin.restore"], ["@一起回来", [1300, 420]]],
+          "clicks": ["@恢复+0.15"],
+          "tail": 1.3
+        },
+        {
+          "id": "audit",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "删除和恢复，审计日志都记着，是谁做的，一查就有。", "headline": "谁做的，**都有记录**", "line": "审计日志：删除，恢复，操作者"}},
+          "states": [[0, "audit"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 5}],
+            ["@是谁", {"on": [900, 560], "zoom": 1.2, "ry": 3, "rx": 3}],
+            [1, {"on": [920, 570], "zoom": 1.26, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "audit.deleted", "from": "@删除", "to": 0.985, "scale": 1.08, "dy": 14},
+            {"box": "audit.restored", "from": "@恢复", "to": 0.985, "scale": 1.08, "dy": -14}
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [{"style": "mark", "y": 330, "at": 1.45}, {"style": "slogan", "y": 760, "at": "@你定", "stagger": 0.06}],
+          "text": {"zh": {"say": "ObjectOS，你定规矩，系统照办。", "lines": ["ObjectOS", "你定规矩，**系统照办**"]}},
+          "tail": 2.6
+        }
+      ]
+    },
+    "excel-import": {
+      "title": "Excel 名单导进来",
+      "seconds": {"min": 28, "max": 55},
+      "wall": ["importOpen", "importMapped", "importList", "importFixed"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [{"style": "hook", "y": 930, "at": 0}],
+          "text": {"zh": {"say": "展会收来的名单，还要一条条录吗？", "lines": ["展会收来的名单，还要**一条条录**吗？"]}},
+          "tail": 2.0
+        },
+        {
+          "id": "map",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {"zh": {"say": "把 Excel 传进来，六列自动对上了字段。", "headline": "表头**自动对上字段**", "line": "上传 Excel，6 列全部匹配"}},
+          "states": [[0, "importOpen"], ["@六列-0.2", "importMapped"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 6}],
+            ["@六列", {"on": [800, 430], "zoom": 1.2, "ry": 3, "rx": 3}],
+            [1, {"on": [800, 470], "zoom": 1.32, "ry": 3, "rx": 3}]
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "check",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {"zh": {"say": "导入前先检查。第四行没填公司，当场补上，五行全部有效。", "headline": "导入前，**先检查**", "line": "第 4 行没填公司，当场补上"}},
+          "states": [[0, "importChecked"], ["@当场", "importFixed"]],
+          "camera": [
+            [0, {"on": [800, 470], "zoom": 1.12, "ry": -5, "rx": 3}],
+            ["@第四行", {"on": [790, 640], "zoom": 1.35, "ry": 3, "rx": 3}],
+            [1, {"on": [850, 650], "zoom": 1.38, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {"box": "importChecked.line", "from": "@第四行", "to": "@当场-0.05", "scale": 1.1, "dy": -20},
+            {"box": "importFixed.line", "from": "@当场+0.1", "to": 0.985, "scale": 1.1, "dy": -20}
+          ],
+          "tail": 1.0
+        },
+        {
+          "id": "result",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {"zh": {"say": "点一下导入，五条线索全部进来。", "headline": "五条线索，**全部进来**", "line": "新导入的排在最前面"}},
+          "states": [[0, "importFixed"], ["@五条-0.2", "importDone"], ["@全部+0.4", "importList"]],
+          "camera": [
+            [0, {"on": [980, 690], "zoom": 1.35, "ry": -3, "rx": 3}],
+            ["@五条-0.4", {"on": [800, 430], "zoom": 1.25, "ry": 3, "rx": 3}],
+            ["@全部+0.4", {"on": [880, 330], "zoom": 1.15, "ry": 3, "rx": 3}],
+            [1, {"on": [880, 310], "zoom": 1.24, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [{"box": "importList.rows", "pad": [0, -76, 0, 0], "from": "@全部+0.7", "to": 0.985, "scale": 1.05}],
+          "cursor": [[0, [1000, 640]], ["@导入", "importFixed.go"], ["@五条", [1000, 560]]],
+          "clicks": ["@导入+0.1"],
+          "tail": 1.5
+        },
+        {
+          "id": "undo",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {"zh": {"say": "导错了也不怕。整批撤销，名单恢复原样。", "headline": "导错了，**整批撤销**", "line": "名单回到导入之前"}},
+          "states": [[0, "importHistory"], ["@撤销+0.45", "importUndone"], ["@恢复原样-0.2", "importListAfter"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            ["@整批", {"on": [900, 470], "zoom": 1.35, "ry": 2, "rx": 3}],
+            ["@恢复原样", {"on": [860, 330], "zoom": 1.1, "ry": -3, "rx": 3}],
+            [1, {"on": [860, 330], "zoom": 1.16, "ry": -4, "rx": 3}]
+          ],
+          "cursor": [[0, [800, 640]], ["@撤销-0.1", "importHistory.undo"], ["@恢复原样", [1200, 600]]],
+          "clicks": ["@撤销+0.1"],
+          "lifts": [{"box": "importUndone.row", "from": "@撤销+0.6", "to": "@恢复原样-0.3", "scale": 1.2, "dy": -20}],
+          "tail": 1.3
         },
         {
           "id": "closing",

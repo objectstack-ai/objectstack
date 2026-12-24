@@ -1,9 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// Drive a Chinese HotCRM through the short films: who sees what, a public form that becomes a lead, a
-// discount that needs approval, and a field added in Studio.
+// Drive a Chinese HotCRM through the short films: who sees what, the dashboards, one set of deals in several
+// views, a deletion taken back, a sheet imported, a public form that becomes a lead, a discount that needs
+// approval, and a field added in Studio.
 //
-// The walks share one database, so their order matters: the lists are filmed before anything is added.
+// The walks share one database, so their order matters: the lists and figures are filmed before anything is
+// added, and the recycle bin before an undone import fills it.
+
+import { readFileSync } from 'node:fs';
 
 import { Refusal } from './refusal.mjs';
 import { openScreens, union, VIEW, WAIT_MS } from './screens.mjs';
@@ -23,7 +27,7 @@ async function rename(browser, base, people) {
 }
 
 export async function captureShorts({ browser, base, storyboard, text, dir, log, only }) {
-  const { app, studio, people, visitor, quote, field } = storyboard;
+  const { app, studio, setup, people, visitor, quote, field, views, lost, sheet } = storyboard;
   const shots = {};
   const as = (who, at = app) => openScreens({ browser, base, app: at, persona: { email: people[who].email, password: people[who].password }, text, dir, log, shots });
   const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -52,6 +56,210 @@ export async function captureShorts({ browser, base, storyboard, text, dir, log,
         }
         await s.context.close();
       }
+    },
+
+    async dashboard() {
+      const s = await as('manager');
+      const { page } = s;
+      s.at('home');
+      await s.open('/dashboard/executive_dashboard');
+      await s.shoot(['年度累计收入', '活跃客户'], {
+        revenue: await s.box(s.card('年度累计收入'), 'the card "年度累计收入"'),
+        customers: await s.box(s.card('活跃客户'), 'the card "活跃客户"'),
+        trend: await s.box(s.card('收入趋势'), 'the card "收入趋势"'),
+        industries: await s.box(s.card('行业收入分布'), 'the card "行业收入分布"'),
+      });
+      s.at('overview');
+      await s.open('/dashboard/crm_overview_dashboard');
+      const period = s.main.getByText('本季度', { exact: true });
+      await s.shoot([], { period: await s.box(period, '"本季度"') });
+      s.at('periods');
+      await period.first().click();
+      const next = page.getByText('下季度', { exact: true }).last();
+      await page.waitForTimeout(500);
+      await s.shoot([], { next: await s.box(next, '"下季度"') });
+      s.at('nextQuarter');
+      await next.click();
+      await s.settle();
+      await s.must(s.exact('谈判'), 'the stage "谈判" in the chart');
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.waitForTimeout(400);
+      await s.shoot([], {
+        open: await s.box(s.card('进行中商机（所选期间）'), 'the open deals'),
+        stages: await s.box(s.card('阶段管道分布'), 'the stages'),
+      });
+      s.at('owners');
+      await s.exact('按负责人统计管道').first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await s.settle();
+      await s.shoot([people.north.name], { table: await s.box(s.main.locator('table').last(), 'the owners') });
+      await s.context.close();
+    },
+
+    async views() {
+      const s = await as('north');
+      const { page } = s;
+      const deal = () => s.exact(views.deal).first();
+      s.at('tableBefore');
+      await s.open('/crm_opportunity');
+      await s.shoot([], { row: await s.box(row(page, views.deal), `the row of ${views.deal}`) });
+      s.at('board');
+      await s.open('/crm_opportunity/view/pipeline_kanban');
+      const target = await s.box(s.exact(views.beside), views.beside);
+      const card = await s.box(deal(), views.deal);
+      await s.shoot([], { deal: card });
+      s.at('boardDrag');
+      await page.mouse.move(card[0] + 30, card[1] + 8);
+      await page.mouse.down();
+      await page.mouse.move(card[0] + 60, card[1] + 20, { steps: 5 });
+      // Further right the board scrolls on by itself, up to the last column.
+      await page.mouse.move(target[0] - 20, target[1] + 60, { steps: 15 });
+      await page.waitForTimeout(300);
+      await s.shoot([], {}, { held: true });
+      s.at('boardMoved');
+      await page.mouse.up();
+      await toastGone(page);
+      await s.settle();
+      await s.shoot([], { deal: await s.box(deal(), views.deal) });
+      s.at('table');
+      await s.open('/crm_opportunity');
+      const line = row(page, views.deal).first();
+      await s.shoot([], {
+        row: await s.box(line, `the row of ${views.deal}`),
+        stage: await s.box(line.getByText(views.stage, { exact: true }), `the stage "${views.stage}"`),
+        chance: await s.box(line.getByText(views.chance, { exact: true }), `the chance "${views.chance}"`),
+      });
+      s.at('calendar');
+      await s.open('/crm_opportunity/view/close_date_calendar');
+      const next = button(page, '下一时段');
+      await s.shoot([], { next: await s.box(next, '"下一时段"') });
+      s.at('calendarNext');
+      await next.first().click();
+      await s.settle();
+      await s.shoot([], {});
+      s.at('gantt');
+      await s.open('/crm_contract/view/contract_gantt');
+      await s.shoot([views.contract], {});
+      await s.context.close();
+    },
+
+    async 'recycle-bin'() {
+      const s = await as('admin');
+      const { page } = s;
+      const title = `${lost.name} - ${lost.company}`;
+      s.at('lead');
+      await s.open('/crm_lead');
+      await s.exact(lost.name).first().click();
+      await s.settle();
+      const more = page.getByRole('button', { name: /更多/ }).last();
+      await s.shoot([], { more: await s.box(more, 'the menu with more actions') });
+      s.at('leadMenu');
+      await more.click();
+      await page.waitForTimeout(500);
+      const remove = page.getByRole('menuitem', { name: '删除' });
+      await s.shoot([], { remove: await s.box(remove, '"删除"') });
+      s.at('leadConfirm');
+      await remove.click();
+      const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).last();
+      await s.must(ask.getByText(/同时会删除/), 'the warning about related records');
+      await page.waitForTimeout(400);
+      const sure = ask.getByRole('button', { name: '删除', exact: true });
+      await s.shoot([], { dialog: await s.box(ask, 'the question'), sure: await s.box(sure, '"删除" in the question') });
+      await sure.click();
+      await s.must(page.getByText(/已移入回收站/), '"已移入回收站"');
+      await s.context.close();
+
+      const a = await as('admin', setup);
+      a.at('bin');
+      await a.open('/component/data/recycle-bin');
+      const gone = row(a.page, title).first();
+      const back = gone.getByRole('button', { name: '恢复' });
+      await a.shoot([], { row: await a.box(gone, `${title} in the recycle bin`), restore: await a.box(back, '"恢复"') });
+      a.at('binRestored');
+      await back.click();
+      const toast = await a.must(a.page.getByText(/已恢复/), '"已恢复"');
+      await a.page.waitForTimeout(700);
+      await a.shoot([], { toast: await a.box(toast.locator('xpath=ancestor-or-self::*[@data-sonner-toast][1]').or(toast), 'the message') });
+      const list = await as('admin');
+      list.at('leadBack');
+      await list.open('/crm_lead');
+      await list.shoot([], { row: await list.box(row(list.page, lost.company), `${title} back in the list`) });
+      await list.context.close();
+      a.at('audit');
+      await a.open('/component/audit/log');
+      await button(a.page, '写入').first().click();
+      await a.settle();
+      const entry = (what) => a.page.getByRole('row').filter({ hasText: title }).filter({ has: a.page.getByText(what, { exact: true }) }).first();
+      await a.shoot([], { restored: await a.box(entry('恢复'), 'the restore in the log'), deleted: await a.box(entry('删除'), 'the deletion in the log') });
+      await a.context.close();
+    },
+
+    async 'excel-import'() {
+      const s = await as('admin');
+      const { page } = s;
+      const dialog = page.getByRole('dialog').first();
+      const openImport = async () => {
+        await s.open('/crm_lead');
+        await page.getByRole('button', { name: /导入/ }).first().click();
+        await page.waitForTimeout(500);
+        await page.getByRole('menuitem', { name: '导入', exact: true }).click();
+        await s.must(dialog.getByText('导入线索'), 'the import dialog');
+        await page.waitForTimeout(800);
+      };
+      s.at('importOpen');
+      await openImport();
+      await s.shoot([], { dialog: await s.box(dialog, 'the import dialog') });
+      s.at('importMapped');
+      await dialog.locator('input[type=file]').first().setInputFiles({
+        name: sheet.name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: readFileSync(new URL(sheet.file, import.meta.url)),
+      });
+      await s.settle();
+      // A saved mapping for English headers is chosen at first; this sheet has Chinese ones.
+      await dialog.getByText('线索导入（CSV）', { exact: true }).first().click();
+      await page.getByRole('option', { name: /手动映射/ }).click();
+      await s.settle();
+      const matched = await dialog.getByText(/自动匹配 · /).count();
+      if (matched !== sheet.columns) throw new Refusal(5, `${matched} of ${sheet.columns} columns matched by themselves`);
+      await s.shoot([], { dialog: await s.box(dialog, 'the matched columns') });
+      s.at('importChecked');
+      await button(dialog, '下一步').click();
+      await s.settle();
+      await s.must(dialog.getByText(/第 4 行/), 'the error in line 4');
+      const cell = dialog.locator('tbody tr').nth(3).locator('input').nth(2);
+      const line = await s.box(dialog.locator('tbody tr').nth(3), 'line 4');
+      await s.shoot([], { cell: await s.box(cell, 'the empty cell'), line });
+      s.at('importFixed');
+      await cell.fill(sheet.fix);
+      await cell.press('Tab');
+      await dialog.getByText('后台导入').first().click();
+      await page.waitForTimeout(700);
+      const go = dialog.getByRole('button', { name: /^导入 5 行/ });
+      await s.shoot([], { cell: await s.box(cell, 'the corrected cell'), line, go: await s.box(go, '"导入 5 行"') });
+      s.at('importDone');
+      await go.click();
+      await s.must(dialog.getByText('导入完成'), '"导入完成"');
+      await toastGone(page);
+      await s.shoot(['新建 5 条'], { dialog: await s.box(dialog, 'the result') });
+      s.at('importList');
+      await s.open('/crm_lead');
+      const rows = page.locator('tbody').getByRole('row');
+      const five = [];
+      for (const company of sheet.companies) five.push(await s.box(rows.filter({ hasText: company }), `the lead from ${company}`));
+      await s.shoot([], { rows: union(five), count: await s.textBox(s.exact('26 条记录'), '"26 条记录"') });
+      s.at('importHistory');
+      await openImport();
+      await button(dialog, '历史').click();
+      const undo = dialog.getByRole('button', { name: '撤销导入' }).first();
+      await s.shoot([], { undo: await s.box(undo, '"撤销导入"') });
+      s.at('importUndone');
+      page.once('dialog', (question) => question.accept());
+      await undo.click();
+      await s.must(dialog.getByText('已撤销'), '"已撤销"');
+      await toastGone(page);
+      await s.shoot([], { row: await s.box(row(dialog, '已撤销'), 'the undone import') });
+      s.at('importListAfter');
+      await s.open('/crm_lead');
+      await s.shoot([], { count: await s.textBox(s.exact('21 条记录'), '"21 条记录"') });
+      await s.context.close();
     },
 
     async 'lead-form'() {
