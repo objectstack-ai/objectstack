@@ -167,7 +167,7 @@ describe('filtering by a field of the related record', () => {
       await openFilterFields();
       expect(await listed()).toEqual(['Deal', 'Account', 'Lines']);
       fireEvent.click(screen.getByTestId('filter-chip-open-margin'));
-      expect(await screen.findByTestId('condition-panel-r-margin-values')).toHaveTextContent('Margin');
+      await waitFor(() => expect(screen.getByTestId('condition-panel-r-margin-values')).toHaveTextContent('Margin'));
       fireEvent.click(screen.getByTestId('filter-chip-remove-margin'));
       await waitFor(() => expect(stored.mock.calls.at(-1)![0].conditions).toEqual([]));
       expect(screen.queryByTestId('filter-chip-margin')).toBeNull();

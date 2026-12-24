@@ -6757,7 +6757,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * The FILTER builder's candidates, in the order its field list draws them.
    *
    * Membership: every field the user may read, minus the fields the object
-   * marks `hidden: true` — the list `@objectstack/spec` prescribes for the
+   * marks `hidden: true` and those the server cannot filter by, a formula
+   * (objectstack#43834: named here, never offered) — the list `@objectstack/spec` prescribes for the
    * Filter panel. There is no per-view whitelist: the spec retired the list
    * view's `filterableFields` in 18.0 (objectstack#24640, maintainer ruling C)
    * and no key replaces it, so objectui#13118 removed the branch that read it
