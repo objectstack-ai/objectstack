@@ -928,7 +928,7 @@ describe('AutomationApiErrorCode', () => {
 // ==========================================
 
 describe('AutomationApiContracts', () => {
-  it('should define all 10 contract endpoints', () => {
+  it('should define all 11 contract endpoints', () => {
     // 9 -> 8: `listFlows` (`GET /api/v1/automation`) retired with its route
     // (#19543) — flows are listed through `GET /api/v1/meta/flow`.
     // 8 -> 9: `cloneFlow` (`POST /api/v1/automation/:name/clone`) gained its
@@ -939,7 +939,9 @@ describe('AutomationApiContracts', () => {
     // (#38174, Q-g C) — a flow is created on the metadata door, in a package.
     // 9 -> 10: `purgeSyncedRows` (`POST /api/v1/automation/_sync-purge`), the
     // purge of one mapping's synced rows (ADR-0153 D4).
-    expect(Object.keys(AutomationApiContracts)).toHaveLength(10);
+    // 10 -> 11: `runPullJob` (`POST /api/v1/automation/_sync-run`), one pull
+    // job started outside its schedule (ADR-0153 D7).
+    expect(Object.keys(AutomationApiContracts)).toHaveLength(11);
     expect(AutomationApiContracts).toHaveProperty('cloneFlow');
     expect(AutomationApiContracts).toHaveProperty('listRecordUpdateStarts');
   });
@@ -983,6 +985,22 @@ describe('AutomationApiContracts', () => {
 // ==========================================
 // Record Update Starts (#35928)
 // ==========================================
+
+describe('RunPullJob request (ADR-0153 D7)', () => {
+  const accepts = (body: unknown) => AutomationApiModule.RunPullJobRequestSchema.safeParse(body).success;
+
+  it('takes a package and a job, and nothing that says what is pulled or for whom', () => {
+    const job = { package: 'com.example.erp', job: 'orders_hourly' };
+    expect(accepts(job)).toBe(true);
+    expect(accepts({ ...job, package: '_env' })).toBe(true);
+    expect(accepts({ job: 'orders_hourly' })).toBe(false);
+    expect(accepts({ package: 'com.example.erp' })).toBe(false);
+    expect(accepts({ ...job, package: '' })).toBe(false);
+    for (const extra of [{ organization: 'org_b' }, { organizationId: 'org_b' }, { mapping: 'orders_pull' }, { full: true }]) {
+      expect(accepts({ ...job, ...extra })).toBe(false);
+    }
+  });
+});
 
 describe('PurgeSyncedRows request (ADR-0153 D4)', () => {
   const accepts = (body: unknown) => AutomationApiModule.PurgeSyncedRowsRequestSchema.safeParse(body).success;

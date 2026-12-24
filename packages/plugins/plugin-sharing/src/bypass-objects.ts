@@ -12,7 +12,9 @@
  *   sharing model (private or not), the entry removes nothing: the read
  *   filter, the external and guest floors and the by-id write gate answer as
  *   if the entry were absent. An entry naming an object whose schema does not
- *   resolve bypasses nothing either.
+ *   resolve bypasses nothing either. The entry is the operator's explicit
+ *   switch for everyone: it opens the object to external members too, with no
+ *   row rule asked.
  * - **Judged on every call**, against the schema registered at that moment
  *   (`SharingService.bypasses`), so an object registered after the boot (a
  *   package install, a manifest registered on a later request) is judged

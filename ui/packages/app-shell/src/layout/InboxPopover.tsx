@@ -149,7 +149,7 @@ const TAB_PANEL_CLASS = 'm-0 flex min-h-0 flex-1 flex-col';
  * shown below `md`.
  */
 const MARK_READ_ICON_CLASS =
-  'shrink-0 self-center mr-2 inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-accent transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 max-md:h-11 max-md:w-11';
+  'shrink-0 self-center me-2 inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-accent transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 max-md:h-11 max-md:w-11';
 
 export interface InboxPopoverProps {
   notifications: InboxNotification[];
@@ -685,7 +685,7 @@ export function InboxPopover({
               {unreadTopics > 0 && (
                 <span
                   key={`notif-${unreadTopics}`}
-                  className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
+                  className="ms-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
                 >
                   {unreadTopics > 9 ? '9+' : unreadTopics}
                 </span>
@@ -697,7 +697,7 @@ export function InboxPopover({
               {pendingApprovalsCount > 0 && (
                 <span
                   key={`appr-${pendingApprovalsCount}`}
-                  className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
+                  className="ms-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
                 >
                   {pendingApprovalsCount > 9 ? '9+' : pendingApprovalsCount}
                 </span>
@@ -727,7 +727,7 @@ export function InboxPopover({
               >
                 {t('notifications.filterUnread', { defaultValue: 'Unread' })}
                 {unreadTopics > 0 && (
-                  <span className="ml-1 text-xs opacity-70">{unreadTopics}</span>
+                  <span className="ms-1 text-xs opacity-70">{unreadTopics}</span>
                 )}
               </button>
               <button
@@ -822,7 +822,7 @@ export function InboxPopover({
                                 <div className="text-xs text-muted-foreground mt-1">
                                   {timeAgo(group.latestCreatedAt, displayLocale)}
                                   {group.unreadCount > 0 && (
-                                    <span className="ml-1">
+                                    <span className="ms-1 [unicode-bidi:isolate]">
                                       ·{' '}
                                       {t('notifications.groupUnread', {
                                         defaultValue: '{{count}} unread',
@@ -833,7 +833,7 @@ export function InboxPopover({
                                 </div>
                               </div>
                               <ChevronRight
-                                className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}
+                                className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${isExpanded ? 'rotate-90' : 'rtl:rotate-180'}`}
                                 aria-hidden
                               />
                             </div>

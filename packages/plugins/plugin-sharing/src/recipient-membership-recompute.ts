@@ -44,7 +44,9 @@
  * in the other keeps the rule's grants.
  *
  * A position also stops or starts conferring access with no membership row
- * written, when the activation ledger switches it: `position-switch-recompute.ts`.
+ * written, when the activation ledger switches it: `position-switch-recompute.ts`,
+ * and when an assignment's `valid_from` or `valid_until` passes:
+ * `passed-date-recompute.ts`.
  *
  * ## Cost: scoped to one user and to the rules that name the recipient
  *
@@ -235,7 +237,7 @@ export function writeCanChangeHolders(source: RecipientMembershipSource, event: 
  * — again "cannot tell" never reads as "not affected".
  */
 export function ruleReadsRowsOf(
-  source: RecipientMembershipSource,
+  source: Pick<RecipientMembershipSource, 'organizationScoped'>,
   rule: Pick<SharingRuleRow, 'organization_id'>,
   orgs: ReadonlySet<string | null> | null,
 ): boolean {

@@ -263,6 +263,12 @@ themselves, with two exceptions the install performs once, at the install:
   fills it; `os package install` prints each one with its hint. A version that changes no stored computed field, an install that is
   refused, and a fresh install whose tables are new write no row and report
   nothing.
+- **Agents that will not run here are named.** When the package carries agents
+  and this deployment has no AI service (the open edition has none), the install
+  still succeeds. The server log names each agent that will not run, and the
+  answer's `advisories` carries `agent-without-ai-service`, which
+  `os package install` prints. Every boot of such a deployment logs one line
+  naming the agents it holds.
 
 So turning a `formula` field into a stored one is safe to ship in a package
 version: the rows a tenant already holds read the computed value as soon as the

@@ -133,13 +133,13 @@ export function ListDraftActions({
       <DropdownMenuSeparator />
       {onSaveToView ? (
         <DropdownMenuItem onSelect={() => onSaveToView()} data-testid="list-draft-save-to-view">
-          <Save className="mr-2 h-4 w-4" aria-hidden="true" />
+          <Save className="me-2 h-4 w-4" aria-hidden="true" />
           {stagesToView ? t('console.objectView.draft.stageToView') : t('console.objectView.draft.saveToView')}
         </DropdownMenuItem>
       ) : null}
       {onSaveAsMyView ? (
         <DropdownMenuItem onSelect={() => onSaveAsMyView()} data-testid="list-draft-save-as">
-          <CopyPlus className="mr-2 h-4 w-4" aria-hidden="true" />
+          <CopyPlus className="me-2 h-4 w-4" aria-hidden="true" />
           {t('console.objectView.draft.saveAsMyView')}
         </DropdownMenuItem>
       ) : null}
@@ -195,7 +195,7 @@ export function ListDraftActions({
             {saveItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onDiscard()} data-testid="list-draft-compact-discard">
-              <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />
+              <RotateCcw className="me-2 h-4 w-4" aria-hidden="true" />
               {discardLabel}
             </DropdownMenuItem>
           </DropdownMenuContent>
