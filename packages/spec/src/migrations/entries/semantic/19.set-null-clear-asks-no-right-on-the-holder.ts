@@ -14,15 +14,16 @@ export const entry: SemanticMigration = {
   replacement:
     'Nothing to rewrite where an emptied link is right. Where a reference must stop the delete, write '
     + 'deleteBehavior: \'restrict\' on the field: the delete is then refused for everyone while a record points at it '
-    + '(409 DELETE_RESTRICTED). Where a stored record may lose its link only in some states, write a validation rule or '
-    + 'a row-level check: both still refuse the delete',
+    + '(409 DELETE_RESTRICTED). Where a stored record may lose its link only in some states, write a validation '
+    + 'rule on it: it judges every writer and still refuses the delete. A row-level check does so only when the '
+    + 'person who deletes is one it applies to',
   reason:
     'Deleting a record empties the set_null links that point at it. That asked the deleting person for their own rights '
     + 'on each record that held such a link, so whether a delete went through depended on records the person could not '
     + 'see. The delete is now the only right asked: object and field permissions, a required capability, record '
     + 'sharing, edit access to the parent document and the row scope of a policy\'s using are not asked for the emptied '
-    + 'link. A required link, a validation rule, a declared check, an app hook, an approval that locks the record and '
-    + 'the organization wall still refuse it. cascade is unchanged.',
+    + 'link. A required link, a validation rule, an app hook, an approval that locks the record, the organization '
+    + 'wall and a declared check that applies to the person who deletes still refuse it. cascade is unchanged.',
   acceptanceCriteria:
     'List the lookup, tree and user fields with set_null or with no deleteBehavior. For each, confirm that a person who '
     + 'may delete the referenced record may leave the record that points at it without its link. Write restrict on those '

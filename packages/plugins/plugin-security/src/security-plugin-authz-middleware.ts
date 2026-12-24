@@ -1614,6 +1614,7 @@ export function registerAuthzMiddleware(
     // delegator's. Read as the platform, because the person may not be able to
     // read the holder at all, and where the write runs: inside the transaction
     // it carries. The new image meets the wall at step 3.7 as on any update.
+    // Asked of every principal: a guest carries no user id and has a wall too.
     const readHolderAsPlatform = async (walls: Record<string, unknown>[]): Promise<Record<string, unknown> | null> => {
       const transaction = opCtx.context?.transaction;
       const row = await this.ql.findOne(opCtx.object, {
@@ -1622,7 +1623,7 @@ export function registerAuthzMiddleware(
       });
       return row ?? null;
     };
-    if (engineReferentialWrite && !!opCtx.context?.userId && this.ql) {
+    if (engineReferentialWrite && this.ql) {
       const layer0s = [
         (await this.computeTenantLayer0Only(async () => permissionSets, opCtx.object, opCtx.operation, opCtx.context)).layer0,
         delegatorSets

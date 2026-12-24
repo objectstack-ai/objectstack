@@ -214,6 +214,50 @@ describe('a write a hook makes during the clearing gains nothing', () => {
   });
 });
 
+describe('a field the holder\'s own hook sets on the clear is the app\'s, as on every update', () => {
+  const NOTE_LOCKED = { 'rcr_holder.note': { readable: true, editable: false } };
+  const held = async (set: object, note: string) => {
+    const h = await boot([{ ...grants({ rcr_target: FULL, rcr_vault: READ }), ...set } as PermissionSet]);
+    const t = await h.seed('rcr_target', {});
+    const holder = await h.seed('rcr_holder', { target: t.id, note: 'as it was', owner_id: OTHER });
+    const vault = await h.seed('rcr_vault', { note: 'as it was', owner_id: OTHER });
+    let nested: any;
+    h.onHolder(async (c) => {
+      c.input.data.note = note;
+      nested = await c.api.object('rcr_vault').update({ id: vault.id, note: 'rewritten' }).then(() => null, (e: any) => e);
+    });
+    const err = await h.delete(t.id, person);
+    return { t, err, nested, holder: await h.row('rcr_holder', holder.id), vault: await h.row('rcr_vault', vault.id) };
+  };
+  const objects = (holder?: object) => grants({ rcr_target: FULL, rcr_vault: READ, ...(holder ? { rcr_holder: holder } : {}) });
+
+  it.each([
+    ['holds nothing on the holder', objects()],
+    ['may only read the holder', objects(READ)],
+    ['may only read the holder, and the field is locked', { ...objects(READ), fields: NOTE_LOCKED }],
+  ])('the person %s: the hook\'s field is stored, and the hook\'s own update of another record is the person\'s', async (_label, set) => {
+    const r = await held(set, 'by the app');
+    expect(r.err).toBe(null);
+    expect(r.holder).toMatchObject({ target: null, note: 'by the app' });
+    expect(r.nested).toMatchObject({ code: 'PERMISSION_DENIED', details: { object: 'rcr_vault', operation: 'update' } });
+    expect(r.vault.note).toBe('as it was');
+  });
+
+  it.each([
+    ['nothing on the holder', objects()],
+    ['read on the holder', objects(READ)],
+  ])('a declared `check` judges the row as it is stored, the hook\'s field included (%s)', async (_label, set) => {
+    const checked = {
+      ...set,
+      rowLevelSecurity: [{ name: 'rcr_not_sealed', object: 'rcr_holder', operation: 'update', check: "note != 'sealed'" }],
+    };
+    expect(await held(checked, 'by the app')).toMatchObject({ err: null, holder: { target: null, note: 'by the app' } });
+    const refused = await held(checked, 'sealed');
+    expect(refused.err).toMatchObject({ code: 'PERMISSION_DENIED', details: { object: 'rcr_holder' } });
+    expect(refused.holder).toMatchObject({ target: refused.t.id, note: 'as it was' });
+  });
+});
+
 describe('a field that stands beside the link is the person\'s write', () => {
   // A middleware in front of the authorization adds a field to the clear.
   const widened = async (holder: object, fields?: Record<string, unknown>) => {

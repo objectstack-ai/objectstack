@@ -725,7 +725,10 @@ describe('#12597, ruling 8033782226 — the referential FK clear asks for no rig
     expect(h.stores.get('os_ehr_doc_line')?.get(l.id)?.product ?? null).toBe(null);
   });
 
-  it('the organization wall holds: a holder of another organization refuses the clear, and the delete with it', async () => {
+  it.each([
+    ['the person', { userId: 'u_lead', permissions: [] }],
+    ['a guest, who carries no user id', { principalKind: 'guest', permissions: [LINE_LEAD.name] }],
+  ])('the organization wall holds for %s: a holder of another organization refuses the clear, and the delete with it', async (_label, principal) => {
     const walled = {
       'org-scoping': { name: 'com.objectstack.org-scoping' },
       tenancy: { posture: 'isolated' },
@@ -734,7 +737,7 @@ describe('#12597, ruling 8033782226 — the referential FK clear asks for no rig
       const h = await boot([LINE_LEAD], [], walled);
       const p = await h.seed('os_ehr_product', { name: 'Widget', organization_id: 'org-1' });
       const a = await h.seed('os_ehr_andon_record', { product: p.id, organization_id: organization });
-      const err = await h.deleteAs('os_ehr_product', p.id, { ...h.caller(), organizationId: 'org-1' });
+      const err = await h.deleteAs('os_ehr_product', p.id, { tenantId: 'org-1', organizationId: 'org-1', positions: [], ...principal });
       return { err, holder: h.stores.get('os_ehr_andon_record')?.get(a.id), id: a.id, product: p.id };
     };
     const own = await clear('org-1');

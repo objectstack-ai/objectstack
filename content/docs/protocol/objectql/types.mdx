@@ -759,8 +759,9 @@ const opportunities = await engine.find('opportunity', {
 > on the same terms.
 >
 > What judges the record itself still refuses the delete, and nothing moves: a `required`
-> link, a validation rule, a policy's declared `check`, an app hook, an approval that locks
-> the record, and the organization wall. `cascade` deletes whole records and keeps asking for
+> link, a validation rule, an app hook, an approval that locks the record, the organization
+> wall, and a declared `check` of a policy that applies to the person who deletes, as on every
+> write. For a rule that must hold whoever deletes, write a validation rule. `cascade` deletes whole records and keeps asking for
 > the person's right to delete each of them. An author who wants the reference to stop the
 > delete writes `restrict`.
 >

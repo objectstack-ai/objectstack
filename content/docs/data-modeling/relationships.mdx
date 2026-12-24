@@ -112,7 +112,7 @@ point at it:
 
 `set_null` asks the person who deletes for no right on the records that hold the link, not even to see
 them: the delete is what they are allowed to do, and the emptied link is the consequence you declared.
-Only that field changes. The same person's restore from the recycle bin puts the link back, and the
+Only that field changes. A restore from the recycle bin puts the link back on the same terms, and the
 audit log says who deleted and what the link held. If a record must keep its link, declare
 `deleteBehavior: 'restrict'`, which refuses the delete for everyone. See
 [what still refuses the delete](/docs/protocol/objectql/types#lookup).
