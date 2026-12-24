@@ -46,23 +46,51 @@ export function validateObjectNamespacePrefix(
   return null;
 }
 
+/** The longest namespace {@link NAMESPACE_PATTERN} admits. */
+const DERIVED_NAMESPACE_MAX_LENGTH = 20;
+
+/**
+ * `text` within {@link DERIVED_NAMESPACE_MAX_LENGTH} characters: unchanged when
+ * it fits or when the limit falls at the end of a word, else cut back to the
+ * last whole word. When what is left is no legal namespace (one long word, or a
+ * first word of one letter) the plain cut stands.
+ *
+ * The answer is always a prefix of the plain cut that ends where an underscore
+ * follows, so an object named under the plain cut also carries the prefix of
+ * the shorter one.
+ */
+function cutAtWordEnd(text: string): string {
+  const cut = text.slice(0, DERIVED_NAMESPACE_MAX_LENGTH);
+  if (cut === text) return cut;
+  if (text[DERIVED_NAMESPACE_MAX_LENGTH] === '_' && !cut.endsWith('_')) return cut;
+  const words = cut.replace(/_+[^_]*$/, '');
+  return NAMESPACE_PATTERN.test(words) ? words : cut;
+}
+
 /**
  * Derive a default namespace from a package id when the manifest declares none.
  *
  * Uses the last dot-segment of the id (`com.example.leave` → `leave`),
- * lowercased and sanitized to the namespace charset. Returns `null` when
+ * lowercased and sanitized to the namespace charset. A segment longer than the
+ * namespace's {@link DERIVED_NAMESPACE_MAX_LENGTH} characters is cut at the end
+ * of a word: the namespace prefixes every object name of the package for good,
+ * so a word cut in half would read as a typo in all of them
+ * (`qa1224-ceshi-yingyong` → `qa1224_ceshi`). Only a segment whose leading
+ * words leave no legal namespace is cut inside a word. Returns `null` when
  * nothing valid can be derived (caller then leaves the namespace unset rather
  * than inventing a bad one). This only supplies a DEFAULT for packages that
- * omit `namespace`; an explicitly declared namespace always wins.
+ * omit `namespace`; an explicitly declared namespace always wins, and so does
+ * the namespace an installed package already holds: a caller judging an
+ * installed package reads the stored one first and never re-derives over it.
  */
 export function deriveNamespaceFromPackageId(packageId: string | undefined): string | null {
   if (!packageId) return null;
   const seg = packageId.split('.').pop() ?? packageId;
-  const ns = seg
+  const full = seg
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, '_') // non-charset → underscore
-    .replace(/^[^a-z]+/, '') // must start with a letter
-    .slice(0, 20);
+    .replace(/^[^a-z]+/, ''); // must start with a letter
+  const ns = cutAtWordEnd(full);
   return NAMESPACE_PATTERN.test(ns) ? ns : null;
 }
 

@@ -246,3 +246,51 @@ describe('[#19417] duplicatePackage derives its namespace with the spec helper',
         expect(installed).toHaveLength(0);
     });
 });
+
+describe('[#44771] installPackage settles a namespace the manifest does not declare', () => {
+    const id = 'com.example.qa1224-ceshi-yingyong';
+    /** The install door over a registry that keeps what it installed. */
+    function makeStoringImpl(stored?: Record<string, unknown>) {
+        const rows = new Map<string, { manifest: any }>();
+        if (stored) rows.set(id, { manifest: { id, name: 'X', type: 'app', version: '1.0.0', ...stored } });
+        const engine = {
+            registry: {
+                getPackage: (key: string) => rows.get(key),
+                installPackage: (manifest: any) => {
+                    const row = { manifest, status: 'installed', enabled: true };
+                    rows.set(manifest.id, row);
+                    return row;
+                },
+            },
+            find: async () => [],
+        };
+        const publish = vi.fn(async (_row: any) => ({ success: true }));
+        const services = new Map<string, any>([['package', { publish }]]);
+        const impl = new ObjectStackProtocolImplementation(engine as never, () => services);
+        const install = async (extra: Record<string, unknown> = {}) => {
+            await (impl as any).installPackage({ manifest: { id, name: 'X', type: 'app', version: '1.1.0', ...extra } });
+            return rows.get(id)!.manifest;
+        };
+        return { install, publish };
+    }
+
+    it('a new package takes the namespace derived from its id, cut at a word', async () => {
+        const { install } = makeStoringImpl();
+        expect((await install()).namespace).toBe('qa1224_ceshi');
+    });
+
+    it('an install over a package keeps the namespace that package holds', async () => {
+        // The namespace the 20-character cut gave this id before it ended on a word.
+        const { install, publish } = makeStoringImpl({ namespace: 'qa1224_ceshi_yingyon' });
+        const manifest = await install();
+        expect(manifest.version).toBe('1.1.0');
+        expect(manifest.namespace).toBe('qa1224_ceshi_yingyon');
+        // The durable row carries the same namespace, so a restart keeps it too.
+        expect(JSON.stringify(publish.mock.calls[0])).toContain('"namespace":"qa1224_ceshi_yingyon"');
+    });
+
+    it('a declared namespace still wins over the one the package holds', async () => {
+        const { install } = makeStoringImpl({ namespace: 'qa1224_ceshi_yingyon' });
+        expect((await install({ namespace: 'qa_app' })).namespace).toBe('qa_app');
+    });
+});
