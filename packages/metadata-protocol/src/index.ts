@@ -54,6 +54,9 @@ export { SDUI_MANIFEST_SERVICE } from './runtime-authoring-gate.js';
 // the permission-set adjustment door (`@objectstack/runtime`), which refuses a changed hierarchy depth on a
 // runtime that cannot enforce it with the same words the publish gate uses.
 export { HIERARCHY_SCOPE_CAPABILITY_REQUIRED, HIERARCHY_SCOPE_RESOLVER_SERVICE, hierarchyScopeUnenforcedSentence } from './runtime-authoring-gate.js';
+// [ADR-0015 §10] The external-object scope rule and the posture it is judged by, exported for the package
+// install door (`@objectstack/cloud-connection`), which refuses what the publish gate refuses, in its words.
+export { bootTenancyPostureOf, findExternalObjectScopeGaps } from './external-object-scope-gaps.js';
 // [#6710] The declared authoring channel — the explicit expression of ADR-0005's
 // "package author's own bootstrap channel", replacing the `environmentId ===
 // undefined` proxy the #4463 gate used to key its activation off.
