@@ -41,8 +41,8 @@ This page is the architecture. Where the project is headed and what comes first
    waits, screens, and notifications are modeled as Flow nodes. State machines
    model strict lifecycles.
 7. **The console is a consumer, not the source of truth.** The framework serves
-   the published ObjectUI console bundle; source UI work happens in sibling repo
-   `../objectui`.
+   the built ObjectUI console bundle; its source lives in this repository under
+   `ui/`.
 
 ---
 
@@ -53,11 +53,12 @@ This framework repo owns:
 - protocol schemas in `packages/spec`
 - kernel/runtime/bootstrap in `packages/core` and `packages/runtime`
 - REST, ObjectQL, metadata, services, plugins, adapters, CLI, examples, docs
-- bundled console integration in `packages/console`
+- the ObjectUI packages and the Console source in `ui/`, and the bundled console
+  integration in `packages/console`
 - docs site in `apps/docs` and account app in `packages/apps/account`
 
-Cloud control-plane distribution, public SaaS operations, and ObjectUI source
-development live outside this repo.
+Cloud control-plane distribution and public SaaS operations live outside this
+repo.
 
 ---
 

@@ -460,7 +460,7 @@ metadata it names.
 
 ## Framework Adapters
 
-The open edition ships the **Hono** adapter, supported on Node.js. For another framework, build a thin adapter on the public `HttpDispatcher` API (the previous Express/Fastify/Next/Nest/Nuxt/SvelteKit adapters were ~50-line wrappers and can be vendored out-of-tree).
+The Community edition ships the **Hono** adapter, supported on Node.js. For another framework, build a thin adapter on the public `HttpDispatcher` API (the previous Express/Fastify/Next/Nest/Nuxt/SvelteKit adapters were ~50-line wrappers and can be vendored out-of-tree).
 
 ### @objectstack/hono
 
@@ -527,7 +527,7 @@ The snippets below illustrate which **runtime** packages you typically reach for
 import { ObjectKernel, DriverPlugin } from '@objectstack/runtime';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
-// Open edition: AI is exposed via @objectstack/mcp (BYO-AI), not an in-process plugin.
+// Community edition: AI is exposed via @objectstack/mcp (BYO-AI), not an in-process plugin.
 
 const kernel = new ObjectKernel();
 await kernel.use(new ObjectQLPlugin());
