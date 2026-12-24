@@ -1289,17 +1289,29 @@ describe('import route — a declared part of a compound field (#20149)', () => 
     }
   });
 
-  it('[#44370] a part is no match key: refused before any row', async () => {
-    for (const dryRun of [true, false]) {
-      const res = await importContact({
-        mapping: { ID: 'id', Name: 'full_name', Street: 'mailing_address.street' },
-        dryRun, writeMode: 'upsert', matchFields: ['mailing_address.street'],
-      });
-      expect(res._status).toBe(400);
-      expect(res._json).toMatchObject({ code: 'INVALID_REQUEST' });
-      expect(res._json.error).toContain('matchFields names "mailing_address.street", a part of the field "mailing_address"');
+  it('[#44370] a part is no match key: refused before any row, with a saved mapping and without one', async () => {
+    engine.registry.registerItem('mapping', {
+      name: 'contact_by_street', targetObject: 'contact', sourceFormat: 'csv', mode: 'upsert', upsertKey: ['mailing_address.street'],
+      fieldMapping: [{ source: 'ID', target: 'id' }, { source: 'Street', target: 'mailing_address.street' }],
+    } as any, 'name');
+    const byStreet = { writeMode: 'upsert', matchFields: ['mailing_address.street'] };
+    for (const [body, keyedBy] of [
+      [{ mapping: { ID: 'id', Name: 'full_name', Street: 'mailing_address.street' }, ...byStreet }, 'matchFields'],
+      [{ mapping: { ID: 'id', Name: 'full_name' }, ...byStreet, matchFields: [['id'], ['mailing_address.street']] }, 'matchFields'],
+      [{ mappingName: 'contact_address_feed', ...byStreet }, 'matchFields'],
+      [{ mappingName: 'contact_by_street' }, 'Mapping "contact_by_street" upsertKey'],
+    ] as const) {
+      for (const dryRun of [true, false]) {
+        const res = await importContact({ ...body, dryRun });
+        expect(res._status).toBe(400);
+        expect(res._json).toMatchObject({ code: 'INVALID_REQUEST' });
+        expect(res._json.error).toContain(`${keyedBy} names "mailing_address.street", a part of the field "mailing_address"`);
+      }
     }
     expect(await engine.find('contact', { where: {} })).toHaveLength(0);
+    // CONTROL: the same mapping, matched by a field of its own, or inserting.
+    expect((await importContact({ mappingName: 'contact_by_street', matchFields: ['id'] }))._json).toMatchObject({ created: 3, errors: 0 });
+    expect((await importContact({ mappingName: 'contact_by_street', matchFields: ['id'] }))._json).toMatchObject({ updated: 3, errors: 0 });
   });
 
   it('[#44370] refuses parts of one field with a different applyOn; with the same one the address is create-only', async () => {
