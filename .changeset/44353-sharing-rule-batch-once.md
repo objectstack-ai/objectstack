@@ -14,3 +14,6 @@ Nothing changes where a rule reads the total, a calculated field, `updated_at` o
 What an app can notice: an app's own hook on the parent that sets a field a sharing rule reads, from the total (it names another approver above an amount, say), now ends the user's access when the batch ends. The remaining lines of that one request are saved; before, they were refused.
 
 For plugins: `registerHook` takes an optional `accessReads`, a function that answers the filters and field names the hook decides record access by. A hook on a named object that does not give it counts as deciding by everything, as before. Next to a sharing rule that now includes a `beforeUpdate` hook, since it may set a field the rule reads.
+
+Clause-②: yes (widening)
+Metadata-protocol: none

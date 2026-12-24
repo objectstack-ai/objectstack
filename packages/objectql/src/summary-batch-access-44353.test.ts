@@ -74,7 +74,10 @@ describe('[#44353] a read of the record shares beside a pending roll-up', () => 
     ['a formula', [{ label: 'x' }], 3],
     ['who changed the record', [{ updated_by: 'u1' }], 3],
     ['when it was changed', [{ updated_at: { $gt: 1 } }], 3],
+    ['the hidden search column', [{ __search: 'x' }], 3],
     ['anything', undefined, 3],
+    ['an answer that is not a list', { region: 'north' } as never, 3],
+    ['an answer that is a bare name', 'region' as never, 3],
   ])('a hook that decides by %s', async (_name, reads, writes) => {
     const { engine, batch } = await rig();
     engine.registerHook('afterUpdate', noop, { object: 'inv', accessReads: () => reads });
@@ -111,7 +114,7 @@ describe('[#44353] a read of the record shares beside a pending roll-up', () => 
   });
 
   it('the hook is asked once per scope, and again after a sharing rule is written', async () => {
-    const { engine, batch } = await rig();
+    const { engine, batch, shares } = await rig();
     let asked = 0;
     let reads: Reads = [{ region: 'north' }];
     engine.registerHook('afterUpdate', noop, {
@@ -125,6 +128,16 @@ describe('[#44353] a read of the record shares beside a pending roll-up', () => 
     const writes = await batch(async () => { if (rules++ === 1) { reads = ['total']; await engine.insert('sys_sharing_rule', { name: 'r' }); } });
     // Lines 1 and 2 are pending when the rule changes; the next check runs them, and line 3 is the end's.
     expect([writes, asked]).toEqual([2, 2]);
+    // A raw command may write a rule, and its text is not read: the hook is asked again at the next check.
+    reads = [{ region: 'north' }];
+    asked = 0;
+    let step = 0;
+    await batch(async () => {
+      if (step === 1) { reads = ['total']; await engine.execute('UPDATE sys_sharing_rule SET active = 1', { object: 'inv' }); }
+      if (step === 2) await shares();
+      step += 1;
+    });
+    expect(asked).toBe(2);
   });
 
   it('outside a transaction every hook decides by anything: one that waits for the commit does not wait', async () => {

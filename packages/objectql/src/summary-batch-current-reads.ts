@@ -63,7 +63,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
-import { isFixedReadLeaf } from '@objectstack/spec/data';
+import { isFixedReadLeaf, SEARCH_COMPANION_FIELD } from '@objectstack/spec/data';
 import type { SummaryDescriptor } from './summary-aggregate.js';
 import { convertedFields } from './summary-computed-values.js';
 import { hookMatchesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
@@ -199,16 +199,16 @@ function withComputed(fields: ReadonlySet<string>, declared: ReturnType<RollUpRe
  *
  * An app's own hook (`meta`) is not asked for either: when it moves, from the
  * total, a field a sharing rule reads, the grant follows when the batch ends,
- * and the lines still to come in that one batch are saved. To judge each line
- * on it instead, count the entries with `meta` here, `hookMatchesObject` for
- * them: they say nothing, so every such object recomputes per line.
+ * and the lines still to come in that one batch are saved. The maintainer
+ * ruled that on #44353 (record 8033600154); a rule that reads the total itself
+ * is still judged after every line.
  */
 function countsForAccess(entry: HookEntry, holder: string): boolean {
   return !entry.meta && hooksItsOwn(entry, holder);
 }
 
-/** What the write of a recompute stamps, beside the roll-ups and what is calculated from them. */
-const STAMPED = ['updated_at', 'updated_by'] as const;
+/** What the write of a recompute stamps, beside the roll-ups and what is calculated from them. The search companion follows a display field that is. */
+const STAMPED = ['updated_at', 'updated_by', SEARCH_COMPANION_FIELD] as const;
 
 /**
  * [#44353] Could the recompute of `holder`, whose write moves `moved`, change

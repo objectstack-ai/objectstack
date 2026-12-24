@@ -507,8 +507,12 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              *
              * Asked inside {@link deferSummaryRecompute} with `readsCurrent`,
              * at most once per scope and again after a sharing rule is
-             * written, outside the scope and in its transaction. Absent, or
-             * when it throws: the hook counts as deciding by everything.
+             * written or a raw command is run, outside the scope and in its
+             * transaction. Absent, when it throws, or when the answer is not a
+             * list: the hook counts as deciding by everything. So does every
+             * hook in a scope opened outside a transaction, whatever it would
+             * answer; none is asked there. A hook on every object is neither
+             * asked nor counted.
              * Give it on every registration whose handler sets a field such a
              * filter reads, `beforeUpdate` included.
              *
@@ -834,9 +838,14 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      *   does not count), and a raw `execute`;
      * - a read of the record shares, or one a sharing scope narrows (the
      *   caller's own, or that of a `controlled_by_parent` detail's master),
-     *   when a hook registered in code for the roll-up's object may grant
-     *   them from it. An object with a sharing rule has such a hook, so its
-     *   children written by a caller the scope applies to recompute per row;
+     *   when the recompute could move them: when an `afterUpdate` hook
+     *   registered in code for the roll-up's object does not say what it
+     *   decides access by (`accessReads` of {@link registerHook}), or names
+     *   something the recompute writes: a roll-up, a computed field, a home
+     *   amount or its rate, `updated_at`, `updated_by` or the search companion
+     *   column. A `beforeUpdate` hook that does not say counts too, beside one
+     *   that decides by some field. So the children of an object whose sharing
+     *   rules read none of these still recompute once;
      * - a write whose declared `after*` hook could read one, or whose row has
      *   a formula reading one through a reference.
      *

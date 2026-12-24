@@ -596,9 +596,9 @@ A `POST /api/v1/batch` request, which can write a parent and its children
 together, is different: a hook in it reads the summary the earlier operations
 leave, and each parent is still recomputed once for a run of children that
 nothing reads in between. A sharing rule on the parent is read for every user
-whom sharing limits, so its criteria decide how often that is. When every rule
-of the object compares fields of the record that are not calculated, or shares
-with the users a field names, the parent is recomputed once. It is recomputed
+whom sharing limits, so its criteria decide how often that is. When every field
+the rules of the object compare, or take their users from, is a field of the
+record that is not calculated, the parent is recomputed once. It is recomputed
 after each child, and a child after the one that ended the user's access is
 refused, when a rule reads a summary, a calculated field, `updated_at` or
 `updated_by`, a field of a related record or a date, when its criteria cannot

@@ -123,7 +123,8 @@ export interface SummaryBatchScope {
   /**
    * [#44353] What each hook on an object that holds a pending roll-up said its
    * effect on access depends on ({@link HookEntry.accessReads}), asked once per
-   * scope. Forgotten when a sharing rule is written.
+   * scope. Forgotten when a sharing rule is written, and before a raw command,
+   * which may write one.
    */
   accessReads: Map<() => unknown, Promise<HookAccessReads>>;
   /** [#44239] The early run in progress: a second reader waits for it, never reads beside it. */
@@ -327,8 +328,8 @@ const SHARING_RULES = 'sys_sharing_rule';
 /**
  * [#44353] {@link HookEntry.accessReads}, asked once per scope: outside it, so
  * the reads the hook makes to answer run nothing that is pending, and in its
- * transaction, so they see what the batch wrote. A hook that fails to answer
- * counts as deciding by anything. So does every hook of a scope outside a
+ * transaction, so they see what the batch wrote. A hook that fails to answer,
+ * or answers no list, counts as deciding by anything. So does every hook of a scope outside a
  * transaction: one that says it waits for the commit has none to wait for.
  */
 async function accessReadsOf(host: Pick<SummariesAndExpansionHost, 'logger' | 'summaryBatchStore'>, scope: SummaryBatchScope, entry: HookEntry): Promise<HookAccessReads> {
@@ -336,7 +337,7 @@ async function accessReadsOf(host: Pick<SummariesAndExpansionHost, 'logger' | 's
   if (!ask || scope.transaction === undefined) return undefined;
   let answer = scope.accessReads.get(ask);
   if (!answer) {
-    answer = host.summaryBatchStore.run(undefined as never, async () => await ask()).catch((error) => {
+    answer = host.summaryBatchStore.run(undefined as never, async () => await ask()).then((said) => (Array.isArray(said) ? said : undefined)).catch((error) => {
       host.logger.warn('A hook could not say what its effect on record access depends on, so the batch recomputes per line', { packageId: entry.packageId, error: (error as any)?.message });
       return undefined;
     });
@@ -987,6 +988,7 @@ export class SummariesAndExpansionFacet {
       beforeRawCommand: async () => {
         await settleEarly(this, scope, () => scope.readsCurrent || pendingConverts(this, scope));
         endConversions(scope);
+        scope.accessReads.clear();
       },
       rowConverted: (object, id, image, filled, execCtx) => {
         if (scope.closed || id === undefined || id === null || writeTransactionOf(this, execCtx) !== scope.transaction) return;
