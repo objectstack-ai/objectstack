@@ -146,11 +146,16 @@ const SEAM_CALLS = new Set([
   'referenceCarrierOf',
   'referenceTargetOf',
   'resolveTenantFieldName',
+  'summaryRelationOf',
 ]);
 
 const VOCABULARY = 'names the column in a name vocabulary; it reads no row';
 const SYNC_ROUTE = 'routes a federated object to the DDL-free binding; it reads no row';
 const PLATFORM_ROW = 'stamps a row of a platform table the engine itself writes';
+const UNNAMED_ROLL_UP =
+  "infers the foreign key of a roll-up an author declared with no relationshipField, from the child's links to the " +
+  'parent. It answers an injected anchor only for a roll-up on sys_organization, sys_business_unit or sys_user over ' +
+  'a child with no link of its own to it, which the publish check warns about';
 const VALIDATION_RULE = "a validation rule's own relation path, which the author wrote";
 const VALIDATION_FORMULA = "a validation rule's or a formula field's own relation path, which the author wrote";
 
@@ -430,12 +435,13 @@ const READERS: Record<string, Row> = {
   // [#44353] The stamps a recompute writes, held against what a grant depends on.
   'summary-batch-current-reads.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'summary-batch-current-reads.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
-  'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
+  'engine-summaries-and-expansion.ts#buildSummaryIndex :: summaryRelationOf()': {
     disposition: 'author-declared',
-    why:
-      "infers the foreign key of a roll-up an author declared, from the child's first relation to the " +
-      'parent. Injected anchors point only at sys_organization, sys_business_unit and sys_user, so it can ' +
-      'meet one only for a roll-up declared on one of those over a federated child with no relationshipField',
+    why: UNNAMED_ROLL_UP,
+  },
+  'record-currency-aggregate-door.ts#rollupRelationOf :: summaryRelationOf()': {
+    disposition: 'author-declared',
+    why: UNNAMED_ROLL_UP,
   },
   'lifecycle/lifecycle-service.ts#reapObject :: created_at': {
     disposition: 'policy-subject',

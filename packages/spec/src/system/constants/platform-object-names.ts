@@ -153,6 +153,7 @@ const OBJECTS_BY_PACKAGE = {
     'sys_share_link',
     'sys_sharing_rule',
     'sys_sharing_rule_backfill',
+    'sys_sharing_rule_pass',
   ],
   /** `@objectstack/plugin-webhooks` — outbound webhook registrations. */
   'plugin-webhooks': ['sys_webhook'],

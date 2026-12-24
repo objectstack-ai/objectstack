@@ -20,7 +20,7 @@ caller would be admitted — can attach to it, detach from it and re-point an
 attachment to it. Enforcement is layered, and every gate is fail-closed.
 
 `Field.file` / `Field.image` are a **separate** path — those store an opaque
-`sys_file` id in the record's own column (ADR-0104 D3; the
+`sys_file` id in the record's own column (the
 `{ id, name, size, mimeType, url }` shape is derived at read time, never
 stored) and never create a `sys_attachment` row, so nothing on this page
 applies to them.
@@ -71,7 +71,7 @@ override only takes bits away. A set left granting nothing joins no baseline,
 and an override that matched no contributed set by the end of boot is logged
 at `warn` naming it, so a renamed set or object does not pass unnoticed.
 
-The set carries **no edit and no delete** (ADR-0090 D5: a set every member holds
+The set carries **no edit and no delete** (a set every member holds
 carries no delete bit). Editing or deleting attachments still needs an explicit
 grant on `sys_attachment` (see Delete below). The one removal a member makes
 without it is of an attachment they uploaded themselves, through the storage
@@ -223,7 +223,7 @@ floor binds still cannot edit another user's attachment row
 <Callout type="info">
 The member baseline (the `everyone` anchor: `member_default` and the storage
 service's `storage_attachment_member`) grants **read and create** on
-`sys_attachment` and **no edit or delete** (ADR-0090 D5 — delete is not a
+`sys_attachment` and **no edit or delete** (delete is not a
 baseline right). Managing attachments — editing them, or deleting another
 user's — is therefore enabled by an ordinary, position-distributed permission
 set that grants edit and delete on `sys_attachment`. Until a member holds such
@@ -352,7 +352,7 @@ is read-only after creation: an update drops a non-system caller's `owner_id`
 
 Deleting attachments does not immediately delete the underlying bytes (a file
 can be shared across records). Reclamation is handled by the platform LifecycleService via declarative
-[reap guards](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0057-system-data-lifecycle-and-retention.md):
+reap guards:
 
 - **`sys_file`** — when the last `sys_attachment` referencing an
   attachments-scope file is deleted, the file is tombstoned; a reap guard
@@ -404,4 +404,3 @@ without one.
 - [`enable.files` object capability](/docs/references/data/object)
 - [`services.storage` contract](/docs/kernel/runtime-services/storage-service)
 - [Authorization Architecture](/docs/permissions/authorization)
-- ADR-0049 (no unenforced security properties), ADR-0057 (data lifecycle), ADR-0066 (object access posture)

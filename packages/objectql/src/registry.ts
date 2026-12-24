@@ -4336,7 +4336,7 @@ export class SchemaRegistry {
       // [#32692] A row in its package's slot shadows that package's own definition, never the first holder's.
       const ownKey = rowPackage !== undefined ? withDisc(`${rowPackage}:${baseName}`) : undefined;
       const shadowed = shadowedCodeArtifact(collection, bareKey, ownKey);
-      if (shadowed) console.warn(storedRowCollisionWarning(type, baseName, shadowed, ownKey !== undefined && shadowed === collection.get(ownKey) ? rowPackage : undefined));
+      if (shadowed) console.warn(storedRowCollisionWarning(type, baseName, shadowed, rowPackage, ownKey !== undefined && shadowed === collection.get(ownKey)));
     }
 
     // [ADR-0150 D4] A package-less action never erases a package-less action

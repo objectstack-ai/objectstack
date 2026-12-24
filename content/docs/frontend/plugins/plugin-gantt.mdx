@@ -60,7 +60,7 @@ mapping in the bag's `gantt` block. `objectui validate` judges the bag against t
 row and refuses a prop written flat on the node by name, naming its bag member
 (`Did you mean objectName → properties.objectName?`, or
 `startDateField → properties.gantt.startDateField` for a field-mapping key), as the
-spec's own page component does (objectui#10859). `SchemaRenderer` hoists the bag
+spec's own page component does. `SchemaRenderer` hoists the bag
 onto the node before `ObjectGantt` runs, so `ObjectGanttSchema` is the node as the
 renderer reads it, and as code composes it.
 
@@ -174,7 +174,7 @@ const valueProviderGantt: ObjectGanttBlockNode = {
 ### No API provider
 
 The view-level `{ provider: 'api', read, write }` data source is retired in
-`@objectstack/spec` (objectstack#23082). A gantt reads its object
+`@objectstack/spec`. A gantt reads its object
 (`provider: 'object'`) or inline rows (`provider: 'value'`); a
 metadata-declared API call is the page element's `dataSource` binding. A
 gantt that still carries an `api` block is not read through it: its `read` /

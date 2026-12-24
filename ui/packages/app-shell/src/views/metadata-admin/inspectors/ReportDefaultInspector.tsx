@@ -61,7 +61,7 @@ import { mapLoaded } from '../loadState.js';
 import type { WidgetContext } from '../widgets.js';
 import { datasetPickerOptions, datasetLabelOptions } from './dataset-picker-options.js';
 import { pickLocalized, setLocalized, clearLocalized } from '@object-ui/i18n';
-import { WIDGET_TYPE_META } from '../previews/widget-types.js';
+import { widgetTypeChoices } from '../previews/widget-types.js';
 import { shownLabel, writtenLabel, servedLabelNote, useLabelLanguage } from './servedLabel.js';
 import { useServedReportText } from '../../studio-design/servedReportText.js';
 
@@ -129,11 +129,15 @@ const JOINED_CONTAINER_CLEARED_KEYS = [
 ] as const;
 
 /**
- * Chart types offered in the curated Chart panel. A dataset-bound report plots
+ * The chart types the curated Chart panel knows. A dataset-bound report plots
  * one measure (yAxis) across one dimension (xAxis), so we surface the families
  * that fit that shape; the renderer maps the rest. (`''` = no chart / table-only.)
+ *
+ * Which of them a report that stores none is OFFERED is the widget-type
+ * registry's call (`widgetTypeChoices`): `column` draws the chart `bar` draws,
+ * so it is listed only for a report that already stores it (objectstack#44965).
  */
-const REPORT_CHART_TYPES = ['bar', 'column', 'line', 'area', 'pie', 'donut'] as const;
+const REPORT_CHART_TYPES: ReadonlySet<string> = new Set(['bar', 'column', 'line', 'area', 'pie', 'donut']);
 
 export interface ReportDefaultInspectorProps extends MetadataDefaultInspectorProps {
   /**
@@ -523,21 +527,20 @@ export function ReportDefaultInspector({
     [semantics.measures, locale],
   );
   // The chart-type roster: each family by its name in the designer locale and
-  // its glyph — the widget-type registry the dashboard pickers read.
+  // its glyph — the widget-type registry the dashboard pickers read, the stored
+  // type included when the registry no longer offers it.
   const chartTypeOptions = React.useMemo(
     () => [
       { value: '', label: t('engine.inspector.report.chartNone', locale) },
-      ...REPORT_CHART_TYPES.map((tp) => {
-        const meta = WIDGET_TYPE_META[tp];
-        const Icon = meta?.icon;
-        return {
-          value: tp,
-          label: meta ? t(meta.selectLabelKey, locale) : tp,
-          ...(Icon ? { icon: <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden /> } : {}),
-        };
-      }),
+      ...widgetTypeChoices(chartType)
+        .filter((m) => REPORT_CHART_TYPES.has(m.id))
+        .map(({ id, selectLabelKey, icon: Icon }) => ({
+          value: id,
+          label: t(selectLabelKey, locale),
+          icon: <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+        })),
     ],
-    [locale],
+    [locale, chartType],
   );
 
   // A `joined` report carries its data on dataset-bound `blocks` (edited via

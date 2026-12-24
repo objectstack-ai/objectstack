@@ -50,9 +50,10 @@ import { UnitCodeField } from '../UnitCodeField.js';
 import { useBooleanValueLabel } from '../booleanValueLabel.js';
 import { isImeKey } from '../imeKey.js';
 import { GRID_FIELD_RETIRED_KEYS, type GridFieldMetadata, type GridFieldRetiredKey } from '@object-ui/types';
-import { SchemaRendererContext } from '@object-ui/react';
+import { SchemaRendererContext, usePrintPage } from '@object-ui/react';
 import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
 import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } from './gridNumber.js';
+import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
@@ -855,6 +856,7 @@ function GridFieldBody({
     return null;
   };
   const cellIdBase = React.useId();
+  const onPaper = usePrintPage() !== null;
   // The tenant default currency (ADR-0053) — the resolver's last step, and in
   // practice the currency of every `currency` column (objectui#10355, see
   // `columnCurrency`). It decides the stored width of a computed currency
@@ -883,20 +885,28 @@ function GridFieldBody({
       // row, no predicate to judge.
       const uiReadonly = (c as { uiReadonly?: boolean }).uiReadonly === true;
       if (uiReadonly) return { readonly: true, required: !!c.required };
-      // The hand lock's predicate judges a STORED line only (objectstack#36806,
-      // S5): a create is not judged, as the create dialog does not judge it,
-      // and a new line seeds only the grid's columns, so an operand that is not
-      // a column is an absent key the fail-closed verdict would lock on.
-      const uiReadonlyWhen = rowHasId(row)
+      // A column this person may not write, marked in memory by `@object-ui/plugin-form`'s
+      // permission pass: locked on every row, a new one too, for the server
+      // refuses the whole save over it. `requiredWhen` is still judged.
+      const writeDenied = (c as { writeDenied?: boolean }).writeDenied === true;
+      // The two predicates below judge a STORED line only. The server exempts an insert from
+      // `readonlyWhen`, which is what makes a TRUE predicate "set on create, then
+      // fixed", and the record form does not judge it on a create either
+      // (objectstack#45082). The hand lock's predicate is the same (#36806, S5):
+      // a new line seeds only the grid's columns, so an operand that is not a
+      // column is an absent key the fail-closed verdict would lock on.
+      const stored = rowHasId(row);
+      const readonlyWhen = stored ? c.readonlyWhen : undefined;
+      const uiReadonlyWhen = stored
         ? (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen
         : undefined;
-      if (!c.readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
-        return { readonly: false, required: !!c.required };
+      if (!readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
+        return { readonly: writeDenied, required: !!c.required };
       }
       const s = resolveFieldRuleState(
-        { readonlyWhen: c.readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
+        { readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
         ruleRecordOf(booleanColumns, row),
-        { required: !!c.required, readonly: false },
+        { required: !!c.required, readonly: writeDenied },
         undefined,
         contextRecord ? { parent: contextRecord } : undefined,
       );
@@ -1260,10 +1270,11 @@ function GridFieldBody({
   const showTotal = !!totalField;
   const total = showTotal ? sumColumn(rows, totalField!) : 0;
   // The total of a number column reads with that column's decimals
-  // (objectstack#44864); an amount of money keeps its plain total.
+  // (objectstack#44864); an amount of money keeps its plain total. The sum is
+  // exact, so only computed amounts bring a residue of their own into it.
   const totalColumn = allColumns.find((c) => c.name === totalField);
   const totalText = totalColumn?.type === 'number'
-    ? gridNumberText(totalColumn, withoutResidue(total), displayLocale)
+    ? gridNumberText(totalColumn, totalColumn.computed ? withoutResidue(total) : total, displayLocale)
     : total.toLocaleString(displayLocale);
   // Align the running total under the column it sums (not blindly under the
   // last column). The label sits right-aligned immediately to its left.
@@ -1319,6 +1330,22 @@ function GridFieldBody({
 
   // ── Read-only / view rendering ────────────────────────────────────────────
   if (readonly) {
+    const cellText = (c: GridColumn, value: any) => displayText(c, value, displayLocale, currencyOf(c));
+    // On a print page a heading and a short value stay in one piece while the
+    // table fits its frame (objectstack#44908, `gridPaper.ts`).
+    const paper = onPaper
+      ? paperSheet(cellIdBase, columns.map((c, i) => ({
+          whole: staysWhole(c),
+          heading: c.label || c.name,
+          cells: [
+            ...rows.map((row) =>
+              c.type === 'lookup' || c.type === 'user' || unitCodeFieldOf(c)
+                ? isEmptyCell(row[c.name]) ? '' : null
+                : cellText(c, row[c.name])),
+            ...(showTotal && i === totalColIndex ? [totalText] : []),
+          ],
+        })))
+      : null;
     return (
       <div
         // No input of the field's own renders here, so this surface is the only
@@ -1329,7 +1356,8 @@ function GridFieldBody({
         className={cn('space-y-2', className)}
       >
         {columnChooser && <div className="flex justify-end">{columnChooser}</div>}
-        <div className="border border-border rounded-lg overflow-x-auto" data-testid="line-items-readonly">
+        <div className="border border-border rounded-lg overflow-x-auto" data-testid="line-items-readonly" {...(paper ? { [PAPER_FRAME_ATTRIBUTE]: cellIdBase } : undefined)}>
+        {paper && <style>{paper}</style>}
         <table className="w-full text-sm">
           <thead className="bg-muted border-b border-border">
             <tr>
@@ -1386,7 +1414,7 @@ function GridFieldBody({
                         // (objectui#3569), a select's stored value instead of
                         // its option label, and an amount ungrouped and in no
                         // locale (objectui#12915).
-                        readOnlyFace(c, row[c.name], row) ?? displayText(c, row[c.name], displayLocale, currencyOf(c))
+                        readOnlyFace(c, row[c.name], row) ?? cellText(c, row[c.name])
                       )}
                     </td>
                   ))}
