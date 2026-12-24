@@ -8631,9 +8631,9 @@ describe('ApprovalNotifier — the service\'s one notifier (#38665 step 5d)', ()
       expect((svc as any)[name], name).toBeUndefined();
       expect(Object.prototype.hasOwnProperty.call(ApprovalNotifier.prototype, name), name).toBe(true);
     }
-    for (const name of ['attachMessaging', 'actionLinkUrl']) {
-      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, name), name).toBe(true);
-    }
+    expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'attachMessaging')).toBe(true);
+    // Retired with no caller: nothing builds a link that carries a raw token.
+    expect('actionLinkUrl' in svc).toBe(false);
   });
 
   it('reads the messaging slot when it sends: a surface attached after construction is the one sent through', async () => {

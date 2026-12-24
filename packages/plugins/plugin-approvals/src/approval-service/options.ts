@@ -529,7 +529,8 @@ export interface ApprovalServiceOptions {
   /** Optional messaging service for thread notifications. */
   messaging?: ApprovalMessagingSurface;
   /**
-   * Absolute origin prefixed onto actionable links (ADR-0043), e.g.
+   * Absolute origin the approval e-mail's link to the request and the
+   * ADR-0043 action pages' inbox link are built under, e.g.
    * `https://app.example.com`. Defaults to relative URLs, which work inside
    * the Console and IM webviews; outbound email needs the absolute form.
    */

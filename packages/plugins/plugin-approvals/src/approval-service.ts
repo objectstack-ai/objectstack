@@ -6114,19 +6114,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   // ── Actionable links (ADR-0043) ──────────────────────────────
 
-  /** Build the session-less confirm-page URL for a raw token. */
-  actionLinkUrl(rawToken: string): string {
-    return `${this.publicBaseUrl}${ACTION_PAGE_PATH}?token=${encodeURIComponent(rawToken)}`;
-  }
-
   /**
    * Issue one-tap approve/reject tokens for one approver on one pending
    * request. Raw tokens are returned ONCE; only SHA-256 hashes are stored
    * (`sys_approval_token`), so a DB leak yields no usable links.
    *
    * ⛔ [#24564] That guarantee holds only as far as the CALLER keeps it: a raw
-   * token — or an {@link actionLinkUrl} built from one — is never written to a
-   * persisted row. Not a notification payload (messaging stores those, see
+   * token — or a link that carries one — is never written to a persisted
+   * row. Not a notification payload (messaging stores those, see
    * `ApprovalNotificationPayload`), not an audit row, not a log line. It may
    * travel only in a message that is sent and not kept. No notification this
    * service sends carries one, so no first-party path calls this today.
