@@ -26,10 +26,10 @@ const isNested = (path: string): boolean => path.includes('.properties.');
  * ⚠️ A widget a project or a package registers CAN read it: the page renderer
  * hands a registered component every node key it does not strip, and `events` is
  * not stripped. For such a widget the delete takes a working input away. Its
- * value belongs in `properties`, which reaches the widget the same way and which
- * this entry never touches; the D3 entry `page-component-events-retired` asks
- * the upgrader to move it first, and carries the decision of what a click
- * should do instead.
+ * value belongs in `properties`, which reaches a widget registered under a type
+ * of its own the same way and which this entry never touches; the D3 entry
+ * `page-component-events-retired` asks the upgrader to move it first, and
+ * carries the decision of what a click should do instead.
  *
  * One edit, the key is deleted, with a reach that follows what refuses it
  * ({@link mapPageComponents} visits both):
@@ -40,8 +40,11 @@ const isNested = (path: string): boolean => path.includes('.properties.');
  * - a component nested under another's `properties` (`children`, `footer`,
  *   `items[].children`): only a map of `on…` handlers ({@link isHandlerMap}),
  *   the shape the key was written in. No door judges a nested component against
- *   the component shape, so another shape there, such as a timeline's list of
- *   events, is a widget's own input and stays.
+ *   the component shape, so a value of another shape there stays, whoever wrote
+ *   it: a widget's own input, such as a timeline's list of events, or the retired
+ *   key written another way, such as `{ click: "open()" }` or `{}` on a block
+ *   the platform ships, which is dead data. Nothing here tells the two apart, so
+ *   the upgrader looks for it by hand.
  *
  * Retired from the load path: an author is refused at parse. Stored rows
  * (`applyConversionsToStoredItem`), built artifacts and `os migrate meta`
@@ -57,8 +60,8 @@ const pageComponentEventsRemoved: MetadataConversion = {
   summary:
     "page component key 'events' removed (ADR-0049 enforce-or-remove: no block the platform ships reads the "
     + 'event-handler map; the key is deleted, a click is written on the block that takes it, such as a chart\'s '
-    + '`drillDown` or the `action` of an `element:button`, and a registered widget\'s own `events` input is '
-    + 'written in `properties`)',
+    + '`drillDown` or the `action` of an `element:button`, and the `events` input of a widget registered under a '
+    + 'type of its own is written in `properties`)',
   apply(stack, emit) {
     return mapPageComponents(stack, (component, path) =>
       isNested(path) && !isHandlerMap(component.events) ? component : stripKeys(component, ['events'], emit, path));
@@ -92,7 +95,7 @@ const pageComponentEventsRemoved: MetadataConversion = {
                         properties: { content: 'Open' },
                         events: { onClick: "set_variable('open', true)" },
                       },
-                      // A nested list is a widget's own input, never the retired key: it stays.
+                      // A nested value of another shape, here a list, stays, whoever wrote it.
                       { type: 'acme:timeline', id: 'w1', events: [{ date: '2026-01-05', title: 'Kickoff' }] },
                     ],
                   },

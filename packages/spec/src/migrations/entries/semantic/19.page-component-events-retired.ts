@@ -13,8 +13,8 @@ export const entry: SemanticMigration = {
     + 'point. On a record page, an action declared on the object and named in `actionNames` of a '
     + '`record:quick_actions` block. To go to another page, a link in an `element:text` '
     + '(`[Orders](/apps/sales/page/orders)`) or an `element:button` whose `action` is '
-    + '`{ type: \'url\', target: \'/apps/sales/page/orders\' }`. On a widget your project or a package registers that reads '
-    + '`events` as its own input, `properties`: the widget receives the value from there',
+    + '`{ type: \'url\', target: \'/apps/sales/page/orders\' }`. On a widget your project or a package registers '
+    + 'under a type of its own, if it reads `events` as its own input, `properties`: the widget receives the value from there',
   reason:
     'ADR-0049: no block the platform ships reads the map and no evaluator defines the functions its '
     + 'expressions named, so a handler on one parsed, saved and did nothing on the page. A widget your project '

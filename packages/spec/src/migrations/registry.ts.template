@@ -3793,7 +3793,7 @@ const step19: MigrationStep = {
     + 'ships reads it, so a handler on one did nothing on the page. The D2 conversion '
     + '`page-component-events-removed` deletes it from every component of a region or a slot, and from a nested '
     + 'component when it is a map of `on…` handlers. A widget a project or a package registers may read the '
-    + 'key; its value moves to `properties` by hand, before the conversion runs. Its D3 record is the semantic '
+    + 'key; under a type of its own, its value moves to `properties` by hand, before the conversion runs. Its D3 record is the semantic '
     + 'entry `page-component-events-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
