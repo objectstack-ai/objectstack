@@ -21,7 +21,13 @@
  * number. Every "cannot tell" answer below is `null`, never a looser filter.
  */
 
-import { buildDatasetDrillFilter, composeDrillFilter, FilterOperatorError } from '@object-ui/core';
+import {
+  buildDatasetDrillFilter,
+  composeDrillFilter,
+  FilterOperatorError,
+  fromDisplayWallClock,
+  getDisplayTimeZone,
+} from '@object-ui/core';
 import type { DatasetDrillRange } from '@object-ui/core';
 
 export interface MetricDrillInput {
@@ -45,11 +51,21 @@ const RANGE_BOUND_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)?$/;
 const DAY_MS = 86_400_000;
 
 /**
+ * Does `bound` name the start of the day `wallClock` reads midnight of? A
+ * calendar day is compared as that day. An instant bounds a date-time column,
+ * where the query reads a bare day in the organization's time zone (ADR-0053
+ * D-D1 items 11-14), the zone this page displays in; with none it is UTC.
+ */
+function startsDay(bound: string, wallClock: number): boolean {
+  if (BARE_DAY_RE.test(bound)) return Date.parse(bound) === wallClock;
+  return Date.parse(bound) === fromDisplayWallClock(wallClock, getDisplayTimeZone() ?? 'UTC').getTime();
+}
+
+/**
  * Is `condition` the closed day window `{ $gte: day, $lte: day }` that `range`
- * states as `[gte, lt)`? Each bound is read as the data query reads it: a bare
- * day on a date-time column is midnight UTC, and a bare-day `$lte` is the
- * whole day, `$lt` the next one. Anything else is not provably the same window
- * and answers `false`.
+ * states as `[gte, lt)`? Each bound is read as the data query reads it
+ * ({@link startsDay}), and a bare-day `$lte` is the whole day, `$lt` the next
+ * one. Anything else is not provably the same window and answers `false`.
  */
 function isRangeWindow(condition: unknown, range: DatasetDrillRange): boolean {
   if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return false;
@@ -59,7 +75,7 @@ function isRangeWindow(condition: unknown, range: DatasetDrillRange): boolean {
   if (typeof gte !== 'string' || typeof lt !== 'string') return false;
   if (!BARE_DAY_RE.test(from) || !BARE_DAY_RE.test(to)) return false;
   if (!RANGE_BOUND_RE.test(gte) || !RANGE_BOUND_RE.test(lt)) return false;
-  return Date.parse(from) === Date.parse(gte) && Date.parse(to) + DAY_MS === Date.parse(lt);
+  return startsDay(gte, Date.parse(from)) && startsDay(lt, Date.parse(to) + DAY_MS);
 }
 
 /**
