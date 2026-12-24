@@ -63,7 +63,8 @@
  *    start past the removed rows and never bring them back. It goes before the
  *    first batch, so a purge that stops half-way leaves no such position, and
  *    again when the purge ends, against a pull that ran beside it: a boot of
- *    another replica closes the open run records, a live one's too.
+ *    another replica closes the open run records, a live one's too where the
+ *    replicas share no cluster lock (`./interrupted-sync-runs.ts`).
  *
  * The batches then run in the background, and the run row carries the count. A
  * purge that stops (the server stopped, a reference written meanwhile or one

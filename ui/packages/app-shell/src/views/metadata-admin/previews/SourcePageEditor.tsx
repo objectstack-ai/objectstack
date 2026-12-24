@@ -23,7 +23,7 @@
 
 import * as React from 'react';
 import { Skeleton } from '@object-ui/components';
-import { SchemaRenderer } from '@object-ui/react';
+import { SchemaRenderer, PreviewModeProvider } from '@object-ui/react';
 import { PreviewShell, PreviewErrorBoundary } from './PreviewShell.js';
 import { useMonacoFallback } from '../useMonacoFallback.js';
 import { pageKindNode } from '../../pageKindNode.js';
@@ -254,7 +254,7 @@ export function SourcePageEditor({
   const previewEl = (
     <div className="h-full min-h-[260px] overflow-auto bg-muted/20">
       <PreviewErrorBoundary fallbackHint={tr('engine.sourcePageEditor.renderFailed', locale)}>
-        <SchemaRenderer schema={previewSchema as never} />
+        <PreviewModeProvider><SchemaRenderer schema={previewSchema as never} /></PreviewModeProvider>
       </PreviewErrorBoundary>
     </div>
   );

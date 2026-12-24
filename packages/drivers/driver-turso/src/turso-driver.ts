@@ -3839,6 +3839,40 @@ export class TursoDriver extends SqlDriver {
   }
 
   /**
+   * [#43956] Before a REMOTE door's DDL, bind each object it syncs to its own
+   * table, releasing what an earlier external registration recorded (table,
+   * schema, column map). {@link remoteTableFor} reads that binding, and the
+   * post-DDL registration ({@link registerRemoteFieldMetadata}) is the only
+   * other place it is replaced: when the DDL failed, an object that had dropped
+   * its `external` block went on reading and writing the old external table.
+   * `SqlDriver` registers before its DDL on every other face (#43780).
+   *
+   * Only an object bound somewhere other than its own table (another table, a
+   * schema or a column map) is touched, so a first sync whose DDL fails still
+   * registers nothing. Such an object's field metadata was registered by its
+   * external registration already. The call and its shape are the post-DDL
+   * step's, where the release then finds the object bound to its own name and
+   * deletes nothing. The object is NOT recorded as a table this driver
+   * created; that waits for the DDL, as before. `registerExternalObject`
+   * releases first, so the binding is gone even when classifying the fields
+   * throws.
+   */
+  private bindRemoteObjectsToOwnTables(objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any }>): void {
+    for (const obj of objects) {
+      const boundElsewhere =
+        (this.physicalTableByObject[obj.name] ?? obj.name) !== obj.name ||
+        obj.name in this.physicalSchemaByObject ||
+        obj.name in this.columnFieldByObject;
+      if (!boundElsewhere) continue;
+      try {
+        this.registerExternalObject({ name: obj.name, fields: obj.fields, tenancy: obj.tenancy });
+      } catch {
+        /* best-effort, as registerRemoteFieldMetadata; the release already ran */
+      }
+    }
+  }
+
+  /**
    * The post-DDL half every REMOTE schema door owes, in its one order: register
    * each synced object's field metadata, then run the canonical temporal
    * backfill and the `date` / `json` storage backfill, each ONCE for the whole
@@ -3857,8 +3891,9 @@ export class TursoDriver extends SqlDriver {
    * drifting again.
    *
    * Callers reach here only after their DDL resolved, so a DDL failure throws
-   * before anything is registered and no object is recorded as a table this
-   * driver created unless it exists. Registration precedes the backfills
+   * before this runs and no object is recorded as a table this driver created
+   * unless it exists. (Each object's binding to its own table is already set
+   * before the DDL, by {@link bindRemoteObjectsToOwnTables}.) Registration precedes the backfills
    * because they read it to learn which columns are temporal, `date` or json.
    * Each backfill probes every column it finds in one round-trip, so calling
    * them once per call rather than once per object is what keeps a boot's
@@ -4657,6 +4692,7 @@ export class TursoDriver extends SqlDriver {
     if (this.isRemote) {
       this.assertRemoteSchemaMutable('syncSchema', [{ ...(schema as Record<string, any>), name: object }]);
       await this.refuseRemoteDeclaredRenames([{ table: object, schema }]);
+      this.bindRemoteObjectsToOwnTables([{ ...(schema as Record<string, any>), name: object }]);
       await this.remoteTransport!.syncSchema(object, schema);
       // Registration + canonical backfill, see completeRemoteSchemaSync(). Key
       // strictly by `object` (what find()/formatOutput look up) — never let a
@@ -4702,6 +4738,7 @@ export class TursoDriver extends SqlDriver {
       if (objects.length === 0) return;
       this.assertRemoteSchemaMutable('initObjects', objects);
       await this.refuseRemoteDeclaredRenames(objects.map((obj) => ({ table: obj.name, schema: obj })));
+      this.bindRemoteObjectsToOwnTables(objects);
       await this.remoteTransport!.syncSchemasBatch(
         objects.map((obj) => ({ object: obj.name, schema: obj })),
       );
@@ -4736,6 +4773,7 @@ export class TursoDriver extends SqlDriver {
         schemas.map(({ object, schema }) => ({ ...(schema as Record<string, any>), name: object })),
       );
       await this.refuseRemoteDeclaredRenames(schemas.map(({ object, schema }) => ({ table: object, schema })));
+      this.bindRemoteObjectsToOwnTables(schemas.map(({ object, schema }) => ({ ...(schema as Record<string, any>), name: object })));
       await this.remoteTransport!.syncSchemasBatch(schemas);
       // Key strictly by `object`, as syncSchema() does: it is the name the
       // engine hands every later read and write for this table.

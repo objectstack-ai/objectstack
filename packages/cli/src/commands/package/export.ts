@@ -149,6 +149,7 @@ const LEFT_OUT_WHY: Record<LeftOut['reason'], string> = {
   no_language: 'no language is set. Set one, then export again.',
   code: "code cannot travel in this file. It is in the package's own build: install that build to have it.",
   deployment_settings: 'a setting of the server, not of the package. Set it on the target server.',
+  not_readable: 'your account may not open this. Export again with an account that may.',
   not_supported: 'this version of the export cannot carry it. Make it again in the target environment.',
 };
 

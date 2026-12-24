@@ -10,6 +10,10 @@
  * wrong for good: a load cut off between a batch's rows and its parents'
  * totals leaves the rows stored, and every later load finds them unchanged.
  *
+ * [#44359] So does a row this load stored without its parents' totals: the
+ * answer to its insert was lost and a retry found it, or what runs after the
+ * write failed ({@link SeedLoadTotals.noteStored}).
+ *
  * The engine does the work (`ObjectQL#repairStaleSummaries`, probed for as
  * `insertMany` is: an engine without it loads as before). This class only
  * remembers, per object, the rows the load found, as they were read for the
@@ -62,8 +66,8 @@ export function uncheckedTotalsLine(objectName: string, failures: readonly SeedT
 }
 
 export class SeedLoadTotals {
-  private readonly rowsByObject = new Map<string, Map<string, Record<string, unknown>>>();
-  private readonly optionsByObject = new Map<string, (row: Record<string, unknown>) => RowWriteOptions>();
+  /** Per object: a row read before the write decision by its id, any other by itself. */
+  private readonly rowsByObject = new Map<string, Map<unknown, { row: Record<string, unknown>; options: RowWriteOptions }>>();
 
   /** Keep the rows of `existing` a dataset landed on without inserting them. */
   noteFound(
@@ -76,15 +80,28 @@ export class SeedLoadTotals {
     const inserted = new Set(insertedIds);
     const found = new Set(landedIds.filter((id) => !inserted.has(id)));
     if (found.size === 0) return;
-    let rows = this.rowsByObject.get(objectName);
-    if (!rows) this.rowsByObject.set(objectName, (rows = new Map()));
+    const rows = this.rowsOf(objectName);
     for (const map of existing) {
       for (const row of map?.values() ?? []) {
         const id = row?.id == null ? '' : String(row.id);
-        if (found.has(id)) rows.set(id, row);
+        if (found.has(id)) rows.set(id, { row, options: writeOptionsOf(row) });
       }
     }
-    this.optionsByObject.set(objectName, writeOptionsOf);
+  }
+
+  /**
+   * [#44359] Keep a row an insert of this load stored without computing its
+   * parents' totals: as the retry read it, or as it was given to the insert.
+   * Only its foreign keys are used, so it is not handed over as a parent row.
+   */
+  noteStored(objectName: string, row: Record<string, unknown>, options: RowWriteOptions): void {
+    this.rowsOf(objectName).set(row, { row, options });
+  }
+
+  private rowsOf(objectName: string): Map<unknown, { row: Record<string, unknown>; options: RowWriteOptions }> {
+    let rows = this.rowsByObject.get(objectName);
+    if (!rows) this.rowsByObject.set(objectName, (rows = new Map()));
+    return rows;
   }
 
   /**
@@ -95,12 +112,11 @@ export class SeedLoadTotals {
   async repair(engine: unknown, report: SeedTotalsReport): Promise<void> {
     const target = engine as TotalsRepairEngine;
     if (typeof target?.repairStaleSummaries !== 'function') return;
-    const stored = (object: string, id: string) => this.rowsByObject.get(object)?.get(id);
+    const stored = (object: string, id: string) => this.rowsByObject.get(object)?.get(id)?.row;
     for (const [objectName, rows] of [...this.rowsByObject].reverse()) {
       // One question per organization: a row is checked inside the one it is in.
       const byOptions = new Map<RowWriteOptions, Array<Record<string, unknown>>>();
-      for (const row of rows.values()) {
-        const options = this.optionsByObject.get(objectName)!(row);
+      for (const { row, options } of rows.values()) {
         const group = byOptions.get(options);
         if (group) group.push(row);
         else byOptions.set(options, [row]);

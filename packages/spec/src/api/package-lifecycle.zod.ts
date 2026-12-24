@@ -344,6 +344,7 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       'no_language',
       'code',
       'deployment_settings',
+      'not_readable',
       'not_supported',
     ]).describe(
       'Why they were left out. `connection_details`: a datasource holds the connection details of this '
@@ -353,7 +354,10 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       + 'target environment. `no_language`: a translation that does not say which language it is for. '
       + '`code`: code, or the description of a file of code; it travels in the build of the package, never in this '
       + 'file. `deployment_settings`: a setting of the server that the package\'s own project starts, which no install '
-      + 'applies; set it on the target server. `not_supported`: this version of the export cannot carry the type or '
+      + 'applies; set it on the target server. '
+      + '`not_readable`: the reader may not open these items; an export made by a reader who may carries them. '
+      + 'A `seed` listed so is in `data` without its records. '
+      + '`not_supported`: this version of the export cannot carry the type or '
       + 'key, or the value does not match its declaration.',
     ),
   }).strict()).optional().describe(

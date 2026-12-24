@@ -64,11 +64,11 @@ function moveDays(date: Date, days: number): Date {
  * on each side.
  *
  * The widening is what makes a day-bounded comparison safe on every stored
- * shape. A date-time is stored as a UTC instant, and the calendar places it on
- * the day it falls on in the DISPLAY zone (`getDisplayTimeZone`); the two differ
- * by up to fourteen hours, so an event at 01:00 on the first visible day in
- * UTC+8 is stored on the previous UTC day and would fall outside an unwidened
- * `from`. One day covers every offset, and a date-only value (`YYYY-MM-DD`,
+ * shape. The calendar places a date-time on the day it falls on in the DISPLAY
+ * zone (`getDisplayTimeZone`), and the server reads a day bound in the
+ * organization's (ADR-0053 D-D1 item 14), or in UTC on a server from before
+ * objectstack#42999. Those are usually one zone, and the extra day covers the
+ * hours between them when they are not. A date-only value (`YYYY-MM-DD`,
  * compared as written) is covered either way. The extra day on each side is
  * fetched and not drawn: the grids place an event by its day, so a row outside
  * the drawn days costs a row of the batch and nothing on screen.
