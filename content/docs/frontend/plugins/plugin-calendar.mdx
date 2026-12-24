@@ -57,7 +57,7 @@ grid. All gestures use pointer events and snap to `slotMinutes` (default
   no resize handle is drawn in any view; moving an event still works.
 - **Drag-to-create** — click-drag on an empty area of the time grid to
   open the quick-create dialog with start/end pre-filled to the dragged
-  time range.
+  time range. A click without a drag gives one hour from the row clicked.
 
 Pass `slotMinutes={15}` to change the snap granularity, or
 `onTimeRangeSelect={(start, end) => …}` to override the drag-to-create
@@ -84,14 +84,23 @@ With no permission provider mounted it reads open.
 ## Click-to-Create
 
 Clicking the empty area of any day cell (month view) or click-dragging
-in the week/day time grid opens a quick-create dialog pre-filled with
-the selected date/range. Type a title and press <kbd>Enter</kbd> (or
+in the week/day time grid opens a quick-create dialog titled with the
+object's label ("Create Activity"). Its date line names the start and end
+the record will hold. Type a title and press <kbd>Enter</kbd> (or
 click **Create**) to persist a new record via
 `dataSource.create(objectName, payload)`. The new record is inserted
 optimistically into the calendar so it appears immediately.
 
+A `date` field holds the day clicked or dragged on, as start and as end, also
+when the hour picked runs to or past midnight. `datetime` fields hold a dragged
+range exactly as dragged. A clicked day names no time, so they take a default:
+09:00 to 10:00 in the display time zone. When the view binds an `allDayField`
+that is a true/false field, is not read-only and may be written by the caller,
+the record is the whole day instead (00:00 to 23:59) with that field set to
+`true`. When one field is bound as both start and end, it holds the start.
+
 The payload includes the configured `titleField`, `startDateField`,
-optional `endDateField` (set to the clicked day), plus auto-defaults
+optional `endDateField`, plus auto-defaults
 for any other required fields not provided by the user (first picklist
 option for `select`/`status`, `false` for booleans, `0` for numerics,
 or the field's declared `defaultValue`). This ensures the create
@@ -459,7 +468,7 @@ whole six-week grid, including the neighbouring months' leading and trailing
 days, under the locale's first day of the week; in the week view it is the
 week, and in the day view the day. An unchanged range is not reported again.
 A list view's calendar uses it to fetch the days it shows instead of one batch
-of the object (objectui#12081).
+of the object.
 
 ## Direct Component Usage
 
@@ -524,8 +533,9 @@ import type { CalendarViewEvent } from '@object-ui/plugin-calendar'
 // CalendarView component events — the RUNTIME shape: `id: string | number`,
 // `start` / `end` are real `Date` objects. `@object-ui/types` exports a
 // separate `CalendarEvent`, the AUTHORING event (`id: string`, ISO strings,
-// `end` required); the two are not interchangeable. Renamed in objectui#5044,
-// which left `CalendarEvent` on this package as a `@deprecated` alias.
+// `end` required); the two are not interchangeable. `CalendarViewEvent`
+// was first named `CalendarEvent`, and this package still exports that name
+// as a `@deprecated` alias.
 const events: CalendarViewEvent[] = [
   {
     id: 1,

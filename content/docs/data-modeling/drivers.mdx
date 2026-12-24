@@ -23,8 +23,8 @@ Drivers can be selected in two ways:
    `DriverPlugin`. This is the escape hatch for pre-built or auxiliary
    drivers — the CLI itself no longer boots the primary this way: it declares
    the `default` datasource as a definition and connects it through the shared
-   datasource path ([#3826](https://github.com/objectstack-ai/objectstack/issues/3826),
-   described further down this page):
+   datasource path
+   (described further down this page):
    ```typescript
    import { DriverPlugin } from '@objectstack/runtime';
    import { SqlDriver } from '@objectstack/driver-sql';
@@ -149,11 +149,11 @@ Two things live **outside** `config`, because they are not driver-specific:
   neither libSQL transport pools — a `file:` url runs that same local SQLite
   engine and a `libsql://` url is a remote request transport capped by
   `config.concurrency`. Every one of these used to be dropped in silence: an
-  `app-crm` datasource asking for `max: 5` measurably ran on one connection
-  ([#5714](https://github.com/objectstack-ai/objectstack/issues/5714)), and a
+  `app-crm` datasource asking for `max: 5` measurably ran on one connection,
+  and a
   mongo datasource asking for `max: 20, idleTimeoutMillis: 30000` got the first
   and lost the second without a word
-  ([#7243](https://github.com/objectstack-ai/objectstack/issues/7243)) — the
+  — the
   half-honoured case, which is the hardest to notice. The fix is always to
   delete the rejected keys; they were reaching nothing either way.
 - **TLS certificates** — the `ssl` block on the datasource (`enabled`,
@@ -163,7 +163,7 @@ Two things live **outside** `config`, because they are not driver-specific:
   test probes with it, but `key` is refused there: that door seals only the
   `secret` it is sent, so a client private key would sit in the stored row in
   cleartext.
-- **`schemaMode`** — the ADR-0015 ownership mode, declared next to `driver`.
+- **`schemaMode`** — the ownership mode, declared next to `driver`.
 
 A plugin-contributed driver (`com.vendor.snowflake`) has no contract in this
 repo, so its `config` is left unvalidated rather than judged against a shape the
@@ -211,8 +211,7 @@ alongside the rest of the datasource row. The protection that exists today is
 on the READ side only — every one of them is stripped before a datasource
 record is ever served back over the admin API or shown in the Setup UI
 (`PASSTHROUGH_SECRET_PATHS` in
-`datasource-credential-redaction.ts`, shipped in
-[#9040](https://github.com/objectstack-ai/objectstack/issues/9040)). That stops the value
+`datasource-credential-redaction.ts`). That stops the value
 round-tripping through a read; it is not encryption at rest, and an operator
 with direct access to the metadata store can still read the plain-text value.
 
@@ -227,7 +226,7 @@ accepted, held in `sys_metadata` as plain text, and redacted on read exactly
 like the rest of this table.
 
 <Callout type="warn">
-**This is a deliberate, documented trade-off ([#9124](https://github.com/objectstack-ai/objectstack/issues/9124)), not an oversight.**
+**This is a deliberate, documented trade-off, not an oversight.**
 The binder has exactly one named slot. Refusing `proxyPassword`,
 `tlsCertificateKeyFilePassword`, `key` or `passphrase` at write time would
 remove the only way to configure an authenticated SOCKS5 proxy or a
@@ -239,7 +238,7 @@ that group into named binder-slot support — one mechanism covering those
 four keys — rather than the current per-key accept-and-document posture.
 
 Turso's `encryptionKey` is not part of that trade-off: it was **removed** in
-`@objectstack/spec` 18 ([#25050](https://github.com/objectstack-ai/objectstack/issues/25050), ADR-0049).
+`@objectstack/spec` 18.
 It was declared as an AES-256 key for the local database file, but the driver
 reads and writes that file through better-sqlite3, which has no encryption
 codec, and it never handed the key to a remote database, whose storage
@@ -255,7 +254,7 @@ read like the keys above.
 
 `ObjectQLEngine.init()` connects every registered driver during kernel
 bootstrap. If any `connect()` rejects, the boot is **refused**
-([#3741](https://github.com/objectstack-ai/objectstack/issues/3741)) — the error
+— the error
 names each failed driver and its cause, and `objectstack serve` exits 1.
 
 Booting without a reachable datasource would produce a server that reports
@@ -265,18 +264,16 @@ follows `init()` issues DDL against a datasource that isn't there.
 
 The reason is **not** that the connection can never come back. Client libraries
 do re-establish connections on their own — the MongoDB driver's topology monitor
-reconnects, and knex/pg opens a fresh connection per acquire (verified in
-[#3759](https://github.com/objectstack-ai/objectstack/issues/3759)). What never
+reconnects, and knex/pg opens a fresh connection per acquire. What never
 comes back is the **boot sequence that was skipped**: nothing re-runs the schema
 sync, so those objects can be left with no tables even after the database
 returns.
 
 The same guard covers **declared datasources** whose objects have no fallback —
-see [When auto-connect fails](/docs/data-modeling/external-datasources#when-auto-connect-fails)
-([#3758](https://github.com/objectstack-ai/objectstack/issues/3758)).
+see [When auto-connect fails](/docs/data-modeling/external-datasources#when-auto-connect-fails).
 
-The standalone `default` datasource itself is now a **declared definition**
-([#3826](https://github.com/objectstack-ai/objectstack/issues/3826)): the stack
+The standalone `default` datasource itself is now a **declared definition**:
+the stack
 translates `OS_DATABASE_URL` into `{ driver, config }` and connects it at boot
 through the same datasource connection path — one failure verdict, one escape
 hatch, and a real `status` for the primary DB in **Setup → Datasources**. The
@@ -364,7 +361,7 @@ handshake — an overloaded instance, a half-open firewall, a load balancer
 mid-failover — makes every query *wait* rather than fail. Left to Knex's own
 defaults that wait is 30 seconds per query on the request path, and with a small
 `pool.max` a handful of them saturate the pool. So `SqlDriver` supplies two
-defaults ([#3769](https://github.com/objectstack-ai/objectstack/issues/3769)):
+defaults:
 
 | Setting | Default | Purpose |
 | :--- | :--- | :--- |
@@ -420,8 +417,7 @@ log because they are worth knowing *before* you choose MySQL, not after.
 On MySQL, `upsert(object, data, conflictKeys)` cannot promise that the merge
 happens on `conflictKeys`. Where the table carries a UNIQUE key *outside* the
 named target, the driver **refuses the call** rather than let it merge into a row
-the caller never targeted
-([#8755](https://github.com/objectstack-ai/objectstack/issues/8755)).
+the caller never targeted.
 </Callout>
 
 The same `upsert` call compiles differently per dialect, and only two of the
@@ -455,7 +451,7 @@ before any row is written and before any auto-number is reserved:
 | `upsert(o, row, ['id'])` — the primary key | Identical to the line above — same statement, same answer. |
 | `upsert(o, row, ['email'])`, the table's only UNIQUE key being on `email` | Merges on `email`. **The common shape is unaffected.** |
 | `upsert(o, row, ['email'])`, the table also carrying `UNIQUE(tax_id)` | **Refused.** The message names `tax_id`'s index and the workarounds. |
-| `upsert(o, row, ['email'])`, no unique index on `email` at all | **Refused** on every dialect ([#8621](https://github.com/objectstack-ai/objectstack/issues/8621)). |
+| `upsert(o, row, ['email'])`, no unique index on `email` at all | **Refused** on every dialect. |
 
 Two ways out, both stated in the error message:
 
@@ -530,7 +526,7 @@ database:
 
 | Table | Not enforced on | The guarantee |
 | :--- | :--- | :--- |
-| `sys_metadata` | MySQL and MariaDB, every version | ADR-0005 overlay uniqueness. Package-less rows (`package_id` NULL) stay NULL-distinct and can duplicate, and `getMetaItem` then has no defined answer for which row wins. |
+| `sys_metadata` | MySQL and MariaDB, every version | Overlay uniqueness. Package-less rows (`package_id` NULL) stay NULL-distinct and can duplicate, and `getMetaItem` then has no defined answer for which row wins. |
 | `sys_setting` | MySQL before 8.0.13, and MariaDB before 10.3 | NULL-safe row identity. `user_id` is NULL on every row that is not `scope='user'`, so two tenant-scope rows for one `(namespace, key)` in one organization — or two platform defaults on the global layer — can coexist, and `SettingsService` has no defined answer for which one wins. |
 | `sys_notification_preference` | MySQL before 8.0.13, and MariaDB before 10.3 | One default for all users per organization, topic and channel. `user_id` is NULL on such a row, so two can coexist, and which one applies is unspecified. |
 | `sys_metadata_activation` | MySQL before 8.0.13, and MariaDB before 10.3 | One activation switch per metadata item among the rows that name no package. `package_id` is NULL on such a row, so two can coexist, and which one applies is unspecified. |
@@ -641,9 +637,7 @@ seconds — one year**. Inherited, a blocked widening never returns and nothing
 prints, which no operator can tell apart from a crash. So `SqlDriver` sets
 `lock_wait_timeout = 120` on the session running the ALTER, and puts the
 session's previous value back afterwards so the bound never reaches unrelated
-runtime queries
-([#9354](https://github.com/objectstack-ai/objectstack/issues/9354),
-[#9542](https://github.com/objectstack-ai/objectstack/issues/9542)).
+runtime queries.
 
 The bound is armed on **both** paths that widen. What differs is what happens
 when it fires:
@@ -662,7 +656,7 @@ failing the boot would trade a silent hang for a dead platform.
 
 #### `os migrate apply` refuses
 
-The refusal is an ADR-0112 envelope — `DATABASE_ERROR`, HTTP status 500 (nothing
+The refusal is a standard error envelope — `DATABASE_ERROR`, HTTP status 500 (nothing
 about the operator's request is at fault; the blocker is another session). The
 CLI prints the message and exits 1; under `--json` it comes back as `error`:
 
@@ -768,7 +762,7 @@ carry no tenant predicate and writes are not stamped with a tenant column.
 </Callout>
 
 Rather than serve a multi-tenant deployment without isolation, the driver
-**refuses to start** in one ([#3724](https://github.com/objectstack-ai/objectstack/issues/3724)):
+**refuses to start** in one:
 
 | Signal | Checked in | Result |
 | :--- | :--- | :--- |
@@ -866,7 +860,7 @@ mode. Neither is shared between processes: the WASM driver's live database sits
 in the WASM heap and what reaches disk is a byte image it exports, so there is no
 cross-process concurrency for WAL to buy.
 
-### Space Reclamation & Table Rotation (ADR-0057)
+### Space Reclamation & Table Rotation [#space-reclamation--table-rotation-adr-0057]
 
 The SQL driver connects SQLite with `auto_vacuum=INCREMENTAL` and exposes
 `reclaimSpace()` (`PRAGMA incremental_vacuum`), which the platform
@@ -901,7 +895,7 @@ the URL `:memory:` (`OS_DATABASE_URL=:memory:`). The driver package itself is
 unchanged: the declared datasources and direct construction below still build it.
 </Callout>
 
-**Both ways of building the driver are ephemeral by default** (#4083, #4065):
+**Both ways of building the driver are ephemeral by default**:
 
 | How it is built | Persistence |
 | :--- | :--- |
@@ -935,8 +929,7 @@ there instead.
 Before v17 the default was `'auto'`, which on Node.js meant **file** — so a bare
 `new InMemoryDriver()` silently wrote `.objectstack/data/memory-driver.json` into
 the working directory and reloaded it on the next boot. If you relied on that,
-pass `persistence: 'auto'` (or `'file'`) explicitly. See
-[#4065](https://github.com/objectstack-ai/objectstack/issues/4065).
+pass `persistence: 'auto'` (or `'file'`) explicitly.
 </Callout>
 
 <Callout type="tip">
@@ -1101,7 +1094,7 @@ is enforced (see below).
 #### Why the platform does not offer the flag
 
 The obvious-looking alternative — a `readOnly` boolean on the datasource — is
-the exact shape [#4583](https://github.com/objectstack-ai/objectstack/issues/4583)
+the exact shape an earlier release
 removed. `datasource.capabilities.readOnly` shipped for three releases, read as
 a safety property, and gated nothing: no write path consulted it, so a
 datasource labelled a read replica accepted inserts exactly like the primary.
@@ -1116,8 +1109,7 @@ any other process on the same connection string. A boundary that holds in one
 path and not the others is not a boundary — and a flag that *looks* like one is
 worse than no flag at all, because it is trusted. The database account has no
 such gap: there is no code path in ObjectStack, or anywhere else, that can write
-through a connection the server will not let write
-([#4584](https://github.com/objectstack-ai/objectstack/issues/4584)).
+through a connection the server will not let write.
 
 #### The one enforced write gate is federation-only
 
@@ -1142,7 +1134,7 @@ that declares no `schemaMode`) before it ever reads `allowWrites`. See
 <Callout type="warn">
 **There is no read/write splitting in ObjectStack.** No query path distinguishes
 a read from a write, so there is nothing to route to a replica. `datasource.readReplicas`
-was removed in 17.0.0 ([#4468](https://github.com/objectstack-ai/objectstack/issues/4468))
+was removed in 17.0.0
 because it described replica connections nothing ever opened.
 </Callout>
 
@@ -1150,8 +1142,8 @@ Put the replicas behind a single endpoint and let the database tier route:
 **pgpool-II**, **ProxySQL**, or an **RDS / Aurora reader endpoint**. Point
 `config` at that endpoint.
 
-This is the correct answer, not a stopgap
-([#4479](https://github.com/objectstack-ai/objectstack/issues/4479)). The hard
+This is the correct answer, not a stopgap.
+The hard
 parts of read/write splitting are not the replica connections — they are
 deciding what counts as a read (a `find` inside a transaction that just issued
 an `update` must go to the primary, or the app cannot read its own writes),

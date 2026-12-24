@@ -1887,13 +1887,14 @@ const pt = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Ainda sem dados",
-      message: "Este widget foi carregado com sucesso, mas a consulta ainda não retornou nenhum registro.",
+      title: "Nada para mostrar",
+      message: "Não há nada aqui no momento.",
       sourceLabel: "Fonte de dados:",
     },
     loading: "Carregando…",
@@ -3655,7 +3656,7 @@ const pt = {
         submitting: "Atualizando…",
         mismatch: "As novas senhas não coincidem.",
         sameAsTemporary: "Escolha uma nova senha diferente da sua senha temporária.",
-        wrongPassword: "A senha que você digitou está incorreta. Verifique-a e tente novamente.",
+        wrongPassword: "A senha atual está incorreta. Verifique-a e tente novamente.",
         failed: "Não foi possível alterar a senha.",
       },
       mfa: {

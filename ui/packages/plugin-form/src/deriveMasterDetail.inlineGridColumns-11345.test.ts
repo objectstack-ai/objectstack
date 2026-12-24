@@ -166,7 +166,7 @@ const CORPUS: Array<{ title: string; schema: ChildObjectSchemaLike | undefined; 
       { name: 'amount', label: 'amount', type: 'currency', required: false, computed: true, expr: 'qty * unit_price', scale: 2 },
       { name: 'qty', label: 'qty', type: 'number', required: true },
       { name: 'unit_price', label: 'unit_price', type: 'currency', required: false },
-      { name: 'discount', label: 'discount', type: 'number', required: false, defaultHidden: true },
+      { name: 'discount', label: 'discount', type: 'number', required: false, defaultHidden: true, numberField: { type: 'percent' } },
       { name: 'delivered_on', label: 'delivered_on', type: 'datetime', required: false, defaultHidden: true },
       { name: 'shipped_at', label: 'shipped_at', type: 'time', required: false, defaultHidden: true },
       { name: 'tax_class', label: 'tax_class', type: 'select', required: false, options: [{ label: 'Standard', value: 'std' }, { label: 'Zero', value: '0' }] },

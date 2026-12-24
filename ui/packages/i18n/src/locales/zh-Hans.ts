@@ -1973,13 +1973,14 @@ const zh = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: '暂时还没有数据',
-      message: '该组件已成功加载，只是查询目前没有返回任何记录。',
+      title: '没有可显示的内容',
+      message: '目前这里没有任何内容。',
       sourceLabel: '数据源：',
     },
     loading: '加载中…',
@@ -3720,7 +3721,7 @@ const zh = {
         submitting: '正在更新…',
         mismatch: '两次输入的新密码不一致。',
         sameAsTemporary: '请设置一个与临时密码不同的新密码。',
-        wrongPassword: '你输入的密码不正确，请检查后重试。',
+        wrongPassword: '当前密码不正确，请检查后重试。',
         failed: '无法修改密码。',
       },
       mfa: {

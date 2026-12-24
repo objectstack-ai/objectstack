@@ -68,6 +68,7 @@ import { clientAddressStateEntries } from './request-client-address.js';
 import { SESSION_ERASURE_PATHS } from './session-tombstone.js';
 import { ADMIN_REMOVE_USER_PATH, answerRemovalEnded, runWithRemovalTally } from './removed-account-registrations.js';
 import { envelopeVendorAdminRefusal } from './vendor-admin-refusal-envelope.js';
+import { accountRefusalResponseInWords } from './account-refusal-words.js';
 import { OAUTH_REVOKE_PATH } from './mcp-token-revocation.js';
 import { labelVerificationCodeRequest } from './email-verification-code.js';
 import { ssoCallbackOf } from './sso-oidc-refusal-cause.js';
@@ -467,7 +468,12 @@ export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'b
   // kind of change: that one is forbidden to move admission and this one IS
   // the admission move (`200` -> `401`). `anonymous-session-refusal.ts`
   // carries the three narrowings that keep every other answer identical.
-  const response = await refuseAnonymousSession(endpointPath, enveloped);
+  const judged = await refuseAnonymousSession(endpointPath, enveloped);
+
+  // A refusal at an account door carries its sentence in the request's
+  // language. Here, because the vendor's own refusals and the ones this
+  // plugin's hooks throw all leave through this seam.
+  const response = await accountRefusalResponseInWords(endpointPath, request, judged);
 
   if (response.status >= 500) {
     try {

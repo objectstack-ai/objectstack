@@ -4,6 +4,12 @@ navTitle: System Context (isSystem)
 description: Every platform behaviour that ExecutionContext.isSystem changes — what an elevated write gets, what it loses, and what the flag deliberately does not do.
 ---
 
+<Callout type="info">
+**A complete reference.** Most apps never need this page. Read it before you set
+`runAs: 'system'` on a flow or call `api.sudo()` in a hook or an action: the table
+below is what that elevation changes.
+</Callout>
+
 `ExecutionContext.isSystem` is the platform's one elevation flag. Setting it on a
 write or read means "this operation is the engine acting on its own behalf" —
 the seed loader replaying package fixtures, a plugin's boot reconciler, a

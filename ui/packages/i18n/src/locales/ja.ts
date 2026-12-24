@@ -1840,13 +1840,14 @@ const ja = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "まだデータがありません",
-      message: "このウィジェットは正常に読み込まれましたが、クエリはまだレコードを返していません。",
+      title: "表示する内容はありません",
+      message: "現在、ここには何もありません。",
       sourceLabel: "データソース:",
     },
     loading: "読み込み中…",
@@ -3592,7 +3593,7 @@ const ja = {
         submitting: "更新しています…",
         mismatch: "新しいパスワードが一致しません。",
         sameAsTemporary: "仮パスワードとは異なる新しいパスワードを設定してください。",
-        wrongPassword: "入力したパスワードが正しくありません。確認してもう一度お試しください。",
+        wrongPassword: "現在のパスワードが正しくありません。確認してもう一度お試しください。",
         failed: "パスワードを変更できませんでした。",
       },
       mfa: {

@@ -346,6 +346,17 @@ describe('audit writers — operational plumbing is excluded (#5193, ADR-0057 D5
     expect(created).toEqual([]);
   });
 
+  it('writes NO audit/activity row for the place a sharing rule\'s recompute keeps', async () => {
+    const { engine, fire, created } = makeEngine({ ...SCHEMA, sys_sharing_rule_pass: ['id', 'rule', 'settled_through'] });
+    installAuditWriters(engine as any, 'test.audit');
+    const row = (settled_through: string | null) => ({ id: 'p1', rule: 'srule_1', settled_through });
+    const at = { object: 'sys_sharing_rule_pass', session: { isSystem: true } };
+    await fire('afterInsert', { ...at, input: row(null), result: row(null) });
+    await fire('afterUpdate', { ...at, input: { settled_through: 'rec_1000' }, previous: row(null), result: row('rec_1000') });
+    await fire('afterDelete', { ...at, input: { id: 'p1' }, previous: row('rec_1000'), result: { id: 'p1' } });
+    expect(created).toEqual([]);
+  });
+
   it("writes NO audit/activity row for a knowledge source's sync-state writes, while the same writes on a business object do (ADR-0161)", async () => {
     // The knowledge service's writes to one source's row, in order: the row
     // at boot, a build's start, its progress, its end, a counted failure, a
