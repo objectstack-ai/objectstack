@@ -11,8 +11,9 @@
  * (`client.security.explain`), read through its structured fields — `allowed`,
  * each layer's `layer` and `verdict`, a contributor's `source` (with a
  * personal exception's `until`, #41642), the depth
- * layer's `scope` and the record baseline's `owd`. This dialog words them; it
- * never parses the report's English `detail`, and it decides nothing.
+ * layer's `scope`, the record baseline's `owd` and the published `readFilter`.
+ * This dialog words them; it never parses the report's English `detail`, and
+ * it decides nothing.
  *
  * (objectstack#41802, ADR-0168 phase 2) Where the answer comes from this
  * organization's adjustment of an installed app, the sentence says so and
@@ -155,17 +156,55 @@ function owdAdjustedSentence(d: ExplainDecision, w: ExplainWording): string | nu
   return w.c('explain.adj.owd', { object: w.objectLabel, owd: w.c(sharingCopyKey(owd.model)), mark });
 }
 
-/** "能编辑哪些记录：…": the records an allowed operation reaches, from the bypass, a held set's row rule, the depth and the baseline. */
+/**
+ * Whether a composed filter holds nothing but the organization wall: every
+ * term is on `organization_id`, alone or under `$and`.
+ */
+function isOrganizationWallOnly(filter: unknown): boolean {
+  if (typeof filter !== 'object' || filter === null || Array.isArray(filter)) return false;
+  const terms = Object.entries(filter);
+  return (
+    terms.length > 0 &&
+    terms.every(([key, value]) => key === 'organization_id' || (key === '$and' && Array.isArray(value) && value.every(isOrganizationWallOnly)))
+  );
+}
+
+/**
+ * What the answer holds about row rules (objectstack#42846). The `rls` layer
+ * reads `narrows` for a row rule, for the organization wall, and on a write for
+ * the platform's ownership floor, which the record access can replace. So:
+ *
+ *  - `limits`: the layer names a set, or the published `readFilter` (read and
+ *    export) holds more than the organization wall. A View All bypass does not
+ *    change that: it is the filter the read runs under, the bypass included.
+ *  - `mayLimit`: the layer narrows a write and names no set; a write's answer
+ *    carries no filter to tell what narrowed it.
+ *  - `none`: nothing narrows, or the organization wall alone does.
+ */
+function rowRulesOf(d: ExplainDecision): 'limits' | 'mayLimit' | 'none' {
+  const rls = layerOf(d, 'rls');
+  if ((rls?.contributors ?? []).some((c) => c.kind === 'permission_set')) return 'limits';
+  if (rls?.verdict !== 'narrows') return 'none';
+  // The report publishes the filter for a read and an export only.
+  if (d.operation !== 'read' && d.operation !== 'export') return 'mayLimit';
+  return d.readFilter == null || isOrganizationWallOnly(d.readFilter) ? 'none' : 'limits';
+}
+
+/** "能编辑哪些记录：…": the records an allowed operation reaches, from the row rules, the bypass, the depth and the baseline. */
 function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
-  if (layerOf(d, 'vama_bypass')?.verdict === 'widens') {
-    return w.c('explain.records', { op: verb, reach: w.c(w.operation === 'read' || w.operation === 'export' ? 'explain.reach.viewAll' : 'explain.reach.modifyAll') });
-  }
-  // A held set's own row rule narrows the rows: say whose, never the default (#42596).
-  const ruled = (layerOf(d, 'rls')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
-  if (ruled.length > 0) {
+  const bypassed = layerOf(d, 'vama_bypass')?.verdict === 'widens';
+  const reads = w.operation === 'read' || w.operation === 'export';
+  // A row rule narrows the rows beside View All too, so it is said first: whose
+  // it is where the answer names a set, never the default (#42596).
+  if (rowRulesOf(d) === 'limits') {
+    const ruled = (layerOf(d, 'rls')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
     const sets = ruled.map((c) => w.c('explain.setName', { set: w.setLabel(c.name) })).join(w.c('explain.list'));
-    return w.c('explain.records', { op: verb, reach: w.c('explain.reach.rowRule', { sets }) });
+    const reach = sets ? w.c('explain.reach.rowRule', { sets }) : w.c('explain.reach.anyRowRule');
+    return w.c('explain.records', { op: verb, reach: bypassed && reads ? `${reach}${w.c('explain.reach.besideViewAll')}` : reach });
+  }
+  if (bypassed) {
+    return w.c('explain.records', { op: verb, reach: w.c(reads ? 'explain.reach.viewAll' : 'explain.reach.modifyAll') });
   }
   const owd = layerOf(d, 'owd_baseline')?.owd;
   const depth = layerOf(d, 'depth');
@@ -283,7 +322,10 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
   if (!record) {
     const reach = reachSentence(d, w);
     if (reach) {
-      lines.push(layerOf(d, 'sharing')?.verdict === 'widens' ? `${reach}${w.c('explain.sharing')}` : reach);
+      const opens = layerOf(d, 'sharing')?.verdict === 'widens';
+      const narrows = rowRulesOf(d) === 'mayLimit';
+      const caveat = opens ? (narrows ? 'explain.sharingAndRules' : 'explain.sharing') : narrows ? 'explain.rules' : null;
+      lines.push(caveat ? `${reach}${w.c(caveat)}` : reach);
     }
   }
   return { allowed: true, headline: w.c(record ? 'explain.yesRecord' : 'explain.yes', values), lines };

@@ -18,7 +18,9 @@
  *  5. (#41642) 导出 is offered and asked as `export`, and a personal
  *     exception says the day it ends, or 「长期」 when it has none;
  *  6. (#41687) the groups are drawn in the order the objects arrive, a later
- *     run of a name never merged into an earlier one.
+ *     run of a name never merged into an earlier one;
+ *  7. (#42846) a row rule beside View All is said, never 「全部」 alone, and a
+ *     narrowing the answer cannot place is said as a possibility.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -229,6 +231,77 @@ describe('[#42596] a held set\'s row rule is named, never the default', () => {
 
   it('a narrowing that names no set (the tenant wall alone) keeps the default sentence', () => {
     expect(explainAnswerOf(readUnder(ruledBy()), read('zh-CN')).lines[1]).toBe('能查看哪些记录：按默认：所有人可编辑。');
+  });
+});
+
+describe('[#42846] a row rule beside View All, and a narrowing the answer names no set for', () => {
+  type Layer = ExplainDecision['layers'][number];
+  /** The layers and filters the showcase answers, for a member of a set with a row rule and one with a bypass. */
+  function answered(
+    operation: 'read' | 'update' | 'delete' | 'export',
+    over: { bypass?: string; rls: Layer['verdict']; names?: string[]; readFilter?: unknown; sharing?: Layer['verdict'] },
+  ): ExplainDecision {
+    const { readFilter: _seeded, ...d } = structuredClone(SEED.position);
+    d.operation = operation;
+    d.layers = d.layers.map((l): Layer => {
+      if (l.layer === 'owd_baseline') return { ...l, verdict: 'neutral', owd: { model: 'public_read_write', effect: 'public' } };
+      if (l.layer === 'depth') return { layer: 'depth', verdict: 'not_applicable', detail: 'x', contributors: [] };
+      if (l.layer === 'sharing') return { ...l, verdict: over.sharing ?? 'not_applicable' };
+      if (l.layer === 'vama_bypass' && over.bypass) {
+        return { ...l, verdict: 'widens', contributors: [{ kind: 'permission_set', name: over.bypass, via: 'position:sales_rep' }] };
+      }
+      if (l.layer === 'rls') {
+        return { ...l, verdict: over.rls, contributors: (over.names ?? []).map((name) => ({ kind: 'permission_set' as const, name, via: 'x' })) };
+      }
+      return l;
+    });
+    return ExplainDecisionSchema.parse('readFilter' in over ? { ...d, readFilter: over.readFilter } : d);
+  }
+  const reach = (d: ExplainDecision, locale = 'zh-CN') =>
+    explainAnswerOf(d, { ...wording(locale), objectLabel: '发票', operation: d.operation as 'read' }).lines[1];
+  const WALL = { organization_id: 'org_1' };
+  const OWN = { owner: 'wang@example.com' };
+
+  it('View All with a row rule: only the rows the rules admit, for a read and an export', () => {
+    for (const [operation, verb] of [['read', '查看'], ['export', '导出']] as const) {
+      const d = answered(operation, { bypass: 'deal_desk', rls: 'narrows', readFilter: OWN });
+      expect(reach(d)).toBe(`能${verb}哪些记录：只有行级规则放行的记录（虽然有「查看全部」，行级规则仍然生效）。`);
+    }
+    expect(reach(answered('read', { bypass: 'deal_desk', rls: 'narrows', readFilter: OWN }), 'en')).toBe(
+      'Which records they can view: only the ones the row rules let them see (they have View All, but the row rules still apply).',
+    );
+  });
+
+  it('the row rule beside the organization wall is still found; a set is named where the answer names one', () => {
+    const d = answered('read', { bypass: 'deal_desk', rls: 'narrows', readFilter: { $and: [WALL, OWN] } });
+    expect(reach(d)).toContain('只有行级规则放行的记录');
+    const named = answered('read', { bypass: 'deal_desk', rls: 'narrows', names: ['crm_sales_user'], readFilter: OWN });
+    expect(reach(named)).toBe('能查看哪些记录：只有权限集「CRM 销售用户」的行级规则放行的记录（虽然有「查看全部」，行级规则仍然生效）。');
+  });
+
+  it('CONTROL: View All with nothing but the organization wall, or with no filter, stays 全部', () => {
+    const said = '能查看哪些记录：全部（查看全部）。';
+    expect(reach(answered('read', { bypass: 'deal_desk', rls: 'not_applicable', readFilter: null }))).toBe(said);
+    expect(reach(answered('read', { bypass: 'deal_desk', rls: 'narrows', readFilter: WALL }))).toBe(said);
+    expect(reach(answered('read', { bypass: 'deal_desk', rls: 'narrows', readFilter: { $and: [WALL, { organization_id: { $in: ['org_1'] } }] } }))).toBe(said);
+  });
+
+  it('a read narrowed by a rule no set is named for is not 「按默认」; the wall alone is', () => {
+    expect(reach(answered('read', { rls: 'narrows', readFilter: OWN }))).toBe('能查看哪些记录：只有行级规则放行的记录。');
+    expect(reach(answered('read', { rls: 'narrows', readFilter: WALL }))).toBe('能查看哪些记录：按默认：所有人可编辑。');
+  });
+
+  it('a write carries no filter, so its narrowing is said as a possibility, for the default and for Modify All', () => {
+    expect(reach(answered('update', { rls: 'narrows' }))).toBe(
+      '能编辑哪些记录：按默认：所有人可编辑。行级规则可能再收窄，选一条具体记录可以查到底。',
+    );
+    expect(reach(answered('delete', { bypass: 'deal_desk', rls: 'narrows' }))).toBe(
+      '能删除哪些记录：全部（修改全部）。行级规则可能再收窄，选一条具体记录可以查到底。',
+    );
+    expect(reach(answered('update', { rls: 'narrows', sharing: 'widens' }), 'en')).toMatch(
+      /\. Sharing rules may open more and row rules may leave fewer; choose a specific record to check it all the way down\.$/,
+    );
+    expect(reach(answered('update', { bypass: 'deal_desk', rls: 'not_applicable' }))).toBe('能编辑哪些记录：全部（修改全部）。');
   });
 });
 
