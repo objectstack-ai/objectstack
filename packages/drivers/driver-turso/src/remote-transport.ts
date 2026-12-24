@@ -122,6 +122,13 @@ import { asSingleStatementError } from './remote-batch-error.js';
 import { currentPerfTiming, perfNow } from '@objectstack/observability';
 
 /**
+ * [#43735] The key the engine hands each sorted option field's codes down on,
+ * in the order they are declared. A read sorted by such a field ranks by them,
+ * as `SqlDriver`'s does (`sql-driver-option-order.ts`, which says why).
+ */
+const OPTION_ORDER_DIRECTIVE: unique symbol = Symbol.for('objectstack.driver.find.optionOrder');
+
+/**
  * Default ID length for auto-generated IDs.
  */
 const DEFAULT_ID_LENGTH = 16;
@@ -3205,9 +3212,21 @@ export class RemoteTransport {
 
     // ORDER BY
     if (query.orderBy && Array.isArray(query.orderBy)) {
+      const optionOrder = (query as Record<symbol, unknown>)[OPTION_ORDER_DIRECTIVE] as ReadonlyMap<string, readonly string[]> | undefined;
       const orderParts = query.orderBy
         .filter((item: any) => item.field)
-        .map((item: any) => `"${this.mapSortField(item.field)}" ${(item.order || 'asc').toUpperCase()}`);
+        .map((item: any) => {
+          const column = `"${this.mapSortField(item.field)}"`;
+          const direction = (item.order || 'asc').toUpperCase();
+          const codes = optionOrder?.get(item.field);
+          if (codes === undefined) return `${column} ${direction}`;
+          // Always ascending: `desc` reverses the listed positions, so an
+          // unlisted value, then NULL, stay last. The column is the next key.
+          const last = codes.length - 1;
+          const arms = codes.map((_, i) => `WHEN ? THEN ${direction === 'DESC' ? last - i : i}`).join(' ');
+          allArgs.push(...codes);
+          return `CASE ${column} ${arms} ELSE CASE WHEN ${column} IS NULL THEN ${last + 2} ELSE ${last + 1} END END, ${column} ${direction}`;
+        });
       if (orderParts.length > 0) {
         sql += ` ORDER BY ${orderParts.join(', ')}`;
       }

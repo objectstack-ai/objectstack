@@ -1461,9 +1461,12 @@ decider — whoever sent the values. The route therefore admits only:
 
 The first two must also be a current member of the run's organization, or of any
 organization when the run names none; a platform administrator needs no
-membership. With an automation service that cannot say a run's organization
-(`suspendedRunOrganization`), only the system and a platform administrator are
-admitted.
+membership. Read access reaches the runs it reads: under the `isolated` tenancy
+posture, those of the organization the caller is active in. The user who started
+the run needs the membership alone. With an automation service that cannot say a
+run's organization (`suspendedRunOrganization`), nobody can be shown to be a
+member: every person but a platform administrator is refused, and the server log
+names the cause.
 
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to
@@ -2168,9 +2171,24 @@ permissions: [{
 }]
 ```
 
-The screen re-fetch is deliberately **not** gated this way — it serves the end
-user the flow paused for, and its `resume` counterpart answers on the pause's
-own `resumeAuthority` instead.
+Who reads a flow's runs is a member of their organization: the grant is held by
+a current member of the run's organization, or of any organization when the run
+names none, and a platform administrator needs no membership. Under the
+`isolated` tenancy posture the grant and the run speak of one organization: the
+caller is served the runs of the organization they are active in, and no run
+that names none. The list fills its window with the runs the caller may read,
+and `hasMore` speaks of those; any other run answers `404`
+`Execution not found`, as an unknown id does. With an
+automation service that cannot narrow its reads (`runReadsWithin`), only the
+system and a platform administrator are served: the list answers
+`501 NOT_IMPLEMENTED`. The run's row in `sys_automation_run` keeps the same line
+wherever records are read: the data API, a search, an export or a report.
+
+The screen re-fetch is deliberately **not** gated on that grant alone: it serves
+the end user the flow paused for, so the user who started the run needs no grant.
+The membership is asked there too. Its `resume` counterpart admits the same
+callers, and then asks the pause's own `resumeAuthority`: see
+[Who may resume](#who-may-resume--the-caller-then-the-suspended-node).
 </Callout>
 
 Each run's `steps[]` records every executed node — including loop iterations,
@@ -3202,8 +3220,8 @@ curl -b cookies.txt -X POST \
 | Endpoint | Purpose |
 |:---|:---|
 | `POST /api/v1/automation/:name/trigger` | Start a flow (canonical) |
-| `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` — see [Observing runs](#observing-runs) |
-| `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` — see [Observing runs](#observing-runs) |
+| `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
+| `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }` |
 | `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
@@ -3477,6 +3495,16 @@ Exactly one of `offsetDays` (discrete T-minus days) or `withinDays` (a range) is
 required. Requires the `triggers` **and** `job` capabilities. The record is on
 the flow context (`record.*`), so the start `condition` and `{record.*}`
 interpolation work as in a record-change flow.
+
+Both modes count whole days from today, and **today is the day in the acting
+organization's time zone**: its own **Localization** setting, else the
+deployment's default. A sweep that names no organization uses the deployment's
+default, or the one organization's zone under `single`. On a `datetime` field a
+day runs from its first instant in that zone to its last; a `date` field is
+compared as the day itself. The zone in `schedule` decides only when the sweep
+runs, not which day it counts from, so pick an hour that suits the
+organization: `0 8 * * *` in `UTC` is 16:00 in Shanghai and 22:00 the day before
+in Honolulu.
 
 ### Does this deployment run scheduled work at all?
 

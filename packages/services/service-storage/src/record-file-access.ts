@@ -568,15 +568,15 @@ function refuse(code: StandardErrorCode | RegisteredErrorCode, status: number, m
 
 /**
  * [ADR-0162 D9] The upload-link door's refusal of a locked record, its sentence
- * chosen by the lock read's reason: a closed record is closed for good (no
- * later link attaches anything), a held one only until the approval is over.
+ * chosen by the lock read's reason: a record locked by its status takes no file
+ * while it has that status, a held one none until the approval is over.
  */
 function refuseLockedRecord(object: string, recordId: string, reason: 'closed_state' | 'approval' | undefined): never {
   refuse(
     'RECORD_LOCKED',
     409,
     reason === 'closed_state'
-      ? `You cannot attach a file to ${object}/${recordId}: the record is closed, so no file can be added to it.`
+      ? `You cannot attach a file to ${object}/${recordId}: no file can be added to the record in its current status.`
       : `You cannot attach a file to ${object}/${recordId} now: it is locked while an approval is in progress.`,
   );
 }

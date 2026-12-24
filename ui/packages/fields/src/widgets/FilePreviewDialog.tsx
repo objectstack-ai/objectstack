@@ -672,14 +672,12 @@ export function FilePreviewDialog({
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent) => {
       // Stopped too: a grid row behind a portal still hears React's bubble.
-      if (e.key === 'ArrowRight') {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
         e.stopPropagation();
-        go(1);
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        e.stopPropagation();
-        go(-1);
+        // The next file is on the left in a right-to-left page, as its button is.
+        const rightToLeft = getComputedStyle(e.currentTarget).direction === 'rtl';
+        go((e.key === 'ArrowRight') !== rightToLeft ? 1 : -1);
       }
     },
     [go],
@@ -807,7 +805,7 @@ export function FilePreviewDialog({
               <thead className="sticky top-0 bg-muted">
                 <tr>
                   {header.map((cell, i) => (
-                    <th key={i} className="whitespace-nowrap border-b px-2 py-1 text-left font-medium">
+                    <th key={i} className="whitespace-nowrap border-b px-2 py-1 text-start font-medium">
                       {cell}
                     </th>
                   ))}

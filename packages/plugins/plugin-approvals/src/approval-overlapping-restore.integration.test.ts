@@ -862,6 +862,17 @@ describe('an approval that ends last and puts none of its own changes back', () 
 
     expect(await recordOf('crm_memo', id)).toMatchObject({ amount: 500, note: 'old' });
   });
+
+  it('a later request of it holds no recorded values: its own changes stay, as where it is alone', async () => {
+    const { id, round } = await last('one_step');
+    const [row] = await ql.find('sys_approval_request', { where: { id: round }, context: SYS }) as any[];
+    const { prior_values: _set, ...held } = JSON.parse(row.prior_values_json);
+    await ql.update('sys_approval_request', { id: round, prior_values_json: JSON.stringify({ ...held, prior_values_unrecorded: 'unreadable' }) }, { context: SYS });
+
+    await act(round, 'reject');
+
+    expect(await recordOf('crm_memo', id)).toMatchObject({ amount: 500, note: 'old' });
+  });
 });
 
 describe.each(DOORS)('an approval beside one that was abandoned by $door', ({ object, abandon }) => {

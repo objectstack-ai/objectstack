@@ -86,7 +86,7 @@ const result = AiAgentRunSchema.parse(data);
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
 | **error** | `{ code: string; message: string; reason?: Enum<'limit_exceeded' \| 'rounds_exhausted' \| 'tool_repeat' \| 'no_progress' \| …> }` | optional | Present when status is failed |
-| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +13 more>` | optional | Why the run was skipped; present when status is skipped |
+| **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +14 more>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 | **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
 | **promptTokens** | `integer` | optional | Prompt tokens the run consumed, summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded (a run recorded before the count, a producer that does not stamp one, or a provider that reported no usage), never zero: a reader shows it as not measured |
@@ -113,6 +113,7 @@ const result = AiAgentRunSchema.parse(data);
 * `free_plan`
 * `no_seat`
 * `budget_exhausted`
+* `agent_credit_limit`
 * `agent_run_cap`
 * `web_search_unavailable`
 * `check_unavailable`
@@ -371,6 +372,7 @@ This schema accepts one of the following structures:
 * `free_plan`
 * `no_seat`
 * `budget_exhausted`
+* `agent_credit_limit`
 * `agent_run_cap`
 * `web_search_unavailable`
 * `check_unavailable`

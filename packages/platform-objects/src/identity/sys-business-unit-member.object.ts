@@ -100,15 +100,25 @@ export const SysBusinessUnitMember = ObjectSchema.create({
       group: 'Assignment',
     }),
 
+    // A membership counts within its dates (`isUnitMembershipActive`,
+    // `@objectstack/core`), for every reader: record access by unit, sharing to a
+    // unit, queues and approval steps naming it, delegated administration, the
+    // primary unit. Ending it by its date takes away what removing the row
+    // does; what is stored per person (shares, the primary unit) follows a date
+    // that passes within minutes (plugin-sharing's `passed-date-recompute.ts`).
     effective_from: Field.datetime({
       label: 'Effective From',
       required: false,
+      description:
+        "When this membership starts to count. Before this date it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or approval steps. Leave it empty if it counts already.",
       group: 'Lifecycle',
     }),
 
     effective_to: Field.datetime({
       label: 'Effective To',
       required: false,
+      description:
+        "When this membership stops counting. From then on it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or new approval requests. Records shared by a rule follow within a few minutes, and a request already opened stays with its approver. Hand the person's records over first: they stop being the unit's.",
       group: 'Lifecycle',
     }),
 

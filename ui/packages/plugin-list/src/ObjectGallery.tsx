@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, type SchemaLike } from '@object-ui/core';
+import { ComponentRegistry, buildExpandFields, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
 import { cn, Card, CardContent, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
@@ -387,7 +387,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     // (objectui#11815).
     const predicateScope = usePredicateScope();
     const buildEnrichedField = useCallback((fieldName: string) => {
-      const def = objectDef?.fields?.[fieldName];
+      const def = withObjectUnitCode(objectDef?.fields?.[fieldName], fieldName, objectDef?.fields);
       const enriched: Record<string, any> = { name: fieldName };
       if (def) {
         if (def.type) enriched.type = def.type;
@@ -403,6 +403,10 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // tests as the RelatedList builder.
         if (def.currencyConfig) enriched.currencyConfig = def.currencyConfig;
         if (def.returnType) enriched.returnType = def.returnType;
+        // A quantity's unit, or the unit code field's own declaration
+        // (ADR-0158). Without it a card read `H87` where the table reads the
+        // unit's name.
+        if (def.unitConfig) enriched.unitConfig = def.unitConfig;
         if (def.precision !== undefined) enriched.precision = def.precision;
         // `scale` is the member the number and percent cell renderers pad
         // decimals to (`precision` is the TOTAL digit count, never read for
@@ -868,6 +872,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                             <CellRenderer
                                 value={value}
                                 field={enriched as any}
+                                // A quantity reads its unit code and organization off
+                                // the record, and a unit code its organization.
+                                {...(declaresQuantityUnit(enriched) ? { dependentValues: item } : {})}
                                 deadlineSettled={isDeadlineSettled(objectDef?.fields?.[field], item, { scope: predicateScope, fields: objectDef?.fields })}
                             />
                         </div>
@@ -891,6 +898,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
      * resolves a bare id by its own fetch; ⛔ no second lookup-to-label path
      * lives here.
      *
+     * A unit code field stores a code the same way (ADR-0158): it reads by its
+     * unit's name, as its detail row does.
+     *
      * Every other title — and a reference field with no value, or no
      * definition to type it — stays the TEXT `title`, byte for byte, so a
      * plain text heading is unchanged.
@@ -900,9 +910,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         const value = item[titleField];
         if (isEmptyValue(value)) return title;
         const enriched = buildEnrichedField(titleField);
-        if (!isExpandableFieldType(enriched)) return title;
+        if (!isExpandableFieldType(enriched) && !declaresUnitCode(enriched)) return title;
         const CellRenderer = getCellRenderer(resolveCellRendererType(enriched));
-        return <CellRenderer value={value} field={enriched as any} />;
+        return <CellRenderer value={value} field={enriched as any} {...(declaresUnitCode(enriched) ? { dependentValues: item } : {})} />;
     };
 
     const renderCard = (item: Record<string, unknown>, i: number) => {

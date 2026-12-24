@@ -525,7 +525,7 @@ export const ptBR: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Usa o endpoint /compat, então o modelo é escrito como provider/model (por exemplo openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). Observação: alibaba/qwen* NÃO é compatível com o Cloudflare /compat — use o provedor DashScope para o Qwen.',
+          description: 'Usa o endpoint /compat, então o modelo é escrito como provider/model (por exemplo openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Observação: alibaba/qwen* NÃO é compatível com o Cloudflare /compat — use o provedor DashScope para o Qwen.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
@@ -636,7 +636,10 @@ export const ptBR: PlatformTranslationData = {
           label: 'Tamanho máximo do título (caracteres)',
           help: 'Limite rígido do título gerado. O que passar disso é truncado no servidor.',
         },
-        temperature: { label: 'Temperatura', help: '0 = determinístico, 2 = altamente criativo.' },
+        temperature: {
+          label: 'Temperatura',
+          help: '0 = determinístico, 2 = altamente criativo. O assistente integrado usa 0.2 até que este valor seja alterado. Um agente ou uma requisição com temperatura própria a mantém. Alguns modelos ignoram esta configuração, principalmente os que raciocinam antes de responder.',
+        },
         max_tokens: { label: 'Máximo de tokens de saída', help: 'Limite rígido de tokens gerados por resposta.' },
         request_timeout_ms: { label: 'Tempo limite da requisição (ms)' },
         trace_enabled: {
