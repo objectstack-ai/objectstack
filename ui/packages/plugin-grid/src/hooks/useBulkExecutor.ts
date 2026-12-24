@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useRef, useState } from 'react';
-import type { BulkActionDef, BulkWriteResult, DataSource } from '@object-ui/types';
+import type { ActionResult, BulkActionDef, BulkWriteResult, DataSource } from '@object-ui/types';
 import { RelatedCountStore } from '@object-ui/components';
 import { executeBulkBatch } from '@object-ui/core';
 import { declaredUserMessage } from '@object-ui/react';
@@ -125,7 +125,20 @@ export interface BulkResult {
    * `succeeded + failed + aggregateUnconfirmed.length === total`.
    */
   aggregateUnconfirmed?: string[];
+  /**
+   * Set only when an `execution: 'aggregate'` run RESOLVED with a readable
+   * answer and the action reported its own success: its message, or the
+   * `resultDialog` the person has already read and closed.
+   *
+   * `perRow` says whether the answer was a parsed `BulkActionResult`. When it
+   * was not, `succeeded` is the size of the selection and no count of rows the
+   * handler wrote, so the dialog shows the report in place of the count.
+   */
+  aggregateReport?: AggregateSuccessReport & { perRow: boolean };
 }
+
+/** How one aggregate dispatch reported its success (`ActionResult.successReport`). */
+export type AggregateSuccessReport = NonNullable<ActionResult['successReport']>;
 
 /**
  * How an `execution: 'aggregate'` dispatch's resolve value reads, against the
@@ -298,7 +311,9 @@ export interface BulkExecutorOptions {
    * per row (`readAggregateResult`). A handler that moved some rows and
    * refused others resolves with a `BulkActionResult`
    * (`{ succeeded, failed }`, `@objectstack/spec/ui`); a value with neither
-   * member counts as covering the whole selection. MUST reject when the
+   * member counts as covering the whole selection. When the action reported
+   * its own success, the dispatcher hands that report to `reportSuccess`
+   * before it resolves (`BulkResult.aggregateReport`). MUST reject when the
    * handler could not produce an outcome at all. A rejection is ONE outcome
    * for the whole selection (`BulkResult.aggregateRejection`), never N row
    * failures: the call cannot say which rows it wrote before it stopped.
@@ -315,6 +330,7 @@ export interface BulkExecutorOptions {
     def: BulkActionDef,
     rows: Array<Record<string, unknown>>,
     params: Record<string, unknown>,
+    reportSuccess: (report: AggregateSuccessReport) => void,
   ) => Promise<unknown>;
 }
 
@@ -430,6 +446,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       let aggregateRejection: BulkResult['aggregateRejection'];
       let aggregateUnreadable = false;
       let aggregateUnconfirmed: string[] = [];
+      let aggregateReport: BulkResult['aggregateReport'];
 
       setResult(null);
       setProgress({ total, done: 0, failed: 0, refused: 0, paused: 0, inFlight: true });
@@ -496,8 +513,17 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
               if (!runAggregate) {
                 throw new Error(`Aggregate action ${def.name} has no dispatcher wired`);
               }
-              const resolved = await runAggregate(def, validIds.map((id) => rowById.get(id) ?? { id }), { ...params });
+              let report: AggregateSuccessReport | undefined;
+              const resolved = await runAggregate(
+                def,
+                validIds.map((id) => rowById.get(id) ?? { id }),
+                { ...params },
+                (answered) => { report = answered; },
+              );
               const reading = await readAggregateResult(resolved, validIds);
+              if (report && reading.kind !== 'unreadable') {
+                aggregateReport = { ...report, perRow: reading.kind === 'rows' };
+              }
               if (reading.kind === 'none') {
                 succeeded += validIds.length;
               } else if (reading.kind === 'unreadable') {
@@ -601,6 +627,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
         ...(aggregateRejection ? { aggregateRejection } : {}),
         ...(aggregateUnreadable ? { aggregateUnreadable: true as const } : {}),
         ...(aggregateUnconfirmed.length > 0 ? { aggregateUnconfirmed } : {}),
+        ...(aggregateReport ? { aggregateReport } : {}),
       };
       // Only retain the snapshot for rows that actually succeeded — there's
       // no point trying to "undo" a row whose mutation never landed.

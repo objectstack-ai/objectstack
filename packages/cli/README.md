@@ -58,6 +58,7 @@ os compile
 | Command | Description |
 |---------|-------------|
 | `os generate <type> <name>` | Generate metadata files (alias: `os g`) |
+| `os generate types` | Write the TypeScript types of the app's objects (`src/types/objectstack.d.ts`), which type `ctx` in hook, action and job code |
 | `os create <type> [name]` | Scaffold a standalone **kernel code** plugin project (the `Plugin` contract, built by `tsc`) from a built-in template |
 
 Available generate types: `object`, `view`, `action`, `flow`, `dashboard`, `app`, `skill`, `picklist`, `permission`, `dataset`

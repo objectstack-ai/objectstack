@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { exitForResult, packRequest, sendFleetWrite, unconfirmedText } from '../fleet-write/dispatch.mjs';
 import { RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
-import { ANSWER_APP, ANSWER_COMMIT, ROUTE_ENV, SERVICE_EVENT_TYPE, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, answerName, statusId } from '../fleet-write/service-route.mjs';
+import { ANSWER_APP, ANSWER_COMMIT, ROUTE_ENV, SAYS, SERVICE_EVENT_TYPE, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, answerName, statusId } from '../fleet-write/service-route.mjs';
 import { MINUTE_MAX } from './pace.mjs';
 import { handle } from './receive.mjs';
 import { DELIVERY_FRESH_MS, FleetWriter, START_BY_MS } from './writer.mjs';
@@ -137,7 +137,7 @@ const label = { op: 'labels_add', issue: 1, labels: ['a'] };
 const COMMENT = 'POST /issues/1/comments';
 
 export const WRITER_BATTERIES = Object.freeze({
-  'the route: the service only while it says it is writing, the relay for everything else': 10,
+  'the route: the service only while it says it is writing, the relay for everything else': 17,
   'one stroke, from the seat to the answer': 8,
   'never twice, and never after "never started"': 23,
   'what the service refuses': 9,
@@ -177,11 +177,31 @@ export function writerBatteries(paceFile) {
       return [types, it.github.count(`GET /commits/${ANSWER_COMMIT}/check-runs`)];
     })(), [[RELAY_EVENT_TYPE], 0]);
     t('a stroke paced as a batch stays on the relay', (await sentType(await live(), Array.from({ length: 5 }, (_, i) => comment(i)))).types, [RELAY_EVENT_TYPE]);
+    const trial = await live({ mode: 'trial' });
+    const own = { [ROUTE_ENV]: 'service' };
+    t('a service on trial: the relay for a seat that did not ask for it', (await sentType(trial, [comment('x')])).types, [RELAY_EVENT_TYPE]);
+    const asked = await sentType(trial, [comment('x')], own);
+    t('…the service for one that did, and its comment is written', [asked.types, asked.result.state, trial.github.count(COMMENT)], [[SERVICE_EVENT_TYPE], 'success', 1]);
+    const both = await live({ mode: 'trial' });
+    await both.deliver({ action: RELAY_EVENT_TYPE, client_payload: both.payload('fw-both', [comment('x')]) });
+    await both.pass(10_000);
+    const byRelayEvent = both.github.count(COMMENT);
+    await both.write('fw-both', [comment('x')]);
+    await both.pass(10_000);
+    t("⛔ one request sent on both routes: the service leaves the relay's event alone and writes its own once", [byRelayEvent, both.github.count(COMMENT)], [0, 1]);
+    t('⛔ a trial never says the word an older checkout looks for', trial.github.checks.find(({ name }) => name === STATUS_NAME).external_id.split(':')[0], 'trial');
+    const versionSays = async () => (await (await handle(new Request('https://service.test/version'), trial.env, { now: () => trial.clock.ms })).json()).mode;
+    const during = await versionSays();
+    trial.env.FLEET_WRITE_SERVICE_MODE = 'write';
+    t('/version names the mode it runs in', [during, await versionSays()], ['trial', 'write']);
+    await trial.pass(STATUS_EVERY_MS + 1000);
+    t('…and when the trial ends in the mode write, every seat takes the service', (await sentType(trial, [comment('x')])).types, [SERVICE_EVENT_TYPE]);
+    t('⛔ asking for the service forces nothing: one that never spoke, and an op it does not take, stay on the relay', [(await sentType(open(), [comment('x')], own)).types, (await sentType(await live(), [{ op: 'assign', issue: 1, assignees: ['somebody'] }], own)).types], [[RELAY_EVENT_TYPE], [RELAY_EVENT_TYPE]]);
     const quiet = await live();
     quiet.clock.ms += STATUS_FRESH_MS + 1000;
     t('a status gone old: the relay', (await sentType(quiet, [comment('x')])).types, [RELAY_EVENT_TYPE]);
     const forged = open();
-    forged.github.checks.push({ id: 1, name: STATUS_NAME, app: { slug: 'github-actions' }, status: 'completed', external_id: statusId(true, START) });
+    forged.github.checks.push({ id: 1, name: STATUS_NAME, app: { slug: 'github-actions' }, status: 'completed', external_id: statusId(SAYS.writing, START) });
     t("another App's check run of that name is not the service's status", (await sentType(forged, [comment('x')])).types, [RELAY_EVENT_TYPE]);
     t('an unreadable status: the relay, before anything was sent', (await sentType(open({ on: (call) => (call.startsWith('GET /commits/') ? answerWith(502, {}) : undefined) }), [comment('x')])).types, [RELAY_EVENT_TYPE]);
     const workflows = new URL('../../../.github/workflows/', import.meta.url);

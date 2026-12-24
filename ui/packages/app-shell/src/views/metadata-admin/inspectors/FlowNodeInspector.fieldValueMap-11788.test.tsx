@@ -4,23 +4,24 @@
  * objectui#11788 — a `create_record` / `update_record` node's field values are
  * keyed by fields picked from the node's own target object, not typed blind.
  *
- * The key cell of `config.fields` lists the fields of `config.objectName`, read
- * through `useObjectFields` — the field source the reference picker's
- * `object-field` kind already reads. The key stays free text (a field the
- * catalog does not list is still typeable), and the VALUE cell is not touched:
- * it keeps the slot's own dialect, the text / CEL-envelope toggle the spec's
- * expression ledger declares for `fields.*`.
+ * objectstack#44784 — on every record node, a map keyed by the target object's
+ * fields (`fields` of create / update, `filter` of get / update / delete) says
+ * "Field" where the other maps say "Key", and picks the field in the combo the
+ * inspectors share, by label, with the API name beside it. The fields are read
+ * through `useObjectFields`, the source the reference picker's `object-field`
+ * kind already reads. A field the catalog does not list is still typeable, and
+ * the VALUE cell keeps the slot's own dialect.
  *
  * Both descriptor sources draw the map — the offline table, and the published
- * `configSchema` (`fields: { type: 'object', additionalProperties: true }`,
- * objectstack `service-automation` `builtin/crud-nodes.ts` at `51290bca`) — so
- * every case runs against both. `delete_record`'s `filter` map, keyed the same
- * way but not a field-VALUE map, is the control. `update_record` picks the same
- * keys by label (objectstack#27834), pinned in
+ * `configSchema` — so every case runs against both. An `http` node's headers
+ * are the control. `update_record`'s own cases are in
  * `FlowNodeInspector.updateRecordTarget-27834.test.tsx`.
  */
 
 // Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -46,8 +47,12 @@ vi.mock('../previews/useObjectFields', () => ({
   }),
 }));
 
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import { t } from '../i18n';
 import { FlowNodeInspector } from './FlowNodeInspector';
 import type { MetadataSelection } from '../preview-registry';
+
+await loadStudioCatalogue('zh');
 
 const CRUD_SCHEMAS = {
   create_record: {
@@ -66,6 +71,14 @@ const CRUD_SCHEMAS = {
       filter: { type: 'object', additionalProperties: true, title: 'Filter', description: 'FIXTURE filter' },
       fields: { type: 'object', additionalProperties: true, title: 'Field values', description: 'FIXTURE fields' },
       multi: { type: 'boolean', title: 'Update every matching record' },
+    },
+    required: ['objectName'],
+  },
+  get_record: {
+    type: 'object',
+    properties: {
+      objectName: { type: 'string', title: 'Object', xRef: { kind: 'object' } },
+      filter: { type: 'object', additionalProperties: true, title: 'Filter', description: 'FIXTURE filter' },
     },
     required: ['objectName'],
   },
@@ -130,49 +143,72 @@ function mount(source: Source, initial: Node) {
 /** The labelled block of one key-value field (its label's parent). */
 const block = (label: string) => screen.getByText(label).parentElement as HTMLElement;
 
-/** The values a key input suggests: the datalist its `list` attribute names. */
-function keySuggestions(keyInput: HTMLElement): string[] | null {
-  const id = keyInput.getAttribute('list');
-  if (!id) return null;
-  return Array.from(document.getElementById(id)?.querySelectorAll('option') ?? []).map((o) => (o as HTMLOptionElement).value);
-}
-
+const add = (map: HTMLElement) => fireEvent.click(within(map).getByRole('button', { name: 'Add entry' }));
 const SOURCES: Source[] = ['offline', 'engine'];
 
-describe('objectui#11788 — record field-value keys are picked from the target object', () => {
-  for (const source of SOURCES) {
-    for (const type of ['create_record'] as const) {
-      it(`${type} — ${source}: the key cell lists the object's fields and the pick is written as the key`, () => {
-        const { config } = mount(source, { id: 'write', type, label: 'Write', config: { objectName: 'ticket' } });
-        const fields = block('Field values');
-        fireEvent.click(within(fields).getByRole('button', { name: 'Add entry' }));
-        const key = within(fields).getByPlaceholderText('Key');
-        expect(keySuggestions(key)).toEqual(['status', 'owner']);
-        expect(within(fields).getByText('Fields of “ticket”.')).toBeInTheDocument();
-        fireEvent.change(key, { target: { value: 'status' } });
-        fireEvent.blur(key);
-        const val = within(fields).getByPlaceholderText('Value');
-        fireEvent.change(val, { target: { value: 'done' } });
-        fireEvent.blur(val);
-        expect(config().fields).toEqual({ status: 'done' });
-        // The value cell keeps the slot's own dialect: the text / CEL toggle.
-        expect(within(fields).getByRole('button', { name: 'Write as a formula' })).toBeInTheDocument();
-      });
-    }
+const FIELD_MAPS = [
+  { type: 'create_record', label: 'Field values', path: 'fields' },
+  { type: 'update_record', label: 'Field values', path: 'fields' },
+  { type: 'update_record', label: 'Filter', path: 'filter' },
+  { type: 'get_record', label: 'Filter', path: 'filter' },
+  { type: 'delete_record', label: 'Filter', path: 'filter' },
+];
 
-    it(`${source}: with no object chosen the key is a plain box and says why`, () => {
-      mount(source, { id: 'write', type: 'create_record', label: 'Write', config: {} });
-      const fields = block('Field values');
-      fireEvent.click(within(fields).getByRole('button', { name: 'Add entry' }));
-      expect(keySuggestions(within(fields).getByPlaceholderText('Key'))).toBeNull();
-      expect(within(fields).getByText('Choose the Object above to list its fields.')).toBeInTheDocument();
+describe('objectstack#44784 — a record node picks a field, not a key', () => {
+  for (const source of SOURCES) {
+    it.each(FIELD_MAPS)(`${source}: $type $label — the field combo lists label and API name and stores the name`, ({ type, label, path }) => {
+      const { config } = mount(source, { id: 'write', type, label: 'Write', config: { objectName: 'ticket' } });
+      const map = block(label);
+      add(map);
+      expect(within(map).queryByPlaceholderText('Key')).toBeNull();
+      const key = within(map).getByRole('combobox', { name: 'Field' });
+      expect(key).toHaveTextContent('Field');
+      fireEvent.click(key);
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Status status', 'Owner owner']);
+      fireEvent.click(screen.getByRole('option', { name: /Status/ }));
+      expect(within(map).getByText('Fields of “ticket”.')).toBeInTheDocument();
+      const val = within(map).getByPlaceholderText('Value');
+      fireEvent.change(val, { target: { value: 'done' } });
+      fireEvent.blur(val);
+      expect(config()[path]).toEqual({ status: 'done' });
+      // The value cell keeps the slot's own dialect: the text / CEL toggle.
+      expect(within(map).getByRole('button', { name: 'Write as a formula' })).toBeInTheDocument();
     });
 
-    it(`${source}: delete_record's filter map is not a field-value map — the control`, () => {
-      mount(source, { id: 'write', type: 'delete_record', label: 'Write', config: { objectName: 'ticket' } });
-      const filter = block('Filter');
-      fireEvent.click(within(filter).getByRole('button', { name: 'Add entry' }));
-      expect(keySuggestions(within(filter).getByPlaceholderText('Key'))).toBeNull();
+    it(`${source}: a value with no field, and a repeated field, say so in field words on the marked combo`, () => {
+      mount(source, { id: 'write', type: 'create_record', label: 'Write', config: { objectName: 'ticket', fields: { status: 'done' } } });
+      const map = block('Field values');
+      add(map);
+      const val = within(map).getAllByPlaceholderText('Value')[1]!;
+      fireEvent.change(val, { target: { value: 'open' } });
+      fireEvent.blur(val);
+      const second = () => within(map).getAllByRole('combobox', { name: 'Field' })[1]!;
+      expect(within(map).getByRole('alert')).toHaveTextContent(t('engine.inspector.fieldMap.missingField'));
+      expect(second()).toHaveAttribute('aria-invalid', 'true');
+      expect(second()).toHaveAttribute('aria-describedby', within(map).getByRole('alert').id);
+      fireEvent.click(second());
+      fireEvent.click(screen.getByRole('option', { name: /Status/ }));
+      expect(within(map).getByRole('alert')).toHaveTextContent(t('engine.inspector.fieldMap.duplicateField'));
+    });
+
+    it(`${source}: with no object chosen the field is a plain box and says why`, () => {
+      mount(source, { id: 'write', type: 'create_record', label: 'Write', config: {} });
+      const map = block('Field values');
+      add(map);
+      expect(within(map).getByPlaceholderText('Field').tagName).toBe('INPUT');
+      expect(within(map).getByText('Choose the Object above to list its fields.')).toBeInTheDocument();
     });
   }
+
+  it("control: an http node's headers still read Key and Value", () => {
+    mount('offline', { id: 'write', type: 'http', label: 'Write', config: { url: 'https://example.com' } });
+    const map = block('Headers');
+    add(map);
+    expect(within(map).getByPlaceholderText('Key').tagName).toBe('INPUT');
+    expect(within(map).getByPlaceholderText('Value')).toBeInTheDocument();
+  });
+
+  it('zh-CN: the box reads 字段', () => {
+    expect(t('engine.inspector.fieldMap.field', 'zh-CN')).toBe('字段');
+  });
 });
