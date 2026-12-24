@@ -13,7 +13,8 @@ A unit code column of an import took only the code: `H87` was stored and "piece"
 
 - **Names** are read in English and in the importing person's language, without regard to case. An organization's own unit is read by the label the organization gave it.
 - **Symbols** are the published ones of the standard units (`STANDARD_UNIT_SYMBOLS`, new in `@objectstack/spec`), in their exact case.
-- **A code wins** over a name. A name that fits two units the column can hold is refused, and the row names both codes (`reference_ambiguous`).
+- **A code wins** over a name. A name that fits two units the column can hold is refused, and the row names both codes. The field code is `unit_ambiguous`, new in `FieldErrorCode`.
+- A person who may not read the organization's units (`sys_unit`) writes codes only, as before: a name could be one of the units they cannot see.
 - The dry run and the import give the same answer, and connector pulls follow the same rule.
 
 The write door is unchanged: a record saved through the API still takes a unit code only. The import template's instructions say what the column now accepts.

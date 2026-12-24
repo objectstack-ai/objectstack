@@ -22,6 +22,7 @@ import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObje
 import { RestServer } from './rest-server';
 import { parseXlsxToRows } from './import-prepare.js';
 import { SysUnit } from '@objectstack/platform-objects/system';
+import { fr, zhCN, zhHant } from '@objectstack/platform-objects/apps';
 import { STANDARD_UNITS } from '@objectstack/spec/data';
 import { TEMPLATE_READER_CLAIMS, isTemplateRequired, templateInsertDefault } from './import-template.js';
 import { loadXlsxWorkbook } from './xlsx-test-loader.js';
@@ -945,6 +946,21 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
       { title: 't', base_unit: 'piece' }, { title: 't', weight: 1, weight_unit: 'kg' },
       { title: 't', weight: 1, weight_unit: 'SACK_50' }, { title: 't', weight: 1, weight_unit: 'sack' },
     ])).toMatchObject({ ok: 4, errors: 0 });
+  });
+
+  it.each([
+    ['zh-CN', zhCN, 'KGM 或 千克'], ['zh-Hant', zhHant, 'KGM 或 公斤'], ['fr', fr, 'KGM or kilogramme'], ['zh-CN', undefined, 'KGM 或 kilogram'],
+  ] as const)('the unit name the sheet shows is one the same caller\'s import reads: %s', async (locale, bundle, shown) => {
+    const { get, rows, rest } = await bootParts();
+    (rest as any).resolveExecCtx = async () => ({ userId: 'test-user', timezone: 'UTC', locale });
+    if (bundle) {
+      const t = (key: string) => (bundle.messages as Record<string, string>)[key.replace('messages.', '')] ?? key;
+      (rest as any).resolveI18nService = async () => ({ t });
+    }
+    const wb = await readWorkbook((await get({ template: 'true', locale }, 'spare_part')).body());
+    const howTo = (wb.worksheets[1].getColumn(2).values as unknown[]).indexOf('weight_unit');
+    expect((wb.worksheets[1].getRow(howTo).values as unknown[]).join('\n')).toContain(shown);
+    expect(await rows([{ title: 't', weight: 1, weight_unit: shown.split(' ').at(-1) }])).toMatchObject({ ok: 1, errors: 0 });
   });
 
   it('an address imports in parts, through a saved mapping whose targets the sheet names', async () => {

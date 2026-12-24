@@ -52,6 +52,7 @@ beforeAll(async () => {
     units.create('sys_unit', { id, organization_id, code, label, dimension, ratio: 1, retired: false });
   await unit('u1', DEFAULT_ORGANIZATION_ID, 'BOX_12', 'Box of 12', 'count');
   await unit('u2', DEFAULT_ORGANIZATION_ID, 'PALLET_EU', 'Pallet', 'count');
+  await unit('u4', DEFAULT_ORGANIZATION_ID, 'ROLL', 'Roll of 50', 'count');
   await unit('u3', 'org_other', 'PIECE_X', 'piece', 'count');
   const noop = () => {};
   const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
@@ -98,7 +99,7 @@ describe('[#44370] an import cell names a unit', () => {
   it('a name of two units is refused with both codes, on the dry run and the commit alike', async () => {
     const rows = [{ title: 'two', base_unit: 'Pallet' }];
     const [dry] = (await importRows(rows, { dryRun: true })).results;
-    expect(dry).toMatchObject({ ok: false, code: 'reference_ambiguous', field: 'base_unit' });
+    expect(dry).toMatchObject({ ok: false, code: 'unit_ambiguous', field: 'base_unit' });
     expect(dry.error).toContain('(XPX, PALLET_EU)');
     expect((await importRows(rows)).results).toEqual([dry]);
   });
@@ -114,11 +115,15 @@ describe('[#44370] an import cell names a unit', () => {
     expect(again).toMatchObject({ updated: 1, created: 0, errors: 0 });
   });
 
-  it('a caller who may not read the organization\'s units still has the standard ones', async () => {
+  it('a caller who may not read the organization\'s units writes codes only, and an own code is never read as a standard unit\'s name', async () => {
     unitReadError = Object.assign(new Error('no read'), { status: 403 });
-    const report = await importRows([{ title: 'a', base_unit: 'piece' }, { title: 'b', base_unit: 'Box of 12' }]);
+    const report = await importRows(['ROLL', 'H87', 'roll', 'Pallet', 'kg'].map((base_unit) => ({ title: 'refused read', base_unit })));
     unitReadError = undefined;
-    expect(report.results.map((r: any) => r.ok)).toEqual([true, false]);
+    expect(report.results.map((r: any) => [r.ok, r.code])).toEqual([
+      [true, undefined], [true, undefined], ...Array(3).fill([false, 'ERR_UNIT_CODE_UNKNOWN']),
+    ]);
+    const stored = await engine.find(OBJECT, { where: { title: 'refused read' } });
+    expect(stored.map((r: any) => r.base_unit).sort()).toEqual(['H87', 'ROLL']);
   });
 
   it('a failed read of the organization\'s units fails the row, never guesses the standard unit', async () => {

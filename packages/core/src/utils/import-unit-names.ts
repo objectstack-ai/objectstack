@@ -6,21 +6,23 @@
  * cell into the code, for import cells only: the write door takes codes and
  * nothing else (ADR-0158 U4, U5), and the value stored is always the code.
  *
- * A cell is read in this order:
+ * A code comes first: exactly as written, standard or the organization's own,
+ * it is itself, also when it is another unit's name. A retired code too, so
+ * the engine gives its own answer about it. Any other cell is held to both of
+ * these together, so one unit's name and another's symbol are two units:
  *
- *  1. A code, exactly as written, standard or the organization's own, is
- *     itself, also when it is another unit's name. A retired code too, so the
- *     engine gives its own answer about it.
- *  2. A name: the standard unit's in English or in the importing person's
- *     language, or the label the organization gave its own unit. Case, outer
- *     spaces and repeated spaces do not count.
- *  3. A published symbol of a standard unit (`STANDARD_UNIT_SYMBOLS`), in its
- *     exact case: `Mg` is not `mg`.
+ *  - A name: the standard unit's in English or in the importing person's
+ *    language, or the label the organization gave its own unit. Case, outer
+ *    spaces and repeated spaces do not count.
+ *  - A published symbol of a standard unit (`STANDARD_UNIT_SYMBOLS`), in its
+ *    exact case: `Mg` is not `mg`.
  *
  * Only units the column can hold are candidates: not a retired one, and, on a
  * column bound to a dimension, only that dimension's. Two units answer
  * `ambiguous` with both codes. None answers nothing, and the cell goes on
- * unchanged for the engine to refuse.
+ * unchanged for the engine to judge. A caller who may not read the
+ * organization's units gets no name or symbol read at all: the cell may be a
+ * code or a label they cannot see.
  *
  * Names and symbols are compared in Unicode's NFKC form, so a full-width
  * `ｋｇ` is `kg` and `m2` is `m²`.
@@ -63,16 +65,18 @@ function translatedName(code: string, locale: string | undefined, translate: Val
 
 /**
  * A {@link UnitResolver} for one import. `readOrganizationUnits` answers the
- * organization's `sys_unit` rows; it is called at most once, at the first cell
- * that is no standard code.
+ * organization's `sys_unit` rows, or `undefined` when the caller may not read
+ * them; it is called at most once, at the first cell that is no standard code.
  */
 export function createUnitResolver(opts: {
   locale?: string;
   translate?: ValidationMessageTranslator;
-  readOrganizationUnits: () => Promise<ReadonlyArray<Record<string, unknown>>>;
+  readOrganizationUnits: () => Promise<ReadonlyArray<Record<string, unknown>> | undefined>;
 }): UnitResolver {
-  let loaded: Promise<{ ownCodes: ReadonlySet<string>; candidates: readonly UnitCandidate[] }> | undefined;
+  let loaded: Promise<{ ownCodes: ReadonlySet<string>; candidates: readonly UnitCandidate[] } | undefined> | undefined;
   const load = async () => {
+    const own = await opts.readOrganizationUnits();
+    if (!own) return undefined;
     const candidates: UnitCandidate[] = Object.entries(STANDARD_UNITS).map(([code, { dimension }]) => ({
       code,
       dimension,
@@ -81,7 +85,7 @@ export function createUnitResolver(opts: {
       symbols: (STANDARD_UNIT_SYMBOLS[code] ?? []).map(symbolKey),
     }));
     const ownCodes = new Set<string>();
-    for (const row of await opts.readOrganizationUnits()) {
+    for (const row of own) {
       const { code, label, dimension, retired } = row;
       if (typeof code !== 'string') continue;
       ownCodes.add(code);
@@ -93,7 +97,9 @@ export function createUnitResolver(opts: {
   };
   return async (cell, dimension) => {
     if (standardUnitOf(cell)) return { code: cell };
-    const { ownCodes, candidates } = await (loaded ??= load());
+    const units = await (loaded ??= load());
+    if (!units) return {};
+    const { ownCodes, candidates } = units;
     if (ownCodes.has(cell)) return { code: cell };
     const name = nameKey(cell);
     const symbol = symbolKey(cell);

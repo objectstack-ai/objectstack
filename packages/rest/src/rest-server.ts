@@ -6332,7 +6332,15 @@ export class RestServer {
 
         const i18n = await this.resolveI18nService(environmentId, req).catch(() => undefined);
         const locale = this.extractLocale(req, i18n);
-        const columns = describeTemplateColumns(schema, fields, { locale, referenceLabels });
+        // [#44370] The sheet names a unit as this caller's import reads it: by the
+        // same translator, in the execution context's locale.
+        const translate = await this.resolveMessageTranslator(environmentId, req).catch(() => undefined);
+        const unitName = (code: string): string | undefined => {
+            const key = `messages.standardUnit${code}`;
+            const name = context?.locale && translate?.(key, context.locale);
+            return name && name !== key ? name : undefined;
+        };
+        const columns = describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName });
         const workbook = await buildImportTemplateWorkbook(columns, { locale, projection });
         const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
 

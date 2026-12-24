@@ -267,8 +267,8 @@ export function standardUnitName(code: unknown): string | undefined {
  *   `WEE`, were not read there. The gallon keeps its `(US)`: a bare `gal` is
  *   also the imperial gallon's.
  * - The SI (NIST Special Publication 811, chapter 5, Table 6) for the tonne
- *   (`t`) and for the capital `L` that stands beside `l` for the litre; `s`
- *   is the SI's own symbol of its base unit.
+ *   (`t`) and for the capital `L` that stands beside `l` for the litre, and
+ *   so `mL` beside `ml`; `s` is the SI's own symbol of its base unit.
  * - NIST Special Publication 811, Appendix B.9, for the ounce (`oz`) and the
  *   yard (`yd`).
  */

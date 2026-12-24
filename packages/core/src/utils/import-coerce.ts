@@ -1048,7 +1048,7 @@ async function coerceCell(
     const cell = trim ? raw.trim() : raw;
     const match = await ctx.resolveUnit(cell, meta.unitCode.dimension);
     if (match.ambiguous) {
-      return coerceError(meta, field, 'reference_ambiguous', 'import_unit_ambiguous', cell, ctx, { codes: match.ambiguous.join(', ') });
+      return coerceError(meta, field, 'unit_ambiguous', 'import_unit_ambiguous', cell, ctx, { codes: match.ambiguous.join(', ') });
     }
     return { value: match.code ?? cell };
   }

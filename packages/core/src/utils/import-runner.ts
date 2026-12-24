@@ -1073,11 +1073,10 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // [#44370] The organization's own units, read once and as the caller, when a
   // unit cell is no standard code. Scoped to the organization the rows are
   // stored under: in `group` mode a caller reads several, and only that one's
-  // units may be stored. A caller who may not read them (an external member),
-  // and a host without the object, still have the standard units. Any other
-  // failure is the row's own: without the organization's units a name that
-  // fits two of them would pass for the standard one.
-  const readOrganizationUnits = async (): Promise<Array<Record<string, any>>> => {
+  // units may be stored. A host without the object has none. A caller who may
+  // not read them answers `undefined`, and any other failure is the row's own:
+  // in neither case may a name that fits an unseen unit pass for the standard one.
+  const readOrganizationUnits = async (): Promise<Array<Record<string, any>> | undefined> => {
     const units: Array<Record<string, any>> = [];
     try {
       const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, context);
@@ -1098,7 +1097,8 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       }
     } catch (e) {
       const { code, status, statusCode } = (e ?? {}) as { code?: unknown; status?: unknown; statusCode?: unknown };
-      if (code === 'PERMISSION_DENIED' || status === 403 || statusCode === 403 || code === 'OBJECT_NOT_FOUND') return [];
+      if (code === 'OBJECT_NOT_FOUND') return [];
+      if (code === 'PERMISSION_DENIED' || status === 403 || statusCode === 403) return undefined;
       throw e;
     }
   };

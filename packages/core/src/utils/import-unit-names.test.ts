@@ -49,6 +49,16 @@ describe('createUnitResolver', () => {
     expect(await resolve('piece', 'mass')).toEqual({});
   });
 
+  it('one unit\'s name and another\'s symbol are two units', async () => {
+    expect(await resolver([{ code: 'KEG_1', label: 'KG', dimension: 'count' }]).resolve('kg')).toEqual({ ambiguous: ['KGM', 'KEG_1'] });
+  });
+
+  it('without the organization\'s units no name or symbol is read, only a standard code', async () => {
+    const resolve = createUnitResolver({ readOrganizationUnits: async () => undefined });
+    for (const cell of ['ROLL', 'roll', 'piece', 'kg']) expect(await resolve(cell), cell).toEqual({});
+    expect(await resolve('H87')).toEqual({ code: 'H87' });
+  });
+
   it('a code wins over a name, a retired code is itself, and a retired unit\'s label names nothing', async () => {
     const { resolve } = resolver();
     expect(await resolve('CRATE')).toEqual({ code: 'CRATE' });
@@ -93,7 +103,7 @@ describe('the unit code columns of an object', () => {
   it('a cell naming two units is refused with both codes', async () => {
     const out = await coerceFieldValue('pallet', map.get('base_unit'), { resolveUnit: resolver().resolve });
     expect('error' in out && out.error).toEqual({
-      field: 'base_unit', code: 'reference_ambiguous',
+      field: 'base_unit', code: 'unit_ambiguous',
       message: 'base_unit: "pallet" names more than one unit (XPX, CRATE): write the code of the one you mean',
     });
   });

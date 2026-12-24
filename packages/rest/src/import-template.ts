@@ -497,8 +497,8 @@ export interface TemplateText {
   time: string;
   reference: (target: string) => string;
   multiReference: (target: string) => string;
-  /** `example` is a unit code; `dimension` and its `codes` are given for a column bound to one dimension. */
-  unit: (example: string, bound?: { dimension: UnitDimension; codes: readonly string[] }) => string;
+  /** `example` is a unit code and `name` its unit's; `dimension` and its `codes` are given for a column bound to one dimension. */
+  unit: (example: string, name: string, bound?: { dimension: UnitDimension; codes: readonly string[] }) => string;
   currencyCode: string;
   /** Follows `unit` / `currencyCode` when a value column needs the code beside it. */
   codeNeededBy: (labels: readonly string[]) => string;
@@ -518,10 +518,6 @@ const addressTargets = (field: string, open: string, close: string, joiner: stri
 
 const UNIT_DIMENSION_WORDS_ZH: Readonly<Record<UnitDimension, string>> = Object.freeze({
   mass: '质量', length: '长度', area: '面积', volume: '体积', time: '时间', count: '计数', package: '包装',
-});
-/** The Chinese name of each code {@link templateUnitExample} answers. */
-const UNIT_EXAMPLE_NAMES_ZH: Readonly<Record<string, string>> = Object.freeze({
-  KGM: '千克', MTR: '米', MTK: '平方米', MTQ: '立方米', SEC: '秒', H87: '件', XBX: '盒',
 });
 
 const EN: TemplateText = {
@@ -568,8 +564,8 @@ const EN: TemplateText = {
     + 'as ambiguous (reference_ambiguous).',
   multiReference: (target) => `One or more ${target} record names or ids, separated by ${SEPARATORS_EN}. A value that `
     + 'matches more than one record is refused as ambiguous (reference_ambiguous).',
-  unit: (example, bound) => `A unit: its code in capital letters, or its name or symbol. For example, ${example} or `
-    + `${standardUnitName(example)}. A name that fits more than one unit is refused: write the code.`
+  unit: (example, name, bound) => `A unit: its code in capital letters, or its name or symbol. For example, ${example} or `
+    + `${name}. A name that fits more than one unit is refused: write the code.`
     + (bound ? ` Only units of ${bound.dimension} are accepted; the standard codes are ${bound.codes.join(', ')}.` : '')
     + ' The codes and names of your organization\'s own units are in Setup, under Units of Measure.',
   currencyCode: `An ISO 4217 currency code, three capital letters: ${C.currency.accepted.join(', ')}, for example. `
@@ -623,7 +619,7 @@ const ZH: TemplateText = {
   reference: (target) => `填「${target}」记录的名称,或其 ID。匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。`,
   multiReference: (target) => `填一个或多个「${target}」记录的名称或 ID,用 ${SEPARATORS_ZH} 分隔。`
     + '匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。',
-  unit: (example, bound) => `计量单位:填写大写的单位代码,也可以填单位名称或符号。例如 ${example} 或 ${UNIT_EXAMPLE_NAMES_ZH[example]}。`
+  unit: (example, name, bound) => `计量单位:填写大写的单位代码,也可以填单位名称或符号。例如 ${example} 或 ${name}。`
     + '名称对应多个单位时该行会被拒绝,请改填代码。'
     + (bound ? `只接受「${UNIT_DIMENSION_WORDS_ZH[bound.dimension]}」类的单位,标准代码有 ${bound.codes.join('、')}。` : '')
     + '本组织自定义单位的代码和名称,请在「系统设置」的「计量单位」中查看。',
@@ -665,6 +661,11 @@ export interface DescribeTemplateOptions {
   locale?: string;
   /** The display label of each referenced object, by object name. */
   referenceLabels?: ReadonlyMap<string, string>;
+  /**
+   * A standard unit's name in the language the caller's import reads names in.
+   * `undefined` answers the English name, which every import reads.
+   */
+  unitName?: (code: string) => string | undefined;
 }
 
 function optionLabels(meta: ExportFieldMeta | undefined): string[] {
@@ -746,6 +747,7 @@ export function describeTemplateColumns(
       column.example = templateUnitExample(code.dimension);
       column.howToFill = text.unit(
         column.example,
+        opts.unitName?.(column.example) ?? standardUnitName(column.example)!,
         code.dimension && { dimension: code.dimension, codes: templateUnitCodes(code.dimension) },
       ) + neededBy(def, code);
     } else if (code?.kind === 'currency') {

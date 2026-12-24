@@ -358,13 +358,12 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
     }
   });
 
-  it('units: each example is a standard code of its dimension, and carries the name the platform gives it', () => {
-    const zhNames = zhCN.messages as Record<string, string>;
+  it('units: each example is a standard code of its dimension, with the name handed in beside it', () => {
     for (const dimension of [undefined, ...UNIT_DIMENSIONS]) {
       const code = templateUnitExample(dimension);
       expect(standardUnitOf(code)?.dimension).toBe(dimension ?? 'count');
-      expect(templateText('en').unit(code)).toContain(`${code} or ${standardUnitName(code)}`);
-      expect(templateText('zh-CN').unit(code)).toContain(`${code} 或 ${zhNames[`standardUnit${code}`]}`);
+      expect(templateText('en').unit(code, 'the name')).toContain(`${code} or the name`);
+      expect(templateText('zh-CN').unit(code, '名称')).toContain(`${code} 或 名称`);
     }
     // The listed codes are the whole table, each under its own dimension.
     expect(UNIT_DIMENSIONS.flatMap(templateUnitCodes).sort()).toEqual(Object.keys(STANDARD_UNITS).sort());
@@ -374,7 +373,7 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
     const entry = SETUP_NAV_CONTRIBUTIONS.flatMap((c) => c.items).find((i) => (i as { objectName?: string }).objectName === 'sys_unit');
     for (const [locale, bundle] of [['en', en], ['zh-CN', zhCN]] as const) {
       const setup = bundle.apps!.setup!;
-      const sentence = templateText(locale).unit('H87');
+      const sentence = templateText(locale).unit('H87', 'piece');
       expect(sentence).toContain(setup.label);
       expect(sentence).toContain(setup.navigation![entry!.id!]!.label);
     }
@@ -451,6 +450,12 @@ describe('describeTemplateColumns: unit, currency and address columns', () => {
     expect(cols.get('weight_unit')?.howToFill).toContain('Only units of mass are accepted; the standard codes are KGM, GRM, MGM, TNE, LBR, ONZ.');
     expect(cols.get('base_unit')?.howToFill).not.toContain('Only units of');
     expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain('只接受「质量」类的单位');
+  });
+
+  it('a unit column names its unit as the caller\'s import reads it, and in English when no name is known', () => {
+    expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain(`KGM 或 ${standardUnitName('KGM')}`);
+    const [column] = describeTemplateColumns(PART, ['weight_unit'], { locale: 'zh-Hant', unitName: (code) => (code === 'KGM' ? '公斤' : undefined) });
+    expect(column.howToFill).toContain('KGM 或 公斤');
   });
 
   it('an address has no example cell, and its instructions name its own parts', () => {
