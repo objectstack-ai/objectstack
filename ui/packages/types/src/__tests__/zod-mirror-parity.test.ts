@@ -154,7 +154,9 @@
  *     a delta to this number; count the registry. Nothing asserts it against a written
  *     one, so this line is prose and can rot; the pin that cannot is the one
  *     comparing the two halves to each other.
- *   - **51 entries** in `KnownDrift`, **92 keys** across them — 51 / 91 until
+ *   - **51 entries** in `KnownDrift`, **93 keys** across them — 51 / 92 until
+ *     objectstack#43834 declared `DataTableSchema.onColumnFilter`, a runtime
+ *     slot beside `onColumnHide`; 51 / 91 until
  *     objectstack#43830 declared `TableColumn.cellValue`, a runtime slot beside
  *     `cell` in the `data-display.zod.ts#TableColumnSchema` entry: the key count
  *     moved, the entry count did not; 51 / 92 until
@@ -2575,7 +2577,9 @@ interface KnownDrift {
     // objectstack#35955 — `onColumnHide` is a RUNTIME SLOT in the objectui#6124
     // shape: `data-table` calls it with the column's key when the column menu's
     // "Hide column" is picked; `ObjectGrid` forwards its host's handler.
-    | 'onColumnHide';
+    | 'onColumnHide'
+    // objectstack#43834: the same menu's "Filter by this column", the same shape.
+    | 'onColumnFilter';
   /**
    * RUNTIME SLOT (objectui#7759 group E, the objectui#6124 shape): `data-table`, `ObjectGrid` and `VirtualGrid` call `col.cell(value, row)`.
    * `cellValue` is one too: `data-table` calls `col.cellValue(row)`; `ObjectGrid` supplies it.

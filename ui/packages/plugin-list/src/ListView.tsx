@@ -47,6 +47,7 @@ import { useUserFilterCounts } from './userFilterCounts';
 import {
   ConditionChipRow,
   SortPanel,
+  filterPanelOffers,
   useRelatedConditions,
   withRelatedConditionFields,
   type RelatedConditionScope,
@@ -80,7 +81,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -107,7 +108,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
 
 /**
@@ -1980,10 +1981,19 @@ function refusedQueryField(err: unknown): string | null {
 type RefusedRelatedCondition =
   | { reason: 'relation_filter_limit'; field: string; limit: number }
   | { reason: 'relation_filter_unsupported'; field: string }
-  /** The data API does not list the records of `object`, which a condition of this list reaches. */
-  | { reason: 'object_not_listed'; object: string }
-  /** The server does not filter by the field of `object` that a condition of this list names, as a formula field. */
-  | { reason: 'field_not_filtered'; object: string };
+  /** The data API does not list the records these reference fields lead to. */
+  | { reason: 'object_not_listed'; lookups: readonly string[] }
+  /** The server does not filter by the related field a condition through these reference fields names, as a formula field. */
+  | { reason: 'field_not_filtered'; lookups: readonly string[] };
+
+/** What the refused query asked for, to tell whose refusal it was. */
+interface RefusedListQuery {
+  objectName: string | undefined;
+  /** The filter's conditions on related records. */
+  related: () => ReadonlyArray<NonNullable<ReturnType<typeof parseRelatedColumn>>>;
+  /** Whether a refusal of this field of the listed object may be about the query's own use of it. */
+  asksItself: (field: string) => boolean;
+}
 
 /**
  * Why the server refused a condition on a related record's field, or `null`
@@ -1993,15 +2003,27 @@ type RefusedRelatedCondition =
  * An object whose `enable` closes its list, and a field that cannot be filtered
  * by, answer under the same codes whether they are the listed object's or a
  * related one's. The answer's `object` is the one it is about, so another name
- * than `objectName` says that a condition on a related record was refused.
+ * than the listed object's says that a condition on a related record was
+ * refused. Its `field`, on `INVALID_FIELD`, is the related record's field, and
+ * so tells which condition it was among several that reach that object.
+ *
+ * A lookup may lead back to the listed object. The name then tells nothing, and
+ * the refusal is a condition's only when one names that field and the query
+ * asks for it in no other way the server refuses.
  */
-function refusedRelatedCondition(err: unknown, objectName: string | undefined): RefusedRelatedCondition | null {
+function refusedRelatedCondition(err: unknown, query: RefusedListQuery): RefusedRelatedCondition | null {
   const e = err as { code?: unknown; details?: { reason?: unknown; field?: unknown; limit?: unknown; object?: unknown } } | null | undefined;
   const closed = isApiAccessDeniedError(err);
   if (closed || e?.code === 'INVALID_FIELD') {
-    const object = e?.details?.object;
-    if (!objectName || typeof object !== 'string' || object === '' || object === objectName) return null;
-    return { reason: closed ? 'object_not_listed' : 'field_not_filtered', object };
+    const { object, field } = e?.details ?? {};
+    if (!query.objectName || typeof object !== 'string' || object === '') return null;
+    const ofTheList = object === query.objectName;
+    if (ofTheList && (closed || typeof field !== 'string' || query.asksItself(field))) return null;
+    const reaching = query.related().filter((c) => c.target === object);
+    const named = closed ? [] : reaching.filter((c) => c.field === field);
+    if (ofTheList && named.length === 0) return null;
+    const lookups = [...new Set((named.length > 0 ? named : reaching).map((c) => c.lookup))];
+    return { reason: closed ? 'object_not_listed' : 'field_not_filtered', lookups };
   }
   if (e?.code !== 'INVALID_FILTER') return null;
   const { reason, field, limit } = e.details ?? {};
@@ -3035,6 +3057,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // objectstack#43834: the related records' fields the filter reaches, those
   // its conditions name and, once the reader opens a filter panel, those it offers.
   const [filterFieldsAskedOf, setFilterFieldsAskedOf] = React.useState<string | undefined>(undefined);
+  // The field a column's menu asked to filter by: a new object, a new request.
+  const [filterAsked, setFilterAsked] = React.useState<{ field: string } | undefined>(undefined);
+  const { relatedColumn, targets: relatedTargets } = useRelatedColumns({
+    dataSource, objectName: schema.objectName, fields: objectDef?.fields, columns: Array.isArray(schema.columns) ? schema.columns : undefined,
+  });
+  const shownRelatedColumns = React.useMemo(() => {
+    const shown = new Map<string, RelatedColumnFace>();
+    for (const column of Array.isArray(schema.columns) ? schema.columns : []) {
+      const face = relatedColumn(column);
+      if (face) shown.set(`${face.lookup}.${face.field}`, face);
+    }
+    return shown;
+  }, [schema.columns, relatedColumn]);
   const relatedConditions = useRelatedConditions({
     dataSource,
     objectName: schema.objectName,
@@ -3043,6 +3078,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     viewFilter: authoredFilter,
     leftOut: queryDropFields,
     asked: !!schema.objectName && (filterFieldsAskedOf === schema.objectName || phonePanel === 'filter'),
+    shown: shownRelatedColumns,
   });
   const relatedScope = relatedConditions.scope;
   const [data, setData] = React.useState<any[]>([]);
@@ -4337,9 +4373,6 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // objectstack#35685 — nor a cell save the grid holds in `ownWrites` (above).
   // A column that shows a field of the related record changes when that record
   // is saved, so the objects such columns read from are listened to as well.
-  const { relatedColumn, targets: relatedTargets } = useRelatedColumns({
-    dataSource, objectName: schema.objectName, fields: objectDef?.fields, columns: Array.isArray(schema.columns) ? schema.columns : undefined,
-  });
   const busNonce = useDataInvalidation(
     listFetchesForItself && schema.objectName ? [schema.objectName, ...relatedTargets] : undefined, undefined, ownWrites);
   // objectstack#44385 — the assistant beside the list may have written its
@@ -4553,7 +4586,25 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // component's own fetch, or the grouped grid's (objectstack#42687).
   const showLoadFailure = (err: unknown) => {
     setLoadError((err as any)?.message ? String((err as any).message) : String(err ?? 'Unknown error'));
-    const related = refusedRelatedCondition(err, schema.objectName);
+    const sentFilter = () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields, relatedScope);
+    const related = refusedRelatedCondition(err, {
+      objectName: schema.objectName,
+      related: () => relatedConditionPaths(sentFilter()).flatMap((path) => parseRelatedColumn(path, objectDef?.fields) ?? []),
+      asksItself: (field) => {
+        // Not the columns: one is refused only for a field the object does not
+        // have, and no condition on such a field is sent.
+        const names = [
+          ...serverSort.map((item) => item.field),
+          ...collectGroupingFieldRefs(groupingConfig),
+          ...viewBindingFieldRefs(...activeViewBindingBlocks(currentView, schema)),
+          ...(searchTerm ? [...(searchFieldsSent ?? []), ...(objectDef?.searchableFields ?? [])] : []),
+        ];
+        if (names.includes(field)) return true;
+        const inFilter = new Set<string>();
+        omitFilterFieldsNamed(sentFilter(), new Set([field]), inFilter);
+        return inFilter.size > 0;
+      },
+    });
     // Not this list's object: its filter reaches a closed one, so the filter is what was refused.
     setLoadErrorKind(related?.reason === 'object_not_listed' ? 'rejected' : classifyLoadError(err));
     setLoadErrorAnswer(answeredLoadFailure(err));
@@ -7419,6 +7470,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (!effectiveFields.some((column: unknown) => columnIdentity(column as any) === field)) return;
     updateListedFields(new Set([...offeredHiddenFields, field]));
   };
+  // objectstack#43834 — "Filter by this column" in the same menu: the filter
+  // panel on the column's field, where the panel offers that field.
+  const filterByColumnFromMenu = (field: string) =>
+    (filterPanelOffers(filterFields, field) ? () => setFilterAsked({ field }) : undefined);
   // Ticking an offered field adds it to the reader's list. A stale hidden
   // entry with the same name (a column the view has since dropped) is cleared
   // with it, or the added column would be drawn hidden.
@@ -7729,12 +7784,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // that no condition of this list crosses (a deeper hop's), or one the reader
   // is not offered, is not named: the general panel stands.
   const relatedRefusalCopy = (() => {
-    if (loadErrorRelated && 'object' in loadErrorRelated) {
-      // The answer names the object; the reader is told the reference fields
-      // whose conditions reach it.
-      const reached = ownFilterFields.filter((f) => relatedConditions.lookups.has(f.value) && f.referenceTo === loadErrorRelated.object);
-      if (reached.length === 0) return null;
-      const lookup = reached.map((f) => f.label).join(t('validation.formInvalidJoiner'));
+    if (loadErrorRelated && 'lookups' in loadErrorRelated) {
+      const refused = ownFilterFields.filter((f) => loadErrorRelated.lookups.includes(f.value));
+      if (refused.length === 0) return null;
+      const lookup = refused.map((f) => f.label).join(t('validation.formInvalidJoiner'));
       return loadErrorRelated.reason === 'object_not_listed'
         ? { title: t('list.loadErrorRelatedClosedTitle', { lookup }), message: t('list.loadErrorRelatedClosedMessage', { lookup }) }
         : { title: t('list.loadErrorRelatedUnsupportedTitle'), message: t('list.loadErrorRelatedUnsupportedMessage', { lookup }) };
@@ -9163,6 +9216,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             shownFields={shownFieldNames}
             renderAdvanced={advancedFilterBuilder}
             onFilterOpen={() => setFilterFieldsAskedOf(schema.objectName)}
+            filterAsked={filterAsked}
             renderSortLevels={() => sortPanelBody}
             onReset={conditionsDifferFromView ? handleResetConditions : undefined}
             end={conditionRowEnd}
@@ -9625,7 +9679,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // objectstack#35955 — the column menu's "Hide column" is the
               // hide-fields eye's choice (`hideColumnFromMenu`), on the grid's
               // host channel (a React prop, never a node key).
-              ? { onColumnHide: hideColumnFromMenu }
+              // objectstack#43834 — its "Filter by this column" needs the
+              // condition row, which holds the filter panel.
+              ? {
+                  onColumnHide: hideColumnFromMenu,
+                  ...(toolbarFlags.showFilters && !belowSm ? { onColumnFilter: filterByColumnFromMenu } : {}),
+                }
               : {})}
             {...(ROW_OPENS_RECORD_VIEW_TYPES.has(viewComponentSchema.type) && rowOpensRecord !== undefined
               // objectstack#33317, objectstack#33548 — whether the host's row

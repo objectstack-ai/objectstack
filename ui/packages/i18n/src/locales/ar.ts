@@ -675,6 +675,7 @@ const ar = {
     selectRow: "تحديد صف",
     selectAllRows: "تحديد جميع الصفوف",
     rowActions: "إجراءات الصف",
+    filterByColumn: "التصفية حسب هذا العمود",
     hideColumn: "إخفاء العمود",
     pageInfo: "صفحة {{current}} من {{total}}",
     firstPage: "الصفحة الأولى",

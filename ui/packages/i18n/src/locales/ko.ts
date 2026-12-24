@@ -653,6 +653,7 @@ const ko = {
     selectRow: "행 선택",
     selectAllRows: "모든 행 선택",
     rowActions: "행 작업",
+    filterByColumn: "이 열로 필터링",
     hideColumn: "열 숨기기",
     pageInfo: "{{total}} 페이지 중 {{current}} 페이지",
     firstPage: "첫 페이지",

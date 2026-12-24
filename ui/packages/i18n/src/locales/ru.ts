@@ -664,6 +664,7 @@ const ru = {
     selectRow: "Выбрать строку",
     selectAllRows: "Выбрать все строки",
     rowActions: "Действия со строкой",
+    filterByColumn: "Фильтровать по этому столбцу",
     hideColumn: "Скрыть столбец",
     pageInfo: "Страница {{current}} из {{total}}",
     firstPage: "Первая страница",

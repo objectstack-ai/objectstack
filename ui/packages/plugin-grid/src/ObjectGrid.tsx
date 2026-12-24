@@ -529,6 +529,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   onColumnHide?: (field: string) => void;
   /**
+   * [objectstack#43834] The action of the column menu's "Filter by this
+   * column", by the column's field (a related column's path included), or
+   * `undefined` for a column the host offers no filter on.
+   *
+   * A RUNTIME prop, never authored metadata, as `onColumnHide` is.
+   */
+  onColumnFilter?: (field: string) => (() => void) | undefined;
+  /**
    * [objectstack#36015] Opens a record that a lookup cell's chip names, in
    * place, as the HOST that owns the page does it (the list page opens it in
    * its side drawer). With {@link cellSelection}, a single click on such a
@@ -1034,6 +1042,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   cellSelection: cellSelectionProp,
   headerMenu: hostHeaderMenu,
   onColumnHide: hostOnColumnHide,
+  onColumnFilter: hostOnColumnFilter,
   openReferencedRecord,
   onBulkDelete,
   onBulkChangeOwner,
@@ -4311,6 +4320,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // objectstack#35955 — the column menu's "Hide column", to the host that
     // keeps the columns shown.
     ...(hostOnColumnHide ? { onColumnHide: hostOnColumnHide } : {}),
+    ...(hostOnColumnFilter ? { onColumnFilter: hostOnColumnFilter } : {}),
     onColumnsReorder: (newColumns: any[]) => {
       const order = newColumns
         .map((c) => c?.accessorKey)

@@ -411,6 +411,11 @@ hidden from this reader, is marked and left out of the query, and the list says
 so. Both cases read the same. When the server refuses a condition because the
 related object is closed, the list names the lookup whose condition to remove.
 
+A column header's menu in the grid opens the panel on that column's field with
+"Filter by this column", a related column's included, exactly where the panel
+offers the field. It is there for the list's own columns too, and reads nothing
+until it is picked.
+
 `lowerRelatedConditions` in `@object-ui/core` is the function that turns the
 paths into the nested form, for a host that builds its own query from the rows.
 

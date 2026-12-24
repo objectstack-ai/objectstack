@@ -149,8 +149,12 @@ changes the direction.
 
 **On an object's list page** the header opens a menu instead
 (objectstack#35876), which its host turns on (the `headerMenu` component
-prop, not a schema key): **Sort ascending**, **Sort descending** and **Hide
-column**. A column that does not sort offers **Hide column** alone. The
+prop, not a schema key): **Sort ascending**, **Sort descending**, **Filter by
+this column** and **Hide column**. In a column that does not sort the sort
+entries are missing, or greyed out with the reason. **Filter by this column** opens the list's filter panel on that column's
+field, a related column's included; it is left out where the panel does not
+offer the field, where the view turns the filter off
+(`userActions.filter: false`) and on a phone. The
 header itself never changes the sort. Enter, Space or ArrowDown
 on the focused header opens the same menu; the arrows move through it, Enter
 chooses and Escape closes it without touching the sort.
