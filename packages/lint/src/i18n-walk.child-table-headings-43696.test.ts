@@ -206,8 +206,21 @@ describe('collectExpectedEntries: the child-table heading a master-detail block 
       objectExtensions: [{ extend: 'order', place: [{ group: EARLY, before: 'lines' }] }],
     });
 
+    // A field tab names only the object's OWN field groups (ADR-0085), so to
+    // show a tab led by the first-placed group the OBJECT declares that group
+    // (`early`) and an extension places the colliding `lines` AFTER it: `early`
+    // is first-placed and the tab validly names it. (Naming an extension's group
+    // in a base object's fieldTabs is a shape `os validate` refuses.)
+    const earlyLed = {
+      objects: [{ ...OPEN, userActions: { create: false, edit: false },
+        fieldGroups: [OPEN.fieldGroups[0], EARLY], fieldTabs: [{ key: 'items', groups: ['early'] }] }, LINE],
+      objectExtensions: [{ extend: 'order', place: [{ group: LINES_GROUP, after: 'early' }] }],
+    };
+
     it('a field tab led by the first-placed group reads that group, on a record page (parent offers no form)', () => {
-      expect(headings(closedTab(['early']))).toEqual([MAIN, EARLY_HEADING]);
+      expect(headings(earlyLed)).toEqual([MAIN, EARLY_HEADING]);
+      const translations = [{ 'zh-CN': { objects: { order: { _sections: { early: { label: '明细' } } } } } }];
+      expect(validateTranslationReferences({ ...earlyLed, translations } as any)).toEqual([]);
     });
 
     it('a field tab led by the OTHER group reads that one, though the form would head the table with the first-placed (M1)', () => {
@@ -222,39 +235,64 @@ describe('collectExpectedEntries: the child-table heading a master-detail block 
       expect(headings(open)).toEqual([MAIN, EARLY_HEADING, LINES]);
     });
 
+    it('a master-detail block heads the table with the first-placed group, reading placement order (S1)', () => {
+      // The block is the same `MasterDetailForm`: it heads the collection with
+      // the group that places it FIRST in page order. `early` anchors before the
+      // owner's `lines`, so the block asks for `early` — not `lines`, which the
+      // served order lists first.
+      const config = {
+        objects: [CLOSED, LINE],
+        objectExtensions: [{ extend: 'order', place: [{ group: EARLY, before: 'lines' }] }],
+        pages: [page(block())],
+      };
+      expect(headings(config)).toEqual([MAIN, EARLY_HEADING]);
+    });
+
     it('asks for a key os validate accepts', () => {
       const translations = [{ 'zh-CN': { objects: { order: { _sections: { early: { label: '明细' } } } } } }];
       expect(validateTranslationReferences({ ...placing({ before: 'lines' }), translations } as any)).toEqual([]);
     });
   });
 
-  describe('an object the stack only EXTENDS: no owner baseline, so the served order stands (#43696 S2)', () => {
-    // `order` is never declared in `objects`; two extensions place groups over
-    // its child table. With no owner groups to seed the splice, lint cannot
-    // re-derive the page order, so it keeps the groups as served
-    // (`sectionSourceAsServed`) — the honest answer — rather than ranking an
-    // anchored group ahead of the served ones, which was worse than served order.
+  describe('an object the stack only EXTENDS: the splice seeds the unseen owner-group anchors (#43696 S3)', () => {
+    // `order` is never declared in `objects`, so there is no owner baseline. The
+    // splice seeds the anchor names no placed group brings — the unseen owner
+    // groups the extensions anchor on — runs the same splice, and strips the
+    // seeded names. A group anchored on an unseen owner group then stands where
+    // the registry stands it (before a no-anchor group, even when the no-anchor
+    // group is placed first); an anchor on another placed group resolves too.
     const A = { key: 'a', label: 'Group A', relatedList: 'order_line' };
     const B = { key: 'b', label: 'Group B', relatedList: 'order_line' };
-    // `order` is absent from `objects`; two packages each place a group over it.
-    const extendOnly = {
+    const A_HEADING = ['a', 'Group A'];
+    const B_HEADING = ['b', 'Group B'];
+    // `order` is absent from `objects`; each package is one carrier.
+    const extendOnly = (first: Record<string, unknown>, second: Record<string, unknown>) => ({
       objects: [LINE],
       packages: [
-        { manifest: { objectExtensions: [{ extend: 'order', place: [{ group: A }] }] } },
-        { manifest: { objectExtensions: [{ extend: 'order', place: [{ group: B, before: 'a' }] }] } },
+        { manifest: { objectExtensions: [{ extend: 'order', place: [first] }] } },
+        { manifest: { objectExtensions: [{ extend: 'order', place: [second] }] } },
       ],
-    };
+    });
 
-    it('keeps the served order when two placed groups name the one child: the first SERVED heads it', () => {
-      // `b` anchors before `a`, but with no owner slots the anchor has nothing
-      // to splice against, so served order (a, then b) stands and `a` heads it —
-      // ranking the anchored `b` first would be worse than the served order.
-      expect(headings(extendOnly)).toEqual([['a', 'Group A']]);
+    it('a group anchored before an unseen owner group heads the table, whichever order the two are placed', () => {
+      // `a` anchors `before: 'details'` (an owner group the stack never sees);
+      // `b` has no anchor. Seeding `details` splices `a` before it, and `b` falls
+      // to the end, so `a` heads the table in BOTH placement orders — matching
+      // the registry, where `a` would stand before the owner's `details` and `b`.
+      expect(headings(extendOnly({ group: A, before: 'details' }, { group: B }))).toEqual([A_HEADING]);
+      expect(headings(extendOnly({ group: B }, { group: A, before: 'details' }))).toEqual([A_HEADING]);
+    });
+
+    it('an anchor on another placed group resolves: `b before: a` makes `b` head the table', () => {
+      // `a` has no anchor; `b` anchors `before: 'a'`, which IS a placed group, so
+      // nothing is seeded and the rounds splice resolves the chain to b, a.
+      expect(headings(extendOnly({ group: A }, { group: B, before: 'a' }))).toEqual([B_HEADING]);
     });
 
     it('asks for a key os validate accepts', () => {
+      const config = extendOnly({ group: A, before: 'details' }, { group: B });
       const translations = [{ 'zh-CN': { objects: { order: { _sections: { a: { label: '甲' } } } } } }];
-      expect(validateTranslationReferences({ ...extendOnly, translations } as any)).toEqual([]);
+      expect(validateTranslationReferences({ ...config, translations } as any)).toEqual([]);
     });
   });
 

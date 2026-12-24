@@ -2,7 +2,7 @@
 '@objectstack/lint': patch
 ---
 
-fix(lint)!: `os i18n extract` and `os i18n check` ask for the child-table heading of the group a page places FIRST when two groups place one table
+fix(lint)!: `os i18n extract` and `os i18n check` ask for the child-table heading the page actually draws when two groups place one table — the form and a master-detail block head it with the group placed first, a field tab with the group its own list leads with
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none
@@ -21,4 +21,4 @@ The maintainer ruled on #43379 (comment 7968801353, Yibo Wang, 2026-12-22) that 
 >
 > Option chosen, verbatim: 「两处都补（推荐）」 — 「子表标题和定制包给的页签名漏译时会报出；默认只是警告，开了严格检查的项目可能不通过，需补翻译。」
 
-That ruling names the child-table heading and a customization package's tab name; it does not name the form-vs-two-groups shapes this PR narrows between. The narrowing here — which of two colliding groups the strict check demands — is a stricter, more accurate report of the same heading, and it is approved by the maintainer on this pull request.
+That ruling names the child-table heading and a customization package's tab name; it does not name the form-vs-two-groups shapes this PR narrows between. The narrowing here — which of two colliding groups the strict check demands — is a stricter, more accurate report of the same heading; please have the maintainer approve this narrowing on this pull request.

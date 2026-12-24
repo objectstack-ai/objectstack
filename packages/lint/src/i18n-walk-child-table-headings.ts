@@ -59,10 +59,14 @@
  * tie-break between two equal-priority extensions: it keeps the fold's
  * registration order, as every other placement read here does.
  *
- * Where the stack only EXTENDS an object (no owner `fieldGroups` to seed from),
- * or declares it at top-level `objects` in a `packages[]` stack, the placement
- * cannot be re-derived from an owner baseline, so the served order stands
- * ({@link fieldGroupPlacement}).
+ * The owner baseline comes from `config.objects` (`objectsAsServed` reads the
+ * stack's own `objects`), so an object a `packages[]` stack declares at
+ * top-level `objects` has one and is re-derived like any other. Where the stack
+ * ONLY EXTENDS an object — it is never declared in `config.objects`, so there
+ * are no owner `fieldGroups` to seed from — the splice seeds the anchor names no
+ * placed group of the object brings (the unseen owner groups its extensions
+ * anchor on), runs the same splice, and leaves those seeded names out of the
+ * result ({@link fieldGroupPlacement}).
  *
  * A page authored as source (`kind: 'html' | 'react'`) is not read for blocks,
  * as in every walk over {@link walkPageComponents}.
@@ -284,9 +288,12 @@ interface FieldGroupPlacement {
  * pure splice (`applyExtensionPlacements` in `@objectstack/objectql`, whose
  * ordering moved to `@objectstack/metadata-core` for lint to reuse, #44306):
  * seed the owner's declared groups, then splice each extension's placed group
- * at its `after` / `before` anchor, the extensions in placement order. Only the
- * ORDER is taken from here; which groups are served is
- * `servedFieldGroupsByObject`'s answer, intersected in by key.
+ * at its `after` / `before` anchor, the extensions in placement order. For an
+ * object the stack only extends (no owner groups, `config.objects` never
+ * declares it), the splice seeds the anchor names no placed group brings and
+ * strips them from the result (#43696 S3). Only the ORDER is taken from here;
+ * which groups are served is `servedFieldGroupsByObject`'s answer, intersected
+ * in by key.
  */
 function fieldGroupPlacement(config: any): FieldGroupPlacement {
   // The owner's own `fieldGroups` keys per object, first declaration, in order.
@@ -338,20 +345,39 @@ function fieldGroupPlacement(config: any): FieldGroupPlacement {
       const servedKeys = new Set(
         servedGroups.map((group) => (typeof group?.key === 'string' ? group.key : undefined)).filter((key): key is string => key !== undefined),
       );
-      // Seed the slots with the owner's served groups in declared order; splice
-      // each served placed group at its anchor, in placement order.
+      // [#43696] Seed the splice. With the owner's groups in hand, seed them in
+      // declared order and splice each served placed group at its anchor. For an
+      // object the stack ONLY extends (no owner groups), seed the anchor names no
+      // served placed group brings — the unseen owner groups its extensions
+      // anchor on — in the order they are named, then run the SAME splice (S3). A
+      // group anchored on an unseen owner group then stands where the registry
+      // stands it (before a no-anchor group, even when the no-anchor group is
+      // placed first), and an anchor on another placed group resolves. Those
+      // seeded names are not among the served groups, so the sort below strips
+      // them.
       const owner = (ownKeys.get(objectName) ?? []).filter((key) => servedKeys.has(key));
-      // [#43696] S2(a): with no owner groups to seed from (an object the stack
-      // only extends), the splice has no baseline and the served order is the
-      // honest answer — placing by anchors into empty slots would rank an
-      // unanchored placed group ahead of the served groups it never anchored
-      // against, which is WORSE than the served order it replaces.
-      if (owner.length === 0) return [...servedGroups];
-      const slots: PlacementSlot<true>[] = owner.map((name) => ({ name, value: true }));
-      const queued = new Set<string>(owner);
+      const servedPlaced = placed.filter(({ key }) => servedKeys.has(key));
+      let seed: string[];
+      if (owner.length > 0) {
+        seed = owner;
+      } else {
+        const placedKeys = new Set(servedPlaced.map(({ key }) => key));
+        const names: string[] = [];
+        const seen = new Set<string>();
+        for (const { after, before } of servedPlaced) {
+          const anchor = after ?? before;
+          if (anchor !== undefined && !placedKeys.has(anchor) && !seen.has(anchor)) {
+            seen.add(anchor);
+            names.push(anchor);
+          }
+        }
+        seed = names;
+      }
+      const slots: PlacementSlot<true>[] = seed.map((name) => ({ name, value: true }));
+      const queued = new Set<string>(seed);
       const jobs: PlacementJob<true>[] = [];
-      for (const { key, after, before } of placed) {
-        if (!servedKeys.has(key) || queued.has(key)) continue;
+      for (const { key, after, before } of servedPlaced) {
+        if (queued.has(key)) continue;
         queued.add(key);
         jobs.push({ slots, name: key, value: true, after, before, endIndex: () => slots.length, placed: () => {} });
       }
