@@ -29,6 +29,7 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { MetadataManager } from '@objectstack/metadata';
 import { RestServer } from './rest-server';
+import { templateText } from './import-template.js';
 import { loadExcelJs } from './xlsx-module.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 import { resolveNamedMapping } from './import-mapping.js';
@@ -1239,6 +1240,87 @@ describe('import route — a declared part of a compound field (#20149)', () => 
     });
     // Every part blank: the field is left unset, as a blank flat cell is.
     expect((await engine.findOne('contact', { where: { id: 'c3' } })).mailing_address ?? null).toBeNull();
+  });
+
+  it('[#44370] assembles them with no saved mapping too: a renamed column, a column headed by the part, or JSON rows', async () => {
+    const partHeaders = csv.replace('ID,Name,Street,City,State,Zip,Country',
+      'id,full_name,mailing_address,mailing_address.street,mailing_address.city,mailing_address.state,mailing_address.postalCode,mailing_address.country')
+      .replace('Ada,', 'Ada,,').replace('Bea,', 'Bea,,').replace('Cy,', 'Cy,,');
+    const rename = {
+      ID: 'id', Name: 'full_name', Street: 'mailing_address.street', City: 'mailing_address.city',
+      State: 'mailing_address.state', Zip: 'mailing_address.postalCode', Country: 'mailing_address.country',
+    };
+    for (const body of [
+      { mapping: rename },
+      { csv: partHeaders },
+      { format: 'json', csv: undefined, rows: [
+        { id: 'c1', full_name: 'Ada', 'mailing_address.street': '1 Main St', 'mailing_address.city': 'Springfield', 'mailing_address.state': 'IL', 'mailing_address.postalCode': '62701', 'mailing_address.country': 'USA' },
+        { id: 'c2', full_name: 'Bea', 'mailing_address.street': '2 Side St', 'mailing_address.city': 'Shelbyville' },
+        { id: 'c3', full_name: 'Cy', 'mailing_address.street': '' },
+      ] },
+    ]) {
+      const dry = await importContact({ ...body, dryRun: true });
+      expect(dry._json).toMatchObject({ dryRun: true, total: 3, ok: 3, errors: 0, created: 3 });
+      const commit = await importContact(body);
+      expect(commit._json).toMatchObject({ dryRun: false, total: 3, ok: 3, errors: 0, created: 3 });
+      const stored = async (id: string) => (await engine.findOne('contact', { where: { id } })).mailing_address ?? null;
+      expect(await stored('c1')).toEqual({
+        street: '1 Main St', city: 'Springfield', state: 'IL', postalCode: '62701', country: 'USA',
+      });
+      expect(await stored('c2')).toEqual({ street: '2 Side St', city: 'Shelbyville' });
+      expect(await stored('c3')).toBeNull();
+      for (const id of ['c1', 'c2', 'c3']) await engine.delete('contact', { where: { id } });
+    }
+  });
+
+  it('[#44370] the headings the import template gives for an address import as they stand, beside its blank column', async () => {
+    for (const locale of ['en', 'zh-CN']) {
+      const sentence = templateText(locale).address('mailing_address');
+      const columns = [...sentence.matchAll(/mailing_address\.(\w+)[^\w]+(?:for example |例如 )([^)]+)\)/g)].map(([, part, cell]) => [part, cell]);
+      expect(columns).toHaveLength(5);
+      const res = await importContact({
+        csv: [
+          ['id', 'full_name', 'mailing_address', ...columns.map(([part]) => `mailing_address.${part}`)],
+          [locale, 'Ada', '', ...columns.map(([, cell]) => cell)],
+        ].map((line) => line.join(',')).join('\n'),
+      });
+      expect(res._json).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+      expect((await engine.findOne('contact', { where: { id: locale } })).mailing_address).toEqual(Object.fromEntries(columns));
+    }
+  });
+
+  it('[#44370] a part is no match key: refused before any row', async () => {
+    for (const dryRun of [true, false]) {
+      const res = await importContact({
+        mapping: { ID: 'id', Name: 'full_name', Street: 'mailing_address.street' },
+        dryRun, writeMode: 'upsert', matchFields: ['mailing_address.street'],
+      });
+      expect(res._status).toBe(400);
+      expect(res._json).toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(res._json.error).toContain('matchFields names "mailing_address.street", a part of the field "mailing_address"');
+    }
+    expect(await engine.find('contact', { where: {} })).toHaveLength(0);
+  });
+
+  it('[#44370] refuses parts of one field with a different applyOn; with the same one the address is create-only', async () => {
+    const entries = (cityApplyOn: string) => [
+      { sourceField: 'ID', targetField: 'id' }, { sourceField: 'Name', targetField: 'full_name' },
+      { sourceField: 'Street', targetField: 'mailing_address.street', applyOn: 'create' },
+      { sourceField: 'City', targetField: 'mailing_address.city', applyOn: cityApplyOn },
+    ];
+    const upsert = (cityApplyOn: string, row: string) => importContact({
+      csv: `ID,Name,Street,City\n${row}`, mapping: entries(cityApplyOn), writeMode: 'upsert', matchFields: ['id'],
+    });
+    const mixed = await upsert('always', 'c1,Ada,1 Main St,Springfield');
+    expect(mixed._status).toBe(400);
+    expect(mixed._json).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(mixed._json.error).toContain('parts of the field "mailing_address"');
+
+    expect((await upsert('create', 'c1,Ada,1 Main St,Springfield'))._json).toMatchObject({ ok: 1, created: 1 });
+    expect((await upsert('create', 'c1,Ada B,9 New St,Paris'))._json).toMatchObject({ ok: 1, updated: 1 });
+    expect(await engine.findOne('contact', { where: { id: 'c1' } })).toMatchObject({
+      full_name: 'Ada B', mailing_address: { street: '1 Main St', city: 'Springfield' },
+    });
   });
 
   it('refuses an unknown part and a dotted path on a field with no parts — dry run and commit alike, parts named', async () => {

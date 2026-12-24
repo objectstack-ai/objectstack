@@ -253,6 +253,16 @@ That projection difference is the one to keep in mind: a file from an external s
 routinely carries columns that must not reach the write path, and the artifact path
 guarantees they do not.
 
+A key of an import without a saved mapping may name a declared part of an address field too
+(`mailing_address.street`), as a renamed column or as a column header of the file. The
+import wizard offers those parts beside the field. The parts one row fills are assembled by
+the same rule as a [mapping's `target`](#the-shape), so on an update the assembled address
+replaces the stored one: a part that the row leaves blank, or that the file has no column
+for, is no longer in the record. A row whose parts are all blank keeps the stored address.
+Fill an address whole or by its parts: an import that fills both is refused with
+`400 INVALID_FIELD`, naming the two columns, and a blank column for the whole field gives way
+to the parts. A part is no match key, and `applyOn` is the same for every part of one field.
+
 ### Columns written only when a row is created: `applyOn`
 
 An entry of the array form may declare `applyOn: 'create'` (the default is `'always'`).
@@ -308,7 +318,7 @@ These are whole-request failures — nothing is written, and there is no per-row
 | 400 | `UNSUPPORTED_TRANSFORM` | Some artifact entry declares `javascript`, or a transform name the pipeline does not implement; or an inline entry declares `date_format` (it carries no format to apply) or a name outside `none`, `lookup`, `trim`, `uppercase`, `lowercase`. |
 | 400 | `MISSING_REQUIRED_FIELD` | An inline entry is marked `required: true` and some row leaves its column blank after its `defaultValue`. The error names the column and the rows; it applies to the dry run and the commit alike. |
 | 400 | `CONFLICTING_MAPPING` | Both `mappingName` and an inline `mapping` were supplied. |
-| 400 | `INVALID_REQUEST` | No recognizable payload; `writeMode` resolved to update/upsert with no `matchFields` from either the request or the artifact; malformed key sets in `matchFields` (an empty set or name, or names mixed with sets); `writeMode` update/upsert with a match key (the request's `matchFields` or the artifact's `upsertKey`) naming a field that holds a list or a structured value — a `multiple: true` lookup, user, select, radio, file or image field, a `multiselect`, `checkboxes` or `tags` field, or a `json`, `address`, `location` or other JSON-stored field — refused before any row, naming each such field (match on single-value fields instead); `skipBlankMatchKey: true` with key sets; or an inline entry's `applyOn` outside `create` / `always`. |
+| 400 | `INVALID_REQUEST` | No recognizable payload; `writeMode` resolved to update/upsert with no `matchFields` from either the request or the artifact; malformed key sets in `matchFields` (an empty set or name, or names mixed with sets); `writeMode` update/upsert with a match key (the request's `matchFields` or the artifact's `upsertKey`) naming a field that holds a list or a structured value — a `multiple: true` lookup, user, select, radio, file or image field, a `multiselect`, `checkboxes` or `tags` field, or a `json`, `address`, `location` or other JSON-stored field — refused before any row, naming each such field (match on single-value fields instead); `skipBlankMatchKey: true` with key sets; an inline entry's `applyOn` outside `create` / `always`; or parts of one address field with a different `applyOn`. |
 | 413 | `PAYLOAD_TOO_LARGE` | More than 5,000 rows on the synchronous route. |
 
 ---
