@@ -404,27 +404,34 @@ export interface UpdatePreconditionOptions {
  *   the answer carries the new number, and a refusal tells about the old one.
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
  *   miss is still `409 CONCURRENT_UPDATE`.
- * - **On the default datasource it locks the row** in a transaction: the
- *   caller's own when there is one, else one the engine opens. The row stays
- *   locked until that transaction ends, and a `beforeUpdate` hook may not move
- *   the write to another one. The same holds in an open transaction of the
- *   object's own datasource. A driver transaction passed as the call's own
+ * - **On the default datasource it locks the row** in a transaction (a remote
+ *   Turso database has none: next point): the caller's own when there is one,
+ *   else one the engine opens. The row stays locked until that transaction
+ *   ends, and a `beforeUpdate` hook may not move the write to another one. The
+ *   same holds in an open transaction of the object's own datasource. A driver transaction passed as the call's own
  *   `transaction` option carries the lock and the write, but not the roll-ups:
  *   as for every update with that option, they run on another connection.
- * - **Where no lock can be held** (a remote Turso database, or an object outside
- *   the default datasource with no transaction open) the statement compares the
- *   number with the one that was judged. If another writer moved it, nothing is
- *   written and the answer is `409 CONCURRENT_UPDATE`; repeating the call helps.
+ * - **Where no lock can be held** (a remote Turso database, the default one
+ *   included; an object outside the default datasource with no transaction
+ *   open; a system log object inside a transaction of ANOTHER datasource, which
+ *   is written outside that transaction as every write of it there is) the
+ *   statement compares the number with the one that was judged. If another
+ *   writer moved it, nothing is written and the answer is
+ *   `409 CONCURRENT_UPDATE`; repeating the call helps.
  *   - Only the numbers of `increment` are compared. Another field that a rule or
  *     a stored expression reads can move between the read and the write, as in
  *     any update without a lock. Name it in `expect` to guard it as well.
  *   - Calls with `increment` on one record, in one server process, first wait
  *     for each other, each at most 10 seconds, so they seldom meet that answer
- *     among themselves. They can after those 10 seconds, and when one is made in
- *     a hook of a write whose turn it is: that one does not wait.
+ *     among themselves. They can after those 10 seconds, and when one does not
+ *     wait: one made in a hook of a write whose turn it is, and one made inside
+ *     a transaction of another datasource, whose rows the others may need.
  *   - A write without `increment` and another server process are not waited for.
  *   - It is also the answer when a `beforeUpdate` hook writes the same number
  *     itself, and there is no transaction to take the hook's own writes back.
+ *   - The parent's roll-ups are worked out after the write, outside that wait.
+ *     Two writes of one record can store them in the other order, as any two
+ *     writes without a transaction can.
  * - **Digits.** Hooks and rules read a JavaScript number, exact up to 15 digits
  *   (counted at the longer scale of the stored number and the amount) and, for
  *   whole numbers, up to 2^53. Past that the number the database stores can
@@ -434,11 +441,11 @@ export interface UpdatePreconditionOptions {
  *   decimals than the sum (a table the platform did not create) rounds it as it
  *   rounds any write. The row answered always carries the stored number.
  * - **Where it does not work.** `501 NOT_IMPLEMENTED`: a driver that does not
- *   declare `supports.atomicIncrement`, and a field stored in a 4-byte float
- *   column (`real`, `FLOAT`). Inside a transaction of ANOTHER datasource the update is
- *   refused as every write there is, or `428 PRECONDITION_REQUIRED` for a
- *   system log object, which may be written there but not locked. The engine
- *   never falls back to reading the number and writing the sum. An
+ *   declare `supports.atomicIncrement`, a field stored in a 4-byte float column
+ *   (`real`, `FLOAT`), and the call's own `transaction` option on a remote Turso
+ *   database. Inside a transaction of ANOTHER datasource the update of a
+ *   business object is refused as every write there is. The engine never falls
+ *   back to reading the number and writing the sum. An
  *   `IDataEngine` implementation that cannot honour `increment` must refuse a
  *   call that carries it, never ignore it.
  *

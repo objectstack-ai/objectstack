@@ -167,7 +167,8 @@ number with the one it judged. A caller whose number another writer moved in
 between gets `409 CONCURRENT_UPDATE` with nothing written, and repeating the
 call helps. To make that rare, calls with `increment` on the same record in one
 server process wait for each other first, each at most 10 seconds. Other server
-processes, and writes without `increment`, are not waited for.
+processes, and writes without `increment`, are not waited for. A system log
+object written inside a transaction of another datasource does not wait either.
 
 #### Record numbers in remote mode
 

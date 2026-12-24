@@ -103,26 +103,25 @@ export function judgeCallerIncrement(
  * How the number the write is judged by stays the number it stores:
  *
  * - `lock`: a transaction already reaches the write; the row is locked in it.
+ *   `reached` is that question, answered by the handle the statement will ride.
  * - `unit`: the write opens its own transaction and locks the row in that.
- * - `compare`: no lock can be held here (remote libSQL has no transaction, and
- *   the engine opens one on the default datasource only), so the statement
+ * - `compare`: no lock can be held here (remote libSQL has no transaction, the
+ *   engine opens one on the default datasource only, and a system log object is
+ *   written outside the transaction of another datasource), so the statement
  *   compares. `inLine` says whether the write also waits for the writers ahead
  *   of it (`increment-line.ts`): not inside a transaction the caller holds,
  *   whose rows those writers may be waiting for.
- *
- * "Already open" is the context's transaction, the ambient one, or the call's
- * own `transaction` option, which the lock and the statement both ride.
  */
 export function incrementGuard(
   host: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'isClosedUnitHandle' | 'txStore'>,
   driver: IDataDriver,
   context: ExecutionContext | undefined,
-  transaction?: unknown,
+  reached: boolean,
 ): { by: 'lock' | 'unit' | 'compare'; inLine: boolean } {
   const threaded = context?.transaction;
-  const open = transaction !== undefined || (threaded !== undefined && !host.isClosedUnitHandle(threaded)) || host.txStore.getStore()?.transaction !== undefined;
+  const open = reached || (threaded !== undefined && !host.isClosedUnitHandle(threaded)) || host.txStore.getStore()?.transaction !== undefined;
   const locks = driver.supports?.lockRows === true;
-  if (open) return { by: locks ? 'lock' : 'compare', inLine: false };
+  if (open) return { by: locks && reached ? 'lock' : 'compare', inLine: false };
   const defaultDriver = host.defaultDriver ? host.drivers.get(host.defaultDriver) : undefined;
   return locks && driver === defaultDriver && driverSupportsTransactions(driver)
     ? { by: 'unit', inLine: false }

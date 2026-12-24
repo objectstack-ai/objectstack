@@ -303,7 +303,10 @@ export class UpdateFacet {
      // and callers of one row wait in line for it (`increment-line.ts`).
      const increment = judgeCallerIncrement(object, options?.increment, dispatch.kind === 'by-id', data, this._registry.getObject(object), driver);
      const transaction = (options as { transaction?: unknown } | undefined)?.transaction;
-     const guard = increment && incrementGuard(hooksAndFunctionsHost.of(this.facade), driver, options?.context, transaction);
+     const guard = increment && incrementGuard(
+       hooksAndFunctionsHost.of(this.facade), driver, options?.context,
+       this.buildDriverOptions(object, options?.context, { transaction })?.transaction !== undefined,
+     );
      const place = guard?.inLine ? incrementPlace(driver, object, id) : undefined;
      const inPlace = <T>(body: () => Promise<T>): (() => Promise<T>) => (place ? () => place.around(body) : body);
      if (increment) {

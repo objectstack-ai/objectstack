@@ -13,6 +13,9 @@
  * double the driver's own remote pins use, each trip made slow enough for the
  * buyers to overlap. Two engines on two drivers stand for two processes. The
  * driver half is pinned in driver-turso's `turso-44246-increment.test.ts`.
+ *
+ * And as a second datasource: a system log object there is written from inside
+ * a transaction of the default one, outside it, by the same compare.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,6 +24,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createClient, type Client } from '@libsql/client';
 import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { TursoDriver } from '@objectstack/driver-turso';
 
 const SHELF = 'turso_increment_shelf';
@@ -116,5 +120,37 @@ describe('[#44246] by-id update `increment` on a remote Turso database', () => {
     expect([count(answers, 'ok'), count(answers, 'INCREMENT_OUT_OF_BOUNDS')]).toEqual([20, 4]);
     expect(overtaken, 'the two processes met at least once, or this case shows nothing').toBeGreaterThan(0);
     expect(await engines[1]!.findOne(ITEM, { where: { id: 'i1' }, context: SYSTEM } as never)).toMatchObject({ qty: 0 });
+  }, 30_000);
+
+  it('a system log object there, inside a transaction of another datasource: written outside it, and never past its bound', async () => {
+    const LOG = 'turso_increment_log';
+    const client = createClient({ url: `file:${join(dir, 'log.db')}` });
+    const main = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as never);
+    const remote = new TursoDriver({ url: 'libsql://increment.example.turso.io', client });
+    Object.defineProperty(remote, 'name', { value: 'logs' });
+    const engine = new ObjectQL();
+    engine.registerDriver(main as never, true);
+    engine.registerDriver(remote as never);
+    await engine.init();
+    closing.push(() => engine.destroy(), () => client.close());
+    engine.registry.registerObject({ name: LOG, label: 'Log', datasource: 'logs', lifecycle: { class: 'audit' }, fields: { hits: { name: 'hits', type: 'number' } } } as never);
+    await engine.syncSchemas();
+    await engine.insert(LOG, { id: 'l1', hits: 1 }, { context: SYSTEM } as never);
+    expect(engine.getDriverForObject(LOG)).toBe(remote);
+    const hit = (context: object, max?: number) =>
+      engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1, ...(max === undefined ? {} : { max }) } } } as never);
+
+    await expect(engine.transaction(async (context: object) => {
+      await expect(hit(context, 2)).resolves.toMatchObject({ hits: 2 });
+      await expect(hit(context, 2)).rejects.toMatchObject({ code: 'INCREMENT_OUT_OF_BOUNDS', status: 409 });
+      const statement = remote.incrementById.bind(remote);
+      remote.incrementById = async (...args) => {
+        await remote.update(LOG, 'l1', { hits: 7 }, { bypassTenantAudit: true } as never);
+        return statement(...args);
+      };
+      await expect(hit(context), 'another writer came between the read and the statement').rejects.toMatchObject({ code: 'CONCURRENT_UPDATE', status: 409 });
+      throw new Error('undo');
+    }, SYSTEM as never)).rejects.toThrow('undo');
+    expect(await engine.findOne(LOG, { where: { id: 'l1' }, context: SYSTEM } as never), 'not undone with the transaction').toMatchObject({ hits: 7 });
   }, 30_000);
 });

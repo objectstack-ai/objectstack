@@ -96,28 +96,33 @@ describe('incrementGuard', () => {
   it('opens a unit on the default datasource, and locks in a transaction that is open', () => {
     const unit = { by: 'unit', inLine: false };
     const lock = { by: 'lock', inLine: false };
-    expect(incrementGuard(host(), main, undefined)).toEqual(unit);
-    expect(incrementGuard(host(), main, { transaction: 'closed' } as never)).toEqual(unit);
-    expect(incrementGuard(host(), main, open)).toEqual(lock);
-    expect(incrementGuard(ambient, main, undefined)).toEqual(lock);
-    expect(incrementGuard(host(), main, undefined, 'open'), "the call's own `transaction` option").toEqual(lock);
-    expect(incrementGuard(host(), other, open), "another datasource's own transaction").toEqual(lock);
+    expect(incrementGuard(host(), main, undefined, false)).toEqual(unit);
+    expect(incrementGuard(host(), main, { transaction: 'closed' } as never, false)).toEqual(unit);
+    expect(incrementGuard(host(), main, open, true)).toEqual(lock);
+    expect(incrementGuard(ambient, main, undefined, true)).toEqual(lock);
+    expect(incrementGuard(host(), main, undefined, true), "the call's own `transaction` option").toEqual(lock);
+    expect(incrementGuard(host(), other, open, true), "another datasource's own transaction").toEqual(lock);
   });
 
   it('compares, in line, where no lock can be held', () => {
     const compare = { by: 'compare', inLine: true };
-    expect(incrementGuard(host(), other, undefined), 'another datasource').toEqual(compare);
+    expect(incrementGuard(host(), other, undefined, false), 'another datasource').toEqual(compare);
     for (const [why, driver] of [
       ['a driver that cannot lock', driverWith({}, transactional)],
       ['a driver without transactions', driverWith({ lockRows: true }, {})],
       ['one that says it has none', driverWith({ lockRows: true, transactionsUnsupported: true }, transactional)],
     ] as const) {
-      expect(incrementGuard(host({ drivers: new Map([['main', driver]]) }), driver, undefined), why).toEqual(compare);
+      expect(incrementGuard(host({ drivers: new Map([['main', driver]]) }), driver, undefined, false), why).toEqual(compare);
     }
   });
 
   it('never waits in line inside an open transaction, whose rows the writers ahead may be waiting for', () => {
-    expect(incrementGuard(host(), driverWith({}), open)).toEqual({ by: 'compare', inLine: false });
+    const compare = { by: 'compare', inLine: false };
+    expect(incrementGuard(host(), driverWith({}), open, true), 'a driver that cannot lock').toEqual(compare);
+    for (const driver of [other, driverWith({})]) {
+      expect(incrementGuard(host(), driver, open, false), "a log object in another datasource's transaction").toEqual(compare);
+      expect(incrementGuard(ambient, driver, undefined, false), 'the same, by the ambient one').toEqual(compare);
+    }
   });
 });
 

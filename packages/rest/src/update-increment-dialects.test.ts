@@ -69,7 +69,7 @@ const OBJECTS = [
 ];
 
 describe('[#44246] by-id update `increment` inside a transaction of another datasource', () => {
-  it('refuses a business object as every write there is, and a log object with 428, and writes nothing', async () => {
+  it('refuses a business object as every write there is, and writes a log object outside that transaction, by the compare', async () => {
     const sqlite = () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     const first = new SqlDriver(sqlite() as any);
     const second = new SqlDriver(sqlite() as any);
@@ -90,14 +90,23 @@ describe('[#44246] by-id update `increment` inside a transaction of another data
       await engine.transaction(async (context: any) => {
         await expect(engine.update(ITEM, { id: 'i1' }, { context, increment: { qty: { by: -1 } } } as never))
           .rejects.toMatchObject({ name: 'CrossDatasourceTransactionWriteError' });
-        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1 } } } as never))
-          .rejects.toMatchObject({ code: 'PRECONDITION_REQUIRED', status: 428 });
-        expect(Number((await engine.findOne(LOG, { where: { id: 'l1' } } as never) as any).hits), 'nothing written').toBe(1);
-        // The control: a plain update of the log is let through there.
+        // As a plain update of the log is let through there.
         await engine.update(LOG, { id: 'l1', hits: 5 }, { context } as never);
-      });
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1, max: 6 } } } as never)).resolves.toMatchObject({ hits: 6 });
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1, max: 6 } } } as never))
+          .rejects.toMatchObject({ code: 'INCREMENT_OUT_OF_BOUNDS', status: 409 });
+        // Another writer moves the number between the read and the statement: the compare refuses.
+        const statement = second.incrementById.bind(second);
+        second.incrementById = async (...args) => {
+          await second.update(LOG, 'l1', { hits: 3 }, { bypassTenantAudit: true } as never);
+          return statement(...args);
+        };
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1 } } } as never))
+          .rejects.toMatchObject({ code: 'CONCURRENT_UPDATE', status: 409 });
+        throw new Error('undo');
+      }).catch((e: Error) => { if (e.message !== 'undo') throw e; });
       expect(Number((await engine.findOne(ITEM, { where: { id: 'i1' } } as never) as any).qty)).toBe(10);
-      expect(Number((await engine.findOne(LOG, { where: { id: 'l1' } } as never) as any).hits)).toBe(5);
+      expect(Number((await engine.findOne(LOG, { where: { id: 'l1' } } as never) as any).hits), 'written outside the transaction, so it stays').toBe(3);
     } finally {
       await engine.destroy().catch(() => {});
     }
