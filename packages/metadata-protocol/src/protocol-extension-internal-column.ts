@@ -11,8 +11,8 @@
  *  - it names no column declared `internal: true`, whose value is never
  *    returned on a generic data exit;
  *  - an expression is CEL and names each field it reads, as in `record.email`:
- *    another dialect, a computed member name, and `record` or `previous` used
- *    as a value, are refused.
+ *    another dialect, a source CEL cannot read, a computed member name, and
+ *    `record` or `previous` used as a value, are refused.
  *
  * Asked wherever in the body it stands, so no reader has to know every slot
  * that takes an expression, and only where the organization customization
@@ -65,7 +65,7 @@ function rowRead(node: unknown, columns: ReadonlySet<string>): string | true | u
 }
 
 /** Every value in `root`, breadth first, with its path and the keys that lead to it. */
-function* valuesOf(root: Record<string, unknown>): Generator<{ value: unknown; path: string; keys: string[] }> {
+export function* valuesOf(root: Record<string, unknown>): Generator<{ value: unknown; path: string; keys: string[] }> {
     const pending = Object.entries(root).map(([key, value]) => ({ value, path: key, keys: [key] }));
     const seen = new WeakSet<object>();
     while (pending.length > 0) {
@@ -109,7 +109,8 @@ export function extensionReadRefusal(
         if (!isRecord(value) || typeof value.source !== 'string') continue;
         // The test the engine tells an expression default by (`isExpressionDefault`): any dialect, not the declared ones.
         if (value.dialect && value.dialect !== 'cel') return { path: `${path}.dialect`, column: undefined };
-        const read = rowRead(parseCelToAst(value.source), columns);
+        const tree = parseCelToAst(value.source);
+        const read = tree === null && value.dialect ? true : rowRead(tree, columns);
         if (read === undefined) continue;
         const written = keys.reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], item);
         return { path: typeof written === 'string' ? path : `${path}.source`, column: read === true ? undefined : read };

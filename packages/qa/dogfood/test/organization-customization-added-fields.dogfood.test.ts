@@ -207,6 +207,33 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     if (packageId === OTHER) expect(errorOf(refused).message).toContain(`takes fields and rules from package '${ORG}' only`);
   });
 
+  const rollUp = (ops: Record<string, unknown> = {}, over: Record<string, unknown> = {}): Extension => ({
+    extend: USER,
+    fields: {
+      sessions__c: {
+        type: 'summary', label: 'Sessions', summaryOperations: { object: 'sys_session', relationshipField: 'user_id', function: 'count', ...ops }, ...over,
+      },
+    },
+  });
+  const AT = 'fields.sessions__c.summaryOperations';
+
+  it.each<[string, Extension, string]>([
+    ['the largest of a column the platform never returns', rollUp({ function: 'max', field: 'token' }), `${AT}.field`],
+    ['one as the relationship field', rollUp({ relationshipField: 'token' }), `${AT}.relationshipField`],
+    ['a filter on one', rollUp({ filter: { token: { $gte: 'a' } } }), `${AT}.filter.token`],
+    ['the same under $or', rollUp({ filter: { $or: [{ token: { $gte: 'a' } }] } }), `${AT}.filter.$or[0].token`],
+    ['the same through a relation', rollUp({ filter: { user_id: { dev_seed_credential: { $gte: 'a' } } } }), `${AT}.filter.user_id.dev_seed_credential`],
+    ['a field the child does not have', rollUp({ function: 'max', field: 'nope' }), `${AT}.field`],
+    ['a function that does not take the field', rollUp({ function: 'max', field: 'ip_address' }), `${AT}.field`],
+    ['a filter key the child does not have', rollUp({ filter: { nope: 'a' } }), `${AT}.filter.nope`],
+    ['a dotted filter key', rollUp({ filter: { 'user_id.email': 'a' } }), `${AT}.filter`],
+    ['`unique`', rollUp({}, { unique: true }), 'fields.sessions__c.unique'],
+  ])('refused: a roll-up with %s', async (_what, body, path) => {
+    const refused = await save(source, admin, body);
+    expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+    expect(errorOf(refused)).toMatchObject({ code: 'VALIDATION_ERROR', paths: [path] });
+  });
+
   it('every door that adds a field asks for the same capability: a member without it adds none', async () => {
     const member = await source.signUp('member-44447@example.com');
     const pkg = encodeURIComponent(ORG);
@@ -307,5 +334,21 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     expect(object.validations.map((v: any) => v.name)).toContain('employee_number_shape__c');
     expect((await served(source, admin, ORGANIZATION)).fields.region__c).toMatchObject({ type: 'text' });
     await source.signUp('restarted-44447@example.com');
+  });
+
+  it('CONTROL: an ordinary roll-up over the same table is computed, and people sign up and sign in', async () => {
+    const { fields } = rollUp({ filter: { ip_address: { $ne: 'nowhere' }, user_id: { email: { $ne: 'nobody@example.com' } } } });
+    const { fields: latest } = rollUp({ function: 'max', field: 'expires_at' }, { label: 'Signed in until' });
+    const saved = await save(source, admin, { ...PEOPLE, fields: { ...(PEOPLE.fields as object), ...(fields as object), latest__c: (latest as any).sessions__c } });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const published = await publish(source, admin, USER);
+    expect(published.status, JSON.stringify(published.body)).toBe(200);
+    await source.signUp('rolled-up@example.com');
+    await source.signIn();
+    const list = await call(source, admin, 'GET', '/data/sys_user');
+    const rows = (list.body?.data?.records ?? list.body?.records ?? list.body?.data) as Array<Record<string, unknown>>;
+    const added = rows.find((row) => row.email === 'rolled-up@example.com');
+    expect(added?.sessions__c).toBeGreaterThan(0);
+    expect(added?.latest__c).toBeTruthy();
   });
 });

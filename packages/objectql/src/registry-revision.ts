@@ -117,6 +117,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   getPackagedFieldPatchBases: 'read',
   extendContributionRefusal: 'read',
   newRowRefusal: 'read',
+  rollUpRefusal: 'read',
   registerObjectExtension: 'write',
   withdrawObjectExtension: 'write',
   removeObjectOverlay: 'write',

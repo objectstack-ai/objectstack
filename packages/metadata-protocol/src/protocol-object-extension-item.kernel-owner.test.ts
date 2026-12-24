@@ -192,6 +192,58 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         });
     });
 
+    it('a source CEL cannot read is refused at its place', () => {
+        expect(askBody(formula(cel('record.email +')))?.issues?.map((i) => i.path)).toEqual(['fields.f__c.expression.source']);
+        expect(askBody(formula('record.email +'))?.issues?.map((i) => i.path)).toEqual(['fields.f__c.expression']);
+    });
+
+    describe('a roll-up field', () => {
+        type Verdict = { key: string; column?: string; withheld: boolean; reason: string } | undefined;
+        const filter = { status: 'x', $or: [{ owner_id: { seed: { $gte: 'a' } } }, { note: { $eq: { $field: 'mark' } } }] };
+        const summary = (over: Record<string, unknown> = {}) => ({
+            type: 'summary', label: 'S', summaryOperations: { object: 'sys_session', function: 'count', filter }, ...over,
+        });
+        const askRollUp = (field: Record<string, unknown>, answer: Verdict | ((schemaOf: (name: string) => unknown) => Verdict)): Refusal =>
+            objectExtensionItemRefusal('object_extension', {
+                item: { extend: 'sys_user', fields: { new__c: { type: 'text', label: 'New' }, s__c: field } },
+                name: 'sys_user',
+                binding: ORG,
+                registry: {
+                    ...registry,
+                    getObject: (name: string) => ({ ...registry.getObject(name)!, fields: { email: { type: 'text' }, old__c: { type: 'text' } } }),
+                    getObjectContributors: () => [{ packageId: ORG, ownership: 'extend', definition: { fields: { old__c: { type: 'text' } } } }],
+                    rollUpRefusal: (_ops: unknown, schemaOf: (name: string) => unknown) => (typeof answer === 'function' ? answer(schemaOf) : answer),
+                } as never,
+                scope: undefined,
+            }) as Refusal;
+
+        it.each<[Verdict, string, string]>([
+            [{ key: 'field', column: 'token', withheld: true, reason: 'R' }, 'field', "roll-up 's__c' is refused: R. Use another field."],
+            [{ key: 'filter', column: 'seed', withheld: true, reason: 'R' }, 'filter.$or[0].owner_id.seed', "roll-up 's__c' is refused: R."],
+            [{ key: 'filter', column: 'mark', withheld: true, reason: 'R' }, 'filter.$or[1].note.$eq.$field', "roll-up 's__c' is refused: R."],
+            [{ key: 'filter', withheld: false, reason: 'R' }, 'filter', "roll-up 's__c' cannot be computed: R. Each write of a 'sys_session' record would then fail."],
+        ])('is refused where the engine refuses it: %j', (verdict, path, message) => {
+            expect(askRollUp(summary(), verdict)).toMatchObject({
+                code: 'VALIDATION_ERROR', status: 400, issues: [{ path: `fields.s__c.summaryOperations.${path}` }],
+                message: expect.stringContaining(message),
+            });
+        });
+
+        it('is asked over the object as this save would leave it', () => {
+            let fields: string[] = [];
+            expect(askRollUp(summary(), (schemaOf) => {
+                fields = Object.keys((schemaOf('sys_user') as { fields: object }).fields);
+                return undefined;
+            })).toBeUndefined();
+            expect(fields).toEqual(['email', 'new__c', 's__c']);
+        });
+
+        it('takes no `unique`; CONTROL: a text field does', () => {
+            expect(askRollUp(summary({ unique: true }), undefined)?.issues?.map((i) => i.path)).toEqual(['fields.s__c.unique']);
+            expect(askRollUp({ type: 'text', label: 'T', unique: true }, undefined)).toBeUndefined();
+        });
+    });
+
     it.each([
         ["record.email + ' ' + record['email']"],
         ["has(record.email) && record.?email.orValue('') != ''"],

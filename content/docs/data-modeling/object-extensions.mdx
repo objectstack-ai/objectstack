@@ -562,7 +562,7 @@ curl -X POST "$URL/api/v1/meta/object_extension/sys_user/publish?package=com.obj
 
 It takes what [an installed package's pair](#customizing-an-installed-packages-object) takes: any
 field type, a required field, validation rules, and new labels of the shipped fields in
-`fieldPatches`. Three rules decide the names and the settings:
+`fieldPatches`. Four rules decide the names and the settings:
 
 - A field and a validation rule end in `__c`, and a rule takes no name that a package's rule holds.
 - A setting that would [stop people from signing up](#fields-on-the-sign-in-tables) is refused
@@ -570,6 +570,9 @@ field type, a required field, validation rules, and new labels of the shipped fi
 - An expression in a formula, a default or a rule is CEL and names each field it reads, as in
   `record.email`, and none that the platform marks `internal`: anything else is refused
   `400 VALIDATION_ERROR` at that place.
+- A roll-up (`summary`) names no column the platform never returns. One that cannot be computed,
+  because its field, a filter key or an operator does not exist or does not fit the field's type,
+  and one that is `unique`, are refused the same way: each write of a child record would fail.
 
 The package's export carries the fields to another environment, with the permission sets and
 views that name them.

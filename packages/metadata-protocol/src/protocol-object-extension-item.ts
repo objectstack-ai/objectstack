@@ -60,6 +60,7 @@ import type { MetadataIssueEntry } from './protocol.js';
 import { installedManifestsOf, isInstalledOrganizationCustomizationPackage, pairsOf } from '@objectstack/metadata-core';
 import { kernelPackageScopeIn } from './protocol-customization-package.js';
 import { extensionReadRefusal } from './protocol-extension-internal-column.js';
+import { extensionRollUpRefusal } from './protocol-extension-roll-up.js';
 import { extensionItemSignUpVerdict, extensionSignUpRefusalError } from './protocol-extension-sign-up-save.js';
 
 /** The metadata type of an object extension item. */
@@ -135,6 +136,11 @@ export interface ObjectExtensionRegistry {
     getPackage?(id: string): { readonly manifest?: unknown } | undefined;
     /** What an insert of `row` would be refused for, by the insert path's own value and rule checks (step 10). */
     newRowRefusal?(schema: { fields: Record<string, any>; validations?: unknown[] }, row: Record<string, unknown>): Error | undefined;
+    /** What a roll-up `summary` field would be refused for, by the engine's own reading of it (step 8c). */
+    rollUpRefusal?(
+        rollUp: { object: string; function: string; field?: string; relationshipField?: string; filter?: unknown },
+        schemaOf: (name: string) => unknown,
+    ): { key: 'field' | 'relationshipField' | 'filter'; column?: string; withheld: boolean; reason: string } | undefined;
 }
 
 type GateRefusal = Error & { code: 'VALIDATION_ERROR'; status: 400; issues?: MetadataIssueEntry[] };
@@ -274,6 +280,9 @@ export interface ObjectExtensionItemSubject {
  *  8b. In the organization customization package an expression is CEL and names
  *     each field it reads, and nothing names a column another package declares
  *     `internal: true` ({@link extensionReadRefusal}).
+ *  8c. In the same package a roll-up names no column the platform never returns,
+ *     on the child or through a relation in its filter, and is one the engine
+ *     can compute ({@link extensionRollUpRefusal}).
  *  9. Ruling 7411414171 (B): in a `.custom` package, a validation rule the
  *     extension adds may not carry the name of a rule another package ships
  *     for the target (the owner's and every other contributor's, as
@@ -445,6 +454,10 @@ export function objectExtensionItemRefusal(
                 read.path,
             );
         }
+
+        // 8c.
+        const rollUp = extensionRollUpRefusal(item, target, binding, registry);
+        if (rollUp) return refusal(`Object extension '${name}' in package '${binding}': ${rollUp.message}`, rollUp.path);
     }
 
     // 9.
