@@ -34,7 +34,7 @@ import {
   RecordHeaderBarContext,
   toast,
 } from '@object-ui/components';
-import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
+import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, saveOutcomeMessage, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
 import {
   Plus,
   ExternalLink,
@@ -3010,6 +3010,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       await ds.batchTransaction(operations);
       setRefreshNonce((n) => n + 1);
     } catch (err: any) {
+      const outcome = saveOutcomeMessage(err, t);
+      if (outcome) {
+        // The rows may be linked all the same (objectstack#44545): the list says.
+        setRefreshNonce((n) => n + 1);
+        setAddError(outcome);
+        return;
+      }
       const raw = err?.body?.error ?? err?.error ?? err?.message ?? String(err);
       const serverReason = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : 'Failed to add';
       // An object whose API does not serve the write the link uses answers

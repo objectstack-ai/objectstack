@@ -14,6 +14,7 @@ export { isChunkFetchError } from './chunkFetchError.js';
 // A save answered "environment starting, not executed" (objectstack#43218): the
 // one predicate and the one sentence every form and inline editor asks.
 export { isNotExecutedAnswer, notExecutedSaveMessage } from './utils/notExecutedAnswer.js';
+export { saveOutcomeMessage } from './utils/saveOutcome.js';
 export * from './schema-input.js';
 export * from './hooks/index.js'; // will be empty for now
 export * from './context/index.js'; // will be empty for now

@@ -469,6 +469,8 @@ export type {
   GlobalSearchResult,
   BatchRef,
   BatchTransactionOperation,
+  BatchTransactionOptions,
+  RepeatableSave,
   DataScope,
   DataContext,
   DataBinding,

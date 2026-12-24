@@ -264,6 +264,30 @@ export interface BatchTransactionOperation {
 }
 
 /**
+ * One save that may be sent more than once and is stored once. A form holds
+ * one from its opening until a save is confirmed, and passes it to every
+ * attempt. Made by `newRepeatableSave` in `@object-ui/core`; the data source
+ * writes both fields.
+ */
+export interface RepeatableSave {
+  /** The name the server knows this save by. New after each confirmed save. */
+  key: string;
+  /**
+   * What was sent under `key` and never answered, oldest first. Any of them may
+   * be stored.
+   */
+  unconfirmed: BatchTransactionOperation[][];
+}
+
+/** Options of {@link DataSource.batchTransaction}. */
+export interface BatchTransactionOptions {
+  /** The save this call belongs to, when it may be tried again after it failed. */
+  save?: RepeatableSave;
+  /** The answer was lost, and the data source now asks the server whether it was stored. */
+  onConfirming?: () => void;
+}
+
+/**
  * Universal data source interface.
  * This is the core abstraction that makes Object UI backend-agnostic.
  * 
@@ -722,11 +746,18 @@ export interface DataSource<T = any> {
    * Callers may therefore assume this method always saves, but only a
    * server-backed implementation is genuinely atomic.
    *
+   * An implementation whose server stores a save once per key repeats it by
+   * itself after an answer that was lost, and may then reject with
+   * `SaveNotConfirmedError` or `SaveAlreadyStoredError` (`@object-ui/core`).
+   * One whose server does not, ignores `options`.
+   *
    * @param operations - Ordered cross-object operations
+   * @param options - The save this call belongs to
    * @returns `{ results }` index-aligned with `operations`
    */
   batchTransaction?(
     operations: BatchTransactionOperation[],
+    options?: BatchTransactionOptions,
   ): Promise<{ results: any[] }>;
 
   /**

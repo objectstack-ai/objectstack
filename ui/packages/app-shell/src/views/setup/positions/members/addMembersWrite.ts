@@ -65,10 +65,12 @@ export async function addMembers(
     zone: string;
     /** A person's name where the caller has read it; the choice's own label otherwise. */
     nameOf?: (userId: string) => string | undefined;
+    /** The sentence for a batch nobody could confirm, or that was not taken now (`saveOutcomeMessage`). */
+    outcomeOf?: (err: unknown) => string | null;
     c: MembersCopy;
   },
 ): Promise<AddMembersOutcome> {
-  const { position, rows, activeOrganizationId, zone, nameOf, c } = opts;
+  const { position, rows, activeOrganizationId, zone, nameOf, outcomeOf, c } = opts;
   const validUntil = choice.endDay ? validUntilForEndDay(choice.endDay, zone) : null;
   const plan = planAdditions(choice.userIds, rows, Date.now(), activeOrganizationId);
   const failures: string[] = [];
@@ -94,7 +96,7 @@ export async function addMembers(
       if (isRowAlreadyThere(err) || isRowAlreadyGone(err)) conflict = true;
       else {
         const name = nameOf?.(step.userId) ?? choice.labels[step.userId] ?? step.userId;
-        failures.push(c('add.failedLine', { name, reason: reasonOf(err, c) }));
+        failures.push(c('add.failedLine', { name, reason: outcomeOf?.(err) ?? reasonOf(err, c) }));
       }
     }
   }
