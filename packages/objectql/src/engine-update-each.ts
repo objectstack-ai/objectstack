@@ -34,9 +34,10 @@
  * The second must see what the first wrote. The list is cut there: the entries
  * before it run to their end, after hooks included, and the rest starts over.
  * Two spellings of one id (`7` and `07`, or two letter cases under a collation
- * that ignores case) show only in the ids the database answers
- * ({@link Part.readRows}); that part of the list then runs one by one, before
- * any hook of it has run.
+ * that ignores case) show only in what the database answers
+ * ({@link Part.readRows}). So where an entry spells an id unlike the row that
+ * was read for it, that part of the list, up to the next repeated id, runs one
+ * by one. No hook of it has run by then.
  *
  * ## A hook that writes a row of the list
  *
@@ -402,8 +403,8 @@ class Part {
 
   /**
    * The locked reads for `runs`; each run gets its row. False when an entry
-   * spells the id of a stored row unlike the row does, a number written `07`
-   * for one: two entries may then name one row, which their ids do not say.
+   * spells the id of a row that was read unlike the row does, a number written
+   * `07` for one: two entries may then name one row, which their ids do not say.
    */
   private async readRows(runs: readonly EntryRun[]): Promise<boolean> {
     if (runs.length > 0) this.transaction = optionsOf(runs[0]!)?.transaction;
@@ -412,7 +413,6 @@ class Part {
     // Each read locks its rows in id order. With more than one, they are locked
     // in one order in every call only if the reads follow each other in it too.
     const ordered = oneRead ? runs : await this.inIdOrder(runs);
-    if (!ordered) return false;
     for (let from = 0; from < ordered.length;) {
       let to = from;
       let values = 0;
@@ -422,50 +422,52 @@ class Part {
         to += 1;
       }
       const some = ordered.slice(from, to);
-      const where = { $or: some.map((run) => run.op!.ast!.where) };
-      const byId = new Map((await this.find(where, some[0]!)).map((row) => [String(row.id), row]));
-      for (const run of some) run.row = byId.get(run.id);
-      const without = some.filter((run) => !run.row);
-      if (byId.size > some.length - without.length) return false;
-      // No row: it is gone or its conditions do not hold, or it is another
-      // entry's row in another spelling.
-      if (oneRead && !(await this.inIdOrder(without))) return false;
+      const rows = new Map((await this.find({ $or: some.map((run) => run.op!.ast!.where) }, some[0]!)).map((row) => [String(row.id), row]));
+      for (const run of some) {
+        run.row = rows.get(run.id);
+        rows.delete(run.id);
+      }
+      if (rows.size > 0) return false;
       from = to;
     }
-    return true;
+    return !(await this.readTwice(runs));
   }
 
   /**
-   * `runs` as the database sorts their ids, those that name no row last;
-   * undefined when one of them spells a stored id unlike the row does. Order
-   * and spelling are the column's (its type, its collation), so both are asked.
+   * Whether an entry without a row names, in another spelling, a row another
+   * entry got. Asked of the rows this call holds, and locked again: an unlocked
+   * read may answer from before one of them was there.
    */
-  private async inIdOrder(runs: readonly EntryRun[]): Promise<readonly EntryRun[] | undefined> {
-    const missing = new Map(runs.map((run) => [run.id, run]));
-    const ordered: EntryRun[] = [];
-    for (const id of await this.storedIds(runs)) {
-      const run = missing.get(id);
-      if (run) ordered.push(run);
-      missing.delete(id);
-    }
-    const rest = [...missing.values()];
-    return (await this.storedIds(rest)).length > 0 ? undefined : [...ordered, ...rest];
+  private async readTwice(runs: readonly EntryRun[]): Promise<boolean> {
+    const without = runs.filter((run) => !run.row).map((run) => run.id);
+    const held = runs.filter((run) => run.row).map((run) => run.row!.id);
+    if (without.length === 0 || held.length === 0) return false;
+    return (await this.find({ $and: [{ id: { $in: held } }, { id: { $in: without } }] }, runs[0]!, ['id'])).length > 0;
   }
 
-  /** The ids of the rows `runs` name, whatever their conditions, as stored and in the database's order; not locked. */
-  private async storedIds(runs: readonly EntryRun[]): Promise<string[]> {
-    if (runs.length === 0) return [];
-    const query = { object: this.object, where: { id: { $in: runs.map((run) => run.id) } }, fields: ['id'], orderBy: BY_ID };
-    const rows = (await this.driver.find(this.object, query as never, optionsOf(runs[0]!))) ?? [];
-    return (rows as Row[]).map((row) => String(row.id));
+  /**
+   * `runs` as the database sorts their ids, those that name no row as it is
+   * stored last. That order is the column's (its type, its collation), so it is
+   * asked. An unlocked read, for the order alone.
+   */
+  private async inIdOrder(runs: readonly EntryRun[]): Promise<readonly EntryRun[]> {
+    const byId = new Map(runs.map((run) => [run.id, run]));
+    const query = { object: this.object, where: { id: { $in: [...byId.keys()] } }, fields: ['id'], orderBy: BY_ID };
+    const ordered: EntryRun[] = [];
+    for (const { id } of ((await this.driver.find(this.object, query as never, optionsOf(runs[0]!))) ?? []) as Row[]) {
+      const run = byId.get(String(id));
+      if (run) ordered.push(run);
+      byId.delete(String(id));
+    }
+    return [...ordered, ...byId.values()];
   }
 
   private async readOwn(run: EntryRun): Promise<void> {
     run.row = (await this.find(run.op!.ast!.where, run))[0];
   }
 
-  private async find(where: unknown, run: EntryRun): Promise<Row[]> {
-    const query = { object: this.object, where, orderBy: BY_ID };
+  private async find(where: unknown, run: EntryRun, fields?: readonly string[]): Promise<Row[]> {
+    const query = { object: this.object, where, orderBy: BY_ID, ...(fields && { fields }) };
     const options = { ...optionsOf(run), ...(this.transaction === undefined ? {} : { lockRows: true }) } as DriverOptions;
     return ((await this.driver.find(this.object, query as never, options)) ?? []) as Row[];
   }

@@ -14,7 +14,7 @@ Skills-docs: follow-up #44628
 
 <!-- adr-0087: registered body-update-each-write-refused -->
 
-**BREAKING** for four kinds of body that call `updateEach`: a save, a publish or `os validate` now refuses them where it already refused the same write spelled any other way:
+**BREAKING** for four kinds of body that call `updateEach`: a save, a publish, `os validate`, `defineStack` or `defineJob` now refuses them where it already refused the same write spelled any other way:
 
 | FROM | TO |
 |:--|:--|
@@ -40,7 +40,7 @@ const { changed, unchanged } = await engine.updateEach('stock', [
 - `unchanged` holds the positions of the entries that changed nothing: the row is gone, the caller may not change it, it does not meet the entry's conditions, or every field of `data` was dropped as read-only. A refused entry fails the call.
 - All or nothing needs a transaction. With none open, the call opens one, where the object is on the default datasource and its driver has transactions; elsewhere the entries before a refused one stay written. In an open transaction, a caller that catches the refusal and commits keeps what was written before it.
 - In a transaction on a driver that declares `supports.lockRows` (SQLite, PostgreSQL, MySQL), the rows of a list are read together: all before hooks run first, then the write, then all after hooks, in list order. Two entries for one row run one after the other. On PostgreSQL the rows are also written in one statement, unless a hook or an audit entry wrote in between.
-- Elsewhere (MongoDB, the in-memory driver, a remote Turso database, or with no transaction), and for entries that spell one id in two ways, the entries run one by one, hooks and write of one before those of the next, so a before hook sees what earlier entries wrote.
+- Elsewhere (MongoDB, the in-memory driver, a remote Turso database, or with no transaction) the entries run one by one, hooks and write of one before those of the next, so a before hook sees what earlier entries wrote. So does a list in which one entry spells an `id` unlike the stored row does (`07` for `7`, upper case for lower case): the whole list, or, where a row is named twice, the part between two such repeats. Pass each `id` as it was read.
 
 A hook, action or job body calls it as `ctx.api.object('stock').updateEach([...])` and needs `api.write`. No REST route, flow node or AI tool takes it.
 

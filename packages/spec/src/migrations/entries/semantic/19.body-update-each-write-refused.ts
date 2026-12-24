@@ -33,7 +33,7 @@ export const entry: SemanticMigration = {
     + 'is refused at `body.source` by `HookSchema`, `ActionSchema` or `JobSchema`: both as for `insert`, '
     + '`update`, `updateById` and `delete`. At run time the first is refused for its grant and the second by the data middleware with `PERMISSION_DENIED` (403). None of these bodies ever '
     + 'worked. Stored metadata still loads; the next save or publish of such an action, object or hook, and the next '
-    + '`os validate` or build of such a job, is refused.',
+    + '`os validate`, build, `defineStack` or `defineJob` of such a job, is refused.',
   acceptanceCriteria:
     'Load every action, hook and job (`os validate` or `os build`): no `action-body-write-capability-undeclared` or '
     + '`hook-body-capability-undeclared` finding, and no issue at the `body.source` of an action, hook or job that '

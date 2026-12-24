@@ -516,7 +516,40 @@ for (const cell of CELLS) {
         expect(await run([{ where: { id: '7', qty: 19 }, data: { qty: 20 } }, { where: { id: '07', qty: 20 }, data: { qty: 21 } }]))
           .toEqual({ changed: 2, unchanged: [] });
         expect(await stored()).toEqual([16, 21, 2]);
-      });
+        // The same in a list longer than one read, whichever read the row is in.
+        const rest = Array.from({ length: 1100 }, (_, i) => ({ id: 1000 + i, qty: 5 }));
+        await engine.insert(COUNTER, rest as never, { context: system } as never);
+        const others = (was: number) => rest.map(({ id }) => ({ where: { id: String(id), qty: was }, data: { qty: was + 1 } }));
+        expect(await run([{ where: { id: '7', qty: 21 }, data: { qty: 22 } }, ...others(5), { where: { id: '07', qty: 22 }, data: { qty: 23 } }]))
+          .toEqual({ changed: 1102, unchanged: [] });
+        expect(await run([{ where: { id: '7', qty: 1 }, data: { qty: 99 } }, ...others(6), { where: { id: '07', qty: 23 }, data: { qty: 24 } }]))
+          .toEqual({ changed: 1101, unchanged: [0] });
+        expect((await stored()).slice(0, 4)).toEqual([16, 24, 2, 7]);
+      }, 60_000);
+
+      it.skipIf(cell.id === 'sqlite')('a row another connection inserts while a long list is read is judged on the condition of its own entry', async () => {
+        await engine.delete(COUNTER, { where: { id: { $ne: 0 } }, multi: true, context: system } as never);
+        const rest = Array.from({ length: 600 }, (_, i) => ({ id: 1000 + i, qty: 5 }));
+        await engine.insert(COUNTER, rest as never, { context: system } as never);
+        const find = driver.find;
+        let inserted = false;
+        (driver as any).find = async (object: string, query: any, options?: any) => {
+          // The ids are known by now, and no row is locked yet.
+          if (object === COUNTER && options?.lockRows && !inserted) {
+            inserted = true;
+            await driver.create(COUNTER, { id: 7, qty: 10 });
+          }
+          return find.call(driver, object, query, options);
+        };
+        try {
+          const list = [{ where: { id: '7', qty: 1 }, data: { qty: 99 } }, { where: { id: '07', qty: 10 }, data: { qty: 17 } }, ...rest.map(({ id }) => ({ where: { id: String(id) }, data: { qty: 6 } }))];
+          expect(await engine.updateEach(COUNTER, list as never, { context: system } as never)).toEqual({ changed: 601, unchanged: [0] });
+          expect(inserted).toBe(true);
+        } finally {
+          driver.find = find;
+        }
+        expect(((await all(COUNTER)) as Array<Record<string, unknown>>).slice(0, 2).map((r) => Number(r.qty))).toEqual([17, 6]);
+      }, 60_000);
 
       it('an empty list does nothing', async () => {
         expect(await together([], system)).toEqual({ changed: 0, unchanged: [] });

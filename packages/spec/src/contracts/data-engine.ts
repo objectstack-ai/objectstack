@@ -661,9 +661,12 @@ export interface IDataEngine {
    *   `id` or whose `data` has one, and more than 10,000 entries. An empty list does nothing.
    *
    * The rows are read together in a transaction on a driver that declares
-   * `supports.lockRows`. Elsewhere, and for entries that spell one id in two
-   * ways, the entries run one by one, hooks and write of one before those of the
-   * next: slower, and a before hook sees what earlier entries wrote.
+   * `supports.lockRows`. Elsewhere the entries run one by one, hooks and write of
+   * one before those of the next: slower, and a before hook sees what earlier
+   * entries wrote. So does a list in which one entry spells an `id` unlike the
+   * stored row does (`07` for 7, upper case for a stored lower case): all of it,
+   * or, where a row is named twice, the part between two such repeats. Pass
+   * each `id` as it was read.
    *
    * In-process only: no route takes it from a wire body. Optional, because an
    * `IDataEngine` that is not the platform's engine may not have it.
