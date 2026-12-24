@@ -58,6 +58,7 @@ import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCur
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes, UNIT_CODE_REQUIRED_CODE } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { isHomeAmountRefusal } from './home-amount-projection.js';
+import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
 import {
@@ -121,8 +122,11 @@ export interface ValidateHost {
 /**
  * [#44465] The finding codes that say "this field is blank" and nothing else.
  * Any other code may be about a value, and a wrong value stays a refusal.
+ * One such refusal is still a warning: the factor of a unit just changed
+ * ({@link StaleUnitFactorError}), which the app may send too. Its warning
+ * carries the write's own sentence, for the field is not blank.
  */
-const BLANK_FINDING_CODES: ReadonlySet<string> = new Set(['required', UNIT_CODE_REQUIRED_CODE, CURRENCY_CODE_REQUIRED_CODE]);
+const BLANK_FINDING_CODES: ReadonlySet<string> = new Set(['required', UNIT_CODE_REQUIRED_CODE, CURRENCY_CODE_REQUIRED_CODE, UNIT_FACTOR_MISSING_CODE]);
 
 /**
  * [#44465] May the app still fill a field of this row before it is stored?
@@ -597,7 +601,8 @@ export async function validate(
   // [#26684] Judged one row after another, as the write's validation loop
   // judges them: a row's admission (the reference check below) is awaited
   // before the next row reads what the earlier rows added.
-  const judgeRow = async (row: Record<string, unknown>, i: number): Promise<NonNullable<ValidateDataResponse['results']>[number]> => {
+  const judgeRow = async (given: Record<string, unknown>, i: number): Promise<NonNullable<ValidateDataResponse['results']>[number]> => {
+    let row = given;
     const warnings: ValidateDataIssue[] = [];
     // Warn-first admissions are the posture signal the caller came for, so
     // they are reported — into this row's own bucket, never into the
@@ -644,17 +649,21 @@ export async function validate(
         const refusal = e as { amountField?: string; quantityField?: string };
         const found = e instanceof ValidationError
           ? e.fields
-          : e instanceof RecordCurrencyCodeRequiredError || isUnitCodeRefusal(e) ? [e] : [];
+          : e instanceof RecordCurrencyCodeRequiredError || isUnitCodeRefusal(e)
+            // A missing factor names the blank factor field; with none declared it names the quantity, which is no blank.
+            || (isBaseQuantityRefusal(e) && e.field !== e.quantityField) ? [e] : [];
         // A code read off the parent record is no field of this row for a hook to fill.
         const isFillable = (f: { field: string; code: string }) =>
-          BLANK_FINDING_CODES.has(f.code) && Object.prototype.hasOwnProperty.call(declaredFields, f.field);
+          (BLANK_FINDING_CODES.has(f.code) || e instanceof StaleUnitFactorError) && Object.prototype.hasOwnProperty.call(declaredFields, f.field);
         const refused = found.filter((f) => !isFillable(f));
         if (found.length === 0 || (refused.length > 0 && !(e instanceof ValidationError))) throw e;
-        for (const { field, code } of found.filter(isFillable)) {
+        for (const { field, code, message } of found.filter(isFillable)) {
           if (warnings.some((w) => w.field === field && w.code === code)) continue;
           warnings.push({
             field, code,
-            message: `'${field}' is blank. The app may fill it when the record is saved; if it does not, the record is refused.`,
+            message: e instanceof StaleUnitFactorError
+              ? `${message}. The app may send it when the record is saved; if it does not, the record is refused.`
+              : `'${field}' is blank. The app may fill it when the record is saved; if it does not, the record is refused.`,
           });
         }
         if (refused.length > 0) throw new ValidationError(refused as ValidationError['fields']);
@@ -744,6 +753,21 @@ export async function validate(
         await admitBlanks(() => this.previewHomeAmounts(
           object, schemaForValidation, mode, row, mode === 'insert' ? row : judgedViews[i], options?.context, storedIds[i],
         ));
+        // [ADR-0158 U7 R2] …and the write's base quantity, on a copy of the
+        // row, so that the rules below judge the number the write would store.
+        await admitBlanks(async () => {
+          const door = {
+            readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.find(o, q as never) }, options?.context as Record<string, unknown> | undefined),
+            organizationOf: (image: Record<string, unknown>) => ObjectQLStatics.homeAmountOrganizationOf(image, options?.context),
+          };
+          if (mode === 'update') {
+            row = await projectBaseQuantitiesOntoPatch(object, schemaForValidation, row, async () => [storedRows[i]], door);
+            return;
+          }
+          const copy = { ...row };
+          await projectBaseQuantitiesOntoRows(object, schemaForValidation, [copy], door);
+          row = copy;
+        });
       }
       // [#26684] The insert's admit step, run as `insert()` runs it: before
       // the rules unless this is a system write (#29029,
@@ -786,7 +810,7 @@ export async function validate(
         return { valid: false, errors: e.fields.map((f) => ({ ...f })), warnings };
       }
       // The write throws this refusal whole; the preview answers it as the row's finding.
-      if (e instanceof RecordCurrencyCodeRequiredError || isHomeAmountRefusal(e) || isUnitCodeRefusal(e)) {
+      if (e instanceof RecordCurrencyCodeRequiredError || isHomeAmountRefusal(e) || isUnitCodeRefusal(e) || isBaseQuantityRefusal(e)) {
         return { valid: false, errors: [{ field: e.field, code: e.code, message: e.message }], warnings };
       }
       throw e;
