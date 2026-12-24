@@ -160,9 +160,12 @@ function astOf(def: Def | null | undefined): unknown {
   return (dialect === undefined || dialect === 'cel') && typeof source === 'string' ? parseCelToAst(source) : null;
 }
 
-/** Does a declaration, a unique index or its database column (`storage.notNull`, which refuses the null a failed expression stores) limit what `name` may hold? */
+/** Is the field's database column NOT NULL (`storage.notNull`)? It refuses the null a failed expression, or an aggregate over no rows, stores. */
+export const refusesNull = (def: Def): boolean => (def.storage as { notNull?: unknown } | null | undefined)?.notNull === true;
+
+/** Does a declaration, a unique index or its database column limit what `name` may hold? */
 const isConstrained = (name: string, def: Def, indexed: ReadonlySet<string>): boolean =>
-  indexed.has(name) || (def.storage as { notNull?: unknown } | null | undefined)?.notNull === true || CONSTRAINT_KEYS.some((key) => def[key] !== undefined && def[key] !== null && def[key] !== false);
+  indexed.has(name) || refusesNull(def) || CONSTRAINT_KEYS.some((key) => def[key] !== undefined && def[key] !== null && def[key] !== false);
 
 /** The home and rate fields every `homeAmount` of `fields` fills, by the amount they are converted from. */
 export function convertedFields(fields: unknown): Map<string, string[]> {

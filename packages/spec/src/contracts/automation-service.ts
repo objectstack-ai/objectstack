@@ -262,6 +262,22 @@ export interface AutomationContext {
      */
     currency?: string;
     /**
+     * The IANA time zone whose calendar the run's CEL names days on: `today()`,
+     * `daysFromNow()` and `daysAgo()` in a start condition, an edge or decision
+     * condition and a value envelope. It is the zone the data engine reads the
+     * run's filters in: the setting of the run's organization, else the
+     * deployment's default. Absent is UTC.
+     *
+     * Set by the engine alone, at run setup and again on each resumed segment,
+     * so a run parked across a change of the setting reads the new one. The
+     * automation plugin bridges the read, and whatever a caller put here is
+     * replaced. Only an engine with no bridge keeps the caller's (ADR-0053 D-D1
+     * item 16).
+     *
+     * Presentation, not authorization: no security middleware keys on it.
+     */
+    timezone?: string;
+    /**
      * Effective execution identity for the run's DATA operations, established by
      * the engine from {@link FlowParsed.runAs} at run setup (ADR-0049 / #1888):
      *  - `'system'` runs elevated — a full-access, RLS-bypassing system principal;
@@ -1165,7 +1181,7 @@ export interface ResumeSignal {
  * would leave it (`record`, the stored fields with the update's fields
  * applied). The caller reads the record; the engine reads nothing.
  *
- * Of the writer it carries the user id and tenant only. A live save also
+ * Of the writer it carries the user id, tenant and time zone only. A live save also
  * binds the writer's positions, request params and expand into the run, so a
  * start condition reading those is judged here without them, and the preview
  * can differ from the save in either direction.
@@ -1185,6 +1201,12 @@ export interface RecordUpdateStartsInput {
     userId?: string;
     /** The writer's active organization, as the trigger forwards it (`current_user.organizationId`). */
     tenantId?: string;
+    /**
+     * The writer's time zone, whose calendar `today()` in a start condition
+     * reads: the request's resolved zone, which is the one a live save's run
+     * gets (see {@link AutomationContext.timezone}). Absent is UTC.
+     */
+    timezone?: string;
 }
 
 /**
