@@ -225,3 +225,62 @@ describe('RichTextField — markdown gets a visual / source editor (objectstack#
     expect(onChange).toHaveBeenLastCalledWith('## Steps\n\n- **one**\n- two');
   });
 });
+
+// Both surfaces share one class list, and jsdom has no layout: what is held
+// here is the shape that makes the measured widths true in a browser.
+const classesOf = (element: Element | null) => (element?.className ?? '').split(/\s+/);
+
+describe('the formatting toolbar never sets the width of the form (objectstack#44731)', () => {
+  it.each(['markdown', 'richtext'] as const)('%s: the buttons wrap where they do not fit, and the row has no fixed height', async (type) => {
+    render(<RichTextField value="" onChange={() => {}} field={{ ...markdown, type } as unknown as MarkdownFieldMetadata} />);
+    const classes = classesOf(await screen.findByRole('toolbar', { name: 'Formatting' }));
+    expect(classes).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'min-h-8']));
+    expect(classes).not.toContain('h-8');
+    // Scrolling would hide the last buttons.
+    expect(classes.join(' ')).not.toMatch(/overflow-/);
+  });
+});
+
+describe('the full-screen button stands beside what the editor draws, never over it (objectstack#44730)', () => {
+  const open = (type: 'markdown' | 'richtext', value: string, mobile_fullscreen = true) =>
+    render(<RichTextField value={value} onChange={() => {}} field={{ ...markdown, type, mobile_fullscreen } as unknown as MarkdownFieldMetadata} />);
+
+  it('markdown: the button is at the end of the Visual / Source row, which leaves it room', async () => {
+    open('markdown', 'Hello.');
+    const row = await screen.findByTestId('markdown-mode-row');
+    expect(row).toContainElement(radio('Source'));
+    expect(classesOf(row)).toEqual(expect.arrayContaining(['pe-9', 'min-h-7']));
+    const toggle = screen.getByTestId('richtext-fullscreen-toggle');
+    expect(classesOf(toggle.parentElement)).toEqual(
+      expect.arrayContaining(['absolute', 'top-0', 'end-0', 'size-7', '[&>button]:top-0', '[&>button]:end-0']),
+    );
+  });
+
+  it('markdown: the Source tab switches the mode, the button opens the dialog, and neither does the other', async () => {
+    open('markdown', 'Hello.');
+    await screen.findByTestId('markdown-mode-row');
+    fireEvent.click(radio('Source'));
+    expect(radio('Source')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByTestId('richtext-fullscreen-dialog')).toBeNull();
+    fireEvent.click(screen.getByTestId('richtext-fullscreen-toggle'));
+    const dialog = screen.getByTestId('richtext-fullscreen-dialog');
+    // The dialog's own copy has no button over it, so its row keeps no room.
+    expect(classesOf(dialog.querySelector('[data-testid="markdown-mode-row"]'))).not.toContain('pe-9');
+  });
+
+  it('richtext: the toolbar, or the notice of a value that opens as HTML, leaves the corner free', async () => {
+    const view = open('richtext', '<p>hello</p>');
+    expect(classesOf(await screen.findByRole('toolbar'))).toContain('pe-10');
+    view.unmount();
+    open('richtext', '<table><tbody><tr><td>1</td></tr></tbody></table>');
+    expect(classesOf(await screen.findByTestId('richtext-source-notice'))).toContain('pe-10');
+  });
+
+  it('CONTROL: with no button nothing is reserved', async () => {
+    const view = open('markdown', 'Hello.', false);
+    expect(classesOf(await screen.findByTestId('markdown-mode-row')).join(' ')).not.toMatch(/\bpe-/);
+    view.unmount();
+    open('richtext', '<p>hello</p>', false);
+    expect(classesOf(await screen.findByRole('toolbar')).join(' ')).not.toMatch(/\bpe-/);
+  });
+});
