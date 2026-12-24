@@ -2126,9 +2126,11 @@ system and a platform administrator are served: the list answers
 `501 NOT_IMPLEMENTED`. The run's row in `sys_automation_run` keeps the same line
 wherever records are read: the data API, a search, an export or a report.
 
-The screen re-fetch is deliberately **not** gated this way — it serves the end
-user the flow paused for, and its `resume` counterpart answers on the pause's
-own `resumeAuthority` instead.
+The screen re-fetch is deliberately **not** gated on that grant alone: it serves
+the end user the flow paused for, so the user who started the run needs no grant.
+The membership is asked there too. Its `resume` counterpart admits the same
+callers, and then asks the pause's own `resumeAuthority`: see
+[Who may resume](#who-may-resume--the-caller-then-the-suspended-node).
 </Callout>
 
 Each run's `steps[]` records every executed node — including loop iterations,

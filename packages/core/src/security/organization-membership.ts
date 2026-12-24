@@ -133,9 +133,13 @@ export type ServedOrganizations = ReadonlyArray<string | null>;
  * record that names no organization is served to a member of any.
  *
  * `tenancyPosture` is the posture in force (`effectiveTenancyPosture`), absent
- * in a composition without a `tenancy` service. A system context and platform
- * standing are not bounded; a door asks this only for an object whose own
- * posture lets a platform administrator cross the wall.
+ * in a composition without a `tenancy` service.
+ *
+ * A system context and platform standing are not bounded, under every posture.
+ * For platform standing that is the organization wall's rule on reads, not the
+ * object's posture (`TenantLayer0Input.posturePermitsCrossTenant`): where a
+ * wall stands, the standing is the declared and verified platform owner's, and
+ * the read wall is not applied to them on any object that states its scope.
  */
 export function servedOrganizations(
   context: unknown,
