@@ -62,7 +62,7 @@ export const OpenInListButton: React.FC<OpenInListButtonProps> = ({
       }}
     >
       {tt('dashboard.openInList', 'Open in list')}
-      <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+      <ArrowUpRight className="ms-1 h-3.5 w-3.5" />
     </Button>
   );
 };

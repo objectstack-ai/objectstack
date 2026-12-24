@@ -286,9 +286,9 @@ export function MetadataTypeActions({ entry, location, recordId, onAfter }: Meta
             title={action.label ?? action.name}
           >
             {isBusy ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              <Loader2 className="h-4 w-4 me-1 animate-spin" />
             ) : Icon ? (
-              <Icon className="h-4 w-4 mr-1" />
+              <Icon className="h-4 w-4 me-1" />
             ) : null}
             {action.label ?? action.name}
           </Button>

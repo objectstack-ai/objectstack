@@ -89,7 +89,7 @@ export function SetPeople({ set, c }: { set: ServedPermissionSetUsage; c: Permis
         <span className="tabular-nums">{count}</span>
       )}
       {direct !== null && direct > 0 && (
-        <span className="ml-1.5 text-xs text-muted-foreground" data-testid="permission-set-direct">
+        <span className="ms-1.5 text-xs text-muted-foreground [unicode-bidi:isolate]" data-testid="permission-set-direct">
           {c('list.direct', { n: direct })}
         </span>
       )}
@@ -130,7 +130,7 @@ export function PermissionSetsListPage({ creatingAtStart = false }: { creatingAt
         actions={
           canWrite ? (
             <Button size="sm" onClick={() => setCreating(true)} data-testid="setup-permission-sets-new">
-              <Plus className="mr-1.5 h-4 w-4" />
+              <Plus className="me-1.5 h-4 w-4" />
               {c('list.new')}
             </Button>
           ) : undefined

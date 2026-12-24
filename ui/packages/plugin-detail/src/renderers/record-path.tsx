@@ -646,9 +646,9 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
           )}
           title={o.labelTitle}
         >
-          {o.terminal === 'lost' && <span aria-hidden="true" className="mr-1 opacity-70">✗</span>}
+          {o.terminal === 'lost' && <span aria-hidden="true" className="me-1 opacity-70">✗</span>}
           {o.terminal !== 'lost' && o.state === 'completed' && (
-            <span aria-hidden="true" className="mr-1 text-emerald-600 dark:text-emerald-400 font-medium">✓</span>
+            <span aria-hidden="true" className="me-1 text-emerald-600 dark:text-emerald-400 font-medium">✓</span>
           )}
           {o.stage.label}
         </span>
@@ -792,7 +792,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
               className={cn(
                 railClass(phoneStateOf(idx), stageTerminals[idx]),
                 PHONE_RAIL_SEGMENT_CLASS,
-                idx === firstLostIdx && idx > 0 && 'ml-1',
+                idx === firstLostIdx && idx > 0 && 'ms-1',
               )}
             />
           ))}
@@ -813,7 +813,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
                 currentTerminal === 'lost' ? 'text-destructive' : 'text-foreground',
               )}
             >
-              {currentTerminal === 'lost' && <span aria-hidden="true" className="mr-1 opacity-70">✗</span>}
+              {currentTerminal === 'lost' && <span aria-hidden="true" className="me-1 opacity-70">✗</span>}
               {currentStage.label}
             </span>
           ) : (
@@ -821,7 +821,7 @@ const RecordPathBody: React.FC<RecordPathRendererProps> = ({
           )}
           <ChevronDown
             aria-hidden="true"
-            className={cn('ml-auto h-4 w-4 shrink-0 transition-transform', phoneListOpen && 'rotate-180')}
+            className={cn('ms-auto h-4 w-4 shrink-0 transition-transform', phoneListOpen && 'rotate-180')}
           />
         </button>
         {/* Collapsed by CSS, not unmounted: closed, the list is out of the

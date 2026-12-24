@@ -67,6 +67,9 @@ vi.mock('../../action/resolve-icon', async (importOriginal) => {
 
 import { resolveIcon } from '../../action/resolve-icon';
 // Module scope, not `beforeAll` (objectui#3010/#3021).
+// The module graph reaches this on demand; its first load is paid here, during
+// collection (`pnpm check:test-source-alias`).
+import '@object-ui/react-runtime';
 import '../../../renderers';
 
 const shared = vi.mocked(resolveIcon);
@@ -187,7 +190,7 @@ describe('ui:button icon resolution (objectui#5993)', () => {
     it('places the glyph BEFORE the label by default, at h-4 w-4', () => {
       const button = renderButton({ icon: 'arrow-right' });
       const glyph = button.querySelector('svg.lucide-arrow-right')!;
-      expect(glyph.getAttribute('class')).toContain('mr-2');
+      expect(glyph.getAttribute('class')).toContain('me-2');
       expect(glyph.getAttribute('class')).toContain('h-4');
       expect(glyph.getAttribute('class')).toContain('w-4');
       expect(indexIn(button, glyph)).toBeLessThan(labelIndexIn(button));
@@ -196,7 +199,7 @@ describe('ui:button icon resolution (objectui#5993)', () => {
     it('places the glyph AFTER the label when iconPosition is right', () => {
       const button = renderButton({ icon: 'arrow-right', iconPosition: 'right' });
       const glyph = button.querySelector('svg.lucide-arrow-right')!;
-      expect(glyph.getAttribute('class')).toContain('ml-2');
+      expect(glyph.getAttribute('class')).toContain('ms-2');
       expect(glyph.getAttribute('class')).toContain('h-4');
       expect(glyph.getAttribute('class')).toContain('w-4');
       expect(indexIn(button, glyph)).toBeGreaterThan(labelIndexIn(button));

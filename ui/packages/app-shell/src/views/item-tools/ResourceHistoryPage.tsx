@@ -127,7 +127,7 @@ export function MetadataResourceHistoryPage({
             size="sm"
             onClick={goBackToItem}
           >
-            <ArrowLeft className="h-4 w-4 mr-1" />
+            <ArrowLeft className="h-4 w-4 me-1" />
             Back to item
           </Button>
           <Button
@@ -367,7 +367,7 @@ export function HistoryPanel({
                       <HistoryActor id={ev.actor} name={actorNames.get(ev.actor)} locale={locale} />
                     )}
                     {ts && (
-                      <span className="text-xs text-muted-foreground ml-auto">
+                      <span className="text-xs text-muted-foreground ms-auto">
                         {formatWhen(ts, displayLocale)}
                       </span>
                     )}
@@ -509,7 +509,7 @@ export function ActorName({
     <>
       <span className="font-mono">{id}</span>
       {name?.kind === 'unresolved' && (
-        <span className="ml-1 italic" title={t('engine.edit.historyActorUnresolvedHint', locale)}>
+        <span className="ms-1 italic [unicode-bidi:isolate]" title={t('engine.edit.historyActorUnresolvedHint', locale)}>
           ({t('engine.edit.historyActorUnresolved', locale)})
         </span>
       )}

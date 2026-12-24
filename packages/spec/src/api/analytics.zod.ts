@@ -662,6 +662,9 @@ export const DatasetSelectionSchema = lazySchema(() => {
         values: 'measures',
       },
       guidance: {
+        // The report's switch: a boolean there, a list of dimensions here.
+        hideZeroRows: '`hideZeroRows` is a report key. A selection names the dimensions that make one drawn row: '
+          + "`hideZeroRowsBy: ['item']`.",
         cube: '`cube` is an `AnalyticsQuery` member, not a selection member — a dataset selection '
           + 'names no cube. The dataset is addressed one level up, beside `selection`: '
           + '`dataset` (an inline definition) or `datasetName` (a saved one).',
@@ -747,6 +750,26 @@ export const DatasetSelectionSchema = lazySchema(() => {
       totals: DatasetTotalsSchema.optional().describe(
         'Server-side marginal aggregates; each grouping is a dimension subset to additionally '
         + 'aggregate by, `[]` being the grand total',
+      ),
+      /**
+       * Leave out the groups whose every number is zero. The list names the
+       * selected dimensions that make ONE drawn row: every dimension for a flat
+       * table, the down axis for a cross-tab, whose row is then kept or left
+       * out whole. A group is left out when every selected measure and every
+       * `<measure>__compare` column of every grid row in it is 0 or empty, at
+       * the decimal places the summed field declares.
+       *
+       * Applied to the assembled grid, before `order` and `limit`, so a page is
+       * full. {@link DatasetTotalsSchema} groupings are aggregated without it:
+       * a total is what it is when the member is absent.
+       *
+       * ⛔ Whether each name is a SELECTED dimension is judged by the executor,
+       * as an `order` key is; this schema sees no dataset.
+       */
+      hideZeroRowsBy: z.array(z.string()).min(1).optional().describe(
+        'Leave out the groups whose every measure is 0 or empty; names the selected dimensions that make one drawn '
+        + 'row. Applied before `order` and `limit`, so every group is read before `limit` cuts a page; `totals` are '
+        + 'unchanged',
       ),
       timezone: shared.timezone,
     },

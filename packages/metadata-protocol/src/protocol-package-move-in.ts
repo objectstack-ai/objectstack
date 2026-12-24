@@ -91,7 +91,7 @@ import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { permissionSetOwnerBindingRefusal } from './protocol-authoring-refusals.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { collectReferenceHits } from './protocol-reference-hits.js';
-import { REFERENCE_SITES } from './reference-sites.js';
+import { REFERENCE_SITES, type ReferenceSite } from './reference-sites.js';
 import { resolveCallerPackageAddress } from './protocol-exact-qualifier.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { extensionFieldSuffixRefusalError, judgeExtensionFieldSuffix } from './protocol-extension-field-suffix.js';
@@ -172,6 +172,19 @@ const PACKAGE_LESS_WHERE: Readonly<Record<string, unknown>> = Object.freeze({
 
 /** What the set rule reads of a loose item left behind: its address, never its body. */
 const LEFT_BEHIND_FIELDS: readonly string[] = ['id', 'type', 'name', 'package_id', 'state'];
+
+/**
+ * [#44489] The sites naming a `target` item whose bare names are read from the
+ * package that writes them, the only ones the set rule judges. A property that
+ * DECLARES it names a permission set (`xReference: 'permission'`: a position's
+ * `permissionSets`, a delegate's allowlist, a book's audience) is read by name
+ * in the environment catalog, wherever the item that writes it lives, so a set
+ * left behind still resolves and refuses no move.
+ */
+function packageResolvedSites(target: string): readonly ReferenceSite[] {
+    const sites = REFERENCE_SITES.byTarget.get(target) ?? [];
+    return target === 'permission' ? sites.filter((site) => !site.declared) : sites;
+}
 
 /** Every spelling a stored row may carry for these types (plural ⇄ singular), each once. */
 function typeSpellings(types: Iterable<string>): string[] {
@@ -431,8 +444,8 @@ export class ProtocolPackageMoveInFacet {
         // environment item. The pending draft is judged beside the published
         // body: it moves too, and names what its publish will read.
         const referenceTargets = new Set<string>();
-        for (const [targetType, sites] of REFERENCE_SITES.byTarget) {
-            if (isPackageScopedType(targetType) && sites.some((site) => askedTypes.has(site.fromType))) referenceTargets.add(targetType);
+        for (const targetType of REFERENCE_SITES.byTarget.keys()) {
+            if (isPackageScopedType(targetType) && packageResolvedSites(targetType).some((site) => askedTypes.has(site.fromType))) referenceTargets.add(targetType);
         }
         const selected = new Set(items.map((i) => `${i.type}/${i.name}`));
         // The addresses alone: every loose item is a candidate, and its body is
@@ -454,7 +467,7 @@ export class ProtocolPackageMoveInFacet {
             let draftOnly = bodies.length > 1;
             for (const ref of looseBehind.values()) {
                 const properties = new Map<string, string>();
-                for (const site of REFERENCE_SITES.byTarget.get(ref.type) ?? []) {
+                for (const site of packageResolvedSites(ref.type)) {
                     if (site.fromType === item.type) properties.set(site.property, site.target);
                 }
                 if (properties.size === 0) continue;

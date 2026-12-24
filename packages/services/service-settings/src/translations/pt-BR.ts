@@ -543,7 +543,6 @@ export const ptBR: PlatformTranslationData = {
           title: 'Padrões de geração',
           description: 'Aplicados quando uma requisição de agente ou de chat não informa o próprio valor.',
         },
-        observability: { title: 'Observabilidade' },
         embedder: {
           title: 'Embedder',
           description:
@@ -640,16 +639,9 @@ export const ptBR: PlatformTranslationData = {
           label: 'Temperatura',
           help: '0 = determinístico, 2 = altamente criativo. O assistente integrado usa 0.2 até que este valor seja alterado. Um agente ou uma requisição com temperatura própria a mantém. Alguns modelos ignoram esta configuração, principalmente os que raciocinam antes de responder.',
         },
-        max_tokens: { label: 'Máximo de tokens de saída', help: 'Limite rígido de tokens gerados por resposta.' },
-        request_timeout_ms: { label: 'Tempo limite da requisição (ms)' },
-        trace_enabled: {
-          label: 'Registrar rastros',
-          help: 'Mantém um registro de cada requisição de IA e da resposta, para que uma conversa possa ser inspecionada e reproduzida quando algo der errado.',
-        },
-        log_prompts: {
-          label: 'Registrar prompts completos',
-          help: 'Inclui os prompts renderizados (não só os metadados) nas linhas de rastro.',
-        },
+        max_tokens: { label: 'Máximo de tokens de saída', help: 'Máximo de tokens que o modelo pode escrever em uma chamada, incluindo o raciocínio. Um valor baixo corta as respostas. Deixe em branco para usar o limite do próprio modelo. Um agente ou uma requisição com limite próprio o mantém.' },
+        request_timeout_ms: { label: 'Tempo limite da requisição (ms)',
+          help: 'Tempo máximo que uma chamada ao modelo pode durar antes de ser interrompida. Uma resposta pode precisar de várias chamadas. Deixe em branco para usar o limite do próprio serviço de IA.' },
         default_model: { label: 'Modelo padrão', help: 'Um dos modelos do provedor padrão. Deixe em branco para usar o primeiro modelo dele.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -721,12 +713,6 @@ export const ptBR: PlatformTranslationData = {
         test_openrouter: { label: 'Testar conexão' },
         test_embedder: { label: 'Testar Embedder' },
         reset: { label: 'Redefinir para os padrões do ambiente' },
-      },
-      banners: {
-        log_prompts_warning: {
-          title: 'Os prompts podem conter dados pessoais',
-          text: 'Pode vazar dados pessoais — desative em ambientes regulados.',
-        },
       },
     },
     knowledge: {

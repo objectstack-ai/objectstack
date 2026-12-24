@@ -1338,7 +1338,11 @@ export const FlowSchema = lazySchema(() => strictObject(
         'For a run that began for a guest or names no user, a sub-flow declared user does the work only after a ' +
         'human decision, when it runs as the decider: before one the run still names no user, and its data steps ' +
         'are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can ' +
-        'declare the sub-flow user.',
+        'declare the sub-flow user. ' +
+        'Under either value, a signed-in person who starts the flow by name is a member of an organization: one who ' +
+        'is a member of none is refused with PERMISSION_DENIED until they are given a membership. An endpoint that ' +
+        'needs no sign-in (authRequired: false) serves them as a guest, for a flow declared user only: the run names ' +
+        'no user, so its data steps are refused before a human decision.',
     ),
 
   /**

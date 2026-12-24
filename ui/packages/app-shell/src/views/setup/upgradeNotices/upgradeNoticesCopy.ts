@@ -65,6 +65,11 @@ const EN = {
 
   'confirm.adoptTitle': 'Adopt the app’s default?',
   'confirm.adoptBody': '{subject}: the app’s value “{app}” gives more than your setting “{mine}”. The people it applies to gain access as soon as you confirm.',
+  'confirm.cleanupTitle': 'Clean up this adjustment?',
+  'confirm.cleanupBody': '{subject}: the app’s new version no longer has it, so this adjustment does nothing. Cleaning up only deletes the entry, and nobody’s access changes.',
+  'confirm.cleanupLiftsBody': '{subject}: what this permission set gives does not change. Anyone whose other permission set allows the following will be able to do it once you confirm:',
+  'confirm.deleteTitle': 'Delete this adjustment?',
+  'confirm.widensBody': '{subject}: once you confirm, the holders can do more than now:',
   'confirm.moveTitle': 'Move the adjustment to “{name}”?',
   'confirm.moveBody': 'The adjustment of “{old}” is written under “{name}”, and the row under the old name is deleted. The position’s sets stay what they were before the upgrade.',
   'confirm.keepTitle': 'Keep your settings on {subject}?',
@@ -131,6 +136,11 @@ const ZH: Record<UpgradeNoticesCopyKey, string> = {
 
   'confirm.adoptTitle': '采用应用默认？',
   'confirm.adoptBody': '{subject}：应用的值「{app}」比你的设置「{mine}」更宽。确认之后，相关的人马上会多出这些权限。',
+  'confirm.cleanupTitle': '清理这处调整？',
+  'confirm.cleanupBody': '{subject}：应用的新版本里已经没有它，这处调整不起作用。清理只删掉这条记录，没有人的权限会变化。',
+  'confirm.cleanupLiftsBody': '{subject}：这份权限集给的权限不变。如果有人的另一份权限集允许下面这些，确认之后这个人就能做到：',
+  'confirm.deleteTitle': '删除这份调整？',
+  'confirm.widensBody': '{subject}：确认之后，持有人会比现在多出：',
   'confirm.moveTitle': '把调整迁到「{name}」？',
   'confirm.moveBody': '「{old}」上的调整会写到「{name}」下，旧名字下的那一行会删除。这个岗位的权限集和升级前一样。',
   'confirm.keepTitle': '保持{subject}的设置？',

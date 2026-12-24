@@ -1921,6 +1921,7 @@ const zhHant = {
         placeholder: '選一個欄位',
         addLayer: '再分一層',
         removeLayer: '去掉這一層',
+        hideZeroRows: '不列出所有數字都為 0 的行',
       },
       chart: {
         label: '圖表',
@@ -5982,6 +5983,7 @@ const zhHant = {
     completed: '流程「{{flow}}」已完成',
     alreadySubmitted: '上一步已提交成功，流程已進入當前步驟。',
     noLongerWaiting: '這一步可能已經處理完成。請關閉對話方塊，確認記錄後再重試。',
+    savedRecordHidden: '記錄已儲存，但您沒有檢視它的權限，因此流程無法繼續。請聯絡管理員。',
     invalidScreenInput: '這一步有些值未被接受。請檢查後重試。',
     fieldNotAccepted: '{{field}}：此值不被接受',
   },

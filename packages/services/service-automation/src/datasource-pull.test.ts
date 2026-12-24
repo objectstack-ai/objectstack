@@ -264,6 +264,8 @@ describe('[ADR-0153 D1] a datasourceSource pull, end to end (built-in read path)
 describe('[ADR-0153 D1, D3, D4] the binding is judged again before the first read', () => {
     const cases: Array<[string, { source?: Rec; target?: Rec; mapping?: Rec }, string, number, string]> = [
         ['a target that is not managedBy synced', { target: { ...TARGET, managedBy: undefined } }, 'VALIDATION_ERROR', 400, 'mapping_target_refused'],
+        // [#32062, ruling 7989063972] A stored mapping older than the build's and the door's refusal.
+        ['a target in another system\'s database', { target: { ...TARGET, external: { remoteName: 'copies' } } }, 'VALIDATION_ERROR', 400, 'mapping_target_refused'],
         ['a source with no external binding', { source: { ...SOURCE, external: undefined } }, 'VALIDATION_ERROR', 400, 'source_binding_invalid'],
         ['a columnMap that maps nothing onto id', {
             source: { ...SOURCE, external: { ...SOURCE.external, columnMap: { UPDATED_AT: 'updated_at', AMOUNT: 'amount' } } },
@@ -660,6 +662,27 @@ describe('[ADR-0153 D7] the run record keeps the job run that drove the pull', (
 
         const [r] = await runRows(h.ql);
         expect([r.status, r.job_run_id, r.trigger]).toEqual(['failed', 'run_job_3', 'manual']);
+    });
+
+    it('a pull somebody started: who, and the run is named once nothing ahead of the first read can refuse it', async () => {
+        const h = await harness(THREE, { runs: true });
+        const reads = vi.spyOn(h.erp, 'find');
+        const seen: Array<[string | undefined, number]> = [];
+        const start = (source?: Rec) => {
+            if (source) h.meta.mapping.set(MAPPING.name, { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, ...source } });
+            return pullConnectorSource(h.deps, {
+                mapping: MAPPING.name, context: JOB, trigger: 'manual', requestedBy: 'usr_1',
+                onReading: (runId) => { seen.push([runId, reads.mock.calls.length]); },
+            });
+        };
+        await start();
+        const [r] = await runRows(h.ql);
+        expect([r.requested_by, r.trigger, r.job_run_id ?? null]).toEqual(['usr_1', 'manual', null]);
+        expect(seen).toEqual([[r.id, 0]]);
+        expect(reads).toHaveBeenCalled();
+        // A refused one names none.
+        await refusalOf(start({ watermark: { field: 'nope', start: '2026-01-01' } }));
+        expect(seen).toHaveLength(1);
     });
 
     it('a trigger with no job run id (a job service that keeps no run history) is kept alone', async () => {

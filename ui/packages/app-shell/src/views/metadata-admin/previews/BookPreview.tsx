@@ -277,7 +277,7 @@ export function BookPreview({ name, draft, baseline, locale }: MetadataPreviewPr
               <BookOpen className="h-4 w-4 text-muted-foreground shrink-0" />
               <span className="text-sm font-medium text-foreground truncate">{label}</span>
               <span
-                className={`ml-auto inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${aud.tone}`}
+                className={`ms-auto inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${aud.tone}`}
               >
                 {aud.icon}
                 {aud.label}
@@ -366,7 +366,7 @@ function GroupCard({
             #{group.order}
           </span>
         )}
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <div className="ms-auto flex flex-wrap items-center gap-1.5">
           {group.package && (
             <span
               className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"
@@ -510,7 +510,7 @@ function PageRow({ node, locale }: { node: PageNode; locale?: string }) {
           target="_blank"
           rel="noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="ml-auto font-mono text-[10px] text-muted-foreground hover:text-foreground truncate max-w-[40%]"
+          className="ms-auto font-mono text-[10px] text-muted-foreground hover:text-foreground truncate max-w-[40%]"
           title={node.href}
         >
           {node.href}

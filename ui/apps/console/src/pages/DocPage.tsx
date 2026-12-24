@@ -459,7 +459,7 @@ export default function DocPage() {
               <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
                 <Menu className="h-4 w-4 text-muted-foreground" />
                 <span className="truncate">{resolvedBook?.label ?? docsLabel}</span>
-                <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+                <ChevronDown className="ms-auto h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
               </summary>
               <div className="mt-2 rounded-md border p-3">{pageNav}</div>
             </details>
@@ -512,16 +512,16 @@ export default function DocPage() {
                   <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     {tocLabel}
                   </div>
-                  <ul className="border-l border-border text-sm">
+                  <ul className="border-s border-border text-sm">
                     {toc.map((item) => {
                       const current = item.id === activeHeading;
                       return (
-                        <li key={item.id} style={{ paddingLeft: (item.depth - 2) * 12 }}>
+                        <li key={item.id} style={{ paddingInlineStart: (item.depth - 2) * 12 }}>
                           <a
                             href={`#${item.id}`}
                             onClick={(e) => onTocClick(e, item.id)}
                             aria-current={current ? 'location' : undefined}
-                            className={`-ml-px block border-l-2 py-1 pl-3 ${
+                            className={`-ms-px block border-s-2 py-1 ps-3 ${
                               current
                                 ? 'border-primary font-medium text-primary'
                                 : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'
