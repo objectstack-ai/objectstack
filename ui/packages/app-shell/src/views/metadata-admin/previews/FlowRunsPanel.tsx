@@ -29,7 +29,7 @@ import { collectFlowGraphs, type ExecutionStatus, type ExecutionStepLog } from '
 import { apiBase } from './useFlowNodePalette.js';
 import { t as tr, tFormat, translateFlowMeta, translateNodeLabel } from '../i18n.js';
 import { fieldsForNodeType, localizeFlowFields } from '../inspectors/flow-node-config.js';
-import { NODE_PALETTE, flowNodeDisplayName } from './flow-canvas-parts.js';
+import { NODE_PALETTE, defaultNodeLabel, flowNodeDisplayName } from './flow-canvas-parts.js';
 import { consoleApiFetch } from '../metadataClientFactory.js';
 import { flowDoorPath } from '../../studio-design/packages-io.js';
 
@@ -307,9 +307,14 @@ function stepStatusLabel(status: string, locale?: string): string {
   return key ? tr(key, locale) : status;
 }
 
-/** A node type by the name the add-node palette gives it; one the palette does not know keeps its own code. */
+/**
+ * A node type by the name the add-node palette gives it, and the Start node,
+ * which the palette does not offer, by its own. Any other type keeps its code
+ * unless the designer has a translated name for it.
+ */
 function nodeTypeLabel(type: string, locale?: string): string {
-  return translateNodeLabel(type, locale, NODE_PALETTE.find((p) => p.type === type)?.label ?? type);
+  const named = type === 'start' || NODE_PALETTE.some((p) => p.type === type);
+  return named ? defaultNodeLabel(type, locale) : translateNodeLabel(type, locale);
 }
 
 /**
@@ -392,7 +397,7 @@ function StepRow({ step, depth = 0, locale, names }: { step: RunStep; depth?: nu
     : [];
   return (
     <>
-      <li className="flex items-baseline gap-1.5 py-0.5" style={depth ? { paddingLeft: depth * 12 } : undefined}>
+      <li className="flex flex-wrap items-baseline gap-x-1.5 py-0.5" style={depth ? { paddingLeft: depth * 12 } : undefined}>
         <span className={cn('shrink-0 text-3xs font-semibold', cls)}>{stepStatusLabel(step.status, locale)}</span>
         <span className="truncate font-mono text-[10px]" title={step.nodeId}>{name}</span>
         {/* A node nobody named reads as its type already: once is enough. */}

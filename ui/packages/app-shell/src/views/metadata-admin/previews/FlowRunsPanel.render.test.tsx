@@ -293,10 +293,10 @@ describe('FlowRunsPanel — statuses, node types and triggers in words (objectst
 
   it('en: the same in English, and nothing upper-cased', async () => {
     const text = await panelText(
-      { status: 'failed', steps: steps(['success', 'create_record'], ['failure', 'notify'], ['skipped', 'decision']) },
+      { status: 'failed', steps: steps(['success', 'create_record'], ['failure', 'notify'], ['skipped', 'decision'], ['success', 'start']) },
       'en-US',
     );
-    for (const row of ['Successn0Create record', 'Failedn1Notify', 'Skippedn2Decision']) expect(text).toContain(row);
+    for (const row of ['Successn0Create record', 'Failedn1Notify', 'Skippedn2Decision', 'Successn3Start']) expect(text).toContain(row);
   });
 
   it('a node type the palette does not know keeps its own code', async () => {
