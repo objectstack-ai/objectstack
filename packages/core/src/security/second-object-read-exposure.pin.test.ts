@@ -347,6 +347,12 @@ const CALLERS: Record<string, Classification> = {
       'built metadata artifact offline, only to score whether the reference resolves to an object the build carries; ' +
       'it reads no record and serves nothing of the target to any caller',
   },
+  'packages/cli/src/utils/app-object-types.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      '`os generate types` writes each reference field of the app as the name of the object it points at, from the ' +
+      "app's own config, into a declaration file; it opens no database and reads no record",
+  },
   'packages/qa/scenarios/src/score/scenario-tags.ts': {
     kind: 'not-a-served-read',
     reason:

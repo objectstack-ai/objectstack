@@ -321,6 +321,24 @@ function querySlots(source: string): { line: number; text: string }[] {
 const CALLER_SUPPLIED_SLOT = 'query: req.query,';
 
 /**
+ * [#44286] The ONE wire spelling allowed INSIDE a server-built literal: the
+ * export's `filter` text that holds no filter (`null`, `0`, `""`). It is the
+ * caller's own text and not a condition the server built, handed on under the
+ * name the caller wrote so the list door's rule refuses it and says so. Matched
+ * as this whole expression, once: any other `filter:` key stays an offender.
+ */
+const CALLER_FILTER_TEXT = '? { filter: unusableFilterText }';
+
+/** The wire-dialect keys a server-built literal's body spells, {@link CALLER_FILTER_TEXT} aside. */
+function wireAliasesIn(body: string): string[] {
+    const serverBuilt = body.replace(CALLER_FILTER_TEXT, '?');
+    // Key POSITION only: `where: filter` names a local called `filter` and is
+    // not a `filter:` key. The escape covers `$`.
+    return WIRE_DIALECT_KEYS.filter((key) =>
+        new RegExp(`(^|[\\s{,])${key.replace('$', '\\$')}\\s*:`, 'm').test(serverBuilt));
+}
+
+/**
  * The body of a server-built `query:` object literal, from its opening brace to
  * the line that closes it at the same indentation. Read from source so a slot
  * added later is covered without editing this file.
@@ -409,13 +427,7 @@ for (const { file, source, minQuerySlots, noDoor } of CENSUS) {
             const found: string[] = [];
             for (const { line, text } of querySlots(source)) {
                 if (text.trim() === CALLER_SUPPLIED_SLOT) continue;
-                const body = slotBody(source, line);
-                for (const key of WIRE_DIALECT_KEYS) {
-                    // Key POSITION only: `where: filter` names a local called
-                    // `filter` and is not a `filter:` key. The escape covers `$`.
-                    const asKey = new RegExp(`(^|[\\s{,])${key.replace('$', '\\$')}\\s*:`, 'm');
-                    if (asKey.test(body)) found.push(`line ${line}: ${key}`);
-                }
+                for (const key of wireAliasesIn(slotBody(source, line))) found.push(`line ${line}: ${key}`);
             }
             expect(found, 'a server-built literal must speak the declared QueryAST, not the wire dialect').toEqual([]);
         });
@@ -440,6 +452,24 @@ describe('[#16638] §1 CONTROLS on the census instrument itself', () => {
         expect(wireKeysAnywhere('const a = { $filter: { id: 1 } };')).toEqual(['$filter']);
         expect(wireKeysAnywhere('const a = { where: 1,\n  $top: 2 };')).toEqual(['$top']);
         expect(wireKeysAnywhere('const a = { select: [] };')).toEqual(['select']);
+    });
+
+    it('[#44286] the caller-text exception covers that one expression, and the text is the caller\'s own', () => {
+        const slot = querySlots(DATA_ACTION_ROUTES)
+            .map(({ line }) => slotBody(DATA_ACTION_ROUTES, line))
+            .filter((body) => body.includes(CALLER_FILTER_TEXT));
+        expect(slot, 'the exception still has its one site').toHaveLength(1);
+        expect(wireAliasesIn(slot[0])).toEqual([]);
+
+        // Any other `filter:` stays red, beside the exception or in its place.
+        expect(wireAliasesIn(slot[0].replace('limit: take,', 'limit: take, filter: { a: 1 },'))).toEqual(['filter']);
+        expect(wireAliasesIn(slot[0].replace('limit: take,', `...(x ${CALLER_FILTER_TEXT} : {}),`))).toEqual(['filter']);
+        expect(wireAliasesIn('query: { object: o, ...(x ? { filter: built } : {}) },')).toEqual(['filter']);
+        expect(wireAliasesIn('query: { object: o, ...(x ? { filter: unusableFilterText, top: 1 } : {}) },')).toEqual(['filter', 'top']);
+
+        // Nothing but the caller's querystring value is ever put in it.
+        const assigned = [...DATA_ACTION_ROUTES.matchAll(/\bunusableFilterText(?:: any)? = ([^;]+);/g)].map(([, value]) => value);
+        expect(assigned).toEqual(['undefined', 'q.filter']);
     });
 
     it('the whole-file detector does NOT fire on a type annotation or a value reference', () => {

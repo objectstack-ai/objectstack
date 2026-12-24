@@ -1586,6 +1586,7 @@ export function AutomationsPillar({
                   <StudioHeldNotice
                     held={flowHeldShown}
                     locale={locale}
+                    explicitSave
                     // objectui#11786 — no "Show me" while that step is the one open.
                     onShow={
                       selection?.kind === flowHeldShown.target.kind && selection.id === flowHeldShown.target.id

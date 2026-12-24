@@ -311,15 +311,21 @@ export function useStudioTabRowFold(item: React.RefObject<HTMLElement | null>, t
         const room = titleRoom(nav, title) - (full.current.width - width);
         return setFolded(room + 0.5 < title.scrollWidth);
       }
-      const navLeft = nav.getBoundingClientRect().left - nav.scrollLeft;
+      const navStyle = getComputedStyle(nav);
+      const rtl = navStyle.direction === 'rtl';
+      // How far the tabs reach from the row's start: its left edge, its right
+      // one in a right-to-left page (#44164).
+      const navBox = nav.getBoundingClientRect();
+      const navStart = (rtl ? navBox.right : navBox.left) - nav.scrollLeft;
       let tabsEnd = 0;
       for (const child of Array.from(nav.children)) {
-        if (child !== slot) tabsEnd = Math.max(tabsEnd, child.getBoundingClientRect().right - navLeft);
+        if (child === slot) continue;
+        const box = child.getBoundingClientRect();
+        tabsEnd = Math.max(tabsEnd, rtl ? navStart - box.left : box.right - navStart);
       }
-      const navStyle = getComputedStyle(nav);
       const gap = parseFloat(navStyle.columnGap) || 0;
-      const slotPad = parseFloat(getComputedStyle(slot).paddingLeft) || 0;
-      const room = nav.clientWidth - (parseFloat(navStyle.paddingRight) || 0);
+      const slotPad = parseFloat(getComputedStyle(slot).paddingInlineStart) || 0;
+      const room = nav.clientWidth - (parseFloat(navStyle.paddingInlineEnd) || 0);
       setFolded(tabsEnd + gap + slotPad + full.current.width > room + 0.5);
     };
     measureRef.current = measure;
