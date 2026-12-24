@@ -45,7 +45,11 @@ export interface DrillEvent {
   category?: string;
   /** Chart: human-readable label for the category (when raw differs from display). */
   categoryLabel?: string;
-  /** Chart: series name (multi-series charts). */
+  /**
+   * Chart: the clicked series' key, a measure. On a dataset chart split by a
+   * second dimension: that dimension's stored value, as `category` is the
+   * first's; the label is in `seriesLabel`.
+   */
   series?: string;
   /** Aggregated value at the click point. */
   value?: number;

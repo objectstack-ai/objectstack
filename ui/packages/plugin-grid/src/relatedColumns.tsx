@@ -31,7 +31,7 @@ import { EmptyValue } from '@object-ui/components';
 import { MaskedCellRenderer } from '@object-ui/fields';
 import { usePermissions } from '@object-ui/permissions';
 import { usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
+import { canServeApiOperation, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import { Lock } from 'lucide-react';
 import { linkCellRenderer, resolveGridCellRendering } from './cellRendererResolution';
 import { useLookupTargetDefs } from './lookupGroupTargets';
@@ -65,6 +65,12 @@ export interface RelatedColumnFace extends RelatedColumn {
   declared: boolean;
   /** The related object's fields, for a rule judged on its record. */
   targetFields: Record<string, FieldDef> | undefined;
+  /**
+   * Whether the data API lists the related object's records (its `enable`).
+   * Where it does not, the server refuses a condition on them. `true` while
+   * the definition is not in hand.
+   */
+  targetListed: boolean;
 }
 
 /** A related column's face by its name; `null` for every other column. */
@@ -104,7 +110,8 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
       const related = parseRelatedColumn(name, fields);
       if (!related) return null;
       const { lookup, field, target } = related;
-      const targetDef = targetDefs?.get(target) as { fields?: Record<string, FieldDef> } | undefined;
+      const targetDef = targetDefs?.get(target) as
+        { fields?: Record<string, FieldDef>; enable?: Parameters<typeof canServeApiOperation>[0] } | undefined;
       const targetFields = targetDef?.fields;
       const declared = targetFields !== undefined && Object.prototype.hasOwnProperty.call(targetFields, field);
       const own = declared ? targetFields[field] : undefined;
@@ -117,6 +124,7 @@ export function useRelatedColumns({ dataSource, objectName, fields, columns }: {
         || ((!objectName || perms.checkField(objectName, lookup, 'read')) && perms.checkField(target, field, 'read'));
       return {
         lookup, field, target, label, declared, targetFields,
+        targetListed: canServeApiOperation(targetDef?.enable, 'list'),
         status: targetFields ? 'ready' : pending ? 'pending' : 'unread',
         readable: mayRead && !readWithheldFieldNames(targetDef).has(field),
         def: own

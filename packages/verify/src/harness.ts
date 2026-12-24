@@ -1070,6 +1070,31 @@ export async function bootStack(
   }
 }
 
+/**
+ * The hooks, actions and jobs whose `handler` is a function the build bundles
+ * into a `body` (#13718). The kernel runs no such function: an action and a job
+ * would do nothing, and a hook would run here, outside the sandbox and without
+ * its capability list, and pass a test that the shipped app fails.
+ */
+function unbundledHandlers(config: any): string[] {
+  const list = (value: unknown): any[] =>
+    (Array.isArray(value) ? value : Object.values(value ?? {})).filter((item) => item && typeof item === 'object');
+  const found = new Set<string>();
+  const add = (slot: string, items: unknown): void => {
+    for (const item of list(items)) {
+      if (typeof item.handler !== 'function' || item.body !== undefined) continue;
+      if (slot !== 'hook' || item.capabilities !== undefined) found.add(`${slot} '${item.name}'`);
+    }
+  };
+  for (const stack of [config, ...list(config?.packages).map((entry) => entry.manifest)]) {
+    add('hook', stack?.hooks);
+    add('job', stack?.jobs);
+    add('action', stack?.actions);
+    for (const object of list(stack?.objects)) add('action', object.actions);
+  }
+  return [...found];
+}
+
 /** {@link bootStack}'s boot, under a claim the caller holds and releases on failure. */
 async function bootClaimed(
   config: any,
@@ -1082,6 +1107,17 @@ async function bootClaimed(
   // composed, naming each one (`./managed-datasource-stand-in.ts`). No switch.
   const unstandable = unstandableManagedDatasources(config);
   if (unstandable.length > 0) throw new Error(unstandableManagedDatasourceRefusal(unstandable));
+
+  const unbundled = opts.artifact === undefined ? unbundledHandlers(config) : [];
+  if (unbundled.length > 0) {
+    throw bootRefusal(
+      `verify: ${configurationLabel(config)} holds \`handler\` functions that only a build turns into scripts: `
+        + `${unbundled.join(', ')}. Run \`os build\` and boot what it wrote: `
+        + "bootStack(config, { artifact: 'dist/objectstack.json' }).",
+      'INVALID_REQUEST',
+      400,
+    );
+  }
 
   process.env.NODE_ENV = 'development';
 
