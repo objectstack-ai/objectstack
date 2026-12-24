@@ -679,6 +679,7 @@ export {
   type AppAccessSide,
   type UnchangedAdjustmentCell,
 } from './access-adjustment-findings.js';
+export { fieldsBesideApp, type FieldsBesideApp } from './access-adjustment-fields.js';
 
 // ADR-0168 D3.3 — the save side: an edited whole set compared with the app's
 // own gives the row; who holds the set, for the audience floor and the

@@ -12,6 +12,7 @@ import {
   type AccessAdjustmentRegistry,
   type AccessAdjustmentRow,
 } from './access-adjustment-findings.js';
+import { fieldsBesideApp, type FieldsBesideApp } from './access-adjustment-fields.js';
 
 /**
  * [ADR-0168 D2, D4] The one classification of the customer's access
@@ -86,9 +87,10 @@ const V410: Def = {
 };
 
 const row = (type: AccessAdjustmentRow['type'], name: string, body: Def | undefined): AccessAdjustmentRow => ({ type, name, base: CRM, pair: PAIR, body });
-const sides = (current: Def, previous?: Def) => ({
-  current: (base: string) => (base === CRM ? appAccessSideOf(current) : undefined),
-  ...(previous ? { previous: (base: string) => (base === CRM ? appAccessSideOf(previous) : undefined) } : {}),
+/** Each version as its objects are served with nothing beside it, unless `beside` says otherwise. */
+const sides = (current: Def, previous?: Def, beside: FieldsBesideApp = () => new Map()) => ({
+  current: (base: string) => (base === CRM ? appAccessSideOf(current, beside) : undefined),
+  ...(previous ? { previous: (base: string) => (base === CRM ? appAccessSideOf(previous, beside) : undefined) } : {}),
 });
 
 describe('classifyAccessAdjustments — one pin per class', () => {
@@ -154,6 +156,35 @@ describe('classifyAccessAdjustments — one pin per class', () => {
     // The boot report has no previous version: no information class there.
     expect(classifyAccessAdjustments([row('position_extension', 'crm_sales_rep', body)], sides(V410)).map((f) => f.class))
       .toEqual(['in_force_wider_than_app']);
+  });
+
+  it('what an app\'s nested plugin ships is the app\'s: its object, position and permission set are there to adjust', () => {
+    const app = {
+      ...V400,
+      plugins: [{
+        name: 'crm-territory',
+        objects: { crm_territory: { sharingModel: 'private', fields: { name: { type: 'text' } } } },
+        positions: [{ name: 'crm_territory_lead', permissionSets: ['crm_sales_user'] }],
+        permissions: [{ name: 'crm_territory_user', objects: { crm_account: { allowRead: true, allowEdit: true } } }],
+      }],
+    };
+    const rows = [
+      row('object_extension', 'crm_territory', { extend: 'crm_territory', sharingModel: 'public_read' }),
+      row('position_extension', 'crm_territory_lead', { extend: 'crm_territory_lead', removeSets: ['crm_sales_user'] }),
+      row('permission_extension', 'crm_territory_user', { extend: 'crm_territory_user', package: CRM, objects: { crm_account: { allowEdit: false } } }),
+    ];
+    const classes = (version: Def) => classifyAccessAdjustments(rows, sides(version)).map((f) => [f.class, f.name]);
+    expect(classes(app)).toEqual([
+      ['in_force_wider_than_app', 'crm_territory'],
+      ['in_force_narrower_than_app', 'crm_territory_user'],
+      ['in_force_narrower_than_app', 'crm_territory_lead'],
+    ]);
+    // CONTROL: the version that ships no such plugin.
+    expect(classes(V400)).toEqual([
+      ['orphan_tightening_lost', 'crm_territory_user'],
+      ['orphan_harmless', 'crm_territory'],
+      ['orphan_harmless', 'crm_territory_lead'],
+    ]);
   });
 
   it('lists the classes in the declared order, the two fail-open classes first', () => {
@@ -323,6 +354,126 @@ describe('every cell kind', () => {
       row('permission_extension', 'crm_manager', { extend: 'crm_sales_user', package: CRM }),
     ], sides(V410));
     expect(findings.map((f) => f.class)).toEqual(['unreadable', 'unreadable', 'unreadable']);
+  });
+});
+
+/**
+ * A field cell is judged against the object as it is served: the app's version
+ * and what the object carries beside it (`fieldsBesideApp`). The registry here
+ * answers the object's layers as the engine's does: the app's own definition
+ * with the platform's columns filled in, each extension, the environment's
+ * overlay.
+ */
+describe('a field cell is judged against the object as it is served', () => {
+  const OTHER = 'com.example.addon';
+  const SET = 'crm_sales_user';
+  const text = { type: 'text' };
+  type Layer = { packageId?: string; ownership: string; definition?: unknown };
+  const own = (fields: Def = {}): Layer => ({
+    packageId: CRM, ownership: 'own',
+    definition: { name: 'crm_account', fields: { name: text, credit_limit: text, phone: text, fax: text, created_by: text, owner_id: text, ...fields } },
+  });
+  const extend = (packageId: string, fields: Def, marks: Def = {}): Layer => ({ packageId, ownership: 'extend', definition: { name: 'crm_account', fields, ...marks } });
+  /** The registry with 4.0.0 installed and `layers` on the account. */
+  const registry = (layers: Layer[], installed: Def = V400) => ({
+    getPackage: (id: string) => (id === CRM ? { manifest: installed } : undefined),
+    getObjectContributors: (object: string) => (object === 'crm_account' ? layers : []),
+  });
+  const judged = (version: Def, field: string, cell: Def, beside: FieldsBesideApp) => {
+    const body = { extend: SET, package: CRM, fields: { [`crm_account.${field}`]: cell } };
+    return classifyAccessAdjustments([row('permission_extension', SET, body)], sides(version, undefined, beside))
+      .map((f) => [f.class, f.cell, f.renamedTo ?? null]);
+  };
+  const at = (field: string, cell = 'readable') => `fields.crm_account.${field}.${cell}`;
+
+  it('a field the pair adds: a closed cell is narrower than the app, an open one equal to it, in each version', () => {
+    const beside = fieldsBesideApp(registry([own(), extend(PAIR, { region__c: text })]), CRM);
+    for (const version of [V400, V410]) {
+      expect(judged(version, 'region__c', { readable: false, editable: false }, beside)).toEqual([
+        ['in_force_narrower_than_app', at('region__c', 'editable'), null],
+        ['in_force_narrower_than_app', at('region__c'), null],
+      ]);
+      expect(judged(version, 'region__c', { readable: true }, beside)).toEqual([['equal_to_app', at('region__c'), null]]);
+    }
+  });
+
+  it('every layer beside the app counts, a disabled package\'s too: another package\'s extension, the app\'s own, the environment\'s overlay, a field the owner\'s layer holds beyond the app body', () => {
+    // The layers the registry answers are the same whether or not a package is disabled.
+    const beside = fieldsBesideApp(registry([
+      own({ added_here: text }), extend(OTHER, { score: text }), extend(CRM, { self_added: text }),
+      { ownership: 'overlay', definition: { name: 'crm_account', fields: { name: text, note: text } } },
+    ]), CRM);
+    for (const field of ['added_here', 'score', 'self_added', 'note']) {
+      expect(judged(V400, field, { readable: false }, beside), field).toEqual([['in_force_narrower_than_app', at(field), null]]);
+    }
+    expect(judged(V400, 'never_there', { readable: false }, beside)).toEqual([['orphan_harmless', at('never_there'), null]]);
+  });
+
+  it('a column the platform adds counts by what the version judged declares, not by what is installed', () => {
+    const beside = fieldsBesideApp(registry([own()]), CRM);
+    expect(judged(V400, 'created_by', { readable: false }, beside)).toEqual([['in_force_narrower_than_app', at('created_by'), null]]);
+    expect(judged(V400, 'owner_id', { readable: false }, beside)).toEqual([['in_force_narrower_than_app', at('owner_id'), null]]);
+    // A version whose account has no owner: the platform adds no such column to it.
+    const ownerless = { ...V400, objects: [{ ...(V400.objects as Def[])[0], ownership: 'org' }] };
+    expect(judged(ownerless, 'owner_id', { readable: false }, beside)).toEqual([['orphan_harmless', at('owner_id'), null]]);
+  });
+
+  it('a field the version judged drops is gone, although the registry still serves the installed one', () => {
+    const beside = fieldsBesideApp(registry([own(), extend(PAIR, { region__c: text })]), CRM);
+    expect(judged(V400, 'fax', { readable: false }, beside)).toEqual([['in_force_narrower_than_app', at('fax'), null]]);
+    expect(judged(V410, 'fax', { readable: false }, beside)).toEqual([['orphan_harmless', at('fax'), null]]);
+    expect(judged(V410, 'phone', { readable: false }, beside)).toEqual([['orphan_tightening_lost', at('phone'), 'crm_account.mobile']]);
+    // Dropped by the app and added beside it: it is still there.
+    const added = fieldsBesideApp(registry([own(), extend(PAIR, { fax: text })]), CRM);
+    expect(judged(V410, 'fax', { readable: false }, added)).toEqual([['in_force_narrower_than_app', at('fax'), null]]);
+  });
+
+  it('an object whose layers could not be read, or were read in part: no field of it is taken for gone', () => {
+    const unread: Array<[string, FieldsBesideApp]> = [
+      ['no reader', () => undefined],
+      ['a registry that answers no layers', fieldsBesideApp({ getPackage: () => ({ manifest: V400 }) }, CRM)],
+      ['an object with no layer', fieldsBesideApp(registry([]), CRM)],
+      ['an object with no owner\'s layer', fieldsBesideApp(registry([extend(PAIR, { region__c: text })]), CRM)],
+      ['a stored row held for its default visibility alone', fieldsBesideApp(registry([own(), extend(PAIR, {}, { _accessKeyOnly: true })]), CRM)],
+      ['a stored row whose body could not be read', fieldsBesideApp(registry([own(), extend(PAIR, {}, { _unreadableBody: true })]), CRM)],
+    ];
+    for (const [name, beside] of unread) {
+      expect(beside('crm_account'), name).toBeUndefined();
+      expect(judged(V410, 'fax', { readable: false }, beside), name).toEqual([['in_force_narrower_than_app', at('fax'), null]]);
+    }
+    // The caller that hands no reader at all.
+    const [f] = classifyAccessAdjustments(
+      [row('permission_extension', SET, { extend: SET, package: CRM, fields: { 'crm_account.fax': { readable: false } } })],
+      { current: () => appAccessSideOf(V410) },
+    );
+    expect(f.class).toBe('in_force_narrower_than_app');
+    // CONTROL: read in full, the same field is gone.
+    expect(judged(V410, 'fax', { readable: false }, fieldsBesideApp(registry([own()]), CRM))).toEqual([['orphan_harmless', at('fax'), null]]);
+  });
+
+  it('a field the app renamed: a closed cell is lost on the old name, also where another layer still carries that name', () => {
+    const beside = fieldsBesideApp(registry([own(), extend(PAIR, { phone: text })]), CRM);
+    expect(judged(V410, 'phone', { readable: false, editable: true }, beside)).toEqual([
+      ['orphan_tightening_lost', at('phone'), 'crm_account.mobile'],
+      // An open cell is judged on the field that is there.
+      ['equal_to_app', at('phone', 'editable'), null],
+    ]);
+  });
+
+  it('a field another package added and renamed: lost under the new name, and in force while the old one is there', () => {
+    const renamed = { grade: { type: 'text', renamedFrom: ['score'] } };
+    expect(judged(V400, 'score', { readable: false }, fieldsBesideApp(registry([own(), extend(OTHER, renamed)]), CRM)))
+      .toEqual([['orphan_tightening_lost', at('score'), 'crm_account.grade']]);
+    expect(judged(V400, 'score', { readable: false }, fieldsBesideApp(registry([own(), extend(OTHER, renamed), extend(PAIR, { score: text })]), CRM)))
+      .toEqual([['in_force_narrower_than_app', at('score'), null]]);
+  });
+
+  it('a package read in place of the registry: its extensions come from the body it is given, and none from a package that is not there', () => {
+    const layers = [own(), extend(OTHER, { score: text }), extend(PAIR, { region__c: text })];
+    const body = { id: OTHER, objectExtensions: [{ extend: 'crm_account', fields: { grade: text } }, { extend: 'crm_lead', fields: { heat: text } }] };
+    expect([...fieldsBesideApp(registry(layers), CRM, new Map([[OTHER, body]]))('crm_account')!.keys()]).toEqual(['region__c', 'grade']);
+    expect([...fieldsBesideApp(registry(layers), CRM, new Map([[OTHER, undefined]]))('crm_account')!.keys()]).toEqual(['region__c']);
+    expect([...fieldsBesideApp(registry(layers), CRM)('crm_account')!.keys()]).toEqual(['score', 'region__c']);
   });
 });
 
