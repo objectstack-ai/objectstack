@@ -254,6 +254,20 @@ const RECORDED = {
   },
 };
 
+/** The short HotCRM films, one storyboard for each language they are recorded in. */
+const shorts = (lang, storyboard) => ({
+  lang,
+  storyboard,
+  icon: null, // the ObjectOS mark, beside this script
+  playwright: 'package.json',
+  checkout: hotcrmCheckout,
+  ...RECORDED,
+  async record({ root, storyboard, ...run }) {
+    const base = await bootHotcrm(root, lang === 'en' ? undefined : storyboard.languages[lang].browserLocale);
+    return captureShorts({ ...run, base, storyboard });
+  },
+});
+
 const FILMS = {
   hotcrm: {
     lang: 'en',
@@ -286,18 +300,8 @@ const FILMS = {
       return capturePlatform({ ...run, base, repo: root, storyboard, bootLog: bootLog(), command: `pnpm ${argv.join(' ')}` });
     },
   },
-  shorts: {
-    lang: 'zh',
-    storyboard: 'shorts.json',
-    icon: null, // the ObjectOS mark, beside this script
-    playwright: 'package.json',
-    checkout: hotcrmCheckout,
-    ...RECORDED,
-    async record({ root, storyboard, ...run }) {
-      const base = await bootHotcrm(root, storyboard.languages.zh.browserLocale);
-      return captureShorts({ ...run, base, storyboard });
-    },
-  },
+  shorts: shorts('zh', 'shorts.json'),
+  'shorts-en': shorts('en', 'shorts-en.json'),
   course: {
     lang: 'zh',
     storyboard: 'course.json',
