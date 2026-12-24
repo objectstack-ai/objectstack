@@ -460,11 +460,12 @@ breadcrumb on a dashboard or page route (objectui#12526).
 
 ### ConsolePageHeader
 
-The console's page header: an icon chip, the title, a secondary line beside the
-title from the `sm` breakpoint up, and actions on the right, in one row. Object
-lists and dashboards draw it, and a console page outside this package imports it
-to draw the same header. Below `sm` it draws the icon, the title and the actions;
-the secondary line is hidden there.
+The console's page header: an icon, the title and actions on the right, in one
+row. Object lists and dashboards draw it, and a console page outside this package
+imports it to draw the same header. The secondary line is read behind an info
+icon beside the title from 768px up. On a phone, below 768px, it is a line under
+that row, which wraps; one longer than four lines folds, with a button that opens
+it.
 
 Its props are the exported `ConsolePageHeaderProps`: `title` (required),
 `subtitle`, `icon` (a rendered element, sized by the chip), `iconTile` (an

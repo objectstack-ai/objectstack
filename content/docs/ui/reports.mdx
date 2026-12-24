@@ -214,6 +214,15 @@ On a `joined` report set it per block; the container refuses it. It is also refu
 `chart.showEmptyGroups`, which adds the groups that this switch leaves out. The report builder and
 the Studio form both offer it, and the builder turns the other switch off for you.
 
+## On a phone
+
+Nothing is authored for a phone. Below 768px a `tabular` or `summary` report draws each row
+as a line: the first of `rows`, the others under it, and the measure beside them. With two or
+more `values` each stands under its own name. A `matrix` keeps its row names in place while its
+columns scroll. So name first in `rows` what a reader looks a row up by. The report's
+`description` stands under its title on a phone, and behind the info icon beside it from 768px
+up. Print and the exported file keep the table.
+
 ## Drill-through
 
 `drilldown` is a **boolean**, on by default (ADR-0021 D2). It turns click-through from an

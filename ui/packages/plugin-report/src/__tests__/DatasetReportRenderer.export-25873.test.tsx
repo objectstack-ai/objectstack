@@ -166,6 +166,25 @@ async function blobText(blob: Blob): Promise<string> {
 }
 
 describe('report export control (exportOptions, #25873)', () => {
+  it('a phone, which draws lines in place of the table, exports the same rows (objectstack#44687)', async () => {
+    const realWidth = window.innerWidth;
+    const setWindowWidth = (value: number) =>
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+    setWindowWidth(390);
+    try {
+      renderReport(SUMMARY);
+      await screen.findByTestId('report-phone-lines');
+      await openMenu();
+      fireEvent.click(await screen.findByTestId('report-export-csv'));
+      await waitFor(() => expect(downloads).toHaveLength(1));
+      const csv = parseCsv(await blobText(downloads[0].blob));
+      expect(csv[0]).toEqual(['Stage', 'Amount', 'Deals']);
+      expect(csv.map((row) => row[2])).toEqual(['Deals', '3', '2', '1', '6']);
+    } finally {
+      setWindowWidth(realWidth);
+    }
+  });
+
   it('CSV of a summary report is the header row, the drawn rows and the server total', async () => {
     renderReport(SUMMARY);
     await screen.findByTestId('dataset-report-total-row');

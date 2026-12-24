@@ -288,6 +288,17 @@ keeps its zero cells), and the embedded chart its `xAxis`. A `line`, `area`,
 Export control writes the drawn table, so it lists the same rows. A `joined`
 report sets it per block.
 
+## On a phone
+
+Below 768px, the width where lists draw cards, the table does not scroll
+sideways. A `tabular` or `summary` report draws each row as a line: the first
+dimension, the others under it, and the measure beside them. With more than one
+measure each stands under its own name below the row's names, so none is cut. A
+`matrix` keeps its row names and its column headers in place while the cells
+scroll, and shades its end edge while more columns remain. The drills are the
+table's own. Print and the Export control still give the table. An embedding
+host sets nothing: the renderer reads the window's width.
+
 ## The Export control
 
 A dataset-bound report draws an Export control beside its period chip,

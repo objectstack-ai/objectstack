@@ -132,14 +132,15 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
             <>
               {dimensions > 0 && <Names names={names} />}
               {beside ? (
-                <Measure text={texts[dimensions]} onOpen={line ? drillOf(at, 0) : undefined} className="max-w-[55%] shrink-0 text-end" />
+                <Measure text={texts[dimensions]} total={kind !== 'detail'} onOpen={line ? drillOf(at, 0) : undefined} className="max-w-[55%] shrink-0 text-end" />
               ) : (
-                <span className="grid w-full grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-4 gap-y-2">
+                <span className="grid w-full grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] items-end gap-x-4 gap-y-1.5">
                   {measureLabels.map((label, m) => (
                     <Measure
                       key={m}
                       label={label}
                       text={texts[dimensions + m]}
+                      total={kind !== 'detail'}
                       onOpen={line ? drillOf(at, m) : undefined}
                     />
                   ))}
@@ -178,11 +179,14 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
 function Measure({
   label,
   text,
+  total,
   onOpen,
   className,
 }: {
   label?: string;
   text: string;
+  /** A subtotal's or the grand total's, drawn in its line's own weight. */
+  total: boolean;
   onOpen?: () => void;
   className?: string;
 }) {
@@ -191,7 +195,7 @@ function Measure({
       {label !== undefined && (
         <span className="block text-xs font-normal text-muted-foreground wrap-anywhere">{label}</span>
       )}
-      <span className="block text-sm tabular-nums wrap-anywhere">{text}</span>
+      <span className={cn('block text-sm tabular-nums wrap-anywhere', !total && 'font-medium')}>{text}</span>
     </>
   );
   // A negative margin around the padding: the target grows, the text stays put.
@@ -227,11 +231,11 @@ export function ReportPhoneMatrix({ snapshot, dimensions, totalRow, totalColumns
   const cellLabels = snapshot.header.slice(dimensions);
   const firstTotal = cellLabels.length - totalColumns;
   // Opaque, unlike the table's own tints: the cells pass under them.
-  const nameClass = 'sticky start-0 z-10 w-32 min-w-24 max-w-32 border-e border-t px-3 py-2 text-start align-middle';
+  const nameClass = 'sticky start-0 z-10 min-w-32 max-w-40 border-e border-t px-3 py-2 text-start align-middle';
   return (
     <HorizontalOverflowBox
       outerClassName="overflow-hidden rounded-md border"
-      className="max-h-[70vh] overflow-y-auto"
+      className="max-h-[70vh] scroll-ps-40 overflow-y-auto"
       data-testid="report-phone-matrix"
     >
       <table className="w-full border-separate border-spacing-0 text-sm">
