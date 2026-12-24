@@ -89,6 +89,7 @@ import {
   fieldHistoryOffered,
   type ConcurrentUpdateConflict,
 } from '@object-ui/plugin-detail';
+import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
 import { GroupRow } from './GroupRow';
@@ -4132,7 +4133,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           // check list (`SelectField` hands it to `MultiSelectField`): each check
           // stages, and the edit is saved when the user moves on.
           const discrete = DISCRETE_EDIT_TYPES.has(fieldDef.type) && !fieldDef.multiple;
-          let field: any = { name: ctx.column.accessorKey, ...fieldDef };
+          // A text field a quantity points at edits in the unit picker, as in the form.
+          let field: any = withObjectUnitCode({ name: ctx.column.accessorKey, ...fieldDef }, ctx.column.accessorKey, (objectSchema as any).fields);
           // State-machine-aware: a field bound to a `state_machine` validation
           // only offers transitions valid from the current value, so the editor
           // can't stage an edit the server would reject (e.g. done → in_review).

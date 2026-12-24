@@ -62,6 +62,7 @@ import {
   withheldNamesLeftOut,
   NO_WITHHELD_NAMES_LEFT_OUT,
   viewBindingFieldRefs,
+  withObjectUnitCode,
   type SchemaLike,
 } from '@object-ui/core';
 import {
@@ -2710,7 +2711,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     const declaredLabel = typeof f.def.label === 'string' ? f.def.label : '';
     return {
       ...f,
-      def: { ...f.def, ...(localized ? { options: localized } : {}) },
+      def: withObjectUnitCode({ ...f.def, ...(localized ? { options: localized } : {}) }, f.name, objectDef?.fields),
       label: fieldLabel(objectKey, f.name, declaredLabel || f.name),
     };
   };

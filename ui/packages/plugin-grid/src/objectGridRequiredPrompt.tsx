@@ -44,7 +44,7 @@
  */
 
 import React from 'react';
-import { fieldStaticallyReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance } from '@object-ui/core';
+import { fieldStaticallyReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance, withObjectUnitCode } from '@object-ui/core';
 import {
   collectRequiredWhenPromptFields,
   requiredWhenPromptReads,
@@ -125,7 +125,8 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
     const localized = objectName && Array.isArray(options)
       ? inputs.translateOptions(objectName, f.name, options)
       : options;
-    return { ...f, def: { ...f.def, ...(localized ? { options: localized } : {}) }, label: inputs.labelOf(f.name) };
+    const def = withObjectUnitCode({ ...f.def, ...(localized ? { options: localized } : {}) }, f.name, objectFields);
+    return { ...f, def, label: inputs.labelOf(f.name) };
   };
 
   const settle = (written: boolean) => {
