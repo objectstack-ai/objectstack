@@ -834,6 +834,57 @@ const MAX_CREATE_BATCH_SIZE = 200;
 const ORGANIZATION_UNIT_OBJECT = 'sys_unit';
 const ORGANIZATION_UNIT_PAGE = 500;
 
+/** The rows of a `findData` answer, whichever envelope it came in. */
+const findRows = (r: any): any[] =>
+  Array.isArray(r?.records) ? r.records
+    : Array.isArray(r?.data) ? r.data
+      : Array.isArray(r?.rows) ? r.rows
+        : Array.isArray(r) ? r : [];
+
+/**
+ * [#44370] The `sys_unit` rows of the organization an import's rows are stored
+ * under, read as the caller. `undefined` when they are not known: the context
+ * names no such organization, the host has no readable declaration of the
+ * object, or the caller may not read it. An import then reads no unit name and
+ * no symbol, only codes, so that a name that fits an unseen unit never passes
+ * for the standard one. Any other failure of the read is thrown.
+ *
+ * The one answer to "does this caller's import read unit names": the import
+ * asks it, and so does the import template, which offers a name only then.
+ */
+export async function readImportOrganizationUnits(
+  p: ImportProtocolLike,
+  opts: { context?: { tenantId?: unknown }; environmentId?: string },
+): Promise<Array<Record<string, any>> | undefined> {
+  const { context, environmentId } = opts;
+  const units: Array<Record<string, any>> = [];
+  try {
+    const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, context);
+    if (!scope) return undefined;
+    for (;;) {
+      const page = findRows(await p.findData({
+        object: ORGANIZATION_UNIT_OBJECT,
+        query: {
+          object: ORGANIZATION_UNIT_OBJECT,
+          fields: ['id', 'code', 'label', 'dimension', 'retired'],
+          where: { [scope.field]: scope.organization },
+          orderBy: [{ field: 'id', order: 'asc' }],
+          limit: ORGANIZATION_UNIT_PAGE,
+          offset: units.length,
+        },
+        ...(environmentId ? { environmentId } : {}),
+        ...(context ? { context } : {}),
+      }));
+      units.push(...page);
+      if (page.length < ORGANIZATION_UNIT_PAGE) return units;
+    }
+  } catch (e) {
+    const { code, status, statusCode } = (e ?? {}) as { code?: unknown; status?: unknown; statusCode?: unknown };
+    if (code === 'PERMISSION_DENIED' || status === 403 || statusCode === 403) return undefined;
+    throw e;
+  }
+}
+
 /**
  * Yield one macrotask so the host's event loop can service pending I/O.
  * With a synchronous storage driver (better-sqlite3 and the wasm fallback)
@@ -910,11 +961,6 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   };
   const progressEvery = Math.max(1, opts.progressEvery ?? 200);
 
-  const findRows = (r: any): any[] =>
-    Array.isArray(r?.records) ? r.records
-      : Array.isArray(r?.data) ? r.data
-        : Array.isArray(r?.rows) ? r.rows
-          : Array.isArray(r) ? r : [];
   // [#16638] The server-scoped envelope for this file's `findData` calls, and
   // the reason its parameter is TYPED. It used to be `query: any`, so the three
   // call sites below were type-checked by nothing at all and their undeclared
@@ -1070,38 +1116,6 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       }))),
     });
 
-  // [#44370] The units of the organization the rows are stored under, read once
-  // and as the caller, when a unit cell is no standard code. `undefined` when
-  // they are not known: no such organization is named here, so nothing is asked,
-  // or the caller may not read them. Any other failure is the row's own. A name
-  // that fits an unseen unit never passes for the standard one.
-  const readOrganizationUnits = async (): Promise<Array<Record<string, any>> | undefined> => {
-    const units: Array<Record<string, any>> = [];
-    try {
-      const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, context);
-      if (!scope) return undefined;
-      for (;;) {
-        const page = findRows(await p.findData(findArgsBase({
-          object: ORGANIZATION_UNIT_OBJECT,
-          query: {
-            object: ORGANIZATION_UNIT_OBJECT,
-            fields: ['id', 'code', 'label', 'dimension', 'retired'],
-            where: { [scope.field]: scope.organization },
-            orderBy: [{ field: 'id', order: 'asc' }],
-            limit: ORGANIZATION_UNIT_PAGE,
-            offset: units.length,
-          },
-        })));
-        units.push(...page);
-        if (page.length < ORGANIZATION_UNIT_PAGE) return units;
-      }
-    } catch (e) {
-      const { code, status, statusCode } = (e ?? {}) as { code?: unknown; status?: unknown; statusCode?: unknown };
-      if (code === 'PERMISSION_DENIED' || status === 403 || statusCode === 403) return undefined;
-      throw e;
-    }
-  };
-
   // One coercion context for every `coerceRow` call, so the key a row is
   // grouped by below is the value its own coercion produces.
   const coerceCtx: CoerceContext = {
@@ -1109,7 +1123,11 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // [#33523] A target the caller may not read answers no masters, as it
     // answers no records.
     referenceMasters: async (referenceObject) => (await servedTarget(referenceObject))?.masters ?? [],
-    resolveUnit: createUnitResolver({ locale: context?.locale, translate: messageTranslator, readOrganizationUnits }),
+    resolveUnit: createUnitResolver({
+      locale: context?.locale,
+      translate: messageTranslator,
+      readOrganizationUnits: () => readImportOrganizationUnits(p, { context, environmentId }),
+    }),
     // Cell-coercion failures land in the same row report as the engine's
     // validation errors, so they speak the same language (#3957).
     locale: context?.locale, translate: messageTranslator,

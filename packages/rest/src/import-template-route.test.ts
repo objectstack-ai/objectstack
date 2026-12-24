@@ -884,10 +884,10 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
   beforeEach(() => { vi.stubEnv('OS_DATA_VALUE_SHAPE_STRICT_ENABLED', '1'); });
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  async function bootParts() {
+  async function bootParts(withUnits = true) {
     const ctx = await boot();
     ctx.engine.registry.registerObject(SPARE_PART as any);
-    ctx.engine.registry.registerObject(SysUnit as any);
+    if (withUnits) ctx.engine.registry.registerObject(SysUnit as any);
     await ctx.engine.syncSchemas();
     await installDefaultOrganization(ctx.engine);
     (ctx.rest as any).resolveExecCtx = async () => ({ userId: 'test-user', timezone: 'UTC', tenantId: DEFAULT_ORGANIZATION_ID });
@@ -962,6 +962,29 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
     const howTo = (wb.worksheets[1].getColumn(2).values as unknown[]).indexOf('weight_unit');
     expect((wb.worksheets[1].getRow(howTo).values as unknown[]).join('\n')).toContain(shown);
     expect(await rows([{ title: 't', weight: 1, weight_unit: shown.split(' ').at(-1) }])).toMatchObject({ ok: 1, errors: 0 });
+  });
+
+  it.each([
+    ['an import that names no organization', { userId: 'test-user', timezone: 'UTC' }, undefined],
+    ['a caller who may not read the units', undefined, Object.assign(new Error('refused'), { code: 'PERMISSION_DENIED', status: 403 })],
+    ['a host without sys_unit', undefined, 'unregistered'],
+  ] as const)('the sheet asks for a code only where the same caller\'s import reads no unit name: %s', async (_name, execCtx, units) => {
+    const { get, rows, rest, protocol, findData } = await bootParts(units !== 'unregistered');
+    if (execCtx) (rest as any).resolveExecCtx = async () => execCtx;
+    if (units instanceof Error) {
+      findData.mockImplementation(async (request: any) => {
+        if (request.object === 'sys_unit') throw units;
+        return ObjectStackProtocolImplementation.prototype.findData.call(protocol, request);
+      });
+    }
+    const wb = await readWorkbook((await get({ template: 'true', locale: 'en' }, 'spare_part')).body());
+    const howTo = (wb.worksheets[1].getColumn(2).values as unknown[]).indexOf('weight_unit');
+    const sentence = (wb.worksheets[1].getRow(howTo).values as unknown[]).join('\n');
+    expect(sentence).toContain("A unit code in capital letters, not the unit's name: KGM (kilogram)");
+    expect(sentence).not.toContain('symbol');
+    expect((await rows([
+      { title: 't', weight: 1, weight_unit: 'KGM' }, { title: 't', weight: 1, weight_unit: 'kilogram' }, { title: 't', weight: 1, weight_unit: 'kg' },
+    ])).results.map((r: any) => r.ok)).toEqual([true, false, false]);
   });
 
   it('an address imports in parts, through a saved mapping whose targets the sheet names', async () => {

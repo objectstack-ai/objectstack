@@ -497,8 +497,12 @@ export interface TemplateText {
   time: string;
   reference: (target: string) => string;
   multiReference: (target: string) => string;
-  /** `example` is a unit code and `name` its unit's; `dimension` and its `codes` are given for a column bound to one dimension. */
-  unit: (example: string, name: string, bound?: { dimension: UnitDimension; codes: readonly string[] }) => string;
+  /**
+   * `example` is a unit code and `name` its unit's, absent for a reader whose
+   * import takes codes only; `dimension` and its `codes` are given for a column
+   * bound to one dimension.
+   */
+  unit: (example: string, name: string | undefined, bound?: { dimension: UnitDimension; codes: readonly string[] }) => string;
   currencyCode: string;
   /** Follows `unit` / `currencyCode` when a value column needs the code beside it. */
   codeNeededBy: (labels: readonly string[]) => string;
@@ -564,10 +568,12 @@ const EN: TemplateText = {
     + 'as ambiguous (reference_ambiguous).',
   multiReference: (target) => `One or more ${target} record names or ids, separated by ${SEPARATORS_EN}. A value that `
     + 'matches more than one record is refused as ambiguous (reference_ambiguous).',
-  unit: (example, name, bound) => `A unit: its code in capital letters, or its name or symbol. For example, ${example} or `
-    + `${name}. A name that fits more than one unit is refused: write the code.`
+  unit: (example, name, bound) => (name === undefined
+    ? `A unit code in capital letters, not the unit's name: ${example} (${standardUnitName(example)}), for example.`
+    : `A unit: its code in capital letters, or its name or symbol. For example, ${example} or ${name}. `
+      + 'A name that fits more than one unit is refused: write the code.')
     + (bound ? ` Only units of ${bound.dimension} are accepted; the standard codes are ${bound.codes.join(', ')}.` : '')
-    + ' The codes and names of your organization\'s own units are in Setup, under Units of Measure.',
+    + ` The codes ${name === undefined ? '' : 'and names '}of your organization's own units are in Setup, under Units of Measure.`,
   currencyCode: `An ISO 4217 currency code, three capital letters: ${C.currency.accepted.join(', ')}, for example. `
     + `Any other spelling is refused (${C.currency.refused.join(', ')}).`,
   codeNeededBy: (labels) => ` Fill it on every row that fills ${labels.join(' or ')}: without it the row is refused.`,
@@ -619,10 +625,12 @@ const ZH: TemplateText = {
   reference: (target) => `填「${target}」记录的名称,或其 ID。匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。`,
   multiReference: (target) => `填一个或多个「${target}」记录的名称或 ID,用 ${SEPARATORS_ZH} 分隔。`
     + '匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。',
-  unit: (example, name, bound) => `计量单位:填写大写的单位代码,也可以填单位名称或符号。例如 ${example} 或 ${name}。`
-    + '名称对应多个单位时该行会被拒绝,请改填代码。'
+  unit: (example, name, bound) => (name === undefined
+    ? `计量单位代码,用大写字母填写,不要填单位名称。例如 ${example}。`
+    : `计量单位:填写大写的单位代码,也可以填单位名称或符号。例如 ${example} 或 ${name}。`
+      + '名称对应多个单位时该行会被拒绝,请改填代码。')
     + (bound ? `只接受「${UNIT_DIMENSION_WORDS_ZH[bound.dimension]}」类的单位,标准代码有 ${bound.codes.join('、')}。` : '')
-    + '本组织自定义单位的代码和名称,请在「系统设置」的「计量单位」中查看。',
+    + `本组织自定义单位的代码${name === undefined ? '' : '和名称'},请在「系统设置」的「计量单位」中查看。`,
   currencyCode: `ISO 4217 货币代码,三个大写字母,例如 ${C.currency.accepted.join('、')}。`
     + `其他写法都会被拒绝(${C.currency.refused.join('、')})。`,
   codeNeededBy: (labels) => `填写了${labels.map((l) => `「${l}」`).join('或')}的行必须同时填写此列,否则该行会被拒绝。`,
@@ -663,7 +671,7 @@ export interface DescribeTemplateOptions {
   referenceLabels?: ReadonlyMap<string, string>;
   /**
    * A standard unit's name in the language the caller's import reads names in.
-   * `undefined` answers the English name, which every import reads.
+   * Absent when that import reads no names: the column then asks for a code.
    */
   unitName?: (code: string) => string | undefined;
 }
@@ -747,7 +755,7 @@ export function describeTemplateColumns(
       column.example = templateUnitExample(code.dimension);
       column.howToFill = text.unit(
         column.example,
-        opts.unitName?.(column.example) ?? standardUnitName(column.example)!,
+        opts.unitName?.(column.example),
         code.dimension && { dimension: code.dimension, codes: templateUnitCodes(code.dimension) },
       ) + neededBy(def, code);
     } else if (code?.kind === 'currency') {

@@ -63,6 +63,11 @@ function translatedName(code: string, locale: string | undefined, translate: Val
   }
 }
 
+/** A standard unit's name as an import in `locale` reads it: the platform's in that language, else the English one. */
+export function importUnitName(code: string, locale: string | undefined, translate: ValidationMessageTranslator | undefined): string | undefined {
+  return translatedName(code, locale, translate) ?? STANDARD_UNIT_NAMES[code];
+}
+
 /**
  * A {@link UnitResolver} for one import. `readOrganizationUnits` answers the
  * organization's `sys_unit` rows, or `undefined` when they are not known; it is

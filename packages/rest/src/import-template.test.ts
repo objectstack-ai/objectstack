@@ -18,7 +18,6 @@ import {
   UNIT_DIMENSIONS,
   indexImportMappingTargets,
   judgeImportMappingTarget,
-  standardUnitName,
   standardUnitOf,
 } from '@objectstack/spec/data';
 import { isValueDomainMember } from '@objectstack/spec/shared';
@@ -452,8 +451,10 @@ describe('describeTemplateColumns: unit, currency and address columns', () => {
     expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain('只接受「质量」类的单位');
   });
 
-  it('a unit column names its unit as the caller\'s import reads it, and in English when no name is known', () => {
-    expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain(`KGM 或 ${standardUnitName('KGM')}`);
+  it('a unit column names its unit as the caller\'s import reads it, and asks for a code when that import reads no names', () => {
+    expect(describeIn('en').get('weight_unit')?.howToFill).toContain("A unit code in capital letters, not the unit's name: KGM (kilogram)");
+    expect(describeIn('zh-CN').get('weight_unit')?.howToFill).toContain('计量单位代码,用大写字母填写,不要填单位名称。例如 KGM。');
+    for (const locale of ['en', 'zh-CN']) expect(describeIn(locale).get('base_unit')?.howToFill).not.toMatch(/symbol|符号|names of|和名称/);
     const [column] = describeTemplateColumns(PART, ['weight_unit'], { locale: 'zh-Hant', unitName: (code) => (code === 'KGM' ? '公斤' : undefined) });
     expect(column.howToFill).toContain('KGM 或 公斤');
   });

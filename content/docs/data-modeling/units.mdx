@@ -47,8 +47,10 @@ the unit's name (in English or in the importing person's language, or the label 
 organization gave its own unit) or a standard unit's published symbol (`kg`, `m²`), and the
 code is stored. A name that fits two units the field may hold fails the cell with
 `unit_ambiguous`, naming both codes. The organization's own units are those of the
-organization the rows are stored under. When the person may not read them (`sys_unit`), or the
-import names no organization, a cell is a code only: a name could be one of those units.
+organization the rows are stored under. When the person may not read them (`sys_unit`), the
+import names no organization, or the host has no `sys_unit`, a cell is a code only: a name
+could be one of those units. The import template offers names only where that person's import
+reads them.
 
 ## Converting a field that already holds rows
 
