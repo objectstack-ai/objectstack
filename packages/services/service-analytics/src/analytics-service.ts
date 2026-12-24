@@ -9,7 +9,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { isVirtualSearchField, percentScaleOf, referenceTargetOf, AggregationFunction, type Cube, type FilterCondition, type FixedReadLeaf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { Dataset } from '@objectstack/spec/ui';
+import type { Dataset, DatasetMeasure } from '@objectstack/spec/ui';
 // [#6761] The ONE shared `I18nLabel → string` resolver (#6765, maintainer
 // ruling B). Imported, never re-implemented: a private twin here is exactly the
 // fork the ruling exists to prevent — it would render the same authored map
@@ -124,6 +124,7 @@ import {
   resolveSelectionTokens,
   type DateGranularityValue,
 } from './dataset-executor.js';
+import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
@@ -1645,6 +1646,13 @@ export interface AnalyticsServiceConfig {
      */
     unitField?: string;
     max?: number;
+    /**
+     * The field's decimal places, as `resolveFieldScale`
+     * (`@objectstack/spec/data`) answers them; `undefined` when the field
+     * states none. One reader: what counts as zero in a sum over it, for a
+     * selection that leaves zero rows out (`zero-rows.ts`).
+     */
+    scale?: number;
   } | undefined;
   /**
    * [#15684] The SQL dialect of the datasource backing `object` — `'sqlite'`,
@@ -4178,7 +4186,9 @@ export class AnalyticsService implements IAnalyticsService {
             );
           },
         } as IAnalyticsService;
-        const previewResult = await new DatasetExecutor(previewService).execute(previewed, bound.selection, context);
+        const previewResult = await new DatasetExecutor(
+          previewService, undefined, this.zeroDecimals(dataset, selection, context),
+        ).execute(previewed, bound.selection, context);
         // ADR-0021 result-column enrichment runs on this path too. Every key it
         // writes describes the dataset's OWN authored columns — a measure's
         // `label` / `format` / `currency` / `percentScale` / `builtinAggregate` /
@@ -4282,7 +4292,7 @@ export class AnalyticsService implements IAnalyticsService {
       // executor issues resolves `compiled`'s name to `compiled`, with no
       // registry write before, during or after admission.
       const scoped = this.scopedService(this.requestScope(bound.compiled, options?.rowRestriction));
-      const executor = new DatasetExecutor(scoped, orderLabels);
+      const executor = new DatasetExecutor(scoped, orderLabels, this.zeroDecimals(dataset, selection, context));
       result = options?.groupCount
         ? await executor.execute(bound.compiled, bound.selection, context, { groupCount: options.groupCount })
         : await executor.execute(bound.compiled, bound.selection, context);
@@ -4528,6 +4538,48 @@ export class AnalyticsService implements IAnalyticsService {
   }
 
   /**
+   * The currency chain of one measure column, whose rules the comment above its
+   * call in {@link enrichResultColumns} states: `currency`, one code for the
+   * column, or `currencyField`, the selected dimension that holds each row's
+   * code. Neither for a measure that is not money.
+   */
+  private measureCurrency(
+    m: DatasetMeasure,
+    dataset: Dataset,
+    selection: DatasetSelection,
+    currencies: ReturnType<typeof measureCurrencyResolver>,
+    context: ExecutionContext | undefined,
+  ): { currency?: string; currencyField?: string } {
+    const declared = (m as { currency?: string }).currency;
+    const meta = m.field ? this.sourceFieldMeta?.(dataset.object, m.field) : undefined;
+    const amount = AMOUNT_AGGREGATES.has(m.aggregate ?? '');
+    if (meta?.currencyField !== undefined) {
+      const column = amount
+        ? this.selectedDimensions(dataset, selection).find((d) => d.field === meta.currencyField)?.name
+        : undefined;
+      return { currencyField: column };
+    }
+    const derivedCode = m.derived ? currencies.fixedCodeOf(m) : undefined;
+    const monetary = !!declared || (amount && amountCurrencyOf(meta) !== undefined)
+      || derivedCode !== undefined || currencies.inTenantCurrency(m);
+    return { currency: monetary ? declared ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency : undefined };
+  }
+
+  /** The decimal places each measure is zero at (`zero-rows.ts`), for a selection that leaves zero rows out. */
+  private zeroDecimals(
+    dataset: Dataset,
+    selection: DatasetSelection,
+    context: ExecutionContext | undefined,
+  ): ZeroDecimals | undefined {
+    if (!selection.hideZeroRowsBy) return undefined;
+    const currencies = measureCurrencyResolver(dataset, this.declaredCurrency);
+    return zeroDecimalsFor(dataset.measures, {
+      scaleOf: (field) => this.sourceFieldMeta?.(dataset.object, field)?.scale,
+      currencyOf: (m) => this.measureCurrency(m, dataset, selection, currencies, context),
+    });
+  }
+
+  /**
    * ADR-0021 — describe the result's COLUMNS from the dataset's own authored
    * definition: a measure's `label` / `format` / `polarity` / `currency` / `percentScale` /
    * `builtinAggregate` / `aggregate` and the `type` its aggregate really
@@ -4672,23 +4724,10 @@ export class AnalyticsService implements IAnalyticsService {
         // record's currency or a `count`) is monetary only by its own
         // `currency`, as before.
         const fc = f as { currency?: string; currencyField?: string };
-        const mc = m as { currency?: string };
         const meta = m.field ? this.sourceFieldMeta?.(dataset.object, m.field) : undefined;
-        const derivedCode = m.derived ? currencies.fixedCodeOf(m) : undefined;
-        const derivedTenant = currencies.inTenantCurrency(m);
-        if (meta?.currencyField !== undefined) {
-          const codeColumn = AMOUNT_AGGREGATES.has(m.aggregate ?? '')
-            ? this.selectedDimensions(dataset, selection).find((d) => d.field === meta.currencyField)?.name
-            : undefined;
-          if (fc.currencyField == null && codeColumn !== undefined) fc.currencyField = codeColumn;
-        } else if (fc.currency == null) {
-          const fieldAmount = AMOUNT_AGGREGATES.has(m.aggregate ?? '') ? amountCurrencyOf(meta) : undefined;
-          const monetary = !!mc.currency || fieldAmount !== undefined || derivedCode !== undefined || derivedTenant;
-          if (monetary) {
-            const resolved = mc.currency ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency;
-            if (resolved) fc.currency = resolved;
-          }
-        }
+        const money = this.measureCurrency(m, dataset, selection, currencies, context);
+        if (fc.currencyField == null && money.currencyField !== undefined) fc.currencyField = money.currencyField;
+        if (fc.currency == null && money.currency) fc.currency = money.currency;
         // Percent scale chain (objectui#3136) — the currency chain's sibling.
         // A `%` format says how to PRINT a number, not what scale it is on, and
         // the two readings collide at exactly 1 ("100%" vs "1%"). Both answers

@@ -295,7 +295,7 @@ export function OrganizationsPage() {
         </div>
         {canCreateOrg && (
           <Button onClick={() => setIsCreateOpen(true)} data-testid="organizations-new">
-            <Plus className="mr-2 h-4 w-4" />
+            <Plus className="me-2 h-4 w-4" />
             {t('organizations.new', { defaultValue: 'New organization' })}
           </Button>
         )}
@@ -374,7 +374,7 @@ export function OrganizationsPage() {
           </EmptyDescription>
           {canCreateOrg && (
             <Button className="mt-6" onClick={() => setIsCreateOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
+              <Plus className="me-2 h-4 w-4" />
               {t('organizations.new', { defaultValue: 'New organization' })}
             </Button>
           )}

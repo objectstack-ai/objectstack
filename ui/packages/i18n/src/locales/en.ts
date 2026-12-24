@@ -2328,6 +2328,7 @@ const en = {
         placeholder: 'Choose a field',
         addLayer: 'Add another layer',
         removeLayer: 'Remove this layer',
+        hideZeroRows: 'Hide rows where every number is 0',
       },
       chart: {
         label: 'Chart',

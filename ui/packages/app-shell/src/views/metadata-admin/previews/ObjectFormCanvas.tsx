@@ -570,7 +570,7 @@ export function ObjectFormCanvas({
               <Button
                 variant="ghost"
                 size="sm"
-                className="gap-1.5 ml-auto text-primary/80 hover:text-primary"
+                className="gap-1.5 ms-auto text-primary/80 hover:text-primary"
                 onClick={() => requestAssistantOpen()}
               >
                 <Sparkles className="h-3.5 w-3.5" />
@@ -626,7 +626,7 @@ function CanvasToolbar({
             <span className="text-muted-foreground/50">·</span>
             <span className="font-medium text-destructive">{diffCounts.removed}</span>{' '}
             {t('designer.canvas.diffRemoved', locale)}
-            <span className="text-muted-foreground/40 normal-case ml-1">
+            <span className="text-muted-foreground/40 normal-case ms-1 [unicode-bidi:isolate]">
               {t('designer.canvas.reviewVsPublished', locale)}
             </span>
           </>
@@ -714,7 +714,7 @@ function BulkActionBar({
       <span className="text-muted-foreground text-[11px] hidden md:inline">
         {t('designer.canvas.bulkHint', locale)}
       </span>
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ms-auto flex items-center gap-1.5">
         {groups.length > 0 && (
           <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
@@ -947,7 +947,7 @@ function SectionHeader({
 
       {/* Section actions — appear on hover, edit-mode only, real groups only. */}
       {!readOnly && (onMove || onRemove || onAddField) && (
-        <div className="ml-auto flex items-center gap-0.5 opacity-0 group-hover/sec:opacity-100 focus-within:opacity-100 transition-opacity">
+        <div className="ms-auto flex items-center gap-0.5 opacity-0 group-hover/sec:opacity-100 focus-within:opacity-100 transition-opacity">
           {onAddField && (
             <AddFieldButton onPick={onAddField} compact locale={locale} />
           )}

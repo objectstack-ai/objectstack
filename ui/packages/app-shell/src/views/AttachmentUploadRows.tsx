@@ -344,7 +344,7 @@ export function AttachmentUploadRow({
         {state === 'failed' && (
           <>
             <Button variant="outline" size="sm" className="h-11 sm:h-7 shrink-0 px-2 text-xs" onClick={onRetry}>
-              <RefreshCw className="mr-1 h-3.5 w-3.5" />
+              <RefreshCw className="me-1 h-3.5 w-3.5" />
               {t('common.retry', { defaultValue: 'Retry' })}
             </Button>
             <Button variant="ghost" size="sm" className="h-11 sm:h-7 shrink-0 px-2 text-xs" onClick={onRemove}>

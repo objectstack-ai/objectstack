@@ -29,11 +29,11 @@ import {
 import { PageBlockCanvas, type CanvasRecordBinding } from './PageBlockCanvas.js';
 import { InterfaceListPage } from '../../InterfaceListPage.js';
 import { t as tr, tFormat } from '../i18n.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 interface Block { type?: string; id?: string; children?: Block[]; [k: string]: unknown }

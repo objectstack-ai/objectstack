@@ -4537,6 +4537,7 @@ const de = {
         placeholder: "Feld wählen",
         addLayer: "Weitere Ebene hinzufügen",
         removeLayer: "Diese Ebene entfernen",
+        hideZeroRows: "Zeilen ausblenden, in denen jede Zahl 0 ist",
       },
       chart: {
         label: "Diagramm",

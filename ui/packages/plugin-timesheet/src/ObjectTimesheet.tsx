@@ -427,7 +427,7 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
           <Button
             variant="outline"
             size="sm"
-            className="ml-auto gap-1"
+            className="ms-auto gap-1"
             data-testid="timesheet-add-row"
             onClick={() => setAdding(true)}
           >

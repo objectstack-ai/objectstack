@@ -85,7 +85,7 @@ export function EarlierSampleDataPrompt({
   const count = clears + kept;
   const languages = earlier && earlier.locales.length > 0 ? languageNames(earlier.locales, language) : null;
   const spinner = (choice: EarlierSampleDataChoice) =>
-    busy === choice ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" /> : null;
+    busy === choice ? <Loader2 className="h-4 w-4 me-2 animate-spin" aria-hidden="true" /> : null;
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next && busy === null) onChoose('none'); }}>
       <AlertDialogContent data-testid="earlier-sample-data-dialog">
@@ -161,7 +161,7 @@ export function SampleDataNotLoadedNotice({
           : t('marketplace.earlierSampleData.notLoadedHeld')}
       </div>
       <Button size="sm" variant="outline" disabled={busy} onClick={onLoad} data-testid="sample-data-not-loaded-load">
-        {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" /> : null}
+        {busy ? <Loader2 className="h-4 w-4 me-2 animate-spin" aria-hidden="true" /> : null}
         {t('marketplace.earlierSampleData.load')}
       </Button>
     </div>

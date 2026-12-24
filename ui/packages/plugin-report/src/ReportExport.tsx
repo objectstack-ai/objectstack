@@ -232,11 +232,11 @@ export function ReportExportControl({ exportOptions, label, name, snapshot, data
 
   const exportText = t('list.export', { defaultValue: 'Export' });
   return (
-    <div className="ml-auto flex" data-testid="report-export">
+    <div className="ms-auto flex" data-testid="report-export">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" aria-label={exportText}>
-            <Download className="mr-1.5 h-3.5 w-3.5" />
+            <Download className="me-1.5 h-3.5 w-3.5" />
             <span className="hidden sm:inline">{exportText}</span>
           </Button>
         </PopoverTrigger>
@@ -252,7 +252,7 @@ export function ReportExportControl({ exportOptions, label, name, snapshot, data
                 data-testid={`report-export-${format}`}
                 onClick={() => void run(format)}
               >
-                {busy ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-2 h-3.5 w-3.5" />}
+                {busy ? <Loader2 className="me-2 h-3.5 w-3.5 animate-spin" /> : <Download className="me-2 h-3.5 w-3.5" />}
                 {t('list.exportAs', { format: format.toUpperCase(), defaultValue: `Export as ${format.toUpperCase()}` })}
               </Button>
             ))}
