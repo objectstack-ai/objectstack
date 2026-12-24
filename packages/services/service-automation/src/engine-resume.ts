@@ -863,6 +863,16 @@ export interface SuspendedRunStore {
     load(runId: string): Promise<SuspendedRun | null>;
     /** Remove a suspended run's durable record (idempotent). */
     delete(runId: string): Promise<void>;
+    /**
+     * The organization this store files `run` under, `null` when it names
+     * none: the value of the row's own organization column, answered from the
+     * run without a read. The doors that continue a paused run check the
+     * caller's membership against it.
+     *
+     * OPTIONAL: a store that stamps no organization leaves it out, and the
+     * run's acting tenant (`context.tenantId`) answers instead.
+     */
+    organizationOf?(run: SuspendedRun): string | null;
     /** List all currently-stored suspended runs. */
     list(): Promise<SuspendedRun[]>;
     /**

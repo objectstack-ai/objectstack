@@ -382,7 +382,8 @@ describe("the status mirror hands a runAs:'user' cascade the person's own reques
     expect(g.permissions, 'the approver holds the A-scoped set in the organisation the context names').toContain(EXTRA_SET);
   });
 
-  it("an approver from another organisation's directory acts in the record's organisation", async () => {
+  it("an approver who is a member of another organisation too acts in the record's organisation", async () => {
+    await ql.insert('sys_member', { id: `mem_xorg_${ORG_A}`, user_id: 'xorg', organization_id: ORG_A, role: 'member' }, { context: SYS });
     await seedDeal('d_xorg');
     const requestId = await openNode('d_xorg', 'submitter', ['xorg']);
     const before = mark();
