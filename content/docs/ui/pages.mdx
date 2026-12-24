@@ -581,7 +581,7 @@ The `type` field is a union of the standard `PageComponentType` enum and any cus
 - **Structure:** `page:header`, `page:footer`, `page:sidebar`, `page:tabs`, `page:accordion`, `page:card`, `page:section`
 - **Record context:** `record:details`, `record:highlights`, `record:related_list`, `record:activity`, `record:chatter`, `record:path`, `record:alert`, `record:quick_actions`, `record:reference_rail`, `record:history` — each renders from the record context a **record page** mounts, so they belong on a `type:'record'` page. A `kind:'react'` page mounts no such context and `os validate` rejects them there (see Validating metadata §10b)
 - **Navigation:** `app:launcher`, `nav:menu`, `nav:breadcrumb`
-- **Utility:** `global:search`, `global:notifications` — `user:profile` is **not** author-placeable: it is shell chrome (the signed-in user's avatar menu, which the app shell renders itself on every page), no renderer exists for it by ruling, and an authored `user:profile` node is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path instead of drawing an unknown-type panel in front of a user
+- **Utility:** `global:search`, `global:notifications` — `user:profile` is **not** author-placeable: it is shell chrome (the signed-in user's avatar menu, which the app shell renders itself on every page), no renderer exists for it, and an authored `user:profile` node is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path instead of drawing an unknown-type panel in front of a user
 - **AI:** `ai:suggestion` — `ai:chat_window` was retired in v17.x: AI chat is not a page element, and the floating chat overlay the console mounts on every page is the supported entry point (set the app's `defaultAgent` to choose which platform agent answers there). No renderer for it ever shipped, and an authored `ai:chat_window` node is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path instead of drawing an unknown-type panel in front of a user
 - **Elements:** `element:text`, `element:number`, `element:image`, `element:divider`, `element:button`, `element:record_picker`, `element:text_input` (`element:filter` and `element:form` were retired in v17.x — no renderer ever shipped for either, and an authored node of either type is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path, bare node included. List surfaces own their filtering via a view's `userFilters` quick-filter bar or the list toolbar's filter builder; for forms use the object-bound `object-form` block, which is rendered and designer-publishable)
 
@@ -970,11 +970,10 @@ every marker, and a tree assembled from a page loses every node whose parent fel
 outside it — but the fetch is **bounded** by `NON_GRID_ROW_CEILING`
 (`@object-ui/react`, currently 2,000). Past it the view draws the first N rows and
 shows a footnote naming both N and the total. Silent truncation is the failure
-that ruling exists to prevent: a cut-off schedule still looks like a schedule.
+the footnote exists to prevent: a cut-off schedule still looks like a schedule.
 
 The `limit` cell stays "not ✅" for all four because the ceiling is **not
-authorable and must not become one** — a named constant in the renderer, by the
-same ruling. An authored `limit`, a binding's `limit` and a named view's
+authorable and must not become one** — a named constant in the renderer. An authored `limit`, a binding's `limit` and a named view's
 `pagination.pageSize` all still fail to reach these queries, which is what the
 cell has always meant. What changed is only that "no cap at all" is no longer
 true.

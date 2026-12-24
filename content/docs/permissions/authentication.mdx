@@ -983,7 +983,7 @@ often before the account-level lock engages.
 > cookie sent beside an API key never answers for the key. The storage routes
 > are the exception: there a gated session is refused whatever else the
 > request carries. The auth endpoints (sign-in, change-password, two-factor enrollment
-> and sign-out among them) and a short allow-list kept with that decision
+> and sign-out among them) and a short allow-list
 > (health and discovery among them) still pass, so the user can remediate. Platform administration is not part of that exemption: the
 > platform-admin actions refuse a gated session with the same `403`, a platform
 > administrator's included. This is why a non-compliant user can sign in but

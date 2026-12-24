@@ -524,8 +524,9 @@ import type { CalendarViewEvent } from '@object-ui/plugin-calendar'
 // CalendarView component events — the RUNTIME shape: `id: string | number`,
 // `start` / `end` are real `Date` objects. `@object-ui/types` exports a
 // separate `CalendarEvent`, the AUTHORING event (`id: string`, ISO strings,
-// `end` required); the two are not interchangeable. The rename
-// left `CalendarEvent` on this package as a `@deprecated` alias.
+// `end` required); the two are not interchangeable. `CalendarViewEvent`
+// was first named `CalendarEvent`, and this package still exports that name
+// as a `@deprecated` alias.
 const events: CalendarViewEvent[] = [
   {
     id: 1,

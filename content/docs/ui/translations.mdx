@@ -133,8 +133,7 @@ existing bundles.
 </Callout>
 
 <Callout type="info">
-**Dataset copy is keyed at the top level, not under the dashboard
-.** A dataset is the analytics definition — its dimensions and its
+**Dataset copy is keyed at the top level, not under the dashboard.** A dataset is the analytics definition — its dimensions and its
 measures — that widgets bind to by reference, and a measure's label is drawn
 *on the dashboard*: under every metric tile and on every chart axis. It gets
 its own `datasets.<name>` group rather than a slot under `dashboards.<name>`
@@ -550,8 +549,7 @@ Honest limits worth knowing before you plan around them:
   components would silently reassign.
 
   **No bundle key exists for a map, and none is synthesised from a node's
-  position in the component tree.** That is a settled refusal (maintainer
-  ruling 2026-09-03) — not a gap awaiting a fix, and not something to
+  position in the component tree.** That is a settled refusal — not a gap awaiting a fix, and not something to
   plan around.
 - **Validation messages are translatable, and a translation fills the same
   `{{ }}` holes.** Author the message on the rule

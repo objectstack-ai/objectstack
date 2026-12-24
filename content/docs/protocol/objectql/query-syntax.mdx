@@ -393,7 +393,7 @@ metacharacters — `{ name: { $icontains: 'a.b' } }` matches `a.b` and not `axb`
   in-memory double or your production runs SQL.
 
   The other half of the case rules above has landed too: `$contains` /
-  `$startsWith` / `$endsWith` / `$notContains` are case-**sensitive** by ruling and
+  `$startsWith` / `$endsWith` / `$notContains` are case-**sensitive**, and
   are so on every backend. The
   hardcoded `$options: 'i'` that folded them on MongoDB and the case-insensitive
   regex that folded them on the in-memory driver's query and analytics faces are gone.
@@ -1360,7 +1360,7 @@ at the ingress: leave the key out to search the default set. Multiple whitespace
 fields are OR-ed. Case sensitivity comes from the operator the expansion emits, not
 from the expansion: it emits `$icontains`, which ignores **ASCII case** by the
 rule in [Case Sensitivity](#case-sensitivity) above. So a user typing `acme` does
-find `ACME Corp` — search is case-insensitive by ruling.
+find `ACME Corp` — search is case-insensitive.
 `select` /
 `status` option *labels* are matched case-insensitively too, by a separate
 label→value mapping in the expansion rather than by the operator.

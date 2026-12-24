@@ -113,7 +113,7 @@ Beyond the four CRUD flags, the schema also exposes lifecycle and super-user gra
 > and their grants are spelled `allowRestoreOwnDeleted` and
 > `manageRecycleBin`.
 >
-> One exception, by ruling: the boolean literal `false` — the default the
+> One exception: the boolean literal `false` — the default the
 > published 17.x toolchain emitted into every built artifact — parses as inert
 > residue and is silently stripped, so it raises no error and reaches
 > no parsed output. Every other value, `"false"` and `0` included, is refused
@@ -433,7 +433,7 @@ The baseline visibility of an object is set by its **Organization-Wide Default (
 ```yaml
 # account.object.yml
 name: account
-sharingModel: private   # owner-only baseline (also the D1 default)
+sharingModel: private   # owner-only baseline (also the default)
 ```
 
 ### Criteria-Based Sharing

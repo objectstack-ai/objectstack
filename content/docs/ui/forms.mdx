@@ -454,7 +454,7 @@ submitBehavior: { kind: 'redirect', url: 'thanks' }                      // docu
 submitBehavior: { kind: 'redirect', url: '/u/{{os.user.id}}' }           // not a record field
 ```
 
-Widening this — an allowlist of absolute origins, say — waits for measured demand; the ruling took the narrowest shape deliberately.
+Widening this — an allowlist of absolute origins, say — waits for measured demand; the narrowest shape was chosen deliberately.
 
 The Console applies the three rules at submit time: it resolves each `{{record.…}}` token from the record the submit just wrote, URL-escapes the value, and navigates to the resolved path inside the console shell after `delayMs`; a `url` the schema refuses is never followed — the submit is still confirmed and the refusal is shown on screen.
 
