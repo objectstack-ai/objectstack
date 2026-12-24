@@ -20,11 +20,11 @@ const css = (sans, mono) => `
   body { background: #12131f; -webkit-font-smoothing: antialiased; }
   .card { background: #12131f; border: 1.5px solid #3a3b6a; border-radius: 14px; overflow: hidden; }
   .bar { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 22px; background: #171824; border-bottom: 1px solid #2a2a30;
-    font: 19px FilmMono; color: #c7cad6; white-space: nowrap; }
+    font: 19px FilmMono, 'Noto Sans CJK SC'; color: #c7cad6; white-space: nowrap; }
   .bar i { width: 13px; height: 13px; border-radius: 50%; background: #3a3b4a; flex: none; }
   .bar span { margin-left: 12px; }
-  .bar em { margin-left: auto; font: 500 17px Film; color: #9598ab; }
-  .lines { padding: 22px 0 26px; font-family: FilmMono; white-space: pre-wrap; overflow-wrap: anywhere; color: #c7cad6; }
+  .bar em { margin-left: auto; font: 500 17px Film, 'Noto Sans CJK SC'; color: #9598ab; }
+  .lines { padding: 22px 0 26px; font-family: FilmMono, 'Noto Sans CJK SC'; white-space: pre-wrap; overflow-wrap: anywhere; color: #c7cad6; }
   .l { padding: 0 34px; min-height: 1.55em; line-height: 1.55; border-left: 5px solid transparent; }
   .l.lit { background: rgba(245, 166, 35, 0.15); border-color: #f5a623; color: #f5f6fa; }
   .l.good { background: rgba(26, 156, 110, 0.20); border-color: #1a9c6e; color: #f5f6fa; }

@@ -12,6 +12,9 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out
 
 # Eight Chinese shorts on HotCRM, 35 to 50 seconds each, to /tmp/film/short-<film>-zh.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
+
+# ObjectOS in Chinese, about 85 seconds, to /tmp/film/objectos-overview-zh.mp4
+node docs/screenshots/product-demo/render-product-demo.mjs --film overview --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
 ```
 
 The shorts are `access` (who sees what), `dashboard` (the figures on the home page), `views` (one set of deals as a
@@ -19,6 +22,11 @@ board, a table and a calendar), `recycle-bin` (a deleted lead taken back), `exce
 corrected and undone), `lead-form` (a public form becomes a lead), `discount` (a discount that needs approval) and
 `add-field` (a field added in Studio). They share one boot, on Chinese sample data. `excel-import` uploads
 `trade-show-leads.xlsx`, whose fourth line lacks its company on purpose.
+
+The Chinese overview follows one expense through `expense-app/`, a small app written for this film: the definition, what
+it runs as, an approval, who sees what, and a rule changed in Studio. In one scene a person asks an AI to skip the
+approval. The AI is a real model with that person's MCP key: the card shows the change it tried, the code it was
+refused with and its answer, word for word. A model that declines without trying is asked again, up to six times.
 
 The films are not committed.
 
@@ -29,8 +37,8 @@ The films are not committed.
 2. Signs in as a demo person, walks the story, and photographs every screen at three times its size.
    Approvals are clicked and confirmed for real. The platform film also sends an MCP call twice, with an
    admin's key and with a read-only key, and stops if the second one is not refused.
-3. Speaks the narration on this machine, with no account and no API key. The shorts take theirs from recordings
-   instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json`,
+3. Speaks the narration on this machine, with no account and no API key. The Chinese films take theirs from recordings
+   instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json` and `overview.json`,
    and `narrate-qwen.py` speaks them (see below).
 4. Draws the titles, synthesises the score and the interface sounds, and composes the film.
 
@@ -43,7 +51,8 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 - For the platform film, this workspace built: `pnpm install`, `pnpm build`, `pnpm console:build`.
 - For the HotCRM film, a HotCRM checkout with `pnpm install` done. Pass it with `--hotcrm`; the default is `../hotcrm`,
   next to this repository. The film shows the platform version that checkout installs.
-- For the shorts, Noto Sans CJK on this machine (`fonts-noto-cjk`): the screens are drawn with it.
+- For the Chinese overview, `AI_GATEWAY_API_KEY`, a Vercel AI Gateway key: one scene asks a model named in `overview.json`.
+- For the Chinese films, Noto Sans CJK on this machine (`fonts-noto-cjk`): the screens are drawn with it.
 - The preinstalled Chromium (`PLAYWRIGHT_BROWSERS_PATH`, default `/opt/pw-browsers`).
 - `ffmpeg` with `libx264`, Python 3.12 or 3.13 with `venv`, and `npm`.
 - Access to the npm and PyPI registries on the first run. Later runs use
@@ -55,8 +64,8 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 
 | File | Holds |
 |:---|:---|
-| `storyboard.json`, `platform.json`, `shorts.json` | the scenes of each film: spoken lines, titles, on-screen labels, camera, lifts, clicks |
-| `capture.mjs`, `capture-platform.mjs`, `capture-shorts.mjs` | the walk through each app, and what must be on each screen |
+| `storyboard.json`, `platform.json`, `shorts.json`, `overview.json` | the scenes of each film: spoken lines, titles, on-screen labels, camera, lifts, clicks |
+| `capture.mjs`, `capture-platform.mjs`, `capture-shorts.mjs`, `capture-overview.mjs` | the walk through each app, and what must be on each screen |
 | `screens.mjs`, `cards.mjs` | photographing a screen; drawing code, terminal and request cards |
 | `titles.mjs`, `timeline.mjs` | the title layers; scene lengths, which follow the spoken lines and the beat |
 | `compose.py`, `soundtrack.py`, `narrate.py`, `narrate-qwen.py` | picture, score and sounds, voice |
@@ -69,7 +78,7 @@ To check single frames without encoding a film, run a recording once with `--kee
 
 ## The Chinese voice
 
-`narrate-qwen.py` speaks the lines of the shorts with Qwen3-TTS, on a CPU, in about ten minutes and 5 GB of memory. The
+`narrate-qwen.py` speaks the lines of a Chinese film with Qwen3-TTS, on a CPU, in about ten minutes and 5 GB of memory. The
 recorder does not call it: it needs Python 3.12, its own packages, a 4.5 GB model and access to huggingface.co.
 
 ```bash

@@ -71,7 +71,8 @@ def main():
 
     if sha256(os.path.join(a.model, 'model.safetensors')) != MODEL_SHA256:
         sys.exit('the Qwen3-TTS model does not match its pinned sha256')
-    stories = json.load(open(a.storyboard, encoding='utf-8'))['films']
+    board = json.load(open(a.storyboard, encoding='utf-8'))
+    stories = board.get('films') or {'overview': board}  # a storyboard holds a set of films, or one
     films = {film: [scene['text']['zh']['say'] for scene in story['scenes']] for film, story in stories.items()}
     lines = [(film, f'{film}-{i}', line) for film in films for i, line in enumerate(films[film])]
     unknown = set(a.only or ()) - {name for film, take, _ in lines for name in (film, take)}

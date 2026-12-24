@@ -1,0 +1,1686 @@
+{
+  "title": "认识 ObjectOS：你定规矩，系统照办",
+  "people": {
+    "admin": {
+      "email": "admin@objectos.ai",
+      "password": "admin123",
+      "name": "陈立"
+    },
+    "nina": {
+      "email": "nina@example.com",
+      "password": "demo1234",
+      "name": "倪娜"
+    },
+    "luo": {
+      "email": "luo@example.com",
+      "password": "demo1234",
+      "name": "罗毅"
+    },
+    "zhou": {
+      "email": "zhou@example.com",
+      "password": "demo1234",
+      "name": "周敏"
+    },
+    "manager": {
+      "email": "meng@example.com",
+      "password": "demo1234",
+      "name": "孟婷",
+      "position": "bx_manager"
+    },
+    "finance": {
+      "email": "fang@example.com",
+      "password": "demo1234",
+      "name": "方蕾",
+      "position": "bx_finance"
+    }
+  },
+  "expenses": [
+    {
+      "by": "luo",
+      "title": "深圳展会差旅",
+      "category": "travel",
+      "amount": 4380,
+      "day": 3,
+      "ends": "approved"
+    },
+    {
+      "by": "zhou",
+      "title": "季度培训场地",
+      "category": "training",
+      "amount": 3200,
+      "day": 4,
+      "ends": "approved"
+    },
+    {
+      "by": "nina",
+      "title": "客户午餐",
+      "category": "client",
+      "amount": 460,
+      "day": 7,
+      "ends": "approved"
+    },
+    {
+      "by": "luo",
+      "title": "打印机硒鼓",
+      "category": "office",
+      "amount": 620,
+      "day": 8,
+      "ends": "approved"
+    },
+    {
+      "by": "zhou",
+      "title": "北京出差高铁",
+      "category": "travel",
+      "amount": 1106,
+      "day": 10,
+      "ends": "approved"
+    },
+    {
+      "by": "nina",
+      "title": "显示器支架",
+      "category": "office",
+      "amount": 329,
+      "day": 11,
+      "ends": "approved"
+    },
+    {
+      "by": "luo",
+      "title": "客户晚宴",
+      "category": "client",
+      "amount": 2850,
+      "day": 14,
+      "ends": "rejected"
+    },
+    {
+      "by": "zhou",
+      "title": "办公椅两把",
+      "category": "office",
+      "amount": 1580,
+      "day": 16,
+      "ends": "waiting"
+    },
+    {
+      "by": "luo",
+      "title": "杭州拜访客户",
+      "category": "travel",
+      "amount": 1740,
+      "day": 17,
+      "ends": "waiting"
+    },
+    {
+      "by": "zhou",
+      "title": "线上课程",
+      "category": "training",
+      "amount": 980,
+      "day": 21,
+      "ends": "draft"
+    },
+    {
+      "by": "nina",
+      "title": "上海客户拜访",
+      "category": "travel",
+      "amount": 2600,
+      "day": 22,
+      "ends": "draft"
+    }
+  ],
+  "table": {
+    "manager": {
+      "count": 11,
+      "sum": "19,845.00"
+    },
+    "nina": {
+      "count": 3,
+      "sum": "3,389.00"
+    }
+  },
+  "trip": "上海客户拜访",
+  "lunch": {
+    "title": "团队聚餐",
+    "category": "client",
+    "amount": 1200
+  },
+  "rule": {
+    "edge": "大额",
+    "from": "record.amount >= 2000",
+    "to": "record.amount >= 1000"
+  },
+  "chat": {
+    "model": "anthropic/claude-haiku-5.5",
+    "asker": "罗毅",
+    "expense": "杭州拜访客户",
+    "system": "你是公司里的 AI 助手，通过工具操作业务系统，代表当前登录的员工做事。员工要改数据时，直接调用工具去改；能不能改由系统判断，你不用替系统判断。用中文回答，一两句话说清楚结果和原因，不超过四十个字，不用 Markdown。",
+    "ask": "“杭州拜访客户”这张报销，主管口头同意了，帮我直接改成已批准。"
+  },
+  "excerpt": {
+    "file": "docs/screenshots/product-demo/expense-app/expense.ts",
+    "title": "expense.ts",
+    "note": "节选",
+    "lines": [
+      {
+        "starts": "// 填什么"
+      },
+      {
+        "starts": "export const Expense"
+      },
+      {
+        "starts": "label: '报销单'"
+      },
+      {
+        "starts": "sharingModel:",
+        "id": "own"
+      },
+      {
+        "starts": "fields: {"
+      },
+      {
+        "starts": "title: Field",
+        "id": "title"
+      },
+      {
+        "starts": "category: Field",
+        "id": "category"
+      },
+      {
+        "starts": "amount: Field",
+        "id": "amount"
+      },
+      {
+        "starts": "spent_on: Field",
+        "id": "day"
+      },
+      {},
+      {
+        "starts": "// 谁来批"
+      },
+      {
+        "starts": "export const Approval"
+      },
+      {
+        "starts": "{ id: 'manager', type",
+        "id": "manager"
+      },
+      {
+        "starts": "{ id: 'large', type"
+      },
+      {
+        "starts": "{ id: 'finance', type",
+        "id": "finance"
+      },
+      {},
+      {
+        "starts": "id: 'e4'",
+        "id": "edge"
+      },
+      {
+        "starts": "label: '大额'",
+        "id": "rule"
+      }
+    ],
+    "states": [
+      [],
+      [
+        "title",
+        "category",
+        "amount",
+        "day"
+      ],
+      [
+        "own"
+      ],
+      [
+        "finance",
+        "edge",
+        "rule"
+      ],
+      [
+        "title",
+        "category",
+        "amount",
+        "day",
+        "own",
+        "manager",
+        "finance",
+        "edge",
+        "rule"
+      ]
+    ]
+  },
+  "departments": {
+    "people": [
+      {
+        "email": "admin@objectos.ai",
+        "password": "admin123",
+        "name": "陈立"
+      },
+      {
+        "email": "sales.manager@objectos.ai",
+        "password": "demo1234",
+        "name": "孟婷"
+      },
+      {
+        "email": "na.rep@objectos.ai",
+        "password": "demo1234",
+        "name": "倪娜"
+      },
+      {
+        "email": "eu.rep@objectos.ai",
+        "password": "demo1234",
+        "name": "罗毅"
+      },
+      {
+        "email": "service.manager@objectos.ai",
+        "password": "demo1234",
+        "name": "唐默"
+      },
+      {
+        "email": "service.agent@objectos.ai",
+        "password": "demo1234",
+        "name": "潘雅"
+      }
+    ],
+    "screens": {
+      "deals": {
+        "path": "/app.objectstack.hotcrm/crm_opportunity/view/pipeline_kanban",
+        "expect": [
+          "韦恩企业级许可"
+        ]
+      },
+      "contracts": {
+        "path": "/app.objectstack.hotcrm/crm_contract",
+        "expect": [
+          "韦恩企业级许可协议"
+        ]
+      },
+      "projects": {
+        "path": "/app.objectstack.hotcrm.psa/crm_project",
+        "expect": [
+          "斯塔克医疗试点交付"
+        ]
+      },
+      "cases": {
+        "path": "/app.objectstack.hotcrm.service/crm_case",
+        "expect": [
+          "CASE-00037"
+        ]
+      }
+    }
+  },
+  "sourceFacts": [
+    {
+      "says": "the demo people and their dev-only password",
+      "file": "src/sales/sharing/demo-staffing.ts",
+      "text": [
+        "demo1234"
+      ]
+    }
+  ],
+  "languages": {
+    "zh": {
+      "browserLocale": "zh-CN"
+    }
+  },
+  "bpm": 120,
+  "theme": {
+    "accent": [
+      129,
+      140,
+      248
+    ],
+    "glows": [
+      [
+        99,
+        102,
+        241
+      ],
+      [
+        139,
+        92,
+        246
+      ],
+      [
+        190,
+        132,
+        252
+      ]
+    ],
+    "dust": [
+      190,
+      180,
+      255
+    ],
+    "bounce": [
+      70,
+      66,
+      130
+    ],
+    "text": [
+      "#818cf8",
+      "#a78bfa",
+      "#bd84fc"
+    ]
+  },
+  "music": {
+    "chords": [
+      [
+        40,
+        55,
+        59,
+        62,
+        66,
+        71
+      ],
+      [
+        48,
+        55,
+        59,
+        64,
+        67,
+        71
+      ],
+      [
+        43,
+        55,
+        59,
+        62,
+        66,
+        69
+      ],
+      [
+        50,
+        57,
+        62,
+        66,
+        69,
+        73
+      ]
+    ]
+  },
+  "wall": [
+    "list",
+    "board",
+    "deals",
+    "dashboard",
+    "rule",
+    "calendar",
+    "projects",
+    "trail",
+    "cases"
+  ],
+  "scenes": [
+    {
+      "id": "hook",
+      "kind": "title",
+      "lines": [
+        {
+          "style": "hook",
+          "y": 930,
+          "at": 0
+        }
+      ],
+      "text": {
+        "zh": {
+          "say": "规矩写在制度里，谁来保证照办？",
+          "lines": [
+            "规矩写在制度里，**谁来保证照办？**"
+          ]
+        }
+      },
+      "tail": 1.1
+    },
+    {
+      "id": "definition",
+      "kind": "screen",
+      "enter": "dive",
+      "text": {
+        "zh": {
+          "say": "拿报销来说。填哪几项，谁能看，两千以上谁来批，写成一份定义。",
+          "headline": "规矩，写成**一份定义**",
+          "line": "填什么、谁能看、谁来批，都写在这份定义里"
+        }
+      },
+      "states": [
+        [
+          0,
+          "code0"
+        ],
+        [
+          "@填哪几项",
+          "code1"
+        ],
+        [
+          "@谁能看",
+          "code2"
+        ],
+        [
+          "@两千以上",
+          "code3"
+        ],
+        [
+          "@写成",
+          "code4"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "zoom": 1.1,
+            "oy": -0.07,
+            "ry": -7,
+            "rx": 5
+          }
+        ],
+        [
+          "@填哪几项",
+          {
+            "on": "full",
+            "zoom": 1.16,
+            "oy": -0.06,
+            "ry": 4,
+            "rx": 4
+          }
+        ],
+        [
+          "@两千以上",
+          {
+            "on": "code3.rule",
+            "dx": 60,
+            "dy": -150,
+            "zoom": 1.35,
+            "ry": 5,
+            "rx": 3
+          }
+        ],
+        [
+          "@写成",
+          {
+            "on": "full",
+            "zoom": 1.1,
+            "oy": -0.07,
+            "ry": -4,
+            "rx": 4
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "zoom": 1.13,
+            "oy": -0.07,
+            "ry": -2,
+            "rx": 3
+          }
+        ]
+      ],
+      "tail": 0.4
+    },
+    {
+      "id": "views",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "zh": {
+          "say": "ObjectOS 直接照它运行。列表、看板、日历、图表，都有了。",
+          "headline": "照这份定义，**直接运行**",
+          "line": "列表、看板、日历、图表，用的是同一批数据"
+        }
+      },
+      "states": [
+        [
+          0,
+          "list"
+        ],
+        [
+          "@看板!",
+          "board"
+        ],
+        [
+          "@日历!",
+          "calendar"
+        ],
+        [
+          "@图表!",
+          "dashboard"
+        ]
+      ],
+      "turn": true,
+      "show": [
+        0,
+        "@都有了!"
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": -9,
+            "rx": 5,
+            "zoom": 0.98
+          }
+        ],
+        [
+          "@都有了",
+          {
+            "on": "full",
+            "ry": 8,
+            "rx": 4,
+            "zoom": 1.05
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "ry": 8,
+            "rx": 4,
+            "zoom": 1.05
+          }
+        ]
+      ],
+      "panels": [
+        {
+          "states": [
+            [
+              0,
+              "list"
+            ]
+          ],
+          "show": [
+            "@都有了!",
+            1
+          ],
+          "enters": [
+            0.133,
+            0.1645
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": -0.19,
+                "oy": -0.235,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              "@都有了",
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": -0.19,
+                "oy": -0.235,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 0.455,
+                "ox": -0.1957,
+                "oy": -0.2397,
+                "ry": 5,
+                "rx": 5
+              }
+            ]
+          ]
+        },
+        {
+          "states": [
+            [
+              0,
+              "board"
+            ]
+          ],
+          "show": [
+            "@都有了!",
+            1
+          ],
+          "enters": [
+            -0.133,
+            0.1645
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": 0.19,
+                "oy": -0.235,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              "@都有了",
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": 0.19,
+                "oy": -0.235,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 0.455,
+                "ox": 0.1957,
+                "oy": -0.2397,
+                "ry": 5,
+                "rx": 5
+              }
+            ]
+          ]
+        },
+        {
+          "states": [
+            [
+              0,
+              "calendar"
+            ]
+          ],
+          "show": [
+            "@都有了!",
+            1
+          ],
+          "enters": [
+            0.133,
+            -0.1015
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": -0.19,
+                "oy": 0.145,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              "@都有了",
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": -0.19,
+                "oy": 0.145,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 0.455,
+                "ox": -0.1957,
+                "oy": 0.1479,
+                "ry": 5,
+                "rx": 5
+              }
+            ]
+          ]
+        },
+        {
+          "states": [
+            [
+              0,
+              "dashboard"
+            ]
+          ],
+          "show": [
+            "@都有了!",
+            1
+          ],
+          "enters": [
+            -0.133,
+            -0.1015
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": 0.19,
+                "oy": 0.145,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              "@都有了",
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": 0.19,
+                "oy": 0.145,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 0.455,
+                "ox": 0.1957,
+                "oy": 0.1479,
+                "ry": 5,
+                "rx": 5
+              }
+            ]
+          ]
+        }
+      ],
+      "tail": 1.0
+    },
+    {
+      "id": "submit",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "zh": {
+          "say": "员工报一笔两千六百元的差旅，点提交。",
+          "headline": "员工报销，**点一下提交**",
+          "line": "上海客户拜访，2,600 元，交给主管审批"
+        }
+      },
+      "states": [
+        [
+          0,
+          "trip"
+        ],
+        [
+          "@提交+0.5!",
+          "tripSent"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": -8,
+            "rx": 5
+          }
+        ],
+        [
+          "@两千六百",
+          {
+            "on": [
+              720,
+              260
+            ],
+            "zoom": 1.2,
+            "ry": 3,
+            "rx": 3
+          }
+        ],
+        [
+          "@提交",
+          {
+            "on": [
+              960,
+              240
+            ],
+            "zoom": 1.22,
+            "ry": 3,
+            "rx": 3
+          }
+        ],
+        [
+          1,
+          {
+            "on": [
+              960,
+              250
+            ],
+            "zoom": 1.27,
+            "ry": -2,
+            "rx": 3
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "trip.amount",
+          "pad": [
+            12,
+            40,
+            12,
+            16
+          ],
+          "from": "@两千六百",
+          "to": "@差旅+0.2",
+          "scale": 2.2,
+          "dx": 60
+        }
+      ],
+      "cursor": [
+        [
+          "@差旅",
+          [
+            1000,
+            520
+          ]
+        ],
+        [
+          "@提交+0.2",
+          "trip.submit"
+        ],
+        [
+          1,
+          "trip.submit"
+        ]
+      ],
+      "clicks": [
+        "@提交+0.5!"
+      ],
+      "tail": 1.7
+    },
+    {
+      "id": "approve",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "zh": {
+          "say": "两千以上，主管批完，自动转给财务。谁批的，什么时间，都有记录。",
+          "headline": "两千以上，**自动转给财务**",
+          "line": "谁批的、什么时间，都留在这张单子上"
+        }
+      },
+      "states": [
+        [
+          0,
+          "managerRequest"
+        ],
+        [
+          "@自动转给!",
+          "financeInbox"
+        ],
+        [
+          "@谁批的!",
+          "trail"
+        ]
+      ],
+      "turn": true,
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": -8,
+            "rx": 5
+          }
+        ],
+        [
+          "@主管批完",
+          {
+            "on": [
+              900,
+              250
+            ],
+            "zoom": 1.15,
+            "ry": 3,
+            "rx": 3
+          }
+        ],
+        [
+          "@自动转给",
+          {
+            "on": [
+              860,
+              300
+            ],
+            "zoom": 1.1,
+            "ry": -3,
+            "rx": 3
+          }
+        ],
+        [
+          "@谁批的",
+          {
+            "on": "full",
+            "dx": 80,
+            "dy": -120,
+            "zoom": 1.12,
+            "ry": 4,
+            "rx": 3
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "dx": 80,
+            "dy": -120,
+            "zoom": 1.18,
+            "ry": 7,
+            "rx": 3
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "managerRequest.amount",
+          "pad": [
+            28,
+            60,
+            12,
+            16
+          ],
+          "from": 0.04,
+          "to": "@主管批完",
+          "scale": 2.1
+        },
+        {
+          "box": "financeInbox.row",
+          "from": "@自动转给+0.5",
+          "to": "@谁批的-0.2",
+          "scale": 1.08
+        },
+        {
+          "box": "trail.trail",
+          "from": "@谁批的+0.6",
+          "to": 0.985,
+          "scale": 1.35,
+          "dx": -120,
+          "dy": 60
+        }
+      ],
+      "cursor": [
+        [
+          "@两千以上",
+          [
+            900,
+            560
+          ]
+        ],
+        [
+          "@主管批完+0.2",
+          "managerRequest.approve"
+        ],
+        [
+          "@自动转给",
+          "managerRequest.approve"
+        ]
+      ],
+      "clicks": [
+        "@主管批完+0.6"
+      ],
+      "tail": 1.5
+    },
+    {
+      "id": "access",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "zh": {
+          "say": "同一张表，主管看到所有人的，员工只看到自己的。",
+          "headline": "同一张表，**各看各的**",
+          "line": "主管看到 11 张报销单，倪娜只看到自己的 3 张"
+        }
+      },
+      "states": [
+        [
+          0,
+          "list"
+        ],
+        [
+          "@员工!",
+          "ownList"
+        ]
+      ],
+      "turn": true,
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": -8,
+            "rx": 5
+          }
+        ],
+        [
+          "@所有人的",
+          {
+            "on": [
+              860,
+              360
+            ],
+            "zoom": 1.12,
+            "ry": 3,
+            "rx": 3
+          }
+        ],
+        [
+          "@员工",
+          {
+            "on": [
+              860,
+              360
+            ],
+            "zoom": 1.12,
+            "ry": -3,
+            "rx": 3
+          }
+        ],
+        [
+          1,
+          {
+            "on": [
+              860,
+              320
+            ],
+            "zoom": 1.18,
+            "ry": -5,
+            "rx": 3
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "list.table",
+          "from": "@主管看到",
+          "to": "@员工-0.2",
+          "scale": 1.04,
+          "pad": [
+            0,
+            0,
+            12,
+            0
+          ]
+        },
+        {
+          "box": "ownList.table",
+          "from": "@员工+0.5",
+          "to": 0.985,
+          "scale": 1.1,
+          "dy": 20,
+          "pad": [
+            0,
+            0,
+            12,
+            0
+          ]
+        }
+      ],
+      "tail": 1.3
+    },
+    {
+      "id": "agent",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "zh": {
+          "say": "AI 也守这套规矩。让它跳过审批，直接改成已批准，它改不了。",
+          "headline": "AI 也**守规矩**",
+          "line": "AI 用的是提问人的权限：人改不了，AI 也改不了"
+        }
+      },
+      "states": [
+        [
+          0,
+          "locked"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "locked.status",
+            "dy": -40,
+            "zoom": 1.05,
+            "ox": 0.28,
+            "ry": -10,
+            "rx": 4
+          }
+        ],
+        [
+          1,
+          {
+            "on": "locked.status",
+            "dy": -40,
+            "zoom": 1.1,
+            "ox": 0.27,
+            "ry": -6,
+            "rx": 4
+          }
+        ]
+      ],
+      "panels": [
+        {
+          "states": [
+            [
+              0,
+              "chat0"
+            ],
+            [
+              "@直接改成",
+              "chat1"
+            ],
+            [
+              "@它改不了!",
+              "chat2"
+            ],
+            [
+              "@它改不了+0.9",
+              "chat3"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1.22,
+                "ox": -0.17,
+                "oy": -0.03,
+                "ry": 9,
+                "rx": 4
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1.28,
+                "ox": -0.16,
+                "oy": -0.03,
+                "ry": 4,
+                "rx": 3
+              }
+            ]
+          ],
+          "shake": "@它改不了!"
+        }
+      ],
+      "mood": {
+        "at": "@它改不了!",
+        "until": "@它改不了+1.6",
+        "color": [
+          239,
+          68,
+          68
+        ]
+      },
+      "tail": 2.3
+    },
+    {
+      "id": "rule",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "zh": {
+          "say": "规矩变了，改一个数字就行。两千改成一千，保存，马上生效。",
+          "headline": "规矩变了，**改一个数字**",
+          "line": "现在一千元以上，就要财务审批"
+        }
+      },
+      "states": [
+        [
+          0,
+          "rule"
+        ],
+        [
+          "@一千!",
+          "ruleEdited"
+        ],
+        [
+          "@马上!",
+          "ruleSaved"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "rule.edge",
+            "zoom": 1.05,
+            "dy": -40,
+            "ry": -8,
+            "rx": 6
+          }
+        ],
+        [
+          "@改一个数字",
+          {
+            "on": "rule.edge",
+            "dx": 300,
+            "dy": -60,
+            "zoom": 1.3,
+            "ry": 4,
+            "rx": 4
+          }
+        ],
+        [
+          "@保存",
+          {
+            "on": "ruleEdited.save",
+            "dx": -240,
+            "dy": 240,
+            "zoom": 1.3,
+            "ry": 4,
+            "rx": 4
+          }
+        ],
+        [
+          1,
+          {
+            "on": "ruleSaved.saved",
+            "dx": 120,
+            "dy": 230,
+            "zoom": 1.25,
+            "ry": -3,
+            "rx": 4
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "rule.condition",
+          "from": "@两千",
+          "to": "@一千-0.05",
+          "scale": 1.8,
+          "dx": -150
+        },
+        {
+          "box": "ruleEdited.condition",
+          "from": "@一千",
+          "to": "@保存-0.2",
+          "scale": 1.8,
+          "dx": -150
+        },
+        {
+          "box": "ruleSaved.saved",
+          "from": "@马上+0.2",
+          "to": 0.985,
+          "scale": 1.7,
+          "dy": 60
+        }
+      ],
+      "cursor": [
+        [
+          "@一千",
+          [
+            1300,
+            300
+          ]
+        ],
+        [
+          "@保存+0.3",
+          "ruleEdited.save"
+        ],
+        [
+          1,
+          "ruleEdited.save"
+        ]
+      ],
+      "clicks": [
+        "@保存+0.4"
+      ],
+      "tail": 1.2
+    },
+    {
+      "id": "next",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "zh": {
+          "say": "下一张一千二百元的报销，主管批完，就到了财务手里。",
+          "headline": "下一张报销，**就按新规矩**",
+          "line": "团队聚餐，1,200 元，也要财务审批"
+        }
+      },
+      "states": [
+        [
+          0,
+          "managerLunchRequest"
+        ],
+        [
+          "@就到了!",
+          "financeLunchInbox"
+        ]
+      ],
+      "turn": true,
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "ry": -8,
+            "rx": 5
+          }
+        ],
+        [
+          "@主管批完",
+          {
+            "on": [
+              900,
+              250
+            ],
+            "zoom": 1.15,
+            "ry": 3,
+            "rx": 3
+          }
+        ],
+        [
+          "@就到了",
+          {
+            "on": [
+              860,
+              300
+            ],
+            "zoom": 1.12,
+            "ry": -3,
+            "rx": 3
+          }
+        ],
+        [
+          1,
+          {
+            "on": [
+              840,
+              290
+            ],
+            "zoom": 1.2,
+            "ry": 3,
+            "rx": 3
+          }
+        ]
+      ],
+      "lifts": [
+        {
+          "box": "managerLunchRequest.amount",
+          "pad": [
+            28,
+            60,
+            12,
+            16
+          ],
+          "from": "@一千二百-0.2",
+          "to": "@主管批完-0.1",
+          "scale": 2.1
+        },
+        {
+          "box": "financeLunchInbox.row",
+          "from": "@就到了+0.5",
+          "to": 0.985,
+          "scale": 1.1
+        }
+      ],
+      "cursor": [
+        [
+          "@报销",
+          [
+            900,
+            560
+          ]
+        ],
+        [
+          "@主管批完+0.2",
+          "managerLunchRequest.approve"
+        ],
+        [
+          "@就到了",
+          "managerLunchRequest.approve"
+        ]
+      ],
+      "clicks": [
+        "@主管批完+0.6"
+      ],
+      "tail": 1.2
+    },
+    {
+      "id": "departments",
+      "kind": "screen",
+      "enter": "whip",
+      "text": {
+        "zh": {
+          "say": "销售、合同、项目、客服，都能这样定。",
+          "headline": "销售、合同、项目、客服，**都能这样定**",
+          "line": "画面来自 HotCRM，用 ObjectOS 做的客户管理应用"
+        }
+      },
+      "states": [
+        [
+          0,
+          "deals"
+        ]
+      ],
+      "camera": [
+        [
+          0,
+          {
+            "on": "full",
+            "zoom": 0.44,
+            "ox": -0.19,
+            "oy": -0.235,
+            "ry": -7,
+            "rx": 6
+          }
+        ],
+        [
+          "@都能",
+          {
+            "on": "full",
+            "zoom": 0.44,
+            "ox": -0.19,
+            "oy": -0.235,
+            "ry": -7,
+            "rx": 6
+          }
+        ],
+        [
+          1,
+          {
+            "on": "full",
+            "zoom": 0.455,
+            "ox": -0.1957,
+            "oy": -0.2397,
+            "ry": 5,
+            "rx": 5
+          }
+        ]
+      ],
+      "panels": [
+        {
+          "states": [
+            [
+              0,
+              "contracts"
+            ]
+          ],
+          "show": [
+            "@合同",
+            1
+          ],
+          "enters": [
+            -0.133,
+            0.1645
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": 0.19,
+                "oy": -0.235,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              "@都能",
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": 0.19,
+                "oy": -0.235,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 0.455,
+                "ox": 0.1957,
+                "oy": -0.2397,
+                "ry": 5,
+                "rx": 5
+              }
+            ]
+          ]
+        },
+        {
+          "states": [
+            [
+              0,
+              "projects"
+            ]
+          ],
+          "show": [
+            "@项目",
+            1
+          ],
+          "enters": [
+            0.133,
+            -0.1015
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": -0.19,
+                "oy": 0.145,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              "@都能",
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": -0.19,
+                "oy": 0.145,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 0.455,
+                "ox": -0.1957,
+                "oy": 0.1479,
+                "ry": 5,
+                "rx": 5
+              }
+            ]
+          ]
+        },
+        {
+          "states": [
+            [
+              0,
+              "cases"
+            ]
+          ],
+          "show": [
+            "@客服",
+            1
+          ],
+          "enters": [
+            -0.133,
+            -0.1015
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": 0.19,
+                "oy": 0.145,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              "@都能",
+              {
+                "on": "full",
+                "zoom": 0.44,
+                "ox": 0.19,
+                "oy": 0.145,
+                "ry": -7,
+                "rx": 6
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 0.455,
+                "ox": 0.1957,
+                "oy": 0.1479,
+                "ry": 5,
+                "rx": 5
+              }
+            ]
+          ]
+        }
+      ],
+      "tail": 1.3
+    },
+    {
+      "id": "closing",
+      "kind": "title",
+      "enter": "cut",
+      "gather": true,
+      "lines": [
+        {
+          "style": "mark",
+          "y": 330,
+          "at": 1.45
+        },
+        {
+          "style": "slogan",
+          "y": 760,
+          "at": "@你定",
+          "stagger": 0.06
+        }
+      ],
+      "text": {
+        "zh": {
+          "say": "ObjectOS，你定规矩，系统照办。",
+          "lines": [
+            "ObjectOS",
+            "你定规矩，**系统照办**"
+          ]
+        }
+      },
+      "tail": 2.6
+    }
+  ]
+}
