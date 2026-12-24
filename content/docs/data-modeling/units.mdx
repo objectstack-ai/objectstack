@@ -147,10 +147,25 @@ The base field's own `unitConfig` decides, as for any quantity. A `fixed` base u
 summed, averaged and rolled up. A `record` base unit is totalled only when the query groups
 by its unit field, `base_unit_code` above, and a roll-up of it is refused.
 
+### Records stored earlier
+
+Records stored before the key was added keep a blank base quantity until a write touches
+them, and a `sum` skips blanks. Records stored before a unit's ratio was changed keep the
+result of the old ratio. [`os migrate recompute-base-quantities`](/docs/deployment/cli#os-migrate-recompute-base-quantities)
+converts both, and only when you ask it to:
+
+```bash
+os migrate recompute-base-quantities --object stock_line            # what would change
+os migrate recompute-base-quantities --object stock_line --apply    # write it
+```
+
+The preview counts the records that were **never converted** apart from those **stored with
+another result**. Read the second number before you apply: writing those changes the totals
+of past periods. A record that cannot be converted is listed with the field to correct, and
+is left as it is.
+
 ### Limits
 
-- Records stored before the key was added keep a blank base quantity until a write touches
-  them, and a `sum` skips blanks.
 - The engine sees a changed unit, not a changed item. When a line moves to another item with
   the same unit and another pack size, the app must send the new factor.
 - A form that sends every field on save converts the record again, by the ratio of that day.
@@ -170,11 +185,11 @@ by its unit field, `base_unit_code` above, and a roll-up of it is refused.
   as it is and declares the two result fields again beside it, as the object declares them.
   Declared in any other way, also without `baseQuantity`, a write of the quantity is refused.
 - While a declaration is refused, a change of the unit or the factor alone is stored and
-  converts nothing. After you correct the declaration, write the quantity of those records
-  again.
+  converts nothing. After you correct the declaration, run the command above.
 - A quantity with more decimals than the base field's `scale` is rounded, in the same unit
   too. Where that must not happen, refuse it with a validation rule.
 - Changing the `fixed` unit of the base field relabels the stored numbers and converts none.
+  Run the command above right after.
 
 ## Converting a field that already holds rows
 
