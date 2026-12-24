@@ -53,7 +53,7 @@ await kernel.use(
 The writer filters the list before it registers anything: duplicates and blanks
 are dropped, and names on the plugin's audit exclusion list (the ledger's own
 tables, auth/session objects, and ADR-0057 telemetry plumbing such as `sys_job`
-/ `sys_job_run` / `sys_job_queue`) are refused **with a warning naming the
+/ `sys_job_run` / `sys_job_queue` / `sys_sync_run`) are refused **with a warning naming the
 object** rather than silently accepted. An empty — or fully excluded — set
 registers no hook, so a deployment that opts nothing in pays nothing on its read
 path.

@@ -32,6 +32,11 @@
  *   objectstack#43017 may hold a clock with no zone; the server compares it as
  *   UTC, so it is shown as that moment (`zonelessDateTimeAsUtc`), which is the
  *   bound the rows were picked by.
+ *   A bare `YYYY-MM-DD` on a `datetime` field is no one moment: as a bound it
+ *   is that whole day in the organization's time zone (ADR-0053 D-D1 items
+ *   11-14), so it is shown as the day, with no time (objectstack#42999). An
+ *   equality condition is the exception (item 12): the server compares it with
+ *   that day's midnight UTC, so that moment is shown.
  * - `time` and anything else are shown as written.
  *
  * A value the display path cannot read (it answers `—`) is shown as written,
@@ -43,8 +48,18 @@ import { formatDate, formatDateTime, zonelessDateTimeAsUtc } from '@object-ui/co
 /** An instant at UTC midnight, captured as its calendar day. */
 const UTC_MIDNIGHT = /^(\d{4}-\d{2}-\d{2})T00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:?00)$/;
 
-/** A date condition value as the row shows it: see the file header. */
-export function formatConditionDate(value: unknown, fieldType: string | undefined, locale: string | undefined): string {
+const BARE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The operators under which a bare day on a `datetime` field is its midnight UTC. */
+const EQUALITY = new Set(['equals', 'not_equals', 'in', 'not_in']);
+
+/** A date condition value as the row shows it under `operator`: see the file header. */
+export function formatConditionDate(
+  value: unknown,
+  fieldType: string | undefined,
+  locale: string | undefined,
+  operator?: string,
+): string {
   if (typeof value !== 'string' && typeof value !== 'number') return String(value);
   if (value === '') return value;
   let shown: string;
@@ -52,7 +67,10 @@ export function formatConditionDate(value: unknown, fieldType: string | undefine
     const day = typeof value === 'string' ? UTC_MIDNIGHT.exec(value)?.[1] ?? value : value;
     shown = formatDate(day, undefined, { locale, alwaysShowYear: true });
   } else if (fieldType === 'datetime') {
-    shown = formatDateTime(zonelessDateTimeAsUtc(value), { locale });
+    const isDay = typeof value === 'string' && BARE_DAY.test(value);
+    shown = isDay && !EQUALITY.has(operator ?? '')
+      ? formatDate(value, undefined, { locale, alwaysShowYear: true })
+      : formatDateTime(isDay ? `${value}T00:00:00.000Z` : zonelessDateTimeAsUtc(value), { locale });
   } else {
     return String(value);
   }

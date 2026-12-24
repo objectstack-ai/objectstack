@@ -1749,6 +1749,11 @@ export const ERROR_CODE_LEDGER = {
     // line — no HTTP door; registered under `@objectstack/metadata-protocol`
     // too, so this row is provenance, not identity.
     'NOT_OVERRIDABLE',
+    // [ADR-0153 D8] The row verdict of a pull under a walled tenancy posture
+    // (`sync-organization-wall.ts`): the mapping gives the row an organization
+    // other than its job's. Carried in the import results and the refused-row
+    // lists of `sys_sync_run`, never as a request's own error.
+    'ORGANIZATION_MISMATCH',
     'RESUME_CHILD_PENDING',       // [#27877] parent-id resume of a map whose item child run is still suspended (409; resume the named child) — or [#27971] whose item row is gone without a `cancelled` history (409; cancel the parent run)
     'RESUME_IN_PROGRESS',         // duplicate resume refused while the first is running
     'RUN_NOT_FOUND',              // no suspension for this run id — unresumable for good

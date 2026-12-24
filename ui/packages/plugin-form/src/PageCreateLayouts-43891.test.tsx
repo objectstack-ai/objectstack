@@ -8,7 +8,8 @@
  * form does since objectstack#43805: empty again with the defaults, on the
  * first tab or step, with a line that names and links the new record.
  *
- * The form with child rows clears by itself, and is pinned here as it is.
+ * The form with child rows cleared by itself already; it follows the same rule
+ * since objectstack#44210 (`MasterDetailPageCreate-44210.test.tsx`).
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -338,7 +339,7 @@ describe('a create form with child rows that sits in a page (objectstack#43891)'
   };
 
   it.each([['flat', {}], ['tabbed', { formType: 'tabbed' }]])(
-    'clears by itself, with its toast, and a double click writes one record: %s',
+    'clears by itself, with the line in place of its toast, and a double click writes one record: %s',
     async (_header, shape) => {
       const batchTransaction = vi.fn(async (ops: any[]) => ({
         results: ops.map((op, i) => ({ id: `n${i}`, ...op.data })),
@@ -373,11 +374,11 @@ describe('a create form with child rows that sits in a page (objectstack#43891)'
       const save = await screen.findByTestId('md-form-submit');
       fireEvent.click(save);
       fireEvent.click(save);
-      await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+      await waitFor(() => expect(line()).toBeTruthy());
       await waitFor(() => expect(input(container, 'name').value).toBe(''));
       expect(batchTransaction).toHaveBeenCalledTimes(1);
       expect(ds.create).not.toHaveBeenCalled();
-      expect(line()).toBeNull();
+      expect(toastSuccess).not.toHaveBeenCalled();
     },
   );
 });

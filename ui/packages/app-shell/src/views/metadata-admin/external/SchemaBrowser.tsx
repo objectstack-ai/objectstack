@@ -205,7 +205,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
       )}
 
       {filtered.length > 0 && (
-        <div className="rounded border bg-background overflow-hidden">
+        <div className="rounded border bg-background overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>
@@ -217,7 +217,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
                     aria-label={tr('engine.externalDatasource.browser.selectAll', locale)}
                   />
                 </th>
-                <th className="px-2.5 py-1.5 text-left font-medium">
+                <th className="px-2.5 py-1.5 text-start font-medium">
                   {tr('engine.externalDatasource.browser.colTable', locale)}
                 </th>
                 <th className="px-2.5 py-1.5 text-right font-medium">

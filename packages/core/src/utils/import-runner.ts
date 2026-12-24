@@ -551,6 +551,17 @@ export function sanitizeRowError(raw: unknown): string {
  * the row had none of its own: a finding's code and a code the body declared
  * still win, and every other failure keeps `IMPORT_ROW_FAILED`. The row's
  * sentence is unchanged; it was already the hook's.
+ *
+ * ## A refusal the platform declared reads in its own words (#44369)
+ *
+ * The engine's own refusals open with the verb of the write ("Insert on
+ * 'erp_item' was REFUSED: 'unit' holds 'pcs', which is not a unit code …"), so
+ * {@link sanitizeRowError} took them for a leaked statement and the row said
+ * the database had rejected it, where the create door and the dry run both
+ * answer the sentence. Whether a text is a driver's is now decided by what the
+ * error DECLARED ({@link declaredRefusalSentence}), and only a text nothing
+ * vouches for is cleaned. An author's validation message, which a
+ * `ValidationError` carries, is such a sentence too.
  */
 function toFailedResult(rowNo: number, err: unknown, objectName: string): ImportRowResult {
   const e = err as { code?: unknown; message?: unknown; fields?: unknown; field?: unknown } | null | undefined;
@@ -565,11 +576,34 @@ function toFailedResult(rowNo: number, err: unknown, objectName: string): Import
   const field = first?.field != null && first.field !== '' ? first.field : e?.field;
   const sandboxed = isSandboxOrigin(err) || isSandboxOwnFault(err);
   const sandboxFault = sandboxed && door.status >= 500 ? String(door.body.error) : undefined;
-  const message = sandboxFault ?? sandboxBusinessMessage(err) ?? sanitizeRowError(e?.message);
+  const message = sandboxFault ?? sandboxBusinessMessage(err) ?? declaredRefusalSentence(err) ?? sanitizeRowError(e?.message);
   return {
     row: rowNo, ok: false, action: 'failed', error: message, code: String(code),
     ...(field != null && field !== '' ? { field: String(field) } : {}),
   };
+}
+
+/**
+ * [#44369] The sentence of a refusal its producer addressed to the caller, or
+ * `undefined` when nothing vouches for the text and it must be cleaned.
+ *
+ * Both halves of the ADR-0112 envelope are asked for, read through the shared
+ * `resolveThrownHttpError`: a declared 4xx, and a `code` the vocabulary holds
+ * (`declaredCode` equals `code` only for a registered one). ⛔ Never the status
+ * alone: a remote service's client puts the HTTP status it was answered on the
+ * error beside that service's own text (`driver-odata`'s `ODataRequestError`,
+ * libSQL's `HttpServerError`), with no code. A dialect code (`SQLITE_ERROR`,
+ * `42P01`) is not in the vocabulary, and a declared 5xx is a fault whose prose
+ * every door withholds.
+ *
+ * The sentence is taken whole, as the dry run's finding carries it, so the
+ * preview and the commit of one row read alike.
+ */
+function declaredRefusalSentence(err: unknown): string | undefined {
+  const { declaredStatus, declaredCode, code, message } = resolveThrownHttpError(err);
+  if (declaredStatus === undefined || declaredStatus < 400 || declaredStatus >= 500) return undefined;
+  if (declaredCode === undefined || declaredCode !== code) return undefined;
+  return message.trim() === '' ? undefined : message;
 }
 
 /**

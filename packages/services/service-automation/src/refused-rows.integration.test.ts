@@ -21,6 +21,7 @@ import { AutomationServicePlugin } from './plugin.js';
 import { SyncPurger } from './sync-purge.js';
 import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT } from './sync-run-ledger.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
+import { testLeases } from './sync-lease.testkit.js';
 
 type Rec = Record<string, any>;
 
@@ -131,7 +132,7 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         expect(second.result.openRefused).toEqual({ rows: 1, atLeast: false });
         expect(keysOf(second.open)).toEqual(['old']);
         expect(e.lines[e.lines.length - 1]).toContain('1 row(s) an earlier pull refused are still not written. '
-            + 'Fix the cause, then change the row at the source or run a full pull');
+            + 'Fix the cause, then change the row at the source or run a full pull (of a connectorSource, one that declares paging)');
 
         e.source.rows = [rec('old', 3, 5), rec('new', 2)];
         const third = await e.pull();
@@ -305,7 +306,7 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         await e.pull();
         expect(keysOf((await e.pull()).open)).toEqual(['old']);
 
-        const purger = new SyncPurger(() => ({ engine: e.ql, logger: e.deps.logger as never, mappingByPackage: () => undefined }));
+        const purger = new SyncPurger(() => ({ engine: e.ql, logger: e.deps.logger as never, mappingByPackage: () => undefined, leases: testLeases() }));
         const { runId, rows } = await purger.start({ object: 'contact', mapping: PULL, package: '_env', organizationId: DEFAULT_ORGANIZATION_ID });
         expect(rows).toBe(1);
         await expect.poll(async () => (await e.runs()).find((r) => r.id === runId)?.status).toBe('completed');

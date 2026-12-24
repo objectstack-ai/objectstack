@@ -148,6 +148,7 @@ import {
 } from './summary-aggregate.js';
 import { refreshSummariesExtendedBy, summaryRefreshesSettled, type SummaryEnableRefreshReport } from './summary-enable-refresh.js';
 import { materialiseSummariesAddedSinceBoot, sealSummariesMaterialisedAtBoot, type SummaryMaterialiseOutcome } from './summary-install-materialise.js';
+import { repairStaleSummaries, type SummaryRepairOutcome, type SummaryRepairRequest } from './summary-seed-repair.js';
 import {
   DriverConnectError,
   DatasourceUnavailableError,
@@ -445,9 +446,8 @@ export class ObjectQL implements IObjectQLEngine {
    * [#22305] The {@link CascadeDeleteSet} of the by-id cascade delete in
    * progress, ambient for the same reason as {@link txStore}: the cascade
    * recurses through the public `delete()`, and each level must judge its
-   * refusals against the set its root collected. A context key would be the
-   * other carrier, and it is not used: it would turn a caller's absent context
-   * into a present one on every nested delete.
+   * refusals against the set its root collected. A context key would turn a
+   * caller's absent context into a present one on every nested delete.
    */
   private readonly cascadeDeleteSets = new AsyncLocalStorage<CascadeDeleteSet>();
 
@@ -4118,12 +4118,8 @@ export class ObjectQL implements IObjectQLEngine {
   /**
    * [#30377] Recompute, on every parent row, the roll-up `summary` fields
    * `packageId` adds to other packages' objects by extension, writing a row
-   * only where its stored value differs. An enable of a disabled package runs
-   * this by itself ({@link SchemaRegistry.onPackageEnabled}): while the
-   * package was disabled those fields were withheld from the roll-up index, so
-   * the child writes made then recomputed nothing. Public so an operator can
-   * re-run it after a failure the enable logged. Never throws on a row: each
-   * failure is in the report, and logged at `error`.
+   * only where it differs. An enable runs it (`summary-enable-refresh.ts`); an
+   * operator can re-run it. Never throws on a row: failures are reported and logged at `error`.
    */
   refreshSummariesEnabledBy(packageId: string): Promise<SummaryEnableRefreshReport> {
     return refreshSummariesExtendedBy(this, this.logger, packageId);
@@ -4143,13 +4139,16 @@ export class ObjectQL implements IObjectQLEngine {
    * [#34096] Compute, on every stored row still `NULL` there, the roll-up
    * `summary` fields served now that the boot did not record — the ones a
    * package install or upgrade added — through the child-write recompute's own
-   * aggregate and system-context `update`, then record them. {@link syncSchemas}
-   * runs it, so every install door's sync does. Never throws: an incomplete
-   * walk is logged at `error`, left unrecorded, and walked again by the next
-   * call (`summary-install-materialise.ts`).
+   * aggregate, then record them. {@link syncSchemas} runs it. Never throws
+   * (`summary-install-materialise.ts` has what an incomplete walk does).
    */
   materialiseAddedSummaries(): Promise<SummaryMaterialiseOutcome> {
     return materialiseSummariesAddedSinceBoot(this, this.logger);
+  }
+
+  /** [#44314] Internal, probed by the seed loader: write the roll-ups of the parents these child rows name, where they differ. */
+  protected repairStaleSummaries(request: SummaryRepairRequest): Promise<SummaryRepairOutcome> {
+    return repairStaleSummaries(this, request);
   }
 
   /** [#30377] Resolves once the summary recomputes the enables so far started ({@link refreshSummariesEnabledBy}) have settled, so a door can answer after them. */
@@ -4158,8 +4157,8 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** [#33795] `IObjectQLEngine.deferSummaryRecompute`: the body and its docblock are in `engine-summaries-and-expansion.ts`. */
-  deferSummaryRecompute<T>(callback: () => Promise<T>): Promise<T> {
-    return SummariesAndExpansionFacet.deferSummaryRecompute.call(summariesAndExpansionHost.of(this), callback) as Promise<T>;
+  deferSummaryRecompute<T>(callback: () => Promise<T>, options?: { readsCurrent?: boolean }): Promise<T> {
+    return SummariesAndExpansionFacet.deferSummaryRecompute.call(summariesAndExpansionHost.of(this), callback, options) as Promise<T>;
   }
 
   private initializeSummaryFields(object: string, record: any): any {
@@ -4294,7 +4293,7 @@ export class ObjectQL implements IObjectQLEngine {
     // [#25522 cut 20] The body moved to `engine-query-lowering.ts`, its docblock with it (see `QueryLoweringHost`).
     const readRegistry = () => this._registry;
     const host: ThisParameterType<typeof resolveWhereTokens> = {
-      get _registry() { return readRegistry(); },
+      get _registry() { return readRegistry(); }, facade: this,
       resolveRelateThenLowerWhere: (...a) => this.resolveRelateThenLowerWhere(...a),
     };
     return resolveWhereTokens.call(host, ast, execCtx, lowering, position, operation);
@@ -5362,8 +5361,7 @@ export class ObjectQL implements IObjectQLEngine {
    * tenant filter themselves, or restrict raw execution to genuinely global
    * statements (schema migrations, sys_* / control-plane tables).
    *
-   * Prefer the typed entry points (`find`, `update`, `delete`, `count`, …)
-   * whenever feasible — they auto-apply tenancy + soft-delete + audit warnings.
+   * Prefer the typed entry points (`find`, `update`, …): they auto-apply tenancy, soft-delete and audit warnings.
    */
   async execute(command: any, options?: Record<string, any>): Promise<any> {
       // [#25522 cut 7] The body moved to `engine-execute-transactions.ts` (see `ExecuteTransactionsHost`).
@@ -5373,6 +5371,7 @@ export class ObjectQL implements IObjectQLEngine {
         getDriver: (...a) => this.getDriver(...a),
         get drivers() { return readDrivers(); },
         get defaultDriver() { return readDefaultDriver(); },
+        summaryBatchStore: this.summaryBatchStore,
       };
       return execute.call(host, command, options);
   }
@@ -6017,7 +6016,7 @@ export class ObjectQL implements IObjectQLEngine {
       warnAutonumberReadersUnserved: (...a) => engine.warnAutonumberReadersUnserved(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
     middlewareAndContextHost.install((engine) => ({
-      get _registry() { return engine._registry; },
+      get _registry() { return engine._registry; }, facade: engine,
       get authzInvalidationBinding() { return engine.authzInvalidationBinding; },
       set authzInvalidationBinding(v) { engine.authzInvalidationBinding = v; },
       get authzInvalidationDetach() { return engine.authzInvalidationDetach; },
@@ -6032,6 +6031,7 @@ export class ObjectQL implements IObjectQLEngine {
       set organizationProbeMemo(v) { engine.organizationProbeMemo = v; },
       probeInstallOrganizations: (...a) => engine.probeInstallOrganizations(...a),
       resolveEnginePosture: (...a) => engine.resolveEnginePosture(...a),
+      get summaryBatchStore() { return engine.summaryBatchStore; },
       get txStore() { return engine.txStore; },
       get writeEpoch() { return engine.writeEpoch; },
     }));

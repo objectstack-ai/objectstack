@@ -112,7 +112,8 @@ import {
 // [#19989] The engine's own update-dispatch predicate, asked rather than
 // re-derived: step 3.6 needs to know which row the ENGINE will write.
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from '@objectstack/metadata-core';
-import type { II18nService, IMetadataService, IObjectQLEngine, SharingWriteVerdict } from '@objectstack/spec/contracts';
+import type { II18nService, IMetadataService, IObjectQLEngine, RecordDepth, SharingWriteVerdict } from '@objectstack/spec/contracts';
+import { resolveRecordDepth } from './record-depth.js';
 import { crossFieldClassRefusalCarriedBy, findCrossFieldClassRefusal } from '@objectstack/formula';
 import { declaredHttpStatus } from '@objectstack/types';
 import type { SecurityPlugin } from './security-plugin.js';
@@ -1507,7 +1508,8 @@ export function registerAuthzMiddleware(
     // 2.6. [ADR-0057 D1] Stash the grant's access DEPTH for this object so the
     //      sharing service can widen the owner-match (owner_id IN unit-set)
     //      while still OR-ing in shares. Owner-set expansion needs the BU graph
-    //      (plugin-sharing), so we pass the scope STRING, not the resolved set.
+    //      (plugin-sharing), so we pass the depth (its scope, and the units it
+    //      applies in, `record-depth.ts`), not the resolved set.
     if (permissionSets.length > 0) {
       const sc: any = opCtx.context;
       const stamps: Record<string, unknown> = {};
@@ -1524,19 +1526,23 @@ export function registerAuthzMiddleware(
       // its `allowTransfer` refusal (step 2.9), its managed-object write
       // denies and its private-object exclusion are all decided elsewhere and
       // are untouched — see the subtraction table on the ceiling sets.
-      const depthFor = (opClass: 'read' | 'write'): { agentLegScope: string; delegatorScope: string } | null => {
+      //
+      // The delegator's leg is the delegator's own depth, from the delegator's
+      // own context, units included; the agent's is a ceiling, held at no post,
+      // so it carries a scope alone.
+      const depthFor = async (opClass: 'read' | 'write'): Promise<{ agentLeg: RecordDepth; delegatorLeg: RecordDepth } | null> => {
         if (!delegatorSets) return null;
-        const delegatorScope = this.permissionEvaluator.getEffectiveScope(opClass, opCtx.object, delegatorSets, { isPrivate: secMeta.isPrivate });
+        const delegatorLeg = await resolveRecordDepth(this, opClass, opCtx.object, delegatorContext, delegatorSets, { isPrivate: secMeta.isPrivate });
         const declared = this.permissionEvaluator.getDeclaredScope(opClass, opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
-        return { agentLegScope: intersectDelegatedScope(declared, delegatorScope).agentLegScope, delegatorScope };
+        return { agentLeg: { scope: intersectDelegatedScope(declared, delegatorLeg.scope).agentLegScope }, delegatorLeg };
       };
       // The AGENT's own depth drives plugin-sharing's owner-match for the
       // agent identity (unchanged on the non-delegated path).
       if (['find', 'findOne', 'count', 'aggregate'].includes(opCtx.operation)) {
-        const delegated = depthFor('read');
+        const delegated = await depthFor('read');
         stamps.__readScope = delegated
-          ? delegated.agentLegScope
-          : this.permissionEvaluator.getEffectiveScope('read', opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
+          ? delegated.agentLeg
+          : await resolveRecordDepth(this, 'read', opCtx.object, opCtx.context, permissionSets, { isPrivate: secMeta.isPrivate });
         // [ADR-0090 D10] Stash the DELEGATOR's own read depth SEPARATELY (not a
         // min of the two). The OWD/sharing owner-match is identity-scoped:
         // plugin-sharing re-runs the owner filter under the delegator's
@@ -1544,13 +1550,13 @@ export function registerAuthzMiddleware(
         // intersection. Narrowing __readScope alone would wrongly scope the
         // AGENT's identity to the delegator's depth (owner_id = agentId),
         // hiding the very rows the delegator legitimately owns.
-        if (delegated) stamps.__delegatorReadScope = delegated.delegatorScope;
+        if (delegated) stamps.__delegatorReadScope = delegated.delegatorLeg;
       } else if (['update', 'delete', 'transfer', 'restore', 'purge'].includes(opCtx.operation)) {
-        const delegated = depthFor('write');
+        const delegated = await depthFor('write');
         stamps.__writeScope = delegated
-          ? delegated.agentLegScope
-          : this.permissionEvaluator.getEffectiveScope('write', opCtx.object, permissionSets, { isPrivate: secMeta.isPrivate });
-        if (delegated) stamps.__delegatorWriteScope = delegated.delegatorScope;
+          ? delegated.agentLeg
+          : await resolveRecordDepth(this, 'write', opCtx.object, opCtx.context, permissionSets, { isPrivate: secMeta.isPrivate });
+        if (delegated) stamps.__delegatorWriteScope = delegated.delegatorLeg;
       }
       // [Ruling of record 6355206139, letter B] The EXTERNAL rung's OWD seam.
       // plugin-sharing floors an external principal's org-wide default at

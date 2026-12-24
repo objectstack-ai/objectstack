@@ -40,7 +40,7 @@ const renderMenubarItems = (items: MenuItem[] | undefined) =>
       return (
         <MenubarSub key={i}>
           <MenubarSubTrigger>
-            {Icon && <Icon className="mr-2 h-4 w-4" />}
+            {Icon && <Icon className="me-2 h-4 w-4" />}
             {item.label}
           </MenubarSubTrigger>
           <MenubarSubContent>{renderMenubarItems(item.children)}</MenubarSubContent>
@@ -55,7 +55,7 @@ const renderMenubarItems = (items: MenuItem[] | undefined) =>
         // previously wired no item handler at all, neither spelling).
         onSelect={() => item.onClick?.()}
       >
-        {Icon && <Icon className="mr-2 h-4 w-4" />}
+        {Icon && <Icon className="me-2 h-4 w-4" />}
         {item.label}
         {/* Parity, not new capability (objectui#6523 rider): the declared
             `shortcut` string already had working runtime in dropdown-menu and

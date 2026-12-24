@@ -19,18 +19,26 @@
  */
 
 import type { Logger, ScreenSpec } from '@objectstack/spec/contracts';
-import { suspendedRunDelegation, type SuspendedRunDelegation } from './run-resume-delegation.js';
+import {
+    suspendedRunDelegation,
+    suspendedRunOrganization,
+    type SuspendedRunDelegation,
+    type SuspendedRunOrganization,
+} from './run-resume-delegation.js';
 import { runDelegatedClientOf, runPersonOf } from './run-parent-delegation.js';
 import {
     loadSuspendedRun,
     loadSuspendedRunStrict,
     persistSuspendedRun,
+    seatSuspendedRun,
     forgetSuspendedRun,
     evictConsumedSuspension,
 } from './run-resume.js';
 import { listSuspendedRuns, readSuspendedRuns } from './run-history.js';
+import { readRunOrganization, runOrganizationOf } from './run-organization-scope.js';
 import { parkedRunsOf } from './subflow-guards.js';
 import { flowRunPackage } from './flow-slots.js';
+import { parksSuspensionIfAbsent, type SuspensionParkOutcome } from './suspension-park-if-absent.js';
 import { slotKeyedRunStore } from './engine-dispatch.js';
 import type { NodeExecutor, SuspensionReleaseReason } from './engine-node-contract.js';
 import type { SuspendedRun, SuspendedRunStore } from './engine-resume.js';
@@ -124,15 +132,7 @@ export class SuspendedRunsModule {
      * nobody read, and every in-flight approval zombified by the next restart.
      */
     persistSuspendedRun(run: SuspendedRun): Promise<void> {
-        // [ADR-0150 D8 row R8, #31696] The run names the package whose flow
-        // it runs, as stamped when it started, whatever key its slot is filed
-        // under by the time it pauses.
-        if (run.flowPackage === undefined) {
-            const flowPackage = flowRunPackage(run.context);
-            if (flowPackage !== undefined) run = { ...run, flowPackage };
-        }
-        const filed = this.flowKeyNow(run.flowName);
-        if (filed !== run.flowName) run = { ...run, flowName: filed };
+        run = this.filedSuspension(run);
         // The body lives in ./run-resume.ts (#25222).
         const readStore = () => this.store;
         const host: ThisParameterType<typeof persistSuspendedRun> = {
@@ -142,6 +142,52 @@ export class SuspendedRunsModule {
             logger: this.logger,
         };
         return persistSuspendedRun.call(host, run);
+    }
+
+    /**
+     * The pause `run` is filed as now, by {@link SuspendedRunsModule.persistSuspendedRun} and
+     * {@link SuspendedRunsModule.parkSuspendedRunIfAbsent} alike, before either writes it.
+     */
+    private filedSuspension(run: SuspendedRun): SuspendedRun {
+        // [ADR-0150 D8 row R8, #31696] The run names the package whose flow
+        // it runs, as stamped when it started, whatever key its slot is filed
+        // under by the time it pauses.
+        if (run.flowPackage === undefined) {
+            const flowPackage = flowRunPackage(run.context);
+            if (flowPackage !== undefined) run = { ...run, flowPackage };
+        }
+        const filed = this.flowKeyNow(run.flowName);
+        if (filed !== run.flowName) run = { ...run, flowName: filed };
+        return run;
+    }
+
+    /**
+     * [#43798] Park `run` only if the store holds no pause for it yet
+     * (./suspension-park-if-absent.ts): the write a consumed-suspension
+     * restore re-arms through, so that of two processes restoring one run the
+     * store decides which one did.
+     *
+     * Answers the store's outcome, or `undefined` when the store cannot park
+     * only-if-absent, which leaves the re-arm to
+     * {@link SuspendedRunsModule.persistSuspendedRun}. `'parked'` does here
+     * what `persistSuspendedRun` does around a save that lands — the run is
+     * filed as now before the write, seated in this engine's map
+     * (`seatSuspendedRun`) and no longer cache-only — and makes no second
+     * store write. It seats after the store answers, not before as
+     * `persistSuspendedRun` does: `'present'` means this engine holds no pause
+     * of the run, and so seats nothing. A store failure is thrown as it came,
+     * with nothing changed here.
+     */
+    async parkSuspendedRunIfAbsent(run: SuspendedRun): Promise<SuspensionParkOutcome | undefined> {
+        const store = this.store;
+        if (!parksSuspensionIfAbsent(store)) return undefined;
+        run = this.filedSuspension(run);
+        const outcome = await store.parkIfAbsent(run);
+        if (outcome === 'parked') {
+            seatSuspendedRun.call({ suspendedRuns: this.suspendedRuns }, run);
+            this.cacheOnlySuspensions.delete(run.runId);
+        }
+        return outcome;
     }
 
     /** The body of `AutomationEngine#hasSuspendedRun`; the method's docblock there is its contract. */
@@ -160,6 +206,23 @@ export class SuspendedRunsModule {
      */
     async suspendedRunDelegation(runId: string): Promise<SuspendedRunDelegation | null> {
         return suspendedRunDelegation((id) => this.loadSuspendedRunStrict(id), runId);
+    }
+
+    /**
+     * [ADR-0093 D8.1] The body of `AutomationEngine#suspendedRunOrganization`:
+     * the organization the suspension behind `runId` belongs to, as the
+     * attached store stamps it (the acting tenant with no store, or one that
+     * stamps none), `null` when no run is suspended under that id. Read for
+     * the doors that continue a run on a caller's request. Reads the store
+     * strictly: an outage throws. See ./run-resume-delegation.ts.
+     */
+    async suspendedRunOrganization(runId: string): Promise<SuspendedRunOrganization | null> {
+        return suspendedRunOrganization((id) => this.loadSuspendedRunStrict(id), (run) => runOrganizationOf(this.store, run), runId);
+    }
+
+    /** The organization `run`'s row is stamped with, `undefined` where it cannot be told: `readRunOrganization`. */
+    readRunOrganization(run: SuspendedRun): string | null | undefined {
+        return readRunOrganization(this.store, run);
     }
 
     /** The body of `AutomationEngine#suspendedMapParentOf`; the method's docblock there is its contract. */
@@ -455,6 +518,12 @@ export class SuspendedRunsModule {
      *  values changes neither the held pause nor a value the parked run
      *  shares (the trigger's record, the paused log entry). */
     loadSuspendedRunStrict(runId: string): Promise<SuspendedRun | null> {
+        return this.readParked(runId);
+    }
+
+    /** {@link SuspendedRunsModule.loadSuspendedRunStrict}'s read. `answered` is the store's own answer for this
+     *  run where the caller already has it (`null`: it holds no such run); absent, the store is asked. */
+    private readParked(runId: string, answered?: SuspendedRun | null): Promise<SuspendedRun | null> {
         // The body lives in ./run-resume.ts (#25222).
         const readStore = () => this.store;
         const host: ThisParameterType<typeof loadSuspendedRunStrict> = {
@@ -464,7 +533,28 @@ export class SuspendedRunsModule {
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             logger: this.logger,
         };
-        return loadSuspendedRunStrict.call(host, runId);
+        return loadSuspendedRunStrict.call(host, runId, answered);
+    }
+
+    /**
+     * [#43126] {@link SuspendedRunsModule.loadSuspendedRunStrict} for many runs,
+     * the durable store asked once ({@link SuspendedRunStore.loadMany}): the
+     * runs parked under these ids, and no entry for an id none is parked under.
+     * A store without the batch read is asked run by run. THROWS when the store
+     * cannot be read.
+     */
+    async loadSuspendedRunsStrict(runIds: readonly string[]): Promise<Map<string, SuspendedRun>> {
+        const ids = [...new Set(runIds)];
+        const store = this.store;
+        const answered = typeof store?.loadMany === 'function'
+            ? new Map((await store.loadMany(ids)).map((run) => [run.runId, run]))
+            : undefined;
+        const parked = new Map<string, SuspendedRun>();
+        for (const id of ids) {
+            const run = await this.readParked(id, answered && (answered.get(id) ?? null));
+            if (run) parked.set(id, run);
+        }
+        return parked;
     }
 
     /** `AutomationEngine#listSuspendedRuns`; the method's docblock there is its contract. */

@@ -39,10 +39,11 @@
  *                     and it is the path a SEAT uses. This is the prevention.
  *   `pull_request`  → the same finding is an EARLY WARNING that exits 0.
  *
- * The PR run must not redden, and not for politeness. A governed PR sitting as
- * a draft while it waits for an authorized approval is the CORRECT resting
- * state of the regime — 「四件套留 draft 等人批,⛔ 不翻正式不入队;获授权批准后
- * 认领席落地。」 — so a check that is red on it is red on the healthy case,
+ * The PR run must not redden, and not for politeness. A governed PR that
+ * waits unqueued for an authorized approval — a draft, or a Tier H pull its
+ * seat readied after ACCEPT and a same-head review PASS so that the two suites
+ * a draft does not run run on it — is the CORRECT resting state of the regime
+ * (AGENTS.md Prime Directive #14) — so a check that is red on it is red on the healthy case,
  * forever, which is precisely the poison the 2026-08-18 ruling named. The queue
  * build, by contrast, is a state an UNAPPROVED governed PR should never be in
  * at all; red there is red on the anomaly.
@@ -1030,9 +1031,9 @@ export const GOVERNED_APPROVERS = Object.freeze(['os-zhuang']);
  * `GOVERNED_APPROVERS` — so the two stay in step the only way a static file
  * can: this predicate reads it and the self-test reds when it drifts. ⛔ It is
  * a pin inside this existing self-test, not a gate, a check-run or a patrol
- * row: the fleet's own request on the draft open is the relay's
- * governed-review follow-up (`fleet-write/ops.mjs`), and the gap both close is
- * what the H43 patrol row keeps reading.
+ * row: the fleet's own request is the seat's hand-off stroke
+ * (`label-write.mjs --handoff`; the relay requests nobody, `fleet-write/ops.mjs`),
+ * and the gap both close is what the H43 patrol row keeps reading.
  *
  * `codeownersRows` parses the file's effective lines — a `#` comment to end of
  * line stripped, blank lines dropped — into `{ pattern, owners, line }`.
@@ -1963,8 +1964,8 @@ export function guardVerdict({ event, repo, governed = [], unattributed = [], ap
   if (entries.length === 0 && unattributed.length === 0) {
     return { ...base, conclusion: 'clear', exitCode: EXIT_CLEAR, refusalKind: null };
   }
-  // The early-warning run never reddens: a governed PR parked in draft while it
-  // waits for an authorized approval is the regime's healthy resting state, and
+  // The early-warning run never reddens: a governed PR that waits unqueued (a
+  // draft, or readied for its two suites) for an authorized approval is the regime's healthy resting state, and
   // a check that is red on the healthy case is the retired gate rebuilt (see
   // header). What follows that approval is ruling C: the claiming seat lands it.
   if (event !== EVENT_MERGE_GROUP) {
@@ -2273,8 +2274,9 @@ export function renderGuardVerdict(verdict) {
     const tierS = verdict.entries.filter((e) => e.tier === TIER_S);
     lines.push(
       '  ⚠️  EARLY WARNING, not a failure — this run is on the pull request, and this check is deliberately',
-      '      GREEN here. A governed PR parked in draft while it waits for what its tier lands on IS the',
-      '      regime\'s healthy resting state (「四件套留 draft 等人批,⛔ 不翻正式不入队」), and a check that',
+      '      GREEN here. A governed PR that waits unqueued for what its tier lands on — a draft, or a Tier H',
+      '      pull readied after ACCEPT and a same-head review PASS so that `Test Core` and `Test UI` run — IS the',
+      '      regime\'s healthy resting state (AGENTS.md Prime Directive #14), and a check that',
       '      reddens on the healthy case is the permanently-red gate the 2026-08-18 ruling retired',
       '      (红灯常态化本身有毒). The tier line on each entry above names its tier and what it waits for.',
     );
@@ -2283,8 +2285,9 @@ export function renderGuardVerdict(verdict) {
         '',
         `      ⚖️ Tier H (人合) — ${tierH.map((e) => `#${e.pr}`).join(', ')}:`,
         '      ⛔ What a seat must NOT do with this PR while no authorized APPROVED review is on record:',
-        '         flip it ready, enqueue it, or arm auto-merge (AGENTS.md Prime Directive #14 — its four',
-        '         prohibitions lift for that approval and for nothing else). One governed path governs the',
+        '         enqueue it or arm auto-merge; and flip it ready only once ACCEPT and a same-head contract review',
+        '         PASS are on record, so that `Test Core` and `Test UI` run (AGENTS.md Prime Directive #14 — its',
+        '         landing prohibitions lift for that approval and for nothing else). One governed path governs the',
         '         whole PR — 「混合 diff 一条命中即整 PR 分叉」; proportion is not a question.',
         '',
         `      ✅ What a seat DOES do once an account in GOVERNED_APPROVERS (${GOVERNED_APPROVERS.join(', ')}) has APPROVED it,`,
@@ -2410,7 +2413,7 @@ export function renderGuardVerdict(verdict) {
     '           Disable auto-merge AND convert it back to DRAFT, which disarms it so it does not re-enter once',
     '           removed; then confirm from the remote that it is in neither the queue nor `origin/main`',
     '           (AGENTS.md Prime Directive #14). Out of',
-    '           the queue and in draft is where a governed PR waits — 「四件套留 draft 等人批,⛔ 不翻正式不入队」',
+    '           the queue and in draft is where a wrongly queued governed PR goes back to (AGENTS.md Prime Directive #14)',
     '           — the SAFE state, not a stalled one.',
     `        2. Then: obtain an APPROVED review by an authorized approver (GOVERNED_APPROVERS: ${GOVERNED_APPROVERS.join(', ')})`,
     '           on each governed PR, and the CLAIMING SEAT lands it from there — ruling C (#17971, maintainer',
@@ -5620,14 +5623,14 @@ export async function selfTest() {
   assert('a-clear-run-points-at-the-register-rather-than-listing-surfaces', clearText.includes('GOVERNED_SURFACES') && !clearText.includes('docs/adr/**'), clearText);
   const warnText = renderGuardVerdict(warnedV);
   assert('the-warning-says-out-loud-that-it-is-deliberately-green', /EARLY WARNING/.test(warnText) && /GREEN here/.test(warnText), warnText);
-  assert('the-warning-tells-a-seat-what-not-to-do', /flip it ready, enqueue it, or arm auto-merge/.test(warnText), warnText);
+  assert('the-warning-tells-a-seat-what-not-to-do', /enqueue it or arm auto-merge; and flip it ready only once ACCEPT and a same-head contract review/.test(warnText), warnText);
   // ⭐ ... and says out loud that the prohibition is CONDITIONAL. Prime Directive
   // #14's four lift for an authorized approval, and ruling C puts what follows
   // in the claiming seat's hands; an unconditional ⛔ here would tell a seat to
   // sit on a PR the rule says it should land.
   assert(
     'and-the-prohibition-is-CONDITIONAL-on-there-being-no-authorized-approval-yet',
-    /while no authorized APPROVED review is on record/.test(warnText) && /prohibitions lift for that approval/.test(warnText),
+    /while no authorized APPROVED review is on record/.test(warnText) && /landing prohibitions lift for that approval/.test(warnText),
     warnText,
   );
   assert(
@@ -5637,7 +5640,7 @@ export async function selfTest() {
   );
   assert(
     '⛔ and-it-no-longer-calls-a-maintainer-hand-merge-the-regimes-healthy-END-state',
-    !/人工合并即人工审核/.test(warnText) && /四件套留 draft 等人批/.test(warnText),
+    !/人工合并即人工审核/.test(warnText) && /healthy resting state \(AGENTS\.md Prime Directive #14\)/.test(warnText),
     warnText,
   );
   assert('the-warning-forecasts-the-queue-refusal', /will REFUSE it/.test(warnText), warnText);

@@ -178,6 +178,7 @@ import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-g
 import { validateActionDeleteConfirmation } from './validate-action-delete-confirmation.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
+import { validateFlowVariableNames } from './validate-flow-variable-names.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
 import { lintFlowPatterns } from './lint-flow-patterns.js';
 import { lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
@@ -1678,7 +1679,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // loading and serving; only their next save is judged.
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['page'],
-    run: (stack) => validateComponentTypes(stack),
+    run: (stack, ctx) => validateComponentTypes(stack, ctx.sduiManifest),
   },
   // #22158, card ① of the ruling of record on #8346 (letter B′): a page that
   // declares `print` is a document, and every block in it must come from the
@@ -2731,6 +2732,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['flow'],
     run: (stack, ctx) => validateFlowNotifyChannels(stack, ctx.notifyChannelRoster),
+  },
+  // [#43647] A flow that binds a variable under a name no `{{ }}` hole can read
+  // (`金额`, `a b`): refused where the name is written, at every authoring door,
+  // by the hole's own reading (`isTemplateReadableName`). Not in `FlowSchema`:
+  // a stored flow may read such a name through CEL `vars["…"]` or a script, and
+  // has to keep loading. The publish gate reports the names the live flow already
+  // binds as advisories (`heldFlowVariableNames`), so a flow in use stays editable.
+  {
+    name: 'validateFlowVariableNames',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-flow-variable-names.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['flow'],
+    run: (stack) => validateFlowVariableNames(stack),
   },
   // A credential typed as a LITERAL into a flow position every flow reader is
   // served — an `http` node's `headers` or `url` query, a node's

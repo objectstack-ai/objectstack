@@ -1094,10 +1094,55 @@ function isFilterNode(v: unknown): v is Record<string, unknown> {
  * non-temporal column compiles byte-identical to before. A caller that hands no
  * declarations reads NO column as `datetime` — the step-2 RLS seam's reading of
  * a guard without types, for the same reason: it moves no answer.
+ *
+ * [ADR-0053 D-D1 item 14] A bare day is read in the CONTEXT's zone, never in
+ * one the query names for itself: a row-access rule means one day, whatever a
+ * report asks for.
  */
-function readScopeLowering(options: ReadScopeCompileOptions): FilterLoweringOptions {
-  const shape = options.declaredValueShape;
-  return { isDatetimeColumn: (field) => shape?.(field)?.type === 'datetime' };
+function readScopeLowering(options: Pick<ReadScopeCompileOptions, 'context' | 'declaredValueShape'>): FilterLoweringOptions {
+  const isDatetimeColumn = (field: string) => options.declaredValueShape?.(field)?.type === 'datetime';
+  const timezone = options.context?.timezone;
+  return timezone ? { isDatetimeColumn, dayZone: { timezone, isDeclaredDatetimeColumn: isDatetimeColumn } } : { isDatetimeColumn };
+}
+
+/** The zone name `timezone` resolves to, or `UTC` for none or one the runtime cannot resolve (ADR-0053 D-D1 item 16). */
+function resolvedZone(timezone: string | undefined): string {
+  if (!timezone) return 'UTC';
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: timezone }).resolvedOptions().timeZone;
+  } catch {
+    return 'UTC';
+  }
+}
+
+/**
+ * [ADR-0053 D-D1 item 14] A read scope on its way into an `engine.aggregate`
+ * call that names a zone of its own (`queryTimezone`), with its bare days
+ * already read in the context's zone.
+ *
+ * The engine reads every bare day of the filter it is handed in the query's
+ * zone, and the scope is one conjunct of that filter, so a scope day left bare
+ * would move with the report. Each is written here as the instant it starts at
+ * in the context's zone, `UTC` included. The scope comes back by reference when
+ * the query names no zone, or names the context's.
+ *
+ * Its callers have already judged that its placeholders resolve
+ * ({@link assertReadScopePlaceholdersResolvable}); they resolve here because a
+ * `{today}` bound is a day too.
+ */
+export function readScopeInContextDay(
+  scope: Record<string, unknown>,
+  objectName: string,
+  options: Pick<ReadScopeCompileOptions, 'context' | 'declaredValueShape'>,
+  queryTimezone: string | undefined,
+): Record<string, unknown> {
+  if (!queryTimezone) return scope;
+  const timezone = resolvedZone(options.context?.timezone);
+  if (resolvedZone(queryTimezone) === timezone) return scope;
+  const resolved = resolveReadScopePlaceholders(scope, objectName, options.context);
+  // `UTC` is the zone the lowering anchors nothing in; its other name writes the instant out.
+  const context = { ...options.context, timezone: timezone === 'UTC' ? 'Etc/UTC' : timezone };
+  return lowerFilterCondition(resolved as FilterCondition, readScopeLowering({ ...options, context })) as Record<string, unknown>;
 }
 
 function quoteIdent(name: string, kind: string): string {
