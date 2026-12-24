@@ -388,6 +388,19 @@ describe('each new record gets its own copy of a field\'s default value', () => 
     expect((engine.getSchema('own_doc') as any).fields.fixed.defaultValue).toEqual({ list: [1] });
   });
 
+  it('a read-only field the caller also sends stores the declared default, whatever a hook edits in place; a value the hook assigns is stored', async () => {
+    const fixed = { name: 'fixed', label: 'Fixed', type: 'json', readonly: true, defaultValue: { list: [1] } };
+    const { engine } = await boot({ fixed });
+    engine.registerHook('beforeInsert', (ctx: any) => {
+      if (ctx.input.data.title === 'assign') ctx.input.data.fixed = { list: ['assigned'] };
+      else ctx.input.data.fixed.list.push(2);
+    }, { object: 'own_doc' });
+    const create = async (title: string) =>
+      (await engine.insert('own_doc', { title, fixed: { list: ['sent'] } }, { context: { userId: 'u1' } } as any) as any).fixed;
+    expect(await create('edited')).toEqual({ list: [1] });
+    expect(await create('assign')).toEqual({ list: ['assigned'] });
+  });
+
   it('a date, a map and a set in a default written in code are copied too', async () => {
     const kept = {
       name: 'kept', label: 'Kept', type: 'json',

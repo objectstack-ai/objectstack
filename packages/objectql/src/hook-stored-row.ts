@@ -89,7 +89,8 @@ function isPlain(value: object): boolean {
  * A deep copy of a value: plain objects, arrays, maps, sets, dates and binary
  * values. A function, and an instance of any other class (a driver's own id or
  * number type), has no general copy and is kept by reference, so a copy never
- * throws over one.
+ * throws over one. A subclass of `Map`, `Set` or `Date` is copied as the plain
+ * one.
  *
  * A create takes its copy of a field's object or array default here too
  * (`applyFieldDefaults`).
