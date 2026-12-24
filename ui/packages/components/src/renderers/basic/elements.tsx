@@ -647,7 +647,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
   // object (`readWithheldFieldNames`, the same marker the standalone views
   // read). Keyed on the settled definition, not on the Set's identity, so the
   // memos below stay stable across renders (AGENTS.md §5 #10).
-  const { def: objectDef } = useSettledSchema<unknown>(object ?? '', adapter);
+  const { ready: schemaReady, def: objectDef } = useSettledSchema<unknown>(object ?? '', adapter);
   const withheld = React.useMemo(() => readWithheldFieldNames(objectDef), [objectDef]);
   // A `number` paints ONE aggregate value, so a withheld measure field leaves
   // nothing to draw: it shows the notice sentence instead of a raw read error,
@@ -671,7 +671,10 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
 
   React.useEffect(() => {
     let cancelled = false;
-    if (!adapter || !object || !props.aggregate || fieldWithheld) {
+    // objectstack#44330 — wait for the object schema to settle before reading,
+    // so a withheld measure field or filter clause is known first and never
+    // named on the wire (the standalone views gate the same way).
+    if (!adapter || !object || !props.aggregate || fieldWithheld || !schemaReady) {
       setLoading(false);
       return;
     }
@@ -733,7 +736,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adapter, object, props.field, props.aggregate, effectiveFilterKey, fieldWithheld, invalidationNonce]);
+  }, [adapter, object, props.field, props.aggregate, effectiveFilterKey, fieldWithheld, schemaReady, invalidationNonce]);
 
   // After every hook above, so hook order stays stable across resolution
   // states. A `view` that names nothing, or a filter the merge refuses,

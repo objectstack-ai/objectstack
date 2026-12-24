@@ -339,16 +339,25 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // objectstack#44330 — whether the object schema read has settled (resolved,
+  // failed, or no `getObjectSchema` to call). The aggregate waits for it, so a
+  // withheld aggregate field or filter clause is known BEFORE the first read
+  // and is never named on the wire — the standalone views gate the same way.
+  const [schemaReady, setSchemaReady] = useState(false);
 
   // Fetch object schema so we can derive currency/precision from the
   // aggregated field's metadata. This lets dashboard configs omit the
   // redundant `format: '$0,0'` / `prefix: '$'` for `Field.currency()` fields.
   useEffect(() => {
     let mounted = true;
-    if (!dataSource || !objectName || typeof dataSource.getObjectSchema !== 'function') return;
+    if (!dataSource || !objectName || typeof dataSource.getObjectSchema !== 'function') {
+      setSchemaReady(true);
+      return;
+    }
+    setSchemaReady(false);
     dataSource.getObjectSchema(objectName)
-      .then((s: any) => { if (mounted) setObjectSchema(s); })
-      .catch(() => { /* metadata lookup is best-effort */ });
+      .then((s: any) => { if (mounted) { setObjectSchema(s); setSchemaReady(true); } })
+      .catch(() => { if (mounted) setSchemaReady(true); /* metadata lookup is best-effort */ });
     return () => { mounted = false; };
   }, [dataSource, objectName]);
 
@@ -592,7 +601,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
   useEffect(() => {
     const mounted = { current: true };
 
-    if (dataSource && objectName && !aggregateFieldWithheld) {
+    if (dataSource && objectName && schemaReady && !aggregateFieldWithheld) {
       fetchMetric(dataSource, mounted);
     } else {
       // Reset state when dataSource becomes unavailable so we fall back
@@ -602,7 +611,7 @@ export const ObjectMetricWidget: React.FC<ObjectMetricWidgetProps> = ({
     }
 
     return () => { mounted.current = false; };
-  }, [dataSource, objectName, fetchMetric, invalidationNonce, aggregateFieldWithheld]);
+  }, [dataSource, objectName, fetchMetric, invalidationNonce, aggregateFieldWithheld, schemaReady]);
 
   // Determine the display value:
   // - If we fetched a value from the server, use it

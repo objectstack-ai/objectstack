@@ -341,9 +341,18 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // summary columns the server rejects as unknown fields. The grid's untyped
   // columns are hydrated from it too (`gridField` below, objectui#12854).
   const [childSchema, setChildSchema] = useState<{ fields?: Record<string, any> } | null>(null);
+  // objectstack#44330 — the child object whose schema read has settled
+  // (resolved, failed, or had no `getObjectSchema` to call). The row load
+  // waits until this equals the CURRENT child object, so a withheld
+  // relationship field or filter clause is known before the first read and is
+  // never named on the wire. Tracked by CONTENT (the object name), not a
+  // boolean: a boolean toggled from a sibling effect is read stale on the
+  // same render that changed the child object, and the load would fire once
+  // over the OLD schema before waiting (AGENTS.md §5 #10's family of race).
+  const [schemaLoadedFor, setSchemaLoadedFor] = useState<string | undefined>(undefined);
   useEffect(() => {
     const ds: any = dataSource;
-    if (!ds || typeof ds.getObjectSchema !== 'function') return;
+    if (!ds || typeof ds.getObjectSchema !== 'function') { setSchemaLoadedFor(schema.childObject); return; }
     // Decline to fetch when the child object never resolved (objectui#6188).
     // `childObject` is typed `string` above, but the spec row and this block's
     // registry entry both leave it optional, because the node's `dataSource`
@@ -360,15 +369,17 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     // below already produces, so the sanitize path needs no new case.
     if (!schema.childObject) {
       setChildSchema(null);
+      setSchemaLoadedFor(schema.childObject);
       console.warn(
         `[LineItemsPanel] a line-items panel has no childObject — refusing to fetch its child schema. Set childObject to the child object the panel lists.`,
       );
       return;
     }
     let cancelled = false;
-    ds.getObjectSchema(schema.childObject)
-      .then((s: any) => { if (!cancelled) setChildSchema(s ?? null); })
-      .catch(() => { if (!cancelled) setChildSchema(null); });
+    const loadedFor = schema.childObject;
+    ds.getObjectSchema(loadedFor)
+      .then((s: any) => { if (!cancelled) { setChildSchema(s ?? null); setSchemaLoadedFor(loadedFor); } })
+      .catch(() => { if (!cancelled) { setChildSchema(null); setSchemaLoadedFor(loadedFor); } });
     return () => { cancelled = true; };
   }, [dataSource, schema.childObject]);
 
@@ -547,6 +558,19 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       setLoading(false);
       return;
     }
+    // objectstack#44330 — wait until the child schema for the CURRENT child
+    // object has settled, so a withheld relationship field or filter clause is
+    // known before the read. Stay in the loading state meanwhile (not the
+    // empty grid), and re-run when it settles.
+    if (schema.childObject && schemaLoadedFor !== schema.childObject) {
+      // This wait issued no read, so it is NOT a run: restore the last run's
+      // shape, or the next load (once the schema settles) would read a child
+      // object change as "same rows as the last run" and HOLD a dirty reload
+      // that must go to the wire (objectstack#44330 × objectui#10712 R3).
+      lastRunRef.current = prev;
+      if (!rereadsRowsOnScreen) setLoading(true);
+      return;
+    }
     // objectstack#44330 — the master-detail relationship is withheld by a
     // disabled package, so the parent-scope read would 400 on it. Decline the
     // fetch; the render below shows the notice sentence in the grid's place.
@@ -666,6 +690,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     schema.relationshipField,
     schema.limit,
     filterRefusal,
+    schemaLoadedFor,
     relationshipFieldWithheld,
     withheldKey,
     listFilterNode,
