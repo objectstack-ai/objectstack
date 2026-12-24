@@ -22,7 +22,7 @@ import { useRecordInvalidation } from './recordInvalidation';
 import { useReportedDirtyChange } from './formDirtyReport';
 import { mapFieldTypeToFormType, buildValidationRules, formatFileSize, fieldHelpText, withFollowedParentObject, withFormObject, PERMISSION_SET_GRANT_COLUMNS } from '@object-ui/fields';
 import { effectiveUiReadonlyWhen, fieldStaticallyReadOnlyByHand, isExpressionComputedField, type FieldRulePredicate } from '@object-ui/core';
-import { useIsMobile, toast, FormSectionNavContext } from '@object-ui/components';
+import { useIsMobile, toast, ComputedDefaultsContext, FormSectionNavContext } from '@object-ui/components';
 import { resolveSuccessNavigate } from './successBehavior';
 import { resolveSubmitRedirect, submitRedirectScope } from './submitRedirect';
 import {
@@ -30,6 +30,7 @@ import {
   type PendingSubmitRedirect,
 } from './submitRedirectNavigation';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { sectionPredicateUnsupportedWarning } from './sectionPredicateDiagnostic';
 import {
   warnUnresolvedTopLevelField,
@@ -1253,6 +1254,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // (objectui#12359), so both readers spell it through `formOpeningValues`.
   const finalDefaultValues = formOpeningValues(schemaDefaults, initialData, isCreateForm ? schema.objectName : null);
 
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+
   // The ONE field-gate step every layout draws through (objectui#10612):
   // field-level security plus the ADR-0092 D4 managed-object lock, which this
   // arm's field generator used to stamp on its own — see `gateFormFields`.
@@ -1895,6 +1899,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
           {createdLine}
           {/* Sticky, so the sections stay one click away down a long page. */}
           <FormSectionNav items={sectionNav.items} className="sticky top-0 z-10 mb-4 bg-background" />
+          <ComputedDefaultsContext.Provider value={computedDefaults}>
           <SchemaRenderer
             schema={{
               type: 'form',
@@ -1922,6 +1927,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
               onDirtyChange: handleDirtyChange,
             } as FormSchema}
           />
+          </ComputedDefaultsContext.Provider>
           <UploadInFlightNotice gate={uploadGate} />
           {conflictDialog}
         </div>
@@ -2102,7 +2108,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             objectSchema={objectSchema}
           />
         {createdLine}
-        <SchemaRenderer schema={formSchema} />
+        <ComputedDefaultsContext.Provider value={computedDefaults}>
+          <SchemaRenderer schema={formSchema} />
+        </ComputedDefaultsContext.Provider>
         <UploadInFlightNotice gate={uploadGate} />
         {conflictDialog}
       </div>
