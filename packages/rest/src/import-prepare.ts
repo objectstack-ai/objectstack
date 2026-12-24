@@ -762,12 +762,15 @@ export async function prepareImportRequest(
         }
         const createOnly = new Set(createOnlyFields);
         for (const [part, field] of partFields) {
-            const other = [...partFields].find(([p, f]) => f === field && createOnly.has(p) !== createOnly.has(part))?.[0];
+            // An entry for the whole field counts too: left blank it gives way
+            // to the parts, and its `create` would hold them back on an update.
+            const other = createOnly.has(field) && !createOnly.has(part) ? field
+                : [...partFields].find(([p, f]) => f === field && createOnly.has(p) !== createOnly.has(part))?.[0];
             if (other === undefined) continue;
             return {
                 ok: false, status: 400, code: 'INVALID_REQUEST',
-                error: `The mapping writes "${part}" and "${other}" with a different applyOn, and both are parts of the field "${field}". `
-                    + 'The parts of a field are written as one value, so give every one of them the same applyOn.',
+                error: `The mapping writes "${part}" and "${other}" with a different applyOn, and both write the field "${field}". `
+                    + 'A field and its parts are written as one value, so give every one of them the same applyOn.',
             };
         }
         createOnlyFields = [...new Set(createOnlyFields.map((name) => partFields.get(name) ?? name))];

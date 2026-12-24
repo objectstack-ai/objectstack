@@ -1314,7 +1314,20 @@ describe('import route — a declared part of a compound field (#20149)', () => 
     const mixed = await upsert('always', 'c1,Ada,1 Main St,Springfield');
     expect(mixed._status).toBe(400);
     expect(mixed._json).toMatchObject({ code: 'INVALID_REQUEST' });
-    expect(mixed._json.error).toContain('parts of the field "mailing_address"');
+    expect(mixed._json.error).toContain('both write the field "mailing_address"');
+    // The whole field's own entry counts too, although its column is blank.
+    const whole = await importContact({
+      csv: 'ID,Name,Address,Street\nc1,Ada,,1 Main St', writeMode: 'upsert', matchFields: ['id'],
+      mapping: [
+        { sourceField: 'ID', targetField: 'id' }, { sourceField: 'Name', targetField: 'full_name' },
+        { sourceField: 'Address', targetField: 'mailing_address', applyOn: 'create' },
+        { sourceField: 'Street', targetField: 'mailing_address.street' },
+      ],
+    });
+    expect(whole._status).toBe(400);
+    expect(whole._json).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(whole._json.error).toContain('"mailing_address.street" and "mailing_address" with a different applyOn');
+    expect(await engine.find('contact', { where: {} })).toHaveLength(0);
 
     expect((await upsert('create', 'c1,Ada,1 Main St,Springfield'))._json).toMatchObject({ ok: 1, created: 1 });
     expect((await upsert('create', 'c1,Ada B,9 New St,Paris'))._json).toMatchObject({ ok: 1, updated: 1 });
