@@ -110,7 +110,7 @@ describe('a new field rule waits for its field and message (objectstack#26731)',
     expect(screen.getByText('validation_2')).toBeInTheDocument();
     expect(screen.getByTestId('rule-unsaved')).toHaveTextContent('Not saved — needs a field');
     expect(screen.getByTestId('rule-held')).toHaveTextContent(
-      'Not saved yet: the rule “validation_2” needs a field. Your changes are kept here and saved once it is filled in.',
+      'Not ready to save: the rule “validation_2” needs a field. Your changes are kept here; fill it in, then Save.',
     );
     expect(screen.getByTestId('rule-field')).toHaveTextContent('— pick a field —');
     expect(screen.getByTestId('rule-held-hint')).toBeInTheDocument();

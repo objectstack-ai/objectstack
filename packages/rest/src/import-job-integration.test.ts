@@ -187,6 +187,24 @@ describe('async import job — real engine + protocol integration', () => {
     expect(results._json.results.find((r: any) => !r.ok)).toMatchObject({ field: 'score', code: 'invalid_number' });
   });
 
+  it('[#44370] assembles the parts of an address into its one value, as the synchronous import does', async () => {
+    ctx.engine.registry.registerObject({
+      name: 'contact', label: 'Contact', systemFields: false,
+      fields: {
+        id: { name: 'id', type: 'text' as const, primaryKey: true },
+        home: { name: 'home', type: 'address' as const, label: 'Home' },
+      },
+    } as any);
+    await ctx.engine.syncSchemas();
+    const res = makeRes();
+    await ctx.create!.handler({
+      params: { object: 'contact' },
+      body: { format: 'csv', csv: 'id,home,home.street,home.city\nc1,,1 Main St,Springfield' },
+    } as any, res);
+    expect(await waitForTerminal(ctx.progress, res._json.jobId)).toMatchObject({ status: 'succeeded', created: 1, errors: 0 });
+    expect((await ctx.engine.findOne('contact', { where: { id: 'c1' } }))?.home).toEqual({ street: '1 Main St', city: 'Springfield' });
+  });
+
   // [commit a92b1793c] The ceiling has ONE definition — the spec export — and rest is its only
   // enforcer. So this case derives everything it knows about the ceiling from that
   // export: how big a payload must be to breach it, and the number the 413 copy is
