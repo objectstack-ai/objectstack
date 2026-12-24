@@ -18,11 +18,12 @@
  * marketplaceApi raw-fetch pattern: Bearer token + `credentials: 'include'`.
  */
 
-import { createAuthenticatedFetch, TokenStorage } from '@object-ui/auth';
+import { TokenStorage } from '@object-ui/auth';
+import { consoleApiFetch } from '../views/metadata-admin/metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 const SERVER_URL = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');

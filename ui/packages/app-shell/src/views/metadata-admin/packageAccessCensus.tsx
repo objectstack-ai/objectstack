@@ -30,7 +30,7 @@
 
 import * as React from 'react';
 import { Checkbox, Label } from '@object-ui/components';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from './metadataClientFactory.js';
 import { t, tFormat, type SupportedLocale } from './i18n.js';
 
 /** One adjusted cell in force, as the census door serves it. */
@@ -79,7 +79,7 @@ export type PackageAccessCensusState =
 
 /** `GET /api/v1/security/package-access-census?package=ID`. */
 export async function readPackageAccessCensus(packageId: string): Promise<PackageAccessCensus> {
-  const res = await createAuthenticatedFetch()(
+  const res = await consoleApiFetch()(
     `/api/v1/security/package-access-census?package=${encodeURIComponent(packageId)}`,
     { credentials: 'include', headers: { Accept: 'application/json' } },
   );
