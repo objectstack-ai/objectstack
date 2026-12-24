@@ -566,7 +566,12 @@ function formatSummaryLabel(
           // defect on precisely the rows that already went wrong once.
           value.toLocaleString(displayLocale)
         : formatCurrency(value, currency, displayLocale);
-  } else if (colType === 'percent') {
+  } else if (colType === 'percent' || colType === 'progress') {
+    // A `progress` column's cells are this same percent renderer
+    // (`PercentCellRenderer`), at whole percentage points (`percentCellScale`),
+    // so its figures take the same arm: the type handed to both readers below
+    // is the one the cell hands them.
+    //
     // objectui#9269 — the percent decision is NOT made here any more.
     //
     // This arm held a hand-inlined copy of `percentDisplayValue`'s body plus a
@@ -623,11 +628,11 @@ function formatSummaryLabel(
     // (`FormulaCellRenderer`): `resolveFieldScale` keys its absent-`scale` row
     // on the type, and a formula's own type has none, so an undeclared width
     // takes the platform's percent width rather than `formatPercent`'s own
-    // parameter default. Every column that reaches this arm is a percent, so
-    // the type below changes for the formula alone. Its storage is read off
+    // parameter default. `colType` is that type: `percent` for such a formula,
+    // the column's own for the rest. Its storage is read off
     // the column as is: `percentCellScale` reads the declared `max`, and the
     // formula declares it as a percent field does.
-    const decimals = resolveFieldScale({ ...column, type: 'percent' });
+    const decimals = resolveFieldScale({ ...column, type: colType });
     formatted = formatPercent(value, percentCellScale(column), decimals, displayLocale);
   } else if (colType === 'number') {
     // objectstack#19628, ruled A′ and carried to this footer by objectui#9843:

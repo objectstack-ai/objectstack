@@ -321,6 +321,20 @@ describe('[#44307] a refusal or a value one by one gives stays', () => {
     expect((await outcomeOf({}, batch, true)).refused).toBe(refused);
   });
 
+  it('a line whose invoice lost its proof after it was saved is still converted before the rate goes', async () => {
+    // The invoice's own hook saves the line while the update stands, then the update fails and proves nothing.
+    const batch: Batch = async ({ engine }, line) => {
+      engine.registerHook('afterUpdate', async (ctx: any) => {
+        if (ctx.input.data.name !== 'bad') return;
+        await line(10);
+        throw new Error('refused after the write');
+      }, { object: 'inv' });
+      await engine.update('inv', { id: 'i1', currency_code: 'USD', name: 'bad' }).catch(() => {});
+      await engine.delete('sys_exchange_rate', { where: { id: 'usd' } });
+    };
+    expect((await sameEveryWay({}, batch)).refused).toBeUndefined();
+  });
+
   const NUMBER = (field: Row): Case => ({ inv: { name: { type: 'text' }, total: TOTAL, out: field }, header: { id: 'i1', name: 'A' } });
   it.each<[string, Case, Batch, boolean]>([
     ['a maximum', NUMBER({ type: 'number', max: 5, expression: 'double(round(record.total == null ? 0 : record.total))' }), add(9, -9), true],
@@ -360,6 +374,7 @@ describe('[#44307] a rule that reads the total or a field calculated from it is 
 
   it.each<[string, Fields]>([
     ['the total', { total: { ...TOTAL, max: 5 } }],
+    ['the total\'s column', { total: { ...TOTAL, storage: { notNull: true } } }],
     ['the amount', { amount: { ...INVOICE.amount, max: 5 } }],
     ['the home amount', { amount_home: { type: 'currency', readonly: true, max: 5 } }],
   ])('a bound on %s keeps the recompute per line', async (_name, over) => {
