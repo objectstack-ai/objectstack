@@ -53,7 +53,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { I18nLabel } from '@objectstack/spec/ui';
-import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/browser-safe';
+import {
+  ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+  customizationBasePackageId,
+  customizationPackageId,
+} from '@objectstack/spec/browser-safe';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../assistant/assistantBus.js';
 import { isPollingSuspended } from '../hooks/hiddenTabPollStop.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -354,13 +358,56 @@ export function appPackageOf(packageId: string): string {
 }
 
 /**
- * objectstack#34610 — one app's pending drafts ({@link appDraftPackages}),
- * read off the environment-wide feed: the pair may not be installed yet, and
+ * objectstack#34610 — the entries of `drafts`, the environment-wide feed, that
+ * are ONE APP's: those in {@link appDraftPackages}. objectstack#42776 — an app
+ * the platform ships has no pair, and what a customer adds to it is saved into
+ * the organization customization package (`customerPackageOf`), so that
+ * package's drafts are the app's too. All of them, whatever their type: one
+ * publish promotes the package whole.
+ *
+ * Whether the platform ships the app is the package list's answer, asked only
+ * when the feed holds a draft of that package; no other feed depends on it. A
+ * list that cannot be read leaves those drafts out of the app.
+ */
+export async function draftsOfApp<D extends { packageId?: string | null }>(
+  appPackageId: string,
+  drafts: readonly D[],
+): Promise<D[]> {
+  const scope = new Set<string>(appDraftPackages(appPackageId));
+  if (
+    !scope.has(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID) &&
+    drafts.some((d) => d.packageId === ORGANIZATION_CUSTOMIZATION_PACKAGE_ID) &&
+    (await isPlatformApp(appPackageId))
+  ) {
+    scope.add(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID);
+  }
+  return drafts.filter((d) => typeof d.packageId === 'string' && scope.has(d.packageId));
+}
+
+/** Whether the platform ships `appPackageId`; `false` when the package list cannot be read. */
+async function isPlatformApp(appPackageId: string): Promise<boolean> {
+  try {
+    // Loaded when asked: the draft bar is in every route's eager graph, and
+    // the package reads are not.
+    const [{ fetchListedPackageSummaries }, { customerPackageOf }] = await Promise.all([
+      import('../views/studio-design/packageSummaryRead.js'),
+      import('../views/studio-design/packages-io.js'),
+    ]);
+    const listed = (await fetchListedPackageSummaries()).get(appPackageId);
+    return listed !== undefined && customerPackageOf(listed, appPackageId) === ORGANIZATION_CUSTOMIZATION_PACKAGE_ID;
+  } catch (err) {
+    console.warn('[drafts] the package list could not be read; the organization’s own drafts are not counted here:', err);
+    return false;
+  }
+}
+
+/**
+ * objectstack#34610 — one app's pending drafts ({@link draftsOfApp}), read off
+ * the environment-wide feed: the pair may not be installed yet, and
  * `_drafts?package=` refuses a package that is not.
  */
 export async function fetchAppPendingDrafts(appPackageId: string): Promise<PendingDraftEntry[]> {
-  const scope = appDraftPackages(appPackageId);
-  return (await fetchPendingDrafts(null)).filter((d) => d.packageId !== null && scope.includes(d.packageId));
+  return draftsOfApp(appPackageId, await fetchPendingDrafts(null));
 }
 
 export interface UsePendingDraftsOptions {
@@ -368,7 +415,7 @@ export interface UsePendingDraftsOptions {
   packageId?: string | null;
   /**
    * objectstack#34610 — scope to ONE APP's drafts instead: those in its
-   * package or its paired customization package ({@link appDraftPackages}).
+   * package or the one its customizations are saved in ({@link draftsOfApp}).
    * Takes precedence over `packageId`. The console's draft bar and the chat's
    * drafts line read this, so their counts agree for a code-shipped app too.
    */

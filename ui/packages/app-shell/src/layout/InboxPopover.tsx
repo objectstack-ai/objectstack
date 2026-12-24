@@ -55,7 +55,7 @@ import { groupNotifications } from './inboxGrouping.js';
 import type { InboxNotification, NotificationGroup } from './inboxGrouping.js';
 import { openInboxNotification } from './openInboxNotification.js';
 import { ActivityObjectLabel } from './ActivityObjectLabel.js';
-import { useActivityLineText } from './activityLineText.js';
+import { glanceTitle, RECORD_TITLE_SEPARATOR, TWO_LINE_TITLE_WIDTH, useActivityLineParts } from './activityLineText.js';
 import type { ActivityItem } from './activityItemType.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { RECORD_DRAWER_PARAM } from '../urlParams.js';
@@ -203,19 +203,20 @@ export interface InboxPopoverProps {
 }
 
 /**
- * One row's line of the Activity tab: the actor, then what happened, one line
- * cut with an ellipsis, the whole text as the line's title. What happened is
- * `useActivityLineText`, the reading Home's activity card draws for the same row
+ * One row's line of the Activity tab: the actor, then what happened, at most two
+ * lines cut with an ellipsis, the whole text as the line's title. What happened
+ * is `useActivityLineParts`, the reading Home's activity card draws for the same row
  * (objectstack#40137): a field change worded as the record page's 动态 tab
  * words it, an empty side as the pack's word for empty (never `∅`) and a
  * rich-content side as plain text (never its tags or markdown syntax).
  */
 function InboxActivityLine({ item }: { item: ActivityItem }) {
-  const what = useActivityLineText(item);
+  const { title, what } = useActivityLineParts(item);
+  const line = (shown?: string) => (shown ? `${shown}${RECORD_TITLE_SEPARATOR}${what}` : what);
   return (
-    <div className="text-sm leading-tight truncate" title={`${item.user} ${what}`} data-testid="inbox-activity-line">
+    <div className="line-clamp-2 break-words text-sm leading-tight" title={`${item.user} ${line(title)}`} data-testid="inbox-activity-line">
       <span className="font-medium">{item.user}</span>{' '}
-      <span className="text-muted-foreground" data-testid="inbox-activity-what">{what}</span>
+      <span className="text-muted-foreground" data-testid="inbox-activity-what">{line(title && glanceTitle(title, TWO_LINE_TITLE_WIDTH))}</span>
     </div>
   );
 }
@@ -354,11 +355,10 @@ export function InboxPopover({
    * Which app hosts the three full-page drills below (objectui#4074,
    * objectui#11818).
    *
-   * `system/approvals` is mounted for every app, `sys_inbox_message` is the
-   * canonical full-page inbox (ADR-0030 L5) and `sys_activity` the full
-   * activity stream; the two objects are framework-owned. All three are
+   * `system/approvals` and the full-page inbox (`inbox`) are mounted for every
+   * app and `sys_activity`, the full activity stream, is framework-owned. All three are
    * app-INDEPENDENT — which is precisely why they render under whatever app the
-   * user can open. The two objects used to hardcode `/apps/setup/...`, and
+   * user can open. The inbox and activity drills used to hardcode `/apps/setup/...`, and
    * being app-independent argued for neither half of that: it sent every
    * business user without setup access to a page they cannot read, and
    * switched everyone else out of the app they were in without saying so.
@@ -418,9 +418,16 @@ export function InboxPopover({
 
   const goToAllNotifications = () => {
     setOpen(false);
-    // `?view=mine` selects the user-scoped "Notifications" view, matching the
-    // popover's own scope.
-    leaveTo(`/apps/${hostAppSegment}/sys_inbox_message?view=mine`);
+    // The full-page inbox, where the phone's Notifications tab leads too: the
+    // same topics as here, with the older ones beneath (objectstack#42846).
+    leaveTo(inboxPagePath(hostAppSegment));
+  };
+
+  // One message in the full-page inbox: named in the address, so it is shown
+  // there although opening it has just marked it read.
+  const openInInbox = (id: string) => {
+    setOpen(false);
+    leaveTo(inboxPagePath(hostAppSegment, 'notifications', id));
   };
 
   const goToAllActivity = () => {
@@ -456,11 +463,9 @@ export function InboxPopover({
   // `source`. The row is already spent by then, and stopping there left the
   // popover sitting open on it, having navigated nowhere (objectui#5190).
   // Home's action centre answers this by opening the full inbox
-  // (objectui#4074), and that is the ruled behaviour — so the bell reuses the
-  // drill it already has one screen up rather than writing a second answer to
-  // the same question. `goToAllNotifications` closes the popover and lands on
-  // the same `?view=mine` page the row came from, which is where a linkless
-  // notification can still be read in full.
+  // (objectui#4074), and that is the ruled behaviour — so the bell opens the
+  // page its 「View all」 opens, on this message (`openInInbox`), which is where
+  // a linkless notification can still be read in full.
   //
   // A followed link leaves the panel OPEN (objectstack#34589): the record
   // lands in the page beside it and the next notification is one click away.
@@ -472,7 +477,7 @@ export function InboxPopover({
       {
         markRead: onMarkRead,
         goTo: leaveTo,
-        openInbox: goToAllNotifications,
+        openInbox: () => openInInbox(n.id),
         beforeFollow: () => {
           if (isMobile) setOpen(false);
         },
@@ -868,7 +873,7 @@ export function InboxPopover({
               );
             })()}
             </div>
-            {/* Footer link to the dedicated /sys_inbox_message list, pinned
+            {/* Footer link to the full-page inbox (`InboxPage`), pinned
                 under the scrolling rows. The panel only shows the 20
                 most-recent rows; users need a path to the full inbox for bulk
                 operations and older history. */}

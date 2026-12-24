@@ -339,8 +339,8 @@ console.log(field.maxLength?.toString() ?? 'no limit');
 4. **Avoid deep nesting** — Limit nested `$and`/`$or` depth
 5. **Use keyset pagination** — For large datasets, seeking past the last row is
    faster than a deep `offset`. Express the keyset as a `where` predicate on the
-   sort key (the `cursor` query property was removed in `@objectstack/spec` 17,
-   #4286 — nothing ever read it)
+   sort key (the `cursor` query property was removed in `@objectstack/spec` 17
+   — nothing ever read it)
 
 ```typescript
 // Optimized query — next page seeks past the last row instead of offsetting
@@ -425,7 +425,7 @@ Yes. All schemas work with plain JavaScript. You lose compile-time type checking
 
 It depends on whether the schema you are extending carries a parse-time
 `.transform()`. A plain schema (`FieldSchema`, `ObjectSchema` since protocol 17
-retired their alias-lowering transforms, #3855) is a `ZodObject` and takes
+retired their alias-lowering transforms) is a `ZodObject` and takes
 `.extend()` directly. The composition form works in **either** case, and is the
 safe default when you don't want to track which is which:
 
@@ -459,7 +459,7 @@ Reaching the inner object via `.in.extend({ … })` builds a merged schema but
 
 A quick check when unsure: `typeof SomeSchema.extend === 'function'` — a pipe
 reports `undefined`. This page once asserted the shapes the other way around;
-the schemas moved under it within days (#3890 → #3855), which is why the
+the schemas moved under it within days, which is why the
 load-bearing claim above now lives in a CI-checked block rather than prose.
 
 ### Where are the JSON Schemas for IDE autocomplete?

@@ -14,6 +14,7 @@ import {
 } from './lookupAutofill.js';
 import { isEmptyValue, pickMayFill, sameValue } from './pickOverwriteRule.js';
 import { fieldHelpText } from '../fieldHelpText.js';
+import { decimalSum } from './decimalSum.js';
 // Type-only: erased at build, so it adds no edge to the bundle graph. The one
 // RUNTIME edge to the widget body is the `import()` in `loadGridFieldWidget`.
 import type { GridFieldWidgetProps } from './grid-field/GridFieldWidget.js';
@@ -396,20 +397,16 @@ export function computeRow(columns: GridColumn[], row: Row, tenantCurrency?: str
 }
 
 /**
- * Sum a numeric column across rows (ignoring blanks/NaN).
+ * Sum a numeric column across rows (ignoring blanks/NaN), exactly
+ * ({@link decimalSum}).
  *
- * A line still marked {@link UNTOUCHED_NEW_ROW} (started on its defaults,
- * never edited) is skipped: every host that sets the mark skips that line at
- * save, so counting its default amount would make the footer total disagree
- * with what is written (objectstack#41424).
+ * A line {@link holdsNoInput} is skipped: every host skips that line at save,
+ * so counting an amount it holds by default would make the footer total
+ * disagree with what is written (objectstack#41424, objectstack#44589).
  */
 export function sumColumn(rows: Row[], field: string): number {
   if (!Array.isArray(rows)) return 0;
-  return rows.reduce((acc, r) => {
-    if (isUntouchedNewRow(r)) return acc;
-    const v = Number(r?.[field]);
-    return acc + (Number.isFinite(v) ? v : 0);
-  }, 0);
+  return decimalSum(rows.filter((r) => !holdsNoInput(r)).map((r) => Number(r?.[field])));
 }
 
 /**
@@ -453,6 +450,58 @@ export const UNTOUCHED_NEW_ROW: unique symbol = Symbol.for('@object-ui/fields.un
 /** True for a line `Add` started on its defaults and nobody has edited ({@link UNTOUCHED_NEW_ROW}). */
 export function isUntouchedNewRow(row: unknown): boolean {
   return row != null && typeof row === 'object' && (row as Record<symbol, unknown>)[UNTOUCHED_NEW_ROW] === true;
+}
+
+/**
+ * objectstack#44589 — the cells of a new line whose value the HOST worked out
+ * (a computed default), name → that value. A pick reads such a cell as empty
+ * while it still holds that value, so it fills over it; a cell the pick fills
+ * leaves the map. A symbol key, as {@link UNTOUCHED_NEW_ROW} is: it travels with
+ * the line and reaches no write payload.
+ */
+export const HOST_FILLED_CELLS: unique symbol = Symbol.for('@object-ui/fields.hostFilledCells');
+
+const ROW_ID_KEYS: ReadonlySet<string> = new Set(['id', '_id', 'recordId']);
+
+const isStoredLine = (row: object): boolean =>
+  Object.entries(row).some(([name, value]) => ROW_ID_KEYS.has(name) && value != null && value !== '');
+
+/**
+ * The {@link HOST_FILLED_CELLS} of a line that still hold the value the host
+ * gave them. None on a stored line (one with an id): its values are the
+ * record's, whoever filled them first.
+ */
+export function hostFilledCells(row: unknown): Record<string, unknown> {
+  const cells = row != null && typeof row === 'object' && !isStoredLine(row) ? (row as Record<symbol, unknown>)[HOST_FILLED_CELLS] : undefined;
+  if (!cells || typeof cells !== 'object') return {};
+  return Object.fromEntries(Object.entries(cells).filter(([name, value]) => sameValue((row as Row)[name], value)));
+}
+
+/**
+ * objectstack#44589 — the names of a line's computed columns, noted by a host
+ * that fills cells. Such a column is worked out from the others, so what it
+ * holds is never input: over form-filled cells alone it would make a line
+ * nobody wrote count as written. A symbol key, as {@link HOST_FILLED_CELLS} is.
+ */
+export const COMPUTED_CELLS: unique symbol = Symbol.for('@object-ui/fields.computedCells');
+
+/**
+ * Does this line hold nothing a person gave it? The ONE answer the save (which
+ * writes no such line) and every total over the lines read. True for a line
+ * still on its defaults ({@link isUntouchedNewRow}), and for one whose every
+ * cell is blank, once the ids, the parent reference (`relationshipField`), the
+ * host-filled cells ({@link hostFilledCells}) and the noted computed columns
+ * ({@link COMPUTED_CELLS}) are set aside. A stored line sets no cell aside.
+ */
+export function holdsNoInput(row: unknown, relationshipField?: string): boolean {
+  if (row == null || typeof row !== 'object' || isUntouchedNewRow(row)) return true;
+  const hostFilled = hostFilledCells(row);
+  const computed = isStoredLine(row) ? [] : (row as { [COMPUTED_CELLS]?: readonly string[] })[COMPUTED_CELLS] ?? [];
+  return Object.entries(row).every(
+    ([name, value]) =>
+      name === relationshipField || ROW_ID_KEYS.has(name) || name in hostFilled || computed.includes(name) ||
+      value === null || value === undefined || value === '',
+  );
 }
 
 type GridFieldWidgetModule = typeof import('./grid-field/GridFieldWidget.js');

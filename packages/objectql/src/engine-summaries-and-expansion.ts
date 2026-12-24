@@ -38,17 +38,19 @@
  * this module.
  */
 
-import { REFERENCE_VALUE_TYPES, referenceCarrierOf, referenceTargetOf } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
 import type { QueryAST, ServiceObject } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { withTransientRetry } from '@objectstack/core';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
 import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
-import { ruleReadKey, summaryFieldsReadByRules } from './summary-rule-reads.js';
+import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary-rule-reads.js';
+import { conversionsPassed, type ConvertingAmount } from './summary-computed-values.js';
+import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
-import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, type OperationContext } from './engine-top-level.js';
+import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 
@@ -103,8 +105,28 @@ export interface SummaryBatchScope {
   around: (op: OperationContext, executor: () => Promise<any>) => Promise<any>;
   /** [#44239] Runs what is pending when a read's final filter, as the driver is handed it, could tell the difference: `around` saw it before the `beforeFind` hooks and the masters' read scopes. */
   beforeDriverRead: (op: Pick<OperationContext, 'object' | 'operation' | 'ast'>) => Promise<void>;
-  /** [#44239] Runs what is pending in a `readsCurrent` scope, for a raw `execute` (the engine cannot tell what it reads). */
+  /** [#44239] Runs what is pending in a `readsCurrent` scope. */
   settle: () => Promise<void>;
+  /** [#44239, #44307] Before a raw `execute`: the engine cannot tell what it reads or writes, so what is pending runs and every proof in {@link SummaryBatchScope.converted} ends. */
+  beforeRawCommand: () => Promise<void>;
+  /**
+   * [#44307] The rows whose amounts a write of this scope has converted, by
+   * {@link convertedRowKey}: a roll-up under such an amount is deferred for
+   * these rows alone (`summary-computed-values.ts`). A row leaves when it is
+   * written, and all of them when a rate or a setting is.
+   */
+  converted: Map<string, Set<string>>;
+  /** [#44307] Counts every time {@link SummaryBatchScope.converted} lost a row, so an insert can tell whether what it converted still stands when it returns. */
+  conversionsEnded: number;
+  /** [#44307] A write of `object`'s row `id` stored `image`, `filled` by its conversion: keep the amounts it converted. */
+  rowConverted: (object: string, id: unknown, image: Record<string, unknown>, filled: Record<string, unknown>, execCtx: ExecutionContext | undefined) => void;
+  /**
+   * [#44353] What each hook on an object that holds a pending roll-up said its
+   * effect on access depends on ({@link HookEntry.accessReads}), asked once per
+   * scope. Forgotten when a sharing rule is written, and before a raw command,
+   * which may write one.
+   */
+  accessReads: Map<() => unknown, Promise<HookAccessReads>>;
   /** [#44239] The early run in progress: a second reader waits for it, never reads beside it. */
   settling?: Promise<void>;
   /** [#44239] What an early run could not recompute, thrown with the end's own failures. */
@@ -157,7 +179,7 @@ function writeTransactionOf(host: Pick<SummariesAndExpansionHost, 'isClosedUnitH
  * when the index is (a registry change), so it is invalidated with metadata
  * changes exactly as the index is (`ensureSummaryIndexes`).
  */
-const ruleReadsByIndex = new WeakMap<object, Set<string>>();
+const ruleReadsByIndex = new WeakMap<object, RuleReads>();
 
 /**
  * [#33795, ruling 6928862195 B] Does a rule read any of `descriptors`'
@@ -168,19 +190,69 @@ const ruleReadsByIndex = new WeakMap<object, Set<string>>();
  * (`summary-rule-reads.ts`).
  */
 function rollUpReadByARule(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>, descriptors: readonly SummaryDescriptor[]): boolean {
-  const read = summaryFieldsReadByRulesOf(host);
+  const { read } = ruleReadsOf(host);
   return descriptors.some((d) => read.has(ruleReadKey(d.parentObject, d.summaryField)));
 }
 
-/** The `<object>.<field>` keys a rule reads, cached per built summary index ({@link ruleReadsByIndex}). */
-function summaryFieldsReadByRulesOf(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>): Set<string> {
+/** [#44307] What every key of one row in {@link SummaryBatchScope.converted} starts with, whoever wrote it. */
+const convertedRowPrefix = (object: string, id: unknown): string => `${JSON.stringify([object, String(id)])} `;
+
+/** [#44307] The key of a row in {@link SummaryBatchScope.converted}: the tenant decides whose home currency and rates a row without an organization of its own reads. */
+function convertedRowKey(object: string, id: unknown, execCtx: ExecutionContext | undefined): string {
+  return convertedRowPrefix(object, id) + JSON.stringify((execCtx as { tenantId?: unknown } | undefined)?.tenantId ?? null);
+}
+
+/** [#44307] Is a recorded recompute of `scope` one whose parent converts an amount from the roll-up? It must run at the rate, the code and the date its lines were saved under. */
+function pendingConverts(host: Pick<SummariesAndExpansionHost, '_registry' | 'getSummaryDescriptors' | 'summaryIndex'>, scope: SummaryBatchScope): boolean {
+  const { conversions } = ruleReadsOf(host);
+  return conversions.size > 0 && [...scope.entries.values()].some(({ childObject }) =>
+    host.getSummaryDescriptors(childObject).some((d) => conversions.has(ruleReadKey(d.parentObject, d.summaryField))));
+}
+
+/**
+ * [#44307] Must one of the parents in `rows` be recomputed at once, because an
+ * amount calculated from the roll-up has not been converted in this scope yet?
+ * One by one, the first line that moves the amount is refused when it cannot
+ * be converted, so until a write of the parent has passed that, each line asks.
+ */
+function awaitsConversion(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>, scope: SummaryBatchScope, descriptors: readonly SummaryDescriptor[], rows: readonly any[], execCtx: ExecutionContext | undefined): boolean {
+  const { conversions } = ruleReadsOf(host);
+  return descriptors.some((d) => {
+    const amounts = conversions.get(ruleReadKey(d.parentObject, d.summaryField));
+    if (!amounts) return false;
+    return rows.some((row) => {
+      const id = row?.[d.fkField];
+      if (id === undefined || id === null || id === '') return false;
+      const converted = scope.converted.get(convertedRowKey(d.parentObject, id, execCtx));
+      return !converted || amounts.some((amount) => !converted.has(amount.amountField));
+    });
+  });
+}
+
+/** [#44307] Every amount of `object` a deferred roll-up waits on. */
+function convertingAmountsOf(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>, object: string): Set<ConvertingAmount> {
+  return new Set([...ruleReadsOf(host).conversions.values()].flat().filter((amount) => amount.object === object));
+}
+
+/** [#44307] A write of these moves what a conversion reads beside its row: the rate, the home currency, the time zone. */
+const isConversionInput = (object: string): boolean => object === EXCHANGE_RATE_OBJECT || object.startsWith('sys_setting') || object.startsWith('sys_platform_setting');
+
+/** [#44307] End what {@link SummaryBatchScope.converted} holds: one row's, whichever tenant's context proved it ({@link convertedRowPrefix}), or everything. */
+function endConversions(scope: SummaryBatchScope, row?: string): void {
+  scope.conversionsEnded += 1;
+  if (row === undefined) scope.converted.clear();
+  else for (const key of scope.converted.keys()) if (key.startsWith(row)) scope.converted.delete(key);
+}
+
+/** What a rule reads, cached per built summary index ({@link ruleReadsByIndex}). */
+function ruleReadsOf(host: Pick<SummariesAndExpansionHost, '_registry' | 'summaryIndex'>): RuleReads {
   const index = host.summaryIndex;
-  let read = index ? ruleReadsByIndex.get(index) : undefined;
-  if (!read) {
-    read = summaryFieldsReadByRules(host._registry.getAllObjects(), index ? [...index.values()].flat() : []);
-    if (index) ruleReadsByIndex.set(index, read);
+  let reads = index ? ruleReadsByIndex.get(index) : undefined;
+  if (!reads) {
+    reads = summaryFieldsReadByRules(host._registry.getAllObjects(), index ? [...index.values()].flat() : []);
+    if (index) ruleReadsByIndex.set(index, reads);
   }
-  return read;
+  return reads;
 }
 
 /**
@@ -239,20 +311,50 @@ async function runRecorded(
 }
 
 /** [#44239] In a `readsCurrent` scope, could `op` tell what is pending from what is stored ({@link needsPendingRollUps})? */
-function readsPending(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors'>, scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): boolean {
+function readsPending(host: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'logger' | 'summaryBatchStore'>, scope: SummaryBatchScope, op: Pick<OperationContext, 'object' | 'operation' | 'ast'>): boolean | Promise<boolean> {
   if (!scope.readsCurrent) return false;
   const reads: RollUpReads = {
     descriptorsOf: (object) => host.getSummaryDescriptors(object),
     fieldsOf: (object) => host._registry.getObject(object)?.fields as ReturnType<RollUpReads['fieldsOf']>,
     hooksOn: (event) => host.facade['hooks'].get(event) ?? [],
+    accessReadsOf: (entry) => accessReadsOf(host, scope, entry),
   };
   return needsPendingRollUps(op, [...scope.entries.values()].map((entry) => entry.childObject), reads);
 }
 
+/** The table the sharing rules are stored in: a write of it may change what the rules' hook decides by. */
+const SHARING_RULES = 'sys_sharing_rule';
+
+/**
+ * [#44353] {@link HookEntry.accessReads}, asked once per scope: outside it, so
+ * the reads the hook makes to answer run nothing that is pending, and in its
+ * transaction, so they see what the batch wrote. A hook that fails to answer,
+ * or answers no list, counts as deciding by anything. So does every hook of a scope outside a
+ * transaction: one that says it waits for the commit has none to wait for.
+ */
+async function accessReadsOf(host: Pick<SummariesAndExpansionHost, 'logger' | 'summaryBatchStore'>, scope: SummaryBatchScope, entry: HookEntry): Promise<HookAccessReads> {
+  const ask = entry.accessReads;
+  if (!ask || scope.transaction === undefined) return undefined;
+  let answer = scope.accessReads.get(ask);
+  if (!answer) {
+    answer = host.summaryBatchStore.run(undefined as never, async () => await ask()).then((said) => (Array.isArray(said) ? said : undefined)).catch((error) => {
+      host.logger.warn('A hook could not say what its effect on record access depends on, so the batch recomputes per line', { packageId: entry.packageId, error: (error as any)?.message });
+      return undefined;
+    });
+    scope.accessReads.set(ask, answer);
+  }
+  return await answer;
+}
+
+/** Run `work` outside the open scope. [#44307] What it writes, and what a hook on that writes, passes no seam of the scope, so no conversion stands after it. */
+async function outsideScope<T>(host: Pick<SummariesAndExpansionHost, 'summaryBatchStore'>, scope: SummaryBatchScope, work: () => Promise<T>): Promise<T> {
+  try { return await host.summaryBatchStore.run(undefined as never, work); } finally { endConversions(scope); }
+}
+
 /** [#44239] Run what `scope` recorded before its end, outside it, while `needed()` says so; asked again after each wait, since a write beside this one may have recorded more. */
-async function settleEarly(host: ThisParameterType<typeof SummariesAndExpansionFacet.deferSummaryRecompute>, scope: SummaryBatchScope, needed: () => boolean): Promise<void> {
-  while (!scope.closed && (scope.settling || (scope.entries.size > 0 && needed()))) {
-    scope.settling ??= host.summaryBatchStore.run(undefined as never, () => runRecorded(host, scope)).finally(() => { scope.settling = undefined; });
+async function settleEarly(host: ThisParameterType<typeof SummariesAndExpansionFacet.deferSummaryRecompute>, scope: SummaryBatchScope, needed: () => boolean | Promise<boolean>): Promise<void> {
+  while (!scope.closed && (scope.settling || (scope.entries.size > 0 && await needed()))) {
+    scope.settling ??= outsideScope(host, scope, () => runRecorded(host, scope)).finally(() => { scope.settling = undefined; });
     await scope.settling;
   }
 }
@@ -335,43 +437,23 @@ export class SummariesAndExpansionFacet {
         // rather than thrown on — see the two comments below.
         const unreadableCarriers: string[] = [];
         if (!fkField) {
-          const child = this._registry.getObject(childObject) as any;
-          const cfields = child?.fields || {};
-          for (const [cfName, cdef] of Object.entries(cfields)) {
-            const cd: any = cdef;
-            if (cd?.type !== 'master_detail' && cd?.type !== 'lookup') continue;
-            // [#19082] The carrier is read through the ONE arbiter, the same
-            // one {@link ObjectQL.planCascadeAtomicity} and
-            // {@link ObjectQL.cascadeDeleteRelations} were routed through —
-            // but its refusal is CAUGHT here instead of propagated, for a
-            // reason those two seams do not have: this is a SCAN over every
-            // relation field on the child, looking for the one that points
-            // back. Letting the first unreadable carrier throw would hide a
-            // perfectly readable sibling that IS the foreign key, turning a
-            // roll-up that works today into a hard failure of every write.
-            // The three answers stay distinct:
-            //
-            //  - ABSENCE (`undefined` / `null` / `''`) is unchanged and still
-            //    silent — `referenceCarrierOf` answers `undefined` for all
-            //    three, this `continue` skips the field, and a field that
-            //    names no target is a legal thing to declare.
-            //  - A READABLE carrier compares exactly as `cd.reference ===
-            //    parent.name` compared it, so every roll-up that resolved
-            //    before resolves now.
-            //  - UNREADABILITY is recorded, and it is what the skip below
-            //    stops being silent about.
-            let carrier: string | undefined;
-            try {
-              carrier = referenceCarrierOf(cd, 'ObjectQL.buildSummaryIndex');
-            } catch {
-              unreadableCarriers.push(`${childObject}.${cfName}`);
-              continue;
-            }
-            if (carrier === parent.name) {
-              fkField = cfName;
-              break;
-            }
-          }
+          // [#44748] An authored link wins over the platform's own columns
+          // ({@link summaryRelationOf}).
+          //
+          // [#19082] The carrier is read through the ONE arbiter, the same
+          // one {@link ObjectQL.planCascadeAtomicity} and
+          // {@link ObjectQL.cascadeDeleteRelations} were routed through —
+          // but its refusal is CAUGHT here instead of propagated, for a
+          // reason those two seams do not have: this is a SCAN over every
+          // relation field on the child, looking for the one that points
+          // back. Letting the first unreadable carrier throw would hide a
+          // perfectly readable sibling that IS the foreign key, turning a
+          // roll-up that works today into a hard failure of every write.
+          // Unreadability is recorded, and it is what the skip below stops
+          // being silent about; a field that names no target is a legal thing
+          // to declare and stays silent.
+          fkField = summaryRelationOf(this._registry.getObject(childObject), parent.name,
+            (field) => unreadableCarriers.push(`${childObject}.${field}`))?.field;
         }
         if (!fkField) {
           // [#19082] The skip is unchanged; its SILENCE is what ends here.
@@ -530,7 +612,7 @@ export class SummariesAndExpansionFacet {
   static summaryDescriptorsReadByRules(this: Pick<SummariesAndExpansionHost, '_registry' | 'getSummaryDescriptors' | 'summaryIndex'>, childObject: string): SummaryDescriptor[] {
     const descriptors = this.getSummaryDescriptors(childObject);
     if (descriptors.length === 0) return [];
-    const read = summaryFieldsReadByRulesOf(this);
+    const { read } = ruleReadsOf(this);
     return descriptors.filter((d) => read.has(ruleReadKey(d.parentObject, d.summaryField)));
   }
 
@@ -660,14 +742,15 @@ export class SummariesAndExpansionFacet {
     // roll-up a rule reads is not recorded either (ruling 6928862195 B): it
     // recomputes after each row, so the next row's rule, and the parent's
     // own rule judging the recompute's write, read it as one-by-one updates
-    // would.
+    // would. Nor is one under an amount that is yet to be converted (#44307).
     const scope = this.summaryBatchStore.getStore();
-    if (scope && !scope.closed && writeTransactionOf(this, execCtx) === scope.transaction && !rollUpReadByARule(this, descriptors)) {
+    if (scope && !scope.closed && writeTransactionOf(this, execCtx) === scope.transaction && !rollUpReadByARule(this, descriptors)
+      && !awaitsConversion(this, scope, descriptors, [records, previous].flat(), execCtx)) {
       // [#44239] A child a hook wrote recomputes at once, after what is
       // pending: the rest of the operation the hook belongs to reads the total.
       if (scope.readsCurrent && insideHookBody()) {
         await scope.settle();
-        return await this.summaryBatchStore.run(undefined as never, () => SummariesAndExpansionFacet.recomputeSummaries.call(this, childObject, records, previous, execCtx));
+        return await outsideScope(this, scope, () => SummariesAndExpansionFacet.recomputeSummaries.call(this, childObject, records, previous, execCtx));
       }
       const fkFields = [...new Set(descriptors.map((d) => d.fkField))];
       const keysOf = (r: unknown): Record<string, unknown> => {
@@ -880,7 +963,19 @@ export class SummariesAndExpansionFacet {
     const scope: SummaryBatchScope = {
       closed: false, transaction: writeTransactionOf(this, undefined), entries: new Map(),
       readsCurrent: options?.readsCurrent === true, failures: [],
+      converted: new Map(), conversionsEnded: 0, accessReads: new Map(),
       settle: () => settleEarly(this, scope, () => scope.readsCurrent),
+      beforeRawCommand: async () => {
+        await settleEarly(this, scope, () => scope.readsCurrent || pendingConverts(this, scope));
+        endConversions(scope);
+        scope.accessReads.clear();
+      },
+      rowConverted: (object, id, image, filled, execCtx) => {
+        if (scope.closed || id === undefined || id === null || writeTransactionOf(this, execCtx) !== scope.transaction) return;
+        const passed = new Set<string>();
+        for (const amount of convertingAmountsOf(this, object)) if (conversionsPassed(amount, image, filled)) passed.add(amount.amountField);
+        if (passed.size > 0) scope.converted.set(convertedRowKey(object, id, execCtx), passed);
+      },
       around: (op, executor) => SummariesAndExpansionFacet.runInSummaryBatch.call(this, scope, op, executor),
       beforeDriverRead: (op) => settleEarly(this, scope, () => readsPending(this, scope, op)),
     };
@@ -941,9 +1036,45 @@ export class SummariesAndExpansionFacet {
     const deletes = op.operation === 'delete' || op.operation === 'purge';
     const deletesParent = deletes && this.getOwnedSummaryDescriptors(op.object).length > 0;
     await settleEarly(this, scope, () => deletesParent || readsPending(this, scope, op));
-    if (deletesParent) return await this.summaryBatchStore.run(undefined as never, executor);
+    if (deletesParent) return await outsideScope(this, scope, executor);
     const writes = deletes || op.operation === 'insert' || op.operation === 'update';
-    return await (scope.readsCurrent && writes ? runAsEngineWork(executor) : executor());
+    if (!writes) return await executor();
+    const work = () => (scope.readsCurrent ? runAsEngineWork(executor) : executor());
+    if (isConversionInput(op.object)) {
+      // What is pending converts at the rate its lines were saved under.
+      await settleEarly(this, scope, () => pendingConverts(this, scope));
+      endConversions(scope);
+      try { return await work(); } finally { endConversions(scope); }
+    }
+    if (op.object === SHARING_RULES) {
+      try { return await work(); } finally { scope.accessReads.clear(); }
+    }
+    if (convertingAmountsOf(this, op.object).size === 0) return await work();
+    if (op.operation === 'insert') {
+      // An insert converts every amount of its rows, so the stored rows say
+      // which passed, unless a hook has moved a rate or a row since.
+      const ended = scope.conversionsEnded;
+      const result = await work();
+      if (ended === scope.conversionsEnded) for (const row of [result].flat()) if (row && typeof row === 'object') scope.rowConverted(op.object, row.id, row, row, op.context);
+      return result;
+    }
+    // An update converts for itself, from the row it is about to store, and
+    // says so (`engine-update.ts`). That stands only once the row is stored,
+    // and only if no hook on the way moved a rate or a row.
+    await settleEarly(this, scope, () => pendingConverts(this, scope));
+    // No usable id: the update selects its rows by a filter, so every proof ends.
+    const id = (op.data as { id?: unknown } | undefined)?.id;
+    const row = id ? convertedRowPrefix(op.object, id) : undefined;
+    endConversions(scope, row);
+    const ended = scope.conversionsEnded;
+    let stored = false;
+    try {
+      const result = await work();
+      stored = ended === scope.conversionsEnded;
+      return result;
+    } finally {
+      if (!stored) endConversions(scope, row);
+    }
   }
 
   /**

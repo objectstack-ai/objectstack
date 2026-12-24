@@ -60,6 +60,7 @@ import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from './validation/unit-code-membership.js';
 import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
+import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
 import type { EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels } from './formula-option-labels.js';
@@ -69,7 +70,7 @@ import type { staticReadonlyInsertSubject } from './validation/rule-validator.js
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
-import { linkBatchRows } from './hook-stored-row.js';
+import { linkBatchRows, storedAnswer } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
@@ -1388,6 +1389,18 @@ export class InsertFacet {
             }
           }
         }
+        // [ADR-0158 U7 R2] The write-time base quantity, at the home amount's
+        // point and for its reasons. A refused row is culled under partial
+        // mode. Free for an object declaring no `baseQuantity`.
+        await projectBaseQuantitiesOntoRows(
+          object, schemaForValidation, rows,
+          {
+            readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+            organizationOf: unitOrganizationOf,
+          },
+          (i, e) => { if (!partialMode) throw e; rowErrors[i] = e; },
+          (i) => rowErrors[i] !== undefined,
+        );
         // [#4977] A `parent`-scoped `requiredWhen` ("once the header is Sent,
         // every line must carry a description") is a SERVER guarantee, and the
         // insert is where a line is first written empty — so unlike the
@@ -1755,15 +1768,19 @@ export class InsertFacet {
           // {@link omitInternalFields} still runs on every find/findOne.
         }
 
+        // [#44539] The rows as stored: a hook above may have edited the ones the driver answered.
+        const storedRows = this.realtimeService || this.getSummaryDescriptors(object).length > 0
+          ? resultRows.map((row, k) => storedAnswer(afterContexts[k], row) as any)
+          : resultRows;
+
         // Roll-up: recompute parent summary fields that aggregate this object.
-        const summaryFailures = await this.recomputeSummaries(object, result, null, opCtx.context);
+        const summaryFailures = await this.recomputeSummaries(object, isBatch ? storedRows : storedRows[0], null, opCtx.context);
 
         // Publish one data.record.created DataEvent per written record (#4626).
         // A batch insert is N record events, not one event about N records —
         // `DataEvent.recordId` is per record.
         if (this.realtimeService) {
-          const createdRows: any[] = Array.isArray(result) ? result : [result];
-          for (const record of createdRows) {
+          for (const record of storedRows) {
             await this.publishDataEvent('created', object, {
               recordId: record?.id,
               after: record,

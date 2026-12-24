@@ -46,12 +46,18 @@
  * candidate list, never the truth it acts on. For each group the grant half
  * reads the current grants of its record ids and then the records themselves
  * (in that order: a write the hooks make between the two reads is then seen on
- * the record side, and the pass converges to it). It derives what those records
+ * the record side, and the pass converges to it). An organization's people are
+ * kept from page to page, and read again before a grant on an owed record is
+ * withdrawn from someone they do not name. It derives what those records
  * are owed now, and writes the difference: per organization, revokes before
  * grants. It then reads the records it wrote to once more and settles any
- * difference a concurrent write left. The revoke half's page of grants is such
- * a read already, so it reads the records after it; a level it lowered is
- * checked against its record once more, because lowering writes a grant and
+ * difference a concurrent write left. The service confirms every grant the pass
+ * wrote with a further run of its own (`rule-pass-second-reading.ts`), which
+ * reads the recipients again too. The revoke half's page of grants is such
+ * a read already, so it reads the records after it, and it lowers a level by a
+ * write that creates no row. A port with no such write
+ * ({@link DeclaredRuleReconcilePort.lower}) has a level it lowered checked
+ * against its record once more, because lowering then writes a grant and
  * could bring back one a hook had just revoked. A record that changed between the page
  * read and the fresh read, or that needed the second settling, is counted in
  * `changedDuringPass`; the backfill records no version for such a pass, so the
@@ -69,6 +75,12 @@
  * pages are read until an empty one, never until a short one (an `afterFind`
  * hook may drop rows from a page that is not the last).
  *
+ * ## Going on from a stopped pass
+ *
+ * With a place (`rule-pass-progress.ts`) the GRANT half starts after the last
+ * record a stopped pass settled, and says after each group how far it is, until
+ * an organization fails. The REVOKE half always reads every grant.
+ *
  * ## Failures
  *
  * - A failed READ (a page, a fresh read) ends the pass with that error and
@@ -83,7 +95,7 @@
  * object), and the caller keeps the per-projection pass for those.
  */
 
-import type { SharingRuleRow } from '@objectstack/spec/contracts';
+import type { ShareAccessLevel, SharingRuleRow } from '@objectstack/spec/contracts';
 import {
   NUMBER_COMPARAND_DOOR_LIST_OPERATORS,
   NUMBER_COMPARAND_DOOR_SCALAR_OPERATORS,
@@ -100,6 +112,7 @@ import {
 } from '@objectstack/spec/data';
 import { resolveTenantFieldName } from '@objectstack/objectql';
 import { normalizeStoredAccessLevel } from './access-level.js';
+import type { RulePassPlace } from './rule-pass-progress.js';
 import { accessLevelRank as rank } from './share-grant-row.js';
 
 /** Rows per page of every read. A page size, never a cap. */
@@ -148,12 +161,24 @@ export interface DeclaredRuleReconcilePort {
   expandRecipient(rule: SharingRuleRow): Promise<string[]>;
   /** Create or update one grant (an upsert on record, recipient and rule). */
   grant(rule: SharingRuleRow, recordId: string, recipientId: string): Promise<DeclaredRuleGrantOutcome>;
+  /**
+   * Write a lower level onto the stored grants `grantIds` names that still
+   * stand: the revoke half's write, which can only narrow. Unlike
+   * {@link grant} it writes no row that is not there. Optional: a
+   * port without it lowers through {@link grant}.
+   */
+  lower?(grantIds: readonly string[], level: ShareAccessLevel): Promise<void>;
   revoke(grantId: string): Promise<void>;
   warn(message: string, meta: Record<string, unknown>): void;
   /** A confirmed criteria refusal ({@link isConfirmedCriteriaRefusal}): the rule matches nothing, said once per rule. */
   reportCriteriaRefused?(rule: SharingRuleRow, err: unknown): void;
   /** Asked between pages and between organizations; `true` ends the pass with {@link DeclaredRuleReconcileStopped}. */
   shouldStop?(): boolean;
+  /**
+   * Where the grant half starts, and where it says how far it came
+   * (`rule-pass-progress.ts`). Absent: from the first record, and nowhere.
+   */
+  place?: RulePassPlace;
   /**
    * Rows per keyset page. Absent in production, which reads at
    * {@link DECLARED_RULE_RECONCILE_PAGE}; a test sets it so a fixture of a few
@@ -211,6 +236,14 @@ interface Current extends Desired {
   ids: string[];
   /** The widest level among them. */
   accessLevel: string;
+}
+
+/** One grant to write. */
+interface Write extends Desired {
+  /** Is it stored already? */
+  update: boolean;
+  /** Its rows, when all that is owed is a lower level on them ({@link DeclaredRuleReconcilePort.lower}). */
+  lowers?: readonly string[];
 }
 
 /** How many failed organizations the failure line names. */
@@ -673,24 +706,32 @@ class DeclaredRuleReadFailed extends Error {
   }
 }
 
+/**
+ * The tenant column of the object `projections` share, when one pass across
+ * their organizations applies: each is served in an organization, and the engine
+ * describes an object that has the column. `null` otherwise.
+ */
+export function tenantColumnAcross(
+  getSchema: DeclaredRuleReconcilePort['getSchema'],
+  projections: readonly SharingRuleRow[],
+): string | null {
+  if (projections.length === 0 || typeof getSchema !== 'function') return null;
+  if (projections.some((p) => typeof p.organization_id !== 'string' || p.organization_id === '')) return null;
+  const schema = getSchema(projections[0].object_name);
+  return (schema ? resolveTenantFieldName(schema) : null) || null;
+}
+
 export async function reconcileDeclaredRuleAcrossOrganizations(
   port: DeclaredRuleReconcilePort,
   projections: readonly SharingRuleRow[],
   options: { half?: DeclaredRuleReconcileHalf } = {},
 ): Promise<DeclaredRuleReconcileResult | null> {
   const half = options.half ?? 'both';
-  const first = projections[0];
-  if (!first) return null;
-  const byOrganization = new Map<string, SharingRuleRow>();
-  for (const projection of projections) {
-    const organization = projection.organization_id;
-    if (typeof organization !== 'string' || organization === '') return null;
-    byOrganization.set(organization, projection);
-  }
-  if (typeof port.getSchema !== 'function') return null;
-  const schema = port.getSchema(first.object_name);
-  const tenantColumn = schema ? resolveTenantFieldName(schema) : null;
+  const tenantColumn = tenantColumnAcross(port.getSchema, projections);
   if (!tenantColumn) return null;
+  const first = projections[0];
+  const byOrganization = new Map<string, SharingRuleRow>();
+  for (const projection of projections) byOrganization.set(String(projection.organization_id), projection);
 
   const failed = new Map<string, unknown>();
   const result: DeclaredRuleReconcileResult = {
@@ -790,9 +831,9 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
    * Write `revokes`, then `writes`, organization by organization; an error ends
    * that organization's work only. Answers the grants it wrote to.
    */
-  async function apply(revokes: readonly Current[], writes: ReadonlyArray<Desired & { update: boolean }>): Promise<Desired[]> {
+  async function apply(revokes: readonly Current[], writes: readonly Write[]): Promise<Desired[]> {
     const acted: Desired[] = [];
-    const work = new Map<string, { revokes: Current[]; writes: Array<Desired & { update: boolean }> }>();
+    const work = new Map<string, { revokes: Current[]; writes: Write[] }>();
     const workOf = (organization: string) => {
       let w = work.get(organization);
       if (!w) work.set(organization, (w = { revokes: [], writes: [] }));
@@ -811,6 +852,12 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
           acted.push(r);
         }
         for (const g of w.writes) {
+          if (g.lowers && port.lower) {
+            await port.lower(g.lowers, projection.access_level);
+            acted.push(g);
+            result.grantsUpdated += 1;
+            continue;
+          }
           const outcome = await port.grant(projection, g.recordId, g.recipientId);
           acted.push(g);
           if (outcome === 'granted') {
@@ -829,18 +876,41 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
   const isOwed = (owes: ReadonlyMap<string, Owed>, grant: Desired): boolean =>
     owes.get(recordKey(grant.organization, grant.recordId))?.recipients.has(grant.recipientId) ?? false;
 
-  /** Revoke or lower the grants among `rows` the rule no longer warrants. Answers the ones it lowered. */
+  /**
+   * What the records `ids`, on which the grants `current` stand, are owed now,
+   * and the rows read beside it. The people of an organization are read once and kept,
+   * so where they do not name the holder of a grant on a record that is owed,
+   * they are read again: a grant is withdrawn only on people read after it.
+   */
+  async function owedBeside(
+    current: readonly Current[],
+    ids: string[],
+  ): Promise<{ owes: Map<string, Owed>; rows: Record<string, unknown>[] }> {
+    const { owes, rows } = await owedNow(ids);
+    if (fieldRule) return { owes, rows };
+    const unnamed = new Set(current
+      .filter((have) => owes.has(recordKey(have.organization, have.recordId)) && !isOwed(owes, have))
+      .map((have) => have.organization));
+    if (unnamed.size === 0) return { owes, rows };
+    for (const organization of unnamed) expansions.delete(organization);
+    return { owes: await owed(rows), rows };
+  }
+
+  /**
+   * Revoke or lower the grants among `rows` the rule no longer warrants.
+   * Answers the ones it lowered through {@link DeclaredRuleReconcilePort.grant}.
+   */
   async function narrow(rows: readonly Record<string, unknown>[]): Promise<Desired[]> {
     const current = [...heldGrants(rows).values()];
     if (current.length === 0) return [];
-    const { owes } = await owedNow([...new Set(current.map((have) => have.recordId))]);
+    const { owes } = await owedBeside(current, [...new Set(current.map((have) => have.recordId))]);
     // An organization whose expansion just failed is owed an unknown set: `apply` skips it.
     const revokes = current.filter((have) => !isOwed(owes, have));
     const lowers = current
       .filter((have) => isOwed(owes, have) && rank(first.access_level) < rank(have.accessLevel))
-      .map((have) => ({ ...have, update: true }));
+      .map((have) => ({ ...have, update: true, lowers: have.ids }));
     await apply(revokes, lowers);
-    return lowers;
+    return port.lower ? [] : lowers;
   }
 
   async function revokeHalf(): Promise<void> {
@@ -871,9 +941,9 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     const current = heldGrants(await reading(
       'sys_record_share', readGroupGrants(port, grantScope, first.object_name, ids, pairs, GRANT_FIELDS),
     ));
-    const { owes, rows } = await owedNow(ids);
+    const { owes, rows } = await owedBeside([...current.values()], ids);
     const revokes = [...current.values()].filter((have) => !isOwed(owes, have));
-    const writes: Array<Desired & { update: boolean }> = [];
+    const writes: Write[] = [];
     for (const { organization, recordId, recipients } of owes.values()) {
       for (const recipientId of recipients) {
         const have = current.get(keyOf(organization, recordId, recipientId));
@@ -910,10 +980,21 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     return users.size + [...wide.values()].reduce((sum, size) => sum + size, 0);
   }
 
+  /**
+   * Every record up to `recordId` is settled. Not said any more once an
+   * organization failed: its records from there on are not settled, and the pass
+   * that goes on has to reach them.
+   */
+  async function settledThrough(recordId: string): Promise<void> {
+    if (failed.size === 0) await port.place?.settled(recordId, result.changedDuringPass);
+  }
+
   async function grantHalf(): Promise<void> {
-    // Every record the rule matches, page by page.
+    // Every record the rule matches, page by page, after the place a stopped pass reached.
+    const after = port.place?.after;
+    const filter = after === undefined ? sweepFilter : { $and: [sweepFilter, { id: { $gt: after } }] };
     try {
-      for await (const page of keysetPages(port, first.object_name, sweepFilter, recordFields)) {
+      for await (const page of keysetPages(port, first.object_name, filter, recordFields)) {
         const snapshot = new Map(page.map((row) => [String(row.id), signature(row)]));
         const owes = [...(await owed(page)).values()];
         result.expandedUsers += recipientsOnPage(owes);
@@ -923,7 +1004,11 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
           result.matchedRecords += fresh.length;
           const now = new Map(fresh.map((row) => [String(row.id), signature(row)]));
           for (const id of ids) if (now.get(id) !== snapshot.get(id)) result.changedDuringPass += 1;
+          await settledThrough(ids[ids.length - 1]!);
         }
+        // The records after the last group are owed to nobody.
+        const last = page[page.length - 1]?.id;
+        if (last != null && last !== '' && String(last) !== owes[owes.length - 1]?.recordId) await settledThrough(String(last));
       }
     } catch (err) {
       if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;

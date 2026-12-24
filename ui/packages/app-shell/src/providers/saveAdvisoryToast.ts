@@ -187,6 +187,7 @@ export function emitSaveAdvisories(
   if (ev.advisories.length === 0) return;
   if (heldBack(ev, t, sink)) return;
 
+  for (const watch of watches) if (watch.type === ev.type && watch.name === ev.name) watch.announced = true;
   if (listedBeforePublish(ev)) {
     sink.warning(advisoryTitle(ev, t), { duration: ADVISORY_TOAST_MS });
     return;
@@ -198,6 +199,35 @@ export function emitSaveAdvisories(
       duration: ADVISORY_TOAST_MS,
     },
   );
+}
+
+/** One item's save in flight, and whether its findings were toasted ({@link watchingAdvisories}). */
+interface AdvisoryWatch {
+  readonly type: string;
+  readonly name: string;
+  announced: boolean;
+}
+
+const watches = new Set<AdvisoryWatch>();
+
+/**
+ * Run the save of one item and say whether this module toasted findings for it
+ * (objectstack#42846). That toast says the save landed ("Published — …"), so an
+ * editor that says the same of a save without findings then stays silent: one
+ * toast per save.
+ */
+export async function watchingAdvisories<T>(
+  item: { readonly type: string; readonly name: string },
+  save: () => Promise<T>,
+): Promise<{ result: T; announced: boolean }> {
+  const watch: AdvisoryWatch = { type: item.type, name: item.name, announced: false };
+  watches.add(watch);
+  try {
+    const result = await save();
+    return { result, announced: watch.announced };
+  } finally {
+    watches.delete(watch);
+  }
 }
 
 /**
@@ -319,8 +349,9 @@ interface HeldAdvisories {
  */
 export interface HeldStep {
   /**
-   * Whether the rest of the save, once landed, makes `finding` untrue: it is
-   * then never announced. Every other finding is.
+   * Whether the rest of the save, once landed, makes `finding` untrue, or the
+   * screen that saves has said it already (Studio's sync wizard): it is then
+   * never announced. Every other finding is.
    */
   readonly resolves: (finding: MetadataSaveAdvisoryEvent['advisories'][number]) => boolean;
 }

@@ -43,6 +43,7 @@ const OWNED_OBJECTS = new Set([
   'sys_assignment_rule',
   'sys_assignment_cursor',
   'sys_sharing_rule_backfill',
+  'sys_sharing_rule_pass',
 ]);
 
 /**

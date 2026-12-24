@@ -203,9 +203,12 @@ describe('census: every client round trip in remote-transport.ts goes through th
       .map((text, i) => ({ line: i + 1, text }))
       .filter(({ line, text }) => (line - 1 < start || line - 1 > end) && call.test(text))
       .filter(({ text }) => !/^\s*(\*|\/\/)/.test(text));
-    expect(outside).toEqual([]);
+    // [#44244] Opening the stream of a short transaction sends nothing; its requests are counted by the stream
+    // (`remote-unit-driver.test.ts` compares the count with the requests sent).
+    expect(outside.map(({ text }) => text.trim())).toEqual([`const stream = await client.transaction('write');`]);
 
+    // One call per helper: with and without a collector take the same path (`timed`).
     const inside = lines.slice(start, end).filter((t) => call.test(t));
-    expect(inside).toHaveLength(4);
+    expect(inside).toHaveLength(2);
   });
 });

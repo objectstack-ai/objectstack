@@ -607,6 +607,52 @@ describe('ReportChartSchema', () => {
 });
 
 /**
+ * `hideZeroRows` (objectstack#44467): a report leaves out the rows whose every
+ * number is 0. A switch on the report and on a joined report's block, off by
+ * being absent, and refused where it could not mean anything.
+ */
+describe('hideZeroRows', () => {
+  const STOCK = {
+    name: 'stock', label: 'Stock', type: 'summary', dataset: 'moves', rows: ['item'], values: ['on_hand'],
+  } as const;
+  const BLOCK = { name: 'east', type: 'summary', dataset: 'moves', rows: ['item'], values: ['on_hand'] } as const;
+  const issuesOf = (doc: unknown) =>
+    (ReportSchema.safeParse(doc).error?.issues ?? []).map((i) => ({ code: i.code, path: i.path.join('.'), message: i.message }));
+
+  it('is a boolean on a report and on a block, and absent stays absent', () => {
+    expect('hideZeroRows' in ReportSchema.parse(STOCK)).toBe(false);
+    expect(ReportSchema.parse({ ...STOCK, hideZeroRows: true }).hideZeroRows).toBe(true);
+    expect(issuesOf({ ...STOCK, hideZeroRows: 'yes' }).map((i) => i.path)).toEqual(['hideZeroRows']);
+    const joined = ReportSchema.parse({ name: 'stock_by_site', label: 'Stock by site', type: 'joined', blocks: [{ ...BLOCK, hideZeroRows: true }] });
+    expect(joined.blocks![0].hideZeroRows).toBe(true);
+  });
+
+  it('beside `chart.showEmptyGroups` it is refused, once, with both ways out', () => {
+    const chart = { type: 'bar', xAxis: 'item', yAxis: 'on_hand' } as const;
+    const both = issuesOf({ ...STOCK, hideZeroRows: true, chart: { ...chart, showEmptyGroups: true } });
+    expect(both).toHaveLength(1);
+    expect(both[0]).toMatchObject({ code: 'custom', path: 'hideZeroRows' });
+    expect(both[0].message).toContain('delete `chart.showEmptyGroups`');
+    expect(both[0].message).toContain('or delete `hideZeroRows`');
+    // Either alone parses, and so does either written as off.
+    for (const doc of [
+      { ...STOCK, hideZeroRows: true, chart },
+      { ...STOCK, hideZeroRows: true, chart: { ...chart, showEmptyGroups: false } },
+      { ...STOCK, hideZeroRows: false, chart: { ...chart, showEmptyGroups: true } },
+    ]) expect(issuesOf(doc)).toEqual([]);
+  });
+
+  it('on a joined container it is refused toward `blocks[]`; `false` says what the container does anyway', () => {
+    const joined = { name: 'stock_by_site', label: 'Stock by site', type: 'joined', blocks: [BLOCK] };
+    expect(issuesOf({ ...joined, hideZeroRows: true })).toEqual([{
+      code: 'custom', path: 'hideZeroRows',
+      message: 'a `joined` report leaves out zero rows per block — move `hideZeroRows` onto `blocks[]`.',
+    }]);
+    expect(issuesOf({ ...joined, hideZeroRows: false })).toEqual([]);
+  });
+});
+
+/**
  * A `chart.seriesBy` split that cannot split is refused at authoring time, on
  * the report, at `chart.seriesBy` — not drawn as a refusal panel on the page.
  * Two arms: a single-series `type` (the dashboard's `SINGLE_SERIES_CHART_TYPES`,

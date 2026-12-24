@@ -77,7 +77,7 @@ listed, with no diagnostic. (`['']` failed the other way — an object name
 nothing matches, a hook that could never fire.) All three are now a parse
 error naming the two spellings that work. A wildcard hook stays entirely
 legitimate; it just has to be **spelled** `'*'`, so it is a choice a reviewer
-sees in the diff rather than a default someone fell into ([#4001](https://github.com/objectstack-ai/objectstack/issues/4001)).
+sees in the diff rather than a default someone fell into.
 </Callout>
 
 ### Wildcard hooks earn a higher review bar
@@ -130,7 +130,7 @@ A declarative hook can carry a CEL `condition`, evaluated **before** the handler
 the hook fires only when it is true. Three things about it changed in protocol 17,
 and the first is breaking.
 
-**An unevaluable condition aborts the operation (#4775).** A condition the platform
+**An unevaluable condition aborts the operation.** A condition the platform
 could not work out used to emit a `logger.warn` and `return false` — the hook simply
 did not fire. "The condition said no" and "the platform could not evaluate the
 condition" carry *opposite* risks depending on the hook: swallowed into a `before*`
@@ -142,7 +142,7 @@ find out they were never enforcing anything. Over the API the refused write answ
 never the condition's source — the same status a validation rule that cannot be
 evaluated answers.
 
-**The condition reads the record, not the payload (#4770).** It used to evaluate
+**The condition reads the record, not the payload.** It used to evaluate
 against `ctx.input.data` — only the fields the current write happened to carry — so
 `condition: "record.done == true"` did **not** run on the most ordinary updates there
 are (change the status, change the assignee), because `done` was not in the payload.
@@ -151,7 +151,7 @@ write's data, total over the object's declared fields (`null` for a declared fie
 neither), with the payload winning for the fields it carries. Undeclared or typo'd
 keys stay unresolvable — `record.stauts` is an error, not a silent `false`.
 
-**`previous` is bound, so a condition can express a transition (#4784).** The scope
+**`previous` is bound, so a condition can express a transition.** The scope
 was a single `{ record }` root, which made the published `previous` form
 (`previous.status != 'escalated' && record.status == 'escalated'`, and the legacy
 `OLD.x` / `ISCHANGED(x)` mappings) abort with `No such key: previous`. It is now
@@ -205,6 +205,29 @@ object that declares neither they are refused as unknown fields.
 Decide in the hook body instead, which reads the request (`ctx.input`) and the reader
 (`ctx.user`), or move the read event into a hook of its own and keep the condition on
 the write events.
+
+**Guard every optional step of the request with its own `has(...)`.** Every read sets
+`record.ast` and `record.ast.object`. Every other member of `record.ast` (`where`,
+`fields`, `limit` and the rest), `record.options` itself and anything nested in either
+is absent, not `null`, on a read that did not set it; a read made with no options has
+no `record.options` at all. Reading an absent member faults and rejects the read, and a
+`!= null` test reads it too, so it does not help. `has(...)` proves the last step it
+names and no step before it. `os validate`, `os build` and the publish gate refuse a
+condition that reads an optional step with no `has(...)` for it:
+
+```ts
+// Refused: `limit` is absent on a read that set no limit, and `!= null` reads it
+condition: P`record.ast.limit != null && record.ast.limit > 1000`
+// Refused: nothing proves `record.options` is there
+condition: P`has(record.options.limit) && record.options.limit > 1000`
+
+// Accepted: one `has(...)` for each optional step
+condition: P`has(record.ast.limit) && record.ast.limit > 1000`
+condition: P`has(record.options) && has(record.options.limit) && record.options.limit > 1000`
+```
+
+A guarded condition is `false` on a read that left the member out, so the hook is
+skipped there. To run it on those reads too, write `!has(record.ast.limit) || …`.
 
 ## Elevation — `runAs`
 
@@ -270,8 +293,7 @@ handler: async (ctx) => {
 
 This applies to every read of these names through `ctx.input` — direct
 access, `Object.keys`/`for-in`, spread, and `Object.entries` all agree on the
-envelope's value for a reserved name (`packages/objectql/src/hook-wrappers.ts`,
-#12601).
+envelope's value for a reserved name.
 </Callout>
 
 <Callout type="warn" title="A symbol key is refused, not stored">
@@ -289,8 +311,7 @@ handler: async (ctx) => {
 
 This most often happens by accident — spreading an object that carries a
 symbol-keyed cache entry onto the payload. Use a string key, or keep the value
-off the payload entirely if it is not meant to be stored (`packages/objectql/src/hook-wrappers.ts`,
-#12603).
+off the payload entirely if it is not meant to be stored.
 </Callout>
 
 ```typescript
@@ -347,6 +368,13 @@ export const OpportunityAfterUpdate: Hook = {
   },
 };
 ```
+
+An after hook may also change what the write returns, by changing `ctx.result`:
+the later hooks read it and the caller receives it. The stored record stays as
+written, and the platform's own steps after the write, such as the parent's
+roll-up totals and the [realtime event](/docs/protocol/kernel/realtime-protocol),
+work from that stored record. To change what is stored, set the field in a before
+hook.
 
 ## After hooks run inside the unit of work
 
@@ -424,7 +452,7 @@ condition before writing, or make that write from an `after*` hook with
 `async: true`.
 
 <Callout type="info">
-For a blocking hook this is a deliberate, ruled semantics ([#7477](https://github.com/objectstack-ai/objectstack/issues/7477)),
+For a blocking hook this is a deliberate, ruled semantics,
 not an implementation detail awaiting a fix. Deferring a blocking `after*` to
 commit time would move its own `ctx.api` writes *outside* the transaction the
 write ran in, which is a worse guarantee than the one documented here. An

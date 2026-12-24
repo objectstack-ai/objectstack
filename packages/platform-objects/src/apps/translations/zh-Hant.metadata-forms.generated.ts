@@ -1768,8 +1768,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         description: "頁面區塊與元件"
       },
       interface: {
-        label: "Interface（清單頁）",
-        description: "Interface 模式（對標 Airtable）：頁面直接定義自己的資料展現面——欄、篩選、視覺化與工具列——不再繼承獨立檢視。"
+        label: "介面（清單頁）",
+        description: "介面模式：頁面直接定義自己的資料展現面——欄、篩選、視覺化與工具列——不再繼承獨立檢視。"
       },
       advanced: {
         label: "進階設定",
@@ -1791,7 +1791,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       type: {
         label: "類型",
-        helpText: "頁面種類。\"List / Interface\" 把來源檢視繫結為經過編排的介面——它的展現形式（grid / kanban / calendar / …）是在 Interface 中設定的視覺化，不是頁面類型。",
+        helpText: "頁面種類。「清單 / 介面頁」把來源檢視繫結為經過編排的介面——它的展現形式（表格 / 看板 / 日曆 / …）是在「介面」分區中設定的視覺化，不是頁面類型。",
         options: {
           list: "清單 / 介面頁",
           record: "記錄頁",
@@ -1851,7 +1851,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "元件"
       },
       interfaceConfig: {
-        label: "Interface 設定",
+        label: "介面設定",
         helpText: "頁面本身就是檢視：source 選擇物件，columns/filterBy 直接在這裡定義；appearance.allowedVisualizations 限定可用的呈現器（只有一項即鎖定）；userActions 控制工具列開關。"
       },
       "interfaceConfig.source": {
@@ -1886,7 +1886,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "interfaceConfig.appearance": {
         label: "外觀",
-        helpText: "允許的視覺化（Grid / Kanban / Calendar / …）與描述是否顯示"
+        helpText: "允許的視覺化（表格 / 看板 / 日曆 / …）與描述是否顯示"
       },
       "interfaceConfig.userFilters": {
         label: "使用者篩選器",
@@ -2038,6 +2038,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "widgets.description": {
         label: "描述"
+      },
+      "widgets.emptyState": {
+        label: "空狀態",
+        helpText: "清單或圖表沒有資料列時顯示的內容：標題、說明、圖示和一個連結。留空則顯示標準文字。只顯示一個數字的元件不支援此項。"
       },
       "widgets.type": {
         label: "視覺化類型"
@@ -2552,8 +2556,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "除非已安裝此服務，否則隱藏此項。"
       },
       defaultAgent: {
-        label: "預設 AI 代理",
-        helpText: "環境助手使用的平台 AI 代理（預設 'ask'；創作類介面用 'build'）"
+        label: "預設 AI 智慧體",
+        helpText: "環境助手使用的平台 AI 智慧體（預設 'ask'；創作類介面用 'build'）"
       },
       branding: {
         label: "品牌",
@@ -2787,7 +2791,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       description: {
         label: "描述",
-        helpText: "顯示在此動作參數對話方塊標題下方的說明文字。對於會收集參數的動作，確認問題應寫在這裡而不是 confirmText 中——一個對話方塊，而不是兩個。它不是 ai.description，後者是 AI 代理讀取的文字。"
+        helpText: "顯示在此動作參數對話方塊標題下方的說明文字。對於會收集參數的動作，確認問題應寫在這裡而不是 confirmText 中——一個對話方塊，而不是兩個。它不是 ai.description，後者是 AI 智慧體讀取的文字。"
       },
       submitText: {
         label: "提交按鈕文字",
@@ -2879,7 +2883,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       ai: {
         label: "AI 暴露",
-        helpText: "AI 暴露（需顯式開啟）：設定 ai.exposed=true 並填寫 ai.description（≥40 個字元），此動作即可被代理呼叫。"
+        helpText: "AI 暴露（需顯式開啟）：設定 ai.exposed=true 並填寫 ai.description（≥40 個字元），此動作即可被智慧體呼叫。"
       },
       recordIdParam: {
         label: "記錄 ID 參數",
@@ -2969,6 +2973,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           desc: "降序"
         }
       },
+      hideZeroRows: {
+        label: "不列全為 0 的行",
+        helpText: "一行裡所有數字都是 0 時不列出這一行，合計不變"
+      },
       drilldown: {
         label: "下鑽",
         helpText: "點選聚合後的列/儲存格，開啟其底層記錄"
@@ -3007,6 +3015,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideZeroRows": {
+        label: "不列全為 0 的行",
+        helpText: "此分塊的一行裡所有數字都是 0 時不列出這一行，合計不變"
       },
       runtimeFilter: {
         label: "執行時篩選",
@@ -3701,11 +3713,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     }
   },
   agent: {
-    label: "AI 代理",
+    label: "AI 智慧體",
     sections: {
       identity: {
         label: "身分資訊",
-        description: "使用者如何識別與呼叫該代理"
+        description: "使用者如何識別與呼叫該智慧體"
       },
       ai_configuration: {
         label: "AI 設定",
@@ -3713,33 +3725,33 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       capabilities: {
         label: "能力設定",
-        description: "代理可使用的技能與知識來源"
+        description: "智慧體可使用的技能與知識來源"
       },
       write_back: {
         label: "Write-back",
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "背景觸發",
+        description: "回寫物件的記錄新增或修改時，智慧體在背景自動執行。"
       },
       access: {
         label: "安全",
-        description: "代理每次執行時套用的防護措施與內容策略。"
+        description: "智慧體每次執行時套用的防護措施與內容策略。"
       }
     },
     fields: {
-      name: {
-        label: "名稱",
-        helpText: "唯一識別碼（snake_case）"
-      },
       label: {
         label: "顯示名稱",
         helpText: "顯示名稱（如：「銷售助手」）"
       },
+      name: {
+        label: "名稱",
+        helpText: "唯一識別碼（snake_case）"
+      },
       role: {
         label: "人設角色",
-        helpText: "代理人設（如：「客戶支援專家」）"
+        helpText: "智慧體人設（如：「客戶支援專家」）"
       },
       description: {
         label: "Description",
@@ -3751,11 +3763,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       active: {
         label: "啟用",
-        helpText: "啟用或停用此代理"
+        helpText: "啟用或停用此智慧體"
       },
       instructions: {
         label: "指令",
-        helpText: "系統提示詞——告訴代理如何行動與可以做什麼",
+        helpText: "系統提示詞——告訴智慧體如何行動與可以做什麼",
         placeholder: "例如：你負責分揀新的客服工單。閱讀每張工單，設定優先順序，並為接手的人寫一段簡短摘要。"
       },
       model: {
@@ -3764,7 +3776,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       planning: {
         label: "規劃",
-        helpText: "自主推理設定：防止失控迴圈的保險絲，按模型呼叫次數計（一次模型呼叫加上它發起的一批工具呼叫），達到後代理停止（1–1000，預設 10）。"
+        helpText: "自主推理設定：防止失控迴圈的保險絲，按模型呼叫次數計（一次模型呼叫加上它發起的一批工具呼叫），達到後智慧體停止（1–1000，預設 10）。"
       },
       memory: {
         label: "記憶",
@@ -3772,11 +3784,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       structuredOutput: {
         label: "結構化輸出",
-        helpText: "代理最終回答的輸出契約：JSON 格式、用於驗證回答的 JSON Schema、重試、回退格式與轉換步驟。由雲端 AI 執行時強制執行。"
+        helpText: "智慧體最終回答的輸出契約：JSON 格式、用於驗證回答的 JSON Schema、重試、回退格式與轉換步驟。由雲端 AI 執行時強制執行。"
       },
       skills: {
         label: "技能",
-        helpText: "這個 AI 代理使用的技能。只列出它所在應用能用的技能；標出原因的技能會讓它執行失敗。工具來自所關聯的技能；知識依據在指令中描述。"
+        helpText: "這個 AI 智慧體使用的技能。只列出它所在應用能用的技能；標出原因的技能會讓它執行失敗。工具來自所關聯的技能；知識依據在指令中描述。"
       },
       webSearch: {
         label: "Web Search",
@@ -3807,8 +3819,21 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "觸發器",
+        helpText: "智慧體何時在背景執行。需要先設定回寫目標。只改了回寫欄位的編輯不會觸發執行。僅在部署提供背景執行服務時生效。"
+      },
+      "trigger.on": {
+        label: "執行時機",
+        helpText: "回寫物件的記錄發生哪種變化時開始執行。",
+        options: {
+          create: "新增記錄時",
+          update: "修改記錄時",
+          write: "新增或修改記錄時"
+        }
+      },
+      "trigger.condition": {
+        label: "條件",
+        helpText: "可選。一個 CEL 運算式，成立時才開始執行：record 是儲存後的記錄，previous 是修改前的記錄（如：record.status == 'open'）。留空表示每次這樣的變化都執行。"
       },
       guardrails: {
         label: "護欄",
@@ -3904,8 +3929,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "啟用或停用此技能"
       },
       surface: {
-        label: "繫結 AI 代理介面",
-        helpText: "哪個 AI 代理可以使用此技能：Ask 在對話中回答問題，Build 建置和修改應用，也可以選「兩者」。預設為 Ask。",
+        label: "繫結 AI 智慧體介面",
+        helpText: "哪個 AI 智慧體可以使用此技能：Ask 在對話中回答問題，Build 建置和修改應用，也可以選「兩者」。預設為 Ask。",
         options: {
           ask: "Ask（對話介面）",
           build: "Build（創作介面）",

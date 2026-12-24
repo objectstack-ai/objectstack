@@ -82,17 +82,25 @@ Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |
 |:--|:--|
-| **Business unit** (`sys_business_unit`) | The hierarchy. Drives visibility depth (`unit`, `unit_and_below`; enforced by the enterprise edition, owner-only on the open edition) and delegated-admin boundaries |
+| **Business unit** (`sys_business_unit`) | The hierarchy. Drives visibility depth (`unit`, `unit_and_below`; enforced by the enterprise edition, owner-only on the Community edition) and delegated-admin boundaries |
 | **Team** (`sys_team`) | Flat collaboration group. Teams *receive* sharing; they never carry capability |
 | **Organization** (`sys_organization`) | The tenant itself — your company's account, not a node inside it |
 
 **Switching a unit off.** A unit with **Active** off gives its own people
 nothing: neither its records nor those of a unit below it, whether they are in it
-by a membership or by a position held there. People above it whose visibility
-depth reaches down still see the records of its members and of the units below it.
+by a membership or by a position held there. What ends is reach to records through
+the unit. A position held there keeps its permission sets, and its holders can
+still do what those allow until the assignment ends. To end that too, set
+**Valid Until** on the assignment or remove it. People above the unit whose
+visibility depth reaches down still see the records of its members and of the
+units below it.
 As everywhere, that depth is answered by the enterprise edition's hierarchy
-resolver; on the open edition it stays owner-only. The unit's own **Effective From** and
-**Effective To** say when it existed and decide nothing.
+resolver; on the Community edition it stays owner-only. A delegated administrator gives
+nothing in it or through it to the units below, and can still remove what was
+given there
+([details](/docs/permissions/delegated-administration#a-unit-that-is-switched-off)).
+The unit's own **Effective From** and **Effective To** say when it existed and
+decide nothing.
 
 Keep the tree shallow and honest to your real structure; you'll revisit it
 only on reorgs. Why the tree matters:
@@ -115,7 +123,7 @@ lockout early, at both the password and two-factor stages), **Set Password**
 (also mints one-time temporary passwords),
 and **Impersonate User** (see [Step 4](#step-4--verify)). *(Rough edge today:
 users' own self-service password recovery depends on a configured email or
-SMS delivery service — wiring tracked in cloud#580. Until then, admin **Set
+SMS delivery service. Until one is configured, admin **Set
 Password** is the reliable fallback.)*
 
 Placing a person in the org tree is a separate record: a **Business Unit

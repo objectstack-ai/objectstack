@@ -119,6 +119,12 @@ describe.each<Face>(['grid', 'detail', 'form'])('the %s face', (face) => {
     await waitFor(() => expect(faceText()).toBe('1.50 gram'));
   });
 
+  it('hints no unit code: the reader has only ever seen the label (objectstack#44685)', async () => {
+    draw(face, FIXED_QTY, 3, { organization_id: 'org_a' }, unitSource());
+    await waitFor(() => expect(faceText()).toBe('3 kilogram'));
+    expect(screen.getByTestId('face').querySelector('[title]')).toBeNull();
+  });
+
   it('draws a bare number when the row names no unit', async () => {
     draw(face, RECORD_QTY, 7, { unit_code: '', organization_id: 'org_a' }, unitSource());
     expect(faceText()).toBe('7');

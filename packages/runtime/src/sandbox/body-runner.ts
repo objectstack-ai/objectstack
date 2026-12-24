@@ -76,7 +76,14 @@ import {
   storedMetadataBodySubjectRecordRefusal,
   storedMetadataFamilyTableList,
 } from '../stored-metadata-body-boundary.js';
-import { readAgentChain, resolveLocalizationContext } from '@objectstack/core';
+import {
+  appAutomationOwnerOf,
+  readAgentChain,
+  resolveLocalizationContext,
+  shippedByPackage,
+  withAppAutomationOwner,
+  type AppAutomationOwner,
+} from '@objectstack/core';
 import { mapDataError } from '@objectstack/types';
 import {
   inProcessHostSurface,
@@ -85,10 +92,12 @@ import {
   resolveInProcessHookRefusal,
   type HookRefusalI18nSource,
 } from './hook-refusal-catalogue.js';
+import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
-import { deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
+import { jobExecutionContext } from '../job-execution-context.js';
+import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
 
 interface FactoryOptions {
   ql: any;
@@ -556,8 +565,13 @@ function withoutZoneWait<T>(engineCtx: any, run: () => T): T {
  * nothing for it: one refused action is one line. A relayed FAULT is still
  * logged at both catches, as before.
  */
-function logBodyThrow(opts: FactoryOptions, origin: { kind: 'hook' | 'action'; name: string }, err: any): void {
-  const subject = { appId: opts.appId, [origin.kind]: origin.name };
+function logBodyThrow(
+  opts: FactoryOptions,
+  origin: { kind: 'hook' | 'action'; name: string },
+  err: any,
+  position: ReturnType<typeof bodyErrorPositionFields>,
+): void {
+  const subject = { appId: opts.appId, [origin.kind]: origin.name, ...position };
   const { status } = mapDataError(err);
   if (status >= 500) {
     opts.logger?.error?.(`[BodyRunner] sandboxed ${origin.kind} threw`, err, subject);
@@ -676,7 +690,8 @@ export function hookBodyRunnerFactory(
         // locale, or refused loudly when the catalogue cannot answer it.
         // Everything else leaves exactly as thrown.
         const answered = resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger });
-        logBodyThrow(opts, { kind: 'hook', name: hook.name }, answered);
+        const origin = { kind: 'hook', name: hook.name } as const;
+        logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
@@ -763,6 +778,9 @@ export function actionBodyRunnerFactory(
       return undefined;
     }
     const body = parsed.data;
+    // Whose body this is: the package whose bundle this runner binds, else what
+    // the server stamped on the stored action as it read its row.
+    const owner = opts.originPackageId ? shippedByPackage(opts.originPackageId) : appAutomationOwnerOf(action);
 
     return async function boundActionHandler(actionCtx: any): Promise<unknown> {
       // [#21594] A body is handed nothing of the stored-metadata family: an
@@ -774,6 +792,7 @@ export function actionBodyRunnerFactory(
       const sandboxCtx = buildActionSandboxContext(
         actionCtx,
         opts.ql,
+        owner,
         buildBodyLogSurface(opts, { kind: 'action', name: action.name }),
         // [#34374 PR2] The action's declared texts, in the organization's
         // language — the hook body's `ctx.text`, built by the same core — for
@@ -812,10 +831,29 @@ export function actionBodyRunnerFactory(
         // declared entry in the caller's locale, or refused loudly when the
         // catalogue cannot answer it. Everything else leaves as thrown.
         const answered = resolveActionRefusal(action, err, actionCtx, { i18n: opts.i18n, logger: opts.logger });
-        logBodyThrow(opts, { kind: 'action', name: action.name }, answered);
+        const origin = { kind: 'action', name: action.name } as const;
+        logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
+  };
+}
+
+/**
+ * What an action body's `ctx.api` is built from, with `owner` as the owner of
+ * what the body writes: the api the door brought, and the envelope one is
+ * built from where it brought none. Either may carry the caller's owner, as
+ * when a flow of one package calls another package's action
+ * (`app-automation-owner.ts`, `@objectstack/core`).
+ */
+function apiSourceOfBody(actionCtx: any, owner: AppAutomationOwner | undefined): { api?: unknown; executionContext?: unknown } {
+  const { api, executionContext } = actionCtx ?? {};
+  return {
+    api: apiOfBodyOwner(api, owner),
+    executionContext:
+      executionContext && typeof executionContext === 'object'
+        ? withAppAutomationOwner(executionContext, owner)
+        : executionContext,
   };
 }
 
@@ -915,7 +953,9 @@ export function judgeJobBody(raw: unknown): JobBodyJudgement {
  * so a tenant-scoped write carries that organization the way a session write
  * does, and is no longer refused under the `group` / `isolated` postures for
  * want of one (ruling Q2-O1 on the connector-sync card). With none it stays
- * `{ isSystem: true }`.
+ * `{ isSystem: true }`. Either way the envelope carries the `'job'` provenance
+ * mark ({@link jobExecutionContext}): a scheduled job follows the same write
+ * rules as the app's other code.
  *
  * ## The time limit
  *
@@ -962,6 +1002,7 @@ export function jobBodyRunnerFactory(
         opts.ql,
         buildBodyLogSurface(opts, { kind: 'job', name: job.name }),
         job.organization,
+        shippedByPackage(opts.originPackageId),
       );
       installBodyDoors(sandboxCtx, opts, { kind: 'job', name: job.name }, jobDoorCaller(job.organization));
       // [#44366] The zone of the organization the job acts in.
@@ -977,6 +1018,7 @@ export function jobBodyRunnerFactory(
         opts.logger?.error?.('[BodyRunner] sandboxed job threw', err, {
           appId: opts.appId,
           job: job.name,
+          ...bodyErrorPositionFields(err, { kind: 'job', name: job.name }, body.source),
         });
         throw err;
       }
@@ -1752,6 +1794,7 @@ function declaredStringMarks<K extends string, S extends Record<string, unknown>
 function buildActionSandboxContext(
   actionCtx: any,
   ql: any,
+  owner: AppAutomationOwner | undefined,
   log: ScriptContext['log'],
   text?: ScriptContext['text'],
 ): ScriptContext {
@@ -1794,7 +1837,7 @@ function buildActionSandboxContext(
     // (`../action-execution.ts`, `../domains/actions.ts`) write it, and only
     // in its declared shape — absent, never `false`, when nothing was refused.
     ...(actionCtx?.recordLoadDenied === true ? { recordLoadDenied: true } : {}),
-    api: buildSandboxApi(actionCtx, ql, 'action body'),
+    api: buildSandboxApi(apiSourceOfBody(actionCtx, owner), ql, 'action body'),
     // [#7448] Same removal as the hook face: neither action-context assembly
     // site (`../domains/actions.ts`, `../action-execution.ts`) writes `logger`.
     log,
@@ -1810,11 +1853,12 @@ function buildActionSandboxContext(
  * the surface `JobSchema.body` declares — and no input, caller or record.
  *
  * `ctx.api` is served through {@link buildSandboxApi} like every body's, under
- * a fresh `{ isSystem: true }` envelope. A job has no caller to spread first
+ * the job's own system envelope ({@link jobExecutionContext}, the builder the
+ * `handler` and `pull` forms run as too). A job has no caller to spread first
  * (an action body spreads its caller's, `buildActionExecutionContext`), and the
  * system envelope is what an action body with no caller gets, what a hook
- * body's engine api falls back to, and what a `handler` job's in-process `ql`
- * amounts to. Identity-less instead would be #3914's posture: plugin-sharing
+ * body's engine api falls back to, and what a `handler` job is handed as its
+ * `executionContext`. Identity-less instead would be #3914's posture: plugin-sharing
  * refuses an owner-scoped write that has neither a `userId` to own it nor
  * `isSystem` to bypass. Fresh per run, never a shared constant, because an
  * execution envelope is a value the engine may extend (a transaction joins it).
@@ -1822,13 +1866,17 @@ function buildActionSandboxContext(
  * `organization` — the job's declared one, which the binder resolved — joins
  * the envelope as `tenantId`, the field the tenancy guard reads
  * (`resolveSystemWriteOrganization`'s remedy: "pass it on the execution
- * context"). Absent, no `tenantId` key is written at all.
+ * context").
  */
-function buildJobSandboxContext(ql: any, log: ScriptContext['log'], organization?: string): ScriptContext {
-  const executionContext = organization ? { isSystem: true, tenantId: organization } : { isSystem: true };
+function buildJobSandboxContext(
+  ql: any,
+  log: ScriptContext['log'],
+  organization: string | undefined,
+  owner: AppAutomationOwner | undefined,
+): ScriptContext {
   return {
     input: undefined,
-    api: buildSandboxApi({ executionContext }, ql, 'job body'),
+    api: buildSandboxApi({ executionContext: jobExecutionContext(organization, owner) }, ql, 'job body'),
     log,
     crypto: globalThis.crypto,
   };

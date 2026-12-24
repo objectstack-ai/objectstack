@@ -128,6 +128,7 @@ const zh = {
       validating: '校验中…',
       validatePassed: '全部 {{ok}} 行均有效。',
       validateFailed: '{{ok}} 条有效，{{errors}} 条有错误。',
+      validateAppMayFill: '这些空白字段可能由应用在保存时补上：{{fields}}。保存时仍为空的行不会导入。',
       errorCount: '{{count}} 个错误',
       errorCount_one: '{{count}} 个错误',
       errorCount_other: '{{count}} 个错误',

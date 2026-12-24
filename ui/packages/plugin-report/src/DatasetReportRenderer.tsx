@@ -43,6 +43,11 @@
  * the field's declared `currency` (`Intl` symbol) + numeral `format`, never
  * the raw field name or a misleading "$".
  *
+ * On a phone (below 768px) the same cells are drawn by `reportPhoneLines.tsx`:
+ * the flat and grouped table as lines whose measures are never cut, the matrix
+ * with its names kept in place. The tables here are then what is printed
+ * (objectstack#44687).
+ *
  * Ordering (framework#3916): a report's `order` — a list of `{ by, direction }`
  * keys, most significant first — is lowered onto the dataset selection, so the
  * SERVER orders the whole grid (after measure-scoped filters merge and derived
@@ -148,12 +153,14 @@ import {
   type DatasetDrillRange,
 } from '@object-ui/core';
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useDisplayLocale, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
+import { useIsViewportBelow } from '@object-ui/components';
 import { useDataInvalidation, classifyLoadError } from '@object-ui/react';
 import { mergeFilters } from './mergeFilters';
-import { chartDrawsEmptyGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
+import { chartDrawsEmptyGroups, chartJoinsGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
 import { useDatasetDimensionMeta, type DatasetDimensionMeta } from './useDatasetDimensionLabels';
 import { useSourceFieldHeaders, withSourceFieldHeaders } from './sourceFieldHeaders';
+import { REPORT_PHONE_WIDTH, ReportPhoneFrame, ReportPhoneLines, ReportPhoneMatrix } from './reportPhoneLines';
 import {
   ReportExportControl,
   ReportTableSnapshotContext,
@@ -276,6 +283,12 @@ interface DatasetReportLike {
    * container.
    */
   order?: Array<{ by?: unknown; direction?: unknown }>;
+  /**
+   * Leave out the rows whose every number is 0 (`ReportSchema.hideZeroRows`).
+   * Per block on a `joined` report. Judged by the server, which leaves the rows
+   * out of the answer: nothing here looks at a number.
+   */
+  hideZeroRows?: boolean;
   /** Click-through to underlying records (default true). */
   drilldown?: boolean;
   /** Embedded chart visualization (ADR-0021): type + xAxis/yAxis over the dataset. */
@@ -733,6 +746,8 @@ function useDatasetRows(
   order?: SelectionOrder,
   timeWindow?: ReportTimeWindow,
   compareTo?: ReportCompareTo,
+  /** The dimensions that make one drawn row, when the report leaves its zero rows out. */
+  hideZeroRowsBy?: readonly string[],
 ) {
   const [state, setState] = React.useState<{
     status: 'idle' | 'loading' | 'ok' | 'error';
@@ -773,8 +788,12 @@ function useDatasetRows(
   const windowKey = JSON.stringify(timeWindow ?? null);
   // Turning the comparison on or off is another selection too.
   const compareKey = JSON.stringify(compareTo ?? null);
+  // So does leaving the zero rows out. A selection with no dimension is one
+  // number, which has no row to leave out.
+  const zeroRowsBy = hideZeroRowsBy && hideZeroRowsBy.length > 0 ? [...hideZeroRowsBy] : undefined;
+  const zeroRowsKey = JSON.stringify(zeroRowsBy ?? null);
   const packageId = React.useContext(ReportPackageContext);
-  const signature = `${packageId ?? ''}|${dataset}|${dimensions.join(',')}|${measures.join(',')}|${rfKey}|${totalsKey}|${orderKey}|${windowKey}|${compareKey}`;
+  const signature = `${packageId ?? ''}|${dataset}|${dimensions.join(',')}|${measures.join(',')}|${rfKey}|${totalsKey}|${orderKey}|${windowKey}|${compareKey}|${zeroRowsKey}`;
 
   // objectui#10814 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10623 way: the nonce moves when a
@@ -844,6 +863,9 @@ function useDatasetRows(
         // answers each measure's earlier value as `<measure>__compare`. Only
         // ever sent beside the window it shifts.
         ...(timeWindow && compareTo ? { compareTo } : {}),
+        // `ReportSchema.hideZeroRows`: the server leaves the rows out before
+        // it orders them, and answers the totals as if it had not.
+        ...(zeroRowsBy ? { hideZeroRowsBy: zeroRowsBy } : {}),
       }, ...(packageId ? [{ callerPackage: packageId }] : []))
       .then((res) => {
         if (!cancelled) {
@@ -1185,6 +1207,7 @@ function DatasetReportTable({
   withTotals,
   withSubtotals,
   timeWindow,
+  hideZeroRows,
 }: {
   dataset: string;
   rows: string[];
@@ -1196,6 +1219,7 @@ function DatasetReportTable({
   withTotals?: boolean;
   withSubtotals?: boolean;
   timeWindow?: ReportTimeWindow;
+  hideZeroRows?: boolean;
 }) {
   const subtotalPrefixes = withTotals && withSubtotals ? summarySubtotalPrefixes(rows) : [];
   // With no grouping dimensions the single result row already IS the grand
@@ -1209,6 +1233,8 @@ function DatasetReportTable({
     withTotals && rows.length > 0 ? [...subtotalPrefixes, []] : undefined,
     order,
     timeWindow,
+    undefined,
+    hideZeroRows ? rows : undefined,
   );
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
   const tt = useSafeTranslate();
@@ -1233,6 +1259,8 @@ function DatasetReportTable({
   );
   // objectstack#39427 — an unlabelled member's column reads as its source field.
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...values], React.useContext(ReportPackageContext));
+  // objectstack#44687 — on a phone the same rows are drawn as lines.
+  const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
 
   if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -1386,7 +1414,7 @@ function DatasetReportTable({
         : []),
     ],
   };
-  return (
+  const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border">
       <PublishReportTableSnapshot snapshot={snapshot} />
       <table className="w-full text-xs">
@@ -1488,6 +1516,20 @@ function DatasetReportTable({
         </tbody>
       </table>
     </div>
+  );
+  if (!phone) return table;
+  // The drills the table's rows and cells offer, by the line they stand on.
+  const phoneDrill = (at: number, m?: number) => {
+    const line = lines[at];
+    const measure = m === undefined ? undefined : values[m];
+    if (line.kind === 'header' || !(measure === undefined ? lineDrills : cellDrills(measure))) return undefined;
+    const [dims, members] = line.kind === 'subtotal' ? [subtotalPrefixes[line.level], line.members] : [rows, undefined];
+    return () => drill(state.rows[line.index], line.index, dims, members, measure === undefined ? values : [measure]);
+  };
+  return (
+    <ReportPhoneFrame table={table}>
+      <ReportPhoneLines snapshot={snapshot} dimensions={rows.length} lines={lines} drillOf={phoneDrill} />
+    </ReportPhoneFrame>
   );
 }
 
@@ -1725,6 +1767,7 @@ function DatasetReportChart({
   order,
   timeWindow,
   compareTo,
+  hideZeroRows,
   onDrill,
 }: {
   dataset: string;
@@ -1739,6 +1782,8 @@ function DatasetReportChart({
    * earlier window beside the current one.
    */
   compareTo?: ReportCompareTo;
+  /** The report's `hideZeroRows`: a category whose every drawn number is 0 is left out (see `chartJoinsGroups`). */
+  hideZeroRows?: boolean;
   /** The report's drill sink: a clicked mark drills like its table line (objectstack-ai/objectstack#36256). */
   onDrill?: (args: DatasetDrillArgs) => void;
 }) {
@@ -1776,6 +1821,7 @@ function DatasetReportChart({
     order,
     timeWindow,
     compareTo,
+    hideZeroRows && plan.kind === 'series' && xAxis && !chartJoinsGroups(chart.type) ? [xAxis] : undefined,
   );
   const ChartComponent = useRegistryComponent('chart');
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
@@ -2519,6 +2565,7 @@ function DatasetMatrixTable({
   onDrill,
   order,
   timeWindow,
+  hideZeroRows,
 }: {
   dataset: string;
   rows: string[];
@@ -2529,6 +2576,7 @@ function DatasetMatrixTable({
   onDrill?: (args: DatasetDrillArgs) => void;
   order?: SelectionOrder;
   timeWindow?: ReportTimeWindow;
+  hideZeroRows?: boolean;
 }) {
   // Row subtotals, column subtotals, and the grand total ([]), in that order.
   //
@@ -2547,6 +2595,10 @@ function DatasetMatrixTable({
     [rows, columnsAcross, []],
     order,
     timeWindow,
+    undefined,
+    // The down axis alone: a cross-tab row is left out whole, and a listed row
+    // keeps its zero cells, which would draw blank if the answer dropped them.
+    hideZeroRows ? rows : undefined,
   );
   const tt = useSafeTranslate();
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
@@ -2658,6 +2710,8 @@ function DatasetMatrixTable({
   }, [state, rows, columnsAcross, dimensionLabels, dimensionRanks, orderedDimensionsKey, displayLocale]);
   // objectstack#39427 — an unlabelled member's header reads as its source field.
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...columnsAcross, ...values], React.useContext(ReportPackageContext));
+  // objectstack#44687 — on a phone the cross-tab keeps its names in place.
+  const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
 
   if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -2752,7 +2806,7 @@ function DatasetMatrixTable({
     ],
   };
 
-  return (
+  const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border" data-testid="dataset-matrix">
       <PublishReportTableSnapshot snapshot={snapshot} />
       <table className="w-full text-xs">
@@ -2842,6 +2896,25 @@ function DatasetMatrixTable({
         </tbody>
       </table>
     </div>
+  );
+  if (!phone) return table;
+  const phoneDrill = (r: number, c: number) => {
+    const rh = pivot.rowHeaders[r];
+    const cc = cellCols[c];
+    const entry = rh && cc ? pivot.cells.get(pivotCellKey(rh.id, cc.col.id)) : undefined;
+    if (!canDrill || !entry || cellScope(cc.measure) === undefined) return undefined;
+    return () => drillCell(rh.key, cc.col.key, entry.index, cc.measure);
+  };
+  return (
+    <ReportPhoneFrame table={table}>
+      <ReportPhoneMatrix
+        snapshot={snapshot}
+        dimensions={rows.length}
+        totalRow={showTotalRow}
+        totalColumns={showTotalCol ? values.length : 0}
+        drillOf={phoneDrill}
+      />
+    </ReportPhoneFrame>
   );
 }
 
@@ -2943,6 +3016,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               dataSource={dataSource}
               onDrill={drillSink}
               order={blockOrder}
+              hideZeroRows={block.hideZeroRows === true}
             />
           ) : (
             <DatasetReportTable
@@ -2955,6 +3029,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               order={blockOrder}
               withTotals={blockPresentation === 'summary' || blockPresentation === 'matrix'}
               withSubtotals={blockPresentation === 'summary'}
+              hideZeroRows={block.hideZeroRows === true}
             />
           );
           return (
@@ -2980,6 +3055,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
 
   const across = readNames(report.columns);
   const reportOrder = readOrder(report.order);
+  const hideZeroRows = report.hideZeroRows === true;
   // Matrix with an across dimension → true cross-tab; without one it
   // degrades to the grouped (summary) table (pre-`columns` stored JSON).
   const crossTab = presentation === 'matrix' && across.length > 0;
@@ -3015,6 +3091,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       order={reportOrder}
       timeWindow={timeWindow}
       compareTo={compareTo}
+      hideZeroRows={hideZeroRows}
       onDrill={drillSink}
     />
   ) : null;
@@ -3034,6 +3111,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       onDrill={drillSink}
       order={reportOrder}
       timeWindow={timeWindow}
+      hideZeroRows={hideZeroRows}
     />
   ) : (
     <DatasetReportTable
@@ -3047,6 +3125,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       withTotals={presentation === 'summary' || presentation === 'matrix'}
       withSubtotals={presentation === 'summary'}
       timeWindow={timeWindow}
+      hideZeroRows={hideZeroRows}
     />
   );
 

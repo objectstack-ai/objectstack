@@ -768,7 +768,7 @@ describe('the served installed-package row may declare `admittedTypes`', () => {
   it('is optional on either stage, and an array of type names when present', () => {
     for (const row of [GLOB_ROW, ASSEMBLED_ROW]) {
       expect(InstalledPackageAtEitherStageSchema.safeParse(row).success).toBe(true);
-      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: ['position', 'permission'] }).success).toBe(true);
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: ['position', 'permission', 'view'] }).success).toBe(true);
       expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: 'position' }).success).toBe(false);
       // [#40333 N3] each entry is a metadata type, never a plural or another spelling.
       expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: ['positions'] }).success).toBe(false);
@@ -819,7 +819,7 @@ describe('the set the record stage must RE-DECLARE is MEASURED, never hand-picke
     }
   };
 
-  it('exactly `functions` and `hooks` have no JSON form on the assembled body', () => {
+  it('exactly `functions`, `hooks` and `jobs` have no JSON form on the assembled body', () => {
     // The two published response schemas below embed the row, whose manifest is
     // the RECORD stage. Any collection with no JSON form makes them BOTH vanish
     // from `json-schema/api/`, which the build's disappearance ratchet refuses
@@ -828,7 +828,7 @@ describe('the set the record stage must RE-DECLARE is MEASURED, never hand-picke
     // reddens HERE, naming itself, rather than unpublishing two responses.
     const shape = (AssembledPackageBodySchema as unknown as { shape: Record<string, unknown> }).shape;
     const noJsonForm = Object.keys(shape).filter((k) => !emits(shape[k]));
-    expect(noJsonForm.sort()).toEqual(['functions', 'hooks']);
+    expect(noJsonForm.sort()).toEqual(['functions', 'hooks', 'jobs']);
   });
 
   it('lit control: the body itself does not emit, the narrowed row does', () => {

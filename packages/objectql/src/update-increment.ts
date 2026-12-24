@@ -15,6 +15,9 @@
  *    replaces the provisional one. Until the unit ends no other writer can
  *    move it, so every reader after this point (hooks, rules, stored
  *    expressions, the row check, the events) reads the number that is stored.
+ *    Where no lock can be held ({@link incrementGuard}), the statement of step
+ *    5 compares the field with the number read here, and writes nothing if
+ *    another writer moved it.
  * 4. {@link assertIncrementKept}, after the hooks and the read-only strips.
  * 5. {@link writeIncrement}: the driver's one statement. It adds the amount and
  *    judges the bounds itself, so the lock is never the only guard.
@@ -25,7 +28,9 @@ import { NUMERIC_VALUE_TYPES, driverSupportsTransactions } from '@objectstack/sp
 import type { DriverIncrement, IDataDriver } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
+import { baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
 import { ConcurrentUpdateError } from './concurrent-update-error.js';
+import { planHomeAmounts } from './home-amount-projection.js';
 import { IncrementOutOfBoundsError, IncrementUnsupportedError } from './increment-out-of-bounds-error.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
 import { ValidationError, buildFieldError, decimalPlacesOf, type ValidationMessageContext } from './validation/record-validator.js';
@@ -43,6 +48,21 @@ const isPlainObject = (value: unknown): value is Row =>
 function fieldsOf(schema: unknown): FieldDefs | undefined {
   const fields = (schema as { fields?: unknown } | undefined)?.fields;
   return isPlainObject(fields) ? (fields as FieldDefs) : undefined;
+}
+
+/**
+ * The fields the engine calculates from others when it writes: a home amount
+ * and its rate (ADR-0144 D5), a base quantity and its factor (ADR-0158 U7 R2).
+ * The projection puts the right number into the payload, but
+ * {@link writeIncrement} adds the amount to the stored one instead, so an
+ * increment of such a field would store a number that no longer follows its
+ * inputs. A caller's is refused as read-only later; a system write is not.
+ */
+function projectedFields(schema: unknown): ReadonlySet<string> {
+  return new Set([
+    ...planHomeAmounts(schema).flatMap((entry) => [entry.homeField, entry.rateField]),
+    ...baseQuantityOutputs(planBaseQuantities(schema)),
+  ]);
 }
 
 /**
@@ -68,6 +88,7 @@ export function judgeCallerIncrement(
   const entries = Object.entries(increment);
   if (entries.length === 0) refuse('is empty: name at least one field, or omit it.');
   const fields = fieldsOf(schema);
+  const projected = projectedFields(schema);
   const judged: Record<string, DriverIncrement> = {};
   for (const [field, change] of entries) {
     if (!isPlainObject(change)) return refuse(`takes an object for '${field}': \`{ by, min?, max? }\`.`);
@@ -85,37 +106,45 @@ export function judgeCallerIncrement(
     // Undeclared is refused on an object with no field list too: SQLite adds to a text column as if it held 0.
     if (!def) return refuse(`names '${field}', which '${object}' does not declare.`);
     const type = String(def.type);
-    if (type === 'summary' || !NUMERIC_VALUE_TYPES.has(type) || def.expression) {
-      refuse(`names '${field}', which is not a stored number the caller may write (${def.expression ? 'computed' : type}).`);
+    const computed = Boolean(def.expression) || projected.has(field);
+    if (type === 'summary' || !NUMERIC_VALUE_TYPES.has(type) || computed) {
+      refuse(`names '${field}', which is not a stored number the caller may write (${computed ? 'computed' : type}).`);
     }
     judged[field] = { by, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
   }
-  if (driver.supports?.atomicIncrement !== true || driver.supports?.lockRows !== true || typeof driver.incrementById !== 'function') {
-    throw new IncrementUnsupportedError(object, 'driver', driver.name);
+  if (driver.supports?.atomicIncrement !== true || typeof driver.incrementById !== 'function') {
+    throw new IncrementUnsupportedError(object, driver.name);
   }
   return judged;
 }
 
 /**
- * Whether the write must open its own unit to hold the row lock: `false` when
- * a transaction already reaches it: the context's, the ambient one, or the
- * call's own `transaction` option, which the lock and the statement both ride.
- * Refused (501) where neither is possible.
+ * How the number the write is judged by stays the number it stores:
+ *
+ * - `lock`: a transaction already reaches the write; the row is locked in it.
+ *   `reached` is that question, answered by the handle the statement will ride.
+ * - `unit`: the write opens its own transaction and locks the row in that.
+ * - `compare`: no lock can be held here (remote libSQL has no transaction, the
+ *   engine opens one on the default datasource only, and a system log object is
+ *   written outside the transaction of another datasource), so the statement
+ *   compares. `inLine` says whether the write also waits for the writers ahead
+ *   of it (`increment-line.ts`): not inside a transaction the caller holds,
+ *   whose rows those writers may be waiting for.
  */
-export function incrementOpensUnit(
-  host: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'getDriver' | 'isClosedUnitHandle' | 'txStore'>,
-  object: string,
+export function incrementGuard(
+  host: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'isClosedUnitHandle' | 'txStore'>,
+  driver: IDataDriver,
   context: ExecutionContext | undefined,
-  transaction?: unknown,
-): boolean {
-  if (transaction !== undefined) return false;
+  reached: boolean,
+): { by: 'lock' | 'unit' | 'compare'; inLine: boolean } {
   const threaded = context?.transaction;
-  if ((threaded !== undefined && !host.isClosedUnitHandle(threaded)) || host.txStore.getStore()?.transaction !== undefined) return false;
+  const open = reached || (threaded !== undefined && !host.isClosedUnitHandle(threaded)) || host.txStore.getStore()?.transaction !== undefined;
+  const locks = driver.supports?.lockRows === true;
+  if (open) return { by: locks && reached ? 'lock' : 'compare', inLine: false };
   const defaultDriver = host.defaultDriver ? host.drivers.get(host.defaultDriver) : undefined;
-  if (host.getDriver(object) !== defaultDriver || !driverSupportsTransactions(defaultDriver)) {
-    throw new IncrementUnsupportedError(object, 'datasource');
-  }
-  return true;
+  return locks && driver === defaultDriver && driverSupportsTransactions(driver)
+    ? { by: 'unit', inLine: false }
+    : { by: 'compare', inLine: true };
 }
 
 /** `stored + by` as decimals: a sum of two has no more decimal places than the longer of them. */
@@ -144,7 +173,7 @@ export function provisionalAmounts(increment: CallerIncrement, row: Row | null |
   );
 }
 
-/** The numbers the write stores, judged on the LOCKED row: an empty field and a broken bound are refused here. */
+/** The numbers the write stores, judged on the locked (or compared) row: an empty field and a broken bound are refused here. */
 export function settleIncrement(
   object: string,
   id: unknown,
@@ -189,8 +218,17 @@ export function assertIncrementKept(object: string, settled: Row, payload: Row, 
   if (changed.length > 0) throw hookMovedIncrement(object, changed);
 }
 
+/**
+ * A hook the write cannot go on after: it is the hook that needs the fix, so
+ * the refusal has a code of its own (`ERROR_CODE_LEDGER`) and no status, as the
+ * other hook refusals (`HookTargetRebindError`).
+ */
+function hookBrokeIncrement(message: string): Error {
+  return Object.assign(new Error(message), { code: 'ERR_HOOK_MOVED_INCREMENT' as const });
+}
+
 function hookMovedIncrement(object: string, fields: string[]): Error {
-  return new Error(
+  return hookBrokeIncrement(
     `update('${object}') option 'increment' was refused: a 'beforeUpdate' hook changed ${fields.map((f) => `'${f}'`).join(', ')} ` +
       'while the update was adding an amount to it. Nothing was written. Throw from the hook to refuse the write, ' +
       'or set another field.',
@@ -200,7 +238,8 @@ function hookMovedIncrement(object: string, fields: string[]): Error {
 /**
  * A `beforeUpdate` hook runs in the write's own transaction, so the lock does
  * not stop it from writing the row through `ctx.api`. Then the settled number
- * is no longer the one the statement would store.
+ * is no longer the one the statement would store. ⛔ Not asked under `compare`:
+ * there another caller may have moved the row, and the statement finds out.
  */
 export function assertRowNotMovedByHook(object: string, increment: CallerIncrement, before: Row, now: Row | null): void {
   const moved = Object.keys(increment).filter((field) => storedNumber(before, field) !== storedNumber(now, field));
@@ -214,7 +253,7 @@ export function assertRowNotMovedByHook(object: string, increment: CallerIncreme
  */
 export function assertSameTransaction(object: string, lockedIn: unknown, writesIn: unknown): void {
   if (lockedIn === writesIn) return;
-  throw new Error(
+  throw hookBrokeIncrement(
     `update('${object}') option 'increment' was refused: a 'beforeUpdate' hook moved the write to another transaction ` +
       'than the one that holds the row. Nothing was written. Leave `ctx.input.options.transaction` as it is.',
   );
@@ -229,13 +268,16 @@ export async function writeIncrement(
   columns: Row,
   precondition: Row | undefined,
   options: DriverOptions | undefined,
+  /** Under `compare`, the row the numbers were judged on. */
+  judgedOn?: Row,
 ): Promise<Row> {
   const set = Object.fromEntries(Object.entries(columns).filter(([field]) => field !== 'id' && !has(increment, field)));
-  const conditional = precondition !== undefined && Object.keys(precondition).length > 0;
-  const written = await driver.incrementById!(object, id, {
-    increment, set, ...(conditional ? { where: precondition as QueryAST['where'] } : {}),
-  }, options);
+  const compare = judgedOn && Object.fromEntries(Object.keys(increment).map((field) => [field, judgedOn[field]]));
+  // Both conditions may name one field, so neither is merged into the other.
+  const conditions = [precondition, compare].filter((part) => part !== undefined && Object.keys(part).length > 0);
+  const where = (conditions.length > 1 ? { $and: conditions } : conditions[0]) as QueryAST['where'];
+  const written = await driver.incrementById!(object, id, { increment, set, ...(where ? { where } : {}) }, options);
   if (written) return written;
-  // The settled numbers were judged on the locked row, so the row lost a compare of the statement alone.
+  // The settled numbers passed their bounds on the row as read, so the row lost a compare of the statement.
   throw new ConcurrentUpdateError(object, String(id), 'changed');
 }

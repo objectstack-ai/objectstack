@@ -34,7 +34,7 @@ import {
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
 import { runMetadataEval } from '../lint/metadata-eval.js';
 import { DEFAULT_METADATA_EVAL_CORPUS } from '../lint/corpus.js';
-import { judgeItemAlone, resolveItemType } from '../lint/item-lint.js';
+import { judgeItemAlone, resolveItemType, type ItemNeeds } from '../lint/item-lint.js';
 import {
   printHeader,
   printSuccess,
@@ -1216,6 +1216,15 @@ export default class Lint extends Command {
       // `os validate` and `os build` make.
       issues.push(...findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles));
 
+      // ── [#13718] `handler` functions of `logic/` ── the loader bundled each
+      // into a `body`, which the rules above judged; what it refused, `os build`
+      // refuses too.
+      const { refusals, warnings: remarks } = loaded.handlerBundling;
+      issues.push(
+        ...refusals.map((r) => ({ severity: 'error' as const, rule: 'handler-not-bundled', message: r.message, path: `${r.slot}s` })),
+        ...remarks.map((r) => ({ severity: 'warning' as const, rule: 'handler-bundle', message: r.message, path: `${r.slot}s` })),
+      );
+
       // ── Translation coverage ──
       // No locale is forced here: `computeI18nCoverage` falls back to the
       // stack's own `i18n` block and, failing that, to the locales its bundles
@@ -1433,8 +1442,9 @@ export default class Lint extends Command {
 
   /**
    * [#34777] `os lint --item <file> --type <type>`: one item, judged by the
-   * rule-table entries that read nothing beside it (`lint/item-lint.ts` holds
-   * the classification and says how it is measured) and by `os lint`'s
+   * rule-table entries, and the parts of entries, whose verdict on it needs
+   * nothing else (`lint/item-lint.ts` holds the classification and says how it
+   * is measured) and by `os lint`'s
    * per-entry conventions. The entries and families that need the rest of the
    * stack are NAMED, on both faces, and their findings are not reported. The
    * exit code is read as a project run's: an error fails it, a warning fails
@@ -1458,7 +1468,7 @@ export default class Lint extends Command {
       }
       const result = judgeItemAlone(item as Record<string, unknown>, resolved.type, resolved.stackKey);
       const issues: LintIssue[] = [
-        ...entryConventionIssues(result.stack),
+        ...(result.conventionsApply ? entryConventionIssues(result.stack) : []),
         ...result.findings.map(authoringFindingToLintIssue),
       ];
 
@@ -1481,6 +1491,7 @@ export default class Lint extends Command {
           failing,
           issues,
           judged: result.judged,
+          judgedParts: result.judgedParts,
           notJudged: result.notJudged,
           familiesNotRun: result.familiesNotRun,
           conversions: result.conversions,
@@ -1504,13 +1515,19 @@ export default class Lint extends Command {
         if (flags.fix && issue.fix) console.log(chalk.green(`    → fix: ${issue.fix}`));
       }
       console.log('');
-      console.log(`  Judged by ${result.judged.length} shared rule(s) and os lint's per-entry conventions.`);
+      const partCount = result.judgedParts.length > 0 ? `, ${result.judgedParts.length} part(s) of others` : '';
+      console.log(`  Judged by ${result.judged.length} shared rule(s)${partCount}${result.conventionsApply ? " and os lint's per-entry conventions" : ''}.`);
+      for (const p of result.judgedParts) console.log(chalk.dim(`    ${p.rule} · ${p.part}`));
       if (result.notJudged.length > 0 || result.familiesNotRun.length > 0) {
         console.log(chalk.bold(
           `  Not run without the rest of the stack (${result.notJudged.length + result.familiesNotRun.length}):`,
         ));
         for (const r of result.notJudged) {
-          console.log(chalk.dim(`    ${r.rule}  reads ${r.reads.join(', ')}`));
+          const needs = (n: ItemNeeds): string =>
+            n.placement ? `judges a ${result.type} where a stack holds it, in a container under ${n.reads.join(', ')}`
+            : n.otherItems ? `needs the other items in ${n.reads.join(', ')}` : `reads ${n.reads.join(', ')}`;
+          if (!r.parts) console.log(chalk.dim(`    ${r.rule}  ${needs(r)}`));
+          for (const p of r.parts ?? []) console.log(chalk.dim(`    ${r.rule} · ${p.part}  ${needs(p)}`));
         }
         for (const f of result.familiesNotRun) {
           console.log(chalk.dim(`    ${f.family}  ${f.reason}`));

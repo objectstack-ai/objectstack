@@ -1769,7 +1769,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "인터페이스(목록 페이지)",
-        description: "인터페이스 모드(Airtable 동등): 페이지가 별도의 뷰를 상속하지 않고 열, 필터, 시각화, 도구 모음 등 자체 데이터 화면을 직접 정의합니다."
+        description: "인터페이스 모드: 페이지가 별도의 뷰를 상속하지 않고 열, 필터, 시각화, 도구 모음 등 자체 데이터 화면을 직접 정의합니다."
       },
       advanced: {
         label: "고급",
@@ -2038,6 +2038,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "설명"
+      },
+      "widgets.emptyState": {
+        label: "빈 상태",
+        helpText: "목록이나 차트에 행이 없을 때 표시하는 내용으로, 제목, 메시지, 아이콘, 링크 하나입니다. 비워 두면 표준 문구를 표시합니다. 숫자 하나를 표시하는 위젯에는 사용할 수 없습니다."
       },
       "widgets.type": {
         label: "시각화 유형"
@@ -2969,6 +2973,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "내림차순"
         }
       },
+      hideZeroRows: {
+        label: "모두 0인 행 숨기기",
+        helpText: "모든 숫자가 0인 행을 표시하지 않습니다. 합계는 그대로입니다."
+      },
       drilldown: {
         label: "드릴다운",
         helpText: "집계된 행/셀을 클릭해 기본 레코드 열기"
@@ -3007,6 +3015,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "순서"
+      },
+      "blocks.hideZeroRows": {
+        label: "모두 0인 행 숨기기",
+        helpText: "이 블록에서 모든 숫자가 0인 행을 표시하지 않습니다. 합계는 그대로입니다."
       },
       runtimeFilter: {
         label: "런타임 필터",
@@ -3720,8 +3732,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "백그라운드 트리거",
+        description: "다시 쓰기 객체의 레코드가 생성되거나 업데이트되면 에이전트를 자동으로 실행합니다."
       },
       access: {
         label: "안전",
@@ -3729,13 +3741,13 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "이름",
-        helpText: "고유 식별자(snake_case)"
-      },
       label: {
         label: "레이블",
         helpText: "표시 이름(예: \"영업 어시스턴트\")"
+      },
+      name: {
+        label: "이름",
+        helpText: "고유 식별자(snake_case)"
       },
       role: {
         label: "역할",
@@ -3807,8 +3819,21 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "트리거",
+        helpText: "에이전트가 백그라운드에서 실행되는 시점입니다. 다시 쓰기 대상이 필요합니다. 다시 쓰기 필드만 변경한 편집은 실행을 시작하지 않습니다. 배포 환경이 백그라운드 실행기를 제공하는 경우에만 실행됩니다."
+      },
+      "trigger.on": {
+        label: "실행 시점",
+        helpText: "실행을 시작하는 다시 쓰기 객체 레코드의 변경입니다.",
+        options: {
+          create: "레코드가 생성될 때",
+          update: "레코드가 업데이트될 때",
+          write: "레코드가 생성되거나 업데이트될 때"
+        }
+      },
+      "trigger.condition": {
+        label: "조건",
+        helpText: "선택 사항입니다. 실행을 시작하려면 참이어야 하는 CEL 식입니다. record는 저장된 레코드이고 previous는 변경 전 레코드입니다(예: record.status == 'open'). 비워 두면 해당 변경이 있을 때마다 실행합니다."
       },
       guardrails: {
         label: "보호 장치",

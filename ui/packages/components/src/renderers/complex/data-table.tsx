@@ -7,9 +7,8 @@
  */
 
 // Enterprise-level DataTable Component (Airtable-like)
-import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useContext, useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { cn } from '../../lib/utils';
-import { isPlaceholderEmail } from '../../lib/placeholder-email';
 import { resolveIcon } from '../action/resolve-icon';
 import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
@@ -23,10 +22,10 @@ import { ActiveListRow, listRecordIdOf } from '../../custom/record-list-face';
 import { describeIgnoredBind, describeNonArrayData, describeUnsavableEditable } from './dataTableBindDiagnostic';
 import { CellOverlay } from './dataTableCellOverlay';
 import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize } from './dataTableCellOverlayDom';
-import { ComponentRegistry, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
+import { ComponentRegistry, compareByOptionOrder, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, optionRanksOf, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
-import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext, useReportRecordChanges } from '@object-ui/react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { 
   Table, 
@@ -54,6 +53,7 @@ import {
   ChevronUp, 
   ChevronDown, 
   ChevronsUpDown,
+  ListFilter,
   Search,
   Download,
   Edit,
@@ -146,9 +146,14 @@ function pendingRowKeyOf(row: unknown): PendingRowKey {
  * include that record (a re-read dropped it, or it sits on another server
  * page): the row's next save then hands the edit over with the row it was
  * typed on, never with the row at its old position.
+ *
+ * `startedOn` is the row as it was when the oldest of these edits began
+ * (objectstack#44385). A row read again meanwhile may hold someone else's
+ * change, which the reader did not see when the edit began.
  */
 interface PendingRow {
   row: any;
+  startedOn: any;
   changes: Record<string, any>;
 }
 type PendingChanges = Map<PendingRowKey, PendingRow>;
@@ -199,8 +204,8 @@ function isSameCellScalar(a: unknown, b: unknown): boolean {
  * `@object-ui/plugin-form` says of its own rule: "unchanged" about a changed
  * pair drops the user's edit, "changed" about an equal pair costs one redundant
  * write. So nothing else is equal — in particular a select's stored code is
- * never compared with an option LABEL: the table holds no options, and the
- * option widgets hand back `option.value`, the code the row stores.
+ * never compared with an option LABEL: the option widgets hand back
+ * `option.value`, the code the row stores.
  */
 function isUnchangedCellValue(staged: unknown, loaded: unknown): boolean {
   if (isEmptyValue(staged) && isEmptyValue(loaded)) return true;
@@ -241,6 +246,7 @@ function stageCellChange(
   row: any,
   columnKey: string,
   value: unknown,
+  startedOn: any,
   inFlight?: Record<string, unknown>,
 ): PendingChanges {
   const current = prev.get(rowKey);
@@ -250,7 +256,7 @@ function stageCellChange(
   const rowChanges = { ...(current?.changes || {}) };
   if (unchanged) delete rowChanges[columnKey];
   else rowChanges[columnKey] = value;
-  if (Object.keys(rowChanges).length > 0) next.set(rowKey, { row, changes: rowChanges });
+  if (Object.keys(rowChanges).length > 0) next.set(rowKey, { row, startedOn: current?.startedOn ?? startedOn, changes: rowChanges });
   else next.delete(rowKey);
   return next;
 }
@@ -293,7 +299,7 @@ function removeSentEdits(
     }
     if (!removed) continue;
     next ??= new Map(prev);
-    if (Object.keys(remaining).length > 0) next.set(rowKey, { row: current.row, changes: remaining });
+    if (Object.keys(remaining).length > 0) next.set(rowKey, { ...current, changes: remaining });
     else next.delete(rowKey);
   }
   return next ?? prev;
@@ -338,6 +344,7 @@ const TABLE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'table.noResultsHint': 'Try adjusting your filters or search query.',
   'table.sortAsc': 'Sort ascending',
   'table.sortDesc': 'Sort descending',
+  'table.filterByColumn': 'Filter by this column',
   'table.hideColumn': 'Hide column',
   'table.exportCSV': 'Export CSV',
   'table.addRecord': 'Add record',
@@ -1392,6 +1399,28 @@ function sameDrawnSizes(a: DrawnColumnSizes, b: DrawnColumnSizes): boolean {
  * @returns {JSX.Element} Rendered data table component
  */
 /**
+ * The hint under the mouse is the text the cell SHOWS, so that a cut-off text
+ * can be read in full; a cell that shows no text has none (objectstack#44685).
+ * It is read off the drawn cell when the mouse enters: a column's `cell` may
+ * draw anything, and the stored value is a code the reader has never seen
+ * (`own_use` under "Own Use", `H87` under "piece"). `innerText`, for it keeps
+ * two badges apart; a DOM without layout has `textContent` only. A `title` that
+ * a cell renderer sets on its own element stands: the browser shows the innermost.
+ */
+function showCellHint(event: React.MouseEvent<HTMLElement>): void {
+  const cell = event.currentTarget;
+  const drawsEmpty = cell.querySelector('[data-slot="empty-value"]') !== null;
+  const text = drawsEmpty ? '' : (cell.innerText ?? cell.textContent ?? '').trim();
+  if (text === '') cell.removeAttribute('title');
+  else cell.title = text;
+}
+
+/** The node is reused for another row or column: it keeps no hint once the mouse is gone. */
+function clearCellHint(event: React.MouseEvent<HTMLElement>): void {
+  event.currentTarget.removeAttribute('title');
+}
+
+/**
  * objectstack#35684 — why a selected cell opens no editor, drawn on the cell
  * when an edit is asked of it. It takes no focus (typing carries on in the
  * cell) and closes on the next key, press or selection.
@@ -2217,10 +2246,53 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const saveAgainRef = useRef<Set<PendingRowKey>>(new Set());
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
   const [autosaveTick, setAutosaveTick] = useState(0);
+  // objectstack#44855 — on a record page, its actions wait for a cell that is
+  // saving, and for one a refusal kept. Leaving drops the kept ones, so the
+  // page asks first and may drop them here.
+  useReportRecordChanges({
+    unsaved: pendingChanges.size > 0,
+    saving: Array.from(cellSaveStates.values()).some((cells) => Object.values(cells).includes('saving')),
+    discard: () => {
+      setPendingChanges(new Map());
+      setCellErrors(new Map());
+      setRowRefusals(new Map());
+      setFailureNotice(null);
+    },
+  });
+  // objectstack#44385 — the list around the table hears which records have an
+  // edit under way: from the editor's opening until its save has settled, the
+  // host's question and its conflict dialog included.
+  const rowEdits = useContext(OpenRowEditsContext);
+  const editHoldsRef = useRef<Set<() => void>>(new Set());
+  const saveHoldsRef = useRef<Map<PendingRowKey, () => void>>(new Map());
+  const tableGoneRef = useRef(false);
+  /** Count a record as being edited; call the answer when that is over. */
+  const holdRowEdit = (rowKey: PendingRowKey): (() => void) => {
+    if (!rowEdits || tableGoneRef.current || rowKey === null || typeof rowKey === 'object') return () => {};
+    const close = rowEdits.open(String(rowKey));
+    const release = () => {
+      if (editHoldsRef.current.delete(release)) close();
+    };
+    editHoldsRef.current.add(release);
+    return release;
+  };
+  const endSaveHold = (rowKey: PendingRowKey) => {
+    const release = saveHoldsRef.current.get(rowKey);
+    saveHoldsRef.current.delete(rowKey);
+    release?.();
+  };
+  useEffect(() => {
+    const holds = editHoldsRef.current;
+    tableGoneRef.current = false;
+    return () => {
+      tableGoneRef.current = true;
+      for (const release of Array.from(holds)) release();
+    };
+  }, []);
   const savedTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   // A commit the host confirmed is written by the newest `commitCellValue`,
   // and its answer re-renders so focus goes back to the selected cell.
-  const commitCellValueRef = useRef<(row: any, columnKey: string, value: unknown, confirmed?: boolean) => void>(() => {});
+  const commitCellValueRef = useRef<(row: any, columnKey: string, value: unknown, confirmedOn?: any) => void>(() => {});
   const [, bumpConfirmSettled] = React.useReducer((n: number) => n + 1, 0);
   useEffect(() => () => {
     for (const timer of savedTimersRef.current) clearTimeout(timer);
@@ -2238,6 +2310,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // arrows and Enter work at once.
   const columnMenuByKeyboardRef = useRef(false);
   const columnMenuContentRef = useRef<HTMLDivElement | null>(null);
+  // A chosen entry that opens something of the host's: run once the menu has
+  // closed and focus is back on the header, so what opens takes focus from
+  // there and can hand it back.
+  const afterColumnMenuRef = useRef<(() => void) | undefined>(undefined);
   // objectstack#28434 — the row context menu: which row it is open on, where,
   // and the element focus goes back to when it closes (the focused cell for
   // the keyboard, the cell under the pointer for a right-click).
@@ -2426,8 +2502,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (isMaskedColumnKey(rawColumns, sortColumn)) return filteredData;
 
     const keyed = filteredData.map((row) => ({ row, key: getSortValue(sortRowOf(row)[sortColumn]) }));
+    // objectstack#43735 — a column that lists its options sorts in their order,
+    // as the server sorts it, not in the order of the stored codes.
+    const ranks = optionRanksOf(rawColumns.find((col) => col?.accessorKey === sortColumn)?.options);
     // Array#sort is stable, so rows with equal keys keep their incoming order.
     keyed.sort((a, b) => {
+      if (ranks) return compareByOptionOrder(a.key, b.key, ranks, sortDirection);
       const comparison = compareSortValues(a.key, b.key);
       return sortDirection === 'asc' ? comparison : -comparison;
     });
@@ -2495,6 +2575,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const at = sortedIndexByKey.get(rowKey);
     return at === undefined ? undefined : sortedData[at];
   };
+  // objectstack#44385 — an open editor counts for as long as the table holds
+  // its record: a read that drops the row takes the editor off the screen.
+  const editingRowKey = editingCell !== null && sortedIndexByKey.has(editingCell.rowKey) ? editingCell.rowKey : undefined;
+  useEffect(
+    () => (editingRowKey === undefined ? undefined : holdRowEdit(editingRowKey)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the hold follows the record being edited alone
+    [editingRowKey, rowEdits],
+  );
   /**
    * The `rowIndex` the published callbacks receive for a record key, computed
    * when they are called: the row's global index, as before, while the table
@@ -2705,6 +2793,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const contextMenuColumn = contextMenu
     ? columns.find((col) => col.accessorKey === contextMenu.columnKey)
     : undefined;
+
+  // The host's filter on this column (objectstack#43834), where it offers one.
+  const filterByColumn = contextMenu ? schema.onColumnFilter?.(contextMenu.columnKey) : undefined;
 
   const hideColumn = (columnKey: string) => {
     // The header the menu came from is about to go: focus returns to the
@@ -3027,7 +3118,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // objectstack#35685 — a value the host asks to confirm first: the editor
     // closes with nothing of this session staged, and the value is written
     // only once the host says yes (a no leaves the cell as it was).
-    const asked = commitConfirmationOf(rowKey, row, columnKey, valueToStage);
+    const asked = commitConfirmationOf(rowKey, row, columnKey, valueToStage, editingCell.row);
     if (asked) {
       revertEditSession(editingCell, editRevertRef.current);
       editRevertRef.current = null;
@@ -3035,7 +3126,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       setEditingCell(null);
       setEditValue('');
       setEditRefusal(null);
-      settleCommitConfirmation(asked, row, columnKey, valueToStage);
+      settleCommitConfirmation(asked, row, columnKey, valueToStage, editingCell.row);
       return true;
     }
 
@@ -3043,7 +3134,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // value is the one the row loaded with (objectui#11816). An updater, so a
     // save that settled since this render is not undone (objectui#12322).
     const inFlight = inFlightRef.current.get(rowKey);
-    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, valueToStage, inFlight));
+    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, valueToStage, editingCell.row, inFlight));
     clearCellError(rowKey, columnKey);
     // objectstack#35685 — the select-first model saves the commit at once.
     requestAutosave(rowKey);
@@ -3111,7 +3202,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       const rc = { ...(cur?.changes || {}) };
       if (snap.had) rc[columnKey] = snap.value;
       else delete rc[columnKey];
-      if (Object.keys(rc).length > 0) next.set(rowKey, { row: cur?.row ?? active.row, changes: rc });
+      if (Object.keys(rc).length > 0) next.set(rowKey, { row: cur?.row ?? active.row, startedOn: cur?.startedOn ?? active.row, changes: rc });
       else next.delete(rowKey);
       return next;
     });
@@ -3127,28 +3218,32 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     row: any,
     columnKey: string,
     value: unknown,
+    startedOn: any,
   ): Promise<boolean> | null => {
     if (!autosaves || typeof cellSelection?.confirmCommit !== 'function') return null;
     const staged = pendingChanges.get(rowKey)?.changes;
     const shown = staged && columnKey in staged ? staged[columnKey] : row?.[columnKey];
     if (isUnchangedCellValue(value, shown)) return null;
-    return cellSelection.confirmCommit(row, columnKey, value) ?? null;
+    return cellSelection.confirmCommit(row, columnKey, value, startedOn) ?? null;
   };
 
   /**
    * Write a confirmed value once the host's answer comes, and hand focus back
    * to the selected cell either way (the host's dialog had it meanwhile).
    */
-  const settleCommitConfirmation = (asked: Promise<boolean>, row: any, columnKey: string, value: unknown) => {
+  const settleCommitConfirmation = (asked: Promise<boolean>, row: any, columnKey: string, value: unknown, startedOn: any) => {
+    const release = holdRowEdit(pendingRowKeyOf(row));
     void asked.then(
       (confirmed) => {
-        if (confirmed) commitCellValueRef.current(row, columnKey, value, true);
+        if (confirmed) commitCellValueRef.current(row, columnKey, value, startedOn);
         focusSelectionRef.current = true;
         bumpConfirmSettled();
+        release();
       },
       () => {
         focusSelectionRef.current = true;
         bumpConfirmSettled();
+        release();
       },
     );
   };
@@ -3191,7 +3286,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const row = heldRowOf(rowKey) ?? editingCell.row;
     const inFlight = inFlightRef.current.get(rowKey);
     setEditValue(value);
-    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, value, inFlight));
+    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, value, editingCell.row, inFlight));
     clearCellError(rowKey, columnKey);
   };
 
@@ -3258,6 +3353,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const requestAutosave = (rowKey: PendingRowKey) => {
     if (!autosaves) return;
     autosaveDueRef.current.add(rowKey);
+    if (!saveHoldsRef.current.has(rowKey)) saveHoldsRef.current.set(rowKey, holdRowEdit(rowKey));
     setAutosaveTick((tick) => tick + 1);
   };
 
@@ -3268,7 +3364,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * sends what is left.
    */
   const autosaveRow = async (rowKey: PendingRowKey, pending: PendingRow | undefined) => {
-    if (!pending || Object.keys(pending.changes).length === 0 || !schema.onRowSave) return;
+    if (!pending || Object.keys(pending.changes).length === 0 || !schema.onRowSave) {
+      if (!runningSavesRef.current.has(rowKey)) endSaveHold(rowKey);
+      return;
+    }
     if (runningSavesRef.current.has(rowKey)) {
       saveAgainRef.current.add(rowKey);
       return;
@@ -3283,7 +3382,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     setCellSaveState(rowKey, sentKeys, 'saving');
     try {
       await whileInFlight(sent, async () => {
-        await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row);
+        // The row the edits began on goes along only where the table has taken
+        // another since (objectstack#44385).
+        const { startedOn } = pending;
+        if (startedOn === row) await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row);
+        else await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row, startedOn);
       });
       setPendingChanges((prev) => removeSentEdits(prev, sent));
       setRowCellErrors(rowKey, null);
@@ -3338,6 +3441,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     } finally {
       runningSavesRef.current.delete(rowKey);
       if (saveAgainRef.current.delete(rowKey)) requestAutosave(rowKey);
+      else if (!autosaveDueRef.current.has(rowKey)) endSaveHold(rowKey);
     }
   };
 
@@ -3359,7 +3463,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       const next = new Map(prev);
       const rest = { ...cur.changes };
       delete rest[columnKey];
-      if (Object.keys(rest).length > 0) next.set(rowKey, { row: cur.row, changes: rest });
+      if (Object.keys(rest).length > 0) next.set(rowKey, { ...cur, changes: rest });
       else next.delete(rowKey);
       return next;
     });
@@ -3767,18 +3871,21 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     waiting.run(rowIndex, colIndex);
   };
 
-  /** Write a value into a cell without an editor: the commit `saveEdit` makes. */
-  const commitCellValue = (row: any, columnKey: string, value: unknown, confirmed = false) => {
+  /**
+   * Write a value into a cell without an editor: the commit `saveEdit` makes.
+   * `confirmedOn` is the row the reader was asked about, once they said yes.
+   */
+  const commitCellValue = (row: any, columnKey: string, value: unknown, confirmedOn?: any) => {
     const rowKey = pendingRowKeyOf(row);
     const held = heldRowOf(rowKey) ?? row;
     // objectstack#35685 — a toggle or a paste is asked about as an editor's commit is.
-    const asked = confirmed ? null : commitConfirmationOf(rowKey, held, columnKey, value);
+    const asked = confirmedOn !== undefined ? null : commitConfirmationOf(rowKey, held, columnKey, value, held);
     if (asked) {
-      settleCommitConfirmation(asked, held, columnKey, value);
+      settleCommitConfirmation(asked, held, columnKey, value, held);
       return;
     }
     const inFlight = inFlightRef.current.get(rowKey);
-    setPendingChanges((prev) => stageCellChange(prev, rowKey, held, columnKey, value, inFlight));
+    setPendingChanges((prev) => stageCellChange(prev, rowKey, held, columnKey, value, confirmedOn ?? held, inFlight));
     clearCellError(rowKey, columnKey);
     schema.onCellChange?.(rowIndexOf(rowKey), columnKey, value, held);
     requestAutosave(rowKey);
@@ -4512,7 +4619,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           role={keyboardNavigation ? 'grid' : undefined}
         >
           {caption && <TableCaption>{caption}</TableCaption>}
-          <TableHeader className="sticky top-0 bg-background z-10">
+          {/* The header's layer: above the pinned body cells (z-10), which come
+              later in the document and would win a tie, and below a page's own
+              sticky bars (z-20) and the cell under an open layer
+              (CELL_OVERLAY_HOST_CLASS). The z-20 of the header's pinned cells
+              counts only inside this row. */}
+          <TableHeader className="sticky top-0 bg-background z-15">
             <TableRow ref={headerRowRef}>
               {selectable && (
                 <TableHead className={cn(LEADING_CELL_WIDTH, "bg-background", showRowNumbers ? "px-0" : LEADING_CELL_INSET, frozenColumns > 0 && "sticky start-0 z-20")}>
@@ -5613,16 +5725,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                       ? 'w-full whitespace-normal break-words'
                                       : 'truncate w-full'
                                 }
-                                // No tooltip on a MASKED column (objectui#10583):
-                                // the title carried the raw value, so a hover
-                                // showed what the cell's mask hides. None on a
-                                // FOREIGN-KEY column either (objectui#13377): its
-                                // raw value is the referenced record's id, which
-                                // the drawn name (or "Restricted record") withholds.
-                                // None on a PLACEHOLDER email either (ruling
-                                // 7828495574): the cell draws it as empty, and
-                                // a hover must not show what the cell withholds.
-                                title={!isFit && !col.masked && !col.foreignKey && cellValue != null && typeof cellValue !== 'object' && !isPlaceholderEmail(cellValue) ? String(cellValue) : undefined}
+                                // No hint on a MASKED column (objectui#10583) or a
+                                // FOREIGN-KEY one (objectui#13377), nor on a fit
+                                // cell, whose content is buttons.
+                                onMouseEnter={!isFit && !col.masked && !col.foreignKey ? showCellHint : undefined}
+                                onMouseLeave={clearCellHint}
                                 // The cell half of the drawn-size read the
                                 // auto width is estimated from (objectui#11682).
                                 data-auto-width-key={autoWidthKey(col)}
@@ -5938,6 +6045,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
               e.preventDefault();
               if (!columnMenuClosedOutsideRef.current) columnMenuReturnFocusRef.current?.focus();
               columnMenuClosedOutsideRef.current = false;
+              const after = afterColumnMenuRef.current;
+              afterColumnMenuRef.current = undefined;
+              after?.();
             }}
           >
             {/* Sort entries exactly where the header sorts: the header's one
@@ -5974,6 +6084,15 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 </p>
                 <DropdownMenuSeparator />
               </>
+            )}
+            {filterByColumn && (
+              <DropdownMenuItem
+                onSelect={() => { afterColumnMenuRef.current = filterByColumn; }}
+                data-testid="column-menu-filter"
+              >
+                <ListFilter className="h-3.5 w-3.5" />
+                {t('table.filterByColumn')}
+              </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={() => hideColumn(contextMenu.columnKey)}>
               <X className="h-3.5 w-3.5" />

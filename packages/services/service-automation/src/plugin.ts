@@ -669,6 +669,13 @@ function objectqlRegistryOf(ctx: PluginContext): InstalledPackageSource | undefi
 const DISPATCH_REKEY_HOLD_MS = 120_000;
 
 /**
+ * The slot `@objectstack/objectql`'s `context-timezone.ts` declares
+ * (`CONTEXT_TIMEZONE_SLOT`), named by its `Symbol.for` key: a runtime import of
+ * that package is not one this plugin has.
+ */
+const CONTEXT_TIMEZONE_SLOT = Symbol.for('objectstack.objectql.contextTimezone');
+
+/**
  * [ADR-0150 D8 rows R8, R9, R10 and R11] At `kernel:bootstrapped`, once the
  * registry's bare-name holders are sealed, the automation service's stored
  * references gain the package that holds the item they name: paused runs,
@@ -905,6 +912,13 @@ function winnerMark(entry: FlowPrecedenceWinner): string {
  * body is judged `strict` at that door, never here.
  */
 const AT_REST_ARMING = { posture: 'at-rest' } as const;
+
+/**
+ * {@link AT_REST_ARMING} for the `metadata:reloaded` re-sync, which reads every
+ * flow back because something was published: a flow it would only register as
+ * it stands keeps its registration and its armed trigger.
+ */
+const AT_REST_RESYNC = { ...AT_REST_ARMING, keepUnchanged: true } as const;
 
 function holdsFlowDefinition(engine: AutomationEngine, name: string, held: unknown, definition: unknown): boolean {
     try {
@@ -2909,6 +2923,17 @@ export class AutomationServicePlugin implements Plugin {
                     return localization.currency;
                 });
 
+                // [ADR-0053 D-D1 item 16] The zone `today()` reads in a flow's
+                // CEL, through the engine's own step for a context with no zone,
+                // asked as the system for the run's organization and user: the
+                // question a data node's filter is completed by.
+                this.engine.setTimezoneResolver(async ({ tenantId, userId }) => {
+                    const complete = (engineQl as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT];
+                    if (typeof complete !== 'function') return undefined;
+                    const context = { isSystem: true, ...(tenantId ? { tenantId } : {}), ...(userId ? { userId } : {}) };
+                    return (await (complete as (c: object) => Promise<{ timezone?: string }>)(context)).timezone;
+                });
+
                 // #3475 — bridge the lookup expander for record-change flow
                 // templates. Re-reads the relations a flow declares in its start
                 // node's `config.expand` via the run's own identity
@@ -3108,8 +3133,9 @@ export class AutomationServicePlugin implements Plugin {
         // re-syncing, an edited schedule-triggered flow keeps firing its OLD
         // definition (old runAs / schedule / logic), and a newly-published
         // record-triggered flow never binds its trigger at all, until a full
-        // restart. Re-register every current flow (registerFlow re-binds its trigger
-        // idempotently — ScheduleTrigger.start cancels + reschedules) and unregister
+        // restart. Re-register every flow whose definition changed (registerFlow
+        // re-binds its trigger idempotently — ScheduleTrigger.start cancels +
+        // reschedules), leave the unchanged ones armed as they are, and unregister
         // flows that vanished so their jobs stop.
         ctx.hook('metadata:reloaded', async (payload?: unknown) => {
             // [#21725] On the flow sync queue: a publish raises the metadata
@@ -6372,7 +6398,12 @@ export class AutomationServicePlugin implements Plugin {
      * in a real running server (it does not surface inline app flows), so the old
      * re-sync was a silent no-op that bound nothing on publish.
      *
-     * Idempotent and best-effort: registerFlow() re-binds the trigger
+     * Every flow in the view is judged again, and only one that changed is
+     * registered again ({@link AT_REST_RESYNC}): most publishes change no flow,
+     * and re-arming a scheduled one restarts its interval and rewrites its
+     * `sys_job` row for nothing.
+     *
+     * Idempotent and best-effort: registerFlow() re-binds a changed flow's trigger
      * (ScheduleTrigger.start cancels + reschedules), flows removed from the
      * artifact are unregistered so their jobs/triggers stop firing, and any
      * failure is logged without disturbing the rest of the runtime. A failed or
@@ -6404,10 +6435,10 @@ export class AutomationServicePlugin implements Plugin {
                 continue;
             }
             try {
-                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry), AT_REST_ARMING);
+                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry), AT_REST_RESYNC);
                 const identity = slotIdentityOf(this.engine, entry.name, parsed);
                 if (identity) freshNames.add(identity);
-                resynced++;
+                if (parsed !== held) resynced++;
             } catch (err) {
                 // The engine keeps the registration it had, if any: still live.
                 if (heldIdentity) freshNames.add(heldIdentity);

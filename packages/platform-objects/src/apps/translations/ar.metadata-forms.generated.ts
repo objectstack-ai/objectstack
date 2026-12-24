@@ -1769,7 +1769,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "الواجهة (صفحات القوائم)",
-        description: "وضع الواجهة (مماثل لـ Airtable): تعرّف الصفحة سطح بياناتها مباشرة — الأعمدة وعوامل التصفية والتصورات وشريط الأدوات — دون وراثة من طريقة عرض منفصلة."
+        description: "وضع الواجهة: تعرّف الصفحة سطح بياناتها مباشرة — الأعمدة وعوامل التصفية والتصورات وشريط الأدوات — دون وراثة من طريقة عرض منفصلة."
       },
       advanced: {
         label: "متقدم",
@@ -2038,6 +2038,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "الوصف"
+      },
+      "widgets.emptyState": {
+        label: "الحالة الفارغة",
+        helpText: "ما تقوله قائمة أو مخطط عند عدم وجود صفوف: عنوان، ورسالة، وأيقونة، ورابط واحد. اتركها فارغة لاستخدام النص القياسي. الأداة التي تعرض رقمًا واحدًا لا تقبلها."
       },
       "widgets.type": {
         label: "نوع التصور"
@@ -2969,6 +2973,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "تنازلي"
         }
       },
+      hideZeroRows: {
+        label: "إخفاء الصفوف الصفرية",
+        helpText: "لا تُعرض الصفوف التي تكون كل أرقامها 0. تبقى الإجماليات كما هي."
+      },
       drilldown: {
         label: "التعمق",
         helpText: "انقر على صف/خلية مجمَّعة لفتح السجلات الكامنة"
@@ -3007,6 +3015,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "الترتيب"
+      },
+      "blocks.hideZeroRows": {
+        label: "إخفاء الصفوف الصفرية",
+        helpText: "لا تُعرض صفوف هذه الكتلة التي تكون كل أرقامها 0. تبقى الإجماليات كما هي."
       },
       runtimeFilter: {
         label: "عامل تصفية وقت التشغيل",
@@ -3720,8 +3732,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "مشغّل الخلفية",
+        description: "يشغّل الوكيل تلقائيًا عند إنشاء سجل في كائن الكتابة الخاص به أو تحديثه."
       },
       access: {
         label: "السلامة",
@@ -3729,13 +3741,13 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "الاسم",
-        helpText: "معرّف فريد (snake_case)"
-      },
       label: {
         label: "التسمية",
         helpText: "اسم العرض (مثل \"مساعد المبيعات\")"
+      },
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد (snake_case)"
       },
       role: {
         label: "الدور",
@@ -3807,8 +3819,21 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "المشغّل",
+        helpText: "متى يعمل الوكيل في الخلفية. يتطلب هدفًا للكتابة. التعديل الذي يغيّر حقول الكتابة فقط لا يبدأ أي تشغيل. يعمل فقط حيث يوفر النشر مشغّلًا في الخلفية."
+      },
+      "trigger.on": {
+        label: "التشغيل عند",
+        helpText: "التغيير في سجل من كائن الكتابة الذي يبدأ التشغيل.",
+        options: {
+          create: "إنشاء سجل",
+          update: "تحديث سجل",
+          write: "إنشاء سجل أو تحديثه"
+        }
+      },
+      "trigger.condition": {
+        label: "الشرط",
+        helpText: "اختياري. تعبير CEL يجب أن يكون صحيحًا لبدء التشغيل: record هو السجل كما حُفظ، وprevious هو السجل قبل التغيير (مثل record.status == 'open'). اتركه فارغًا للتشغيل عند كل تغيير من هذا النوع."
       },
       guardrails: {
         label: "حواجز الحماية",

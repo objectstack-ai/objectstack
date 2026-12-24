@@ -147,6 +147,82 @@ describe('rows a customer edited that the seed replay overwrites', () => {
     expect(environment.seeds).toEqual([expect.objectContaining({ matchedRows: 3, editedRows: 1, editedKeys: ['Panels'] })]);
   });
 
+  describe('a dataset keyed on a reference is matched by the id the replay resolves (#44613)', () => {
+    const ACCOUNT = { name: 'acme_account', fields: { code: { type: 'text' }, name: { type: 'text' } } };
+    const LINE = { name: 'acme_line', fields: { name: { type: 'text' }, account: { type: 'lookup', reference: 'acme_account' }, note: { type: 'text' } } };
+    const bodyOf = (externalId: string | string[], records: Row[]) => ({
+      objects: [ACCOUNT, LINE],
+      data: [
+        { object: 'acme_account', externalId: 'code', records: [{ code: 'C1', name: 'One' }, { code: 'C2', name: 'Two' }] },
+        { object: 'acme_line', mode: 'upsert', externalId, records },
+      ],
+    });
+    const linesOf = async (rows: Record<string, Row[]>, body: ReturnType<typeof bodyOf>, objects: any[] = [ACCOUNT, LINE], warn = vi.fn()) => {
+      const engine = await makeEngine(objects, rows);
+      const { environment } = await planPackageUpgrade(engine, body, structuredClone(body), { getObject: (n) => engine.registry.getObject(n), warn });
+      return environment.seeds;
+    };
+    const ACCOUNTS = [{ id: 'a1', code: 'C1', name: 'One' }, { id: 'a2', code: 'C2', name: 'Two' }];
+
+    it.each([
+      ['the reference alone', 'account', ['C1']],
+      ['the reference first', ['account', 'name'], ['C1+Line']],
+      ['the reference last', ['name', 'account'], ['Line+C1']],
+    ])('%s: the edited row is counted and named as the seed names it', async (_label, externalId, editedKeys) => {
+      const seeds = await linesOf({
+        acme_account: ACCOUNTS,
+        acme_line: [
+          { id: 'l1', name: 'Line', account: 'a1', note: 'by hand' },
+          { id: 'l2', name: 'Line', account: 'a2', note: 'seeded' },
+          // A person's own row under an account no record of the dataset names.
+          { id: 'l3', name: 'Line', account: 'a9', note: 'by hand' },
+        ],
+      }, bodyOf(externalId, [{ name: 'Line', account: 'C1', note: 'seeded' }, { name: 'Line', account: 'C2', note: 'seeded' }]));
+      expect(seeds).toEqual([expect.objectContaining({ matchedRows: 2, editedRows: 1, editedKeys })]);
+    });
+
+    it("the target's declared key answers before its name, so a row under the account NAMED so is not taken", async () => {
+      const seeds = await linesOf({
+        acme_account: [...ACCOUNTS, { id: 'a3', code: 'X', name: 'C1' }],
+        acme_line: [{ id: 'l1', account: 'a1', note: 'seeded' }, { id: 'l3', account: 'a3', note: 'by hand' }],
+      }, bodyOf('account', [{ account: 'C1', note: 'seeded' }]));
+      expect(seeds).toEqual([expect.objectContaining({ matchedRows: 1, editedRows: 0 })]);
+    });
+
+    it('a target the seed names by its name or by its id is found as well', async () => {
+      const seeds = await linesOf({
+        acme_account: ACCOUNTS,
+        acme_line: [{ id: 'l1', account: 'a1', note: 'by hand' }, { id: 'l2', account: 'a2', note: 'by hand' }],
+      }, bodyOf('account', [{ account: 'One', note: 'seeded' }, { account: 'a2', note: 'seeded' }]));
+      expect(seeds).toEqual([expect.objectContaining({ matchedRows: 2, editedRows: 2, editedKeys: ['One', 'a2'] })]);
+    });
+
+    it('an external target is not asked for the organization column its remote table does not have', async () => {
+      const remote = { ...ACCOUNT, external: { remoteName: 'accounts' } };
+      const engine = await makeEngine([remote, LINE], { acme_account: ACCOUNTS, acme_line: [{ id: 'l1', account: 'a1', note: 'by hand' }] });
+      const find = vi.spyOn(engine, 'find');
+      const body = bodyOf('account', [{ account: 'C1', note: 'seeded' }]);
+      const { environment } = await planPackageUpgrade(engine, body, structuredClone(body), { getObject: (n) => engine.registry.getObject(n) });
+      expect(environment.seeds).toEqual([expect.objectContaining({ matchedRows: 1, editedRows: 1 })]);
+      const fieldsRead = find.mock.calls.filter(([object]) => object === 'acme_account').map(([, query]) => (query as { fields: string[] }).fields);
+      expect(fieldsRead).toEqual([['id', 'code'], ['id', 'name'], ['id']]);
+    });
+
+    it('a target that cannot be read leaves the counts null, never zero, and is told', async () => {
+      const warn = vi.fn();
+      const engine = await makeEngine([ACCOUNT, LINE], { acme_line: [{ id: 'l1', account: 'a1', note: 'by hand' }] });
+      const find = engine.find.bind(engine);
+      vi.spyOn(engine, 'find').mockImplementation((async (object: string, ...rest: [any, any]) => {
+        if (object === 'acme_account') throw new Error('connection lost reading acme_account');
+        return find(object, ...rest);
+      }) as typeof engine.find);
+      const body = bodyOf('account', [{ account: 'C1', note: 'seeded' }]);
+      const { environment } = await planPackageUpgrade(engine, body, structuredClone(body), { getObject: (n) => engine.registry.getObject(n), warn });
+      expect(environment.seeds).toEqual([expect.objectContaining({ matchedRows: null, editedRows: null })]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('answered null, never zero'), expect.objectContaining({ object: 'acme_line' }));
+    });
+  });
+
   it('a reading that fails is null, never zero, and is told', async () => {
     const warn = vi.fn();
     const body = { objects: [STAGE], data: [{ object: 'acme_stage', mode: 'upsert', records: stages({ won: 'Won' }) }] };
@@ -538,6 +614,71 @@ describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
     expect(byName('crm_sales_user', 'fields.crm_account.phone.readable')).toMatchObject({ renamedTo: 'crm_account.mobile' });
     expect(byName('crm_lead_user')?.reason).toMatch(/^objects\.crm_lead/);
     expect(storedRows(engine)).toBe(before);
+  });
+
+  describe('a cell on a field added to the app\'s object is judged against the object as it is served', () => {
+    const ADDON = 'com.example.scoring';
+    const closed = { readable: false, editable: false };
+    /** The pair adds a field to the account, and closes the cells named. */
+    const pairWith = (fields: Record<string, unknown>, extension: Record<string, unknown> = { region__c: text }) => ({
+      ...PAIR_BODY, positionExtensions: [], objectExtensions: [{ extend: 'crm_account', fields: extension }],
+      permissionExtensions: [{ extend: 'crm_sales_user', package: CRM, fields }],
+    });
+    const addon = (version: string, fields: Record<string, unknown>) => ({
+      id: ADDON, name: ADDON, version, type: 'app', namespace: 'scoring', objectExtensions: [{ extend: 'crm_account', fields }],
+    });
+    async function engineWith(...bodies: unknown[]) {
+      const engine = await makeEngine([], {});
+      (engine.registry as { logLevel?: string }).logLevel = 'silent';
+      for (const body of bodies) engine.registerApp(body as any);
+      return engine;
+    }
+    const planned = async (engine: ObjectQL, before: unknown, after: unknown) =>
+      (await planPackageUpgrade(engine, before as any, after as any)).environment.accessAdjustments
+        ?.map((f) => [f.class, f.cell, f.unchanged ?? null]);
+
+    it('a customer\'s field: closed or read-only, it stays in force through an upgrade that leaves the object alone, and is listed as it was', async () => {
+      const next = { ...V400, version: '4.0.1' };
+      expect(await planned(await engineWith(V400, pairWith({ 'crm_account.region__c': closed })), V400, next)).toEqual([
+        ['in_force_narrower_than_app', 'fields.crm_account.region__c.editable', true],
+        ['in_force_narrower_than_app', 'fields.crm_account.region__c.readable', true],
+      ]);
+      expect(await planned(await engineWith(V400, pairWith({ 'crm_account.region__c': { editable: false } })), V400, next)).toEqual([
+        ['in_force_narrower_than_app', 'fields.crm_account.region__c.editable', true],
+      ]);
+    });
+
+    it('a field the incoming version drops keeps its finding, beside added fields, although the installed version still serves it', async () => {
+      const engine = await engineWith(V400, addon('1.0.0', { score: text }), pairWith({
+        'crm_account.region__c': { readable: false }, 'crm_account.score': { readable: false }, 'crm_account.created_by': { readable: false },
+        'crm_account.fax': { readable: false }, 'crm_account.phone': { readable: false },
+      }));
+      expect(engine.registry.getObject('crm_account')?.fields).toMatchObject({ fax: {}, phone: {}, score: {}, region__c: {}, created_by: {} });
+      const found = await planned(engine, V400, V410);
+      expect(found).toEqual(expect.arrayContaining([
+        ['orphan_tightening_lost', 'fields.crm_account.phone.readable', null],
+        ['orphan_harmless', 'fields.crm_account.fax.readable', null],
+        ['in_force_narrower_than_app', 'fields.crm_account.region__c.readable', true],
+        ['in_force_narrower_than_app', 'fields.crm_account.score.readable', true],
+        ['in_force_narrower_than_app', 'fields.crm_account.created_by.readable', true],
+      ]));
+      expect(found).toHaveLength(5);
+    });
+
+    it('an artifact of two packages: the extension its other member brings is read from the artifact, as the registry holds it after the upgrade', async () => {
+      const pair = pairWith({ 'crm_account.score': { readable: false }, 'crm_account.grade': { readable: false } });
+      const suite = (version: string, app: Record<string, unknown>, member?: Record<string, unknown>) => ({
+        ...app, version, packages: [{ manifest: { ...app, version } }, ...(member ? [{ manifest: member }] : [])],
+      });
+      const before = suite('4.0.0', V400, addon('1.0.0', { score: text, grade: text }));
+      const engine = await engineWith(V400, addon('1.0.0', { score: text, grade: text }), pair);
+      expect(await planned(engine, before, suite('4.0.1', V400, addon('1.1.0', { score: text })))).toEqual([
+        ['in_force_narrower_than_app', 'fields.crm_account.score.readable', true],
+        ['orphan_harmless', 'fields.crm_account.grade.readable', null],
+      ]);
+      // The member leaves the artifact: neither field stays.
+      expect((await planned(engine, before, suite('4.0.1', V400)))?.map(([cls]) => cls)).toEqual(['orphan_harmless', 'orphan_harmless']);
+    });
   });
 
   it('a reading of the same version lists the standing adjustments and no information line', async () => {

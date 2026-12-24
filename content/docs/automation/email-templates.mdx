@@ -56,7 +56,7 @@ Prefix it with your app or domain — the namespace is what keeps a tenant's
 templates from colliding with the built-in authentication mail.
 
 The namespace is also how you group templates: there is no separate category
-key. `category` and `isSystem` were removed (ADR-0049 enforce-or-remove) because
+key. `category` and `isSystem` were removed because
 nothing read either one, and the schema now refuses both with a migration note.
 A built-in template is the email plugin's declaration, which a Studio save
 overrides for the environment and discarding that save restores.

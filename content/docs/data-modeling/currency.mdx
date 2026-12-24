@@ -5,10 +5,10 @@ description: How a currency amount gets its currency — the tenant default, one
 ---
 
 A `currency` field stores a **bare number** in every mode, never a `{ value, currency }`
-object (ADR-0104 D1). What the field's `currencyConfig` decides is where that number's
+object. What the field's `currencyConfig` decides is where that number's
 currency comes from. There are three modes, and the record mode is the one to use when
 different records of the same object are in different currencies: an invoice in USD next
-to an invoice in EUR (ADR-0144).
+to an invoice in EUR.
 
 ## The three modes
 
@@ -432,7 +432,8 @@ Each refusal is answered before anything is written, and the row is not stored:
 | `VALIDATION_FAILED` / 400, `required` on the date field | A foreign-currency amount has a blank document date. | Write the document date in the same write. |
 
 The `validate()` preview, and an import's dry run, answer the same refusals for the same
-rows.
+rows, except that a blank document date
+[a hook of the app may fill](/docs/data-modeling/import-mappings) is a warning there.
 
 ### Recomputing stored home amounts
 

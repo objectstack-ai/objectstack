@@ -1,7 +1,7 @@
 # ADR-0092: Identity-table write guard — engine-enforced `managedBy: 'better-auth'`, with sys_user profile fields as the first whitelist
 
 **Status**: Accepted
-- **Date:** 2026-07-10 (proposed) · 2026-07-11 (revised: D2 generalized from a sys_user-only hook to a registry-driven guard over every better-auth-managed object, per review) · 2026-07-11 (accepted) · **2026-09-03 (amended: D5 — self-service edits of the whitelisted columns route through the generic data path; see the D5 Amendment)** · **2026-09-05 (amended: D1 — Tier 1 becomes `{name, image, locale}`, carrying the 2026-09-03 ruling on #14787; see the D1 Amendment)** · **2026-12-22 (amended: D2 — on `sys_user` and `sys_organization`, a field that a package shipped as code adds is a second opening of the guard, and standard permissions decide who writes it; ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D2 Amendment)** · **2026-12-23 (noted: D2 Amendment — the start-up question of point 7 is ruled, ruling record [`7950725563`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7950725563) on #42783, and the guard, the refusals and the start-up are built; D4 — the record pages are ruled, ruling record [`7954957871`](https://github.com/objectstack-ai/objectstack/issues/42792#issuecomment-7954957871) on #42792, and built; see the two notes of that date in the D2 Amendment and the one under D4)**
+- **Date:** 2026-07-10 (proposed) · 2026-07-11 (revised: D2 generalized from a sys_user-only hook to a registry-driven guard over every better-auth-managed object, per review) · 2026-07-11 (accepted) · **2026-09-03 (amended: D5 — self-service edits of the whitelisted columns route through the generic data path; see the D5 Amendment)** · **2026-09-05 (amended: D1 — Tier 1 becomes `{name, image, locale}`, carrying the 2026-09-03 ruling on #14787; see the D1 Amendment)** · **2026-12-22 (amended: D2 — on `sys_user` and `sys_organization`, a field that a package shipped as code adds is a second opening of the guard, and standard permissions decide who writes it; ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D2 Amendment)** · **2026-12-23 (noted: D2 Amendment — the start-up question of point 7 is ruled, ruling record [`7950725563`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7950725563) on #42783, and the guard, the refusals and the start-up are built; D4 — the record pages are ruled, ruling record [`7954957871`](https://github.com/objectstack-ai/objectstack/issues/42792#issuecomment-7954957871) on #42792, and built; see the two notes of that date in the D2 Amendment and the one under D4)** · **2026-12-24 (noted: D2 Amendment — a field that an administrator adds in the interface follows standard permissions, as a developer's field does; ruling record [`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410) on #42761; see the note of that date in the D2 Amendment)**
 - **Implementation:** #2816 (generic identity write guard — D2/D3/D6) → #2817 (sys_user edit affordance + form field gating — D4, gated on #2816)
 - **Deciders:** ObjectStack Protocol Architects
 - **Relates to:** [ADR-0010](./0010-metadata-protection-model.md) (identity tables managed by better-auth), [ADR-0049](./0049-no-unenforced-security-properties.md) (no unenforced security properties), [ADR-0068](./0068-unified-user-context-and-built-in-identity-roles.md) (platform-admin gate), [ADR-0069](./0069-enterprise-authentication-hardening.md) (system-managed auth stamps), #2766 / PR #2771 (admin user management + identity import), #2784 (originating RFC)
@@ -433,6 +433,22 @@ operation has (or should get) a dedicated endpoint that runs the real pipeline.
 > the interface the earlier answer stands (question 5 of ruling record
 > [`7932468829`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7932468829):
 > administrators write, the person reads their own).
+>
+> **Note (2026-12-24, #42763) — a field added in the interface.** Carrying
+> ruling records
+> [`8013899317`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8013899317)
+> and
+> [`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410)
+> on #42761. It declares; nothing below is built yet. The stage that point 8
+> says "comes after this one" starts, and the earlier answer that point 8
+> quotes is changed. A field that an administrator adds in the interface to
+> `sys_user` or `sys_organization`
+> ([ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
+> D3 and D10, amended 2026-12-24) is treated as a developer's field is:
+> standard permissions decide who reads and who writes it, and points 3 to 7
+> apply as written. The guard keeps its value as it keeps a developer's (card
+> #44451), and the judge of point 7 is also asked when the item is saved,
+> published or restored.
 
 ### D3 — One whitelist module, import re-uses it
 

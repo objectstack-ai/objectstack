@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 30 |
-| Object name statically decidable | 26 |
+| Write call sites | 34 |
+| Object name statically decidable | 30 |
 | Object name chosen at run time | 4 |
-| Object name spelled inline | 20 |
-| Object name spelled through a `const` | 6 |
+| Object name spelled inline | 21 |
+| Object name spelled through a `const` | 9 |
 | Object name is an `object: string` parameter | 1 |
 | Object name is some other run-time expression | 3 |
-| Against a tenancy-enabled object | 26 |
+| Against a tenancy-enabled object | 30 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 24 |
+| Threading a tenant context | 28 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 6 |
 | …and decidably tenancy-enabled | 4 |
-| Threading a decidably elevated (`isSystem`) context | 24 |
+| Threading a decidably elevated (`isSystem`) context | 28 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 6 |
-| Receiver carried a readable engine type | 30 |
+| Receiver carried a readable engine type | 34 |
 | Receiver erased, placed by the object NAME | 0 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -56,11 +56,15 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-sharing/src/primary-bu-projection.ts` | `update` | `sys_user` | enabled | elevated | 3 |
 | `packages/plugins/plugin-sharing/src/record-orphan-cleanup.ts` | `delete` | `table` | undecidable | options unreadable | 2 |
 | `packages/plugins/plugin-sharing/src/repeated-manual-grants.ts` | `delete` | `sys_record_share` | enabled | elevated | 1 |
+| `packages/plugins/plugin-sharing/src/rule-pass-progress.ts` | `delete` | `sys_sharing_rule_pass` | enabled | elevated | 1 |
+| `packages/plugins/plugin-sharing/src/rule-pass-progress.ts` | `insert` | `sys_sharing_rule_pass` | enabled | elevated | 1 |
+| `packages/plugins/plugin-sharing/src/rule-pass-progress.ts` | `update` | `sys_sharing_rule_pass` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/share-link-service.ts` | `insert` | `sys_share_link` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/share-link-service.ts` | `update` | `sys_share_link` | enabled | elevated | 3 |
 | `packages/plugins/plugin-sharing/src/sharing-plugin.ts` | `update` | `object` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `delete` | `sys_record_share` | enabled | options unreadable | 3 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `delete` | `sys_record_share` | enabled | elevated | 1 |
+| `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `update` | `sys_record_share` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `delete` | `sys_sharing_rule` | enabled | options unreadable | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `insert` | `sys_sharing_rule` | enabled | elevated | 1 |
 | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts` | `update` | `sys_sharing_rule` | enabled | elevated | 1 |

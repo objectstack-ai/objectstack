@@ -30,12 +30,12 @@
  * `lookup`) FK on the child object.
  */
 
-import React, { startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
-import { isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
-import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast } from '@object-ui/components';
+import { computeRow, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
+import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
   pickLocalized,
@@ -48,7 +48,8 @@ import { usePermissions } from '@object-ui/permissions';
 import { dataChangeMatches, extractFieldErrors, notifyDataChanged, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
-import { applyColumnPermissions } from './fieldWriteGate';
+import { applyColumnPermissions, fieldWriteGate } from './fieldWriteGate';
+import { servedAmountField, servedColumns } from './servedColumns';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext } from './formDirtyReport';
 import { MasterDetailFrameContext } from './masterDetailFrame';
@@ -74,6 +75,9 @@ import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
+import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
+import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
+import { LinesNotRead, linesStatus, type LinesRead, type LinesStatus } from './linesRead';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
 import { isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
@@ -226,6 +230,8 @@ interface RowState {
    * ({@link childRowsAfterSave}, objectui#10564).
    */
   original: Record<string, any>[];
+  /** The first read these rows came with (edit mode), or its failure (objectstack#44936). */
+  read?: LinesRead;
 }
 
 /** One detail collection as the edit batch was built from it. */
@@ -911,7 +917,19 @@ interface MasterDetailLinesProps {
   entries: DetailEntry[];
   /** Row state addressed by ENTRY ID, never by array position (objectui#6371). */
   rowState: Record<string, RowState>;
+  /** Whether a collection holds its stored lines; until it does, its grid is not drawn (objectstack#44936). */
+  linesStatusOf: (entry: DetailEntry) => LinesStatus;
+  /** Reads a collection's lines again after its first read failed. */
+  onRetryLines: (entryId: string) => void;
   setRows: (entryId: string, rows: Record<string, any>[]) => void;
+  /**
+   * Put the computed defaults of a collection's new lines right, in place of
+   * the `from` rows they were worked out over (objectstack#44589). Not an
+   * edit: the lines are still nobody's input.
+   */
+  settleLines: (entryId: string, from: Record<string, any>[], settled: Record<string, any>[]) => void;
+  /** Each child object's served definition, by CHILD object name. */
+  childSchemas: Readonly<Record<string, { fields?: Record<string, any> }>>;
   /**
    * A save is in flight: every grid takes no input (objectui#10631). A created
    * row takes its echoed id by identity with the row object the batch was built
@@ -1091,9 +1109,13 @@ function useGridBodySettled(): boolean {
  * scrape is deduped by value so an identical re-read causes no state churn.
  */
 const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
-  entries,
+  entries: resolvedEntries,
   rowState,
+  linesStatusOf,
+  onRetryLines,
   setRows,
+  settleLines,
+  childSchemas,
   saving,
   formHostRef,
   taxRateField,
@@ -1127,6 +1149,23 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // mounted this is the fail-open answer (`isLoaded` false) and every grid below
   // renders exactly as it did before permissions existed (objectui#10163).
   const perms = usePermissions();
+  // objectstack#44800 — each collection with the columns and the amount this
+  // reader has values for; everything drawn below reads these.
+  const entries = useMemo(
+    () => resolvedEntries.map((entry) => {
+      const d = entry.config;
+      const served = { objectName: d.childObject, objectSchema: childSchemas[d.childObject], perms };
+      return {
+        ...entry,
+        config: {
+          ...d,
+          columns: d.columns && servedColumns(d.columns, served),
+          amountField: servedAmountField(d.amountField, served),
+        },
+      };
+    }),
+    [resolvedEntries, childSchemas, perms],
+  );
   // The header's record, whenever it lands (objectui#13062) — no timer bounds
   // it, so a header that answers late still locks a paid invoice's lines.
   const [loadedRecord, setLoadedRecord] = useState<Record<string, unknown>>(headerRecord.record);
@@ -1227,6 +1266,30 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     });
   }, [formMode, parentHandLock, objectFields, parentRecord, loadedRecord, predicateScope, parentObjectName]);
 
+  // objectstack#44589 — a new line shows its child's computed defaults, and
+  // each follows the cells it reads. After every change of the lines, whatever
+  // made it, and in the same commit; a settled line settles to itself. Held
+  // while a save is in flight, which knows each row by identity.
+  const defaultsFacts = useCreateDefaultsFacts();
+  useLayoutEffect(() => {
+    if (saving) return;
+    for (const entry of entries) {
+      const rows = rowState[entry.id]?.rows;
+      const columns = entry.config.columns as GridColumn[] | undefined;
+      if (!rows?.length || !columns?.length) continue;
+      const settled = settleRows(rows, {
+        childSchema: childSchemas[entry.config.childObject],
+        relationshipField: entry.config.relationshipField,
+        facts: defaultsFacts,
+        columns,
+        canCreate: fieldWriteGate(perms, entry.config.childObject, 'create'),
+        recompute: (row) =>
+          computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency)),
+      });
+      if (settled !== rows) settleLines(entry.id, rows, settled);
+    }
+  }, [entries, rowState, childSchemas, defaultsFacts, perms, saving, settleLines, tenantCurrency, parentRecord]);
+
   // Document totals: Subtotal (Σ line amounts) → Tax (header rate %) → Total.
   // Shown only when the header carries the tax-rate field AND a detail has an
   // amount column; otherwise each grid keeps its own footer total.
@@ -1245,19 +1308,24 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // stack on (`showTaxStack`) and that `totalsCurrency` reads the currency
   // from, i.e. those with an `amountField`. An entry that declares none adds
   // nothing, even when its child has a column named `amount`.
-  const subtotal = entries.reduce(
-    (acc, e) =>
-      e.config.amountField ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField) : acc,
-    0,
+  const subtotal = decimalSum(
+    entries.map((e) =>
+      e.config.amountField ? sumRows(rowState[e.id]?.rows ?? [], e.config.amountField, e.config.relationshipField) : 0,
+    ),
   );
-  const showTaxStack = taxRate !== null && entries.some((e) => !!e.config.amountField);
+  // One collection whose amounts this reader is not served leaves the document
+  // totals short, so there is no stack then (objectstack#44800).
+  const amountRefused = entries.some((e, i) => !e.config.amountField && !!resolvedEntries[i].config.amountField);
+  const showTaxStack = taxRate !== null && !amountRefused && entries.some((e) => !!e.config.amountField);
   const taxPct = taxRate ?? 0;
   const taxAmount = subtotal * (taxPct / 100);
   const grandTotal = subtotal + taxAmount;
   // The amounts' own currency, else the tenant's; never a constant sign
   // (objectui#11132). See `totalsCurrency` and `formatTotalsAmount`.
   const currency = totalsCurrency(entries, tenantCurrency, parentRecord);
-  const money = (n: number) => formatTotalsAmount(n, currency, displayLocale);
+  // No amount is stated over lines that were not read (objectstack#44936).
+  const amountsRead = entries.every((e) => !e.config.amountField || linesStatusOf(e) === 'read');
+  const money = (n: number) => (amountsRead ? formatTotalsAmount(n, currency, displayLocale) : '—');
 
   return (
     <>
@@ -1283,6 +1351,16 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed;
         const lineRemoveGranted =
           formMode === 'create' || resolveAffordance('relatedRowDelete', lineSource).allowed;
+        // FLS gate, through the ONE render pass `LineItemsPanel` and the
+        // record-form containers share: a child column the caller may not read
+        // is omitted, and one they may read but not edit renders its cells
+        // locked (objectui#10163).
+        const gridColumns = applyColumnPermissions(
+          parentHandLocked && d.columns ? lockColumnsByParentHandLock(d.columns) : d.columns,
+          { perms, objectName: d.childObject, mode: formMode },
+        ) ?? [];
+        const addLabel = d.inlineMode === 'form' ? (d.addLabel || t('detail.add')) : d.addLabel;
+        const lineStatus = linesStatusOf(entry);
         return (
         // Keyed on the entry's SYNTHESIZED identity, not on the map index. The
         // old key put `d.childObject` — `undefined` for a declined entry —
@@ -1378,6 +1456,13 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
             </p>
           ) : !d.columns?.length || !gridBodyReady ? (
             <p className="py-4 text-sm text-muted-foreground">{t('form.masterDetail.loadingColumns')}</p>
+          ) : lineStatus !== 'read' ? (
+            <LinesNotRead
+              status={lineStatus}
+              columns={gridColumns}
+              addLabel={lineAddGranted && !parentHandLocked ? (addLabel ?? '') : null}
+              onRetry={() => onRetryLines(entry.id)}
+            />
           ) : (
             <LineItemsField
               value={rowState[entry.id]?.rows ?? []}
@@ -1423,14 +1508,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
               {...(d.inlineMode === 'form' ? { onAdd: () => onAddViaForm(entry.id) } : {})}
               field={
                 ({
-                  // FLS gate, through the ONE render pass `LineItemsPanel` and
-                  // the record-form containers share: a child column the caller
-                  // may not read is omitted, and one they may read but not edit
-                  // renders its cells locked (objectui#10163).
-                  columns: applyColumnPermissions(
-                    parentHandLocked ? lockColumnsByParentHandLock(d.columns) : d.columns,
-                    { perms, objectName: d.childObject, mode: formMode },
-                  ),
+                  columns: gridColumns,
                   // Show the per-grid running total whenever an amount column is
                   // set — unless the document totals stack below subsumes it.
                   // The grid's `totalField` names the CHILD column summed (this
@@ -1450,7 +1528,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
                   allowAdd: lineAddGranted && !parentHandLocked,
                   allowDelete: lineRemoveGranted && !parentHandLocked,
                   ...(parentHandLocked ? { allowReorder: false } : {}),
-                  addLabel: d.inlineMode === 'form' ? (d.addLabel || t('detail.add')) : d.addLabel,
+                  addLabel,
                   // Checked against the grid's published type (objectui#11610), so
                   // a key the grid does not declare, or one of its retired
                   // snake_case spellings, fails to compile here.
@@ -1528,8 +1606,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // re-labels at render with the current words (`linesEntries` below), so a
   // catalogue that lands after the child schema still reaches the options.
   // ⛔ Not an effect dependency: re-running the effect re-resolves every
-  // entry, and a new `resolvedEntries` re-reads the lines over any unsaved
-  // edit.
+  // entry, and a new `resolvedEntries` re-reads the lines.
   const booleanLabel = useBooleanValueLabel();
   const booleanLabelRef = useRef(booleanLabel);
   booleanLabelRef.current = booleanLabel;
@@ -1818,6 +1895,24 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   const rowStateRef = useRef(rowState);
   rowStateRef.current = rowState;
 
+  /**
+   * objectstack#44936 — whether a collection holds the stored lines of the
+   * record this form is open on. Only an edit form reads lines, so every other
+   * form's are its own from the start. An entry whose columns and relationship
+   * are still being derived has nothing to read by yet: it is loading.
+   */
+  const derivesEntries = needsDerive && typeof (dataSource as any)?.getObjectSchema === 'function';
+  const linesStatusOf = useCallback(
+    (entry: DetailEntry): LinesStatus => {
+      if (!isEdit || !dataSource) return 'read';
+      if (derivesEntries && entry.status === 'pending') return 'loading';
+      return linesStatus(rowStateRef.current[entry.id]?.read, {
+        dataSource, recordId: schema.recordId, relationshipField: entry.config.relationshipField,
+      });
+    },
+    [isEdit, dataSource, schema.recordId, derivesEntries],
+  );
+
   // Cache of child object schemas (keyed by childObject), fetched once so the
   // client-orchestrated and atomic-batch child writes can strip computed /
   // read-only columns from each row — parity with the parent form's
@@ -1864,9 +1959,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // objectstack#35940 — every new line is a child record to create, so it
   // starts on the values a create form of the child seeds: its static
   // defaults, with the same session facts `ObjectForm` threads (the acting
-  // user, the organization's currency and time zone). A default the server
-  // resolves per insert (`NOW()`, CEL) is left to the server.
+  // user, the organization's currency and time zone). An expression default is
+  // shown by `settleRows`; `NOW()` is left to the server.
   const perms = usePermissions();
+  // Read at submit time, so an answer that lands late never re-renders the
+  // header <ObjectForm> through its `submitHandler`.
+  const permsRef = useRef(perms);
+  permsRef.current = perms;
   const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const newRowValuesByChild = useMemo(() => {
     const out: Record<string, Record<string, unknown>> = {};
@@ -2004,6 +2103,8 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // the editor as it stands.
   const rowEditorEntryRef = useRef<string | null>(null);
   rowEditorEntryRef.current = expanded?.entryId ?? null;
+  // Another record's lines: an editor still open is on a line this one does not hold.
+  useEffect(() => { setExpanded(null); }, [schema.recordId]);
 
   /**
    * objectui#10853 — the edit-mode lines read the data-invalidation bus
@@ -2057,21 +2158,23 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
 
   /**
    * Read one collection's lines. `origin`:
-   * - `'load'`: the record, the adapter or the resolved details changed. The
-   *   answer replaces the collection's rows and baseline, and a failed read
-   *   leaves it empty (the behaviour before objectui#10853).
-   * - `'bus'`: the bus reported a change to the child object. HELD while the
-   *   collection holds unsaved lines. A failed re-read keeps the lines on
-   *   screen.
+   * - `'load'`: the record, the adapter or the resolved details changed.
+   * - `'bus'`: the bus reported a change to the child object.
    * - `'replay'`: a held re-read, replayed after a revert or a save.
-   * A `'bus'` or `'replay'` read keeps the grid drawn over the lines on screen
-   * and commits only over those same lines: if they were edited while it was
-   * in flight, its answer is not committed and the re-read is asked for again,
-   * so it is held behind the edit.
+   * What the read may do turns on whether this record's lines are here
+   * (`linesStatusOf`, objectstack#44936), not on who asked:
+   * - Not read yet, or the first read failed: the collection takes no input, so
+   *   the answer sets its rows and baseline. A failure is recorded as one.
+   * - Read: IN PLACE. HELD while the collection holds unsaved lines (a replay
+   *   is not). It keeps the grid drawn over the lines on screen and commits
+   *   only over those same lines: if they were edited while it was in flight,
+   *   its answer is not committed and the re-read is asked for again, so it is
+   *   held behind the edit. A failure keeps the lines on screen.
    */
   const readLines = useCallback(
     async function readLinesOf(entry: DetailEntry, origin: 'load' | 'bus' | 'replay'): Promise<void> {
-      if (origin === 'bus') {
+      const inPlace = linesStatusOf(entry) === 'read';
+      if (inPlace && origin !== 'replay') {
         if (unsavedLines(entry)) {
           heldLinesRereadRef.current.add(entry.id);
           return;
@@ -2083,12 +2186,12 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       linesReadSeqRef.current[entry.id] = seq;
       const isCurrent = () => linesReadGenRef.current === gen && linesReadSeqRef.current[entry.id] === seq;
       const d = entry.config;
-      if (!dataSource || !d.relationshipField) {
+      if (!dataSource || !d.relationshipField || (derivesEntries && entry.status === 'pending')) {
         // Not resolved yet: nothing to read, and no lines to show.
         setRowState((prev) => ({ ...prev, [entry.id]: { rows: [], original: [] } }));
         return;
       }
-      const inPlace = origin !== 'load';
+      const read: LinesRead = { dataSource, recordId: schema.recordId, relationshipField: d.relationshipField, failed: false };
       const rowsAtIssue = rowStateRef.current[entry.id]?.rows;
       let rows: RowState['rows'];
       try {
@@ -2107,14 +2210,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         rows = (res?.data ?? []) as Record<string, any>[];
       } catch (err) {
         if (!isCurrent()) return;
-        if (inPlace) {
-          console.warn(
-            `[MasterDetailForm] could not re-read the lines of "${d.childObject}" after a data change; ${rowsAtIssue === undefined ? 'no lines have been read for it yet' : 'the lines on screen are kept'}.`,
-            err,
-          );
-          return;
-        }
+        console.warn(
+          `[MasterDetailForm] could not ${inPlace ? 're-read' : 'read'} the lines of "${d.childObject}"; ${inPlace ? 'the lines on screen are kept' : 'the collection stays closed until a read answers'}.`,
+          err,
+        );
+        if (inPlace) return;
         rows = [];
+        read.failed = true;
       }
       if (!isCurrent()) return;
       if (inPlace && rowEditorEntryRef.current === entry.id) {
@@ -2136,11 +2238,18 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           heldLinesRereadRef.current.add(entry.id);
           return prev;
         }
-        return { ...prev, [entry.id]: { rows: rows.map((r) => ({ ...r })), original: rows.map((r) => ({ ...r })) } };
+        return { ...prev, [entry.id]: { rows: rows.map((r) => ({ ...r })), original: rows.map((r) => ({ ...r })), read } };
       });
     },
-    [dataSource, schema.recordId, unsavedLines],
+    [dataSource, schema.recordId, derivesEntries, linesStatusOf, unsavedLines],
   );
+
+  /** The failed state's Retry: the collection is loading again, and read again. */
+  const retryLines = useCallback((entryId: string) => {
+    setRowState(({ [entryId]: _failed, ...rest }) => rest);
+    const entry = entries.find((e) => e.id === entryId);
+    if (entry) void readLines(entry, 'load');
+  }, [entries, readLines]);
 
   // Edit mode: load existing children for each detail collection.
   useEffect(() => {
@@ -2196,9 +2305,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     nextEntryStarted(true);
     setRowState((prev) => ({
       ...prev,
-      [entryId]: { rows, original: prev[entryId]?.original ?? [] },
+      [entryId]: { ...prev[entryId], rows, original: prev[entryId]?.original ?? [] },
     }));
   }, [nextEntryStarted]);
+
+  const settleLines = useCallback<MasterDetailLinesProps['settleLines']>((entryId, from, settled) => {
+    setRowState((prev) => (prev[entryId]?.rows === from ? { ...prev, [entryId]: { ...prev[entryId], rows: settled } } : prev));
+  }, []);
 
   /**
    * Whether this document holds input a close would discard, reported to the
@@ -2257,20 +2370,32 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     expanded ? rowState[expanded.entryId]?.rows?.[expanded.rowIdx] : undefined;
   const expandedDetail = expanded ? entries.find((e) => e.id === expanded.entryId)?.config : undefined;
 
+  const defaultsFacts = useCreateDefaultsFacts();
+  // The open row editor's answer to "did somebody empty this field".
+  const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
   const applyRowEdit = useCallback(
     (entryId: string, rowIdx: number, values: Record<string, any>) => {
       nextEntryStarted(true);
+      const config = entries.find((e) => e.id === entryId)?.config;
+      const defaultsInput = {
+        childSchema: childSchemas[config?.childObject ?? ''],
+        relationshipField: config?.relationshipField,
+        facts: defaultsFacts,
+        columns: [],
+        canCreate: fieldWriteGate(perms, config?.childObject ?? '', 'create'),
+      };
+      const isEmptied = (name: string) => rowEditorRef.current?.isEmptied(name) ?? false;
       setRowState((prev) => {
         const cur = prev[entryId] ?? { rows: [], original: [] };
         return {
           ...prev,
           // An applied editor is input, so the line loses the untouched mark
           // an Add on its defaults gave it (objectstack#35940).
-          [entryId]: { ...cur, rows: cur.rows.map((r, j) => (j === rowIdx ? { ...withoutUntouchedMark(r), ...values } : r)) },
+          [entryId]: { ...cur, rows: cur.rows.map((r, j) => (j === rowIdx ? rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied) : r)) },
         };
       });
     },
-    [nextEntryStarted],
+    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms],
   );
 
   /** List/form mode "Add": append a blank row and open it in the full form. */
@@ -2408,14 +2533,22 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       // parent field is left unwritten, loudly.
       entries.forEach((e) => {
         const d = e.config;
-        if (!d.totalField) return;
+        // A sum of lines that were not read is 0, and would replace the stored
+        // total (objectstack#44936).
+        if (!d.totalField || linesStatusOf(e) !== 'read') return;
         if (!d.amountField) {
           console.warn(
             `[MasterDetailForm] the "${d.childObject}" collection names totalField "${d.totalField}" but no amountField — the parent total is not written. Set amountField to the child column to sum.`,
           );
           return;
         }
-        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField);
+        // A sum of amounts this reader is not served is 0, and would replace
+        // the stored total (objectstack#44800).
+        const amountField = servedAmountField(d.amountField, {
+          objectName: d.childObject, objectSchema: childSchemasRef.current[d.childObject], perms: permsRef.current,
+        });
+        if (!amountField) return;
+        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], amountField, d.relationshipField);
       });
       // ⚠️ Read by ENTRY ID. This was
       // `.filter(…).map((d, i) => stateRef.current[i])`, where `i` indexes
@@ -2426,8 +2559,10 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       // Data loss on save, not a display defect (objectui#6371).
       // Kept beside its entry id: the same inputs advance the baseline once
       // the batch has committed (objectui#10564).
+      // Lines that were not read are not this save's to write: what the slot
+      // holds may be another record's (objectstack#44936).
       const editDetails: SavedDetailInput[] | null = isEdit
-        ? entries.filter((e) => e.config.relationshipField).map((e) => ({
+        ? entries.filter((e) => e.config.relationshipField && linesStatusOf(e) === 'read').map((e) => ({
             entryId: e.id,
             input: {
               childObject: e.config.childObject,
@@ -2536,7 +2671,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
                   const id = s.createdIds.get(r);
                   return id === undefined ? r : { ...r, id };
                 })).filter((r) => !isUntouchedNewRow(r));
-            next = { ...next, [s.entryId]: { rows, original: s.original } };
+            next = { ...next, [s.entryId]: { ...cur, rows, original: s.original } };
           }
           return next;
         });
@@ -2557,7 +2692,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       return res?.results?.[parentIndex]
         ?? { ...(editDetails ? headerRead : {}), ...parentValues, ...totals, id: schema.recordId };
     },
-    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, saveBatchWithOcc, releaseSave],
+    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, saveBatchWithOcc, releaseSave, linesStatusOf],
   );
 
   /** One batch out, with the save guard held until its outcome. */
@@ -2763,7 +2898,11 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       <MasterDetailLines
         entries={linesEntries}
         rowState={rowState}
+        linesStatusOf={linesStatusOf}
+        onRetryLines={retryLines}
         setRows={setRows}
+        settleLines={settleLines}
+        childSchemas={childSchemas}
         saving={saving}
         formHostRef={formHostRef}
         taxRateField={taxRateField}
@@ -2823,8 +2962,9 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
                   type: 'object-form',
                   objectName: expandedDetail.childObject,
                   mode: 'edit',
+                  connectComputedDefaults: (form: ComputedDefaultsForm) => { rowEditorRef.current = form; },
                   // No recordId → ObjectForm uses initialData (no backend fetch).
-                  initialData: expandedRow ?? {},
+                  initialData: rowForEditor(expandedRow ?? {}, childSchemas[expandedDetail.childObject]),
                   ...(expandedDetail.formFields?.length ? { fields: expandedDetail.formFields } : {}),
                   submitText: t('form.masterDetail.applyRow'),
                   // Non-persisting: return the values; the atomic batch on the

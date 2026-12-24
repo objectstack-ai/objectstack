@@ -29,7 +29,7 @@ import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, Ro
 import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { SkeletonDetail } from '../skeletons/index.js';
-import { ManagedByBadge, useManagedByNote } from '../components/ManagedByBadge.js';
+import { ManagedByBadge, SyncedRecordNote, useManagedByNote } from '../components/ManagedByBadge.js';
 import { isSetupAppSegment } from '../console/setupApp.js';
 import { authoredBodyTableIds, deriveRelatedLists } from '../utils/deriveRelatedLists.js';
 import { useRecordTabsConfig } from './RecordTabsConfig.js';
@@ -48,6 +48,8 @@ import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
 import { useRecordScope } from '../chrome/recordScopes.js';
 import { RecordPageShortcuts } from './RecordPageShortcuts.js';
+import { RecordChangesScope } from './RecordChangesScope.js';
+import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { RecordEditStateController, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
@@ -84,6 +86,7 @@ import { focusRecordSection, sectionCandidates } from './recordSectionAnchor.js'
 import { resolveActionParams } from '@object-ui/fields';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
+import { withPendingRecordApiRefusal } from '../utils/pendingRecordApiRefusal.js';
 import { withElementApiRereadOnSuccess } from '../utils/elementApiRereadAfterAction.js';
 import { modalActionPackageId } from '../utils/modalActionPackage.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
@@ -1833,7 +1836,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (options?.external || options?.newTab) {
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
-      navigate(hostInConsolePath(url, hostAppSegment, appName));
+      // An action that only opens an address is never held, so it asks
+      // before it drops what the page has not saved (objectstack#44855).
+      confirmUnsavedLeave(() => { navigate(hostInConsolePath(url, hostAppSegment, appName)); });
     }
   }, [navigate, hostAppSegment, appName]);
 
@@ -1844,6 +1849,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // API action handler — absolute HTTP targets go to the backend verbatim
   // (the canonical `type:'api'` semantics); logical targets map to
   // dataSource operations.
+  //
+  // objectstack#44494 — `pageRecord` is this page's record only once its read
+  // has answered: during a step to another record it is the record left behind,
+  // and no request is built from it. Until then the page knows its id alone.
+  const loadedRecord = pageRecordFor === routeRecordKey ? pageRecord : null;
   const apiHandler = useCallback(async (action: ActionDef, context?: ActionContext) => {
     try {
       const target = action.target || action.name;
@@ -1916,6 +1926,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           return { success: true, data: answer.data, reload: action.refreshAfter === true };
         }
 
+        // This page's record, or its id alone until the record is here.
+        const thisRecord: Record<string, any> | undefined = loadedRecord
+          ?? (pureRecordId != null ? { id: pureRecordId } : undefined);
+
         // Interpolate `{field}` tokens in the target URL. Source: the stashed
         // row when the dispatch carries one (related-list rows; page:header
         // since objectui#3391), else THIS page's record — but only when the
@@ -1926,7 +1940,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // that doesn't stash `_rowRecord` sent the literal `{id}` on the wire.
         const interpolationRecord = rowRecord
           ?? (!action.objectName || action.objectName === objectName
-            ? (pageRecord as Record<string, any> | undefined) ?? undefined
+            ? thisRecord
             : undefined);
         let resolvedTarget = targetStr;
         if (interpolationRecord && /\{[a-z_][a-z0-9_]*\}/i.test(resolvedTarget)) {
@@ -1984,8 +1998,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           } else {
             const targetsThisRecord = !action.objectName || action.objectName === objectName;
             const thisRecordSeed: Record<string, any> | undefined = targetsThisRecord
-              ? ((pageRecord as Record<string, any> | undefined)
-                  ?? (pureRecordId != null ? { id: pureRecordId } : undefined))
+              ? thisRecord
               : undefined;
             const seedRecord: Record<string, any> | undefined = rowHasValue
               ? rowRecord
@@ -2085,8 +2098,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             // reference. The rule reads which fields are relations from this
             // object's field definitions, the same ones that built `$expand`.
             let undoMissing: string[] | undefined;
-            if (action.undoable && isThisRecord && pageRecord) {
-              const record = pageRecord as Record<string, unknown>;
+            if (action.undoable && isThisRecord && loadedRecord) {
+              const record = loadedRecord as Record<string, unknown>;
               const written = Object.keys(params);
               const objectFields = objectDef?.fields;
               const undoData = captureUpdateUndoData(written, record, objectFields);
@@ -2108,7 +2121,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
               }
             }
             const updated = await dataSource.update(targetObject, String(targetId), params);
-            if (undo) Object.assign(undo, captureUpdateUndoVersions(pageRecord, updated));
+            if (undo) Object.assign(undo, captureUpdateUndoVersions(loadedRecord, updated));
             if (undoMissing) {
               console.warn(
                 '[RecordDetailView] `undoable` action succeeded but offers no Undo: the record it ran on '
@@ -2134,7 +2147,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     } catch (error) {
       return { success: false, error: (error as Error).message };
     }
-  }, [dataSource, objectName, objectDef, objects, pureRecordId, pageRecord, authFetch, activeOrganization, language, t, navigate, user?.email]);
+  }, [dataSource, objectName, objectDef, objects, pureRecordId, loadedRecord, authFetch, activeOrganization, language, t, navigate, user?.email]);
 
   // Client-side modal transport: `type:'modal'` actions open here (Dialog /
   // Sheet / Drawer by `placement`) and render arbitrary SchemaNode content.
@@ -2293,8 +2306,12 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // made once per mount (a `useState` initializer, AGENTS.md #10).
   const [elementApiReread] = useState(createElementApiReread);
   const apiActionHandler = useMemo(
-    () => withNewTabUrlFastPath(withElementApiRereadOnSuccess(apiHandler, elementApiReread), serverActionHandler),
-    [apiHandler, serverActionHandler, elementApiReread],
+    () => withPendingRecordApiRefusal(
+      withNewTabUrlFastPath(withElementApiRereadOnSuccess(apiHandler, elementApiReread), serverActionHandler),
+      objects,
+      objectName,
+    ),
+    [apiHandler, serverActionHandler, elementApiReread, objects, objectName],
   );
 
   /**
@@ -4515,6 +4532,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // `component: 'action:menu'` pins Share/Delete inside the `⋯` overflow
   // menu permanently — Delete must never surface as an inline red button
   // just because an object has few actions.
+  // objectstack#44494 — while a step still shows the record left behind, a
+  // header button whose dialog or form shows the record opens nothing and says
+  // why: the runner's rule for a declared action (`needsRecordValues`).
+  const onceRecordIsHere = (run: () => unknown) => () => {
+    if (!pageRecord || loadedRecord) return run();
+    toast.error(t('actions.recordStillLoading', { defaultValue: 'This record is still loading. Try again in a moment.' }));
+    return undefined;
+  };
   const synthSystemActions: ActionDef[] = (() => {
     const objectAffordances = resolveRecordHeaderActionGates(objectDef, perms);
     // Object-level gate AND the record-level verdict (objectstack#3821) AND the
@@ -4672,9 +4697,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ...(phonePage ? { component: 'action:menu' } : {}),
         // objectstack#35599 — a page drawing body tables enters its edit state;
         // every other page opens the record form, as before.
-        onClick: () => (recordEditEligible
+        onClick: onceRecordIsHere(() => (recordEditEligible
           ? (recordEditEnterRef.current ? recordEditEnterRef.current.requestEnter() : setRecordEditState(true))
-          : onEdit?.({ id: pureRecordId }, objectName)),
+          : (recordEditEnterRef.current
+            ? recordEditEnterRef.current.requestForm(() => onEdit?.({ id: pureRecordId }, objectName))
+            : onEdit?.({ id: pureRecordId }, objectName)))),
       } as any);
     }
     // objectstack#36737 — the record's tabs are arranged in the design mode
@@ -4788,7 +4815,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         order: 112,
         component: 'action:menu',
         ...(changeOwnerOffer.disabled ? { disabled: true, disabledReason: predicateDisabledReason } : {}),
-        onClick: () => setChangeOwnerOpen(true),
+        onClick: onceRecordIsHere(() => setChangeOwnerOpen(true)),
       } as any);
     }
     // objectstack#27545 — in a record pane, the way to this record's full page,
@@ -4857,7 +4884,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ...(!deleteDisabledByPredicate && recordDeleteChecking
           ? { disabled: true, disabledReason: String(t('actionDialog.preflight.loading', { defaultValue: 'Checking with the server…' })) }
           : null),
-        onClick: async () => {
+        onClick: onceRecordIsHere(async () => {
           // objectui#11695 — the list's delete copy, from the one shared core
           // (`recordDelete.confirmCopy`): the title names this record by the
           // ADR-0079 resolver over the READABLE row the header title reads
@@ -4935,7 +4962,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                 : err?.message || 'Delete failed',
             );
           }
-        },
+        }),
       } as any);
     }
     return items;
@@ -5197,7 +5224,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       {recordPresence.length > 0 && (
         <PresenceAvatars users={recordPresence} size="sm" maxVisible={3} showStatus />
       )}
-      {!inSetupApp && <ManagedByBadge object={objectDef as any} />}
+      {!inSetupApp && (objectDef as any)?.managedBy !== 'synced' && <ManagedByBadge object={objectDef as any} />}
     </>
   );
   const pageRecordRow = embedded || phonePage ? undefined : (
@@ -5533,6 +5560,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           {sharedChrome}
         </div>
       )}
+      <SyncedRecordNote managedBy={(objectDef as any)?.managedBy} />
 
       <RecordContextProvider
         objectName={objectName!}
@@ -5586,6 +5614,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             same reason `approvalLocked` does — a draft Save would reject.
             `editLockedByState` (objectstack#32756) joins for the same
             mirror: a record whose state locks every field has no pencil. */}
+        <RecordChangesScope unsavedMessage={t('form.unsavedChanges')}>
         <InlineEditProvider
           canEdit={
             resolveRecordHeaderActionGates(objectDef, perms).edit
@@ -6037,6 +6066,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </RecordEditStateController>
         </RecordFormOpenerContext.Provider>
         </InlineEditProvider>
+        </RecordChangesScope>
       </RecordContextProvider>
 
       {/* Action Confirm Dialog */}

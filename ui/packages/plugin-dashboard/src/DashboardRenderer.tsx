@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type { BaseSchema, DashboardComponentSchema, DataSource, ObjectChartSchema, ObjectDataTableSchema } from '@object-ui/types';
+import type { BaseSchema, DashboardComponentSchema, DashboardWidgetSchema, DataSource, ObjectChartSchema, ObjectDataTableSchema } from '@object-ui/types';
 import { SchemaRenderer, useActionEngine, useObjectLabel, PageVariablesProvider, usePageVariables, useResolvedDataSource, useFilterScope, type SchemaRendererProps } from '@object-ui/react';
 import { useObjectTranslation, useSafeTranslate, pickLocalized, useDisplayLocale } from '@object-ui/i18n';
 import type { ActionDef, ActionResult, ActionContext, ModalHandler, SduiDomPassThroughKey } from '@object-ui/core';
@@ -487,7 +487,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
     // ── i18n: convention-based label resolution for dashboard / widget /
     // action text. The dashboard name (`schema.name`) keys all lookups; when
     // it's missing we silently degrade to the raw English fallbacks.
-    const { dashboardLabel, dashboardDescription, dashboardActionLabel, widgetTitle, widgetDescription, fieldLabel } = useObjectLabel();
+    const { dashboardLabel, dashboardDescription, dashboardActionLabel, widgetTitle, widgetDescription, widgetEmptyStateText, fieldLabel } = useObjectLabel();
     const { t, language } = useObjectTranslation();
     // The refresh button's copy is three pack keys (`dashboard.refreshAll`,
     // `dashboard.refreshDashboard`, `dashboard.refreshing`), the same three
@@ -638,6 +638,33 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         return widgetDescription(dashName, widget.id, fallback);
       },
       [localized, dashName, widgetDescription, resolveLabel],
+    );
+
+    /**
+     * The widget with the texts of its own `emptyState` translated, by the same
+     * two channels in the same order as its title. The widget itself where it
+     * declares none, and for a `localized` document, whose texts are answered.
+     */
+    const tWidgetEmptyState = useCallback(
+      <W extends DashboardWidgetSchema>(widget: W): W => {
+        const { emptyState, id } = widget;
+        if (localized || !dashName || !id || !emptyState) return widget;
+        const text = (part: 'title' | 'message' | 'link.label', label: unknown) => {
+          const fallback = resolveLabel(label);
+          return fallback === undefined ? undefined : widgetEmptyStateText(dashName, id, part, fallback);
+        };
+        const { link } = emptyState;
+        return {
+          ...widget,
+          emptyState: {
+            ...emptyState,
+            title: text('title', emptyState.title),
+            message: text('message', emptyState.message),
+            ...(link ? { link: { ...link, label: text('link.label', link.label) ?? link.label } } : {}),
+          },
+        };
+      },
+      [localized, dashName, widgetEmptyStateText, resolveLabel],
     );
 
     // Install host-supplied modal/script handlers on the underlying ActionRunner.
@@ -1315,7 +1342,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                             </div>
                           : datasetWidget
                           ? <DatasetWidget
-                              widget={datasetWidget}
+                              widget={tWidgetEmptyState(datasetWidget)}
                               dataSource={dataSource}
                               packageId={dashboardPackageId}
                               onForbidden={refusedTileKey ? () => markTileRefused(refusedTileKey) : undefined}
@@ -1401,12 +1428,12 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         disabled={refreshing}
         aria-label={tt('dashboard.refreshDashboard', 'Refresh dashboard')}
       >
-        <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+        <RefreshCw className={cn("h-4 w-4 me-2", refreshing && "animate-spin")} />
         {refreshing ? tt('dashboard.refreshing', 'Refreshing…') : tt('dashboard.refreshAll', 'Refresh All')}
       </Button>
     );
     const refreshControl = onRefresh && (refreshButton || recordCountBadge) && (
-      <div className="ml-auto flex shrink-0 items-center gap-3">
+      <div className="ms-auto flex shrink-0 items-center gap-3">
         {recordCountBadge}
         {refreshButton}
       </div>
@@ -1497,7 +1524,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                 };
                 return (
                   <Button key={i} variant="outline" size="sm" onClick={handleClick}>
-                    {Icon && <Icon className="w-4 h-4 mr-1.5" />}
+                    {Icon && <Icon className="w-4 h-4 me-1.5" />}
                     {tActionLabel(action)}
                   </Button>
                 );

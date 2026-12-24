@@ -58,6 +58,7 @@ import {
 import type { AutoNumberReservation } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { assertExactKeys } from './sql-driver-federated-key-text.js';
+import { assertFieldsHaveRemoteColumn } from './sql-driver-field-mapping.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link SequenceSemanticsFacet} read — every one of
@@ -291,6 +292,8 @@ export class SequenceSemanticsFacet {
 
   /** The body of `SqlDriver#update`; the method's docblock there is its contract. */
   static async update(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'auditMissingTenant' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'isOracle' | 'keepSuppliedUpdatedAt' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotatedUpdateById' | 'rotationShardsOf' | 'stampsUpdatedAt' | 'updateWithPresumedTimestamp' | 'updatedAtStamp' | 'updatedAtStampIsPresumed' | 'valueShapeFields' | 'physicalTableByObject'>, object: string, id: string | number, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+    // Before any statement: an external object whose `id` has no remote column finds no row by it.
+    assertFieldsHaveRemoteColumn(this, object, ['id']);
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -569,6 +572,9 @@ export class SequenceSemanticsFacet {
   /** The body of `SqlDriver#upsert`; the method's docblock there is its contract. */
   static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMssql' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'physicalTableByObject' | 'remoteColumn' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard' | 'valueShapeFields'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
     if (this.isOracle) throw oracleUpsertUnsupportedError(object);
+    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
+    // Before any statement, the catalog reads of an external table included.
+    assertFieldsHaveRemoteColumn(this, object, mergeKeys);
     const { _id, ...rest } = data;
     const toUpsert = { ...rest };
 
@@ -588,7 +594,6 @@ export class SequenceSemanticsFacet {
     this.auditMissingTenant(object, 'upsert', options);
     this.injectTenantOnInsert(object, toUpsert, options);
 
-    const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
     // The conflict target as the statement names it: each key's
     // `external.columnMap` remote column on a federated object, the field
     // itself otherwise. The payload (`formatted` / `sent` below) is already in
@@ -666,8 +671,8 @@ export class SequenceSemanticsFacet {
     // reaches here. The remedy is therefore `create()`'s, verbatim: re-seed and
     // re-issue, but only when the collision is provably this counter's
     // ({@link collidingAutoNumberReservations}), and only outside a caller
-    // transaction (inside one the sequence UPDATE rolls back with the refused
-    // INSERT, so nothing is burned and there is nothing to repair — measured).
+    // transaction (inside one `fillAutoNumberFields` has already looked for a
+    // stale counter before the write, #44558).
     const mayRetry = options?.transaction === undefined;
     // The row the last attempt SENT, in storage form: the read-back below
     // looks the landed row up by its conflict-key values.
@@ -980,6 +985,8 @@ export class SequenceSemanticsFacet {
 
   /** The body of `SqlDriver#delete`; the method's docblock there is its contract. */
   static async delete(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields' | 'physicalTableByObject'>, object: string, id: string | number, options?: DriverOptions): Promise<boolean> {
+    // Before any statement: an external object whose `id` has no remote column finds no row by it.
+    assertFieldsHaveRemoteColumn(this, object, ['id']);
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);

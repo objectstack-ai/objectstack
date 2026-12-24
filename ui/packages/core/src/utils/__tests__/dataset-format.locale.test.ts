@@ -189,3 +189,15 @@ describe('locale-tag robustness (guards, not defect pins)', () => {
     );
   });
 });
+
+describe('decimals in brackets follow the display locale (objectstack#44681)', () => {
+  it('a German session reads a decimal comma, and no zeros at the end', () => {
+    const de = (v: number, format: string, currency?: string) => formatMeasure(v, format, currency, undefined, 'de-DE');
+    expect(de(12, '0,0.[00000]')).toBe('12');
+    expect(de(1234.5, '0,0.[00000]')).toBe('1.234,5');
+    expect(de(12, '0,0.00[000]')).toBe('12,00');
+    expect(de(0.125, '0.[00]%')).toBe(`12,5${NBSP}%`);
+    expect(de(1234.5, '0,0.[00]', 'EUR')).toBe(`1.234,5${NBSP}€`);
+    expect(formatMeasure(1234.5, '0,0.[00000]', undefined, undefined, 'en-US')).toBe('1,234.5');
+  });
+});

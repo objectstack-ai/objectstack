@@ -460,11 +460,12 @@ breadcrumb on a dashboard or page route (objectui#12526).
 
 ### ConsolePageHeader
 
-The console's page header: an icon chip, the title, a secondary line beside the
-title from the `sm` breakpoint up, and actions on the right, in one row. Object
-lists and dashboards draw it, and a console page outside this package imports it
-to draw the same header. Below `sm` it draws the icon, the title and the actions;
-the secondary line is hidden there.
+The console's page header: an icon, the title and actions on the right, in one
+row. Object lists and dashboards draw it, and a console page outside this package
+imports it to draw the same header. The secondary line is read behind an info
+icon beside the title from 768px up. On a phone, below 768px, it is a line under
+that row, which wraps; one longer than four lines folds, with a button that opens
+it. Opened, it takes at most 40% of the screen's height and scrolls in it.
 
 Its props are the exported `ConsolePageHeaderProps`: `title` (required),
 `subtitle`, `icon` (a rendered element, sized by the chip), `iconTile` (an
@@ -860,6 +861,23 @@ and nothing behind it is read.
 - **Attachments.** The paperclip offers the drawer composer's accept list; the
   picked files ride the same handoff, and the drawer's composer sends them with
   the thread's first message, the question or a chip's.
+
+### Workbench people directory
+
+`workbench:people` (`src/console/workbench/WorkbenchPeoplePage.tsx`) is the page
+the workbench's People menu entry mounts: a search field and a department filter
+over a table of colleagues, and a card beside it for the person picked.
+
+- **Server-side.** Search, sort and paging are the server's; the page holds only
+  the rows it has shown. `peopleDirectory.ts` (React-free and unit-tested) builds
+  every read and is the one place that says who is listed and which `sys_user`
+  fields are asked for.
+- **Who is listed.** Not a disabled account, an AI service account or an external
+  member (`sys_member.role`). The page reads the memberships it needs before it
+  lists anyone, and says it could not load when that read is refused.
+- **Address.** `?q=`, `?unit=` and `?person=` hold the search, the department and
+  the open card. *Assign a task* opens the record form over the page with
+  `?form=new&formObject=sys_task&formLink=assignee_id:<id>` (`urlParams.ts`).
 
 ### App → Studio reverse bridge
 

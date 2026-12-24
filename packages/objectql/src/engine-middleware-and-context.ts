@@ -46,7 +46,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { ORGANIZATION_OBJECT, SystemWriteOrganizationRequiredError, carriesOrganization, resolveSystemWriteOrganization, resolveTenantFieldName, type SystemWriteOrganizationDecision } from './tenancy/system-write-organization.js';
 import { isFederatedObject } from './federated-object.js';
 import { cascadeBatchIdsOf } from './engine-top-level.js';
-import { filterNamesADay, withContextTimezone } from './context-timezone.js';
+import { filterNamesADay, withContextTimezone, withOperationTimezone, withoutZoneWait } from './context-timezone.js';
 import type { EngineMiddleware, EngineMiddlewareOptions, OperationContext } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
 
@@ -178,13 +178,14 @@ export class MiddlewareAndContextFacet {
     // [ADR-0053 D-D1 items 11-18] A context built without a zone is completed
     // before the first middleware, so every rule of the chain, and all that
     // reads `ctx.context` after it, has the organization's day. A system
-    // operation meets no rule and is left as it came; its own filter was read
-    // in the zone by the where stage.
+    // operation meets no rule: it is completed where its object names a day (a
+    // default, a formula, a dated autonumber, a validation rule, a hook's
+    // condition) and is left as it came elsewhere.
     const settled = async (): Promise<void> => {
-      if (!ctx.context?.isSystem) ctx.context = await withContextTimezone(this.facade, ctx.context);
+      ctx.context = await withOperationTimezone(this.facade, ctx);
       await chain();
     };
-    await publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled);
+    await withoutZoneWait(ctx, () => publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled));
     return ctx.result;
   }
 
@@ -493,7 +494,7 @@ export class MiddlewareAndContextFacet {
  * operation settles, as `runOpenedUnit` empties its entry, so work the
  * operation started and did not await keeps no hold on the handle.
  */
-function publishTrioHandleFor(
+export function publishTrioHandleFor(
   txStore: MiddlewareAndContextHost['txStore'],
   explicit: unknown,
   chain: () => Promise<void>,

@@ -31,6 +31,7 @@ export interface BookData {
   books: Book[];
   docs: ResolverDoc[];
   state: 'loading' | 'ready' | 'error';
+  /** The failed read's own message; absent when it carried none. */
   error?: string;
 }
 
@@ -112,7 +113,7 @@ function useBookDataFetch(): BookData {
         setData({ authoredBooks, docs, state: 'ready' });
       } catch (err: any) {
         if (cancelled) return;
-        setData({ authoredBooks: [], docs: [], state: 'error', error: err?.message ?? 'Failed to load documentation' });
+        setData({ authoredBooks: [], docs: [], state: 'error', error: err?.message });
       }
     }
     void load();

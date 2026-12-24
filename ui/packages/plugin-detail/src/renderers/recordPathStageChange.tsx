@@ -91,6 +91,7 @@ import {
   getRecordDisplayName,
   resolveFieldAffordance,
   stateMachineNextValues,
+  withObjectUnitCode,
 } from '@object-ui/core';
 import {
   collectRequiredWhenPromptFields,
@@ -110,6 +111,7 @@ import {
   useInlineEdit,
   usePredicateScope,
   useRecordContext,
+  useReportRecordChanges,
   useSafeFieldLabel,
 } from '@object-ui/react';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
@@ -239,6 +241,9 @@ export function useStageChange(
   const [target, setTarget] = React.useState<StageTarget | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [refusal, setRefusal] = React.useState<string[] | null>(null);
+  // A stage being written is a save of this page: its record actions wait for
+  // it (objectstack#44855).
+  useReportRecordChanges({ unsaved: false, saving: busy });
 
   const objectName = ctx?.objectName;
   const recordId = ctx?.recordId;
@@ -392,7 +397,8 @@ export function useStageChange(
     const label = (f: RequiredWhenPromptField): RequiredFieldsDialogField => {
       const opts = f.def.options;
       const localized = objectKey && Array.isArray(opts) ? translateOptions(objectKey, f.name, opts) : opts;
-      return { ...f, def: { ...f.def, ...(localized ? { options: localized } : {}) }, label: labelOf(f.name) };
+      const def = withObjectUnitCode({ ...f.def, ...(localized ? { options: localized } : {}) }, f.name, objectFields);
+      return { ...f, def, label: labelOf(f.name) };
     };
     const exclude = [statusField];
     // What the record as it stands needs. After a 409 re-read this is the

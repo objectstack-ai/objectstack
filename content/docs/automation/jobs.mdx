@@ -7,7 +7,8 @@ description: Run a sandboxed body, a connector pull, or a TypeScript function on
 A **job** runs work on a schedule. You declare the schedule as metadata; the
 platform's job service owns the timing, the retries, the per-attempt time limit,
 and the run history. The work is a sandboxed [`body`](#the-job-body) that travels
-with the metadata — the preferred form for code — a [`pull`](#pulling-a-mapping) of
+with the metadata — the preferred form for code, which the build can also write
+from a [function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic) — a [`pull`](#pulling-a-mapping) of
 a mapping's connector source, which is no code at all, or, deprecated, the name of a
 function in your bundle (`handler`). A job runs as the
 [organization it declares](#the-organization-a-job-runs-as).
@@ -43,7 +44,7 @@ writes carry*:
 |:---|:---|:---|
 | What runs | a sandboxed `body`, a mapping `pull`, or (deprecated) one TypeScript function from `defineStack({ functions })` | a node graph — record operations, `notify`, `http`, approvals, subflows |
 | Changeable after deploy | **Only a `pull` job**, through `PUT /meta/job/<name>` — see [Adding a pull job to a running system](#adding-a-pull-job-to-a-running-system). A job that runs code changes with its package | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
-| Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
+| Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as), under [the rules of app automation](#what-a-job-may-not-write) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
 | Retry / time limit | `retryPolicy` + `timeoutMs` on the job, honoured by the job adapter | the flow's own error handling |
 | Run history | `sys_job` + `sys_job_run` | `sys_automation_run` |
 
@@ -53,7 +54,7 @@ administrator may reasonably need to re-sequence without a deploy, build a
 schedule-triggered flow.
 
 A job that runs code ships in a package, where it is reviewed with the package.
-`handler` names a key in the compiled bundle's function table, which a runtime
+A `handler` name is a key in the compiled bundle's function table, which a runtime
 writer cannot reach, and a `body` is code. Both are refused through the metadata
 API with `400 VALIDATION_ERROR`, never stored to fail later.
 
@@ -64,7 +65,7 @@ Two authoring doors, both first-class:
 - a `*.job.ts` (or `*.job.yml` / `*.job.json`) file anywhere in the package, or
 - an entry in the `jobs` collection of `defineStack()`.
 
-The handler is wired separately, by name, through `functions`:
+A deprecated `handler` name is wired separately, through `functions`:
 
 ```typescript
 export default defineStack({
@@ -149,7 +150,10 @@ between "no cron engine here" and a job that silently never runs.
 A job's `body` is the same sandboxed JavaScript body hooks and script actions
 carry — `{ language: 'js', source, capabilities }` — so the work travels with the
 metadata instead of living in a runtime module only some boots import. When a job
-declares both, `body` wins; `handler` is deprecated beside it. A job must declare
+declares both, `body` wins; a `handler` name is deprecated beside it. The build
+writes the `body` when `handler` is a
+[function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic)
+with `capabilities` beside it, and such a job declares no `body`. A job must declare
 one of `body`, `handler` or [`pull`](#pulling-a-mapping), and `pull` is refused
 beside either of the other two.
 
@@ -219,9 +223,10 @@ What running in the sandbox means for the code in `source`:
   on a job: an expression performs no I/O, so its only effect would be a returned
   value, and a job runs for its effects.
 
-`objectstack build` does not write a job's `body` for you: write it as data. The
-build cannot read the source of a function a `handler` names — `defineStack`
-parses `functions` into wrappers — and a handler written against
+`objectstack build` writes a job's `body` from an exported
+[function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic).
+It does not from a `handler` name: `defineStack` parses `functions` into wrappers,
+so the build cannot read their source, and a handler written against
 `JobHandlerContext` would not run in the sandbox as it stands.
 
 ### Time limit and long-running work
@@ -279,6 +284,23 @@ export const OrdersPullJob = defineJob({
   package whose enabled job's `pull` fails that check, with `422 VALIDATION_ERROR`
   naming the job and the reason. A package an earlier version installed still
   loads after a restart; such a job of it is not scheduled, and a warning names it.
+- **The mapping is checked when you build and when you save it.** `defineStack`
+  and every metadata write that makes a mapping active (a save, a publish, a
+  rollback, a move into a package) refuse the same mapping in the same words, the
+  write with `422 INVALID_METADATA`: a target that is not `managedBy: 'synced'` or
+  that has an `external` binding, an `upsertKey` field that neither a
+  `fieldMapping` entry nor the pull itself writes, one query parameter for both
+  the watermark and the page, a source that is the target, and a federated source
+  with no key or no field to read it in windows on. An `id` of type `number`
+  and an integer watermark field declare `scale: 0` and a `precision` of 15 or
+  fewer: the build refuses a source that does not, and a write saves the mapping
+  with an advisory, since a run copies it until a value does not read back exactly. What a write cannot see yet,
+  such as a target object nobody has published, comes back on the `200` as an
+  advisory too. A mapping stored before a rule stays as it is until its next save,
+  and saving the job that pulls it says what is wrong with it.
+- **A customized packaged mapping does not change the package's pull.** A job of a
+  package pulls through the mapping its package ships. To pull differently, save a
+  mapping under its own name and a job that pulls it.
 - **It names its organization in a multi-organization deployment.** Under the
   `isolated` tenancy posture a pull job must declare `organization`:
   the boot, and an install of its package, are refused otherwise, and so is a pull
@@ -409,7 +431,11 @@ export const OrdersPullJob = defineJob({
   a key of several fields, a JSON array of their values in the order `upsertKey`
   lists them, such as `["10","A-1"]`), `_sync_pulled_at` (when it was written)
   and `_sync_run_id` (the pull's `sys_sync_run` row; not written when no run
-  record is kept). `_sync_deleted_at` is the delete mark (above). Nothing else writes these columns: a write that
+  record is kept). `_sync_deleted_at` is the delete mark (above). An `upsertKey`
+  that also names `_sync_source` or `_sync_source_package` matches rows, but
+  leaves `_sync_external_id` empty and marks no deletion: write
+  `deletePolicy: 'ignore'` on such a mapping (saving it says so).
+  Nothing else writes these columns: a write that
   names a `_sync_` column is refused with `400
   ERR_SYNC_PROVENANCE_WRITE_REFUSED`, a system-context one included, and so is
   a write whose `beforeInsert` or `beforeUpdate` hook assigns, changes or
@@ -418,7 +444,9 @@ export const OrdersPullJob = defineJob({
   object's definition cannot be read (the refusal says whether the object is not
   registered or the metadata read failed). A target that is not declared
   `managedBy: 'synced'` is refused too (`400`, `mapping_target_refused`), whichever
-  source the mapping has, before anything is read. A `synced`
+  source the mapping has, before anything is read. So is an object with an
+  `external` binding: a pull copies into the platform, never into another
+  system's database. A `synced`
   target that declares `systemFields: false` has none of these columns, and its
   rows are written without them.
   - **`_sync_source` and `_sync_source_package` go together**: the first is the
@@ -559,8 +587,8 @@ export const OrdersPullJob = defineJob({
     read position stored yet). A field no record carries is gone; a field left out
     of some records is ordinary data, and so is one sent as `null`. This is known
     only after the last page, so pages are held in memory until every mapped field
-    has been seen, usually on the first one. At most 10,000 records are held. Past
-    them the run logs one warning naming the field and reads on without keeping the
+    has been seen, usually on the first one. At most 10,000 records are held (a
+    first page larger than that is held whole). Past them the run logs one warning naming the field and reads on without keeping the
     pages. If a later record carries the field, the run reads the source a second
     time from its start and writes it then. A source that leaves out empty fields
     can cause that second read: have it send `null`. The field that fills `upsertKey` is not checked
@@ -628,7 +656,7 @@ export const OrdersPullJob = defineJob({
   run see the counts and the status. No other source value is stored: the reason is
   a code and a field, not the message.
 - **Which mapping a name reads.** The pull reads its mapping from the package
-  that declares the job (ADR-0150 D3): that package's own mapping, else the one
+  that declares the job: that package's own mapping, else the one
   package that holds the name among the packages it depends on, directly or
   through their own dependencies, and `sys`. In an artifact of several packages
   a job a package body declares reads from that body, not from the artifact's
@@ -654,7 +682,10 @@ export const OrdersPullJob = defineJob({
 ## Adding a pull job to a running system
 
 A `pull` job is data, so it can be created, changed and deleted without a restart,
-as can the [mapping](#pulling-a-mapping) it names:
+as can the [mapping](#pulling-a-mapping) it names. In Studio, **New object → Sync
+external data** makes the external object, the synced object, the mapping and the
+job for one table of a connected database, publishes them and starts the first
+copy; the object's **Sync** tab shows its runs and starts another. Over HTTP:
 
 ```bash
 curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \
@@ -790,6 +821,44 @@ or keep it unloaded with `os plugin disable <id>`.
 No organization is ever chosen for a job that declares none. Work wanted in
 several organizations is one job per organization.
 
+## What a job may not write
+
+A job runs as system, so row and field permissions do not apply to it. What an
+app's job writes is judged as app automation: a job follows the same write rules
+as the app's other code (an [action body](/docs/ui/actions), a
+[hook](/docs/automation/hooks) and a [flow](/docs/automation/flows) that run as
+system). The rules hold for every write of a `body` and of a `pull`, and for every write
+a `handler` makes with the `executionContext` it is handed (its `ql` is the raw
+engine, so [pass that context on each call](#what-the-handler-is-given)), whether the clock
+or a person started the run. Two kinds of write are refused with
+`403 PERMISSION_DENIED`:
+
+| The write | Do this instead |
+|:---|:---|
+| An insert, update, delete, transfer, restore or purge of `sys_user_position` or `sys_user_permission_set` | A job acts for no user, so have a person make the grant. For example, use a flow with `runAs: 'user'` that an action of `type: 'flow'` runs as the invoking user: the [delegated-administration](/docs/permissions/delegated-administration) check then judges that user and records them as `granted_by`. |
+| The same on `sys_invitation` or `sys_member` | Change invitations and memberships through the organization endpoints (`POST /api/v1/auth/organization/invite-member` and its siblings; the refusal names each one). |
+| An update, delete, transfer, restore or purge of an object declared `managedBy: 'append-only'`, such as `sys_audit_log`, and a delete of a record that a row of one references | Keep a value the job has to change on an object of your own, and retire a referenced record (mark it inactive) instead of deleting it. From a `body`, send mail with `ctx.email.send` (capability `email.send`) and add a timeline entry with `ctx.activity.append` (capability `activity.append`). |
+
+In a `body` or a `handler` a refused write throws, so unless the job catches it the
+run is recorded `failed`, with the reason, and the job's `retryPolicy` applies.
+
+A `pull` writes only an object declared `managedBy: 'synced'`, so a mapping that
+targets one of the objects above is refused before the source is read, and the run is
+recorded `failed`. A pull can still set off a refused write, in a hook on the target for
+example:
+
+- **Set off by a row it writes**: that row is refused and the pull goes on. The run is
+  recorded `degraded`, with the counts as its reason, and is not retried.
+- **Set off by its mark on a row the source deleted, or by clearing that mark**: the
+  pull stops there, and the rows it already wrote stay. The run is recorded `failed`,
+  and the `retryPolicy` applies to a scheduled run.
+
+Reads are not judged, and neither is a write to any other object.
+
+`defineJob`, `defineStack` and `os validate` also refuse a job whose `body` names a
+write to one of the four `sys_` objects above, at `body.source`, so you learn it
+before the job runs.
+
 ## The handler, and the ways it can fail to be one
 
 `handler` must match a key of `defineStack({ functions })`. At `kernel:ready`
@@ -820,16 +889,16 @@ At run time the handler is invoked with a `JobHandlerContext`
 | `bundle` | the application's metadata bundle — declarations, not a data handle |
 | `ql` | the live ObjectQL engine — the same handle `defineStack({ onEnable })` receives |
 | `logger` | the platform logger, so a job's diagnostics are not `console` output |
-| `executionContext` | the context the job runs as — `{ isSystem: true, tenantId }` for a job that declares an [`organization`](#the-organization-a-job-runs-as), else `{ isSystem: true }`. `ql` is the raw engine, so pass it as each call's `context` to write as that organization |
+| `executionContext` | the context the job runs as — `{ isSystem: true, tenantId }` for a job that declares an [`organization`](#the-organization-a-job-runs-as), else `{ isSystem: true }`, marked as the app's automation ([what a job may not write](#what-a-job-may-not-write)). `ql` is the raw engine, so pass this object as each call's `context`: a call with no `context` names no caller, and is refused where the security plugin is installed |
 | `trigger` | why this run started — `schedule` or `manual`; absent under a job service that sends none |
 | `runId` | the job service's run-history id for this attempt (a `sys_job_run` id under the database job adapter); absent under a job service that keeps no run history |
 
 ```typescript
 import type { JobHandlerContext } from '@objectstack/runtime';
 
-export async function sweepProjectHealth({ ql, jobId, logger }: JobHandlerContext) {
-  const stale = await ql.find('project', { where: { status: 'active' } });
-  for (const p of stale) await ql.update('project', { id: p.id, health: 'green' });
+export async function sweepProjectHealth({ ql, jobId, logger, executionContext }: JobHandlerContext) {
+  const stale = await ql.find('project', { where: { status: 'active' }, context: executionContext });
+  for (const p of stale) await ql.update('project', { id: p.id, health: 'green' }, { context: executionContext });
   logger.info('sweep complete', { job: jobId, scanned: stale.length });
 }
 ```

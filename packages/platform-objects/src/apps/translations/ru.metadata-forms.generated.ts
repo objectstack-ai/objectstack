@@ -1769,7 +1769,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "Интерфейс (страницы списков)",
-        description: "Режим интерфейса (как в Airtable): страница сама определяет свою поверхность данных — столбцы, фильтры, визуализации и панель инструментов — без наследования от отдельного представления."
+        description: "Режим интерфейса: страница сама определяет свою поверхность данных — столбцы, фильтры, визуализации и панель инструментов — без наследования от отдельного представления."
       },
       advanced: {
         label: "Дополнительно",
@@ -2038,6 +2038,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "widgets.description": {
         label: "Описание виджета"
+      },
+      "widgets.emptyState": {
+        label: "Пустое состояние",
+        helpText: "Что показывает список или диаграмма без строк: заголовок, сообщение, значок и одна ссылка. Оставьте пустым, чтобы показывался стандартный текст. Виджет, который показывает одно число, его не принимает."
       },
       "widgets.type": {
         label: "Тип визуализации"
@@ -2969,6 +2973,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "По убыванию"
         }
       },
+      hideZeroRows: {
+        label: "Скрывать нулевые строки",
+        helpText: "Не показывать строки, в которых все числа равны 0. Итоги не меняются."
+      },
       drilldown: {
         label: "Детализация",
         helpText: "Щелчок по агрегированной строке/ячейке открывает исходные записи"
@@ -3007,6 +3015,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Порядок"
+      },
+      "blocks.hideZeroRows": {
+        label: "Скрывать нулевые строки",
+        helpText: "Не показывать строки этого блока, в которых все числа равны 0. Итоги не меняются."
       },
       runtimeFilter: {
         label: "Фильтр при выполнении",
@@ -3720,8 +3732,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "Фоновый триггер",
+        description: "Запускает агента автоматически, когда запись его объекта обратной записи создаётся или обновляется."
       },
       access: {
         label: "Безопасность",
@@ -3729,13 +3741,13 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "Имя",
-        helpText: "Уникальный идентификатор (snake_case)"
-      },
       label: {
         label: "Метка",
         helpText: "Отображаемое имя (например, \"Ассистент по продажам\")"
+      },
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор (snake_case)"
       },
       role: {
         label: "Роль",
@@ -3807,8 +3819,21 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "Триггер",
+        helpText: "Когда агент запускается в фоновом режиме. Требуется цель обратной записи. Изменение, затрагивающее только поля обратной записи, никогда не запускает агента. Работает только там, где развёртывание предоставляет фоновый исполнитель."
+      },
+      "trigger.on": {
+        label: "Запускать, когда",
+        helpText: "Изменение записи объекта обратной записи, которое запускает агента.",
+        options: {
+          create: "Запись создана",
+          update: "Запись обновлена",
+          write: "Запись создана или обновлена"
+        }
+      },
+      "trigger.condition": {
+        label: "Условие",
+        helpText: "Необязательно. Выражение CEL, которое должно быть истинным для запуска: record — сохранённая запись, previous — запись до изменения (например, record.status == 'open'). Оставьте пустым, чтобы запускать при каждом таком изменении."
       },
       guardrails: {
         label: "Меры защиты",

@@ -13,8 +13,8 @@ description: How ObjectStack reliably ships outbound HTTP notifications — from
 > shared outbound-HTTP outbox (`sys_http_delivery`). The
 > `plugin-webhooks` plugin owns only the `sys_webhook` configuration object and
 > an auto-enqueuer that fans record events onto that outbox; signing, retries,
-> dispatch, and idempotency are inherited from the messaging substrate
-> (ADR-0018 M3). This page documents the shipped behaviour.
+> dispatch, and idempotency are inherited from the messaging substrate.
+> This page documents the shipped behaviour.
 
 ## 1. Why this document exists
 
@@ -87,7 +87,7 @@ A webhook reaches the dispatcher one of two ways:
 
 - **Declared in code** — `defineStack({ webhooks })` / `defineWebhook()`. The
   declaration is read from the metadata registry on every subscription-cache
-  refresh, and **no `sys_webhook` row is written for it** (ADR-0131 D2). Its
+  refresh, and **no `sys_webhook` row is written for it**. Its
   signing secret and headers are code too, held in memory with it and never
   stored. A declared webhook is read-only: switch it on or off for the
   deployment with
@@ -99,16 +99,18 @@ A webhook reaches the dispatcher one of two ways:
   declares no namespace beside another holder) are each switched by the exact
   qualifier, `POST /api/v1/security/_activation/webhook/:name?package=<package>`.
   An activation row naming a package that no longer declares the name switches
-  no remaining holder (ADR-0150 D8), so to keep the webhook off, switch each
+  no remaining holder, so to keep the webhook off, switch each
   holder off at `POST /api/v1/security/_activation/webhook/:name?package=<package>`.
   Each switch writes that holder's
   own `sys_metadata_activation` row of type `webhook` and overrides the
   declared `isActive` in either direction
-  (ADR-0131 D6, regime C — the door, its authority tiers and its refusals are
-  the ones the declared-sharing-rule switch uses). To change one, author a copy
-  under a new name as a `sys_webhook` row and switch the declared one off.
+  (the door and its authority tiers are the ones the
+  declared-sharing-rule switch uses, and so are its refusals, with one more:
+  switching on a webhook that names no trigger is refused). To change one,
+  author a copy under a new name as a `sys_webhook` row and switch the declared
+  one off.
   Deliveries of a declared webhook carry `ref_id = declared:<package>/<name>`,
-  or `declared:<name>` for one the environment declares (ADR-0150).
+  or `declared:<name>` for one the environment declares.
 - **Authored by an organization** — a `sys_webhook` row (§3.1), switched by its
   own `active` field.
 
@@ -168,7 +170,7 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | Field             | Type      | Notes                                                                              |
 |-------------------|-----------|------------------------------------------------------------------------------------|
 | `id`              | text      | Primary key.                                                                       |
-| `name`            | text      | snake_case name, unique **per organization** ([#8554](https://github.com/objectstack-ai/objectstack/issues/8554)) — referenced in logs and audit. |
+| `name`            | text      | snake_case name, unique **per organization** — referenced in logs and audit. |
 | `label`           | text      | Optional display label.                                                            |
 | `object_name`     | text      | Short object name whose record events fire this webhook; empty means any object. `sys_http_delivery` and `sys_webhook` are refused ([see below](#objects-a-webhook-cannot-subscribe-to)). |
 | `triggers`        | select    | Multi-select of `create` / `update` / `delete` plus the opt-in bulk pair `bulk_update` / `bulk_delete` ([see below](#bulk-writes-bulk_update-and-bulk_delete)), stored as an array (the enqueuer also accepts a legacy comma-separated string). |
@@ -195,7 +197,7 @@ and no `secret_hint` — see §6 for the actual signing model and §11 for the
 masked on *every* generic read — `find` / `findOne` / `$expand`, and therefore
 the REST data API and the Studio alike — unconditionally, after hooks, with no
 persona carve-out and no privileged-caller exception on that path. A set value
-comes back as the mask (`SECRET_MASK`, eight `•` characters, ADR-0100); an
+comes back as the mask (`SECRET_MASK`, eight `•` characters); an
 unset one comes back as `null`, so a form can render "configured" vs "not
 configured" without seeing either value. Writing that exact mask string back
 means "unchanged" and is dropped, which is what makes editing the rest of the
@@ -265,10 +267,12 @@ What is not refused:
   managed package's own webhook is changed in the package, as before.
 - A **package duplicate** copies it, because every webhook of a copy arrives
   switched off. Saving that copy with `isActive: true` and no trigger is
-  refused. The activation switch does not ask for a trigger: a webhook switched
-  on there without one reads as on and still never fires.
+  refused. The activation switch asks for a trigger too: switching on a webhook
+  that names none answers `422 INVALID_METADATA` and changes nothing. Switching
+  one off always works.
 - A **managed** install of a package that ships one is not refused, and neither
-  is a restart. The webhook is listed and does not fire.
+  is a restart. The webhook is listed and does not fire; its trigger comes with
+  a new version of the app.
 
 A `sys_webhook` row created in Setup or over `/api/v1/data/sys_webhook` is a
 record, and its own validation rule refuses the same thing: saving an active
@@ -330,7 +334,7 @@ call; updated after each attempt. This table is the durability boundary —
 if it has a `pending` row, the dispatcher will eventually deliver it.
 
 It is **not** webhook-specific: `sys_http_delivery` is owned by
-`@objectstack/service-messaging` (ADR-0018 M3) and shared by the Flow `http`
+`@objectstack/service-messaging` and shared by the Flow `http`
 node executor and webhook fan-out, so both inherit retry / idempotency /
 dead-letter from one substrate. Webhook deliveries are the rows with
 `source = 'webhook'`. It generalises the old design's per-webhook table:
@@ -419,7 +423,7 @@ Producers (the ObjectQL engine's insert/update/delete handlers) call
 `IRealtimeService.publish(event)` after the write commits, where `event` is a
 plain `{ type, object, payload, timestamp }` transport envelope whose `payload`
 is the spec's `DataEvent` (`@objectstack/spec/api`) — validated against
-`DataEventSchema` before it is published (#4626):
+`DataEventSchema` before it is published:
 
 ```ts
 {
@@ -444,8 +448,7 @@ is the spec's `DataEvent` (`@objectstack/spec/api`) — validated against
 A predicate write — `updateMany` / `deleteMany` (`multi: true`) — reports only
 an affected count, so there is no record for a `DataEvent` to name. Rather than
 publish an event with an empty `recordId` (which every schema-compliant
-consumer must reject), the engine publishes a **separate** aggregate event
-(#4639):
+consumer must reject), the engine publishes a **separate** aggregate event:
 
 ```ts
 {
@@ -665,7 +668,7 @@ Notes:
 - Any additional fields the event carried (e.g. record snapshot data) are
   spread in first. These four are written **last**, so the envelope always
   describes the event even if a publisher's payload happens to carry a field
-  with one of these names (#3946). The platform's own `data.record.*` events
+  with one of these names. The platform's own `data.record.*` events
   nest the record under `after` / `changes`, so nothing collides in practice —
   the ordering is what guarantees it.
 
@@ -816,7 +819,7 @@ caller was admitted in (`404` for any other). Failures answer in the declared
 envelope — `{ success: false, error: { code, message } }` — with `401`
 `UNAUTHENTICATED`, `400` `INVALID_REQUEST` or `MISSING_REQUIRED_FIELD`, `404`
 `RESOURCE_NOT_FOUND`, `409` `DELIVERY_NOT_ELIGIBLE`, or `409`
-`DELIVERY_NEVER_SENT` (ADR-0112). The last one is the refusal behind the table
+`DELIVERY_NEVER_SENT`. The last one is the refusal behind the table
 row above: a row with `attempts = 0` is a durable record of a delivery that
 could never be prepared — its webhook's signing secret could not be decrypted,
 or the stored webhook carries the retired method `GET` ([see
@@ -992,7 +995,7 @@ Four phases. Each phase delivers visible user value.
 > reused the existing `WebhookSchema` in
 > `automation/webhook.zod.ts`, defined `sys_webhook` as an
 > `ObjectSchema.create()` in the plugin, and reused
-> service-messaging's `sys_http_delivery` outbox for deliveries (ADR-0018 M3).
+> service-messaging's `sys_http_delivery` outbox for deliveries.
 > The phase list below is the original plan; read it as design intent, not the
 > current artifact layout.
 
@@ -1030,8 +1033,8 @@ Four phases. Each phase delivers visible user value.
 ## 16. Non-goals (v1)
 
 - **Inbound webhooks.** Receiving HTTP from third parties is a separate
-  protocol (the aspirational `WebhookReceiverSchema` was removed unbuilt in
-  #3494 — reintroduce it only alongside a real inbound runtime). The two
+  protocol (the aspirational `WebhookReceiverSchema` was removed unbuilt —
+  reintroduce it only alongside a real inbound runtime). The two
   systems share no runtime.
 - **Webhook chaining / fan-in.** No "if receiver returns a payload,
   emit a new event". Out of scope.

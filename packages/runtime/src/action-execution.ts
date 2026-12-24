@@ -50,9 +50,9 @@ import { registryObjectPackageDisabled, relationConditionSites } from '@objectst
 // identity mount). One module in `@objectstack/rest`, which all three reach.
 import { FORWARD_CREDENTIAL_HEADER, withForwardCredential, type ForwardAgentProvenance } from '@objectstack/rest';
 import { MCP_OAUTH_SCOPE_ACTIONS, MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_DATA_WRITE, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
-// [#25653] The app-automation elevation mark an action body's context carries
-// — see `buildActionExecutionContext`.
-import { markAppAutomationElevation } from '@objectstack/core';
+// The one constructor of app-authored code's system context, which carries the
+// app-automation elevation mark — see `buildActionExecutionContext`.
+import { appAuthoredSystemContext } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the one rule this door's
 // per-object gate asks beside the exposure decision, shared with `RestServer`.
 import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
@@ -2694,10 +2694,11 @@ function flowActionCallerParamKeys(action: any, objectName: string, params: Reco
  * [#43185, ruling 8013996529] The caller's keys that answer the flow's screens
  * ahead of their pause, as flow start admission reads them
  * ({@link refuseUnreadableFlowStartRecords}): the keys the run is told its
- * caller supplied ({@link flowActionCallerParamKeys}), so what is read and what
- * can skip a screen are one list. Whatever type a declared param has, its value
- * is read against the screen's field. A param declaring `checkAsCaller: false`
- * is left out: the author's exemption (#40212, ruling 7879706667).
+ * caller supplied ({@link flowActionCallerParamKeys}), so what is read is what
+ * can skip a screen, less the params that declare `checkAsCaller: false`.
+ * Whatever type a declared param has, its value is read against the screen's
+ * field. A param declaring `checkAsCaller: false` is left out: the author's
+ * exemption (#40212, ruling 7879706667).
  */
 function flowActionScreenAnswers(action: any, objectName: string, params: Record<string, unknown>): string[] {
     const exempt = new Set((Array.isArray(action?.params) ? action.params : [])
@@ -4204,8 +4205,7 @@ export function buildActionSession(_deps: ActionExecutionDeps, ec: any): ActionS
  * `main` found none that writes those objects.
  */
 export function buildActionExecutionContext(ec: any): Record<string, unknown> {
-    const base = ec && typeof ec === 'object' ? { ...(ec as Record<string, unknown>) } : {};
-    return markAppAutomationElevation({ ...base, isSystem: true }, 'action');
+    return appAuthoredSystemContext('action', ec && typeof ec === 'object' ? (ec as Record<string, unknown>) : undefined);
 }
 
 /**
@@ -5390,6 +5390,20 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
 }
 
 /**
+ * A value an action's `patch` declares, as one run writes it: objects, arrays
+ * and dates are copied, and every other value (a primitive, a function or an
+ * instance of a class in an action written in code) is taken as it is.
+ */
+function ownCopy(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(ownCopy);
+    if (value instanceof Date) return new Date(value.getTime());
+    if (typeof value !== 'object' || value === null) return value;
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, ownCopy(member)]));
+}
+
+/**
  * [#15079] The write bag of a declarative update: `{ ...patch, ...params }`.
  *
  * Contract point 4, and the precedence is the whole content of it — the static
@@ -5403,11 +5417,14 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
  * action is merged: not `bodyExtra` (refused beside `operation`), not
  * `recordIdField`, not the route's own `objectName`/`recordId` stamps — those
  * are handler plumbing, and a declarative update has no handler.
+ *
+ * Each run writes its own copy of the action's `patch`, the objects and lists
+ * in it included.
  */
 export function declarativeUpdateWrite(action: any, params: Record<string, unknown> | undefined): Record<string, unknown> {
     const patch = action?.patch;
     const base: Record<string, unknown> =
-        patch && typeof patch === 'object' && !Array.isArray(patch) ? { ...patch } : {};
+        patch && typeof patch === 'object' && !Array.isArray(patch) ? ownCopy({ ...patch }) as Record<string, unknown> : {};
     return { ...base, ...(params && typeof params === 'object' ? params : {}) };
 }
 
@@ -7418,7 +7435,9 @@ function packageScopedRegistryOf(ql: any): PackageScopedRegistry | undefined {
  * A resolved package holder's item is read back through the protocol's
  * execution face with that package as the qualifier, so a disabled package's
  * item is withheld here exactly as the by-name read withholds it (#25308);
- * the environment's own item through the same read, unqualified.
+ * the environment's own item through the same read, unqualified. That address
+ * names no object, so of a package's several actions of the name the one on
+ * the route's key is taken ({@link packageActionOnRoute}).
  */
 async function resolveRouteActionByPackage(deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
@@ -7449,7 +7468,8 @@ async function resolveRouteActionByPackage(deps: ActionExecutionDeps,
         if (refusal) return { action: undefined, obj, refusal };
         return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
     }
-    const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const answered: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const item: any = resolution.holder.kind === 'package' ? packageActionOnRoute(ql, objectName, actionName, packageId, answered) : answered;
     const owner = item && typeof item === 'object' ? standaloneActionOwnerKey(item) : undefined;
     const declared = item !== null && typeof item === 'object' && item.name === actionName
         && (owner === objectName || isObjectLessActionKey(owner));
@@ -7669,7 +7689,7 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
                 // apart: the bare read refuses a name two packages hold on
                 // ANY object key, and this route is one object's.
                 return routeOwnerOfRefusedRead(refusal, {
-                    obj, actionName, ownsRoute, objectName,
+                    ql, obj, actionName, ownsRoute, objectName,
                     readAt: (packageId) => byName.call(protocol, { type: 'action', name: actionName, packageId }),
                     // [#32751] …and when no holder owns it, the environment's own.
                     readEnvironment: () => environmentOwnerOfUnheldRoute({ ql, objectName, actionName, obj }),
@@ -7688,10 +7708,12 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         if (census !== undefined) return census;
         const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
         // [ADR-0150 D4] The bare read names no object, so of the name's
-        // package-less actions — one per owner key — it answers one: the
-        // route's is the one on its own key, bound first, then object-less.
-        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, item);
-        if (onRoute !== undefined) return { action: onRoute, obj };
+        // package-less actions — one per owner key — it answers one, and of
+        // one package's actions of the name too: the route's is the one on
+        // its own key, bound first, then object-less.
+        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, item)
+            ?? packageActionOnRoute(ql, objectName, actionName, undefined, item);
+        if (onRoute !== item) return { action: onRoute, obj };
         const declared = item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item);
         return { action: declared ? item : undefined, obj };
     }
@@ -7700,7 +7722,11 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         const fromRegistry: any = ql?.registry?.getItem?.('action', actionName);
         const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, fromRegistry);
         if (onRoute !== undefined) return { action: onRoute, obj };
-        if (fromRegistry && ownsRoute(fromRegistry)) return { action: fromRegistry, obj };
+        const resolved = pairedActionOfRoute(ql, objectName, actionName, fromRegistry);
+        if (resolved !== undefined) return { ...resolved, obj };
+        // [ADR-0150 D4] An action of a disabled package that ships the name on
+        // two keys declares no route: it may be the other one's.
+        if (fromRegistry && ownsRoute(fromRegistry) && !ofDisabledPairedPackage(ql, actionName, fromRegistry)) return { action: fromRegistry, obj };
     } catch {
         /* registry without an item lookup → fall through to the metadata service */
     }
@@ -7724,9 +7750,15 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         // [#4127 batch 4] `loadDiagnosed` is on IMetadataService now, so this
         // reads the contract instead of guessing at it.
         const meta = await deps.resolveService(requestContext, 'metadata', envId);
+        // [ADR-0150 D4] A stored body names no package, so where a disabled
+        // package ships the name on two keys it may be a customization of
+        // either: it declares no route. That refuses the environment's own
+        // action of the name too, on any object, where the registry does not
+        // hold it; one that the registry holds was answered above.
+        const declaresRoute = (action: any): boolean => ownsRoute(action) && !disabledPackageShipsOnTwoKeys(ql, actionName);
         if (meta && typeof meta.loadDiagnosed === 'function') {
             const diag: any = await meta.loadDiagnosed('action', actionName);
-            if (diag?.data && ownsRoute(diag.data)) return { action: diag.data, obj };
+            if (diag?.data && declaresRoute(diag.data)) return { action: diag.data, obj };
             if (diag?.degraded) {
                 degraded = true;
                 reason = Array.isArray(diag.errors) && diag.errors.length > 0
@@ -7735,7 +7767,7 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
             }
         } else {
             const fromMeta: any = await meta?.load?.('action', actionName);
-            if (fromMeta && ownsRoute(fromMeta)) return { action: fromMeta, obj };
+            if (fromMeta && declaresRoute(fromMeta)) return { action: fromMeta, obj };
         }
     } catch (err: any) {
         // `resolveService` swallows its own resolution failures, so reaching
@@ -7753,9 +7785,10 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
  * refuses a name two packages hold on any object key: A's `notify` on X beside
  * B's `notify` on Y. The route can see the object. Each package candidate is
  * read at its own address (`?package=`, which the disabled-package face
- * withholds as the bare read does) and the route takes the one declaration
- * that owns it, the object's own first and then an object-less one, the order
- * the router reaches a handler in. `bareRouteHolderRefusal` has already found
+ * withholds as the bare read does; of its several actions of the name the one
+ * on this route's key, {@link packageActionOnRoute}) and the route takes the
+ * one declaration that owns it, the object's own first and then an object-less
+ * one, the order the router reaches a handler in. `bareRouteHolderRefusal` has already found
  * fewer than two holders on this route's key, so the call is not ambiguous.
  *
  * The refusal stands when a candidate is not a package (the platform's or the
@@ -7774,6 +7807,7 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
 async function routeOwnerOfRefusedRead(
     refusal: PackageScopedRefusal,
     args: {
+        ql: any;
         obj: any;
         actionName: string;
         objectName: string;
@@ -7783,7 +7817,7 @@ async function routeOwnerOfRefusedRead(
         readEnvironment: () => Promise<RouteActionDeclaration>;
     },
 ): Promise<RouteActionDeclaration> {
-    const { obj, actionName, objectName, ownsRoute, readAt, readEnvironment } = args;
+    const { ql, obj, actionName, objectName, ownsRoute, readAt, readEnvironment } = args;
     if (refusal.candidates.length < 2 || refusal.candidates.some((c) => c.kind !== 'package')) {
         return { action: undefined, obj, refusal };
     }
@@ -7812,8 +7846,8 @@ async function routeOwnerOfRefusedRead(
             }
             return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
         }
-        const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
-        if (item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)) owners.push(item);
+        const item: any = packageActionOnRoute(ql, objectName, actionName, candidate.packageId, (envelope as { item?: unknown } | null | undefined)?.item);
+        if (item !== undefined && item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)) owners.push(item);
     }
     const bound = owners.filter((item) => !isObjectLessActionKey(standaloneActionOwnerKey(item)) && standaloneActionOwnerKey(item) === objectName);
     const rung = bound.length > 0 ? bound : owners.filter((item) => isObjectLessActionKey(standaloneActionOwnerKey(item)));
@@ -7915,6 +7949,84 @@ function packagelessActionOnRouteBeside(ql: any, objectName: string, actionName:
     if (rung.length !== 1) return undefined;
     const ownerKey = (item: any) => (isObjectLessActionKey(standaloneActionOwnerKey(item)) ? GLOBAL_ACTION_OBJECT_KEY : standaloneActionOwnerKey(item));
     return ownerKey(rung[0]) === ownerKey(answered) ? undefined : rung[0];
+}
+
+/**
+ * [ADR-0150 D4] The action package `packageId` (omitted: the answered item's
+ * own) serves on the route of `objectName`, when a read that names no object
+ * answered `answered` for it. A package may ship the name on two objects, or
+ * on an object and on none, and such a read answers one of them. The route's
+ * is the one on its own key: bound to the routed object first, else
+ * object-less, the order the router reaches a handler in, so the declaration
+ * the route judges and the handler it runs are one item's.
+ *
+ * `answered` stands when it is no package's action, when the package ships the
+ * name on one key, when it is the one on the route's key already, and when the
+ * package has none there (the arm that asked then finds that `answered` does
+ * not own the route). Otherwise the answer is the package's action on that key
+ * as the registry serves it, a customization over it included; `undefined`
+ * when that one cannot be told or is withheld: no declaration, never the
+ * other action's.
+ */
+function packageActionOnRoute(ql: any, objectName: string, actionName: string, packageId: string | undefined, answered: any): any {
+    if (answered === null || typeof answered !== 'object' || answered.name !== actionName) return answered;
+    const holder = packageId ?? (packagedItem(answered) ? answered._packageId as string : undefined);
+    const registry = packageScopedRegistryOf(ql);
+    const own: any[] = (holder !== undefined && (registry as any)?.getPackageOwnActions?.(actionName, holder)) || [];
+    if (own.length < 2) return answered;
+    const keyOf = (item: any): string => {
+        const key = standaloneActionOwnerKey(item);
+        return isObjectLessActionKey(key) ? GLOBAL_ACTION_OBJECT_KEY : key;
+    };
+    const routeKey = [objectName, GLOBAL_ACTION_OBJECT_KEY].find((key) => own.some((item) => keyOf(item) === key));
+    if (routeKey === undefined || routeKey === keyOf(answered)) return answered;
+    const resolution = resolveActionByPackage<any>(registry!, { objectName: routeKey, actionName, callerPackageId: holder });
+    if (resolution.status !== 'resolved' || resolution.holder.kind !== 'package' || resolution.holder.packageId !== holder) return undefined;
+    return (registry as any).isActionWithheldByDisabledPackage?.(resolution.item) === true ? undefined : resolution.item;
+}
+
+/**
+ * [ADR-0150 D4] A host with no protocol reads the route's declaration from the
+ * registry, whose by-name read sees no object. When a package ships the name on
+ * more than one key, that read may answer another of its actions, or another
+ * holder's, so the route's is resolved on its own key by the one rule
+ * ({@link resolveActionByPackage}): the action it finds, or its refusal naming
+ * the holders. The rule leaves a disabled package out, so when the by-name read
+ * `answered` such a package's action, the route's is another holder's or none.
+ * `undefined`, so the by-name read answers as before, when no package ships the
+ * name on two keys, and when nothing is on the route's key.
+ */
+function pairedActionOfRoute(ql: any, objectName: string, actionName: string, answered: any): Pick<RouteActionDeclaration, 'action' | 'refusal'> | undefined {
+    const registry = packageScopedRegistryOf(ql);
+    const paired = registry !== undefined && (ofDisabledPairedPackage(ql, actionName, answered)
+        || registry.packageScopedHoldersOf('action', actionName).some((packageId) => shipsOnTwoKeys(registry, actionName, packageId)));
+    if (!paired) return undefined;
+    const resolution = resolveActionByPackage<any>(registry!, { objectName, actionName });
+    if (resolution.status === 'not-found') return undefined;
+    return resolution.status === 'refused' ? { action: undefined, refusal: resolution } : { action: resolution.item };
+}
+
+/** Whether `packageId` itself ships the action name on more than one key. */
+function shipsOnTwoKeys(registry: any, actionName: string, packageId: string): boolean {
+    return (registry?.getPackageOwnActions?.(actionName, packageId) ?? []).length > 1;
+}
+
+/**
+ * Whether `action`, as the registry answers it, is of a disabled package that
+ * ships the name on more than one key: its own action, or a customization of
+ * one of them, which the registry holds with that package's id.
+ */
+function ofDisabledPairedPackage(ql: any, actionName: string, action: any): boolean {
+    const registry: any = packageScopedRegistryOf(ql);
+    return packagedItem(action) && registry?.isPackageDisabled?.(action._packageId) === true
+        && shipsOnTwoKeys(registry, actionName, action._packageId);
+}
+
+/** Whether any disabled package ships the action name on more than one key. */
+function disabledPackageShipsOnTwoKeys(ql: any, actionName: string): boolean {
+    const registry: any = packageScopedRegistryOf(ql);
+    return (registry?.packageScopedHoldersOf('action', actionName, undefined, { includeDisabledPackages: true }) ?? [])
+        .some((packageId: string) => registry.isPackageDisabled?.(packageId) === true && shipsOnTwoKeys(registry, actionName, packageId));
 }
 
 async function readRouteHolders(
@@ -8041,7 +8153,9 @@ function platformItemOnBoundRung(reading: Extract<RouteHolderReading, { degraded
  *  3. exactly one served package on the route's first rung, and no platform
  *     item there: that package's own declaration, read at its exact address
  *     (`packageId`, the protocol's execution face, which the disabled-package
- *     face governs as the bare read's does) and served with no package, so the
+ *     face governs as the bare read's does; of its several actions of the name
+ *     the one on the route's key, {@link packageActionOnRoute}, else no
+ *     declaration) and served with no package, so the
  *     dispatch is unqualified, as the bare call's always was. A disabled
  *     co-holder, and the environment's or the platform's item on another
  *     object, do not change it. A refusal of that address leaves the bare
@@ -8059,7 +8173,7 @@ async function routeHolderCensus(
         readAt: (packageId: string) => Promise<unknown>;
     },
 ): Promise<RouteActionDeclaration | undefined> {
-    const { obj, actionName, ownsRoute, readAt } = args;
+    const { ql, objectName, obj, actionName, ownsRoute, readAt } = args;
     // [review 6879733874 M1] The composition is judged on the listing alone,
     // before the store is read: a name with no package holder, or with
     // nothing package-less and nothing disabled beside its packages — the
@@ -8077,14 +8191,17 @@ async function routeHolderCensus(
     const platform = platformItemOnBoundRung(reading);
     if (platform !== undefined) return { action: platform, obj };
     if (rung.served.length !== 1 || rung.platform.length > 0) return undefined;
+    const packageId: string = rung.served[0]._packageId;
     let envelope: unknown;
     try {
-        envelope = await readAt(rung.served[0]._packageId);
+        envelope = await readAt(packageId);
     } catch (err: any) {
         if (refusalOf(err) !== undefined) return undefined;
         return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
     }
-    const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const answered: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const item: any = packageActionOnRoute(ql, objectName, actionName, packageId, answered);
+    if (item === undefined && answered !== undefined) return { action: undefined, obj };
     return item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)
         ? { action: item, obj }
         : undefined;

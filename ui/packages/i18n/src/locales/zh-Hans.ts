@@ -666,6 +666,7 @@ const zh = {
     selectRow: '选择行',
     selectAllRows: '选择所有行',
     rowActions: '行操作',
+    filterByColumn: '按这一列筛选',
     hideColumn: '隐藏列',
     pageInfo: '第 {{current}} 页，共 {{total}} 页',
     firstPage: '第一页',
@@ -971,6 +972,12 @@ const zh = {
     loadErrorRejectedMessage: '服务器无法处理该视图的筛选条件或查询参数。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
     loadErrorUnknownColumnMessage: '列“{{column}}”显示字段“{{field}}”,但{{object}}没有这个字段。需要管理员修正或移除该视图中的这一列。',
     loadErrorUnknownFieldMessage: '该视图的查询引用了字段“{{field}}”,但{{object}}没有这个字段。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
+    loadErrorRelatedLimitTitle: '符合条件的关联记录太多',
+    loadErrorRelatedLimitMessage: '“{{lookup}}”里有超过 {{limit}} 条记录符合这个筛选条件。请把“{{lookup}}”的条件设得更窄一些，列表就能显示。',
+    loadErrorRelatedUnsupportedTitle: '这个列表不能按关联记录的字段筛选',
+    loadErrorRelatedUnsupportedMessage: '请移除按“{{lookup}}”的字段设置的条件，改用这个列表自己的字段来筛选。',
+    loadErrorRelatedClosedTitle: '这个列表不能按“{{lookup}}”的字段筛选',
+    loadErrorRelatedClosedMessage: '“{{lookup}}”里的记录没有开放筛选。请移除“{{lookup}}”的条件，列表就能显示。如果条件是视图自带的，需要管理员修改这个视图。',
     loadErrorApiDisabledTitle: '该对象未开放 API 访问',
     loadErrorApiDisabledMessage: '此页面无法加载记录,因为该对象未通过 API 开放。这是对象自身的设置,而不是权限问题 —— 需要管理员为其启用 API 访问,此页面才能正常工作。',
     refreshFailed: '无法刷新这些记录，显示的内容可能不是最新的。',
@@ -1024,6 +1031,7 @@ const zh = {
     groupingUnstoredRemove: '从分组中移除',
     draftOnlyQueryDropped: '未按{{fields}}筛选或排序：它仅存在于草稿中，发布后才生效。',
     withheldFieldsLeftOut: '未显示 {{fields}}，也未按其筛选、排序或分组：添加该字段的软件包已停用，启用后即恢复。',
+    relatedConditionLeftOut: '筛选条件用到的一个字段不可用，列表没有按这个条件筛选。',
     inlineEditShort: '行内编辑',
     inlineEditLabel: '行内编辑记录(点击单元格进行编辑)',
     // The list's Options menu.
@@ -1064,6 +1072,11 @@ const zh = {
     },
     readOnly: {
       short: '只读',
+    },
+    synced: {
+      title: '从外部系统同步',
+      body: '这些记录由同步写入，在这里只能看。要修改，请到来源系统里改，下次同步会带过来。',
+      note: '从外部系统同步，在这里只能看，修改请到源系统',
     },
     config: {
       short: '在此配置',
@@ -1359,6 +1372,12 @@ const zh = {
     readonlyTooltip: '系统视图 — 由代码定义，只读。',
     malformedFilter: '此视图的筛选条件有误，因此不显示任何记录：无法应用 {{subject}} 条件。',
     exportNotPermitted: '你没有导出这些记录的权限。如需导出，请联系管理员。',
+    exportColumnsLeftOut: '导出的文件不含这些列：{{columns}}。你没有导出它们所属记录的权限。如需导出，请联系管理员。',
+    exportColumnsNotPermitted: '你没有导出这些列所属记录的权限：{{columns}}。如需导出，请联系管理员。',
+    exportColumnsSwitchedOff: '这些列不能导出：{{columns}}。它们所属的记录不开放导出。',
+    exportColumnsNotServed: '导出的文件不含这些列：{{columns}}。关联的记录里已经没有这项内容，或者这类内容不能导出。隐藏或移除这些列后，不会再出现此提示。',
+    exportColumnsNothingToWrite: '这些列没有可以导出的内容：{{columns}}。关联的记录里已经没有这项内容，或者这类内容不能导出。请隐藏或移除这些列，保留至少一个其他列，再重新导出。',
+    exportNoFile: '没有导出文件。{{reasons}}',
     noObject: '未指定对象：请设置 {{property}} 或 dataSource.object。',
   },
   designer: {
@@ -1921,6 +1940,7 @@ const zh = {
         placeholder: '选一个字段',
         addLayer: '再分一层',
         removeLayer: '去掉这一层',
+        hideZeroRows: '不列出所有数字都为 0 的行',
       },
       chart: {
         label: '图表',
@@ -1959,13 +1979,14 @@ const zh = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: '暂时还没有数据',
-      message: '该组件已成功加载，只是查询目前没有返回任何记录。',
+      title: '没有可显示的内容',
+      message: '目前这里没有任何内容。',
       sourceLabel: '数据源：',
     },
     loading: '加载中…',
@@ -2777,6 +2798,19 @@ const zh = {
       recordWriteCancelReason: '已在卡片上取消',
       recordWriteOpenFormReason: '改为打开完整表单',
       recordWriteDropped: '未包含',
+      recordWriteDropReason: {
+        unknown_field: '没有这个字段',
+        system_field: '由系统自动填写',
+        computed_field: '由系统自动计算',
+        readonly_field: '只读字段',
+        hand_locked_field: '不能手动修改',
+        unsupported_type: '不能在对话中填写',
+        not_editable: '无权修改此字段',
+        record_not_editable: '无权修改此记录',
+        empty_value: '没有给出值',
+        invalid_value: '值不符合此字段的要求',
+        lookup_unresolved: '找不到可查看的对应记录',
+      },
       recordWriteUnnamedFileLabel: '已附文件',
       recordWriteSubmitting: '写入中…',
       recordWriteWritten: '已写入',
@@ -2879,7 +2913,7 @@ const zh = {
       connectionStalled: '仍在处理…',
       connectionOffline: '连接已断开 — 正在重新连接…',
       unavailableTitle: 'AI 助手不可用',
-      unavailableDescription: '当前部署未启用 AI 助手。其他功能一切正常。',
+      unavailableDescription: '当前账号不能使用 AI 助手：管理员尚未为此账号开通，或系统未启用 AI。其他功能一切正常。',
       unavailableError: '无法连接 AI 服务。它可能暂时离线 — 请重试，或返回首页。',
       unavailableErrorDesktop: '无法连接 AI 服务。它可能暂时离线 — 请重试，或返回应用起始页。',
       unavailableRetry: '重试',
@@ -3160,6 +3194,7 @@ const zh = {
       delete: '删除',
       deleteViewTitle: '删除视图',
       deleteViewConfirm: '确定要删除视图 "{{name}}" 吗？此操作无法撤销。',
+      deleteDefaultViewConfirm: '确定要删除视图 "{{name}}" 吗？它是这个列表的默认视图。删除后，没有固定其他视图的人打开列表时，看到的是 "{{next}}"。此操作无法撤销。',
       restoreFactory: '恢复',
       restoreFactoryTitle: '恢复出厂版本',
       restoreFactoryConfirm: '将视图 "{{name}}" 恢复为其包自带的版本？此视图的所有用户都将重新看到出厂版本，在此处修改的名称、固定和默认设置将被移除。',
@@ -3692,7 +3727,7 @@ const zh = {
         submitting: '正在更新…',
         mismatch: '两次输入的新密码不一致。',
         sameAsTemporary: '请设置一个与临时密码不同的新密码。',
-        wrongPassword: '你输入的密码不正确，请检查后重试。',
+        wrongPassword: '当前密码不正确，请检查后重试。',
         failed: '无法修改密码。',
       },
       mfa: {
@@ -3855,6 +3890,13 @@ const zh = {
     docConflictTitle: '选择一个包',
     docConflictDescription: '已安装的多个包都提供名为 {{name}} 的文档。请打开你要阅读的那一份。',
     docConflictCandidates: '提供此文档的包',
+    docAccessDenied: '你没有权限查看此文档',
+    docNotFoundTitle: '未找到文档',
+    docNotFoundDescription: '没有安装名为 {{name}} 的文档。它可能属于尚未安装的包，也可能已在新版本中移除。',
+    bookNotFoundTitle: '未找到手册',
+    bookNotFoundDescription: '没有安装名为 {{name}} 的手册。',
+    bookOrDocNotFoundDescription: '没有安装名为 {{name}} 的手册或文档。',
+    bookEmpty: '本手册还没有任何文档。',
     documentation: '文档',
     uncategorized: '未分类',
     backToApp: '返回{{app}}',
@@ -4146,6 +4188,33 @@ const zh = {
       openListing: '去应用市场查看',
       otherWays: '或者用其他方式开始',
       setup: '到系统设置完成组织的初始设置',
+    },
+    // objectstack#39880 — the workbench's people directory (`WorkbenchPeoplePage.tsx`).
+    people: {
+      title: '通讯录',
+      search: '搜索姓名、部门或邮箱',
+      filterByUnit: '按部门筛选',
+      allUnits: '全部部门',
+      total: '共 {{count}} 人',
+      total_one: '共 {{count}} 人',
+      total_other: '共 {{count}} 人',
+      name: '姓名',
+      unit: '部门',
+      manager: '直属经理',
+      email: '邮箱',
+      moreFailed: '后面的同事没有加载出来。',
+      loadFailed: '通讯录没有加载出来。',
+      noMatch: '没有找到“{{term}}”',
+      noMatchHint: '换个姓名、部门或邮箱试试。',
+      empty: '这里还没有同事',
+      notOffered: '通讯录只对内部同事开放',
+      cardTitle: '同事信息',
+      assignTask: '分配任务',
+      sendEmail: '发邮件',
+      directReports: '直接下属',
+      reportsFailed: '直接下属没有加载出来。',
+      notListed: '通讯录里没有这个人',
+      notListedHint: '对方可能已经离开，或不是本组织的同事。',
     },
     allApps: {
       platform: '平台',
@@ -5874,6 +5943,13 @@ const zh = {
       between: '介于',
       before: '早于',
       after: '晚于',
+    },
+    related: {
+      leavesOutEmpty: '没有{{lookup}}的记录不会列出。',
+      onlyEmpty: '只看没有{{lookup}}的记录',
+      gone: '字段不可用',
+      goneValue: '未生效',
+      goneHint: '这个字段不可用，列表没有按这个条件筛选。可以移除它。',
     },
     sort: {
       advanced: '全部排序级别',

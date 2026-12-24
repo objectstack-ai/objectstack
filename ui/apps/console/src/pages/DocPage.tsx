@@ -17,7 +17,7 @@ import { conflictCandidates, readsByNameAfter } from './doc-address';
 import { DocShell } from './DocShell';
 import { useAppDocsBackTo } from './useAppDocsBackTo';
 import { DocsNav, PortalDocsNav, usePackageDocsNavBooks } from './DocsNav';
-import { DocRefusal } from './BookPage';
+import { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { useActiveHeading } from './useActiveHeading';
 import { articleNeighbours, bookHoldsArticle, type BookArticle } from './docs-reading';
@@ -165,7 +165,7 @@ export default function DocPage() {
         if (status === 404 || /not found/i.test(err?.message ?? '')) {
           setState('missing');
         } else {
-          setErrorMessage(err?.message ?? 'Failed to load documentation');
+          setErrorMessage(err?.message ?? '');
           setState('error');
         }
       }
@@ -342,11 +342,17 @@ export default function DocPage() {
       <DocShell>
         <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
           <FileQuestion className="h-10 w-10 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">Documentation not found</h1>
-          <p className="text-sm text-muted-foreground">
-            No document named <code className="rounded bg-muted px-1 py-0.5">{name}</code> is installed.
-            It may belong to a package that is not installed, or it was removed in a newer version.
-          </p>
+          <h1 className="text-lg font-semibold">
+            {t('help.docNotFoundTitle', { defaultValue: 'Documentation not found' })}
+          </h1>
+          <NamedSentence
+            sentence={t('help.docNotFoundDescription', {
+              defaultValue:
+                'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
+              name: NAME_SLOT,
+            })}
+            name={name}
+          />
         </div>
       </DocShell>
     );
@@ -409,8 +415,10 @@ export default function DocPage() {
       <DocShell>
         <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
           <AlertCircle className="h-10 w-10 text-destructive" />
-          <h1 className="text-lg font-semibold">Failed to load documentation</h1>
-          <p className="text-sm text-muted-foreground">{errorMessage}</p>
+          <h1 className="text-lg font-semibold">
+            {t('help.loadDocsFailed', { defaultValue: 'Failed to load documentation' })}
+          </h1>
+          {errorMessage ? <p className="text-sm text-muted-foreground">{errorMessage}</p> : null}
         </div>
       </DocShell>
     );
@@ -459,7 +467,7 @@ export default function DocPage() {
               <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
                 <Menu className="h-4 w-4 text-muted-foreground" />
                 <span className="truncate">{resolvedBook?.label ?? docsLabel}</span>
-                <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+                <ChevronDown className="ms-auto h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
               </summary>
               <div className="mt-2 rounded-md border p-3">{pageNav}</div>
             </details>
@@ -512,16 +520,16 @@ export default function DocPage() {
                   <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     {tocLabel}
                   </div>
-                  <ul className="border-l border-border text-sm">
+                  <ul className="border-s border-border text-sm">
                     {toc.map((item) => {
                       const current = item.id === activeHeading;
                       return (
-                        <li key={item.id} style={{ paddingLeft: (item.depth - 2) * 12 }}>
+                        <li key={item.id} style={{ paddingInlineStart: (item.depth - 2) * 12 }}>
                           <a
                             href={`#${item.id}`}
                             onClick={(e) => onTocClick(e, item.id)}
                             aria-current={current ? 'location' : undefined}
-                            className={`-ml-px block border-l-2 py-1 pl-3 ${
+                            className={`-ms-px block border-s-2 py-1 ps-3 ${
                               current
                                 ? 'border-primary font-medium text-primary'
                                 : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'

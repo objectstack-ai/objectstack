@@ -16,6 +16,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hook } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SOURCE_SLOT } from './assignment-rules.js';
+import { CONTEXT_TIMEZONE_SLOT } from './context-timezone.js';
 import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
 
@@ -369,5 +370,86 @@ describe('today() in a predicate, with no execution context at all (#44023)', ()
     await engine.insert('ruled', { day: DAY });
     expect(ran).toEqual([]);
     await expect(engine.insert('when_ruled', { day: '2026-03-09' })).rejects.toMatchObject({ name: 'ValidationError', code: 'VALIDATION_FAILED' });
+  });
+});
+
+/**
+ * #44620: a context built without a zone. The write takes the organization's
+ * at the head of its middleware chain; a preview runs no chain and takes it by
+ * the same step, so the two judge a row on one day.
+ */
+describe.each([
+  { side: 'Los Angeles, where the day is today', now: EVENING_IN_LOS_ANGELES, zone: 'America/Los_Angeles', past: false },
+  { side: 'Shanghai, where the day is yesterday', now: NIGHT_IN_SHANGHAI, zone: 'Asia/Shanghai', past: true },
+])('a preview for a context with no zone, in an organization in $side (#44620)', ({ now, zone, past }) => {
+  let engine: ObjectQL;
+  let storeFor: ReturnType<typeof makeDriver>['storeFor'];
+  /** Every context the organization's zone was asked for. */
+  let asked: any[];
+  const person = { userId: 'u1', positions: [], permissions: [] } as any;
+  const system = { isSystem: true, positions: [], permissions: [] } as any;
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+    engine = new ObjectQL();
+    const d = makeDriver();
+    storeFor = d.storeFor;
+    engine.registerDriver(d.driver, true);
+    await engine.init();
+    for (const object of OBJECTS) engine.registry.registerObject(object as any);
+    // No `due` is sent: the default writes it, and the rule tells which day it wrote.
+    engine.registry.registerObject({
+      name: 'defaulted',
+      fields: { due: { type: 'date', defaultValue: { dialect: 'cel', source: 'today()' } }, note: text },
+      validations: [{ type: 'script', name: 'due_by_day', message: 'Due later.', condition: `record.due > date("${DAY}")` }],
+    } as any);
+    asked = [];
+    (engine as any)[CONTEXT_TIMEZONE_SLOT] = async (context: any) => {
+      asked.push(context);
+      return context.userId || context.isSystem ? { ...context, timezone: zone } : context;
+    };
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const SURFACES = [
+    { what: 'a rule, on an insert', object: 'ruled', mode: 'insert', row: { day: DAY } },
+    { what: 'a rule, on an update by id', object: 'ruled', mode: 'update', row: { id: 'a', day: DAY } },
+    { what: '`requiredWhen`', object: 'reasoned', mode: 'insert', row: { day: DAY } },
+    { what: 'a default of `today()`', object: 'defaulted', mode: 'insert', row: { note: 'x' } },
+  ] as const;
+
+  /** Whether the preview, and then the write, accept the row. */
+  const answers = async ({ object, mode, row }: (typeof SURFACES)[number], context: any) => {
+    if (mode === 'update') storeFor(object).set('a', { id: 'a', day: '2026-12-31', note: null });
+    const preview = (await engine.validate(object, { ...row }, { mode, context })).valid;
+    const write = await engine[mode](object, { ...row }, { context }).then(() => true, (err: any) => {
+      expect(err).toMatchObject({ name: 'ValidationError', code: 'VALIDATION_FAILED' });
+      return false;
+    });
+    return { preview, write };
+  };
+
+  it.each(SURFACES)('names the organization\'s day, as the write does: $what', async (surface) => {
+    for (const context of [person, system]) {
+      expect(await answers(surface, context), context.isSystem ? 'system' : 'person').toEqual({ preview: !past, write: !past });
+      expect(context, 'the caller\'s context is not written to').not.toHaveProperty('timezone');
+    }
+  });
+
+  // On the UTC calendar each case is the opposite one.
+  it.each([
+    { who: 'a person whose context says UTC', context: { ...person, timezone: 'UTC' } },
+    { who: 'a context that names nobody', context: { positions: [], permissions: [] } },
+    { who: 'no context', context: undefined },
+  ])('stays on the UTC day, as the write does, for $who', async ({ context }) => {
+    for (const surface of SURFACES) {
+      expect(await answers(surface, context), surface.what).toEqual({ preview: past, write: past });
+    }
+  });
+
+  it('asks for no zone for the system on an object that names no day (#44419)', async () => {
+    engine.registry.registerObject({ name: 'dayless', fields: { day, note: text } } as any);
+    await engine.validate('dayless', { day: DAY }, { context: system });
+    expect(asked).toEqual([]);
   });
 });

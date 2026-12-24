@@ -124,7 +124,7 @@ ComponentRegistry.register('header-bar',
       style={style}
     >
       <SidebarTrigger />
-      <Separator orientation="vertical" className="mr-2 h-4" />
+      <Separator orientation="vertical" className="me-2 h-4" />
       <Breadcrumb>
         <BreadcrumbList>
           {schema.crumbs?.map((crumb: BreadcrumbItemType, idx: number) => {
@@ -152,7 +152,7 @@ ComponentRegistry.register('header-bar',
         </BreadcrumbList>
       </Breadcrumb>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ms-auto flex items-center gap-2">
         {schema.search?.enabled && (
           <div className="relative">
             <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" />

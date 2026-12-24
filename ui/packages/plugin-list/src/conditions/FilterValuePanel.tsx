@@ -39,6 +39,7 @@ import { DATE_RANGE_PRESET_MACRO_WINDOWS } from '@objectstack/spec/browser-safe'
 import type { DateRangePreset } from '@objectstack/spec/data';
 import {
   isValuelessOperator,
+  leavesOutEmptyLookup,
   quickFilterFamily,
   quickFilterOperators,
   seedValueFor,
@@ -96,6 +97,16 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
   const operators = offered.includes(row.operator) ? offered : [row.operator, ...offered];
   const operatorLabel = (op: string) => quickOperatorLabel(op, t);
 
+  // Nothing to edit in a condition no field answers for: it can only be removed.
+  if (field.related?.gone) {
+    return (
+      <div className="flex w-72 max-w-full flex-col gap-1 p-3" role="status" data-testid={testId} data-field={field.value}>
+        <p className="text-sm font-medium">{field.label}</p>
+        <p className="text-xs text-muted-foreground">{t('listConditions.related.goneHint')}</p>
+      </div>
+    );
+  }
+
   const setOperator = (operator: string) =>
     onChange({ ...row, operator: operator as FilterBuilderRow['operator'], value: seedValueFor(operator, row.value) });
   const setValue = (value: FilterBuilderRow['value']) => onChange({ ...row, value });
@@ -137,6 +148,21 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
       {!isValuelessOperator(row.operator) && (
         <div className="p-1.5">
           <ValueBody family={family} field={field} row={row} setValue={setValue} testId={testId} />
+        </div>
+      )}
+      {field.related && leavesOutEmptyLookup(row.operator) && (
+        <div className="space-y-1.5 border-t px-2 py-2 text-xs text-muted-foreground" data-testid={`${testId}-no-related`}>
+          <p>{t('listConditions.related.leavesOutEmpty', { lookup: field.related.lookupLabel })}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-auto min-h-7 w-full whitespace-normal px-2 py-1 text-xs max-sm:min-h-11"
+            onClick={() => onChange({ ...row, field: field.related!.lookup, operator: 'is_empty', value: undefined })}
+            data-testid={`${testId}-only-no-related`}
+          >
+            {t('listConditions.related.onlyEmpty', { lookup: field.related.lookupLabel })}
+          </Button>
         </div>
       )}
     </div>

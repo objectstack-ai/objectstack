@@ -673,18 +673,18 @@ export function AppManagementPage() {
     <div>
     {/* The console's one page header (objectui#12553), the one an object list,
         a dashboard and the Approvals Inbox draw: the title, the subtitle
-        beside it from `sm` up, and New App at the right, in one row across
+        behind the info icon, and New App at the right, in one row across
         the page above the padded body. This page draws no icon, so the header
         draws no chip. New App is `size="sm"`, as every header action is, so
-        it does not make this header taller than the others. Below `sm` the
-        header hides the subtitle and keeps the title and New App in its one
-        row. */}
+        it does not make this header taller than the others. On a phone the
+        header keeps the title and New App in its one row and draws the
+        subtitle on a line under it (objectstack#44686). */}
     <ConsolePageHeader
       title={t('appManagement.title', { defaultValue: 'Applications' })}
       subtitle={t('appManagement.subtitle', { defaultValue: 'Manage all configured applications' })}
       actions={
         <Button size="sm" onClick={() => navigate(`${basePath}/create-app`)} data-testid="create-app-btn">
-          <Plus className="h-4 w-4 mr-2" />
+          <Plus className="h-4 w-4 me-2" />
           {t('appManagement.newApp', { defaultValue: 'New App' })}
         </Button>
       }

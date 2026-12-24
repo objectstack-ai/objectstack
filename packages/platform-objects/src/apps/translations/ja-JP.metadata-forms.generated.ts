@@ -1769,7 +1769,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       interface: {
         label: "Interface（リストページ）",
-        description: "Interface モード（Airtable 互換）：ページが自身のデータサーフェスを直接定義します——列、フィルター、可視化、ツールバー——独立したビューを継承しません。"
+        description: "Interface モード：ページが自身のデータサーフェスを直接定義します——列、フィルター、可視化、ツールバー——独立したビューを継承しません。"
       },
       advanced: {
         label: "詳細",
@@ -2038,6 +2038,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "widgets.description": {
         label: "説明"
+      },
+      "widgets.emptyState": {
+        label: "空の状態",
+        helpText: "リストやグラフに行がないときに表示する内容：見出し、メッセージ、アイコン、リンク 1 つ。空のままにすると標準の文言を表示します。数値を 1 つだけ表示するウィジェットでは使えません。"
       },
       "widgets.type": {
         label: "可視化タイプ"
@@ -2969,6 +2973,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "降順"
         }
       },
+      hideZeroRows: {
+        label: "すべて 0 の行を表示しない",
+        helpText: "すべての数値が 0 の行を省きます。合計は変わりません。"
+      },
       drilldown: {
         label: "ドリルダウン",
         helpText: "集計された行またはセルをクリックして、その元になっているレコードを開きます。"
@@ -3007,6 +3015,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "並び順"
+      },
+      "blocks.hideZeroRows": {
+        label: "すべて 0 の行を表示しない",
+        helpText: "このブロックで、すべての数値が 0 の行を省きます。合計は変わりません。"
       },
       runtimeFilter: {
         label: "実行時フィルター",
@@ -3729,13 +3741,13 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "名前",
-        helpText: "一意識別子（snake_case）"
-      },
       label: {
         label: "表示名",
         helpText: "表示名（例: \"Sales Assistant\"）"
+      },
+      name: {
+        label: "名前",
+        helpText: "一意識別子（snake_case）"
       },
       role: {
         label: "ペルソナロール",
@@ -3808,7 +3820,20 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "トリガー",
-        helpText: "エージェントがバックグラウンドで実行されるタイミング：書き戻し先オブジェクトのレコードの作成（create）、更新（update）、またはそのいずれか（write）のとき、任意の CEL 条件（record と previous が対象）が成り立つ場合。書き戻し先の設定が必要です。書き戻し項目だけを変更した編集では実行されません。デプロイメントがバックグラウンド実行環境を提供している場合にのみ動作します。"
+        helpText: "エージェントがバックグラウンドで実行されるタイミング。書き戻し先の設定が必要です。書き戻し項目だけを変更した編集では実行されません。デプロイメントがバックグラウンド実行環境を提供している場合にのみ動作します。"
+      },
+      "trigger.on": {
+        label: "実行のタイミング",
+        helpText: "書き戻し先オブジェクトのレコードにどの変更があったときに実行を開始するか。",
+        options: {
+          create: "レコードの作成時",
+          update: "レコードの更新時",
+          write: "レコードの作成時または更新時"
+        }
+      },
+      "trigger.condition": {
+        label: "条件",
+        helpText: "任意。実行を開始するために真でなければならない CEL 式です。record は保存後のレコード、previous は変更前のレコードです（例：record.status == 'open'）。空欄にすると、該当する変更のたびに実行します。"
       },
       guardrails: {
         label: "ガードレール",

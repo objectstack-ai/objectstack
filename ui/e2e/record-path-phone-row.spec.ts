@@ -68,13 +68,13 @@ const fixture = (stages: string[], current: string) =>
   `<div class="${CLS.compact}">` +
   `<div id="rails" aria-hidden="true" class="${CLS.railRow}">` +
   stages
-    .map((_, i) => `<span class="${CLS.rail} bg-muted ${CLS.railSegment}${i === stages.length - 1 ? ' ml-1' : ''}"></span>`)
+    .map((_, i) => `<span class="${CLS.rail} bg-muted ${CLS.railSegment}${i === stages.length - 1 ? ' ms-1' : ''}"></span>`)
     .join('') +
   '</div>' +
   `<button id="summary" type="button" class="${CLS.summary}">` +
   `<span class="shrink-0">Step 5 of ${stages.length - 1}</span><span aria-hidden="true">·</span>` +
   `<span id="current" class="${CLS.summaryStage}">${current}</span>` +
-  '<svg class="ml-auto h-4 w-4 shrink-0" width="16" height="16"></svg>' +
+  '<svg class="ms-auto h-4 w-4 shrink-0" width="16" height="16"></svg>' +
   '</button>' +
   '</div>';
 
@@ -89,7 +89,7 @@ test.beforeAll(async () => {
     },
   });
   css = compiler.build(
-    [...Object.values(CLS), 'bg-muted ml-1 shrink-0 ml-auto h-4 w-4'].join(' ').split(/\s+/).filter(Boolean),
+    [...Object.values(CLS), 'bg-muted ms-1 shrink-0 ms-auto h-4 w-4'].join(' ').split(/\s+/).filter(Boolean),
   );
   if (!css.includes('@media')) {
     throw new Error('Tailwind produced no media queries — `sm:@sm:hidden` would be inert.');

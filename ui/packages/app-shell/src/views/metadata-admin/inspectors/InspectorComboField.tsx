@@ -151,6 +151,10 @@ export type InspectorComboFieldProps = InspectorComboFieldNaming & {
    * empty, as before.
    */
   emptyLabel?: string;
+  /** The caller refuses the value as it stands: the trigger is announced as invalid. */
+  invalid?: boolean;
+  /** Id of the text that says why, or of another note on this control. */
+  describedBy?: string;
   /** Override the trigger label for the currently-selected custom value. */
   className?: string;
 };
@@ -209,6 +213,8 @@ export function InspectorComboField({
   mono,
   nameOnHover,
   emptyLabel,
+  invalid,
+  describedBy,
   className,
 }: InspectorComboFieldProps) {
   const [open, setOpen] = React.useState(false);
@@ -283,13 +289,15 @@ export function InspectorComboField({
           id={triggerId}
           aria-label={ariaLabel}
           aria-expanded={open}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={describedBy}
           disabled={disabled}
           className={cn('h-8 w-full justify-between px-2 text-sm font-normal', className)}
         >
           <span className={cn('truncate', mono && !selectedLabelled && 'font-mono', !selected && !value && 'text-muted-foreground')}>
             {triggerText}
           </span>
-          <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
+          <ChevronsUpDown className="ms-2 h-3.5 w-3.5 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -318,12 +326,12 @@ export function InspectorComboField({
                     ) : o.label && o.label !== o.value ? (
                       <>
                         <span className="truncate">{o.label}</span>{' '}
-                        <span className="ml-1 truncate font-mono text-[10px] text-muted-foreground">{o.value}</span>
+                        <span className="ms-1 truncate font-mono text-[10px] text-muted-foreground">{o.value}</span>
                       </>
                     ) : (
                       <span className="truncate font-mono">{o.value}</span>
                     )}
-                    {o.hint && <span className="ml-auto pl-2 text-[10px] text-muted-foreground">{o.hint}</span>}
+                    {o.hint && <span className="ms-auto ps-2 text-[10px] text-muted-foreground">{o.hint}</span>}
                   </CommandItem>
                 ))}
               </CommandGroup>

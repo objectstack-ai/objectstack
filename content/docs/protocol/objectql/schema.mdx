@@ -185,8 +185,8 @@ export const Project = ObjectSchema.create({
       message: 'Budget must be positive',
       condition: 'record.budget < 0',
     },
-    // Lifecycle state machine — modelled as a `state_machine` validation rule
-    // (ADR-0020), not a separate `stateMachine` map.
+    // Lifecycle state machine — modelled as a `state_machine` validation rule,
+    // not a separate `stateMachine` map.
     {
       name: 'project_lifecycle',
       type: 'state_machine',
@@ -543,7 +543,7 @@ Optimize query performance with indexes:
 
 ```yaml
 indexes:
-  # Single-field unique index — state the scope (ADR-0120)
+  # Single-field unique index — state the scope
   - fields: [email]
     unique: organization
   
@@ -577,7 +577,7 @@ Supported index `type` values: `btree` (default), `hash`, `gin`, `gist`, `fullte
 
 `unique` states **which boundary the value must be unique within**. There are
 exactly two boundaries, and the same two words work on a field and on a declared
-index (ADR-0120):
+index:
 
 ```yaml
 fields:
@@ -609,7 +609,7 @@ new code.
 **The organization key part is NULL-safe.** It materializes as
 `COALESCE(organization_id, '__global__')`, so rows carrying no organization
 form one bucket that is unique among itself. Wherever the organization object
-is registered, a tenant table holds no such row (ADR-0131: every write is
+is registered, a tenant table holds no such row (every write is
 stamped with its organization — on a single-organization deployment, the
 Default Organization); the bucket is for a composition that registers no
 organization object, and for residue an uncertified pre-18.x database still
@@ -733,11 +733,11 @@ fields:
 ```
 
 `required: false` describes the authoring surface, not the stored value: NULL is not an
-organization (ADR-0131 D1). An insert is stamped with the writer's organization — under
+organization. An insert is stamped with the writer's organization — under
 the `single` posture, with the Default Organization — and a write that names none is
-refused wherever an organization can exist (ADR-0131 D9). A table the SQL or Turso
+refused wherever an organization can exist. A table the SQL or Turso
 driver creates carries the column `NOT NULL` at `CREATE TABLE`, so the database itself
-refuses a row with no organization, an `upsert` included (ADR-0131 D1; changeset
+refuses a row with no organization, an `upsert` included (changeset
 `tenant-column-not-null-ddl` of `@objectstack/driver-sql` and `@objectstack/driver-turso`).
 The in-memory driver enforces no `NOT NULL`. A table that already existed — created by an
 earlier release, or one the driver adds the column to — keeps a nullable column until
@@ -775,9 +775,9 @@ is ignored and the `organization_id` fallback applies.
 Enforcement is not a per-object RLS policy. The organization wall is **Layer 0** of the
 authorization kernel — its own code path, always first, AND-composed ahead of and
 independently of business RLS, so no permissive policy, sharing rule or
-`viewAllRecords` / `modifyAllRecords` superuser bit can widen it (ADR-0095 D1). What it
+`viewAllRecords` / `modifyAllRecords` superuser bit can widen it. What it
 filters is decided by the deployment's tenancy posture, selected with
-`OS_TENANCY_POSTURE` (ADR-0105 D1): `single` leaves the layer inert, `isolated` scopes to
+`OS_TENANCY_POSTURE`: `single` leaves the layer inert, `isolated` scopes to
 `organization_id = <active organization>` — so under `isolated` a user in
 organization A cannot see organization B's records. See
 [Tenancy Postures & Membership](/docs/deployment/tenancy-modes).
