@@ -67,6 +67,7 @@ import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/
 // (`approval_recall_not_submitter`) into it ahead of this consumer half.
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
+  admitsOrganizationRecord,
   omitInternalFieldsFromWriteResponse,
 } from '@objectstack/core';
 // The ONE equivalence between a slot address and the caller's identity — read
@@ -238,6 +239,8 @@ import {
 } from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
+import { deploymentKeepsMemberships, holdsNoMembership, peopleOutsideOrganization } from './approval-service/current-members.js';
+import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
@@ -717,11 +720,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     });
     REQUEST_VISIBILITY.set(this, {
       visibleRequestIdsFor: async (context, target) => {
-        // `organizationId` is not on the envelope — see isOverrideActor().
-        const tenantOrg = (context as any)?.organizationId ?? context?.tenantId ?? null;
-        // The same first question `visibleRequestIds` asks, asked before the
+        const scope = this.orgScopeOf(context);
+        // The same first questions `visibleRequestIds` asks, asked before the
         // by-id anchor is fetched so the unrestricted answer costs no read.
-        if (this.actors.isOverrideActor(context, tenantOrg)) return null;
+        if (scope.empty) return new Set<string>();
+        if (this.actors.isOverrideActor(context, scope.tenantOrg)) return null;
         let anchor: { object?: string | null; recordId?: string | null } = {
           object: target?.object, recordId: target?.recordId,
         };
@@ -729,21 +732,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           const requestId = target?.requestId
             || (target?.row ? await findChildRequestId(this.engine, target.row.object, target.row.id) : null);
           if (requestId) {
-            const raw = await findRequestRow(this.engine, requestId, tenantOrg);
+            const raw = await findRequestRow(this.engine, requestId, scope.tenantOrg);
             anchor = raw ? { object: raw.object_name, recordId: raw.record_id } : {};
           }
         }
-        return this.visibleRequestIds(context, tenantOrg, anchor);
+        return this.visibleRequestIds(context, scope, anchor);
+      },
+      // Who reads a request is a member of its organization: the same scope,
+      // for the generic door to AND onto the rows it serves.
+      organizationsFor: async (context) => {
+        const { memberships } = this.orgScopeOf(context);
+        return Object.keys(memberships).length ? memberships : null;
       },
       // [#32442] "Waiting on me" for the read gate: the pending-approver index
       // over the caller's acting addresses — the fold `visibleRequestIds`'
       // current-approver probe and `listRequests`' approver filter read. The
       // index holds rows only while a request is pending.
       waitingOnCallerIds: async (context) => {
-        const tenantOrg = (context as any)?.organizationId ?? context?.tenantId ?? null;
         const who = await this.actors.actingCaller(context);
         if (!who) return [];
-        return (await this.approverRequestIds(actingAddresses(who), tenantOrg)) ?? [];
+        const scope = this.orgScopeOf(context, who);
+        if (scope.empty) return [];
+        return (await this.approverRequestIds(actingAddresses(who), scope)) ?? [];
       },
     });
   }
@@ -6197,13 +6207,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    *   - a user id or an email — a `sys_user` row carries it (`id`, or `email`
    *     as stored: the spelling a default actor takes the slot under,
-   *     {@link actingAddresses}), and that user is not PROVABLY a member of
-   *     other organizations only. "Provably" is the posture of the
-   *     manager and team screens ({@link ApproverHolders.managerIsProvablyOutsideOrg},
-   *     {@link ApproverHolders.dropMembersProvablyOutsideOrg}), on the same `sys_member`
-   *     column: membership rows that name other organizations and not this one
-   *     refuse; no membership rows at all, or a request with no organization,
-   *     leave the target as it is;
+   *     {@link actingAddresses}), and that user is a current member of the
+   *     request's organization: the screen every slate is built through
+   *     (`peopleOutsideOrganization`, `approval-service/current-members.ts`),
+   *     which judges nobody for a request with no organization or in a
+   *     deployment that keeps no memberships;
    *   - `position:<p>` — someone holds `p` in the request's organization
    *     ({@link ApproverHolders.expandPositionUsers}, the routing read a position approver
    *     opens on);
@@ -6211,11 +6219,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     `department:` / `org_membership_level:` / stored `role:` address
    *     (`approver-address.ts`), so such a slot is the stranded slate itself.
    *
-   * One refusal text for a missing user and a user of another organization,
+   * One refusal text for a missing user and a user who is no member here,
    * so the answer is not a probe of who exists in other tenants. A failed
    * `sys_user` read propagates — the caller is told, and nothing moved — while
-   * an unreadable `sys_member` is an absent tenancy fact, as in the sibling
-   * screens.
+   * an unreadable `sys_member` judges nobody, as in every slate screen.
    */
   private async assertReassignTargetResolves(to: string, organizationId: string | null): Promise<void> {
     const why = await this.holders.reassignTargetRefusal(to, organizationId);
@@ -6506,20 +6513,52 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return { ok: true, token, request: standing.request };
   }
 
-  /** Is the request a link names still pending, with the link's slot still on it? */
+  /**
+   * Is the request a link names still pending, with the link's slot still on
+   * it, and is the person it was sent to a member of its organization?
+   *
+   * Membership is asked first of all: a person who is not a member is answered
+   * as for a request that does not exist, whatever became of the request, and
+   * the answer carries no request, so neither page names anything of it.
+   */
   private async linkStanding(token: any): Promise<
     { ok: true; request: ApprovalRequestRow } | Extract<ActionTokenOutcome, { ok: false }>
   > {
     const request = await this.getRequest(token.request_id, SYSTEM_CTX);
-    if (!request || request.status !== 'pending') {
-      return { ok: false, reason: 'not_pending', request: request ?? undefined };
+    if (!request || !await this.linkSlotIsAMembers(String(token.approver_id), request.organization_id)) {
+      return { ok: false, reason: 'not_pending' };
     }
+    if (request.status !== 'pending') return { ok: false, reason: 'not_pending', request };
     if (!(request.pending_approvers ?? []).includes(token.approver_id)) {
       // Reassigned away / slot consumed by a unanimous round — the link died
       // with the slot (ADR-0043 invalidation row).
       return { ok: false, reason: 'not_approver', request };
     }
     return { ok: true, request };
+  }
+
+  /**
+   * Whoever decides on a request is a member of its organization, and a link
+   * decides as the person its slot names ({@link personForTokenSlot}) with no
+   * session whose memberships could be read. So the person is judged here, by
+   * the directory read every slate is built through
+   * ({@link peopleOutsideOrganization}, which also says who is not judged): the
+   * page is not shown and the token is not spent for a person who is not a
+   * member now. A request that names no organization is refused to a person who
+   * is a member of none at all ({@link holdsNoMembership}), as at the session
+   * doors. A slot that names no person is nobody's membership, so it
+   * decides only in a deployment that keeps none. The platform
+   * administrators' slot names the platform's standing, not a member. An
+   * unreadable directory admits nobody: the read's failure is thrown, and the
+   * link stays live.
+   */
+  private async linkSlotIsAMembers(slot: string, organizationId: string | null | undefined): Promise<boolean> {
+    if (isPlatformAdminAddress(slot)) return true;
+    const directory = { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
+    const person = await this.personForTokenSlot(slot);
+    if (person === null) return !await deploymentKeepsMemberships(directory);
+    if (!organizationId) return !await holdsNoMembership(directory, person);
+    return !(await peopleOutsideOrganization(directory, [person], organizationId, 'throw')).has(person);
   }
 
   /** GET confirm page: validate WITHOUT consuming — never mutates. */
@@ -8732,21 +8771,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       q?: string;
     } | undefined,
     context: ExecutionContext,
+    orgScope: ApprovalOrgScope,
     reach?: ReadonlySet<string>,
-  ): Promise<{ where: any; tenantOrg: string | null }> {
+  ): Promise<{ where: any }> {
     const f: any = {};
     if (filter?.object) f.object_name = filter.object;
     if (filter?.recordId) f.record_id = filter.recordId;
     if (filter?.submitterId) f.submitter_id = filter.submitterId;
-    // Tenant isolation: when a caller context carries a tenant identifier
-    // (organizationId / tenantId), scope the query to that tenant. SYSTEM
-    // callers (no tenant) see all rows. This prevents the bespoke endpoint
-    // from leaking other-tenant rows since we deliberately query with
+    // Tenant isolation: the caller's organization scope (`approvalOrgScope`):
+    // the active organization, or with none active the organizations the caller
+    // is a member of. SYSTEM callers see all rows. This prevents the bespoke
+    // endpoint from leaking other-tenant rows since we deliberately query with
     // SYSTEM_CTX to bypass RLS on the engine (the approver-visibility rule
     // spans three identity forms, which RLS can't model cleanly).
-    // `organizationId` is not on the envelope — see isOverrideActor().
-    const tenantOrg = ApprovalService.requestTenantOrg(context);
-    if (tenantOrg) f.organization_id = tenantOrg;
+    Object.assign(f, orgScope.where);
     // Status pushes down whole: `$in` for arrays (all bundled drivers
     // support it), equality for a single value. Set before the free-text arms
     // below, whose scope read is this same filter.
@@ -8785,19 +8823,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // count's own `platformSlotScope`), so a request the list serves without
       // a term is found by the text it shows.
       const scope = { ...f };
-      if (reach) widenOrgScope(scope, tenantOrg, reach);
+      if (reach) widenOrgScope(scope, orgScope.tenantOrg, reach);
       arms.push(...await this.servedTextArms(q, scope, context));
       f.$or = arms;
     }
-    return { where: f, tenantOrg };
+    return { where: f };
   }
 
   /**
-   * The organization a request read is narrowed to: the caller context's
-   * tenant identifier, or `null` for a SYSTEM caller (every row).
+   * The organizations `context`'s reads are narrowed to
+   * ({@link approvalOrgScope}). Not bounded by memberships: a platform actor by
+   * the context's own word ({@link ApprovalActors.isPlatformActor}), and a
+   * `caller` in live platform standing, which is what the platform slot is
+   * taken and reached by. Reads nothing: a door that has not resolved its
+   * caller asks by the context alone.
    */
-  private static requestTenantOrg(context: ExecutionContext): string | null {
-    return (context as any)?.organizationId ?? context?.tenantId ?? null;
+  private orgScopeOf(context: ExecutionContext, caller?: ActingCaller | null): ApprovalOrgScope {
+    return approvalOrgScope(context, caller?.platformAdmin === true || this.actors.isPlatformActor(context));
   }
 
   /**
@@ -9002,9 +9044,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async approverRequestIds(
     targets: string[],
-    tenantOrg: string | null,
+    scope: ApprovalOrgScope,
   ): Promise<string[] | null> {
-    const where = this.approverIndexWhere(targets, tenantOrg);
+    const where = this.approverIndexWhere(targets, scope);
     if (!where) return null;
     const rows = await this.engine.find('sys_approval_approver', {
       where, fields: ['request_id'],
@@ -9021,18 +9063,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * The `sys_approval_approver` filter for "a pending slot one of `targets`
-   * holds", scoped to `tenantOrg`; `null` when `targets` is empty. One filter
+   * holds", inside the caller's organization scope; `null` when `targets` is empty. One filter
    * for both of its readers: {@link approverRequestIds} and the current-approver
    * probe of {@link participantProbes}.
    */
-  private approverIndexWhere(targets: string[], tenantOrg: string | null): Record<string, unknown> | null {
+  private approverIndexWhere(targets: string[], scope: ApprovalOrgScope): Record<string, unknown> | null {
     if (!targets.length) return null;
     const addresses = [...new Set(targets.flatMap(equivalentApproverAddresses))];
     const where: any = addresses.length === 1
       ? { approver: addresses[0] }
       : { approver: { $in: addresses } };
-    if (tenantOrg) where.organization_id = tenantOrg;
-    return where;
+    return Object.assign(where, scope.where);
   }
 
   /**
@@ -9052,22 +9093,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     slot (`acted_as` among the caller's acting addresses). ⛔ Neither is a
    *     fallback for the other (#21411).
    *
-   * `orgScoped` says whether `where` already carries the caller's
+   * `orgScoped` says whether `where` already carries the caller's active
    * organization. The already-acted probe does not: the door scopes the ids it
-   * collects on the request row instead.
+   * collects on the request row instead. It carries the caller's memberships,
+   * so what a person did in an organization they are no member of is no fact.
    */
-  private participantProbes(who: ActingCaller, tenantOrg: string | null): ParticipantProbe[] {
+  private participantProbes(who: ActingCaller, scope: ApprovalOrgScope): ParticipantProbe[] {
     const uid = who.userId;
     const acting = actingAddresses(who);
-    const orgWhere = tenantOrg ? { organization_id: tenantOrg } : {};
     const probes: ParticipantProbe[] = [];
-    const approverWhere = this.approverIndexWhere(acting, tenantOrg);
+    const approverWhere = this.approverIndexWhere(acting, scope);
     if (approverWhere) {
       probes.push({ object: 'sys_approval_approver', where: approverWhere, key: 'request_id', orgScoped: true });
     }
     probes.push({
       object: 'sys_approval_request',
-      where: { submitter_id: uid, ...orgWhere },
+      where: { submitter_id: uid, ...scope.where },
       key: 'id',
       orgScoped: true,
     });
@@ -9078,6 +9119,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           { actor_id: uid },
           { acted_as: acting.length === 1 ? acting[0] : { $in: acting } },
         ],
+        ...scope.memberships,
       },
       key: 'request_id',
       orgScoped: false,
@@ -9138,11 +9180,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async visibleRequestIds(
     context: ExecutionContext,
-    tenantOrg: string | null,
+    scope: ApprovalOrgScope,
     target?: { object?: string | null; recordId?: string | null },
     caller?: ActingCaller | null,
   ): Promise<Set<string> | null> {
-    if (this.actors.isOverrideActor(context, tenantOrg)) return null;
+    // Who reads a request is a member of its organization, before any rule about
+    // what they are to it.
+    if (scope.empty) return new Set<string>();
+    if (this.actors.isOverrideActor(context, scope.tenantOrg)) return null;
     const who = caller === undefined ? await this.actors.actingCaller(context) : caller;
     // A tokenless/anonymous caller participates in nothing. Fail closed.
     if (!who) return new Set<string>();
@@ -9166,7 +9211,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // form the write path recorded is covered (see the doc block above) —
       // then the submitter, then already acted: a past approver whose slot has
       // moved on, or a commenter, who saw it legitimately and keeps it.
-      for (const probe of this.participantProbes(who, tenantOrg)) {
+      for (const probe of this.participantProbes(who, scope)) {
         add(
           await this.engine.find(probe.object, {
             where: probe.where, fields: [probe.key], limit: cap, context: SYSTEM_CTX,
@@ -9184,7 +9229,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // participant set above. It only ever adds ids; it can never return `null`
     // (the "sees everything" verdict) and never removes a constraint, so the
     // worst it can do is the thing it is for.
-    await this.addRecordReaderVisibleIds(ids, context, tenantOrg, target);
+    await this.addRecordReaderVisibleIds(ids, context, scope, target);
     return ids;
   }
 
@@ -9239,7 +9284,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private async addRecordReaderVisibleIds(
     ids: Set<string>,
     context: ExecutionContext,
-    tenantOrg: string | null,
+    scope: ApprovalOrgScope,
     target?: { object?: string | null; recordId?: string | null },
   ): Promise<void> {
     const object = String(target?.object ?? '').trim();
@@ -9272,10 +9317,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       if (!Array.isArray(readable) || readable.length === 0) return;
 
-      // Admitted: every request on that record, inside the caller's tenant.
-      const orgWhere = tenantOrg ? { organization_id: tenantOrg } : {};
+      // Admitted: every request on that record, inside the caller's scope.
       const rows = await this.engine.find('sys_approval_request', {
-        where: { object_name: object, record_id: recordId, ...orgWhere },
+        where: { object_name: object, record_id: recordId, ...scope.where },
         fields: ['id'], limit: ApprovalService.APPROVER_INDEX_CAP, context: SYSTEM_CTX,
       });
       for (const r of Array.isArray(rows) ? rows : []) {
@@ -9365,18 +9409,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     caller: ActingCaller | null,
   ): Promise<{
     where: any;
-    tenantOrg: string | null;
+    scope: ApprovalOrgScope;
     approverTargets: string[];
     reach: Awaited<ReturnType<typeof platformSlotReach>>;
   }> {
     const sent = (Array.isArray(filter?.approverId) ? filter!.approverId : filter?.approverId ? [filter.approverId] : [])
       .map(t => String(t).trim())
       .filter(Boolean);
-    const tenantOrg = ApprovalService.requestTenantOrg(context);
+    const scope = this.orgScopeOf(context, caller);
+    const { tenantOrg } = scope;
     const reach = await platformSlotReach(this.engine, caller, tenantOrg, ApprovalService.APPROVER_INDEX_CAP, this.logger);
-    const { where } = await this.buildRequestWhere(filter, context, reach.all);
+    // A caller served nothing is answered before their filter is read.
+    const { where } = scope.empty ? { where: {} } : await this.buildRequestWhere(filter, context, scope, reach.all);
     widenOrgScope(where, tenantOrg, reach.all);
-    return { where, tenantOrg, approverTargets: foldOwnApproverId(sent, caller), reach };
+    return { where, scope, approverTargets: foldOwnApproverId(sent, caller), reach };
   }
 
   /**
@@ -9387,10 +9433,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async approverIdsWithinReach(
     targets: string[],
-    tenantOrg: string | null,
+    scope: ApprovalOrgScope,
     pending: ReadonlySet<string>,
   ): Promise<string[] | null> {
-    const ids = await this.approverRequestIds(targets, tenantOrg);
+    const ids = await this.approverRequestIds(targets, scope);
     if (!ids || pending.size === 0 || !filterAsksForPlatformSlot(targets)) return ids;
     return [...new Set([...ids, ...pending])];
   }
@@ -9409,12 +9455,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<ApprovalRequestRow[]> {
     const caller = await this.actors.actingCaller(context);
-    const { where, tenantOrg, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
+    const { where, scope, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
+    if (scope.empty) return [];
 
     // Every filter now pushes into the engine (issue #1745): approver via
     // the normalized index, status arrays via $in — so the page window is
     // always engine-side and correct at any table size.
-    const ids = await this.approverIdsWithinReach(approverTargets, tenantOrg, reach.pending);
+    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending);
     if (ids) {
       if (ids.length === 0) return [];
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
@@ -9426,7 +9473,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#8652] The filter's own `object`/`recordId` is what names the target
     // record the read-only tier anchors on; without them nothing is widened.
     // [#34409] The platform slot's reach joins what this caller may see.
-    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, tenantOrg, {
+    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, scope, {
       object: filter?.object, recordId: filter?.recordId,
     }, caller), reach.all))) return [];
 
@@ -9465,9 +9512,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<number> {
     const caller = await this.actors.actingCaller(context);
-    const { where, tenantOrg, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
+    const { where, scope, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
+    if (scope.empty) return 0;
 
-    const ids = await this.approverIdsWithinReach(approverTargets, tenantOrg, reach.pending);
+    const ids = await this.approverIdsWithinReach(approverTargets, scope, reach.pending);
     if (ids) {
       if (ids.length === 0) return 0;
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
@@ -9476,7 +9524,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // #3590 — the count must agree with the list it paginates, so it reads the
     // same target (#8652) and the same platform-slot reach (#34409) as
     // `listRequests` above.
-    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, tenantOrg, {
+    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, scope, {
       object: filter?.object, recordId: filter?.recordId,
     }, caller), reach.all))) return 0;
 
@@ -9600,8 +9648,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * cannot disagree about who may see a request.
    *
    * The row is read inside the caller's organization (`findRequestRow` — the
-   * tenancy wall), and with `enforceVisibility` it is kept only when it is
-   * among the requests this caller may see ({@link visibleRequestIds}). `null`
+   * tenancy wall), and with `enforceVisibility` it is kept only when the caller
+   * is a current member of its organization (`admitsOrganizationRecord`,
+   * whether or not an organization is active) and it is among the requests this
+   * caller may see ({@link visibleRequestIds}). `null`
    * alike for an id this store does not hold and for a request the caller may
    * not read — ⛔ no path tells the two apart. `caller` comes back because the
    * read path also attaches the viewer block with it.
@@ -9639,7 +9689,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // [#8652] The row itself names the target record, so a request loaded by
       // id carries its own anchor — which is what makes `listActions` and the
       // decision-attachment gate follow this rule without a second copy of it.
-      const visible = await this.visibleRequestIds(context, tenantOrg ?? null, {
+      const scope = this.orgScopeOf(context, caller);
+      const bounded = Object.keys(scope.memberships).length > 0;
+      if (bounded && !admitsOrganizationRecord(context, raw.organization_id)) return null;
+      const visible = await this.visibleRequestIds(context, scope, {
         object: raw.object_name, recordId: raw.record_id,
       }, caller);
       if (visible && !visible.has(String(raw.id))) return null;
@@ -10243,20 +10296,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * scoped here on the action row's own `organization_id` — stamped from its
    * request's organization by every writer, and moved with it by the
    * organization backfill — so the one row it fetches is one from this
-   * organization. Asked under no organization, nothing is scoped, as on the
-   * door.
+   * organization. Asked under no active organization, every read is scoped to
+   * the organizations the caller is a member of, as on the door.
    *
    * Errors as on the door: a failed participant probe reads as "nothing
    * collected" (logged, never widened), a failed request read propagates.
    */
   private async servesAnyRequest(context: ExecutionContext): Promise<boolean> {
-    // `organizationId` is not on the envelope — see isOverrideActor().
-    const tenantOrg = (context as any)?.organizationId ?? context?.tenantId ?? null;
+    const { tenantOrg } = this.orgScopeOf(context);
     if (this.actors.isOverrideActor(context, tenantOrg)) return true;
     const who = await this.actors.actingCaller(context);
     // A tokenless/anonymous caller participates in nothing. Fail closed.
     if (!who) return false;
-    for (const probe of this.participantProbes(who, tenantOrg)) {
+    const scope = this.orgScopeOf(context, who);
+    if (scope.empty) return false;
+    for (const probe of this.participantProbes(who, scope)) {
       const where = tenantOrg && !probe.orgScoped ? { ...probe.where, organization_id: tenantOrg } : probe.where;
       let hit: unknown;
       try {
@@ -10275,10 +10329,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (hit == null) continue;
       // The submitter probe reads the request row itself, in the organization.
       if (probe.object === 'sys_approval_request') return true;
-      const requestWhere: any = { id: String(hit) };
-      if (tenantOrg) requestWhere.organization_id = tenantOrg;
       const requests = await this.engine.find('sys_approval_request', {
-        where: requestWhere, fields: ['id'], limit: 1, context: SYSTEM_CTX,
+        where: { id: String(hit), ...scope.where }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
       });
       if (Array.isArray(requests) && requests.length > 0) return true;
     }

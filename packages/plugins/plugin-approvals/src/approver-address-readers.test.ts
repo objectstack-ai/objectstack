@@ -465,7 +465,7 @@ describe('approver-address — the readers of the equivalence, and no comparison
     // And both read shapes of the gate — the door's id set and the schema-read
     // delegate's existence question — ask that one method (#33046).
     for (const shape of ['visibleRequestIds', 'servesAnyRequest']) {
-      expect(method(sf, shape).getText(sf), shape).toMatch(/this\.participantProbes\(who, tenantOrg\)/);
+      expect(method(sf, shape).getText(sf), shape).toMatch(/this\.participantProbes\(who, scope\)/);
     }
   });
 
