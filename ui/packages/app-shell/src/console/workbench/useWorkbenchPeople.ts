@@ -103,6 +103,8 @@ export interface PeopleReading {
 }
 
 const NOTHING_READ = {
+  /** The query the answer is about. */
+  query: undefined as string | undefined,
   people: [] as DirectoryPerson[],
   total: 0,
   read: 0,
@@ -117,23 +119,27 @@ export function usePeople(directory: Directory | null, query: PeopleQuery): Peop
   const changed = useDataInvalidation(PERSON_OBJECT);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState(NOTHING_READ);
-  // Counts the queries, so a page that answers after the query changed is dropped.
+  const asked = JSON.stringify([term, unitId, managerId, attempt]);
+  // Counts the reads, so a page that answers after the query changed is dropped.
   const generation = useRef(0);
 
   useEffect(() => {
     if (!directory) return;
     const mine = ++generation.current;
-    setState((prev) => ({ ...prev, status: 'loading', loadingMore: false, moreFailed: false }));
     readPeople(directory.source, directory, { term, unitId, managerId }).then(
-      (page) => mine === generation.current && setState({ ...NOTHING_READ, ...page, status: 'ready' }),
-      () => mine === generation.current && setState({ ...NOTHING_READ, status: 'error' }),
+      (page) => mine === generation.current && setState({ ...NOTHING_READ, ...page, query: asked, status: 'ready' }),
+      () => mine === generation.current && setState({ ...NOTHING_READ, query: asked, status: 'error' }),
     );
     return () => {
       generation.current += 1;
     };
-  }, [directory, term, unitId, managerId, changed, attempt]);
+  }, [directory, term, unitId, managerId, changed, asked]);
 
-  const { read, total, status, loadingMore } = state;
+  const { read, total } = state;
+  // An answer about another query is no answer about this one.
+  const answered = state.query === asked;
+  const status = answered ? state.status : 'loading';
+  const loadingMore = answered && state.loadingMore;
   const hasMore = status === 'ready' && read < total;
   const loadMore = useCallback(() => {
     if (!directory || !hasMore || loadingMore) return;
@@ -161,7 +167,7 @@ export function usePeople(directory: Directory | null, query: PeopleQuery): Peop
     status,
     hasMore,
     loadingMore,
-    moreFailed: state.moreFailed,
+    moreFailed: answered && state.moreFailed,
     loadMore,
     retry,
   };

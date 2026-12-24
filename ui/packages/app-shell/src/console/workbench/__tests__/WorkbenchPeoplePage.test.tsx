@@ -144,6 +144,7 @@ describe('finding a colleague', () => {
     const field = screen.getByTestId('workbench-people-search');
     fireEvent.compositionStart(field);
     fireEvent.change(field, { target: { value: 'w a n g' } });
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- the time is the point: past the search pause, nothing was asked
     await new Promise((done) => setTimeout(done, 350));
     expect(find.mock.calls.length).toBe(reads);
     fireEvent.change(field, { target: { value: 'ann' } });
@@ -236,7 +237,7 @@ it('draws people as lines on a phone, with the same way into the card', async ()
   const [ann] = await screen.findAllByTestId('workbench-people-row');
   expect(screen.queryByRole('table')).toBeNull();
   fireEvent.click(within(ann).getByRole('button'));
-  expect(await screen.findByTestId('workbench-person-name')).toHaveTextContent('Ann');
+  await waitFor(() => expect(screen.getByTestId('workbench-person-name')).toHaveTextContent('Ann'));
 });
 
 it('is not offered to an external user, and asks the server nothing for them', async () => {
