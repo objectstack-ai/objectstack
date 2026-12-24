@@ -476,10 +476,11 @@ An error your body lets escape — or re-throws — keeps `code` and `fields` on
 When a body fails, its `[BodyRunner]` log line says where. `at` names the body, the line and the column of `body.source`, and, for a failure inside a helper, the lines that called it:
 
 ```text
-ERROR [BodyRunner] sandboxed hook threw {"hook":"order_guard","at":"hook 'order_guard' line 12, column 9 (called from line 30, column 3)","sourceLine":"return total * rate;", …}
+ERROR [BodyRunner] sandboxed hook threw {"hook":"order_guard","at":"hook 'order_guard' line 12, column 9 (called from line 30, column 3)","sourceLine":"return total * rate;","checksum":"3f9c12ab34cd", …}
 ```
 
-- **Lines are lines of the body.** The build lifts an inline `handler` out of its file, so they differ from the file's. Under `os dev` and in an app's tests (`NODE_ENV=development`) the line also carries `sourceLine`, the text to search for. A production log has the position alone.
+- **Lines are lines of the body.** The build lifts an inline `handler` out of its file, so they differ from the file's. Under `os dev` and in an app's tests (`NODE_ENV=development`) the line also carries `sourceLine`, the text to search for. A production log has the position and the body's `checksum` alone.
+- **A `handler` from `logic/` is traced to its file.** `os build` writes a source map for each to `dist/body-maps/`, beside the artifact and never in it. In development the log line then has `source` too: `src/logic/price.ts:12:9 (called from src/logic/stock.ts:30:3)`. For a production log, keep that folder with the release and run `os locate server.log`, or pipe the log into `os locate`: it finds the map by the checksum, and says so when the folder is of another build.
 - **A refusal is logged at `info`.** `os dev` and `bootStack` print from `warn`, so a crash (a wrong name, a `TypeError`) shows at once, and the place of a thrown business error or of a write the platform refused shows with `OS_LOG_LEVEL=info`.
 - **Only the log has it.** API answers, job and automation run records and the message a user reads never carry the position or the text.
 - **Throw an `Error`.** A thrown plain object or string has no position, and neither has a call you `return` without `await`, nor a body stopped at its time limit.

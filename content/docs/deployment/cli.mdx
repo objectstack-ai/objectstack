@@ -1025,6 +1025,10 @@ skipped, so it is never a silent `0 collected`. Three cases lead there:
   `docs/`, such as `src/core/docs/` beside `src/packages/core/docs/` — ⛔
   neither is read and nothing is merged, and each warning names the others.
 
+When a `handler` from `logic/` was bundled, the build also writes
+`dist/body-maps/`, the source maps of those functions. The artifact does not
+need them: they are for [`os locate`](#os-locate).
+
 The resulting `dist/objectstack.json` is a **portable, self-describing deployment unit** —
 you can hand it to `os start` (locally or on a server), publish it to a CDN, or fetch it
 over HTTP from another runtime. See [`os start`](#os-start) and
@@ -3245,6 +3249,32 @@ emits a scoped, publishable `@objectstack/plugin-<name>`, and it lands under
 | `os verify` | The author-time rules `validate` runs, then boot the app in-process and verify it through the real HTTP stack |
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
+| `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log |
+
+#### `os locate`
+
+A production log names a failed hook, action or job by the line of its built
+text. For a `handler` from `logic/`, `os build` keeps a source map beside the
+artifact, in `dist/body-maps/`, and `os locate` reads the two:
+
+```bash
+os locate server.log                      # A log file
+kubectl logs my-app | os locate           # Or standard input
+os locate server.log -a releases/1.4.0/objectstack.json
+```
+
+```text
+hook 'order_guard' line 12, column 9 (called from line 30, column 3)
+  src/logic/price.ts:12:9
+  called from src/logic/stock.ts:30:3
+```
+
+- `-a, --artifact <path>` — The artifact the server ran (default: `dist/objectstack.json`)
+
+Each build replaces the maps of the one before, so keep the folder with the
+release, or build that release again. The command exits 1 when the log names no
+failed body, or names one the folder has no map for. How a log line reads is in
+[Finding the line that failed](/docs/automation/hook-bodies#finding-the-line-that-failed).
 
 #### `os lint`
 
