@@ -198,8 +198,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "سياق إضافي مُسلسَل بصيغة JSON"
       },
       origin: {
-        label: "Origin",
-        help: "The app code that added this entry through the activity door, as \"<package>/<kind>:<name>\" (for example \"com.acme.crm/action:send_email\"). Empty on an entry not written through the activity door."
+        label: "الشيفرة المصدر",
+        help: "شيفرة التطبيق التي أضافت هذا الإدخال عبر مسار كتابة النشاط، بصيغة \"<package>/<kind>:<name>\" (مثل \"com.acme.crm/action:send_email\"). يكون فارغًا في الإدخال الذي لم يُكتب عبر هذا المسار."
       },
       changed_fields: {
         label: "الحقول المتغيّرة",
@@ -324,209 +324,209 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_audit_checkpoint: {
-    label: "Audit Checkpoint",
-    pluralLabel: "Audit Checkpoints",
-    description: "Signed Merkle checkpoints of the audit ledger. Written only by the platform sealer.",
+    label: "نقطة تحقق التدقيق",
+    pluralLabel: "نقاط تحقق التدقيق",
+    description: "نقاط تحقق Merkle الموقَّعة لسجل التدقيق. لا يكتبها إلا مكوّن الختم في المنصّة.",
     fields: {
       id: {
-        label: "Checkpoint ID"
+        label: "معرّف نقطة التحقق"
       },
       sealed_object: {
-        label: "Sealed Object",
-        help: "The object whose rows this checkpoint seals"
+        label: "الكائن المختوم",
+        help: "الكائن الذي تختم نقطة التحقق هذه صفوفه"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "مفتاح السلسلة",
+        help: "`org:` مع معرّف المؤسسة، أو `deployment` للصفوف التي لا تخصّ أي مؤسسة"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization this chain is about; empty for the deployment chain"
+        label: "المؤسسة",
+        help: "المؤسسة التي تخصّها هذه السلسلة؛ فارغ لسلسلة النشر"
       },
       sequence: {
-        label: "Sequence",
-        help: "Position in the chain, from 0"
+        label: "الرقم التسلسلي",
+        help: "الموضع في السلسلة، بدءًا من 0"
       },
       kind: {
-        label: "Kind",
-        help: "A window sealed on time, or rows that arrived after their window was sealed",
+        label: "النوع",
+        help: "نافذة خُتمت في موعدها، أو صفوف وصلت بعد ختم نافذتها",
         options: {
-          window: "Window",
-          late: "Late"
+          window: "نافذة",
+          late: "متأخر"
         }
       },
       part_index: {
-        label: "Part",
-        help: "Place among the consecutive checkpoints of at most 10,000 rows its window (or late sealing) is cut into, from 0"
+        label: "الجزء",
+        help: "الموضع بين نقاط التحقق المتتالية، كل منها 10,000 صف على الأكثر، التي تُقسَّم إليها النافذة (أو الختم المتأخر)، بدءًا من 0"
       },
       final_part: {
-        label: "Final Part",
-        help: "Whether this is the last part of its window (or late sealing)"
+        label: "الجزء الأخير",
+        help: "ما إذا كان هذا هو الجزء الأخير من نافذته (أو من الختم المتأخر)"
       },
       window_start: {
-        label: "Window Start"
+        label: "بداية النافذة"
       },
       window_end: {
-        label: "Window End"
+        label: "نهاية النافذة"
       },
       sealed_through: {
-        label: "Sealed Through",
-        help: "The end of the last window the sealing pass had completed for every chain of the object"
+        label: "مختوم حتى",
+        help: "نهاية آخر نافذة أكملتها عملية الختم لكل سلاسل الكائن"
       },
       leaf_count: {
-        label: "Leaf Count"
+        label: "عدد الأوراق"
       },
       row_ids: {
-        label: "Row IDs",
-        help: "JSON array of the sealed row ids"
+        label: "معرّفات الصفوف",
+        help: "مصفوفة JSON بمعرّفات الصفوف المختومة"
       },
       leaf_hashes: {
-        label: "Leaf Hashes",
-        help: "JSON array of each sealed row's leaf hash, in the order of the row ids; checked against the signed root"
+        label: "تجزئات الأوراق",
+        help: "مصفوفة JSON بتجزئة الورقة لكل صف مختوم، بترتيب معرّفات الصفوف؛ يُتحقَّق منها مقابل الجذر الموقَّع"
       },
       root: {
-        label: "Merkle Root"
+        label: "جذر Merkle"
       },
       previous_digest: {
-        label: "Previous Digest",
-        help: "SHA-256 of the chain's previous checkpoint's signed body; empty for the first"
+        label: "الملخّص السابق",
+        help: "قيمة SHA-256 للمحتوى الموقَّع لنقطة التحقق السابقة في السلسلة؛ فارغة للأولى"
       },
       columns: {
-        label: "Columns",
-        help: "JSON: the columns sealed in clear and as commitments"
+        label: "الأعمدة",
+        help: "JSON: الأعمدة المختومة كنص واضح والأعمدة المختومة كالتزامات"
       },
       canon_version: {
-        label: "Canonical Form Version"
+        label: "إصدار الصيغة القياسية"
       },
       seed_handle: {
-        label: "Seed Handle",
-        help: "The sys_secret row holding the sealed seed that salts the value columns of this checkpoint"
+        label: "مقبض البذرة",
+        help: "صف sys_secret الذي يحوي البذرة المختومة المستخدمة في تمليح أعمدة القيم في نقطة التحقق هذه"
       },
       fencing_token: {
-        label: "Fencing Token"
+        label: "رمز العزل"
       },
       sealed_at: {
-        label: "Sealed At"
+        label: "وقت الختم"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "مفتاح التوقيع"
       },
       signature: {
-        label: "Signature"
+        label: "التوقيع"
       }
     }
   },
   sys_audit_signing_key: {
-    label: "Audit Signing Key",
-    pluralLabel: "Audit Signing Keys",
-    description: "Public halves of the keys that sign audit checkpoints. Written only by the platform.",
+    label: "مفتاح توقيع التدقيق",
+    pluralLabel: "مفاتيح توقيع التدقيق",
+    description: "الأجزاء العامة من المفاتيح التي توقّع نقاط تحقق التدقيق. لا تكتبها إلا المنصّة.",
     fields: {
       id: {
-        label: "Key Row ID"
+        label: "معرّف صف المفتاح"
       },
       fingerprint: {
-        label: "Fingerprint",
-        help: "The key id: lowercase hex SHA-256 of the raw public key"
+        label: "البصمة",
+        help: "معرّف المفتاح: قيمة SHA-256 للمفتاح العام الخام بالنظام الست عشري وبأحرف صغيرة"
       },
       public_key: {
-        label: "Public Key",
-        help: "Raw Ed25519 public key, base64"
+        label: "المفتاح العام",
+        help: "المفتاح العام Ed25519 الخام، بترميز base64"
       },
       status: {
-        label: "Status",
+        label: "الحالة",
         options: {
-          active: "Active",
-          retired: "Retired"
+          active: "نشط",
+          retired: "موقوف"
         }
       },
       created_at: {
-        label: "Created At"
+        label: "تاريخ الإنشاء"
       },
       retired_at: {
-        label: "Retired At"
+        label: "تاريخ الإيقاف"
       },
       private_handle: {
-        label: "Private Key Handle",
-        help: "The sys_secret row holding the wrapped private half"
+        label: "مقبض المفتاح الخاص",
+        help: "صف sys_secret الذي يحوي الجزء الخاص المُغلَّف"
       }
     }
   },
   sys_audit_amendment: {
-    label: "Audit Amendment",
-    pluralLabel: "Audit Amendments",
-    description: "Signed records of redactions and expiries of sealed audit rows. Written only by the platform.",
+    label: "تعديل التدقيق",
+    pluralLabel: "تعديلات التدقيق",
+    description: "سجلات موقَّعة لعمليات الحجب وانتهاء الصلاحية لصفوف التدقيق المختومة. لا تكتبها إلا المنصّة.",
     fields: {
       id: {
-        label: "Amendment ID"
+        label: "معرّف التعديل"
       },
       kind: {
-        label: "Kind",
+        label: "النوع",
         options: {
-          redaction: "Redaction",
-          expiry: "Expiry"
+          redaction: "حجب",
+          expiry: "انتهاء الصلاحية"
         }
       },
       sealed_object: {
-        label: "Sealed Object"
+        label: "الكائن المختوم"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "مفتاح السلسلة",
+        help: "`org:` مع معرّف المؤسسة، أو `deployment` للصفوف التي لا تخصّ أي مؤسسة"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization of the amended chain; empty for the deployment chain"
+        label: "المؤسسة",
+        help: "مؤسسة السلسلة المعدَّلة؛ فارغ لسلسلة النشر"
       },
       amended_at: {
-        label: "Amended At"
+        label: "تاريخ التعديل"
       },
       checkpoint_sequence: {
-        label: "Checkpoint Sequence",
-        help: "The sequence, in this chain, of the checkpoint that sealed the row"
+        label: "الرقم التسلسلي لنقطة التحقق",
+        help: "الرقم التسلسلي، في هذه السلسلة، لنقطة التحقق التي ختمت الصف"
       },
       row_id: {
-        label: "Row ID"
+        label: "معرّف الصف"
       },
       column_name: {
-        label: "Column"
+        label: "العمود"
       },
       sealed_commitment: {
-        label: "Sealed Commitment"
+        label: "الالتزام المختوم"
       },
       rewritten_commitment: {
-        label: "Rewritten Commitment"
+        label: "الالتزام المعاد كتابته"
       },
       rewritten_by: {
-        label: "Rewritten By",
-        help: "The migration that rewrote the value"
+        label: "أعاد كتابته",
+        help: "عملية الترحيل التي أعادت كتابة القيمة"
       },
       first_sequence: {
-        label: "First Sequence"
+        label: "أول رقم تسلسلي"
       },
       last_sequence: {
-        label: "Last Sequence"
+        label: "آخر رقم تسلسلي"
       },
       covered_from: {
-        label: "Covered From"
+        label: "يغطي من"
       },
       covered_to: {
-        label: "Covered To"
+        label: "يغطي حتى"
       },
       last_removed_digest: {
-        label: "Last Removed Digest"
+        label: "آخر ملخّص مُزال"
       },
       policy: {
-        label: "Policy",
-        help: "The retention policy that expired the range, e.g. archive.keep"
+        label: "السياسة",
+        help: "سياسة الاحتفاظ التي أنهت صلاحية النطاق، مثل archive.keep"
       },
       policy_value: {
-        label: "Policy Value"
+        label: "قيمة السياسة"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "مفتاح التوقيع"
       },
       signature: {
-        label: "Signature"
+        label: "التوقيع"
       }
     }
   }

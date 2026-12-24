@@ -137,7 +137,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       type: {
         label: "タイプ",
-        help: "Activity kind. The declared options are the platform BUILT-IN set of an open vocabulary, not a closed enum: metadata authors may contribute their own values (sanctioned channel: `activityMilestones[].type`, ADR-0052 §5b.2), and an undeclared value is stored verbatim rather than rejected. Consumers must render an unknown value instead of assuming this list is exhaustive: the vocabulary is open by decision, not a gap awaiting enforcement.",
+        help: "アクティビティの種類。宣言されている選択肢は、閉じた列挙ではなく、開かれた語彙のうちプラットフォームに組み込まれているものです。メタデータの作成者は独自の値を追加でき（認められた経路: `activityMilestones[].type`、ADR-0052 §5b.2）、宣言されていない値も拒否されずそのまま保存されます。利用側は、この一覧がすべてだと見なさず、未知の値も表示する必要があります。語彙が開かれているのは意図した決定であり、強制を待つ不備ではありません。",
         options: {
           created: "作成",
           updated: "更新",
@@ -198,8 +198,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "JSON シリアライズされた追加コンテキスト"
       },
       origin: {
-        label: "Origin",
-        help: "The app code that added this entry through the activity door, as \"<package>/<kind>:<name>\" (for example \"com.acme.crm/action:send_email\"). Empty on an entry not written through the activity door."
+        label: "発生元コード",
+        help: "アクティビティの書き込み口を通じてこのエントリを追加したアプリのコード。\"<package>/<kind>:<name>\" の形式です（例: \"com.acme.crm/action:send_email\"）。この書き込み口を通らずに書き込まれたエントリでは空です。"
       },
       changed_fields: {
         label: "変更フィールド",
@@ -299,234 +299,234 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_comment_reaction: {
-    label: "Comment Reaction",
-    pluralLabel: "Comment Reactions",
-    description: "An emoji reaction to a comment, owned by the user who reacted",
+    label: "コメントのリアクション",
+    pluralLabel: "コメントのリアクション",
+    description: "コメントに付けられた絵文字のリアクション。リアクションしたユーザーが所有します",
     fields: {
       id: {
-        label: "Reaction ID"
+        label: "リアクション ID"
       },
       comment_id: {
-        label: "Comment",
-        help: "The id of the sys_comment this reaction is on. The reaction is readable exactly when that comment is."
+        label: "コメント",
+        help: "このリアクションが付いている sys_comment の ID。そのコメントを閲覧できる場合にのみ、リアクションも閲覧できます。"
       },
       emoji: {
-        label: "Emoji",
-        help: "The emoji, as the character sequence the client renders (for example 👍)"
+        label: "絵文字",
+        help: "クライアントが表示する文字列としての絵文字（例: 👍）"
       },
       user_id: {
-        label: "User",
-        help: "The user who reacted. Stamped from the session on create; a client-supplied value is replaced."
+        label: "ユーザー",
+        help: "リアクションしたユーザー。作成時にセッションから記録され、クライアントが指定した値は置き換えられます。"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       }
     }
   },
   sys_audit_checkpoint: {
-    label: "Audit Checkpoint",
-    pluralLabel: "Audit Checkpoints",
-    description: "Signed Merkle checkpoints of the audit ledger. Written only by the platform sealer.",
+    label: "監査チェックポイント",
+    pluralLabel: "監査チェックポイント",
+    description: "監査台帳の署名付き Merkle チェックポイント。プラットフォームの封印処理だけが書き込みます。",
     fields: {
       id: {
-        label: "Checkpoint ID"
+        label: "チェックポイント ID"
       },
       sealed_object: {
-        label: "Sealed Object",
-        help: "The object whose rows this checkpoint seals"
+        label: "封印対象オブジェクト",
+        help: "このチェックポイントが行を封印しているオブジェクト"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "チェーンキー",
+        help: "`org:` と組織 ID。どの組織にも関わらない行では `deployment`"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization this chain is about; empty for the deployment chain"
+        label: "組織",
+        help: "このチェーンの対象となる組織。デプロイメントのチェーンでは空です"
       },
       sequence: {
-        label: "Sequence",
-        help: "Position in the chain, from 0"
+        label: "連番",
+        help: "チェーン内の位置（0 から始まる）"
       },
       kind: {
-        label: "Kind",
-        help: "A window sealed on time, or rows that arrived after their window was sealed",
+        label: "種類",
+        help: "予定どおりに封印されたウィンドウ、またはウィンドウの封印後に到着した行",
         options: {
-          window: "Window",
-          late: "Late"
+          window: "ウィンドウ",
+          late: "遅延到着"
         }
       },
       part_index: {
-        label: "Part",
-        help: "Place among the consecutive checkpoints of at most 10,000 rows its window (or late sealing) is cut into, from 0"
+        label: "パート",
+        help: "ウィンドウ（または遅延分の封印）は、最大 10,000 行ずつの連続したチェックポイントに分割されます。その中での位置（0 から始まる）"
       },
       final_part: {
-        label: "Final Part",
-        help: "Whether this is the last part of its window (or late sealing)"
+        label: "最終パート",
+        help: "そのウィンドウ（または遅延分の封印）の最後のパートかどうか"
       },
       window_start: {
-        label: "Window Start"
+        label: "ウィンドウ開始日時"
       },
       window_end: {
-        label: "Window End"
+        label: "ウィンドウ終了日時"
       },
       sealed_through: {
-        label: "Sealed Through",
-        help: "The end of the last window the sealing pass had completed for every chain of the object"
+        label: "封印済みの範囲",
+        help: "封印処理が、このオブジェクトのすべてのチェーンについて完了していた最後のウィンドウの終了日時"
       },
       leaf_count: {
-        label: "Leaf Count"
+        label: "リーフ数"
       },
       row_ids: {
-        label: "Row IDs",
-        help: "JSON array of the sealed row ids"
+        label: "行 ID 一覧",
+        help: "封印された行の ID の JSON 配列"
       },
       leaf_hashes: {
-        label: "Leaf Hashes",
-        help: "JSON array of each sealed row's leaf hash, in the order of the row ids; checked against the signed root"
+        label: "リーフハッシュ",
+        help: "封印された各行のリーフハッシュの JSON 配列。行 ID と同じ順序で並び、署名済みのルートと照合されます"
       },
       root: {
-        label: "Merkle Root"
+        label: "Merkle ルート"
       },
       previous_digest: {
-        label: "Previous Digest",
-        help: "SHA-256 of the chain's previous checkpoint's signed body; empty for the first"
+        label: "前のダイジェスト",
+        help: "チェーンの 1 つ前のチェックポイントの署名対象本体の SHA-256。最初のチェックポイントでは空です"
       },
       columns: {
-        label: "Columns",
-        help: "JSON: the columns sealed in clear and as commitments"
+        label: "列",
+        help: "JSON: 平文で封印された列と、コミットメントとして封印された列"
       },
       canon_version: {
-        label: "Canonical Form Version"
+        label: "正規形式のバージョン"
       },
       seed_handle: {
-        label: "Seed Handle",
-        help: "The sys_secret row holding the sealed seed that salts the value columns of this checkpoint"
+        label: "シードハンドル",
+        help: "このチェックポイントの値の列に加えるソルトのもととなる、封印されたシードを保持する sys_secret の行"
       },
       fencing_token: {
-        label: "Fencing Token"
+        label: "フェンシングトークン"
       },
       sealed_at: {
-        label: "Sealed At"
+        label: "封印日時"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "署名キー"
       },
       signature: {
-        label: "Signature"
+        label: "署名"
       }
     }
   },
   sys_audit_signing_key: {
-    label: "Audit Signing Key",
-    pluralLabel: "Audit Signing Keys",
-    description: "Public halves of the keys that sign audit checkpoints. Written only by the platform.",
+    label: "監査署名キー",
+    pluralLabel: "監査署名キー",
+    description: "監査チェックポイントに署名するキーの公開鍵。プラットフォームだけが書き込みます。",
     fields: {
       id: {
-        label: "Key Row ID"
+        label: "キーの行 ID"
       },
       fingerprint: {
-        label: "Fingerprint",
-        help: "The key id: lowercase hex SHA-256 of the raw public key"
+        label: "フィンガープリント",
+        help: "キー ID: 公開鍵の生データの SHA-256（小文字の 16 進数）"
       },
       public_key: {
-        label: "Public Key",
-        help: "Raw Ed25519 public key, base64"
+        label: "公開鍵",
+        help: "Ed25519 公開鍵の生データ（base64）"
       },
       status: {
-        label: "Status",
+        label: "ステータス",
         options: {
-          active: "Active",
-          retired: "Retired"
+          active: "有効",
+          retired: "廃止済み"
         }
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       },
       retired_at: {
-        label: "Retired At"
+        label: "廃止日時"
       },
       private_handle: {
-        label: "Private Key Handle",
-        help: "The sys_secret row holding the wrapped private half"
+        label: "秘密鍵ハンドル",
+        help: "ラップされた秘密鍵を保持する sys_secret の行"
       }
     }
   },
   sys_audit_amendment: {
-    label: "Audit Amendment",
-    pluralLabel: "Audit Amendments",
-    description: "Signed records of redactions and expiries of sealed audit rows. Written only by the platform.",
+    label: "監査修正",
+    pluralLabel: "監査修正",
+    description: "封印済みの監査行に対する秘匿化と期限切れ削除の署名付き記録。プラットフォームだけが書き込みます。",
     fields: {
       id: {
-        label: "Amendment ID"
+        label: "修正 ID"
       },
       kind: {
-        label: "Kind",
+        label: "種類",
         options: {
-          redaction: "Redaction",
-          expiry: "Expiry"
+          redaction: "秘匿化",
+          expiry: "期限切れ削除"
         }
       },
       sealed_object: {
-        label: "Sealed Object"
+        label: "封印対象オブジェクト"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "チェーンキー",
+        help: "`org:` と組織 ID。どの組織にも関わらない行では `deployment`"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization of the amended chain; empty for the deployment chain"
+        label: "組織",
+        help: "修正されたチェーンの組織。デプロイメントのチェーンでは空です"
       },
       amended_at: {
-        label: "Amended At"
+        label: "修正日時"
       },
       checkpoint_sequence: {
-        label: "Checkpoint Sequence",
-        help: "The sequence, in this chain, of the checkpoint that sealed the row"
+        label: "チェックポイントの連番",
+        help: "行を封印したチェックポイントの、このチェーン内での連番"
       },
       row_id: {
-        label: "Row ID"
+        label: "行 ID"
       },
       column_name: {
-        label: "Column"
+        label: "列"
       },
       sealed_commitment: {
-        label: "Sealed Commitment"
+        label: "封印時のコミットメント"
       },
       rewritten_commitment: {
-        label: "Rewritten Commitment"
+        label: "書き換え後のコミットメント"
       },
       rewritten_by: {
-        label: "Rewritten By",
-        help: "The migration that rewrote the value"
+        label: "書き換え元",
+        help: "値を書き換えたマイグレーション"
       },
       first_sequence: {
-        label: "First Sequence"
+        label: "最初の連番"
       },
       last_sequence: {
-        label: "Last Sequence"
+        label: "最後の連番"
       },
       covered_from: {
-        label: "Covered From"
+        label: "対象期間の開始"
       },
       covered_to: {
-        label: "Covered To"
+        label: "対象期間の終了"
       },
       last_removed_digest: {
-        label: "Last Removed Digest"
+        label: "最後に削除されたダイジェスト"
       },
       policy: {
-        label: "Policy",
-        help: "The retention policy that expired the range, e.g. archive.keep"
+        label: "ポリシー",
+        help: "この範囲を期限切れにした保持ポリシー（例: archive.keep）"
       },
       policy_value: {
-        label: "Policy Value"
+        label: "ポリシー値"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "署名キー"
       },
       signature: {
-        label: "Signature"
+        label: "署名"
       }
     }
   }

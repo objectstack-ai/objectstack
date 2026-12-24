@@ -77,126 +77,126 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_receipt: {
-    label: "Notification Receipt",
-    pluralLabel: "Notification Receipts",
-    description: "Per-recipient × channel receipt; the source of truth for notification read-state.",
+    label: "Acuse de notificación",
+    pluralLabel: "Acuses de notificación",
+    description: "Acuse por destinatario × canal; la fuente de referencia del estado de lectura de las notificaciones.",
     fields: {
       id: {
-        label: "Receipt ID"
+        label: "ID del acuse"
       },
       notification_id: {
-        label: "Notification Event",
+        label: "Evento de notificación",
         help: "La notificación cuyo estado registra este acuse."
       },
       delivery_id: {
-        label: "Delivery",
+        label: "Entrega",
         help: "El registro de entrega al que pertenece este acuse. Actualmente no se rellena."
       },
       user_id: {
-        label: "Recipient User"
+        label: "Usuario destinatario"
       },
       channel: {
-        label: "Channel",
-        help: "Channel id this receipt is for (inbox / email / push / …)"
+        label: "Canal",
+        help: "ID del canal al que corresponde este acuse (inbox / email / push / …)"
       },
       state: {
-        label: "State",
+        label: "Estado",
         options: {
-          delivered: "delivered",
-          read: "read",
-          clicked: "clicked",
-          dismissed: "dismissed"
+          delivered: "Entregado",
+          read: "Leído",
+          clicked: "Pulsado",
+          dismissed: "Descartado"
         }
       },
       at: {
         label: "At",
-        help: "When the receipt reached its current state"
+        help: "Cuándo alcanzó el acuse su estado actual"
       },
       created_at: {
-        label: "Created At"
+        label: "Creado el"
       }
     }
   },
   sys_notification_delivery: {
-    label: "Notification Delivery",
-    pluralLabel: "Notification Deliveries",
-    description: "Durable per-recipient × channel delivery outbox.",
+    label: "Entrega de notificación",
+    pluralLabel: "Entregas de notificación",
+    description: "Bandeja de salida persistente de entregas por destinatario × canal.",
     fields: {
       id: {
-        label: "Delivery ID"
+        label: "ID de entrega"
       },
       display_title: {
-        label: "Title",
-        help: "Record title: the delivery channel and the person it is for, or the address when the recipient is not a user (computed on read)"
+        label: "Título",
+        help: "Título del registro: el canal de entrega y la persona a la que va dirigida, o la dirección cuando el destinatario no es un usuario (calculado al leer)"
       },
       notification_id: {
-        label: "Notification Event",
+        label: "Evento de notificación",
         help: "La notificación que envía esta entrega."
       },
       recipient_id: {
-        label: "Recipient",
-        help: "The address the delivery is sent to: a user id, or an email address or phone number kept as given."
+        label: "Destinatario",
+        help: "La dirección a la que se envía la entrega: un ID de usuario, o una dirección de correo electrónico o un número de teléfono tal como se indicó."
       },
       recipient_user_id: {
-        label: "Recipient User",
-        help: "The user the delivery is for. Empty when the recipient is an email address or phone number no user holds."
+        label: "Usuario destinatario",
+        help: "El usuario al que va dirigida la entrega. Vacío cuando el destinatario es una dirección de correo electrónico o un número de teléfono que no pertenece a ningún usuario."
       },
       channel: {
-        label: "Channel"
+        label: "Canal"
       },
       topic: {
-        label: "Topic"
+        label: "Tema"
       },
       digest_key: {
-        label: "Digest Key",
-        help: "recipient|channel|window grouping key for batched (digest) deliveries; null for normal sends."
+        label: "Clave de resumen",
+        help: "Clave de agrupación recipient|channel|window para las entregas agrupadas (resumen); null en los envíos normales."
       },
       payload: {
-        label: "Payload",
-        help: "Snapshot of the rendered notification content for dispatch."
+        label: "Carga útil",
+        help: "Instantánea del contenido de la notificación ya representado, para su envío."
       },
       status: {
-        label: "Status",
+        label: "Estado",
         options: {
-          pending: "pending",
+          pending: "Pendiente",
           in_flight: "in_flight",
-          success: "success",
-          failed: "failed",
-          dead: "dead",
-          suppressed: "suppressed"
+          success: "Correcta",
+          failed: "Fallida",
+          dead: "No entregable",
+          suppressed: "Suprimida"
         }
       },
       attempts: {
-        label: "Attempts"
+        label: "Intentos"
       },
       partition_key: {
-        label: "Partition Key"
+        label: "Clave de partición"
       },
       claimed_by: {
-        label: "Claimed By",
-        help: "Node id while in_flight"
+        label: "Reclamada por",
+        help: "ID del nodo mientras está in_flight"
       },
       claimed_at: {
-        label: "Claimed At (ms)"
+        label: "Reclamada el (ms)"
       },
       next_attempt_at: {
-        label: "Next Attempt At (ms)"
+        label: "Próximo intento (ms)"
       },
       last_attempted_at: {
-        label: "Last Attempted At (ms)"
+        label: "Último intento (ms)"
       },
       error: {
         label: "Error"
       },
       record_change_chain: {
-        label: "Record Change Chain",
-        help: "How many record-change flow runs led to this delivery, and the newest of them. Empty when no such run did."
+        label: "Cadena de cambios de registro",
+        help: "Cuántas ejecuciones de flujo iniciadas por cambios de registro llevaron a esta entrega, y las más recientes de ellas. Vacío cuando no hubo ninguna."
       },
       created_at: {
-        label: "Created At"
+        label: "Creado el"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Actualizado el"
       }
     },
     _views: {
@@ -210,51 +210,51 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_preference: {
-    label: "Notification Preference",
-    pluralLabel: "Notification Preferences",
-    description: "Which topics and channels each user receives; admins set the defaults.",
+    label: "Preferencia de notificación",
+    pluralLabel: "Preferencias de notificación",
+    description: "Qué temas y canales recibe cada usuario; los administradores fijan los valores predeterminados.",
     fields: {
       id: {
-        label: "Preference ID"
+        label: "ID de la preferencia"
       },
       display_title: {
-        label: "Title",
+        label: "Título",
         help: "Título del registro: la persona (o All users), el tema y el canal que cubre este ajuste (calculado al leer)"
       },
       user_id: {
-        label: "User",
+        label: "Usuario",
         help: "El usuario al que se aplica esta preferencia. Déjelo vacío para el valor predeterminado que se aplica a todos los usuarios."
       },
       topic: {
-        label: "Topic",
+        label: "Tema",
         help: "El tema con el que se envían las notificaciones: el tema que indica el paso de notificación de un flujo, o uno que envía la plataforma, como approval.requested o collab.mention. Escriba * para todos los temas. Un tema que nadie envía no coincide con nada."
       },
       channel: {
-        label: "Channel",
+        label: "Canal",
         help: "El canal: inbox (notificaciones dentro de la aplicación, siempre disponible), email (una vez configurado un servicio de correo electrónico), sms (una vez configurado un servicio de SMS), push (una vez configurado un servicio push, a los dispositivos registrados del usuario) o el id de un canal que añada un plugin instalado. Escriba * para todos los canales. Un id que ningún canal usa no coincide con nada."
       },
       enabled: {
-        label: "Enabled",
-        help: "When false, this (user, topic, channel) is muted."
+        label: "Habilitada",
+        help: "Si es false, esta combinación (usuario, tema, canal) está silenciada."
       },
       digest: {
-        label: "Digest",
+        label: "Resumen",
         help: "Agrupa estas notificaciones en un único resumen en lugar de enviar cada una al llegar: daily lo envía a medianoche, weekly el lunes a medianoche y none envía cada una de inmediato. Las notificaciones críticas siempre se envían al momento. Se aplica en una preferencia cuyo canal es * (todos los canales). Si se deja vacío, decide la siguiente preferencia: la predeterminada para todos los usuarios y, después, none.",
         options: {
-          none: "none",
-          daily: "daily",
-          weekly: "weekly"
+          none: "Ninguno",
+          daily: "Diario",
+          weekly: "Semanal"
         }
       },
       quiet_hours: {
-        label: "Quiet Hours",
+        label: "Horario de silencio",
         help: "Una franja diaria en la que las notificaciones se retienen y se entregan al terminar, por ejemplo { \"tz\": \"Europe/Berlin\", \"start\": \"22:00\", \"end\": \"07:00\" }. Las horas son HH:MM en esa zona horaria (UTC si se omite tz) y la franja puede pasar de medianoche. Las notificaciones críticas no se retienen. Se aplica en una preferencia cuyo canal es * (todos los canales). { \"off\": true } significa sin horario de silencio; si se deja vacío, decide la siguiente preferencia: la predeterminada para todos los usuarios y, después, ninguno."
       },
       created_at: {
-        label: "Created At"
+        label: "Creado el"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Actualizado el"
       }
     },
     _views: {
@@ -268,53 +268,53 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_notification_template: {
-    label: "Notification Template",
-    pluralLabel: "Notification Templates",
+    label: "Plantilla de notificación",
+    pluralLabel: "Plantillas de notificación",
     description: "El texto de correo electrónico y SMS que envía cada tema de notificación, por idioma. La bandeja de entrada de la aplicación nunca usa estas plantillas.",
     fields: {
       id: {
-        label: "Template ID"
+        label: "ID de plantilla"
       },
       topic: {
-        label: "Topic"
+        label: "Tema"
       },
       channel: {
-        label: "Channel",
+        label: "Canal",
         help: "Qué canal usa esta plantilla: email o sms; cualquier otro valor se rechaza. La bandeja de entrada de la aplicación nunca la usa; para el contenido de la aplicación, escribe una plantilla de correo electrónico e indícala en el template de un paso de notificación."
       },
       locale: {
-        label: "Locale",
-        help: "BCP-47 locale, e.g. 'en' / 'en-US' / 'zh-CN'."
+        label: "Idioma",
+        help: "Código de idioma BCP-47, p. ej. 'en' / 'en-US' / 'zh-CN'."
       },
       version: {
-        label: "Version"
+        label: "Versión"
       },
       subject: {
-        label: "Subject / Title",
+        label: "Asunto / Título",
         help: "El asunto del correo electrónico; un SMS lo envía solo cuando el cuerpo está vacío. Variables: {{ topic }}, cada valor que envía el tema elegido como {{ name }} o {{ payload.name }} (el selector de temas los enumera) y, en los temas enviados como notificaciones, {{ title }} y {{ body }} (el título y el texto de la propia notificación)."
       },
       body: {
-        label: "Body",
+        label: "Cuerpo",
         help: "Cuerpo de la plantilla, interpretado según `format`. Variables: {{ topic }}, cada valor que envía el tema elegido como {{ name }} o {{ payload.name }} (el selector de temas los enumera) y, en los temas enviados como notificaciones, {{ title }} y {{ body }} (el título y el texto de la propia notificación)."
       },
       format: {
-        label: "Body Format",
+        label: "Formato del cuerpo",
         options: {
-          markdown: "markdown",
-          html: "html",
-          text: "text",
-          mjml: "mjml"
+          markdown: "Markdown",
+          html: "HTML",
+          text: "Texto sin formato",
+          mjml: "MJML"
         }
       },
       is_active: {
-        label: "Active",
-        help: "Only active templates are selected at render time."
+        label: "Activa",
+        help: "Al representar el mensaje solo se seleccionan las plantillas activas."
       },
       created_at: {
-        label: "Created At"
+        label: "Creado el"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Actualizado el"
       }
     },
     _views: {
@@ -333,37 +333,37 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_http_delivery: {
-    label: "HTTP Delivery",
-    pluralLabel: "HTTP Deliveries",
-    description: "Outgoing HTTP calls made by webhooks and flows, one row per call, with its delivery status.",
+    label: "Entrega HTTP",
+    pluralLabel: "Entregas HTTP",
+    description: "Llamadas HTTP salientes de los webhooks y los flujos, una fila por llamada, con su estado de entrega.",
     fields: {
       id: {
-        label: "Delivery ID",
-        help: "UUID — also doubles as the receiver-side idempotency key"
+        label: "ID de entrega",
+        help: "UUID; sirve también como clave de idempotencia en el receptor"
       },
       display_title: {
         label: "Título",
         help: "Título del registro: la etiqueta de la entrega, si existe, y su URL de destino (calculado al leer)"
       },
       source: {
-        label: "Source",
-        help: "Provenance domain, e.g. 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        label: "Origen",
+        help: "Ámbito de procedencia, p. ej. 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
       },
       ref_id: {
-        label: "Ref ID",
-        help: "Partition/ordering anchor within source (webhook id, flow id, …)"
+        label: "ID de referencia",
+        help: "Ancla de partición y orden dentro del origen (ID del webhook, ID del flujo, …)"
       },
       dedup_key: {
-        label: "Dedup Key",
-        help: "UNIQUE(source, dedup_key) for at-most-once enqueue"
+        label: "Clave de deduplicación",
+        help: "UNIQUE(source, dedup_key) para poner en cola una vez como máximo"
       },
       label: {
-        label: "Label",
-        help: "Diagnostic label / event type — surfaced on X-Objectstack-Event"
+        label: "Etiqueta",
+        help: "Etiqueta de diagnóstico / tipo de evento; se envía en X-Objectstack-Event"
       },
       event: {
         label: "Evento",
-        help: "Qué cambio de registro envió esta entrega. La columna Label, a su lado, muestra el mismo evento tal como lo recibe el sistema receptor. Vacío para una llamada de un flujo.",
+        help: "Qué cambio de registro envió esta entrega. La columna Etiqueta, a su lado, muestra el mismo evento tal como lo recibe el sistema receptor. Vacío para una llamada de un flujo.",
         options: {
           "data.record.created": "Registro creado",
           "data.record.updated": "Registro actualizado",
@@ -375,32 +375,32 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       url: {
-        label: "Target URL",
-        help: "Snapshotted at enqueue so config edits do not rewrite live rows"
+        label: "URL de destino",
+        help: "Se captura al poner en cola, para que los cambios de configuración no reescriban las filas activas"
       },
       method: {
-        label: "Method"
+        label: "Método"
       },
       headers_json: {
-        label: "Headers JSON",
-        help: "Authored request headers for this delivery — the ordinary place a credential goes, so never returned on the generic data path. The dispatcher recovers it through the engine's privileged accessor on the claim path."
+        label: "Cabeceras JSON",
+        help: "Cabeceras de solicitud definidos para esta entrega: el lugar habitual de una credencial, por lo que nunca se devuelven por la ruta de datos general. El despachador los recupera con el acceso privilegiado del motor al reclamar la entrega."
       },
       signature: {
-        label: "HMAC Signature",
-        help: "X-Objectstack-Signature sent with this delivery (sha256=<hex>). Computed at enqueue; the signing secret is never persisted."
+        label: "Firma HMAC",
+        help: "X-Objectstack-Signature enviada con esta entrega (sha256=<hex>). Se calcula al poner en cola; el secreto de firma nunca se guarda."
       },
       timeout_ms: {
-        label: "Timeout (ms)"
+        label: "Tiempo de espera (ms)"
       },
       payload_json: {
-        label: "Payload JSON"
+        label: "Carga útil JSON"
       },
       partition_key: {
-        label: "Partition",
-        help: "hash(ref_id) mod partitionCount — precomputed for cheap WHERE"
+        label: "Partición",
+        help: "hash(ref_id) mod partitionCount; se calcula de antemano para que el WHERE sea barato"
       },
       status: {
-        label: "Status",
+        label: "Estado",
         help: "En qué punto está esta entrega. Pendiente de envío incluye también un reintento tras un intento fallido; Abandonada significa que no se harán más intentos, y el error indica por qué.",
         options: {
           pending: "Pendiente de envío",
@@ -411,51 +411,51 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       attempts: {
-        label: "Attempts",
+        label: "Intentos",
         help: "Número de intentos realizados hasta ahora. Un 0 en una fila en estado terminal significa que la entrega quedó en PARKED — nunca se envió y no admite reenvío, porque no lleva firma; consulta `error` para ver la causa."
       },
       claimed_by: {
-        label: "Claimed By"
+        label: "Reclamada por"
       },
       claimed_at: {
-        label: "Claimed At (ms)"
+        label: "Reclamada el (ms)"
       },
       next_retry_at: {
-        label: "Next Retry At (ms)"
+        label: "Próximo reintento (ms)"
       },
       last_attempted_at: {
-        label: "Last Attempted At (ms)"
+        label: "Último intento (ms)"
       },
       response_code: {
-        label: "HTTP Status"
+        label: "Estado HTTP"
       },
       response_body: {
-        label: "Response Body (capped)"
+        label: "Cuerpo de la respuesta (recortado)"
       },
       error: {
         label: "Error",
-        help: "Why this row is not a delivered callout: the last transport error, or — on a row with 0 attempts — why the delivery could never be prepared."
+        help: "Por qué esta fila no es una llamada entregada: el último error de transporte o, en una fila con 0 intentos, por qué la entrega nunca pudo prepararse."
       },
       record_change_chain: {
-        label: "Record Change Chain",
-        help: "How many record-change flow runs led to this delivery, and the newest of them. Empty when no such run did."
+        label: "Cadena de cambios de registro",
+        help: "Cuántas ejecuciones de flujo iniciadas por cambios de registro llevaron a esta entrega, y las más recientes de ellas. Vacío cuando no hubo ninguna."
       },
       created_at: {
-        label: "Created At"
+        label: "Creado el"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Actualizado el"
       }
     },
     _views: {
       recent: {
-        label: "Recent"
+        label: "Recientes"
       },
       failures: {
-        label: "Failures"
+        label: "Fallidas"
       },
       pending: {
-        label: "Pending"
+        label: "Pendientes"
       }
     }
   },

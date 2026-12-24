@@ -434,10 +434,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "「失效時間」必須晚於「生效時間」。委派從「生效時間」起生效，直到「失效時間」為止（不含），因此在開始之時或之前就結束的時段永遠不會轉派任何核准。若不限定開始或結束，可將其中一項留空。"
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "代理人必須是委派人以外的人。委派是在你不在時把你的核准交給另一位使用者，因此將自己設為代理人永遠不會轉派任何核准。"
       }
     }
   },

@@ -36,8 +36,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "요청의 출처 — 노드 기반 승인은 `flow:<flowName|nodeId>`"
       },
       process_package: {
-        label: "Source Package",
-        help: "The app the flow that opened this request comes from. Filled in by the platform; empty for flows created here."
+        label: "제공 앱",
+        help: "이 요청을 연 플로를 제공한 앱입니다. 플랫폼이 자동으로 채우며, 여기에서 만든 플로는 비어 있습니다."
       },
       process_label: {
         label: "플로",
@@ -434,10 +434,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "\"유효 종료\"는 \"유효 시작\"보다 늦어야 합니다. 위임은 \"유효 시작\"부터 \"유효 종료\" 직전까지 적용되므로, 시작 시각이나 그 이전에 끝나는 기간은 어떤 승인도 넘기지 않습니다. 시작이나 끝을 정하지 않으려면 둘 중 하나를 비워 두세요."
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "대리인은 위임자가 아닌 다른 사람이어야 합니다. 위임은 자리를 비운 동안 자신의 승인을 다른 사용자에게 넘기는 것이므로, 자신을 대리인으로 지정하면 어떤 승인도 넘어가지 않습니다."
       }
     }
   },
