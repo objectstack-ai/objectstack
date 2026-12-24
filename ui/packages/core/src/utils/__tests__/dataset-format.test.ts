@@ -131,3 +131,53 @@ describe('formatMeasure — an unformatted money measure keeps its currency widt
     expect(formatMeasure(1293, '0,0', 'CNY', undefined, 'zh-CN')).toBe('¥1,293');
   });
 });
+
+describe('formatMeasure — decimals in brackets are drawn only when the number has them (objectstack#44681)', () => {
+  const en = (v: number, format: string, currency?: string, scale?: 'fraction' | 'whole') =>
+    formatMeasure(v, format, currency, scale, 'en-US');
+
+  it('`0,0.[00000]` draws none to five decimals', () => {
+    expect(en(12, '0,0.[00000]')).toBe('12');
+    expect(en(10.785, '0,0.[00000]')).toBe('10.785');
+    expect(en(1234.5, '0,0.[00000]')).toBe('1,234.5');
+    expect(en(0.123456, '0,0.[00000]')).toBe('0.12346');
+    expect(en(0, '0,0.[00000]')).toBe('0');
+    expect(en(-1234.5, '0,0.[00000]')).toBe('-1,234.5');
+  });
+
+  it('`0,0.00[000]` draws two to five decimals', () => {
+    expect(en(12, '0,0.00[000]')).toBe('12.00');
+    expect(en(10.785, '0,0.00[000]')).toBe('10.785');
+    expect(en(0.123456, '0,0.00[000]')).toBe('0.12346');
+  });
+
+  it('holds for a percent, a currency and the legacy $ prefix', () => {
+    expect(en(0.5, '0.[00]%')).toBe('50%');
+    expect(en(0.12345, '0.[00]%')).toBe('12.35%');
+    expect(en(12.5, '0.0[0]%', undefined, 'whole')).toBe('12.5%');
+    expect(en(12, '0,0.[00]', 'USD')).toBe('$12');
+    expect(en(12.5, '0,0.[00]', 'USD')).toBe('$12.5');
+    expect(en(12.5, '0,0.00[00]', 'USD')).toBe('$12.50');
+    expect(en(12, '$0,0.[00]')).toBe('$12');
+    expect(en(1234.567, '$0,0.[00]')).toBe('$1,234.57');
+  });
+
+  it('an unknown currency code still falls back to the pattern', () => {
+    expect(en(12, '0,0.[00]', 'NOTACODE')).toBe('12');
+  });
+
+  it.each([
+    ['no brackets', '0,0.00000'],
+    ['an unclosed bracket', '0,0.[00000'],
+    ['two pairs', '0,0.[00][000]'],
+    ['the point in brackets', '0,0[.]00000'],
+    ['a digit after the pair', '0,0.[0000]0'],
+  ])('%s draws every zero, as before', (_name, format) => {
+    expect(en(12, format)).toBe('12.00000');
+    expect(en(10.785, format)).toBe('10.78500');
+  });
+
+  it('empty brackets are no decimals, as before', () => {
+    expect(en(12.4, '0,0.[]')).toBe('12');
+  });
+});
