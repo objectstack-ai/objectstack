@@ -113,13 +113,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-/** Lets every answer already on its way land. */
-const settle = () =>
-  act(async () => {
-    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
-  });
-
-async function openNew(type: string) {
+function openNew(type: string) {
   doubles.type = type;
   // A create whose address names no package asks for one first (objectstack#38149).
   window.history.replaceState(null, '', `/metadata/${type}/new?package=app.test`);
@@ -132,7 +126,6 @@ async function openNew(type: string) {
       </Routes>
     </MemoryRouter>,
   );
-  await settle();
 }
 
 /** The first text box the New page offers its author. */
@@ -140,7 +133,7 @@ const firstTextBox = () => waitFor(() => screen.getAllByRole('textbox')[0]!, { t
 
 async function type(value: string) {
   fireEvent.change(await firstTextBox(), { target: { value } });
-  await settle();
+  await waitFor(async () => expect(await firstTextBox()).toHaveValue(value));
 }
 
 /** Whether a reload or close of the tab is held. */
@@ -153,7 +146,7 @@ function reloadHeld(): boolean {
 const leave = () => fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
 
 async function expectLeavesUnasked() {
-  expect(reloadHeld()).toBe(false);
+  await waitFor(() => expect(reloadHeld()).toBe(false));
   leave();
   expect(await screen.findByText('Arrived elsewhere')).toBeInTheDocument();
   expect(confirmSpy).not.toHaveBeenCalled();
@@ -161,24 +154,23 @@ async function expectLeavesUnasked() {
 
 describe.each(TYPES)('New %s: only what its author entered is an unsaved change (objectstack#42846)', (typeName) => {
   it('untouched, it is left and reloaded without a question', async () => {
-    await openNew(typeName);
+    openNew(typeName);
     await firstTextBox();
     await expectLeavesUnasked();
   });
 
   it('untouched, with the create seed arriving after the first render, too', async () => {
     doubles.servedAtMount = false;
-    await openNew(typeName);
+    openNew(typeName);
     await act(async () => doubles.release());
-    await settle();
     await firstTextBox();
     await expectLeavesUnasked();
   });
 
   it('one letter asks; typed away again, nothing does', async () => {
-    await openNew(typeName);
+    openNew(typeName);
     await type('a');
-    expect(reloadHeld()).toBe(true);
+    await waitFor(() => expect(reloadHeld()).toBe(true));
     leave();
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(confirmSpy).toHaveBeenCalledWith(t('engine.edit.unsavedLeaveConfirm', 'en-US'));
