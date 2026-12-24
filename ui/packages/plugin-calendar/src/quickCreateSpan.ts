@@ -109,7 +109,8 @@ export function quickCreateDateLine(
   }
   if (startIsDay && endIsDay) return words.onDay(dayOf(span.start));
   const end = quickCreateEnd(span, endIsDay);
-  const sameDay = dayOf(span.start) === dayOf(end);
-  const endNamed = !startIsDay && !endIsDay && sameDay ? timeOf(end) : named(end, endIsDay);
-  return `${named(span.start, startIsDay)} – ${endNamed}`;
+  if (!startIsDay && !endIsDay && dayOf(span.start) === dayOf(end)) return `${named(span.start, false)} – ${timeOf(end)}`;
+  // Two dates do not fit on one line of the dialog: it breaks between them, never inside one.
+  const whole = (text: string) => text.replace(/\s/g, '\u00a0');
+  return `${whole(named(span.start, startIsDay))}\u00a0– ${whole(named(end, endIsDay))}`;
 }
