@@ -29,6 +29,7 @@
  */
 
 import {
+  assignInsertKeys,
   assertExactKeyText,
   assertExactKeys,
   primeKeyColumnTypes,
@@ -2505,6 +2506,22 @@ export class TursoDriver extends SqlDriver {
     }
   }
 
+  /**
+   * [#44882] Give each of `rows`, new rows of an external object, the key the
+   * local face gives it ({@link assignInsertKeys}). An `id` sent as `null` or as
+   * an empty text counts as none: stored as sent, it left a row no id opens.
+   * Answers whether the database makes the key of a row that still has none.
+   */
+  private async assignRemoteKeys(transport: RemoteTransport, object: string, rows: readonly Record<string, any>[]): Promise<boolean> {
+    if (this.physicalTableByObject[object] === undefined || this.remoteManagedObjects.has(object)) return false;
+    try {
+      await assignInsertKeys(this.remoteKeyTextHost(transport), object, rows);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
+    return true;
+  }
+
   /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). One that fails ends the call, as above. */
   private async primeRemoteKeys(transport: RemoteTransport, object: string, where: unknown): Promise<void> {
     try {
@@ -3364,13 +3381,14 @@ export class TursoDriver extends SqlDriver {
       // numbers, which are issued per organization). Without it the row landed
       // with no organization. An explicit value on the row is kept.
       const row: Record<string, any> = { ...data };
+      const keyed = await this.assignRemoteKeys(transport, object, [row]);
       this.injectTenantOnInsert(object, row, options);
       // The record numbers are issued HERE, on the layer that holds the
       // schema, before the transport builds its INSERT — see "Autonumber on
       // the remote face" at the top of this file. A row that already carries
       // its number (seed replay, import) is written through unchanged.
       const written = await this.writeRemoteRowsWithAutoNumbers(object, [row], options, () =>
-        transport.create(object, this.toRemoteWriteForms(object, row), table),
+        transport.create(object, this.toRemoteWriteForms(object, row), table, keyed),
       );
       return this.formatRemoteRow(object, written);
     }
@@ -3468,6 +3486,7 @@ export class TursoDriver extends SqlDriver {
       //    re-seed wrapper: the refusal is not a counter collision, and nothing
       //    was written to re-seed for.
       const row: Record<string, any> = { ...data };
+      const keyed = await this.assignRemoteKeys(transport, object, [row]);
       this.injectTenantOnInsert(object, row, options);
       const fence = this.upsertTenantGuard(object, row, options);
       const insertOnly = [...this.insertOnlyUpsertColumns(object)];
@@ -3479,6 +3498,7 @@ export class TursoDriver extends SqlDriver {
           table,
           insertOnly,
           fence ? { column: fence.column, value: fence.value } : undefined,
+          keyed,
         ),
       );
       if (written === null) throw this.upsertConflictRefusal(object, conflictKeys);
@@ -4259,6 +4279,7 @@ export class TursoDriver extends SqlDriver {
         this.injectTenantOnInsert(object, copy, options);
         return copy;
       });
+      const keyed = await this.assignRemoteKeys(transport, object, rows);
       // [#44245] One request for the batch, stored whole or not at all. Only a
       // batch past what one request may carry takes more (`insertRequests`), and
       // then each of them is numbered, sent and, on a stale counter, repeated on
@@ -4269,7 +4290,7 @@ export class TursoDriver extends SqlDriver {
         for (const request of insertRequests(formed)) {
           const batch = rows.slice(results.length, results.length + request.length);
           results.push(...await this.writeRemoteRowsWithAutoNumbers(object, batch, inside, () =>
-            this.transportFor(inside).bulkCreate(object, batch.map((row) => this.toRemoteWriteForms(object, row)), table),
+            this.transportFor(inside).bulkCreate(object, batch.map((row) => this.toRemoteWriteForms(object, row)), table, keyed),
           ));
         }
         return results;

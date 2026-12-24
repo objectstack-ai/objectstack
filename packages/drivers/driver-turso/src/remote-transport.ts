@@ -1820,21 +1820,25 @@ export class RemoteTransport {
     return rows;
   }
 
-  async create(object: string, data: Record<string, unknown>, table: string = object): Promise<Record<string, unknown>> {
+  /**
+   * `keyed`: the caller has given the row its key, so one without an `id` is
+   * sent without, and gets the number the database makes (#44882).
+   */
+  async create(object: string, data: Record<string, unknown>, table: string = object, keyed = false): Promise<Record<string, unknown>> {
     await this.ensureConnected();
-    const { toInsert, insert, readBack } = this.insertStatements(data, table);
+    const { toInsert, insert, readBack } = this.insertStatements(data, table, keyed);
     const rows = this.mapRows(await this.sendRowWrite(insert, readBack));
     return rows[0] || toInsert;
   }
 
   /** One row's INSERT, and the read of the stored row that answers its caller. */
-  private insertStatements(data: Record<string, unknown>, table: string): { toInsert: Record<string, unknown>; insert: InStatement; readBack: InStatement } {
+  private insertStatements(data: Record<string, unknown>, table: string, keyed: boolean): { toInsert: Record<string, unknown>; insert: InStatement; readBack: InStatement } {
     const { _id, ...rest } = data as any;
     const toInsert = { ...rest };
 
     if (_id !== undefined && toInsert.id === undefined) {
       toInsert.id = _id;
-    } else if (toInsert.id === undefined) {
+    } else if (toInsert.id === undefined && !keyed) {
       toInsert.id = nanoid(DEFAULT_ID_LENGTH);
     }
 
@@ -1842,10 +1846,15 @@ export class RemoteTransport {
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toInsert[col]));
 
-    const sql = `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
+    const sql = columns.length === 0
+      ? `INSERT INTO ${this.tableSql(table)} DEFAULT VALUES`
+      : `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
 
-    // Read the inserted row back, to return the complete record.
-    const readBack = { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] };
+    // Read the inserted row back, to return the complete record. The database
+    // makes only a rowid key, so the last rowid of the connection names the row.
+    const readBack = toInsert.id === undefined
+      ? { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = last_insert_rowid()`, args: [] }
+      : { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] };
     return { toInsert, insert: { sql, args: values }, readBack };
   }
 
@@ -2003,6 +2012,7 @@ export class RemoteTransport {
     table: string = object,
     insertOnlyColumns: readonly string[] = [],
     fence?: { column: string; value: unknown },
+    keyed = false,
   ): Promise<Record<string, unknown> | null> {
     await this.ensureConnected();
 
@@ -2011,11 +2021,13 @@ export class RemoteTransport {
 
     if (_id !== undefined && toUpsert.id === undefined) {
       toUpsert.id = _id;
-    } else if (toUpsert.id === undefined) {
+    } else if (toUpsert.id === undefined && !keyed) {
       toUpsert.id = nanoid(DEFAULT_ID_LENGTH);
     }
 
     const columns = Object.keys(toUpsert);
+    // Nothing to write and nothing to conflict on: a row of defaults, under the database's key.
+    if (columns.length === 0) return this.create(object, {}, table, keyed);
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => this.serializeValue(toUpsert[col]));
     const mergeKeys = conflictKeys && conflictKeys.length > 0 ? conflictKeys : ['id'];
@@ -2049,6 +2061,8 @@ export class RemoteTransport {
     // statement inserted and the row carries this call's `id`. On the default
     // `['id']` target the two readings are the same statement.
     const keyColumns = mergeKeys.every((k) => toUpsert[k] !== undefined && toUpsert[k] !== null) ? mergeKeys : ['id'];
+    // [#44882] The database made this row's key, as in {@link insertStatements}.
+    const databaseKey = keyColumns !== mergeKeys && toUpsert.id === undefined;
     // [#21185] A fenced call reads back under the written organization exactly
     // (the local face's own read-back, not the chokepoint scope the other
     // doors carry since #21226: that scope admits a row with no organization),
@@ -2058,8 +2072,8 @@ export class RemoteTransport {
     const fenceSql = fence ? ` AND "${fence.column}" = ?` : '';
     const fenceArgs = fence ? [this.serializeValue(fence.value)] : [];
     const readBack: InStatement = {
-      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${keyColumns.map((k) => `"${k}" = ?`).join(' AND ')}${fenceSql}`,
-      args: [...keyColumns.map((k) => this.serializeValue(toUpsert[k])), ...fenceArgs],
+      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${databaseKey ? '"id" = last_insert_rowid()' : keyColumns.map((k) => `"${k}" = ?`).join(' AND ')}${fenceSql}`,
+      args: [...(databaseKey ? [] : keyColumns.map((k) => this.serializeValue(toUpsert[k]))), ...fenceArgs],
     };
 
     let result: ResultSet;
@@ -2169,10 +2183,11 @@ export class RemoteTransport {
     object: string,
     dataArray: Record<string, unknown>[],
     table: string = object,
+    keyed = false,
   ): Promise<Record<string, unknown>[]> {
     if (dataArray.length === 0) return [];
     await this.ensureConnected();
-    const rows = dataArray.map((data) => this.insertStatements(data, table));
+    const rows = dataArray.map((data) => this.insertStatements(data, table, keyed));
     let results: ResultSet[];
     try {
       results = await this.sendBatch(rows.flatMap(({ insert, readBack }) => [insert, readBack]), 'write');

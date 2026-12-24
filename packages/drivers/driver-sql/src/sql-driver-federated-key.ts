@@ -51,6 +51,7 @@ import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types'
 import type { Knex } from 'knex';
 import { nanoid } from 'nanoid';
 import { DEFAULT_ID_LENGTH } from './sql-driver-top-level.js';
+import type { KeyCatalog } from './sql-driver-federated-key-text.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /**
@@ -73,7 +74,15 @@ export interface InsertKeyHost {
   /** Filled by `registerExternalObject` alone, so a name in it is an external object. */
   readonly physicalTableByObject: SqlDriver['physicalTableByObject'];
   remoteColumn: SqlDriver['remoteColumn'];
+  /** Reads the catalog in place of the knex client: see `KeyColumnHost`. A read that fails is thrown. */
+  readonly keyCatalog?: KeyCatalog;
+  /** Whether this driver created the object's table, where `physicalTableByObject` names those too. */
+  ownsTableOf?(object: string): boolean;
 }
+
+/** Whether `object` lives in a table this driver did not create. */
+const isExternal = (host: InsertKeyHost, object: string): boolean =>
+  host.physicalTableByObject[object] !== undefined && !host.ownsTableOf?.(object);
 
 /** A catalog's answer: a source, or a number that may be NULL and that nothing fills in. */
 export type KeyReading = InsertKeySource | 'unfilled';
@@ -105,7 +114,7 @@ export async function insertKeySource(host: InsertKeyHost, object: string, optio
 
 /** {@link insertKeySource} for a caller that has a key to write, which a number nothing fills in takes like any other. */
 export async function insertKeyReading(host: InsertKeyHost, object: string, options?: DriverOptions): Promise<KeyReading> {
-  if (host.physicalTableByObject[object] === undefined) return 'nanoid';
+  if (!isExternal(host, object)) return 'nanoid';
   // No options: the root client is the cache's key. The builder is where the
   // object's physical table and schema are resolved, as its INSERT gets them.
   const builder = host.getBuilder(object) as unknown as {
@@ -129,11 +138,12 @@ export async function insertKeyReading(host: InsertKeyHost, object: string, opti
   const path = [...(schema === undefined ? [] : [schema]), ...table.split('.')];
   // On the caller's own connection inside its transaction: a second one could
   // wait on a pool the transaction holds.
-  const runner = (options?.transaction ?? builder.client) as Pick<Knex, 'raw'>;
+  const runner = (host.keyCatalog ?? options?.transaction ?? builder.client) as Pick<Knex, 'raw'>;
   let read: KeyReading | undefined;
   try {
     read = await readKey(runner, path, column);
-  } catch {
+  } catch (error) {
+    if (host.keyCatalog !== undefined) throw error;
     return 'nanoid';
   }
   if (read === undefined) return 'nanoid';
@@ -285,7 +295,7 @@ async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column
  */
 export function dropEmptyKey(host: InsertKeyHost, object: string, row: Record<string, any>): void {
   if (row.id !== null && row.id !== '') return;
-  if (host.physicalTableByObject[object] !== undefined) delete row.id;
+  if (isExternal(host, object)) delete row.id;
 }
 
 /** Give `row` the key `source` makes, or none at all where the database makes it. */
@@ -293,6 +303,22 @@ export function assignInsertKey(row: Record<string, any>, source: InsertKeySourc
   // Not `id: undefined`: knex writes DEFAULT for that, which SQL Server refuses on an identity column.
   if (source === 'database') delete row.id;
   else row.id = source === 'uuid' ? randomUUID() : nanoid(DEFAULT_ID_LENGTH);
+}
+
+/**
+ * [#44882] {@link dropEmptyKey} and {@link assignInsertKey} for a face that
+ * sends an INSERT of its own (`driver-turso`'s remote one). `rows` are changed
+ * in place, and one without an `id` afterwards is a row the database gives its
+ * key. A row of a table this driver created is left as it is.
+ */
+export async function assignInsertKeys(host: InsertKeyHost, object: string, rows: readonly Record<string, any>[]): Promise<void> {
+  if (!isExternal(host, object)) return;
+  for (const row of rows) {
+    if (row.id === undefined) row.id = row._id;
+    delete row._id;
+    dropEmptyKey(host, object, row);
+    if (row.id === undefined) assignInsertKey(row, await insertKeySource(host, object));
+  }
 }
 
 /**
