@@ -32,6 +32,7 @@ import {
   RETIRED_FIELD_TYPES,
   RetiredFieldTombstone,
 } from '@object-ui/fields';
+import { declaresUnitCode } from '@object-ui/core';
 import { TEXTUAL_REF_FALLBACK_TYPES } from './fieldEnrichment';
 
 /**
@@ -183,6 +184,8 @@ export function isKnownFieldType(type: string | undefined): boolean {
 export function usesInlinePlainTextInput(field: Record<string, any>): boolean {
   const type = field?.type as string | undefined;
   if (!type) return true;
+  // A unit code field stores a string too, but is chosen in the unit picker.
+  if (declaresUnitCode(field)) return false;
   if (INLINE_PLAIN_TEXT_FIELD_TYPES.has(type)) return true;
   return type === 'select' && !field.multiple;
 }

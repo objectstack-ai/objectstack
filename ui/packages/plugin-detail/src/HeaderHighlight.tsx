@@ -185,6 +185,9 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
               { name: field.name, label: field.label, type: resolvedType || 'text' },
               objectDefField,
             );
+            // The field as its object makes it: a text field a quantity points at
+            // reads by its unit's name and edits in the unit picker, as in the form.
+            const unitCodeField = withObjectUnitCode(enrichedField, field.name, objectSchema?.fields);
 
             // Live value = the field's entry in the STAGED record (objectui#2407
             // P2): the draft's own key when the session has one — even an
@@ -406,7 +409,7 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                 {editorActive ? (
                   <>
                     <InlineFieldInput
-                      field={enrichedField}
+                      field={unitCodeField}
                       value={value}
                       onChange={(v) => inline!.setField(field.name, v)}
                       dataSource={dataSource}
@@ -508,9 +511,7 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                         >
                           <CellRenderer
                             value={value}
-                            // A unit code field a quantity points at reads by its
-                            // unit's name; the editor keeps `enrichedField`.
-                            field={withObjectUnitCode(enrichedField, field.name, objectSchema?.fields) as any}
+                            field={unitCodeField as any}
                             // The record, as a grid cell gets its row: a face
                             // whose value means something only beside a
                             // sibling (`recipient-picker` reads

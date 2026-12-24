@@ -29,7 +29,8 @@ export const entry: SemanticMigration = {
     + 'uiReadonlyWhen / settledWhen, an option visibleWhen, conditionalFormatting, a field group visibleWhen, an '
     + 'action predicate of the object): now given by os validate and, on an object or object_extension write, by '
     + 'the runtime publish gate too, so an object that carries a refused one cannot be saved again until it is '
-    + 'rewritten. A sharing rule is not judged on these columns',
+    + 'rewritten. A sharing rule condition is judged on these columns too: see '
+    + 'sharing-rule-condition-injected-column-type-judged',
   replacement:
     '(datetime(updated_at) - datetime(created_at)).getHours() or .getMinutes() for a span, daysBetween(created_at, '
     + 'updated_at) for one rounded to whole days, addDays / daysFromNow to shift a date, a date to order against '
