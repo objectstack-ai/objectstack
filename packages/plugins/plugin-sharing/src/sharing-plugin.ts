@@ -110,6 +110,7 @@ import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
 import { bindPositionSwitchRecompute } from './position-switch-recompute.js';
+import { ZoneChangeRecompute, type ZoneChangeEngine, type ZoneChangeSettings } from './zone-change-recompute.js';
 import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
@@ -476,6 +477,8 @@ export class SharingServicePlugin implements Plugin {
   private declaredRuleBackfill: Promise<DeclaredRuleBackfillReport | null> = Promise.resolve(null);
   /** What the declared-rule backfill's revoke half (before listening) left for its grant half. */
   private declaredRuleBackfillPlan: DeclaredRuleBackfillPlan | null = null;
+  /** Re-evaluates the rules that name a day when an organization's time zone changes. */
+  private zoneChanges?: ZoneChangeRecompute;
   /** Set by {@link destroy}: the backfill stops at its next organization or rule. */
   private stopping = false;
 
@@ -872,6 +875,8 @@ export class SharingServicePlugin implements Plugin {
    */
   async destroy(): Promise<void> {
     this.stopping = true;
+    // The pass after a time zone change likewise.
+    await this.zoneChanges?.stop();
     await this.declaredRuleBackfill;
   }
 
@@ -1196,6 +1201,21 @@ export class SharingServicePlugin implements Plugin {
         }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: sharing-rule subsystem not started', { error: err?.message });
+      }
+
+      // A day in a rule's criteria is the day of the record's organization, and
+      // that organization's time zone changes with no write to the record.
+      if (this.ruleService && typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
+        this.zoneChanges = new ZoneChangeRecompute({
+          engine: engine as unknown as ZoneChangeEngine,
+          rules: this.ruleService,
+          settings: () => {
+            try { return ctx.getService<ZoneChangeSettings>('settings'); } catch { return undefined; }
+          },
+          logger: ctx.logger as any,
+          shouldStop: () => this.stopping,
+        });
+        this.zoneChanges.bind();
       }
 
       // ── Share-Link service (capability tokens) ────────────────
