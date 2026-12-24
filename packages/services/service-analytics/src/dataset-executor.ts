@@ -28,6 +28,8 @@ import { explicitDateRangeWindow } from './date-range-array-arm.js';
 import { datasetInvalidError } from './dataset-refusal.js';
 import { durationMeasureIn } from './duration-measure-sql.js';
 import type { OrderLabelResolver } from './dimension-labels.js';
+import { assertHideZeroRowsBySelected, withoutZeroRows, type ZeroDecimals } from './zero-rows.js';
+import { axisBoundsStatedByFilter, narrowDayWindow, type AxisBounds } from './filter-axis-bounds.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
 // Re-export the shared protocol shapes so existing importers keep working.
@@ -1093,10 +1095,15 @@ export interface TimeBucketFillPlan {
   dimensions: string[];
   /**
    * The bounded window, as the INCLUSIVE `[first, last]` calendar days it
-   * covers in the reference zone. Absent when the selection states none, and
-   * then only the gaps between the first and last bucket returned are filled.
+   * covers in the reference zone. Absent when the axis carries no `dateRange`.
    */
   window?: [string, string];
+  /**
+   * [#44736] With no `window`: the days the selection's own filter bounds the
+   * axis by, each side on its own. A side it does not state is not filled past
+   * the rows.
+   */
+  stated?: AxisBounds;
 }
 
 /**
@@ -1114,9 +1121,10 @@ export interface TimeBucketFillPlan {
  * second date walker in a renderer.
  *
  * **Which buckets.** Every bucket of the plan's `window`, or, with no window,
- * every bucket between the first and last one the rows hold. ⛔ Never beyond
- * what is known: no window and no rows means no buckets, and the leading and
- * trailing edges of an unbounded series stay as they came back.
+ * every bucket between the first and last one the rows hold, extended to each
+ * side the plan's `stated` bounds name (#44736). ⛔ Never beyond what is known:
+ * no window and no rows means no buckets, and an edge nobody stated stays as it
+ * came back.
  *
  * **Other dimensions.** Each combination of the other grid dimensions that
  * already holds a row is filled across the axis once; a combination no row
@@ -1132,7 +1140,8 @@ export interface TimeBucketFillPlan {
  *
  * **Declines** (the rows are returned untouched): an axis key that is not a
  * bucket key of the plan's granularity, and a filled grid larger than
- * {@link MAX_ZERO_FILLED_GRID_ROWS}.
+ * {@link MAX_ZERO_FILLED_GRID_ROWS}. `stated` bounds that would pass that limit
+ * are dropped instead, and the gaps between the rows are filled as without them.
  *
  * Mutates `rows` in place (they are already this pipeline's own copies) and
  * returns them for chaining; invented rows are appended, and the executor's
@@ -1142,7 +1151,7 @@ export function fillEmptyTimeBuckets(
   rows: Record<string, unknown>[],
   plan: TimeBucketFillPlan,
 ): Record<string, unknown>[] {
-  const { axis, granularity, dimensions, window } = plan;
+  const { axis, granularity, dimensions, window, stated } = plan;
   const others = dimensions.filter((d) => d !== axis);
 
   const present = new Set<string>();
@@ -1164,10 +1173,16 @@ export function fillEmptyTimeBuckets(
     if (ordinal > last) last = ordinal;
   }
   if (window) {
-    first = bucketOrdinalOfDay(window[0], granularity);
-    last = bucketOrdinalOfDay(window[1], granularity);
+    // Never narrower than the rows: a comparison row realigned onto the axis
+    // may sit outside a window the filter narrowed.
+    first = Math.min(first, bucketOrdinalOfDay(window[0], granularity));
+    last = Math.max(last, bucketOrdinalOfDay(window[1], granularity));
     // A single series over a known window is filled even when no row came back.
     if (others.length === 0 && combinations.size === 0) combinations.set('', {});
+  } else if (stated && last >= first) {
+    const from = stated.first === undefined ? first : Math.min(first, bucketOrdinalOfDay(stated.first, granularity));
+    const to = stated.last === undefined ? last : Math.max(last, bucketOrdinalOfDay(stated.last, granularity));
+    if ((to - from + 1) * combinations.size <= MAX_ZERO_FILLED_GRID_ROWS) [first, last] = [from, to];
   }
   if (!(last >= first) || combinations.size === 0) return rows;
   if ((last - first + 1) * combinations.size > MAX_ZERO_FILLED_GRID_ROWS) return rows;
@@ -1227,10 +1242,13 @@ export class DatasetExecutor {
    *   by its display label instead of the stored value. Omit to sort by stored
    *   values everywhere (e.g. the draft-preview path, whose seed rows already
    *   carry display names).
+   * @param zeroDecimals - The decimal places each measure is zero at, for
+   *   `hideZeroRowsBy` (`zero-rows.ts`). Omit for the undeclared answer.
    */
   constructor(
     private readonly service: IAnalyticsService,
     private readonly orderLabels?: OrderLabelResolver,
+    private readonly zeroDecimals?: ZeroDecimals,
   ) {}
 
   /**
@@ -1257,6 +1275,7 @@ export class DatasetExecutor {
     // placeholders BEFORE any query is shaped, once for the whole call so every
     // sub-query (measure-scoped, totals, compareTo) shares one instant.
     const { compiled, selection } = resolveSelectionTokens(compiledInput, selectionInput, context);
+    assertHideZeroRowsBySelected(selection);
 
     // [query_dataset totalGroups] The count reaches the caller's slot only once
     // the whole call has answered. The `totals` reads below can still throw — a
@@ -1273,6 +1292,7 @@ export class DatasetExecutor {
     // measure-scoped filters, derived measures, and compareTo consistent with
     // the primary grid. order/limit/offset are dropped: totals cover the whole
     // selection, and an order key may reference a dimension the grouping drops.
+    // So is hideZeroRowsBy: a total does not change with the rows listed.
     const groupings = selection.totals?.groupings;
     if (groupings?.length) {
       const selected = new Set(selection.dimensions ?? []);
@@ -1293,6 +1313,7 @@ export class DatasetExecutor {
           order: undefined,
           limit: undefined,
           offset: undefined,
+          hideZeroRowsBy: undefined,
         }, context);
         totals.push({ dimensions: grouping, rows: sub.rows });
       }
@@ -1341,10 +1362,15 @@ export class DatasetExecutor {
     // grid is assembled from several results — a sub-query LIMIT would drop rows
     // before the merge and an ORDER BY would name a column that sub-query never
     // selects. Those cases order in memory below instead.
+    // hideZeroRowsBy drops rows of the assembled grid, so a SQL LIMIT would cut a
+    // page that the drop then leaves short. Not a HAVING: one statement does not
+    // see every number of a drawn row (a filtered or derived measure, a compare
+    // column, a row that spans groups), and zero has one judge (`zero-rows.ts`).
+    const hideZeroRowsBy = selection.hideZeroRowsBy;
     const singleQuery = filtered.length === 0 && !selection.compareTo && selectedDerived.length === 0;
     const pushDownKeys = new Set<string>([...dimensions, ...unfiltered]);
     const canPushDownWindow =
-      singleQuery && labelOrderKeys.length === 0 &&
+      singleQuery && !hideZeroRowsBy && labelOrderKeys.length === 0 &&
       Object.keys(order ?? {}).every((k) => pushDownKeys.has(k));
     const windowQuery = canPushDownWindow
       ? { order, limit: selection.limit, offset: selection.offset }
@@ -1429,6 +1455,13 @@ export class DatasetExecutor {
     result.rows = evaluateDerivedMeasures(result.rows, selectedDerived);
     for (const d of selectedDerived) result.fields.push({ name: d.name, type: 'number' });
 
+    // Every number a row will show exists by now, and the page is not cut yet.
+    if (hideZeroRowsBy) {
+      result.rows = withoutZeroRows(
+        result.rows, selection.measures, (row) => dimensionKeyOf(row, hideZeroRowsBy), this.zeroDecimals,
+      );
+    }
+
     // Order + window the assembled grid (#3588). Every column the caller may
     // sort by exists by now — merged measure-scoped values, `__compare`
     // columns, and derived measures included. When the window could not be
@@ -1458,8 +1491,9 @@ export class DatasetExecutor {
     result.rows = applyOrdering(result.rows, order, sortKeys);
     // [query_dataset totalGroups] The grid in hand is every group the selection
     // formed — each read that built it answered whole, and every merge and
-    // derived pass above keeps or appends rows, never drops one — so its
-    // length before the window is the count. Not for a grid the time-bucket
+    // derived pass above keeps or appends rows, never drops one — less the
+    // groups hideZeroRowsBy asked to leave out, so its length before the
+    // window is the count. Not for a grid the time-bucket
     // fill grew: an invented bucket is no group any read formed.
     if (groupCount && wholeness?.whole && !bucketFill) groupCount.outcome = { groupCount: result.rows.length };
     if (!canPushDownWindow) result.rows = applyWindow(result.rows, selection.limit, selection.offset);
@@ -1645,10 +1679,13 @@ export class DatasetExecutor {
    * series does. Every other guard holds for `compareTo` as for a plain series.
    *
    * The window is the axis's own `timeDimensions[].dateRange`, read in the
-   * zone {@link buildQuery} resolves the query in. A window stated only in
-   * `runtimeFilter` is not read: no seam here lowers a filter into a window,
-   * and a one-bound filter (`{ $gte: '{12_months_ago}' }`) states none — those
-   * series get their interior gaps filled.
+   * zone {@link buildQuery} resolves the query in, less what `runtimeFilter`
+   * excludes on the same column. With no `dateRange`, each bound the
+   * `runtimeFilter` states there is an edge (#44736, `filter-axis-bounds.ts`):
+   * `{ $gte: '{12_months_ago}' }` fills from that month to the first one
+   * returned, and past the last one returned nothing, since nobody stated an
+   * end. Only the selection's own filter is read: the dataset's intrinsic
+   * `filter` scopes every presentation of it and is no widget's period.
    */
   private timeBucketFillPlan(
     compiled: CompiledDataset,
@@ -1667,12 +1704,9 @@ export class DatasetExecutor {
     const [{ axis, granularity }] = bucketed;
     const td = (selection.timeDimensions ?? []).find((t) => t.dimension === axis && t.dateRange != null);
     const timezone = selection.timezone ?? context?.timezone ?? 'UTC';
-    return {
-      axis,
-      granularity,
-      dimensions,
-      window: td ? timeBucketFillWindow(td.dateRange, timezone) : undefined,
-    };
+    const stated = axisBoundsStatedByFilter(selection.runtimeFilter, compiled.cube, axis, timezone);
+    const window = td ? timeBucketFillWindow(td.dateRange, timezone) : undefined;
+    return { axis, granularity, dimensions, stated, window: window && narrowDayWindow(window, stated) };
   }
 
   private buildQuery(

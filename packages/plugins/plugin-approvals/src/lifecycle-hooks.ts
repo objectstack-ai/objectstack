@@ -148,7 +148,7 @@
  * unbound on plugin stop.
  */
 
-import { collectInternalWriteResponseFields, isGrantActive, withoutOperationPrivateKeys } from '@objectstack/core';
+import { collectInternalWriteResponseFields, isGrantActive, storedHookRow, withoutOperationPrivateKeys } from '@objectstack/core';
 import { isCredentialFieldType, resolveDisplayField, utcInstantMs, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -1524,12 +1524,13 @@ export function bindRecordDeleteCancelHook(
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
     if (!object) return;
 
-    // The deleted row's own id. `previous` first: on the per-row dispatch it IS
-    // the deleted row, and on the by-id path it is the pre-image the engine
-    // proved present before deleting. `input.id` is the fallback for a
+    // The deleted row's own id. The pre-image first: on the per-row dispatch it
+    // IS the deleted row, and on the by-id path it is the one the engine proved
+    // present before deleting. Read as the engine kept it (`storedHookRow`),
+    // whatever an app's hook did to `ctx.previous`. `input.id` is the fallback for a
     // hand-built context (a direct handler call, a test) that carries no
     // pre-image.
-    const raw = (ctx?.previous as any)?.id ?? ctx?.input?.id;
+    const raw = (storedHookRow(ctx).previous as any)?.id ?? ctx?.input?.id;
     const recordId = raw == null ? '' : String(raw);
     if (!recordId) {
       // "We do not know which row this was" — never read as "no row changed".

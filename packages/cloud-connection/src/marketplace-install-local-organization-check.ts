@@ -4,7 +4,7 @@
  * [#42515, ruling 7968260606] The whole-package check of an organization
  * customization package's install
  * (`MarketplaceInstallLocalPlugin.installOrganizationCustomization`): every
- * position and permission set of the file is asked of the save door before the
+ * position, permission set and view of the file is asked of the save door before the
  * first one is written, so the install writes all of them or none, and one
  * answer names everything that stands in its way.
  *
@@ -157,7 +157,7 @@ export async function checkOrganizationCustomizationItems(args: {
  */
 export function nothingWrittenSentence(packageCreated: boolean): string {
     return packageCreated
-        ? 'No position and no permission set was written. The organization customization package did not exist here, so it was '
+        ? 'No position, permission set or view was written. The organization customization package did not exist here, so it was '
             + 'created and is empty; it stays (it is never uninstalled), and installing again writes into it.'
         : 'Nothing was installed or written.';
 }

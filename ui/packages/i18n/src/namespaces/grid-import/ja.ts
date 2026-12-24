@@ -64,6 +64,7 @@ const ja = {
       validateHint: "インポート前に全行をサーバーで検査します。",
       validatePassed: "{{ok}} 行すべてが有効です。",
       validateFailed: "有効 {{ok}} 行、エラー {{errors}} 行。",
+      validateAppMayFill: "次の空欄は、保存時にアプリが入力する場合があります: {{fields}}。空欄のまま残った行はインポートされません。",
       errorRowPrefix: "{{row}} 行目: ",
       referenceNotFound: "「{{value}}」に一致するレコードがありません",
       referenceAmbiguous: "「{{value}}」は複数のレコードに一致します — 一意の値かレコード ID を使用してください",

@@ -50,6 +50,7 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
 import type { MetadataAuthoringChannel } from './protocol.js';
 import { SDUI_MANIFEST_SERVICE } from './index.js';
+import { EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED } from './external-object-scope-gaps.js';
 import { RLS_MEMBERSHIP_RESOLVER_SERVICE } from '@objectstack/spec/contracts';
 import {
     HIERARCHY_SCOPE_CAPABILITY_REQUIRED,
@@ -6364,5 +6365,53 @@ describe('runtime authoring gate on OBJECT and OBJECT_EXTENSION writes — a fie
 
         expect(result.success).toBe(true);
         expect(ticketRows(rows)).toEqual(['object_extension|active']);
+    });
+});
+
+/**
+ * [ADR-0015 §10] The save door reads the tenancy posture the way the boot that
+ * refuses an undeclared external object reads it: the `tenancy` service first,
+ * its `isolationActive` where it names no posture, and `org-scoping` where no
+ * `tenancy` service is registered.
+ */
+describe('runtime authoring gate on an external object with no organization scope — the posture the boot reads (ADR-0015 §10)', () => {
+    const save = (services: Record<string, unknown>) => {
+        const { engine, rows } = makeStubEngine();
+        engine.registry.getItem = ((type: string, name: string) =>
+            type === 'datasource' && name === 'erp' ? { name, driver: 'sqlite', schemaMode: 'external' } : undefined) as never;
+        const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(Object.entries(services)), 'env_test') as any;
+        const outcome = protocol.saveMetaItem({
+            packageId: TEST_PKG,
+            type: 'object',
+            name: 'test_customer',
+            item: {
+                name: 'test_customer',
+                label: 'Customer',
+                datasource: 'erp',
+                external: { remoteName: 'customers' },
+                sharingModel: 'public_read',
+                fields: { name: { type: 'text', label: 'Name' } },
+            },
+        }).catch((e: any) => e);
+        return { outcome, rows };
+    };
+
+    it.each<[string, Record<string, unknown>]>([
+        ['`tenancy` names a walled posture', { tenancy: { posture: 'isolated' } }],
+        ['`tenancy` names none and says isolation is active', { tenancy: { isolationActive: true } }],
+        ['no `tenancy` service, `org-scoping` registered', { 'org-scoping': {} }],
+    ])('refused, and nothing lands: %s', async (_label, services) => {
+        const { outcome, rows } = save(services);
+        const err = await outcome;
+        expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        expect(err.issues.map((issue: { rule: string }) => issue.rule)).toEqual([EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED]);
+        expect(rows.size).toBe(0);
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+        ['`tenancy` names `single`, whatever else is registered', { tenancy: { posture: 'single' }, 'org-scoping': {} }],
+        ['neither service is registered', {}],
+    ])('control, saved: %s', async (_label, services) => {
+        await expect(save(services).outcome).resolves.toMatchObject({ success: true });
     });
 });

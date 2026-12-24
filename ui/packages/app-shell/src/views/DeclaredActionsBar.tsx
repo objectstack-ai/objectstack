@@ -833,18 +833,18 @@ const DeclaredActionButton: React.FC<{
       data-override-decision={isOverride ? 'true' : undefined}
       data-header-tone={headerTone}
     >
-      {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      {loading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
       {/* An override replaces the declared icon: the declared one describes the
           ordinary decision (a check for approve), which is precisely the
           resemblance objectui#5178 is about. */}
       {!loading && isOverride
-        ? <ShieldAlert className={cn('h-4 w-4', label && 'mr-2')} />
+        ? <ShieldAlert className={cn('h-4 w-4', label && 'me-2')} />
         : null}
       {/* `getIcon` returns a (memoised) component — instantiate it via
           createElement so it is not a component "created during render" in JSX
           position (react-hooks/static-components), mirroring ObjectDataPage. */}
       {!loading && !isOverride && iconName
-        ? React.createElement(getIcon(iconName), { className: cn('h-4 w-4', label && 'mr-2') })
+        ? React.createElement(getIcon(iconName), { className: cn('h-4 w-4', label && 'me-2') })
         : null}
       {label}
     </Button>
@@ -1310,7 +1310,7 @@ const DeclaredActionsToolbar: React.FC<
           <div
             role="toolbar"
             aria-label={label || t('common.actions')}
-            className="flex w-full flex-row flex-wrap items-center gap-2 sm:ml-auto sm:w-auto"
+            className="flex w-full flex-row flex-wrap items-center gap-2 sm:ms-auto sm:w-auto"
           >
             {decisionLeads.map((action) => (
               <DeclaredActionButton
@@ -1401,7 +1401,7 @@ const DeclaredActionsToolbar: React.FC<
           <div
             role="toolbar"
             aria-label={label || t('common.actions')}
-            className="ml-auto flex flex-row flex-wrap items-center gap-2"
+            className="ms-auto flex flex-row flex-wrap items-center gap-2"
           >
             {inline.map((action) => (
               <DeclaredActionButton

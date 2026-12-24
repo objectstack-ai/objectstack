@@ -49,6 +49,7 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { PageHeader } from '../../../layout/PageHeader.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import type { AdjustmentChange } from '../permission-sets/permissionSetAdjustmentWrites.js';
 import { useSetupPermissionSets } from '../permission-sets/useSetupPermissionSets.js';
 import { everyoneSuggestions } from '../positions/positionsModel.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
@@ -58,17 +59,19 @@ import {
   asksConfirmation,
   findingKey,
   groupNotices,
+  isWholeRow,
   keepsRow,
   noticeActionsOf,
   noticeRowsOf,
   rowKey,
   rowNotices,
+  setCellOf,
   type AdjustmentRowRef,
   type UpgradeFinding,
   type UpgradeFindingsAnswer,
   type UpgradeNoticeAction,
 } from './upgradeNoticesModel.js';
-import { noticeSentence, rowSubjectText, subjectText, valueText, type NoticeLabels } from './upgradeNoticesText.js';
+import { noticeSentence, rowSubjectText, setCellText, subjectText, valueText, type NoticeLabels } from './upgradeNoticesText.js';
 import { keepRow, runNoticeAction, type NoticeWriteIo } from './upgradeNoticesWrites.js';
 import { useUpgradeFindings } from './useUpgradeFindings.js';
 
@@ -90,18 +93,21 @@ export function UpgradeNoticesPage(): React.ReactElement {
   return <UpgradeNotices />;
 }
 
-/** A notice action's confirmation: the finding, the action, and the sentence to show. */
+/** A notice action's confirmation: the finding, the action, and what to show. */
 interface NoticeConfirmation {
   finding: UpgradeFinding;
   action: UpgradeNoticeAction;
   title: string;
   body: string;
+  /** The cells the set door says widen, listed under the sentence. */
+  widened?: readonly string[];
 }
 
 /** A pending confirmation: what the dialog says, and what confirming runs. */
 interface Pending {
   title: string;
   body: string;
+  widened?: readonly string[];
   run: () => void;
 }
 
@@ -120,7 +126,7 @@ function UpgradeNotices(): React.ReactElement {
 
   const answer: UpgradeFindingsAnswer | null = read.state === 'ready' ? read.answer : null;
 
-  const objects = Array.isArray(objectItems) ? (objectItems as Array<{ name?: unknown; label?: unknown }>) : [];
+  const objects = Array.isArray(objectItems) ? (objectItems as ServedObject[]) : [];
   const labels: NoticeLabels = {
     object: (name) => label(objects.find((o) => o.name === name), name),
     set: (name) => label(setsData.sets.find((s) => s.name === name), name),
@@ -145,8 +151,11 @@ function UpgradeNotices(): React.ReactElement {
     try {
       const outcome = await runNoticeAction(f, action, io, confirmed);
       if (outcome.kind === 'confirm') {
-        // The set door found a widening the page did not ask about: ask now.
-        askNotice(confirmationOf(f, 'adopt', c, labels));
+        // The set door asks about cells the page did not ask about: ask now, for the same action.
+        askNotice(doorConfirmationOf(f, action, outcome.widened, c, labels, {
+          objects,
+          sets: setsData.loading || setsData.error ? null : setsData.sets,
+        }));
         return;
       }
       if (outcome.kind === 'refused') {
@@ -164,6 +173,7 @@ function UpgradeNotices(): React.ReactElement {
     setPending({
       title: confirmation.title,
       body: confirmation.body,
+      widened: confirmation.widened,
       run: () => void run(confirmation.finding, confirmation.action, true),
     });
   };
@@ -342,6 +352,14 @@ function UpgradeNotices(): React.ReactElement {
             <DialogTitle>{pending?.title}</DialogTitle>
             <DialogDescription>{pending?.body}</DialogDescription>
           </DialogHeader>
+          {pending?.widened?.length ? (
+            <ul
+              className="max-h-[40vh] space-y-0.5 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2 text-sm font-semibold"
+              data-testid="upgrade-notices-confirm-widened"
+            >
+              {pending.widened.map((cell) => <li key={cell}>{cell}</li>)}
+            </ul>
+          ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setPending(null)}>
               {c('confirm.cancel')}
@@ -388,6 +406,88 @@ export function confirmationOf(
       app: valueText(f.appValue, c),
       mine: valueText(f.value, c),
     }),
+  };
+}
+
+/** The title of what an action asks, when the set door is the one that asks. */
+const DOOR_TITLE = {
+  adopt: 'confirm.adoptTitle',
+  cleanup: 'confirm.cleanupTitle',
+  deleteAdjustment: 'confirm.deleteTitle',
+} as const;
+
+/** An object as the metadata list serves it, to a caller who manages metadata with every field. */
+interface ServedObject {
+  name?: unknown;
+  label?: unknown;
+  fields?: unknown;
+  /** Fields of a disabled package: still defined, left out of `fields`. */
+  _withheldFields?: unknown;
+}
+
+/** What is served now, for the page to tell an adjustment on something gone from one still in force. */
+export interface ServedTargets {
+  /** Empty while not loaded. */
+  objects: readonly ServedObject[];
+  /** `null` while not loaded. */
+  sets: ReadonlyArray<{ name: string }> | null;
+}
+
+const hasOwn = (o: object, key: string): boolean => Object.prototype.hasOwnProperty.call(o, key);
+
+/** Whether the served object no longer has the field. An object that is not served, or served without its fields, shows nothing. */
+function fieldIsGone(key: string, objects: readonly ServedObject[]): boolean {
+  const dot = key.indexOf('.');
+  const field = key.slice(dot + 1);
+  const object = objects.find((o) => o?.name === key.slice(0, dot));
+  const fields = object?.fields;
+  if (!object || !fields || typeof fields !== 'object') return false;
+  const has = Array.isArray(fields) ? fields.some((f) => f?.name === field) : hasOwn(fields, field);
+  const withheld = object._withheldFields;
+  return !has && !(withheld && typeof withheld === 'object' && hasOwn(withheld, field));
+}
+
+/**
+ * Whether what the adjustment was about is gone, so that taking it out gives
+ * nobody anything. Read from what is served now: the notice's class compares
+ * with the app as shipped, which does not say what is in use.
+ */
+function targetIsGone(f: UpgradeFinding, widened: readonly AdjustmentChange[], served: ServedTargets): boolean {
+  if (f.class !== 'orphan_tightening_lost' && f.class !== 'orphan_harmless') return false;
+  if (isWholeRow(f)) return served.sets !== null && !served.sets.some((s) => s.name === f.name);
+  const cell = setCellOf(f.cell);
+  return cell?.kind === 'field'
+    && fieldIsGone(cell.target, served.objects)
+    && widened.every((w) => w.kind === 'field' && fieldIsGone(w.target, served.objects));
+}
+
+/**
+ * The confirmation the set door asks for (objectstack#44584). Where the target
+ * is gone ({@link targetIsGone}) the dialog says what is removed, though the
+ * door asks about the cell it held. A clean-up of a value the app now has too
+ * changes nothing this set gives, only what a holder's other set may. Every
+ * answer but the first lists the cells the door names.
+ */
+export function doorConfirmationOf(
+  f: UpgradeFinding,
+  action: UpgradeNoticeAction,
+  widened: readonly AdjustmentChange[],
+  c: UpgradeNoticesC,
+  labels: NoticeLabels,
+  served: ServedTargets,
+): NoticeConfirmation {
+  const subject = subjectText(f, c, labels);
+  // The set door never answers 「迁到新名字」, a position's action.
+  const title = c(DOOR_TITLE[action === 'moveToNewName' ? 'adopt' : action]);
+  if (targetIsGone(f, widened, served)) {
+    return { finding: f, action, title, body: c('confirm.cleanupBody', { subject }) };
+  }
+  return {
+    finding: f,
+    action,
+    title,
+    body: c(f.class === 'equal_to_app' ? 'confirm.cleanupLiftsBody' : 'confirm.widensBody', { subject }),
+    widened: widened.map((change) => setCellText(change, c, labels)),
   };
 }
 

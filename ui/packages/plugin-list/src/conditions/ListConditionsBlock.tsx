@@ -29,7 +29,7 @@
 
 import * as React from 'react';
 import { FilterBuilder, SortBuilder, type FilterBuilderRowGroup, type SortItem } from '@object-ui/components';
-import { readObjectSortability } from '@object-ui/core';
+import { omitRelatedConditions, readObjectSortability } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource } from '@object-ui/types';
@@ -41,10 +41,17 @@ import {
   convertFilterGroupToAST,
   filterConditionFieldsOf,
   readDraftOnlyFieldNames,
+  relatedConditionFieldOf,
   sortConditionFieldsOf,
   useListViewTranslation,
 } from '../ListView';
-import { ConditionChipRow, ConditionDiscardButton, SortPanel } from './ListConditionControls';
+import {
+  ConditionChipRow,
+  ConditionDiscardButton,
+  SortPanel,
+  useRelatedConditions,
+  withRelatedConditionFields,
+} from './ListConditionControls';
 
 export interface ListConditionsHostProps {
   /** The object the rows are records of. */
@@ -114,7 +121,7 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
   const shownKey = (shownFields ?? []).join('\n');
   const shown = React.useMemo(() => (shownKey ? shownKey.split('\n') : []), [shownKey]);
 
-  const filterFields = React.useMemo(
+  const ownFilterFields = React.useMemo(
     () => filterConditionFieldsOf(candidates, {
       defs,
       perms,
@@ -124,6 +131,15 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
       draftOnly,
     }),
     [candidates, defs, perms, objectName, filters.conditions, shown, draftOnly],
+  );
+  // objectstack#43834: and the fields of related records, read once the reader opens a filter panel.
+  const [filterAsked, setFilterAsked] = React.useState(false);
+  const { scope, sources, loading, goneLabel } = useRelatedConditions({
+    dataSource, objectName, fields: defs, filters, leftOut: draftOnly, asked: filterAsked,
+  });
+  const filterFields = React.useMemo(
+    () => withRelatedConditionFields(ownFilterFields, candidates, { sources, loading, goneLabel }, relatedConditionFieldOf),
+    [ownFilterFields, candidates, sources, loading, goneLabel],
   );
   const sortFields = React.useMemo(
     () => sortConditionFieldsOf(candidates, {
@@ -139,9 +155,9 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
   );
 
   const applyFilters = React.useCallback((next: FilterBuilderRowGroup) => {
-    const node = convertFilterGroupToAST(appliedFilterGroup(next));
+    const node = omitRelatedConditions(convertFilterGroupToAST(appliedFilterGroup(next), scope.multiValued, scope.fields), scope.gone) ?? [];
     onFiltersChange(next, node.length > 0 ? node : undefined);
-  }, [onFiltersChange]);
+  }, [onFiltersChange, scope]);
 
   const advancedFilter = () => (
     <div className="space-y-4">
@@ -183,6 +199,7 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
         </>
       ) : undefined}
       filterOffered={filterOffered}
+      onFilterOpen={() => setFilterAsked(true)}
       collapsibleLabels
       className={className}
       renderSortPanel={sortOffered ? (close) => (

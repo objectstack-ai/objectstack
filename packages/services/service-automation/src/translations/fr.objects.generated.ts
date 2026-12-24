@@ -112,7 +112,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Paquets",
-        help: "Les packages qui déclaraient ces instances lors de la dernière définition de cette référence, séparés par des virgules. À titre d’information."
+        help: "Les paquets qui déclaraient ces instances lors de la dernière définition de cette référence, séparés par des virgules. À titre d’information."
       },
       status: {
         label: "Statut",
@@ -179,6 +179,366 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Créé le"
+      }
+    }
+  },
+  sys_automation_run: {
+    label: "Exécution d’automatisation",
+    pluralLabel: "Exécutions d’automatisation",
+    description: "Exécutions d’automatisation en pause qui attendent leur reprise, et historique récent des exécutions finies.",
+    fields: {
+      id: {
+        label: "ID de l’exécution"
+      },
+      display_title: {
+        label: "Titre",
+        help: "Titre de l’enregistrement : le flux et, s’il est connu, son nœud. Calculé à la lecture."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "L’organisation de l’enregistrement qui a déclenché cette exécution. Sans enregistrement déclencheur, celle dans laquelle l’exécution a été lancée ; vide s’il n’y en a pas non plus."
+      },
+      flow_name: {
+        label: "Flux"
+      },
+      flow_package: {
+        label: "Application du flux",
+        help: "L’application d’où provient le flux. Renseignée par la plateforme ; vide pour les flux créés ici."
+      },
+      flow_version: {
+        label: "Version du flux"
+      },
+      flow_checksum: {
+        label: "Somme de contrôle du flux",
+        help: "Somme de contrôle de la définition du flux au début de l’exécution. Une exécution en pause reprend avec cette définition, même si le flux a été republié depuis. Vide pour les exécutions antérieures à l’ajout des sommes de contrôle."
+      },
+      node_id: {
+        label: "Nœud",
+        help: "Pour une exécution en pause, le nœud où elle s’est arrêtée ; pour une exécution finie, le dernier nœud atteint. Si l’exécution a échoué après sa reprise, le nœud de la pause est conservé pour permettre une restauration. Le dernier nœud atteint est alors la dernière entrée de « Étapes », et la cause se trouve dans « Erreur »."
+      },
+      node_type: {
+        label: "Type de nœud",
+        help: "Le type du nœud où l’exécution s’est mise en pause, par exemple approbation, écran ou attente. Il détermine qui peut la reprendre : une pause d’approbation ne reprend que par l’approbation. Vide pour une exécution finie, sauf si elle a échoué après sa reprise et peut être restaurée. Vide aussi pour les anciens enregistrements."
+      },
+      status: {
+        label: "Statut",
+        help: "Une exécution « En pause » attend et peut reprendre. « Terminée », « Échec », « Annulée », « Délai dépassé », « Refusée » et « Manquée » désignent des exécutions finies, conservées comme historique. « Refusée » : le flux s’est déroulé normalement et a répondu non. Ce n’est pas un échec ; la raison est dans « Message de refus ». « Manquée » : une exécution planifiée était prévue alors que l’environnement ne tournait pas. Elle est enregistrée après coup et n’est jamais lancée : « Commencée le » est l’heure prévue, « Finie le » celle où elle a été découverte.",
+        options: {
+          running: "En cours",
+          paused: "En pause",
+          completed: "Terminée",
+          failed: "Échec",
+          cancelled: "Annulée",
+          timed_out: "Délai dépassé",
+          refused: "Refusée",
+          missed: "Manquée"
+        }
+      },
+      correlation: {
+        label: "Clé de corrélation",
+        help: "La clé fournie par le nœud en pause, par exemple l’ID de la demande d’approbation."
+      },
+      user_id: {
+        label: "Utilisateur",
+        help: "L’identifiant de l’utilisateur qui a déclenché l’exécution."
+      },
+      trigger_type: {
+        label: "Déclencheur",
+        help: "L’événement qui a déclenché l’exécution, par exemple `record-after-update` (après la modification d’un enregistrement), `schedule` (planification), `api`, `time_relative` (date d’un enregistrement) ou `manual` (à la main). Vide pour les anciens enregistrements, où le déclencheur n’était pas encore noté. Cela ne veut pas dire qu’il n’y en avait pas."
+      },
+      trigger_object: {
+        label: "Objet déclencheur",
+        help: "L’objet de l’enregistrement qui a déclenché l’exécution. Vide quand aucun enregistrement n’est en cause, par exemple pour une planification."
+      },
+      trigger_record_id: {
+        label: "Enregistrement déclencheur",
+        help: "L’ID de l’enregistrement qui a déclenché l’exécution. Permet de remonter à la cause. Vide pour les exécutions sans enregistrement et pour les anciens enregistrements."
+      },
+      trigger_origin: {
+        label: "Origine du déclencheur",
+        help: "`guest` quand un invité est à l’origine de l’exécution : il a envoyé un formulaire public ou écrit un enregistrement par un accès sans connexion. Vide pour toute autre exécution et pour les anciens enregistrements."
+      },
+      variables_json: {
+        label: "Variables",
+        help: "Les valeurs des variables du flux au moment de la pause, en JSON. Parmi les exécutions finies, seules celles qui ont échoué après leur reprise les conservent, pour permettre une restauration. Si elles étaient trop volumineuses pour être stockées, seule une note le signale ici. Elles sont effacées une fois l’exécution restaurée et finie : un champ vide ne veut donc pas dire que l’exécution n’a jamais été en pause."
+      },
+      steps_json: {
+        label: "Étapes",
+        help: "Le journal des étapes, en JSON. Pour une exécution en pause, les étapes exécutées jusqu’ici ; pour une exécution finie, le journal de chaque nœud, de longueur limitée."
+      },
+      context_json: {
+        label: "Contexte",
+        help: "Le contexte dans lequel l’exécution a été déclenchée, en JSON."
+      },
+      screen_json: {
+        label: "Écran",
+        help: "L’écran dont l’exécution attend la saisie, en JSON."
+      },
+      started_at: {
+        label: "Commencée le"
+      },
+      start_time: {
+        label: "Heure de début (temps Unix en ms)",
+        help: "Le début de l’exécution en temps Unix, en millisecondes. Sert à calculer la durée à la reprise."
+      },
+      active_ms: {
+        label: "Temps d’exécution avant la pause (ms)",
+        help: "Pour une exécution en pause, le nombre de millisecondes réellement passées à s’exécuter, sans les pauses précédentes. Sert à calculer le « Temps d’attente » à la reprise. Conservé si l’exécution a échoué après sa reprise, pour permettre une restauration. Vide sinon, et pour les anciens enregistrements."
+      },
+      finished_at: {
+        label: "Finie le",
+        help: "Date de fin de l’exécution. Vide tant qu’elle est en cours ou en pause."
+      },
+      duration_ms: {
+        label: "Durée (ms)",
+        help: "Le temps total d’une exécution finie, du début à la fin."
+      },
+      wait_ms: {
+        label: "Temps d’attente (ms)",
+        help: "La part de la « Durée » passée en pause, par exemple sur un écran, une approbation ou un nœud d’attente, toutes pauses additionnées. « Durée » moins « Temps d’attente » donne le temps d’exécution réel. 0 pour une exécution sans pause. Vide pour les anciens enregistrements, ce qui ne veut pas dire 0."
+      },
+      error: {
+        label: "Erreur",
+        help: "La raison de l’échec, pour que l’auteur du flux puisse corriger le problème."
+      },
+      refusal_message: {
+        label: "Message de refus",
+        help: "Le message d’une exécution « Refusée » : celui du nœud de fin, avec les valeurs des variables à ce moment-là. Vide pour tout autre statut. La raison d’un échec est dans « Erreur »."
+      },
+      selected_count: {
+        label: "Enregistrements lus",
+        help: "Le nombre d’enregistrements lus par les nœuds de données de l’exécution. Vide pour les anciens enregistrements, ce qui ne veut pas dire 0."
+      },
+      acted_count: {
+        label: "Enregistrements traités",
+        help: "Le nombre d’enregistrements créés, modifiés et supprimés, plus les notifications remises. Si des enregistrements ont été lus alors que ce nombre et « Actions non comptables » valent tous deux 0, il y a peut-être un problème. Il se peut aussi que tout ait déjà été traité. Le « Résumé de l’exécution » permet de trancher : si le saut est normal, la recherche dont dépend la condition a été exécutée et a lu des enregistrements ; si la condition est en défaut, elle n’a pas été exécutée ou n’a rien lu."
+      },
+      skipped_count: {
+        label: "Sauts dus à une condition",
+        help: "Le nombre de fois où un nœud n’a pas été exécuté parce qu’une condition n’était pas remplie, compté à chaque itération d’une boucle. Beaucoup de sauts sans aucune écriture : vérifiez d’abord la condition. Le « Résumé de l’exécution » indique quelle liaison a été sautée et combien de fois."
+      },
+      unmeasured_count: {
+        label: "Actions non comptables",
+        help: "Le nombre d’actions dont la plateforme ne peut pas compter l’effet : actions de connecteur, appels HTTP d’écriture restés sans réponse, notifications en attente d’envoi. Au-dessus de 0, « Enregistrements traités » est incomplet et ne doit pas se lire comme 0. Vide pour les anciens enregistrements."
+      },
+      summary_json: {
+        label: "Résumé de l’exécution",
+        help: "Le bilan en JSON : pour chaque nœud, son statut, ses exécutions, ses échecs et les enregistrements lus et traités ; puis les conditions qui ont provoqué des sauts, avec leur nombre, et les totaux de l’exécution. Le nombre d’exécutions de nœud en échec (`failed`) ne figure qu’ici, et une exécution terminée peut en avoir. S’il est absent, il n’a pas été compté ; ce n’est pas 0. Les nombres restent exacts même quand « Étapes » a été abrégé."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    }
+  },
+  sys_flow_dispatch: {
+    label: "Déclenchement de flux",
+    pluralLabel: "Déclenchements de flux",
+    description: "Garde la trace des déclenchements qui ont déjà lancé un flux, pour éviter de l’exécuter deux fois. Un flux lié à la date d’un enregistrement a une ligne par flux, enregistrement et période ; un flux planifié, une ligne par flux et échéance. Une nouvelle recherche, un redémarrage ou une relance manuelle ne relance pas le flux pour une période déjà traitée.",
+    fields: {
+      id: {
+        label: "Clé de déclenchement"
+      },
+      dispatched_at: {
+        label: "Déclenché le",
+        help: "Date à laquelle le déclenchement a été noté, juste avant le lancement du flux."
+      },
+      outcome: {
+        label: "Résultat",
+        help: "Uniquement pour les flux planifiés. « Réussi » : le flux s’est exécuté, et cette période n’est relancée que si on la force. « Échec » : le flux a rencontré une erreur, et une relance l’exécute à nouveau. Un échec ultérieur ne remplace pas « Réussi ». Vide signifie non traité : aucun résultat reçu, ligne antérieure à l’ajout de ce champ, ou flux lié à la date d’un enregistrement, qui n’a jamais de résultat.",
+        options: {
+          succeeded: "Réussi",
+          failed: "Échec"
+        }
+      },
+      settled_at: {
+        label: "Résultat noté le",
+        help: "Date à laquelle le résultat a été noté, juste après le retour du flux lancé. Vide tant que « Résultat » est vide."
+      },
+      created_at: {
+        label: "Créé le"
+      }
+    }
+  },
+  sys_sync_run: {
+    label: "Exécution de synchronisation",
+    pluralLabel: "Exécutions de synchronisation",
+    description: "Une ligne par synchronisation d’un mappage : d’où elle a commencé à lire, ce qu’elle a écrit, comment elle s’est finie, et la position de lecture où commencera la suivante.",
+    fields: {
+      id: {
+        label: "ID de l’exécution"
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "L’organisation dans laquelle la synchronisation a tourné : celle de la tâche qui l’a lancée."
+      },
+      mapping: {
+        label: "Mappage",
+        help: "Le mappage dont la source a été synchronisée, ou dont les lignes ont été purgées. `(no source)` pour une purge des lignes qui ne nomment aucun mappage ; aucun mappage ne peut porter ce nom."
+      },
+      operation: {
+        label: "Opération",
+        help: "« Synchronisation » : les lignes ont été copiées depuis la source. « Purge » : les lignes d’un mappage ont été supprimées définitivement. « Purge sans application » : suppression définitive des lignes au nom d’un mappage qui n’indiquent pas d’application, écrites avant que la plateforme n’enregistre l’application du mappage. « Purge sans mappage » : suppression définitive des lignes qui ne nomment aucun mappage.",
+        options: {
+          pull: "Synchronisation",
+          purge: "Purge",
+          purge_without_package: "Purge sans application",
+          purge_without_source: "Purge sans mappage"
+        }
+      },
+      requested_by: {
+        label: "Demandée par",
+        help: "L’utilisateur qui a demandé la purge ou lancé la synchronisation. Vide pour une synchronisation lancée par sa planification."
+      },
+      mapping_package: {
+        label: "Application du mappage",
+        help: "L’application d’où provient le mappage. Renseignée par la plateforme ; vide pour les mappages créés ici."
+      },
+      target_object: {
+        label: "Objet cible",
+        help: "L’objet dans lequel les lignes ont été écrites. Vide si la synchronisation a été refusée avant la lecture du mappage."
+      },
+      source_kind: {
+        label: "Type de source",
+        help: "La source déclarée par le mappage : « Connecteur » (`connectorSource`) ou « Source de données » (`datasourceSource`). Vide si la synchronisation a été refusée avant la lecture du mappage.",
+        options: {
+          connector: "Connecteur",
+          datasource: "Source de données"
+        }
+      },
+      source: {
+        label: "Source",
+        help: "D’où viennent les lignes : l’objet externe lu dans une source de données, ou l’instance de connecteur."
+      },
+      datasource: {
+        label: "Source de données",
+        help: "La source de données où se trouve l’objet externe. Vide si la source est un connecteur."
+      },
+      read_path: {
+        label: "Mode de lecture",
+        help: "Comment une source de données a été lue. « Intégré » : plage par plage, en entier, avec une pagination par la clé. « Lignes plafonnées » : par un pilote de plugin, dans la limite du plafond de lignes de la plateforme. Vide si la source est un connecteur.",
+        options: {
+          builtin: "Intégré",
+          floored: "Lignes plafonnées"
+        }
+      },
+      job_run_id: {
+        label: "Exécution de tâche",
+        help: "L’exécution de la tâche en arrière-plan qui a lancé cette synchronisation, avec l’ID de l’historique des exécutions de tâches. Vide si aucune exécution de tâche ne l’a lancée, y compris quand une personne a lancé la tâche à la main. Vide aussi si le service qui a exécuté la tâche ne garde pas d’historique."
+      },
+      trigger: {
+        label: "Déclencheur",
+        help: "Pourquoi la synchronisation a commencé. « Planification » : selon la planification de la tâche. « Manuel » : quelqu’un l’a lancée tout de suite. Vide si aucune tâche ne l’a lancée, ou si le service de tâches n’a pas transmis de déclencheur.",
+        options: {
+          schedule: "Planification",
+          manual: "Manuel"
+        }
+      },
+      status: {
+        label: "Statut",
+        help: "« Terminée » : toutes les lignes lues ont été écrites, et aucune ligne refusée auparavant ne reste en attente. « Dégradée » : la synchronisation est allée au bout, mais des lignes ont été refusées à l’écriture (voir « Refusées ») ou des lignes refusées auparavant ne sont toujours pas écrites (voir « Nombre de lignes toujours non écrites »). « Échec » : la synchronisation a été refusée ou s’est arrêtée (voir « Motif de l’échec »).",
+        options: {
+          running: "En cours",
+          completed: "Terminée",
+          degraded: "Dégradée",
+          failed: "Échec"
+        }
+      },
+      started_at: {
+        label: "Commencée le"
+      },
+      ended_at: {
+        label: "Finie le"
+      },
+      read_count: {
+        label: "Lignes lues",
+        help: "Les lignes fournies par la source et transmises pour écriture."
+      },
+      created_count: {
+        label: "Créées"
+      },
+      updated_count: {
+        label: "Mises à jour"
+      },
+      refused_count: {
+        label: "Refusées",
+        help: "Les lignes refusées à l’écriture. Cela porte sur chaque ligne et ne veut pas dire que la synchronisation a été refusée."
+      },
+      purged_count: {
+        label: "Purgées",
+        help: "Le nombre de lignes déjà supprimées par la purge. Vide pour une synchronisation."
+      },
+      left_count: {
+        label: "Non purgées",
+        help: "Les lignes que la purge a laissées, parce que ni elles ni une exécution enregistrée n’indiquent l’application du mappage. Pour les supprimer, purgez les lignes sans application. Vide pour une synchronisation."
+      },
+      marked_deleted_count: {
+        label: "Marquées supprimées",
+        help: "Les lignes que cette synchronisation a marquées comme supprimées à la source (`_sync_deleted_at`) : absentes d’une lecture complète menée à son terme, ou portant la valeur `deletedField` de la source."
+      },
+      cleared_deleted_count: {
+        label: "Marques retirées",
+        help: "Les lignes dont cette synchronisation a retiré la marque de suppression (`_sync_deleted_at`), parce qu’elle les a lues de nouveau et que la source ne les disait pas supprimées."
+      },
+      deletes: {
+        label: "Traitement des suppressions",
+        help: "Ce que la synchronisation a fait des lignes supprimées à la source. `judged` : une lecture complète, menée à son terme, a marqué toutes les lignes non lues. `by deletedField` : une synchronisation incrémentielle a marqué les lignes d’après le champ `deletedField` de la source. `ignored` : les suppressions sont ignorées (`deletePolicy: 'ignore'`). `unjudged, …` : pas de jugement, suivi de la raison pour laquelle une synchronisation complète n’a pas marqué les lignes absentes : `null watermark` (des lignes ont un champ de position vide), `no paging declared` (aucune pagination déclarée) ou `rows refused` (des lignes ont été refusées) ; dans les enregistrements antérieurs à la lecture de toutes les pages par les connecteurs, aussi `pages not followed` (pages suivantes non lues). `unjudged, deletedField not seen` : `deletedField` est déclaré, mais aucune ligne lue ne le contenait, et toutes sont donc considérées comme non supprimées (si une synchronisation complète relève aussi d’une des raisons ci-dessus, c’est cette raison qui est notée). C’est normal pour une source qui n’envoie cette marque que sur les lignes supprimées. Sinon, la source a peut-être retiré le champ, surtout si « Marques retirées » n’est pas à 0. Vide si la synchronisation a échoué, et pour un connecteur dont l’objet cible n’a pas de colonnes de provenance : les suppressions ne sont alors pas jugées."
+      },
+      skipped_null_watermark: {
+        label: "Ignorées (champ de position vide)",
+        help: "Les lignes de la source, dans l’organisation de la tâche, dont le champ de position est vide. Elles n’entrent dans aucune plage de lecture. Comptées pour une source de données ; vide si la source est un connecteur. Avec un pilote de plugin, un nombre supérieur au plafond de lignes est noté comme le plafond plus 1, c’est-à-dire plus que le plafond."
+      },
+      refused_rows: {
+        label: "Lignes refusées",
+        help: "Les 50 premières lignes refusées par cette synchronisation, chacune avec sa clé dans la source, le code du motif et le champ ; le total est dans « Refusées ». La clé est la valeur `upsertKey` de la ligne et peut être une donnée personnelle : seuls les administrateurs la voient. Vide si aucune ligne n’a été refusée."
+      },
+      open_refused_rows: {
+        label: "Lignes toujours non écrites",
+        help: "Les lignes refusées par cette synchronisation ou une précédente et qu’aucune n’a écrites depuis, 200 au plus, chacune avec sa clé dans la source, le code du motif, le champ, ainsi que l’exécution et l’heure du dernier refus ; `more: true` signifie qu’il y en avait d’autres. Conservées seulement sur l’exécution qui détient la position de lecture. Une ligne sort de la liste quand une synchronisation l’écrit, ou quand une synchronisation complète se termine sans la refuser. Pour une ligne supprimée à la source ou sans clé, seule la seconde voie existe. Si une `connectorSource` ne déclare pas de `paging`, une synchronisation complète ne retire que les lignes qu’elle a écrites. Une clé peut être une donnée personnelle : seuls les administrateurs la voient."
+      },
+      open_refused_count: {
+        label: "Nombre de lignes toujours non écrites",
+        help: "Combien de lignes refusées par cette synchronisation ou une précédente n’étaient toujours pas écrites à la fin. 200 peut vouloir dire davantage, et les lignes sans clé comptent une fois par motif. Vide si la synchronisation a échoué."
+      },
+      drift: {
+        label: "Contrôle des champs de la source",
+        help: "Indique si la synchronisation a vérifié que la source a encore tous les champs lus par le mappage. `judged` : ils sont tous là. `unjudged, …` : pas de jugement, suivi de la raison : `incremental pull` (un connecteur n’a lu que les changements, et la source ne déclare pas la structure de sa réponse), `no rows read` (aucune ligne lue) ou `columns not readable` (ni la lecture ni l’examen de la structure par le pilote n’ont permis de le dire). Quand les champs de la source peuvent être vérifiés, celui de `deletedField` l’est aussi. Vide si la synchronisation a échoué ; s’il manque un champ, elle échoue avec le motif `source_column_missing`."
+      },
+      watermark_field: {
+        label: "Champ de position",
+        help: "Le champ dont la position de lecture est une valeur : `datasourceSource.watermark.field`, ou le champ cible où est copié le `watermark` d’un connecteur."
+      },
+      watermark_from: {
+        label: "Lecture à partir de",
+        help: "Où la lecture a commencé : à la position laissée par la dernière exécution qui en a enregistré une. S’il n’y en a pas, une source de données commence à `watermark.start` (toujours, avec `full: true`), et un connecteur lit depuis le début de la source, ce champ restant vide. Une date et heure ISO, une date ISO, un nombre, ou le texte du champ cible d’un connecteur."
+      },
+      watermark_committed: {
+        label: "Position de lecture enregistrée",
+        help: "La position de lecture enregistrée par cette exécution : à la fin de la dernière plage lue ou, pour un connecteur, après la dernière page (là, si la cible est une date, jamais après le début de la lecture). La prochaine synchronisation du même mappage dans cette organisation commence ici, si la source, le champ et la cible sont les mêmes. Vide si aucune position n’a été enregistrée : aucune ligne écrite, synchronisation complète d’un connecteur, ou connecteur arrêté avant la dernière page."
+      },
+      committed_at: {
+        label: "Position enregistrée le",
+        help: "Quand « Position de lecture enregistrée » a été écrite pour la dernière fois. La prochaine synchronisation prend la position de l’exécution qui l’a enregistrée en dernier."
+      },
+      holds_position: {
+        label: "Détient la position de lecture",
+        help: "Oui pour une seule exécution par mappage (application et nom) et par organisation : la prochaine synchronisation part de sa position enregistrée. Le nettoyage des anciennes lignes ne la supprime jamais."
+      },
+      failure_reason: {
+        label: "Motif de l’échec",
+        help: "Pourquoi une exécution en échec s’est arrêtée : le motif du refus de la synchronisation (par exemple `sync_bounds_not_pushed`), `interrupted` si l’arrêt du serveur l’a laissée en cours, ou `failed`."
+      },
+      failure: {
+        label: "Description de l’échec",
+        help: "Ce que la plateforme dit d’une exécution en échec. Jamais le texte d’un pilote distant ou d’un service externe."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
       }
     }
   }

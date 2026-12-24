@@ -84,6 +84,7 @@ import {
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
+import { SyncPullStarter } from './sync-pull-start.js';
 import { SyncPurger } from './sync-purge.js';
 import { SyncLeases } from './sync-lease.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
@@ -666,6 +667,13 @@ function objectqlRegistryOf(ctx: PluginContext): InstalledPackageSource | undefi
  * scheduled flow.
  */
 const DISPATCH_REKEY_HOLD_MS = 120_000;
+
+/**
+ * The slot `@objectstack/objectql`'s `context-timezone.ts` declares
+ * (`CONTEXT_TIMEZONE_SLOT`), named by its `Symbol.for` key: a runtime import of
+ * that package is not one this plugin has.
+ */
+const CONTEXT_TIMEZONE_SLOT = Symbol.for('objectstack.objectql.contextTimezone');
 
 /**
  * [ADR-0150 D8 rows R8, R9, R10 and R11] At `kernel:bootstrapped`, once the
@@ -2046,6 +2054,13 @@ export class AutomationServicePlugin implements Plugin {
         );
     }
 
+    /** [ADR-0153 D7] The pulls of this process that somebody started (`./sync-pull-start.ts`); {@link destroy} ends them. */
+    private readonly syncPullStarter = new SyncPullStarter({
+        pull: (request) => this.pullConnectorSource(request),
+        keepsRuns: () => this.ctx !== undefined && this.syncRunLedgerOf(this.ctx) !== undefined,
+        logger: () => this.ctx?.logger,
+    });
+
     /** [ADR-0153 D4] The purges this process runs (`./sync-purge.ts`); {@link destroy} ends them. */
     private readonly syncPurger = new SyncPurger(() => {
         const ctx = this.ctx;
@@ -2449,7 +2464,10 @@ export class AutomationServicePlugin implements Plugin {
         // `automation` service's contract (`pullConnectorSource`) — the door a
         // job's `pull` run form binds through. Attached before the service is
         // registered, so no caller can resolve the service without it.
-        this.engine.setConnectorPullSource((request) => this.pullConnectorSource(request));
+        this.engine.setConnectorPullSource(
+            (request) => this.pullConnectorSource(request),
+            (request) => this.syncPullStarter.start(request),
+        );
 
         // [ADR-0153 D4] The purge of one mapping's rows, attached beside it.
         this.engine.setSyncPurgeSource((request) => this.syncPurger.start(request));
@@ -2896,6 +2914,17 @@ export class AutomationServicePlugin implements Plugin {
                         throw new Error(`the localization settings${of} could not be read`);
                     }
                     return localization.currency;
+                });
+
+                // [ADR-0053 D-D1 item 16] The zone `today()` reads in a flow's
+                // CEL, through the engine's own step for a context with no zone,
+                // asked as the system for the run's organization and user: the
+                // question a data node's filter is completed by.
+                this.engine.setTimezoneResolver(async ({ tenantId, userId }) => {
+                    const complete = (engineQl as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT];
+                    if (typeof complete !== 'function') return undefined;
+                    const context = { isSystem: true, ...(tenantId ? { tenantId } : {}), ...(userId ? { userId } : {}) };
+                    return (await (complete as (c: object) => Promise<{ timezone?: string }>)(context)).timezone;
                 });
 
                 // #3475 — bridge the lookup expander for record-change flow
@@ -6797,7 +6826,8 @@ export class AutomationServicePlugin implements Plugin {
         this.pendingFlowMutations.clear();
         await this.flowSyncQueue;
         // [ADR-0153 D4] A purge ends after the batch it is in, and its run record says so.
-        await this.syncPurger.stop();
+        // [ADR-0153 D7] A pull somebody started gets the time a scheduled one gets.
+        await Promise.all([this.syncPurger.stop(), this.syncPullStarter.stop()]);
         // [ADR-0153 D7] No run record is judged after shutdown.
         this.interruptedSyncRuns?.stop();
         this.clearDeclarativeRetryTimer();

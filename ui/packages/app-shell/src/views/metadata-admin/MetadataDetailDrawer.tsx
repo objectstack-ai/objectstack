@@ -92,7 +92,7 @@ export function MetadataDetailDrawer({
             <SheetTitle className="font-mono text-base truncate">
               {headerName}
             </SheetTitle>
-            <div className="ml-auto flex items-center gap-1">
+            <div className="ms-auto flex items-center gap-1">
               {isMetadata && (
                 <Button
                   variant="ghost"
@@ -105,7 +105,7 @@ export function MetadataDetailDrawer({
                   }}
                   title="Open in full page"
                 >
-                  <ExternalLink className="h-3.5 w-3.5 mr-1" />
+                  <ExternalLink className="h-3.5 w-3.5 me-1" />
                   Open full page
                 </Button>
               )}

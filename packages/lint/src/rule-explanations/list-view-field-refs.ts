@@ -50,7 +50,7 @@ export const LIST_VIEW_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
 
 export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
   rule: 'list-view-field-dotted',
-  covers: 'which list-view positions refuse a dotted path, and why',
+  covers: 'which list-view positions take a dotted path, and why',
   paragraphs: [
     LIST_VIEW_HEAD_ONLY,
     'Column: a `columns[]` entry may name one field of a related record, `<lookup>.<field>` ' +
@@ -67,7 +67,18 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'fails the whole list on such a column, so an app package that uses it must require this platform ' +
       'version in its `engines`.',
     'Every other position is judged by the verdict of the door its name reaches.',
-    'Filter: the view\'s `filter`, its `userFilters.tabs[].filter` and ' +
+    'Filter, one served form: a key of the view\'s own `filter` may name one field of a related record, ' +
+      '`account.industry`, under the rule of a related column, and the tail may not be a formula field, which ' +
+      'has no stored column. Nor may the related object be closed to the data API: with `enable.apiEnabled: false`, ' +
+      'or an `enable.apiMethods` that lacks `list`, the server refuses the condition and the whole list with it, so ' +
+      'open the object or filter on the bound object itself (not judged when that object is not in this stack). The list sends it as a condition on the related record, never as a dotted name, ' +
+      'so it holds in a board, a gallery, a map or a timeline as in a grid: it chooses records, and nothing ' +
+      'draws it. Still refused where another reader sends the stored filter as it is written: in `userFilters`, ' +
+      'in a `calendar` view (its subscription feed), in a view of `sys_audit_log` (the audit log page), and in a ' +
+      'view that a page of the same stack names, in the `dataSource.view` of a block other than `list-view`, in ' +
+      'a related list\'s `parentDataSource` or in the page\'s `record`. The platform version to require is the ' +
+      'one of a related column.',
+    'Filter, every other dotted key: the view\'s `filter`, its `userFilters.tabs[].filter` and ' +
       '`userFilters.fields` are judged by the head\'s class, through the classifier the door ' +
       'itself uses (`classifyDottedFilterHead`). A relation head stores the related record\'s id, ' +
       'not an embedded document; a virtual head is computed on read, so no driver materialises a ' +
@@ -88,19 +99,27 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'fails those views, but both read the name as a flat key of each fetched row, walking no path, so every ' +
       'card lands in one empty group, and the grid of the same grouping could not walk it either. A name with ' +
       'an empty head (`.name`) names no field and is refused alike.',
-    'Two positions warn. Sort: the server refuses a dotted `sort[].field` (`assertSortFieldsExist`, ' +
+    'Some positions warn. Sort: the server refuses a dotted `sort[].field` (`assertSortFieldsExist`, ' +
       '`400 INVALID_SORT`) on every load of the list. Row colour: the grid reads `rowColor.field` as a flat key ' +
       'of the row, walking no path, so a dotted name colours no row. Name a field of the bound object itself.',
+    'Only a grid draws a field of a related record. Every other layout but a gantt reads the name as a flat key of the row, ' +
+      'so it warns at `kanban.columns`, `gallery.visibleFields` and `tree.fields`, where the card or the cell shows ' +
+      'nothing for it; at `titleField` of a `kanban`, `gallery`, `calendar`, `timeline` or `map` block and at ' +
+      '`tree.labelField`, where the record goes by its own name or by none; and at `gallery.coverField` and ' +
+      '`map.descriptionField`, which stay empty. A `columns[]` entry warns only where no reader can open the view ' +
+      'as a grid: its `type` is another kind and `appearance.allowedVisualizations` does not list `grid`. Show the ' +
+      'field in a grid view, offer a grid in `appearance.allowedVisualizations`, or name the whole lookup.',
     'The ways out: at a column, show the whole lookup column instead; at a filter position, ' +
-      'filter on a column of the bound object itself; at a grouping level whose head is a single-valued ' +
+      'filter on a column of the bound object itself, or use the served form above; at a grouping level whose head is a single-valued ' +
       'relation, group by that relation itself, one group per related record. At any of them, denormalise ' +
       'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
-      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and every ' +
-      'renderer binding. Calendar, timeline, gantt and map views do not read grouping, and a board reads no ' +
-      'level past its first, so those levels are not judged. An unknown `sort` name is `sort-field-unknown`. An error ' +
-      'everywhere but at `sort` and `rowColor`: every other judged position is refused outright by its door, groups every record into one ' +
-      'empty group, or is a column the console cannot request.',
+      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and ' +
+      '`gantt.titleField`. Nor are the bindings that place, colour, group or sum a record (a date, a `colorField`, a ' +
+      '`groupByField`, `kanban.summarizeField`), `hiddenFields` and `fieldOrder`. Calendar, timeline, gantt and map ' +
+      'views do not read grouping, and a board reads no level past its first, so those levels are not judged. An ' +
+      'unknown `sort` name is `sort-field-unknown`. An error everywhere but at the positions named above as ' +
+      'warning: every other judged position is refused outright by its door, groups every record into one empty group, or is a column the console cannot request.',
   ],
 };
 

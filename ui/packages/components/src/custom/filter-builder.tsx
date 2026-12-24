@@ -2288,6 +2288,11 @@ function FilterBuilder({
 
     // For boolean fields
     if (field?.type === "boolean") {
+      const shown = displayScalarValue(condition.value)
+      // A stored value that is no boolean keeps an item of its own, as it was
+      // written, for the reason the option Select above mounts one: the
+      // trigger shows whatever the row holds.
+      const isOutsideBoolean = shown !== "" && shown !== "true" && shown !== "false"
       return (
         <Select
           // The reported repro (objectui#4873). `String(false || "")` is `""`,
@@ -2298,15 +2303,20 @@ function FilterBuilder({
           // placeholder) and "picked False" stay two distinguishable states,
           // which is the part a shorter rewrite would have moved rather than
           // fixed.
-          value={displayScalarValue(condition.value)}
-          onValueChange={(value) =>
-            updateCondition(condition.id, { value: value === "true" })
-          }
+          value={shown}
+          onValueChange={(value) => {
+            if (value === "true" || value === "false") updateCondition(condition.id, { value: value === "true" })
+          }}
         >
           <SelectTrigger className="h-9 text-sm max-sm:h-11">
             <SelectValue placeholder={t('filterBuilder.selectValue')} />
           </SelectTrigger>
           <SelectContent>
+            {isOutsideBoolean && (
+              <SelectItem value={shown} data-testid={`filter-value-outside-options-${condition.field}`}>
+                {shown}
+              </SelectItem>
+            )}
             <SelectItem value="true">{t('filterBuilder.trueLabel')}</SelectItem>
             <SelectItem value="false">{t('filterBuilder.falseLabel')}</SelectItem>
           </SelectContent>

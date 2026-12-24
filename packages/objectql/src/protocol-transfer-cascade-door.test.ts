@@ -161,7 +161,7 @@ async function expectRefused(h: Harness, item: Rec, issues: Array<[string, strin
 
 describe('a save of a cascade Change Owner can never offer is refused (#37397)', () => {
     it('object saves: a parent without Change Owner, and a child that does not serve update', async () => {
-        const h = await hostWith(object('casc_deal'), object('casc_fixed', { ownership: 'none' }));
+        const h = await hostWith(object('casc_deal'), object('casc_fixed', { ownership: 'none', sharingModel: 'public_read' }));
         await expectRefused(h, object('casc_note', {}, { parent: cascadeTo('casc_fixed') }), [
             ['transfer-cascade-parent-without-change-owner', 'objects.casc_note.fields.parent.transferBehavior'],
         ]);
@@ -171,7 +171,7 @@ describe('a save of a cascade Change Owner can never offer is refused (#37397)',
     });
 
     it('extension saves: an extended object that cannot take a cascade, and a parent without Change Owner', async () => {
-        const h = await hostWith(object('casc_deal'), object('casc_fixed', { ownership: 'none' }));
+        const h = await hostWith(object('casc_deal'), object('casc_fixed', { ownership: 'none', sharingModel: 'public_read' }));
         await expectRefused(h, { extend: 'casc_fixed', fields: { parent: cascadeTo('casc_deal') } }, [
             ['transfer-cascade-extension-child-ineligible', 'objectExtensions[0].fields.parent.transferBehavior'],
         ]);
@@ -269,7 +269,7 @@ describe('a save of a cascade Change Owner can never offer is refused (#37397)',
 
         it('on its own object, or left unable to run by a save of the extended object: not judged', async () => {
             const h = await hostWithDependent(object('casc_ext_memo', {}, { parent: cascadeTo('casc_deal') }), extension('cascade'));
-            await save(h, object('casc_note', { ownership: 'org' }));
+            await save(h, object('casc_note', { ownership: 'org', sharingModel: 'public_read' }));
             expect(registered(h, 'casc_note')).toMatchObject({ ownership: 'org', fields: { ext_parent: { transferBehavior: 'cascade' } } });
 
             await save(h, extension('none'), EXT);

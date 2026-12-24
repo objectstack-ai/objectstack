@@ -96,7 +96,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | Field | Description | Capability required |
 |---|---|---|
 | `ctx.input` | Mutable record being inserted/updated/etc. | none |
-| `ctx.previous` | Pre-update record (update events only). | none |
+| `ctx.previous` | The record as it was before the write (update and delete events). | none |
 | `ctx.user` / `ctx.session` | Identity context. | none |
 | `ctx.provenance` | Where the write came from (hook bodies only) — see [Write provenance](#write-provenance--ctxprovenance). Absent on a write with no origin. | none |
 | `ctx.api.object(name).find\|count\|aggregate` | Cross-object reads, scoped to current tenant. | `api.read` |
@@ -314,6 +314,63 @@ Because the existence check is advisory, and every write-side check here is lite
 - **Prefer a flow `update_record` node when the write set is fixed — and for *this* check most of all.** A flow node's writes are structured config: they diff field-by-field, render in the Console designer, and since [#4271](https://github.com/objectstack-ai/objectstack/issues/4271) the field-existence check gates there too — `flow-node-write-unknown-field` is an **error**, not the advisory warning a body gets, because a node's `fields` is a literal map next to a literal `objectName`: there is no parser in between that could have mis-extracted it, so a finding is a certainty rather than a best effort. (The *writability* check now has a hook-side counterpart — see [Writing a `readonly` field](#writing-a-readonly-field) below — but it covers only the `ctx.api` channel.)
 - **Exercise the hook against a real object before shipping** — the mistake surfaces on the first write, identically on every driver.
 
+### Checking names with TypeScript
+
+A function you write as a hook, action or job body can have its object, field and option names checked by `tsc`. Generate the types of your app's objects, and generate them again after a change to an object:
+
+```bash
+os generate types   # writes src/types/objectstack.d.ts
+```
+
+The file adds your objects to the `AppObjects` map of `@objectstack/spec/data`, and the context types read that map. Keep the file inside what your `tsconfig.json` includes.
+
+```ts
+import type { HookContext } from '@objectstack/spec/data';
+import type { ActionContext } from '@objectstack/spec/ui';
+import type { JobContext } from '@objectstack/spec/system';
+
+export async function checkMove(ctx: HookContext<'app_move', 'beforeUpdate'>) {
+  if (ctx.previous.kind === 'issue') ctx.input.quantity = 0;
+}
+
+export async function closeBatch(input: { reason: string }, ctx: ActionContext<'app_batch', { reason: string }>) {
+  await ctx.api.object('app_batch').updateById(ctx.recordId, { note: input.reason });
+}
+
+export async function nightly(ctx: JobContext) {
+  const late = await ctx.api.object('app_batch').find({ where: { expires_on: null } });
+  ctx.log.info(`${late.length} batches have no expiry date`);
+}
+```
+
+- **`HookContext<object, event>`** types `ctx.input`, `ctx.previous` and `ctx.result`. The event defaults to the writes. `HookContext` with no object is the untyped context of an in-process handler.
+- **`ActionContext<object, params>`** types `ctx.record` and `ctx.input`. An action that names no object has no `ctx.record`.
+- **`JobContext`** has no `ctx.input` and no user.
+
+`tsc` then refuses an unknown object name, an unknown field in a `where` or a `fields` list, an unknown field read from a record, an unknown key or a computed field in a write, and a value that is not an option of a select. A field that can be empty reads as `null`, and `findOne` can answer `null`, so `tsc` under `strict` also asks for that check. Without the generated file any object name is accepted and records are untyped, so code compiles as it did before.
+
+**Shared functions.** Take `api: BodyApi`, and an object name as `AppObjectName`:
+
+```ts
+import type { AppObjectName, AppRecord, BodyApi } from '@objectstack/spec/data';
+
+export async function byId<O extends AppObjectName>(api: BodyApi, name: O, ids: string[]) {
+  const rows = await api.object(name as AppObjectName).find({ where: { id: { $in: ids } } });
+  return new Map(rows.map((row) => [row.id, row as AppRecord<O>]));
+}
+```
+
+- **A name you only have as a `string`**, such as one read from a record or a setting: write `api.object(name as AppObjectName)`. Fields that every object has, such as `id`, are then typed. TypeScript cannot check that the object exists.
+- **In a function that is generic over the object**, TypeScript cannot check a literal `where` or row against an object it does not know yet. Write the cast in the example, or take the condition or the row as a parameter typed `AppWhere<O>` or `AppRecordWrite<O>`.
+- **An object of another installed app** is not in the generated file. Add it by hand, in a file of your own that imports something from `@objectstack/spec/data`, with the same `declare module` block the generated file ends with.
+
+**What is not checked:**
+
+- A row built with a spread. TypeScript reports an unknown key only in a literal, so `insert({ ...source, quantty: 1 })` is refused and `insert({ ...source, ...{ quantty: 1 } })` is not. The same holds for a row kept in a variable first.
+- The records of a platform object (`sys_*`). Its name is checked, its fields are not.
+- A field you left out of `fields`. The answer still has the type of the whole record.
+- The rows `aggregate` answers.
+
 ### Signature conventions
 
 | Surface | TS authoring | Sandbox invocation |
@@ -413,6 +470,19 @@ try {
 Nothing else crosses into the VM. That is a deliberate **allowlist**, not an oversight: host errors routinely carry driver state, connection details or whole record payloads, and anything reachable on a rejection is readable by body code.
 
 An error your body lets escape — or re-throws — keeps `code` and `fields` on the way back out too, so an action's HTTP response can carry them (`data.code` / `data.fields`) and a form can highlight the offending input rather than only raising a toast. Errors you construct yourself are treated the same way: set `e.code` before throwing and it reaches the caller.
+
+### Finding the line that failed
+
+When a body fails, its `[BodyRunner]` log line says where. `at` names the body, the line and the column of `body.source`, and, for a failure inside a helper, the lines that called it:
+
+```text
+ERROR [BodyRunner] sandboxed hook threw {"hook":"order_guard","at":"hook 'order_guard' line 12, column 9 (called from line 30, column 3)","sourceLine":"return total * rate;", …}
+```
+
+- **Lines are lines of the body.** The build lifts an inline `handler` out of its file, so they differ from the file's. Under `os dev` and in an app's tests (`NODE_ENV=development`) the line also carries `sourceLine`, the text to search for. A production log has the position alone.
+- **A refusal is logged at `info`.** `os dev` and `bootStack` print from `warn`, so a crash (a wrong name, a `TypeError`) shows at once, and the place of a thrown business error or of a write the platform refused shows with `OS_LOG_LEVEL=info`.
+- **Only the log has it.** API answers, job and automation run records and the message a user reads never carry the position or the text.
+- **Throw an `Error`.** A thrown plain object or string has no position, and neither has a call you `return` without `await`, nor a body stopped at its time limit.
 
 ## L3 — Compiled modules (intentionally disabled)
 

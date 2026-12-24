@@ -618,14 +618,16 @@ describe('#14107 — dotted paths, HEAD-segment resolution', () => {
     expect(key[0].message).toContain('compiles no joins');
   });
 
-  it('outside `columns` hops are still NOT walked — a bad LEAF under a good head is not judged as a leaf', () => {
+  it('outside `columns` and the view\'s own `filter` hops are still NOT walked — a bad LEAF under a good head is not judged as a leaf', () => {
     // `owner` resolves, `duly_person` has no `nope`. Were hops walked, this
     // would be a `field-unknown` on `duly_person`. It is not: the finding is
-    // the #14282 dotted class, which never mentions the leaf at all. A column
-    // is the one exception (#43828): its leaf is judged, in
-    // `validate-list-view-field-refs.related-column-43828.test.ts`.
+    // the #14282 dotted class, which never mentions the leaf at all. Two
+    // positions judge their leaf: a column (#43828) and a key of the view's
+    // own filter (#43834), each in its own `related-*` test file.
     const findings = validateListViewFieldRefs(
-      stackWith(mutate({ filter: [{ field: 'owner.nope', operator: 'equals', value: 'x' }] })),
+      stackWith(mutate({
+        userFilters: { element: 'tabs', tabs: [{ name: 't', filter: [{ field: 'owner.nope', operator: 'equals', value: 'x' }] }] },
+      })),
     );
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
@@ -684,8 +686,9 @@ describe('#14282 — a dotted key the FILTER door refuses, and the ones it serve
     filter: [{ field, operator: 'equals', value: 'x' }],
   });
 
-  it('a relation head is refused — it stores an id, not an embedded document', () => {
-    const findings = validateListViewFieldRefs(stackWith(mutate(filterOn('owner.name'))));
+  it('a condition on a field of the related record is served (#43834), one past a user is refused', () => {
+    expect(validateListViewFieldRefs(stackWith(mutate(filterOn('owner.name'))))).toEqual([]);
+    const findings = validateListViewFieldRefs(stackWith(mutate(filterOn('owner_id.name'))));
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
     expect(findings[0].severity).toBe('error');
@@ -811,16 +814,16 @@ describe('#14282 — the measured exclusions: positions read CLIENT-SIDE', () =>
     expect(findings).toEqual([]);
   });
 
-  it('⛔ renderer bindings reach no door this card measured, so they stay unjudged', () => {
+  it('⛔ a binding that places, colours or groups a record stays unjudged', () => {
     // Very likely still wrong (the gantt scalars read `record[field]` flat),
-    // but "likely wrong" is not a verdict a gate may invent — and the failure
-    // would be the SILENT class, not this loud one. Recorded as a follow-up.
+    // but "likely wrong" is not a verdict a gate may invent. The bindings that
+    // SHOW a field (card lists, titles, the cover) were measured since and warn:
+    // `validate-list-view-field-refs.related-column-43828.test.ts`.
     const findings = validateListViewFieldRefs(
       stackWith(
         mutate({
           kanban: { groupByField: 'owner.name' },
-          calendar: { titleField: 'owner.name', allDayField: 'owner.name' },
-          gallery: { coverField: 'owner.name' },
+          calendar: { allDayField: 'owner.name' },
           // [#18835] The four positions this card adds are in POSITIONS and
           // deliberately NOT in DOTTED_AXIS, which is what "a position added to
           // the surface map does not silently acquire a dotted verdict nobody
@@ -1090,8 +1093,8 @@ describe('[#22161] one-line verdicts — list-view-field-unknown, list-view-fiel
       'columns[0].field "title.x" starts at "title", of type `text`: a dotted column starts at a ' +
         '`lookup` or `master_detail`',
     );
-    expect(only(filterOn('owner.name'))).toBe(
-      'filter key "owner.name" is a dotted path whose head "owner" is a `lookup` field on "duly_task" ' +
+    expect(only(filterOn('owner_id.name'))).toBe(
+      'filter key "owner_id.name" is a dotted path whose head "owner_id" is a `lookup` field on "duly_task" ' +
         "(it stores the related record's id), so no backend serves the path (400 INVALID_FIELD)",
     );
     expect(only(filterOn('score.x'))).toBe(
@@ -1313,7 +1316,7 @@ describe('[#22161] one-line fixes — list-view-field-unknown, list-view-field-d
     expect(onlyHint({ columns: [{ field: 'title.x' }] })).toBe(
       'Show the whole column "title", or denormalise the value onto "duly_task" and name that',
     );
-    expect(onlyHint(filterOn('owner.name'))).toBe(
+    expect(onlyHint(filterOn('owner_id.name'))).toBe(
       'Filter on a column of "duly_task" itself, or denormalise the value onto "duly_task" and name that',
     );
   });

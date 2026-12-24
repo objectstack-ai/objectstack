@@ -68,7 +68,7 @@
  */
 
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
-import { isClosedTrioHandle } from './engine-execute-transactions.js';
+import { isClosedTrioHandle, trioTransactionScopeOf } from './engine-execute-transactions.js';
 
 /** The unit handles the current run was detached from, accumulated across nested detached runs. */
 const detachedHandles = new AsyncLocalStorage<ReadonlySet<unknown>>();
@@ -140,11 +140,20 @@ export interface UnitCommitQueue {
    * `pending`, whose runs nobody awaits; dropped with it on a rollback.
    */
   awaited?: Array<() => Promise<void>>;
+  /**
+   * [#44245] The work that runs inside the unit just before it commits
+   * ({@link OpenUnit.beforeCommit}), in the order it was left. `undefined`
+   * once {@link drainBeforeCommit} has emptied it, or the unit has settled:
+   * the unit takes no more, and {@link openUnitOfWrite} no longer answers it.
+   */
+  beforeCommit?: Array<() => Promise<void>>;
+  /** The one {@link OpenUnit} this unit answers with, made when first asked for. */
+  open?: OpenUnit;
 }
 
 /** A queue for a unit about to open: its owner settles it after the commit or rollback. */
 export function newUnitCommitQueue(): UnitCommitQueue {
-  return { pending: [] };
+  return { pending: [], beforeCommit: [] };
 }
 
 /**
@@ -156,6 +165,7 @@ export function settleUnitCommitQueue(queue: UnitCommitQueue | undefined, commit
   const pending = queue?.pending;
   if (!queue || !pending) return;
   queue.pending = undefined;
+  queue.beforeCommit = undefined;
   if (!committed) queue.awaited = undefined;
   for (const run of pending) {
     // Each run is fire-and-forget and handles its own outcome; one that
@@ -180,6 +190,20 @@ export async function drainAwaitedRuns(queue: UnitCommitQueue | undefined): Prom
   for (const run of awaited) {
     try { await run(); } catch { /* the run's own outcome */ }
   }
+}
+
+/**
+ * [#44245] Run what was left for just before `queue`'s unit commits
+ * ({@link OpenUnit.beforeCommit}), one after another, until none is left: work
+ * that leaves more work is followed by it. The owner awaits this inside the
+ * unit, once its callback has settled and before the driver commits. A throw
+ * is the unit's failure, and the owner rolls back; nothing here runs for a unit
+ * that is rolling back.
+ */
+export async function drainBeforeCommit(queue: UnitCommitQueue | undefined): Promise<void> {
+  if (!queue) return;
+  for (let run = queue.beforeCommit?.shift(); run; run = queue.beforeCommit?.shift()) await run();
+  queue.beforeCommit = undefined;
 }
 
 /**
@@ -216,7 +240,7 @@ export function settleTrioCommitQueue(handle: unknown, committed: boolean): Unit
 }
 
 /** A unit entry as the engine's ambient store and its `openedUnits` map hold it. */
-interface QueuedUnitEntry { transaction?: unknown; commitQueue?: UnitCommitQueue }
+interface QueuedUnitEntry { transaction?: unknown; commitQueue?: UnitCommitQueue; scope?: { driver?: unknown }; savepoint?: boolean }
 
 /**
  * The queue of the unit a run dispatched now is inside, while that unit has
@@ -395,6 +419,71 @@ export function runWhenOpenUnitSettles(
   queue.pending!.push({
     commit: AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, () => settled('committed'))),
     drop: AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, () => settled('rolled-back'))),
+  });
+}
+
+/** [#44245] A unit of work that has yet to commit, as {@link openUnitOfWrite} answers it. */
+export interface OpenUnit {
+  /**
+   * Run `run` inside this unit, after everything else in it and before the
+   * driver commits, in the order it was left. A rollback drops it. A throw
+   * fails the unit, so work whose failure must not cost the save handles it.
+   *
+   * `run` starts in the async context of the unit's owner, with the unit
+   * ambient: an engine call it makes without a transaction handle rides the
+   * unit. Call this in the same turn as {@link openUnitOfWrite}: a unit that
+   * has begun to commit takes no more work, and `beforeCommit` then throws.
+   */
+  beforeCommit(run: () => Promise<void>): void;
+}
+
+/**
+ * [#44245] The unit of work a write to `object` made with `transaction` rides —
+ * the handle a hook context names, or none for the ambient unit — while that
+ * unit can still take work for just before its commit. One unit always answers the same
+ * object, so a caller may key what it holds for the unit on it (weakly: a unit
+ * that rolls back never says so here). For rows about a write that must commit
+ * with it and may be written together, as the audit writer's.
+ *
+ * `undefined` means "write now, where you are":
+ *
+ *  - no unit is open, or it has begun to commit or is over;
+ *  - `object` is on another datasource than the unit's. Only a system ledger may
+ *    be written there from inside a unit, and it runs outside the unit, on its
+ *    own connection (ADR-0119 D1-R3);
+ *  - the write is in a savepoint (`runInSavepoint`). A rollback to it undoes
+ *    this part of the unit alone, so what is written about the part must be
+ *    written in the part, to be undone with it;
+ *  - `transaction` is a handle this engine never opened: it is never told when
+ *    that unit commits.
+ */
+export function openUnitOfWrite(engine: unknown, object: string, transaction?: unknown): OpenUnit | undefined {
+  // Private members, reached as `openTransactionKind` reaches them.
+  const e = engine as {
+    txStore?: Pick<AsyncLocalStorage<QueuedUnitEntry | undefined>, 'getStore'>;
+    openedUnits?: Pick<WeakMap<object, QueuedUnitEntry>, 'get'>;
+    getDriverForObject?: (object: string) => unknown;
+  } | undefined;
+  const ambient = e?.txStore?.getStore();
+  if (ambient?.savepoint) return undefined;
+  let queue = ambient?.transaction != null ? ambient.commitQueue : undefined;
+  let owner = ambient?.scope?.driver;
+  if (transaction != null && transaction !== ambient?.transaction && !isDetachedUnitHandle(transaction)) {
+    const named = typeof transaction === 'object' || typeof transaction === 'function' ? e?.openedUnits?.get(transaction) : undefined;
+    // A closed unit's handle counts as none (`isClosedUnitHandle`): its write rides the ambient unit.
+    if (named ? named.transaction !== undefined : !isClosedTrioHandle(transaction)) {
+      if (named?.savepoint) return undefined;
+      queue = named ? named.commitQueue : trioCommitQueueOf(transaction);
+      owner = (named ? named.scope : trioTransactionScopeOf(transaction))?.driver;
+    }
+  }
+  if (!queue?.beforeCommit || e?.getDriverForObject?.(object) !== owner) return undefined;
+  const unit = queue;
+  return (unit.open ??= {
+    beforeCommit(run) {
+      if (!unit.beforeCommit) throw new Error('This unit of work has begun to commit and takes no more work.');
+      unit.beforeCommit.push(run);
+    },
   });
 }
 

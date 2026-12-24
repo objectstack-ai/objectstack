@@ -9054,6 +9054,128 @@ describe('ApprovalService — who decides on a request is a member of its organi
       const { approve } = await linkFor('u9');
       expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
     });
+
+    /** A stored link to `slot`, whatever may be issued now, on a request waiting on `slot`. */
+    const storedLink = async (slot: string) => {
+      const { id, approve } = await linkFor('u9');
+      const request = engine._tables['sys_approval_request'].find((r) => r.id === id)!;
+      request.pending_approvers = String(request.pending_approvers).replace('u9', slot);
+      for (const token of engine._tables['sys_approval_token'].filter((t) => t.request_id === id)) token.approver_id = slot;
+      return { id, approve };
+    };
+
+    it.each(['platform_admin:*', 'position:desk', 'org_membership_level:owner', 'position:u9@example.com'])(
+      'no link is issued or accepted for a slot that names no person (\'%s\'), memberships kept or not', async (slot) => {
+        const { id, approve } = await storedLink(slot);
+        const tokens = engine._tables['sys_approval_token'].length;
+        for (const members of [engine._tables['sys_member'], []]) {
+          engine._tables['sys_member'] = members;
+          expect(await errorOf(svc.issueActionTokens(id, slot))).toMatch(/^FORBIDDEN: /);
+          expect(await svc.peekActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+          expect(await svc.redeemActionToken(approve)).toEqual({ ok: false, reason: 'not_pending' });
+        }
+        expect(engine._tables['sys_approval_token']).toHaveLength(tokens);
+        expect(engine._tables['sys_approval_request'].find((r) => r.id === id)!.status).toBe('pending');
+        expect(consumed().every((at) => at === null)).toBe(true);
+      });
+
+    it('an e-mail slot names the person holding the address, however it is written; one nobody holds decides only where no memberships are kept', async () => {
+      const held = await storedLink('U9@Example.com');
+      expect(await svc.redeemActionToken(held.approve)).toMatchObject({ ok: true });
+      expect(engine._tables['sys_approval_action'].at(-1)).toMatchObject({ actor_id: 'u9', acted_as: 'U9@Example.com' });
+
+      const unheld = await storedLink('partner@elsewhere.test');
+      expect(await errorOf(svc.issueActionTokens(unheld.id, 'partner@elsewhere.test'))).toMatch(/^FORBIDDEN: /);
+      expect(await svc.redeemActionToken(unheld.approve)).toEqual({ ok: false, reason: 'not_pending' });
+      engine._tables['sys_member'] = [];
+      expect(await svc.issueActionTokens(unheld.id, 'partner@elsewhere.test')).toMatchObject({ approve: expect.any(String) });
+      expect(await svc.redeemActionToken(unheld.approve)).toMatchObject({ ok: true });
+    });
+
+    it.each(['u9', 'u9@example.com'])('a banned person\'s link answers as one to a request that is not there, and is not spent (slot \'%s\')', async (slot) => {
+      const { id, approve } = await linkFor(slot);
+      const account = engine._tables['sys_user'].find((u) => u.id === 'u9')!;
+      for (const memberships of ['kept', 'not kept']) {
+        if (memberships === 'not kept') engine._tables['sys_member'] = [];
+        Object.assign(account, { banned: true, ban_expires: null });
+        expect(await svc.peekActionToken(approve), memberships).toEqual({ ok: false, reason: 'not_pending' });
+        expect(await svc.redeemActionToken(approve), memberships).toEqual({ ok: false, reason: 'not_pending' });
+        expect(await errorOf(svc.issueActionTokens(id, slot)), memberships).toMatch(/^FORBIDDEN: /);
+      }
+      expect(consumed().every((at) => at === null)).toBe(true);
+      // A ban that has run out is no ban, and the same link decides.
+      Object.assign(account, { banned: true, ban_expires: '2020-01-01T00:00:00Z' });
+      expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    });
+
+    it('a ban that cannot be read admits nobody and spends nothing', async () => {
+      const { approve } = await linkFor('u9');
+      const find = engine.find.bind(engine);
+      (engine as any).find = async (object: string, options: any) => {
+        if (object === 'sys_user') throw new Error('directory down');
+        return find(object, options);
+      };
+      await expect(svc.redeemActionToken(approve)).rejects.toThrow('directory down');
+      expect(consumed().every((at) => at === null)).toBe(true);
+    });
+  });
+
+  describe('the notices of a request', () => {
+    let emitted: Array<{ topic: string; audience: string[] }>;
+    beforeEach(() => {
+      emitted = [];
+      svc.attachMessaging({ async emit(input: any) { emitted.push({ topic: input.topic, audience: input.audience }); } } as any);
+    });
+    const remind = async (id: string) => {
+      emitted.length = 0;
+      // Past the reminder's cool-down, which is not what is asked here.
+      engine._tables['sys_approval_action'] = engine._tables['sys_approval_action'].filter((a) => a.action !== 'remind');
+      const { notified } = await svc.remind(id, { actorId: 'u1' } as any, as('u1', ['t1'], 't1'));
+      expect(notified).toBe(emitted.length);
+      return emitted.flatMap((e) => e.audience).sort();
+    };
+    const leave = (...rows: any[]) => {
+      engine._tables['sys_member'] = [...engine._tables['sys_member'].filter((m) => m.user_id !== 'u9'), ...rows];
+    };
+
+    it('an address a user holds is told while that person is a member of the request\'s organization; the slot stays open', async () => {
+      const id = await openOn(['u9@example.com', 'u_new']);
+      expect(await remind(id)).toEqual(['u9@example.com', 'u_new']);
+      for (const elsewhere of [[], [member('u9', 't2')]]) {
+        leave(...elsewhere);
+        expect(await remind(id)).toEqual(['u_new']);
+      }
+      const admin = as('boss', ['t1'], 't1', { posture: 'TENANT_ADMIN', permissions: ['organization_admin'] });
+      expect((await svc.getRequest(id, admin))!.pending_approvers).toEqual(['u9@example.com', 'u_new']);
+    });
+
+    it('an address no user holds is still mailed, and so is every address where no memberships are kept', async () => {
+      const id = await openOn(['u9@example.com']);
+      // Opening keeps no address nobody holds; a slate stored earlier may.
+      engine._tables['sys_approval_request'].find((r) => r.id === id)!.pending_approvers = 'u9@example.com,partner@elsewhere.test';
+      leave();
+      expect(await remind(id)).toEqual(['partner@elsewhere.test']);
+      engine._tables['sys_member'] = [];
+      expect(await remind(id)).toEqual(['partner@elsewhere.test', 'u9@example.com']);
+    });
+
+    it('one directory read for the notice, and none for a notice to people named by id', async () => {
+      const id = await openOn(['u9']);
+      const at = engine._finds.length;
+      expect(await remind(id)).toEqual(['u9']);
+      expect(engine._finds.slice(at).filter((f) => f.object === 'sys_user' && f.options?.where?.email)).toEqual([]);
+    });
+
+    it('a directory that cannot be read sends nothing to an address, says so, and the rest are told', async () => {
+      const id = await openOn(['u9@example.com', 'u_new']);
+      const find = engine.find.bind(engine);
+      (engine as any).find = async (object: string, options: any) => {
+        if (object === 'sys_user' && options?.where?.email) throw new Error('directory down');
+        return find(object, options);
+      };
+      expect(await remind(id)).toEqual(['u_new']);
+      expect(warnings.some((w) => w.includes('e-mail addresses of a notice'))).toBe(true);
+    });
   });
 
   describe('a slate is built from current members', () => {

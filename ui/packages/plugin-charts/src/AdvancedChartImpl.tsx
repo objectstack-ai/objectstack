@@ -84,6 +84,24 @@ const THEME_CHART_PALETTE: string[] = [
  */
 const LEGEND_IN_DRAWN_ORDER = null;
 
+/**
+ * The legend of a chart whose entries are its categories. The legend keys an
+ * entry by its name, and two slices can share one (two customers of one name):
+ * redrawn in another order, an entry with a repeated key is kept as a ghost or
+ * lost. Each repeat gets a key of its own through zero-width spaces, which draw
+ * nothing and are not read out.
+ */
+function PieLegendContent({ payload, ...props }: React.ComponentProps<typeof ChartLegendContent>) {
+  const repeats = new Map<string, number>();
+  const entries = payload?.map((item: { value?: unknown }) => {
+    const name = String(item.value ?? '');
+    const repeat = repeats.get(name) ?? 0;
+    repeats.set(name, repeat + 1);
+    return repeat === 0 ? item : { ...item, value: name + '\u200b'.repeat(repeat) };
+  });
+  return <ChartLegendContent {...props} payload={entries} />;
+}
+
 // Simple color map for Tailwind names (Mock - ideal would be computed styles)
 const TW_COLORS: Record<string, string> = {
   slate: '#64748b',
@@ -485,6 +503,15 @@ const RECHARTS_TICK_SIZE = 6;
  * fill: the font size stays `ChartContainer`'s `text-xs`.
  */
 const AXIS_TICK_STYLE = { fill: 'hsl(var(--muted-foreground))' };
+
+/**
+ * Line and gap colours for the marks whose Recharts default is a literal.
+ * Undeclared, a grid is stroked `#ccc` and a pie or funnel segment `#fff`,
+ * which are the brightest things on a dark theme's card. A segment's stroke
+ * reads as the gap between segments, so it is the surface the chart sits on.
+ */
+const GRID_STROKE = 'hsl(var(--border))';
+const SEGMENT_GAP_STROKE = 'hsl(var(--card))';
 
 /** The axis tick text's font size: `ChartContainer`'s `text-xs`. */
 const AXIS_TICK_FONT_PX = 12;
@@ -2846,6 +2873,7 @@ function AdvancedChartImplInner({
   const gridProps = {
     vertical: xAxisSpec?.showGridLines === true,
     horizontal: showYGrid,
+    stroke: GRID_STROKE,
   };
 
   // Spec `xAxis.position` — which side the category axis sits on, or the side
@@ -3118,6 +3146,7 @@ function AdvancedChartImplInner({
             dataKey={pieDataKey}
             nameKey={xAxisKey || 'name'}
             innerRadius={innerRadius}
+            stroke={SEGMENT_GAP_STROKE}
             strokeWidth={5}
             paddingAngle={2}
             outerRadius="85%"
@@ -3136,7 +3165,7 @@ function AdvancedChartImplInner({
               verticalAlign="bottom"
               wrapperStyle={{ fontSize: isMobile ? '11px' : '12px', paddingTop: '8px' }}
               itemSorter={LEGEND_IN_DRAWN_ORDER}
-              content={<ChartLegendContent nameKey={xAxisKey} className="flex-wrap" />}
+              content={<PieLegendContent nameKey={xAxisKey} className="flex-wrap" />}
             />
           ) : null}
         </PieChart>
@@ -3219,6 +3248,7 @@ function AdvancedChartImplInner({
             dataKey={dataKey}
             data={funnelData}
             nameKey={xAxisKey}
+            stroke={SEGMENT_GAP_STROKE}
             {...animProps}
             {...funnelClickProps}
           >
@@ -3265,8 +3295,8 @@ function AdvancedChartImplInner({
           note={
             cells.omitted.length > 0 ? (
               <>
-                {cells.omitted.map((c) => (
-                  <React.Fragment key={c.label}>{unsizedRowsNote(c.shown, c.total, c.label)}</React.Fragment>
+                {cells.omitted.map((c, index) => (
+                  <React.Fragment key={index}>{unsizedRowsNote(c.shown, c.total, c.label)}</React.Fragment>
                 ))}
               </>
             ) : null
@@ -3350,8 +3380,8 @@ function AdvancedChartImplInner({
           note={
             flows.omitted.length > 0 ? (
               <>
-                {flows.omitted.map((c) => (
-                  <SankeyOmittedRowsNote key={c.label} shown={c.shown} total={c.total} dataKey={c.label} />
+                {flows.omitted.map((c, index) => (
+                  <SankeyOmittedRowsNote key={index} shown={c.shown} total={c.total} dataKey={c.label} />
                 ))}
               </>
             ) : null
@@ -3517,7 +3547,7 @@ function AdvancedChartImplInner({
     return (
       <ChartContainer config={config} className={className} {...containerProps}>
         <RadarChart key={seriesOrderKey} data={data}>
-          <PolarGrid />
+          <PolarGrid stroke={GRID_STROKE} />
           <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
           <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
