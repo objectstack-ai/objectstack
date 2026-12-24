@@ -7685,8 +7685,9 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         const meta = await deps.resolveService(requestContext, 'metadata', envId);
         // [ADR-0150 D4] A stored body names no package, so where a disabled
         // package ships the name on two keys it may be a customization of
-        // either: it declares no route. The registry answered any other
-        // holder's action above, the environment's own included.
+        // either: it declares no route. That refuses the environment's own
+        // action of the name too, on any object, where the registry does not
+        // hold it; one that the registry holds was answered above.
         const declaresRoute = (action: any): boolean => ownsRoute(action) && !disabledPackageShipsOnTwoKeys(ql, actionName);
         if (meta && typeof meta.loadDiagnosed === 'function') {
             const diag: any = await meta.loadDiagnosed('action', actionName);

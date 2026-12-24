@@ -507,16 +507,19 @@ describe('[#43762] a package ships two actions of one name on different objects'
             for (const { name, actions } of LEFT_PAIRS) for (const stored of actions) for (const asked of storedAnswers(script(name, stored))) {
                 for (const { on } of actions) expect(await own(on, asked, name), `${name}: ${stored.on} stored, ${on} asked`).toBeUndefined();
             }
-            // The environment's own action, on an object of neither: read as before.
+            // The environment's own action, on an object of neither: no declaration where the metadata
+            // service alone holds it, and read as before where the registry holds it.
             const ofEnvironment = script(environment, { on: 'base_y', asks: false });
+            for (const asked of storedAnswers(ofEnvironment)) expect(await own('base_y', asked, environment)).toBeUndefined();
             at.engine.registry.registerItem('action', ofEnvironment, 'name');
             for (const asked of storedAnswers(ofEnvironment)) {
                 expect(await own('base_y', asked, environment)).toBe(ofEnvironment.label);
                 for (const { on } of LEFT_PAIRS[0].actions) expect(await own(on, asked, environment), on).toBeUndefined();
             }
             at.engine.registry.unregisterItem('action', environment);
-            // Enabled again, each route reads its own, whatever is stored.
+            // Enabled again, each route reads its own, whatever is stored, and the environment's own action too.
             expect((await http(at, 'PATCH', `/packages/${LEFT}/enable`)).status).toBe(200);
+            for (const asked of storedAnswers(ofEnvironment)) expect(await own('base_y', asked, environment)).toBe(ofEnvironment.label);
             for (const { name, actions } of LEFT_PAIRS) for (const asked of storedAnswers(script(name, { on: NONE, asks: false }, 'stored'))) {
                 for (const { on } of actions) expect(await own(on, asked, name), `${name} on ${on}`).toBe(`${name} on ${on}`);
             }
