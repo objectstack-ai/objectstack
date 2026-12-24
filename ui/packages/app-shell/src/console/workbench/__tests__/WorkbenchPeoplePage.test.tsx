@@ -26,16 +26,20 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   }),
 }));
 
-const viewer = { positions: ['org_member'], isPlatformAdmin: false };
+const viewer = { positions: ['org_member'] };
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAuth: () => ({ user: { id: 'me', name: 'Me', ...viewer }, session: { activeOrganizationId: 'org1' } }),
 }));
 
-const grant = { create: true };
+const grant = { create: true, withheld: [] as string[] };
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  usePermissions: () => ({ isLoaded: true, can: (_object: string, op: string) => op !== 'create' || grant.create }),
+  usePermissions: () => ({
+    isLoaded: true,
+    can: (_object: string, op: string) => op !== 'create' || grant.create,
+    checkField: (_object: string, field: string) => !grant.withheld.includes(field),
+  }),
 }));
 
 const objects = [{ name: 'sys_task', fields: {} }];
@@ -66,11 +70,12 @@ const PEOPLE = [
 /** A small server: it applies the conditions the page varies, so the rows on show follow from what was asked. */
 function serve(people: Array<Record<string, any>> = PEOPLE) {
   find.mockImplementation(async (object: string, p: Record<string, any>) => {
-    if (object === 'sys_member') return { data: [], total: 0 };
+    // Everyone served is a member, none of them external.
+    if (object === 'sys_member') return { data: [], total: JSON.stringify(p.$filter).includes('role') ? 0 : people.length };
     if (object === 'sys_business_unit') {
       return { data: [{ id: 'sales', name: 'Sales' }, { id: 'rd', name: 'Research' }], total: 2 };
     }
-    const conditions = (p.$filter as unknown[]).slice(1) as any[];
+    const conditions = ((p.$filter ?? []) as unknown[]).slice(1) as any[];
     const value = (field: string, op: string) => conditions.find((c) => c[0] === field && c[1] === op)?.[2];
     const units = value('primary_business_unit_id', 'in');
     const rows = people.filter(
@@ -104,7 +109,7 @@ const listed = () =>
 
 beforeEach(() => {
   viewer.positions = ['org_member'];
-  viewer.isPlatformAdmin = false;
+  grant.withheld = [];
   viewport.phone = false;
   grant.create = true;
   find.mockReset();
@@ -163,6 +168,18 @@ describe('finding a colleague', () => {
     fireEvent.change(field, { target: { value: 'ann' } });
     fireEvent.compositionEnd(field);
     await waitFor(() => expect(listed()).toEqual(['ann']));
+  });
+
+  it('works without the fields the reader may not read: no filter or search by them', async () => {
+    grant.withheld = ['email', 'manager_id', 'primary_business_unit_id'];
+    open('?unit=sales&person=zoe&q=o');
+    await waitFor(() => expect(listed()).toEqual(['bob', 'zoe']));
+    await screen.findByTestId('workbench-person-name');
+    expect(screen.queryByTestId('workbench-people-unit-filter')).toBeNull();
+    const conditions = find.mock.calls.filter(([object]) => object === 'sys_user').map(([, p]) => p);
+    for (const p of conditions) {
+      expect(JSON.stringify([p.$filter, p.$searchFields])).not.toMatch(/email|manager_id|primary_business_unit_id/);
+    }
   });
 
   it('cuts to a department picked from the tree', async () => {

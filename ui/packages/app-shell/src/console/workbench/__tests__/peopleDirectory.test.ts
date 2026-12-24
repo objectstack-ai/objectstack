@@ -36,7 +36,7 @@ const UNITS = [
   unit('rd', 'Research', 'hq'),
 ];
 const SCOPE: DirectoryScope = { operator: 'nin', ids: ['customer'] };
-const directory = { scope: SCOPE, units: UNITS };
+const directory = { scope: SCOPE, units: UNITS, withheld: new Set<string>() };
 
 function source(answer: unknown = { data: [], total: 0 }) {
   return { find: vi.fn().mockResolvedValue(answer), aggregate: vi.fn() };
@@ -44,47 +44,58 @@ function source(answer: unknown = { data: [], total: 0 }) {
 /** The one read's parameters. */
 const asked = (s: ReturnType<typeof source>) => s.find.mock.calls[0][1] as Record<string, any>;
 
+/** A server of this many people, holding these memberships of the organization. */
+function membershipServer(servedPeople: number, members: Array<{ user_id: string; role: string }>) {
+  return {
+    find: vi.fn(async (object: string, p: Record<string, any>) => {
+      if (object === 'sys_user') return { data: [{ id: 'x' }], total: servedPeople };
+      const external = (p.$filter ?? []).some((node: unknown[]) => node[1] === 'contains');
+      const rows = external ? members.filter((row) => row.role.includes('external')) : members;
+      return { data: rows.slice(p.$skip ?? 0, (p.$skip ?? 0) + p.$top), total: rows.length };
+    }),
+  };
+}
+
 describe('whom the directory may list', () => {
+  const MEMBERS = [
+    { user_id: 'm1', role: 'owner' },
+    { user_id: 'c1', role: 'external' },
+    { user_id: 'c2', role: 'member, external' },
+    // Not that role: a custom role whose name merely contains the word.
+    { user_id: 'm2', role: 'external_auditor' },
+  ];
+
   it('leaves out the external members of the active organization', async () => {
-    const s = source({
-      data: [
-        { user_id: 'c1', role: 'external' },
-        { user_id: 'c2', role: 'member, external' },
-        // Not that role: a custom role whose name merely contains the word.
-        { user_id: 'm1', role: 'external_auditor' },
-      ],
-      total: 3,
-    });
-    expect(await readDirectoryScope(s, { organizationId: 'org1', servedEveryone: false })).toEqual({
-      operator: 'nin',
-      ids: ['c1', 'c2'],
-    });
-    expect(s.find.mock.calls[0][0]).toBe('sys_member');
-    expect(asked(s).$filter).toEqual(['and', ['organization_id', '=', 'org1'], ['role', 'contains', 'external']]);
+    const s = membershipServer(4, MEMBERS);
+    expect(await readDirectoryScope(s, 'org1')).toEqual({ operator: 'nin', ids: ['c1', 'c2'] });
+    const reads = s.find.mock.calls.filter(([object]) => object === 'sys_member');
+    expect(reads).toHaveLength(2);
+    for (const [, p] of reads) expect(p.$filter).toContainEqual(['organization_id', '=', 'org1']);
   });
 
-  it('keeps only the organization members for a reader who is served every account', async () => {
-    const s = source({ data: [{ user_id: 'm1', role: 'owner' }, { user_id: 'c1', role: 'external' }], total: 2 });
-    expect(await readDirectoryScope(s, { organizationId: 'org1', servedEveryone: true })).toEqual({
+  it('keeps only the organization members for a reader who is served more people than it has', async () => {
+    expect(await readDirectoryScope(membershipServer(5, MEMBERS), 'org1')).toEqual({
       operator: 'in',
-      ids: ['m1'],
+      ids: ['m1', 'm2'],
     });
+  });
+
+  it('lists nobody when the memberships are not served, rather than people it cannot check', async () => {
+    expect(await readDirectoryScope(membershipServer(5, []), 'org1')).toEqual({ operator: 'in', ids: [] });
+  });
+
+  it('takes everyone served as a colleague where there are no organizations', async () => {
+    expect(await readDirectoryScope(membershipServer(5, []), null)).toEqual({ operator: 'nin', ids: [] });
   });
 
   it('reads every page of a long membership', async () => {
     const all = Array.from({ length: 1201 }, (_, i) => ({ user_id: `c${i}`, role: 'external' }));
-    const find = vi.fn(async (_object: string, p: Record<string, any>) => ({
-      data: all.slice(p.$skip, p.$skip + p.$top),
-      total: all.length,
-    }));
-    const scope = await readDirectoryScope({ find }, { organizationId: 'org1', servedEveryone: false });
-    expect(scope.ids).toHaveLength(1201);
-    expect(find).toHaveBeenCalledTimes(3);
+    expect((await readDirectoryScope(membershipServer(1201, all), 'org1')).ids).toHaveLength(1201);
   });
 
   it('rejects when the membership read is refused, so nobody unchecked is listed', async () => {
     const s = { find: vi.fn().mockRejectedValue(new Error('403')) };
-    await expect(readDirectoryScope(s, { organizationId: 'org1', servedEveryone: false })).rejects.toThrow('403');
+    await expect(readDirectoryScope(s, 'org1')).rejects.toThrow('403');
   });
 });
 
@@ -155,6 +166,16 @@ describe('one page of colleagues', () => {
     ]);
   });
 
+  it('never searches a field the reader may not read: the server would refuse the whole read', async () => {
+    const withheld = new Set(['email']);
+    const byName = source();
+    await readPeople(byName, { ...directory, withheld }, { term: 'ann' });
+    expect(asked(byName).$searchFields).toEqual(['name']);
+    const byUnit = source();
+    await readPeople(byUnit, { ...directory, withheld }, { term: 'sales' });
+    expect(JSON.stringify(asked(byUnit).$filter)).not.toContain('email');
+  });
+
   it('cuts to a department with the ones under it, and to a manager', async () => {
     const s = source();
     await readPeople(s, directory, { unitId: 'sales', managerId: 'u9' });
@@ -164,7 +185,7 @@ describe('one page of colleagues', () => {
 
   it('lists nobody when nobody is in scope, rather than everybody', async () => {
     const s = source();
-    await readPeople(s, { units: [], scope: { operator: 'in', ids: [] } }, {});
+    await readPeople(s, { ...directory, units: [], scope: { operator: 'in', ids: [] } }, {});
     expect(asked(s).$filter).toContainEqual(['id', 'in', []]);
   });
 

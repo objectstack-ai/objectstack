@@ -278,7 +278,8 @@ function PeopleDirectory({ directory }: { directory: Directory }) {
   const list = useRef<HTMLDivElement>(null);
   const lastOpened = useRef<string | undefined>(undefined);
   const term = params.get(PEOPLE_SEARCH_PARAM) ?? '';
-  const unitId = params.get(PEOPLE_UNIT_PARAM) ?? undefined;
+  // A department the filter does not know narrows nothing, as the filter says.
+  const unitId = directory.units.find((unit) => unit.id === params.get(PEOPLE_UNIT_PARAM))?.id;
   const personId = params.get(PEOPLE_PERSON_PARAM) ?? undefined;
   const reading = usePeople(directory, { term, unitId });
   const { people, status } = reading;

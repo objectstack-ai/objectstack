@@ -19,10 +19,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@object-ui/auth';
+import { usePermissions } from '@object-ui/permissions';
 import { useDataInvalidation } from '@object-ui/react';
 import { useAdapter } from '../../providers/AdapterProvider.js';
 import { MEMBERSHIP_OBJECT } from '../../views/metadata-admin/organization-members.js';
 import {
+  PERSON_FIELDS,
   PERSON_OBJECT,
   UNIT_OBJECT,
   readDirectoryScope,
@@ -31,18 +33,16 @@ import {
   readUnitCounts,
   readUnits,
   type DirectoryPerson,
-  type DirectoryScope,
   type DirectoryUnit,
+  type PeopleDirectory,
   type PeopleQuery,
   type PeopleSource,
 } from './peopleDirectory.js';
 
 export type ReadStatus = 'loading' | 'ready' | 'error';
 
-export interface Directory {
+export interface Directory extends PeopleDirectory {
   source: PeopleSource;
-  scope: DirectoryScope;
-  units: DirectoryUnit[];
 }
 
 function usePeopleSource(): PeopleSource | null {
@@ -52,14 +52,18 @@ function usePeopleSource(): PeopleSource | null {
 
 /**
  * Whom the directory may list, and the departments; `null` until both answered.
- * Departments a reader may not see are none: the list still draws, without the
- * department filter.
+ * Departments a reader may not see, or may not see people's, are none: the list
+ * still draws, without the department filter.
  */
 export function useDirectory(): { directory: Directory | null; failed: boolean; retry: () => void } {
   const source = usePeopleSource();
   const { user, session } = useAuth();
   const organizationId = session?.activeOrganizationId ?? null;
-  const servedEveryone = user?.isPlatformAdmin === true;
+  const perms = usePermissions();
+  // As one word, so the same answer read again re-reads nothing.
+  const withheldFields = perms.isLoaded
+    ? PERSON_FIELDS.filter((field) => !perms.checkField(PERSON_OBJECT, field, 'read')).join(' ')
+    : '';
   const signedIn = !!user;
   const changed = useDataInvalidation([MEMBERSHIP_OBJECT, UNIT_OBJECT]);
   const [attempt, setAttempt] = useState(0);
@@ -71,17 +75,20 @@ export function useDirectory(): { directory: Directory | null; failed: boolean; 
   useEffect(() => {
     if (!source || !signedIn) return;
     let live = true;
+    const withheld = new Set(withheldFields.split(' '));
     Promise.all([
-      readDirectoryScope(source, { organizationId, servedEveryone }),
-      readUnits(source, organizationId).catch((): DirectoryUnit[] => []),
+      readDirectoryScope(source, organizationId),
+      withheld.has('primary_business_unit_id')
+        ? []
+        : readUnits(source, organizationId).catch((): DirectoryUnit[] => []),
     ]).then(
-      ([scope, units]) => live && setState({ directory: { source, scope, units }, failed: false }),
+      ([scope, units]) => live && setState({ directory: { source, scope, units, withheld }, failed: false }),
       () => live && setState({ directory: null, failed: true }),
     );
     return () => {
       live = false;
     };
-  }, [source, signedIn, organizationId, servedEveryone, changed, attempt]);
+  }, [source, signedIn, organizationId, withheldFields, changed, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { ...state, retry };

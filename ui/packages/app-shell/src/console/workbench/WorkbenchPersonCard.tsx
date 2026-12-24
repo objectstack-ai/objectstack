@@ -221,13 +221,15 @@ function PersonDetails({
           {person.manager ? <PersonLine person={person.manager} onOpen={onOpen} /> : null}
         </Fact>
       </dl>
-      <DirectReports
-        key={person.id}
-        directory={directory}
-        managerId={person.id}
-        unitName={unitName}
-        onOpen={onOpen}
-      />
+      {!directory.withheld.has('manager_id') && (
+        <DirectReports
+          key={person.id}
+          directory={directory}
+          managerId={person.id}
+          unitName={unitName}
+          onOpen={onOpen}
+        />
+      )}
     </>
   );
 }

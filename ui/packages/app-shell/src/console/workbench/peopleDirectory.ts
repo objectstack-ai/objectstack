@@ -21,14 +21,20 @@
  * ({@link readDirectoryScope}):
  *  - most readers are served their organization's people alone, so the page
  *    asks for the external members and leaves them out;
- *  - a platform administrator is served every account of the deployment, so the
- *    page asks for the organization's own members and keeps only them.
+ *  - a platform administrator, or anyone granted every person's record, is
+ *    served accounts from outside the organization too, so the page asks for the
+ *    organization's own members and keeps only them.
+ *
+ * The two counts tell them apart: whoever is served more people than the
+ * organization has members is served outsiders.
  *
  * ## What is asked for
  *
  * {@link PERSON_FIELDS} and nothing else. The phone number is a sign-in
  * identifier, so it is never requested. A field the server withholds from this
- * reader is absent from the row, and the page draws a dash for it.
+ * reader is absent from the row, and the page draws a dash for it. The server
+ * refuses a whole read that searches or filters by such a field, so the page
+ * does neither ({@link PeopleDirectory.withheld}).
  *
  * @module
  */
@@ -99,6 +105,14 @@ type FilterNode = readonly unknown[];
 export interface DirectoryScope {
   operator: 'in' | 'nin';
   ids: readonly string[];
+}
+
+/** What every read of people goes by. */
+export interface PeopleDirectory {
+  scope: DirectoryScope;
+  units: readonly DirectoryUnit[];
+  /** The `sys_user` fields this reader may not read, so may not search or filter by. */
+  withheld: ReadonlySet<string>;
 }
 
 /** What narrows the list: a search term, a department, or whom they report to. */
@@ -193,26 +207,40 @@ function isExternalMember(row: Record<string, unknown>): boolean {
  * read rejects: the page then says it could not load, and never lists people
  * it has not checked.
  */
-export async function readDirectoryScope(
-  source: PeopleSource,
-  opts: { organizationId?: string | null; servedEveryone: boolean },
-): Promise<DirectoryScope> {
-  const filter: FilterNode[] = [];
-  if (opts.organizationId) filter.push(['organization_id', '=', opts.organizationId]);
-  if (!opts.servedEveryone) filter.push(['role', 'contains', MEMBERSHIP_ROLE_EXTERNAL]);
-  const rows = await readAll(
-    source,
-    MEMBERSHIP_OBJECT,
-    {
+export async function readDirectoryScope(source: PeopleSource, organizationId: string | null): Promise<DirectoryScope> {
+  const ofOrganization: FilterNode[] = organizationId ? [['organization_id', '=', organizationId]] : [];
+  const count = async (object: string, filter: FilterNode[]) => {
+    const answer = await source.find(object, {
       ...(filter.length > 0 ? { $filter: ['and', ...filter] } : {}),
-      $select: ['id', 'user_id', 'role'],
-      $orderby: { id: 'asc' },
-    },
-    MEMBERSHIP_PAGE,
-  );
-  const wanted = rows.filter((row) => isExternalMember(row) !== opts.servedEveryone);
-  const ids = new Set(wanted.map((row) => idOf(row.user_id)).filter((id): id is string => !!id));
-  return { operator: opts.servedEveryone ? 'in' : 'nin', ids: [...ids].sort() };
+      $select: ['id'],
+      $top: 1,
+    });
+    return answer?.total ?? rowsOf(answer).length;
+  };
+  const memberships = (filter: FilterNode[]) =>
+    readAll(
+      source,
+      MEMBERSHIP_OBJECT,
+      {
+        ...(filter.length > 0 ? { $filter: ['and', ...filter] } : {}),
+        $select: ['id', 'user_id', 'role'],
+        $orderby: { id: 'asc' },
+      },
+      MEMBERSHIP_PAGE,
+    );
+  const idsOf = (rows: Record<string, unknown>[]) =>
+    [...new Set(rows.map((row) => idOf(row.user_id)).filter((id): id is string => !!id))].sort();
+
+  const [served, members, externals] = await Promise.all([
+    count(PERSON_OBJECT, []),
+    count(MEMBERSHIP_OBJECT, ofOrganization),
+    memberships([...ofOrganization, ['role', 'contains', MEMBERSHIP_ROLE_EXTERNAL]]),
+  ]);
+  // A deployment without organizations has no memberships to go by: everyone served is a colleague.
+  const servedOutsiders = served > members && (!!organizationId || members > 0);
+  if (!servedOutsiders) return { operator: 'nin', ids: idsOf(externals.filter(isExternalMember)) };
+  const all = await memberships(ofOrganization);
+  return { operator: 'in', ids: idsOf(all.filter((row) => !isExternalMember(row))) };
 }
 
 /**
@@ -308,15 +336,19 @@ function scopeFilter(scope: DirectoryScope): FilterNode[] {
  * that is part of a department's name lists that department's people too;
  * search takes no such condition, so those three are then one plain filter.
  */
-function searchOf(term: string, units: readonly DirectoryUnit[]): { filter: FilterNode[]; params: Record<string, unknown> } {
+function searchOf(
+  term: string,
+  { units, withheld }: PeopleDirectory,
+): { filter: FilterNode[]; params: Record<string, unknown> } {
+  const fields = SEARCH_FIELDS.filter((field) => !withheld.has(field));
   const wanted = term.toLowerCase();
   const matched = units.filter((unit) => unit.name.toLowerCase().includes(wanted)).map((unit) => unit.id);
-  if (matched.length === 0) return { filter: [], params: { $search: term, $searchFields: SEARCH_FIELDS } };
+  if (matched.length === 0) return { filter: [], params: { $search: term, $searchFields: fields } };
   return {
     filter: [
       [
         'or',
-        ...SEARCH_FIELDS.map((field) => [field, 'icontains', term]),
+        ...fields.map((field) => [field, 'icontains', term]),
         ['primary_business_unit_id', 'in', unitsUnder(units, matched)],
       ],
     ],
@@ -327,12 +359,12 @@ function searchOf(term: string, units: readonly DirectoryUnit[]): { filter: Filt
 /** One page of the colleagues `query` matches, by name. */
 export async function readPeople(
   source: PeopleSource,
-  directory: { scope: DirectoryScope; units: readonly DirectoryUnit[] },
+  directory: PeopleDirectory,
   query: PeopleQuery,
   skip = 0,
 ): Promise<PeoplePage> {
   const term = query.term?.trim() ?? '';
-  const search = term ? searchOf(term, directory.units) : { filter: [], params: {} };
+  const search = term ? searchOf(term, directory) : { filter: [], params: {} };
   const answer = await source.find(PERSON_OBJECT, {
     $filter: [
       'and',
@@ -373,7 +405,7 @@ export async function readPerson(
 /** How many colleagues each department holds, those of the departments under it included. */
 export async function readUnitCounts(
   source: PeopleSource,
-  directory: { scope: DirectoryScope; units: readonly DirectoryUnit[] },
+  directory: Pick<PeopleDirectory, 'scope' | 'units'>,
 ): Promise<ReadonlyMap<string, number>> {
   const { scope, units } = directory;
   const answer = await source.aggregate?.(PERSON_OBJECT, {
