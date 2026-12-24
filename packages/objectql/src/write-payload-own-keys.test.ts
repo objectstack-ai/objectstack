@@ -14,7 +14,6 @@ function recordingDriver() {
     const updates: Array<Record<string, unknown>> = [];
     const store = new Map<string, Record<string, unknown>>();
     let n = 0;
-    const idOf = (where: any): string | undefined => (typeof where?.id === 'string' ? where.id : where?.id?.$eq);
     const driver: any = {
         name: 'recording', version: '0.0.0', supports: {},
         async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
