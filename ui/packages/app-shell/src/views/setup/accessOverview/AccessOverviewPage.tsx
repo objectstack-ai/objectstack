@@ -381,11 +381,11 @@ function AccessOverview(): React.ReactElement {
     body = (
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full min-w-[640px] text-sm" data-testid="access-overview-table">
-          <thead className="bg-muted/40 text-start text-xs text-muted-foreground">
+          <thead className="bg-muted/40 text-xs text-muted-foreground">
             <tr>
-              <th className="w-[26%] px-3 py-2 font-medium">{c('col.object')}</th>
-              <th className="px-3 py-2 font-medium">{c('col.who')}</th>
-              <th className="w-[26%] px-3 py-2 font-medium">{c('col.default')}</th>
+              <th className="w-[26%] px-3 py-2 text-start font-medium">{c('col.object')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('col.who')}</th>
+              <th className="w-[26%] px-3 py-2 text-start font-medium">{c('col.default')}</th>
             </tr>
           </thead>
           <tbody>
