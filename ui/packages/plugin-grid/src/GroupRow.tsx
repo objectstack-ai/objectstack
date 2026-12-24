@@ -9,7 +9,8 @@
 import React from 'react';
 import { ChevronRight, ChevronDown } from 'lucide-react';
 import { cn } from '@object-ui/components';
-import type { AggregationResult } from './useGroupedData';
+import { aggregationLabelOf, serverSummaryOf, type AggregationResult } from './useGroupedData';
+import { plainFigureLabel, useSummaryTranslation } from './useColumnSummary';
 
 export interface GroupRowProps {
   /** Unique key identifying this group */
@@ -64,7 +65,8 @@ export interface GroupRowProps {
 }
 
 /**
- * One aggregation as its chip reads: the cell's own text when the result
+ * The figure of an aggregation that came with no text of its own, for a host
+ * that draws this row itself: the cell's own text when the result
  * carries one (a date-family `min` / `max`), otherwise the number — whole as
  * is, fractional at two places. No answer, or no finite number, is a dash:
  * ⛔ never `NaN` (objectstack#32119).
@@ -101,6 +103,7 @@ export const GroupRow: React.FC<GroupRowProps> = ({
   depth = 0,
   onToggle,
 }) => {
+  const { t } = useSummaryTranslation();
   const pillClass = labelColorClass
     ? cn('inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium', labelColorClass)
     : 'inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground';
@@ -130,7 +133,7 @@ export const GroupRow: React.FC<GroupRowProps> = ({
           <span className="ms-2 text-xs text-muted-foreground group-aggregations">
             {aggregations.map((agg) => (
               <span key={`${agg.field}-${agg.type}`} className="me-2">
-                {agg.type}: {aggregateText(agg)}
+                {aggregationLabelOf(agg) ?? plainFigureLabel(serverSummaryOf(agg.type) ?? agg.type, aggregateText(agg), t)}
               </span>
             ))}
           </span>
