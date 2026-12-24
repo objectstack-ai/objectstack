@@ -11,7 +11,8 @@
  *  - does it name a column the platform never returns, `internal: true` or a
  *    credential type, on the child or on an object its filter reaches through a
  *    relation, a `{ $field }` comparand and `$and` / `$or` included;
- *  - would the recompute run: `relationshipField` is a reference to the object that
+ *  - would the recompute run: `relationshipField`, or the reference the engine
+ *    finds where it is left out, holds the id of one record of the object that
  *    declares the roll-up, each name is a column of the object it is read on,
  *    the function takes the field's type (`isAggregateCompatibleWithFieldType`),
  *    each operator of the filter is a declared one (`FieldOperatorsSchema`), a
@@ -31,7 +32,7 @@ import {
 } from '@objectstack/spec/data';
 import { relationConditionSites, resolveTenantFieldName } from '@objectstack/core';
 import { declaredColumnSet } from './declared-read-columns.js';
-import { judgeWhereAdmission } from './engine-top-level.js';
+import { declaredMultiValued, judgeWhereAdmission } from './engine-top-level.js';
 import { collectFilterReads } from './internal-field-evaluation-guard.js';
 import { collectCredentialFields, collectInternalReadFields } from './secret-fields.js';
 
@@ -75,6 +76,12 @@ function referencedBy(field: unknown): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The first `lookup` or `master_detail` of `child` to `parent`: the one the engine takes where none is written. */
+function foundRelation(child: unknown, parent: string): string | undefined {
+  return Object.entries(fieldsOf(child))
+    .find(([, field]) => ['lookup', 'master_detail'].includes(field?.type) && referencedBy(field) === parent)?.[0];
 }
 
 /** The columns of `schema` a filter may compare with one another: a driver keeps the tenant column out of it. */
@@ -175,6 +182,14 @@ export function rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: SchemaOf): Ro
     return {
       key: 'relationshipField', object, column: relationshipField, withheld: false,
       reason: `'${relationshipField}' of '${object}' is no reference to '${parent}'`,
+    };
+  }
+  // A list of references is no one parent: the engine would write the parent whose id is the whole list.
+  const via = relationshipField ?? foundRelation(child, parent);
+  if (via !== undefined && declaredMultiValued(fieldsOf(child)[via])) {
+    return {
+      key: 'relationshipField', object, column: via, withheld: false,
+      reason: `'${via}' of '${object}' refers to several records of '${parent}', and a roll-up belongs to one`,
     };
   }
 

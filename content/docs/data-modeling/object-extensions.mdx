@@ -572,7 +572,7 @@ field type, a required field, validation rules, and new labels of the shipped fi
   `400 VALIDATION_ERROR` at that place.
 - A roll-up (`summary`) names no column the platform never returns. One that cannot be computed,
   because its field, a filter key or an operator does not exist or does not fit the field's type,
-  or because its relationship field does not refer to this object, is refused the same way, and
+  or because its relationship field does not refer to one record of this object, is refused the same way, and
   so is one that is `unique`: each write of a child record would fail.
 
 The package's export carries the fields to another environment, with the permission sets and

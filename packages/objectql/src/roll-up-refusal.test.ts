@@ -19,11 +19,20 @@ const objects: Record<string, unknown> = {
       code: { type: 'text', internal: true },
       key: { type: 'secret' },
       host_id: { type: 'user' },
+      host_ids: { type: 'user', multiple: true },
+      person_ids: { type: 'lookup', reference: 'person', multiple: true },
       visit_id: { type: 'lookup', reference: 'visit' },
       place: { type: 'text' },
       cost: { type: 'number' },
       ends_at: { type: 'datetime' },
       long: { type: 'formula', expression: { dialect: 'cel', source: 'record.cost > 5' } },
+    },
+  },
+  party: {
+    name: 'party',
+    fields: {
+      guest_ids: { type: 'lookup', reference: 'person', multiple: true },
+      host_id: { type: 'lookup', reference: 'person' },
     },
   },
 };
@@ -55,6 +64,9 @@ describe('SchemaRegistry.rollUpRefusal', () => {
     ['an ordinary column as the relationship field', { relationshipField: 'place' }, 'relationshipField', 'place'],
     ['the child\'s id as the relationship field', { relationshipField: 'id' }, 'relationshipField', 'id'],
     ['a reference to another object as the relationship field', { relationshipField: 'visit_id' }, 'relationshipField', 'visit_id'],
+    ['a list of people as the relationship field', { parent: 'sys_user', relationshipField: 'host_ids' }, 'relationshipField', 'host_ids'],
+    ['a lookup that takes several as the relationship field', { relationshipField: 'person_ids' }, 'relationshipField', 'person_ids'],
+    ['a list the engine finds where none is written', { object: 'party', relationshipField: undefined }, 'relationshipField', 'guest_ids'],
     ['a function that does not take the field\'s type', { function: 'max', field: 'place' }, 'field', 'place'],
     ['a filter key the child does not have', { filter: { nope: 1 } }, 'filter', 'nope'],
     ['a filter key the related object does not have', { filter: { person_id: { nope: 1 } } }, 'filter', 'nope'],
@@ -73,6 +85,7 @@ describe('SchemaRegistry.rollUpRefusal', () => {
   it.each<[string, Partial<RollUpDeclaration>]>([
     ['a count', {}],
     ['a relationship field the engine finds', { relationshipField: undefined }],
+    ['a written reference beside a list', { object: 'party', relationshipField: 'host_id' }],
     ['a user field, on users', { parent: 'sys_user', relationshipField: 'host_id' }],
     ['the latest of a datetime', { function: 'max', field: 'ends_at' }],
     ['a sum with a filter', { function: 'sum', field: 'cost', filter: { place: 'a', cost: { $gt: 5 } } }],
