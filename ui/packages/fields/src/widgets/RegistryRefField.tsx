@@ -855,7 +855,7 @@ export function PreferenceOptionField({
           <span className={cn('truncate', !current && 'text-muted-foreground')}>
             {current ? (options.find((option) => option.value === current)?.label ?? current) : t('common.select')}
           </span>
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[200px] p-0">
@@ -878,7 +878,7 @@ export function PreferenceOptionField({
                     data-not-configured={option.notConfigured || undefined}
                   >
                     <Check
-                      className={cn('mr-2 h-4 w-4', current === option.value ? 'opacity-100' : 'opacity-0')}
+                      className={cn('me-2 h-4 w-4', current === option.value ? 'opacity-100' : 'opacity-0')}
                     />
                     {option.description ? (
                       <div className="min-w-0">
