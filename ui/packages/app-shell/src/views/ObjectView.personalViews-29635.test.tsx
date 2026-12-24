@@ -37,6 +37,10 @@ import * as React from 'react';
 // inside a function body; paid here, at collection, rather than inside the
 // first case's clocked window (check:test-source-alias).
 import '@objectstack/lint';
+// The page's other dynamic imports, paid here for the same reason.
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 // `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).

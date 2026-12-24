@@ -21,6 +21,12 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
+// The modules under test reach these by dynamic import: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor, screen, within, act, renderHook } from '@testing-library/react';
 import { ListViewSchema } from '@objectstack/spec/ui';
@@ -544,7 +550,7 @@ describe('a new view starts from the open one: its own filter and sort are offer
     fireEvent.click(submit());
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
     expect(onCreate.mock.calls[0][0].includeCurrent).toBe(true);
-    await settle();
+    await waitFor(() => expect(submit()).toBeEnabled());
     fireEvent.click(box);
     fireEvent.click(submit());
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
