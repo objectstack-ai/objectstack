@@ -25,5 +25,6 @@ export function longTextEndRoom(maxLength: number | undefined): string {
   if (digits <= 2) return 'pe-12';
   if (digits === 3) return 'pe-16';
   if (digits === 4) return 'pe-20';
-  return 'pe-24';
+  if (digits === 5) return 'pe-24';
+  return 'pe-28';
 }

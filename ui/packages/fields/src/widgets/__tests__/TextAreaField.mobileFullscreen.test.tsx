@@ -194,6 +194,7 @@ describe('TextAreaField keeps room for what stands at the end of the box (object
     [500, 'pe-16'],
     [5000, 'pe-20'],
     [32000, 'pe-24'],
+    [131072, 'pe-28'],
   ])('with a limit of %i the room clears the character counter too', (maxLength, room) => {
     expect(roomOf({ mobile_fullscreen: true, maxLength })).toContain(room);
   });
