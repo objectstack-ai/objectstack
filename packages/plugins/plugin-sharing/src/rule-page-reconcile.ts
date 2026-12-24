@@ -43,6 +43,14 @@ import { isOneRowAt, rowsByGrant } from './share-grant-row.js';
 
 const GRANT_OBJECT = 'sys_record_share';
 
+/** Whom a rule shares the records it matches with. */
+export interface DesiredRecipients {
+  /** Everyone a rule-wide kind reaches, on every record alike; `null` for a `field` rule, whose rows name their own. */
+  everyone: ReadonlySet<string> | null;
+  /** The recipients of one matched row. */
+  ofRow(row: Record<string, unknown>): ReadonlySet<string>;
+}
+
 /** The service seams the pass runs through. */
 export interface RulePageReconcilePort {
   /** Elevated reads of `sys_record_share`, with no tenant. */
@@ -51,10 +59,8 @@ export interface RulePageReconcilePort {
   records: KeysetReadPort | null;
   /** The `sys_record_share` predicate of the rule's own grants. */
   grantScope: Record<string, unknown>;
-  /** The recipients of a rule-wide kind. Never asked for a `field` rule. */
-  expandRecipient(): Promise<string[]>;
-  /** A `field` rule's recipients, read off one matched row. */
-  recipientsOnRow(row: Record<string, unknown>): string[];
+  /** Asked once, before either walk: an expansion that fails leaves every grant as it is. */
+  desiredGrants(): Promise<DesiredRecipients>;
   /** Create or update one grant (an upsert on record, recipient and rule). */
   grant(recordId: string, recipientId: string): Promise<DeclaredRuleGrantOutcome>;
   revoke(grantId: string): Promise<void>;
@@ -90,14 +96,9 @@ export async function reconcileRuleInPages(
     matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0, skipped: 0,
   };
   const criteria = (rule.criteria ?? {}) as Record<string, unknown>;
-  const fieldRule = rule.recipient_type === 'field';
-  const recordFields = fieldRule ? ['id', rule.recipient_id] : ['id'];
+  const { everyone, ofRow } = await port.desiredGrants();
+  const recordFields = everyone ? ['id'] : ['id', rule.recipient_id];
   let records = port.records;
-
-  // Before either walk: an expansion that fails must leave every grant as it is.
-  const everyone = fieldRule ? null : new Set(await port.expandRecipient());
-  const recipientsOf = (row: Record<string, unknown>): ReadonlySet<string> =>
-    everyone ?? new Set(port.recipientsOnRow(row));
 
   /** The rows of the rule's object `filter` matches, page by page. */
   async function* matching(filter: Record<string, unknown>, atMost?: number): AsyncGenerator<Record<string, unknown>[]> {
@@ -116,7 +117,7 @@ export async function reconcileRuleInPages(
       const reached = new Map<string, ReadonlySet<string>>();
       if (ids.length > 0) {
         for await (const rows of matching({ $and: [criteria, { id: { $in: ids } }] }, ids.length)) {
-          for (const row of rows) reached.set(String(row.id), recipientsOf(row));
+          for (const row of rows) reached.set(String(row.id), ofRow(row));
         }
       }
       const withdrawn = new Set<string>();
@@ -163,9 +164,9 @@ export async function reconcileRuleInPages(
     for await (const page of matching(criteria)) {
       const wanted = page
         .filter((row) => row.id != null && String(row.id) !== '')
-        .map((row) => ({ recordId: String(row.id), recipients: recipientsOf(row) }));
+        .map((row) => ({ recordId: String(row.id), recipients: ofRow(row) }));
       result.matchedRecords += wanted.length;
-      if (fieldRule) for (const { recipients } of wanted) for (const user of recipients) named.add(user);
+      if (!everyone) for (const { recipients } of wanted) for (const user of recipients) named.add(user);
       for (const group of pairGroups(wanted.filter((w) => w.recipients.size > 0), (w) => w.recipients.size)) {
         await writeGroup(group);
       }

@@ -101,8 +101,9 @@ function world(records: Row[], recipients: string[]) {
       grants: port,
       records: port,
       grantScope: SCOPE,
-      expandRecipient: async () => recipients,
-      recipientsOnRow: (row: Row) => (row.owner ? [row.owner] : []),
+      desiredGrants: async () => (r.recipient_type === 'field'
+        ? { everyone: null, ofRow: (row: Row) => new Set<string>(row.owner ? [row.owner] : []) }
+        : { everyone: new Set(recipients), ofRow: () => new Set(recipients) }),
       grant: (record: string, user: string) => grant(record, user, r.access_level),
       revoke,
       criteriaRefused: () => false,
@@ -204,9 +205,8 @@ describe('the stored-rule pass', () => {
     w.store('rec_1', 'usr_old');
     w.store('rec_2', 'usr_old');
     const field = rule({ recipient_type: 'field', recipient_id: 'owner' });
-    const never = async () => { throw new Error('a field rule has no rule-wide expansion'); };
 
-    expect(await w.stored(field, { expandRecipient: never }))
+    expect(await w.stored(field))
       .toMatchObject({ matchedRecords: 3, expandedUsers: 1, grantsCreated: 2, grantsRevoked: 2 });
     expect(w.held()).toEqual(['rec_1:usr_new:read', 'rec_3:usr_new:read']);
   });
@@ -226,7 +226,7 @@ describe('the stored-rule pass', () => {
 
   it('recipients that cannot be read withdraw nothing', async () => {
     const w = standing(3, 2);
-    await expect(w.stored(rule(), { expandRecipient: async () => { throw new Error('no answer'); } })).rejects.toThrow('no answer');
+    await expect(w.stored(rule(), { desiredGrants: async () => { throw new Error('no answer'); } })).rejects.toThrow('no answer');
     expect(w.held()).toHaveLength(6);
   });
 

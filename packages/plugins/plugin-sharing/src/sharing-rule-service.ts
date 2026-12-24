@@ -74,7 +74,7 @@ import {
   type DeclaredRuleReconcileHalf,
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
-import { reconcileRuleInPages } from './rule-page-reconcile.js';
+import { reconcileRuleInPages, type DesiredRecipients } from './rule-page-reconcile.js';
 import { withdrawRetiredRecipientsOfDeclaredRule, type RecipientReach } from './declared-rule-recipient-check.js';
 import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
 
@@ -1659,13 +1659,17 @@ export class SharingRuleService implements ISharingRuleService {
     // `evaluateAllRulesForObject`), the `kernel:bootstrapped` backfill and the
     // REST evaluate endpoint — so a `field` rule is either right here or wrong
     // after every unbounded bulk write and every restart.
+    return this.reconcile(rule, onFailedLedgerRead);
+  }
+
+  /** An active rule's whole pass: grant what it wants, revoke the remainder (`rule-page-reconcile.ts`). */
+  private async reconcile(rule: SharingRuleRow, onFailedLedgerRead?: FailedLedgerReadAnswer): Promise<SharingRuleReconcilePassResult> {
     const context = this.isInertMatchAll(rule) ? null : this.sweepContextOrReport(rule);
     const { skipped, ...counts } = await reconcileRuleInPages({
       grants: this.systemReadPort(),
       records: context && this.readPortIn(context),
       grantScope: ruleGrantScope(rule),
-      expandRecipient: () => this.expandRecipient(rule, { onFailedLedgerRead }),
-      recipientsOnRow: (row) => this.recipientsNamedOnRecord(rule, row),
+      desiredGrants: () => this.desiredGrantsForRule(rule, { onFailedLedgerRead }),
       grant: (recordId, recipientId) => this.grantOrAbsorbOrganizationRefusal(rule, recordId, recipientId),
       revoke: async (grantId) => { await this.sharing.revoke(grantId, SYSTEM_CTX); },
       criteriaRefused: (err, fields) => this.criteriaReadRefused(rule, err, fields),
@@ -2602,6 +2606,20 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
   /**
+   * [#15072] Whom a whole-rule pass wants a grant for on each record it
+   * matches: the one place the rule-wide and the per-record kinds meet. A
+   * rule-wide recipient expands exactly once per rule here; a `field` rule's
+   * are the users each matched row's own column names.
+   */
+  private async desiredGrantsForRule(rule: SharingRuleRow, pass: RuleEvaluationPass): Promise<DesiredRecipients> {
+    if (rule.recipient_type === 'field') {
+      return { everyone: null, ofRow: (row) => new Set(this.recipientsNamedOnRecord(rule, row)) };
+    }
+    const everyone = new Set(await this.expandRecipient(rule, pass));
+    return { everyone, ofRow: () => everyone };
+  }
+
+  /**
    * The RULE-WIDE recipient expansion — "the one switch that decides"
    * (`bu-tree-recompute.ts`), answered once per rule per pass.
    *
@@ -2614,7 +2632,7 @@ export class SharingRuleService implements ISharingRuleService {
    * revoke every grant, and `revokeRuleGrantsForRetiredRecipients` would
    * retire every recipient. The three callers each decide explicitly: a
    * caller with a record in hand goes through {@link expandRecipientForRecord};
-   * the whole-rule pass reads each matched row's own ({@link recipientsNamedOnRecord});
+   * the whole-rule pass reads each matched row's own ({@link desiredGrantsForRule});
    * the recipient-axis revoke declines `field` at its door. Reaching this
    * throw is a programming error, and it is loud so that it stays one.
    */
