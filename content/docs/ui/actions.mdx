@@ -15,7 +15,7 @@ The types you'll actually use:
 
 | `type` | What it does | Server behavior |
 |:---|:---|:---|
-| `script` *(default)* | Run server-side logic | Inline `body`, a [function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic) in `handler`, **or** a handler registered via `target` |
+| `script` *(default)* | Run server-side logic | Inline `body` **or** a handler registered via `target` |
 | `flow` | Launch a flow (e.g. a screen-flow wizard) | `target` names the flow |
 | `url` | Navigate / open a link | `target` is the URL (`${ctx.record.id}` interpolation supported) |
 | `modal` | Open a modal page — client-side only, no server dispatch | `target` names the modal page (to collect input *and* run logic, use `script` + `params`) |
@@ -100,10 +100,6 @@ export const MarkDoneAction = defineAction({
 ```
 
 Body-carrying actions are **registered automatically** at boot.
-
-To share code between actions, or to write it as a typed function in a file of its
-own, name a [function of `logic/`](/docs/automation/hook-bodies#shared-code--a-handler-from-logic)
-in `handler`, with `capabilities` beside it. The build writes the `body` from it.
 
 <Callout type="warn">
   **`ctx.record` is read-only — persist through `ctx.api`.**
