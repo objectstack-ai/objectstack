@@ -283,9 +283,9 @@ await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 
 ```
 
 By id only. Past `min` / `max` it throws, `e.code` `INCREMENT_OUT_OF_BOUNDS`, nothing
-written. On `CONCURRENT_UPDATE` repeat it: uncaught in a hook, it undoes the triggering
-write. Rules and hooks judge the new number. An empty field is refused: declare
-`defaultValue: 0`. MongoDB refuses it (`NOT_IMPLEMENTED`).
+written. On `CONCURRENT_UPDATE` repeat it: uncaught, it fails the hook like any throw. Rules
+and hooks judge the new number. An empty field is refused: declare `defaultValue: 0`.
+MongoDB refuses it (`NOT_IMPLEMENTED`).
 
 ### Capabilities — the complete list
 
@@ -303,7 +303,7 @@ hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`):
 |:-|:-|
 | `api.read` | `ctx.api.object(n).find` / `findOne` / `count` / `aggregate`; also `ctx.title('<lookup field>')`. |
 | `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `delete`; bulk via `multi: true`, above |
-| `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions (remote Turso) runs the callback with none and no warning: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
+| `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions (remote Turso) runs the callback with none, and the body is not told: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
 | `crypto.uuid` | `ctx.crypto.randomUUID()` |
 | `log` | `ctx.log.debug` / `info` / `warn` / `error(msg, data?)` |
 | `email.send` | `ctx.email.send({ to, subject, text })` — mail via the mail service; sender, user and organization are stamped (`BodyMailSendInputSchema`). **Not in a hook body** (refused at parse and at bind): a message cannot be taken back if the hook's write rolls back. Mail on a record change goes through an action, a job or a flow. |
