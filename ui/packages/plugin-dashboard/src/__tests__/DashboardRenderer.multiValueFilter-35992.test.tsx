@@ -329,7 +329,7 @@ describe('DashboardRenderer: a global filter that declares no type (objectstack#
 });
 
 // objectstack#43733: the label in the control shows that the option is offered.
-describe('DashboardRenderer: a declared select with no options (objectstack#43733)', () => {
+describe('DashboardRenderer: a declared select or lookup, with its own options or none (objectstack#43733, #44061)', () => {
   const select = (field: string, defaultValue?: string | boolean, options?: Array<{ value: string; label: string }>) =>
     fixtureDashboard(undefined, {
       globalFilters: [
