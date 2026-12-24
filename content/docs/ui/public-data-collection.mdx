@@ -56,6 +56,8 @@ GET  /api/v1/forms/contact-us          → resolved form + whitelisted schema
 POST /api/v1/forms/contact-us/submit   → INSERT one showcase_inquiry
 ```
 
+When an app that ships an open form is installed on a running server, the install names the form's page to whoever installs it: see [the addresses an installed app opens](/docs/api/declarative-endpoints).
+
 Both endpoints carry a built-in limit for each form and each client address: 20 requests per endpoint in a 60-second window. Past it an endpoint answers `429` in the platform's error envelope, `{ success: false, error: { code: 'RATE_LIMIT_EXCEEDED', message, httpStatus: 429, details: { retryAfterSeconds } } }`, with a `Retry-After` header carrying the same whole seconds. The limit is always on and has no metadata key or setting.
 
 - Only a request for an open form counts, and it counts before the submission is read, so a refused submission spends the budget an accepted one does.

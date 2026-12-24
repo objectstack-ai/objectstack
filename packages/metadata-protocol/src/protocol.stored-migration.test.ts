@@ -556,7 +556,7 @@ describe('migrateStoredMetadata — what it declines to touch, loudly (#4327)', 
     });
 
     it('skips a type with no repository write path rather than rewriting it without history', async () => {
-        // `job` is allowEnvironmentOverlay:false + allowRuntimeCreate:false. The
+        // `queue` is allowEnvironmentOverlay:false + allowRuntimeCreate:false. The
         // skip is what this test pins, and it is unchanged; only its rationale
         // moved. It used to be "`saveMetaItem` would take the legacy raw-engine
         // branch: no history row and a forced `state: 'active'`" — #5086
@@ -564,9 +564,10 @@ describe('migrateStoredMetadata — what it declines to touch, loudly (#4327)', 
         // before persistence, and #5264 deleted the now-unreachable branch. So
         // today the pass declines a write that would be refused anyway, which
         // keeps it a reported `skipped` row instead of `failed` noise. (The
-        // fixture was an `agent` row until ADR-0164 D1 made agents creatable.)
+        // fixture was an `agent` row until ADR-0164 D1 made agents creatable,
+        // then a `job` row until ADR-0153 D11 opened its `pull` form.)
         const { engine, tables } = makeStubEngine([
-            { type: 'job', name: 'legacy_job', metadata: { name: 'legacy_job', label: 'Legacy' } },
+            { type: 'queue', name: 'legacy_queue', metadata: { name: 'legacy_queue', label: 'Legacy' } },
         ]);
         const protocol = new ObjectStackProtocolImplementation(engine);
 

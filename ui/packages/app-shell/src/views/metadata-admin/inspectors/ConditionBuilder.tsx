@@ -215,6 +215,12 @@ function rowLiteralVerdict(r: Row, options: readonly ChoiceOption[] | undefined)
 }
 
 /**
+ * The publish rule that refuses a validation condition comparing an option's
+ * label: the finding a row's own label notice already states.
+ */
+const OPTION_LABEL_REFUSAL = 'validation-condition-option-label';
+
+/**
  * What one catalog field declares about its value (objectui#11894).
  *
  * - A boolean type is a member of the spec's `BOOLEAN_VALUE_TYPES`, read by
@@ -1308,6 +1314,15 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
     onBlockingIssuesChangeRef.current?.(blockingIssues);
   }, [blockingIssues]);
 
+  // objectstack#44267 — a compared label the server refuses is the one its row
+  // already states, in the reader's language and with the fix beside it. When
+  // the rows account for every such refusal, they carry it, marked as a
+  // refusal, and the served sentence is not drawn a second time.
+  const labelRefusals = held.filter((e) => e.code === OPTION_LABEL_REFUSAL).length;
+  const labelRows = rows.filter((r) => rowLiteralVerdict(r, choiceOptions.get(r.subject))?.kind === 'label').length;
+  const rowsStateRefusal = labelRefusals > 0 && labelRefusals === labelRows;
+  const heldBelow = rowsStateRefusal ? held.filter((e) => e.code !== OPTION_LABEL_REFUSAL) : held;
+
   const compiled = compile(rows, join, valueOf, optionsOf);
 
   if (raw) {
@@ -1401,7 +1416,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                       {subjectOptions.map((o) => (
                         <SelectItem key={o.value} value={o.value}>
                           {o.label}
-                          {o.hint && <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
+                          {o.hint && <span className="ms-1.5 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
                         </SelectItem>
                       ))}
                       {r.subject && !subjectOptions.some((o) => o.value === r.subject) && (
@@ -1448,7 +1463,8 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
               </div>
               {/* objectstack#39405 — advisory, never a hold on the save: a
                   condition still matching rows written before an option
-                  change is something an author may mean. */}
+                  change is something an author may mean. Where the publish
+                  refuses the label, the served verdict holds the save. */}
               {verdict && (
                 <OptionLiteralNotice
                   verdict={verdict}
@@ -1457,7 +1473,8 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                     : tFormat('engine.inspector.condition.optionUnknownLiteral', locale, { value: r.value.trim() })}
                   onUseValue={setValue}
                   disabled={disabled}
-                  testId="condition-option-literal-warning"
+                  refused={rowsStateRefusal && verdict.kind === 'label'}
+                  testId={rowsStateRefusal && verdict.kind === 'label' ? 'condition-option-literal-refused' : 'condition-option-literal-warning'}
                 />
               )}
             </div>
@@ -1473,7 +1490,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
           or lookup field. */}
       {!disabled && (
         <Button type="button" variant="outline" size="sm" onClick={() => update([...rows, { subject: '', op: '==', value: '' }])}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> {tLocal('engine.inspector.condition.add')}
+          <Plus className="me-1 h-3.5 w-3.5" /> {tLocal('engine.inspector.condition.add')}
         </Button>
       )}
 
@@ -1482,9 +1499,9 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
       )}
 
       {/* objectstack#27644 — what the publish refuses in this condition, as served. */}
-      {held.length > 0 && (
+      {heldBelow.length > 0 && (
         <ul className="space-y-1" aria-live="polite">
-          {held.map((e, i) => (
+          {heldBelow.map((e, i) => (
             <li key={i} className="flex items-start gap-1.5 text-[11px] text-destructive" data-testid="cel-server-error">
               <AlertCircle className="mt-[1px] h-3 w-3 shrink-0" />
               <span>{e.message}</span>

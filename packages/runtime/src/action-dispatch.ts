@@ -66,6 +66,7 @@ import * as actionExec from './action-execution.js';
 import type { ActionExecutionDeps } from './action-execution.js';
 import { apiActionAttachmentResponse, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { actionDeploymentGateRefusal } from './action-deployment-gate.js';
+import { membershipStartRefusal } from './flow-start-admission.js';
 import { toolRecordConfirmationRefusal, toolRecordOpeningOf } from './tool-record-opening.js';
 import {
     actionInvocationBranch,
@@ -360,6 +361,12 @@ interface Admission {
      * none or its arm is not read (`actionExec.actionSelectionIsRead`).
      */
     selection?: actionExec.ActionSelectionLoad;
+    /**
+     * [#40212] The caller-scope read of the record ids the call's reference
+     * params carry (`actionExec.loadActionParamCallerReads`); absent when the
+     * caller is the system principal.
+     */
+    paramReads?: actionExec.ActionParamReadLoad;
     /** [#33690] The call is handed to the person, never dispatched ({@link ResolvedActionCall.confirmationHandOff}). */
     handOff: boolean;
     /**
@@ -407,6 +414,7 @@ async function subjectVerdictRefusal(
 ): Promise<{ refused: ActionRefusal } | undefined> {
     const { objectName, wiring } = call;
     try {
+        actionExec.refuseUndeliveredActionParams(admission.paramReads, wiring.ec);
         await actionExec.refuseDeniedSubjectBeforeHandOff(deps, requestContext, admission.actionDef, {
             objectName, recordId: subjectRecordIdOf(admission.recordId), subject: admission.subject, ec: wiring.ec, envId: wiring.envId,
             ...(admission.selection !== undefined ? { selection: admission.selection } : {}),
@@ -670,6 +678,15 @@ async function admitResolvedAction(
     const typeError = actionExec.headlessActionTypeError(deps, actionDef, objectName);
     if (typeError) return refuse(posture === 'ai' ? aiDoorNotInvokableRefusal(actionName, actionDef) : { message: typeError, status: 400 });
 
+    // [Maintainer ruling, 2026-12-23] Who starts a flow is a member of an
+    // organization, as at the trigger routes. Asked here, before the target
+    // name is resolved and before any record is read, so a refused caller gets
+    // the one answer whatever flow the action names.
+    if (actionType === 'flow' && !actionExec.isDeclarativeUpdateAction(actionDef)) {
+        const outside = membershipStartRefusal(wiring.ec);
+        if (outside) return refuse({ message: outside.message, status: outside.status, details: { code: outside.code } });
+    }
+
     // A flow action on a kernel with no automation service is a deployment
     // gap, not a business failure. [#15079] `operation` before `type`.
     if (actionType === 'flow' && !actionExec.isDeclarativeUpdateAction(actionDef)
@@ -807,10 +824,38 @@ async function admitResolvedAction(
         ? await actionExec.loadActionSelectionRecords(objectName, selectionIds, (id) =>
             wiring.callData('get', { object: objectName, id }, wiring.driver, wiring.envId, wiring.ec))
         : undefined;
+    // [#40212, ruling 7879706667] …and every record id its reference params
+    // carry, with the same read, in the caller's own scope, on every arm,
+    // unless the param declares `checkAsCaller: false`. The system principal
+    // reads every row anyway, so it is not read.
+    let paramReads: actionExec.ActionParamReadLoad | undefined;
+    if (wiring.ec?.isSystem !== true) {
+        let reads: actionExec.ActionParamCallerRead[];
+        try {
+            reads = await actionExec.actionParamCallerReads(actionDef, actionSchema, objectName, params, async (name) =>
+                actionExec.resolveWriteResponseSchema(deps, requestContext, ql, name, wiring.envId),
+                typeof declaration?.ownerKey === 'string' ? declaration.ownerKey : undefined);
+        } catch (error) {
+            // [#40212 L2 M1/S1] A param value that is no id is a 400; a param
+            // whose object cannot be resolved declines 503. Neither runs unread.
+            const failure = validationFailureDetails(error);
+            if (failure) {
+                const message = (error as Error).message;
+                return refuse({ message: `Invalid action body — ${message}`, status: VALIDATION_FAILED_STATUS, details: failure as unknown as ActionRefusal['details'] });
+            }
+            if (actionExec.isActionParamUnverifiableError(error)) return refuse(refusalOfThrown(error));
+            throw error;
+        }
+        paramReads = await actionExec.loadActionParamCallerReads(
+            reads,
+            (object, id) => wiring.callData('get', { object, id }, wiring.driver, wiring.envId, wiring.ec),
+        );
+    }
     return {
         actionDef, actionType, recordId, params, subject, handOff,
         ...(typeof browserTimeZone === 'string' && browserTimeZone !== '' ? { browserTimeZone } : {}),
         ...(selection !== undefined ? { selection } : {}),
+        ...(paramReads !== undefined ? { paramReads } : {}),
         ...(dispatchPackageId !== undefined ? { dispatchPackageId } : {}),
         ...(attribution.holder !== undefined ? { holder: attribution.holder } : {}),
     };
@@ -831,6 +876,11 @@ async function dispatchAdmittedAction(
     const { actionDef, actionType, recordId, params, subject } = admission;
     const { ec, envId } = wiring;
     try {
+        // [#40212, ruling 7879706667] A reference param naming a record the
+        // caller cannot read runs nothing, on any arm: ahead of the
+        // declarative update, the api forward and every trusted context.
+        actionExec.refuseUndeliveredActionParams(admission.paramReads, ec);
+
         // ── declarative update ── [#15079] FIRST, ahead of the `type` switch
         // and the trusted-mode plumbing below: it has no body to trust, so its
         // write carries the CALLER's identity and nothing else.

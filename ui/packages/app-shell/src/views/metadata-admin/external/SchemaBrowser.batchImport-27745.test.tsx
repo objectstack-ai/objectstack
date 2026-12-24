@@ -17,10 +17,18 @@
  * package, as the server's does, so an import that goes back to it fails here.
  */
 
+import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, act, fireEvent, screen } from '@testing-library/react';
+import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+
+const tenancy = vi.hoisted(() => ({ posture: undefined as string | undefined }));
+vi.mock('../../../hooks/useTenancyPosture.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useTenancyPosture: () => tenancy.posture,
+}));
+
 import { SchemaBrowser } from './SchemaBrowser';
 import { importRemoteTables } from './api';
 
@@ -46,6 +54,8 @@ const objectName = (entitySet: string) => `erp_custom_${entitySet.toLowerCase()}
 interface SavedBody {
   fields: Record<string, unknown>;
   external: { remoteName?: string; writable?: boolean };
+  /** The scope the import stated, as sent (objectstack#44402). */
+  organizationScope?: unknown;
 }
 
 interface Service {
@@ -63,7 +73,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
-function mockService(opts: { refuse?: string } = {}): Service {
+function mockService(opts: { refuse?: string; organizationColumns?: Record<string, string> } = {}): Service {
   const service: Service = { saved: [], drafts: [] };
   const imported = () => new Set(service.saved.map((s) => s.name));
   vi.stubGlobal(
@@ -72,7 +82,8 @@ function mockService(opts: { refuse?: string } = {}): Service {
       const url = typeof input === 'string' ? input : String(input);
       const method = init?.method ?? 'GET';
       if (method === 'GET' && url.endsWith('/api/v1/datasources/erp/external/tables')) {
-        return jsonResponse({ success: true, data: { tables: ENTITY_SETS } });
+        const tables = ENTITY_SETS.map((t) => ({ ...t, organizationColumn: opts.organizationColumns?.[t.name] }));
+        return jsonResponse({ success: true, data: { tables } });
       }
       const door = /\/api\/v1\/datasources\/erp\/external\/tables\/([^/]+)\/(draft|import)$/.exec(url);
       if (method === 'POST' && door) {
@@ -107,8 +118,15 @@ function mockService(opts: { refuse?: string } = {}): Service {
         if (set === opts.refuse) {
           return jsonResponse({ success: false, error: { code: 'PERMISSION_DENIED', message: 'manage_metadata is required' } }, 403);
         }
-        const { writable } = JSON.parse(String(init?.body)) as { writable?: boolean };
-        const body: SavedBody = { fields, external: { remoteName: set, ...(writable ? { writable: true } : {}) } };
+        const { writable, organizationScope } = JSON.parse(String(init?.body)) as {
+          writable?: boolean;
+          organizationScope?: unknown;
+        };
+        const body: SavedBody = {
+          fields,
+          external: { remoteName: set, ...(writable ? { writable: true } : {}) },
+          ...(organizationScope !== undefined ? { organizationScope } : {}),
+        };
         service.saved.push({ name, body });
         return jsonResponse({ success: true, data: { object: { name, definition: { name, ...body }, review } } }, 201);
       }
@@ -128,6 +146,7 @@ function mockService(opts: { refuse?: string } = {}): Service {
 }
 
 afterEach(() => {
+  tenancy.posture = undefined;
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -223,6 +242,18 @@ describe('SchemaBrowser — the datasource page lists the entity sets and import
     expect(service.saved.map((s) => s.name)).toEqual(['erp_custom_categories', 'erp_custom_products', 'erp_custom_order_details']);
   });
 
+  // objectstack#43171 — a table wider than its card scrolls inside it. Clipped,
+  // the last column went with it: Import could not be reached on a phone.
+  it('lets a table wider than its card scroll sideways, so Import is never cut off', async () => {
+    mockService();
+    mount(false);
+    const [importButton] = await screen.findAllByRole('button', { name: 'Import' });
+    const table = screen.getByRole('table');
+    expect(table).toContainElement(importButton!);
+    expect(table.parentElement).toHaveClass('overflow-x-auto', 'rounded', 'border');
+    expect(table.parentElement).not.toHaveClass('overflow-hidden');
+  });
+
   it('offers the write opt-in when the datasource allows writes, off until ticked', async () => {
     const service = mockService();
     mount(true);
@@ -289,5 +320,56 @@ describe('ImportObjectDialog — one table, through the server\'s import door (o
     expect(screen.getByRole('dialog').textContent).toContain('manage_metadata is required (PERMISSION_DENIED)');
     expect(screen.getByText('erp_categories')).toBeTruthy();
     expect(dialogImport().hasAttribute('disabled')).toBe(false);
+  });
+});
+
+describe('whose rows the tables hold, where organizations are kept apart (objectstack#44402)', () => {
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+
+  it('"Import selected" waits for the answer, sends it with every table, and asks again for the next ones', async () => {
+    tenancy.posture = 'isolated';
+    const service = mockService();
+    mount(false);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Products' }));
+    fireEvent.click(checkbox('Select Categories'));
+    expect(button('Import selected (2)').disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('radio', { name: /^Shared/ }));
+    fireEvent.click(button('Import selected (2)'));
+    await screen.findByTestId('schema-browser-batch-results');
+    expect(service.saved.map((s) => [s.name, s.body.organizationScope])).toEqual([
+      ['erp_custom_categories', 'shared'],
+      ['erp_custom_products', 'shared'],
+    ]);
+
+    fireEvent.click(checkbox('Select Order_Details'));
+    expect(button('Import selected (1)').disabled).toBe(true);
+  });
+
+  it('"Shared" names the ticked tables that have their own organization column before anything is sent', async () => {
+    tenancy.posture = 'isolated';
+    const service = mockService({ organizationColumns: { Products: 'OrganizationId', Order_Details: 'OrganizationId' } });
+    mount(false);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Products' }));
+    fireEvent.click(checkbox('Select Categories'));
+    fireEvent.click(screen.getByRole('radio', { name: /^Shared/ }));
+    expect(screen.getByText(/own organization column/).textContent).toContain(': Products (OrganizationId).');
+    expect(service.saved).toEqual([]);
+  });
+
+  it('the import dialog offers the draft\'s remote columns and sends the one picked', async () => {
+    tenancy.posture = 'group';
+    const service = mockService();
+    mount(false);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Import' }))[1]!);
+    fireEvent.click(await screen.findByRole('radio', { name: /^Separate/ }));
+    expect(button('Import as Object').disabled).toBe(true);
+
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
+    const options = await screen.findAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['id', 'category_id']);
+    fireEvent.keyDown(options[1]!, { key: 'Enter' });
+    fireEvent.click(button('Import as Object'));
+    await waitFor(() => expect(service.saved.map((s) => s.body.organizationScope)).toEqual([{ column: 'category_id' }]));
   });
 });

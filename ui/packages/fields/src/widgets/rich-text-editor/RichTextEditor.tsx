@@ -120,6 +120,11 @@ export interface RichTextEditorProps {
   maxLength?: number;
   className?: string;
   /**
+   * The field draws its full-screen button in the top end corner, over the
+   * editor: whatever stands on the first line leaves it room.
+   */
+  cornerButton?: boolean;
+  /**
    * Attributes for the editable element itself: the host's `id`, the
    * `aria-describedby` / `aria-invalid` / `aria-label` wiring. The editable
    * element is the control, so this is where they land.
@@ -284,7 +289,15 @@ export function LinkButton({ editor, active, disabled }: { editor: Editor; activ
   );
 }
 
-function Toolbar({ editor, state }: { editor: Editor; state: ToolbarState }) {
+/**
+ * The formatting row. It wraps where the field is narrower than its buttons
+ * (a phone, a narrow form column), so every button is in sight and the row
+ * never sets the width of the form around it. Where one row fits, its height
+ * is the fixed 2rem.
+ */
+export const TOOLBAR_CLASS = 'flex min-h-8 flex-wrap items-center gap-y-0.5 border-b border-input px-1 py-px sm:gap-x-0.5';
+
+function Toolbar({ editor, state, cornerButton }: { editor: Editor; state: ToolbarState; cornerButton?: boolean }) {
   const { t } = useObjectTranslation();
   const off = !state.editable;
   const run = (command: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => () => {
@@ -294,7 +307,7 @@ function Toolbar({ editor, state }: { editor: Editor; state: ToolbarState }) {
     <div
       role="toolbar"
       aria-label={t('fields.richText.editor.toolbar', { defaultValue: 'Formatting' })}
-      className="flex h-8 items-center gap-0.5 border-b border-input px-1"
+      className={cn(TOOLBAR_CLASS, cornerButton && 'pe-10')}
       data-testid="richtext-toolbar"
     >
       <ToolbarButton label={t('fields.richText.editor.bold', { defaultValue: 'Bold' })} pressed={state.bold} disabled={off} testId="richtext-toolbar-bold" onRun={run((c) => c.toggleBold())}>
@@ -353,7 +366,7 @@ export interface EditorFormat {
   handlePaste(editor: Editor, event: ClipboardEvent): boolean;
   /** Pasted plain text as content of the format's own, or `null` for the editor's plain paste. */
   pastedText?(text: string, editor: Editor): Content | null;
-  toolbar(editor: Editor, state: ToolbarState): React.ReactNode;
+  toolbar(editor: Editor, state: ToolbarState, cornerButton?: boolean): React.ReactNode;
   /** Classes added to the editable element, for nodes only this format's schema has. */
   contentClass?: string;
 }
@@ -370,7 +383,7 @@ const HTML_FORMAT: EditorFormat = {
   // upload path here, so it is dropped rather than inlined.
   handlePaste: (_editor, event) =>
     hasFiles(event.clipboardData) && !event.clipboardData?.getData('text/html') && !event.clipboardData?.getData('text/plain'),
-  toolbar: (editor, state) => <Toolbar editor={editor} state={state} />,
+  toolbar: (editor, state, cornerButton) => <Toolbar editor={editor} state={state} cornerButton={cornerButton} />,
 };
 
 export function FormattedEditor({
@@ -386,6 +399,7 @@ export function FormattedEditor({
   rows,
   maxLength,
   className,
+  cornerButton,
   editableAttributes,
   testId,
   onFocus,
@@ -521,10 +535,15 @@ export function FormattedEditor({
       onFocus={onFocus}
       onBlur={onBlur}
     >
-      {editor && format.toolbar(editor, state)}
-      <div className={cn('relative', fullHeight && 'min-h-0 flex-1 overflow-auto')}>
+      {editor && format.toolbar(editor, state, cornerButton)}
+      {/* Sized from outside only: a long line wraps and a wide table scrolls
+          here, and neither widens the form. */}
+      <div
+        className={cn('relative overflow-x-auto [contain:inline-size]', fullHeight && 'min-h-0 flex-1 overflow-auto')}
+        data-testid="richtext-content"
+      >
         {state.empty && placeholder && (
-          <p aria-hidden="true" className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">
+          <p aria-hidden="true" className="pointer-events-none absolute start-3 top-2 text-sm text-muted-foreground">
             {placeholder}
           </p>
         )}
@@ -549,7 +568,7 @@ export function RichTextEditor(props: RichTextEditorProps) {
   if (mode === 'source') {
     return (
       <div className={cn(props.fullHeight && 'flex h-full flex-col')} data-testid="richtext-source-mode">
-        <p role="note" className="mb-1 text-xs text-muted-foreground" data-testid="richtext-source-notice">
+        <p role="note" className={cn('mb-1 text-xs text-muted-foreground', props.cornerButton && 'pe-10')} data-testid="richtext-source-notice">
           {t('fields.richText.editor.sourceNotice', {
             defaultValue: 'This text has formatting the editor cannot show, so it opens as HTML. Nothing is removed when you save.',
           })}

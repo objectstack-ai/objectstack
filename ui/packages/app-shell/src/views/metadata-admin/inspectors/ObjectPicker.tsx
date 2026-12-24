@@ -525,8 +525,8 @@ export function ObjectPicker({
           disabled={disabled}
           placeholder={placeholder}
           // A machine name is typed or shown in mono; the placeholder and a
-          // label are prose. The chevron's room is reserved on the right.
-          className={cn('h-8 pr-7 text-sm', !restingLabel && shown && 'font-mono')}
+          // label are prose. The chevron's room is reserved at the end.
+          className={cn('h-8 pe-7 text-sm', !restingLabel && shown && 'font-mono')}
           onFocus={() => {
             setFocused(true);
             setText(value);
@@ -554,7 +554,7 @@ export function ObjectPicker({
         <ChevronDown
           aria-hidden
           data-testid="object-picker-chevron"
-          className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute end-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
         />
         {open && catalog.status !== 'error' && (
           <div
@@ -684,7 +684,7 @@ export function ObjectPicker({
                         {entry.draft && (
                           <>
                             {' '}
-                            <span data-draft-marker="" className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                            <span data-draft-marker="" className="ms-auto shrink-0 text-[10px] text-muted-foreground">
                               {t('engine.inspector.draftSuffix', locale)}
                             </span>
                           </>

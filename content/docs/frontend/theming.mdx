@@ -355,7 +355,22 @@ ObjectUI components use **logical CSS properties** (`ms-`, `me-`, `ps-`, `pe-`) 
 <html dir="rtl" lang="ar">
 ```
 
-2. Use Tailwind's RTL modifier for directional overrides:
+2. Mount `TextDirectionProvider` once, right inside `I18nProvider`. The Radix controls (select, tabs, menus, radio group, slider) do not read the `dir` attribute; this hands them the language's direction, and a language change reaches them without a reload:
+
+```tsx
+import { TextDirectionProvider } from '@object-ui/components';
+import { I18nProvider } from '@object-ui/i18n';
+
+export function Root({ children }: { children: React.ReactNode }) {
+  return (
+    <I18nProvider>
+      <TextDirectionProvider>{children}</TextDirectionProvider>
+    </I18nProvider>
+  );
+}
+```
+
+3. Use Tailwind's RTL modifier for directional overrides:
 
 ```tsx
 <div className="ps-4 pe-2 rtl:ps-2 rtl:pe-4">
@@ -363,6 +378,6 @@ ObjectUI components use **logical CSS properties** (`ms-`, `me-`, `ps-`, `pe-`) 
 </div>
 ```
 
-3. Avoid `left` / `right` utilities — prefer `start` / `end` equivalents (`text-start`, `ms-4`, `rounded-s-lg`).
+4. Avoid `left` / `right` utilities — prefer `start` / `end` equivalents (`text-start`, `ms-4`, `rounded-s-lg`).
 
 > **Note:** RTL support requires Tailwind CSS v3.3+ or v4 with logical property utilities enabled.

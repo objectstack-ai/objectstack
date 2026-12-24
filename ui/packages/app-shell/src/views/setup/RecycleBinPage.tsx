@@ -367,11 +367,11 @@ export function RecycleBinSection({
       <>
         <table className="w-full text-sm" data-testid="recycle-bin-entries">
           <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colRecord')}</th>
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colDeletedBy')}</th>
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colDeletedAt')}</th>
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colKeptUntil')}</th>
+            <tr className="border-b text-left rtl:text-right text-xs text-muted-foreground">
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colRecord')}</th>
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colDeletedBy')}</th>
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colDeletedAt')}</th>
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colKeptUntil')}</th>
               <th className="py-2" />
             </tr>
           </thead>
@@ -381,7 +381,7 @@ export function RecycleBinSection({
               const related = entry.recordCount - 1;
               return (
                 <tr key={entry.id} className="border-b last:border-0" data-testid="recycle-bin-entry">
-                  <td className="py-2 pr-3">
+                  <td className="py-2 pe-3">
                     <span className="block font-medium">{name}</span>
                     {related > 0 && (
                       <span className="block text-xs text-muted-foreground">
@@ -389,10 +389,10 @@ export function RecycleBinSection({
                       </span>
                     )}
                   </td>
-                  <td className="py-2 pr-3">{entry.deletedBy ? (people[entry.deletedBy] ?? entry.deletedBy) : '—'}</td>
-                  <td className="py-2 pr-3 whitespace-nowrap">{when(entry.deletedAt)}</td>
-                  <td className="py-2 pr-3 whitespace-nowrap">{day(entry.purgeAfter)}</td>
-                  <td className="py-2 text-right">
+                  <td className="py-2 pe-3">{entry.deletedBy ? (people[entry.deletedBy] ?? entry.deletedBy) : '—'}</td>
+                  <td className="py-2 pe-3 whitespace-nowrap">{when(entry.deletedAt)}</td>
+                  <td className="py-2 pe-3 whitespace-nowrap">{day(entry.purgeAfter)}</td>
+                  <td className="py-2 text-end">
                     {restore && (
                       <Button
                         variant="outline"
@@ -418,7 +418,7 @@ export function RecycleBinSection({
         {read.hasMore && (
           <div className="pt-3">
             <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
-              {loadingMore && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+              {loadingMore && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
               {t('recycleBin.page.loadMore')}
             </Button>
           </div>
@@ -621,12 +621,12 @@ export function RecycleBinOverview({
       <>
         <table className="w-full text-sm" data-testid="recycle-bin-overview-entries">
           <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colRecord')}</th>
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colObject')}</th>
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colDeletedBy')}</th>
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colDeletedAt')}</th>
-              <th className="py-2 pr-3 font-medium">{t('recycleBin.page.colKeptUntil')}</th>
+            <tr className="border-b text-left rtl:text-right text-xs text-muted-foreground">
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colRecord')}</th>
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colObject')}</th>
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colDeletedBy')}</th>
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colDeletedAt')}</th>
+              <th className="py-2 pe-3 font-medium">{t('recycleBin.page.colKeptUntil')}</th>
               <th className="py-2" />
             </tr>
           </thead>
@@ -641,7 +641,7 @@ export function RecycleBinOverview({
               );
               return (
                 <tr key={entry.id} className="border-b last:border-0" data-testid="recycle-bin-overview-entry">
-                  <td className="py-2 pr-3">
+                  <td className="py-2 pe-3">
                     <span className="block font-medium">{name}</span>
                     {related > 0 && (
                       <span className="block text-xs text-muted-foreground">
@@ -649,11 +649,11 @@ export function RecycleBinOverview({
                       </span>
                     )}
                   </td>
-                  <td className="py-2 pr-3">{labelOf(entry.object)}</td>
-                  <td className="py-2 pr-3">{entry.deletedBy ? (people[entry.deletedBy] ?? entry.deletedBy) : '—'}</td>
-                  <td className="py-2 pr-3 whitespace-nowrap">{when(entry.deletedAt)}</td>
-                  <td className="py-2 pr-3 whitespace-nowrap">{day(entry.purgeAfter)}</td>
-                  <td className="py-2 text-right">
+                  <td className="py-2 pe-3">{labelOf(entry.object)}</td>
+                  <td className="py-2 pe-3">{entry.deletedBy ? (people[entry.deletedBy] ?? entry.deletedBy) : '—'}</td>
+                  <td className="py-2 pe-3 whitespace-nowrap">{when(entry.deletedAt)}</td>
+                  <td className="py-2 pe-3 whitespace-nowrap">{day(entry.purgeAfter)}</td>
+                  <td className="py-2 text-end">
                     {canRestore && (
                       <Button
                         variant="outline"
@@ -679,7 +679,7 @@ export function RecycleBinOverview({
         {read.hasMore && (
           <div className="pt-3">
             <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
-              {loadingMore && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+              {loadingMore && <Loader2 className="me-1 h-3.5 w-3.5 animate-spin" />}
               {t('recycleBin.page.loadMore')}
             </Button>
           </div>

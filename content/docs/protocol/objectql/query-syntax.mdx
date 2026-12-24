@@ -676,9 +676,14 @@ const inYear: FilterCondition = {
 // (`2024-01-15T00:00:00.000Z`), so this is an exact-instant match, not "that day"
 const atMidnight: FilterCondition = { created_at: '2024-01-15' };
 
-// A whole UTC day on a `datetime` needs a half-open range
+// A whole day of the organization's time zone on a `datetime`
 const duringDay: FilterCondition = {
-  created_at: { $gte: '2024-01-15', $lt: '2024-01-16' },
+  created_at: { $gte: '2024-01-15', $lte: '2024-01-15' },
+};
+
+// A whole UTC day is written with instants
+const duringUtcDay: FilterCondition = {
+  created_at: { $gte: '2024-01-15T00:00:00Z', $lt: '2024-01-16T00:00:00Z' },
 };
 
 // `time` field — `'09:00'` is completed to `'09:00:00'`
@@ -688,21 +693,25 @@ const businessHours: FilterCondition = {
 ```
 
 A bare `YYYY-MM-DD` bound is a **calendar day**. As a lower bound (`$gte`) it
-means the start of that day (midnight UTC); as an upper bound (`$lte`, or the
-max of a `$between`) it covers the **whole** day. On a `date` column that is
-plain comparison, so the `$between` above includes Dec 31. On a `datetime`
-column it is the shared filter lowering (`lowerFilterCondition` from
-`@objectstack/spec/data`, ADR-0053 D-D1 as amended): the engine's filter seams
-(`where`, and on `aggregate` the per-aggregation `filter` and `having`) and the
-RLS compile seam rewrite a bare-day upper bound on a `datetime` column
-half-open (`$lt` the next day) before any driver or in-memory evaluator sees the
-filter, and a seam that cannot read the declared types applies that rewrite to
-every column. A filter handed directly to a driver past those seams —
-`SqlDriver` or a driver built on it (`SqliteWasmDriver`, `TursoDriver`),
-`InMemoryDriver` or `MongoDBDriver` — or to `applyInMemoryAggregation` is
-compared as written: a bare-day `$lte` on a `datetime` column compares against
-that day's midnight. A full ISO timestamp keeps exact-instant semantics on every
-operator.
+means the start of that day; as an upper bound (`$lte`, or the max of a
+`$between`) it covers the **whole** day. On a `date` column that is plain
+comparison, so the `$between` above includes Dec 31. On a `datetime` column the
+day is the one in the organization's time zone (its `localization` setting,
+else the deployment's default), from the day's first instant there; an
+`aggregate` that names its own `timezone` reads the day in that one. Where the
+zone is UTC, and for an anonymous request, it is the UTC day. This is the
+shared filter lowering (`lowerFilterCondition` from `@objectstack/spec/data`,
+ADR-0053 D-D1 as amended): the engine's filter seams (`where`, and on
+`aggregate` the per-aggregation `filter` and `having`) and the RLS compile seam
+rewrite a bare-day bound on a `datetime` column to an instant where the zone is
+not UTC, and an upper bound half-open (`$lt` the next day), before any driver
+or in-memory evaluator sees the filter, and a seam that cannot read the
+declared types applies only the half-open rewrite, to every column, and no time
+zone. A filter handed directly to a driver past those seams — `SqlDriver` or a
+driver built on it (`SqliteWasmDriver`, `TursoDriver`), `InMemoryDriver` or
+`MongoDBDriver` — or to `applyInMemoryAggregation` is compared as written: a
+bare-day `$lte` on a `datetime` column compares against that day's midnight
+UTC. A full ISO timestamp keeps exact-instant semantics on every operator.
 
 Ordering filters on a `datetime` column (`$gt`, `$gte`, `$lt`, `$lte`,
 `$between`) compare at the **millisecond a read presents**, on every dialect, so
@@ -919,13 +928,54 @@ const query: QueryAST = {
 const query: QueryAST = {
   object: 'opportunity',
   orderBy: [
-    { field: 'priority', order: 'desc' },
+    { field: 'amount', order: 'desc' },
     { field: 'created_at', order: 'asc' },
   ],
 };
 
-// SQL: ORDER BY priority DESC, created_at ASC
+// SQL: ORDER BY amount DESC, created_at ASC
 ```
+
+### Option Fields
+
+A `select` or `radio` field holding one value sorts by the position of its option in the
+declared list (its own `options`, or the shared picklist it names), not by the stored
+code:
+
+```typescript
+// priority options, as declared: low, normal, high
+const query: QueryAST = {
+  object: 'ticket',
+  orderBy: [{ field: 'priority', order: 'desc' }],
+};
+
+// high, normal, low, then codes no option lists, then empty values
+```
+
+`desc` reverses the listed options only: codes no option lists, then empty values, are
+last in both directions, on every built-in driver. A datasource served by a plugin driver
+follows the same order with `schemaMode: 'external'`. The database orders by a computed
+position, so an index on the field does not serve the sort.
+
+`$gt`, `$lt` and `$between` still compare the stored code. Page such a sort by `limit` and
+`offset`, not by a [keyset](#keyset-pagination).
+
+### Empty Values
+
+A record with no value in the sorted field is still returned. For an
+[option field](#option-fields) it is last. For any other field, where it lands
+is the database's own rule, and the databases differ:
+
+| Database | `asc` | `desc` |
+|:---|:---|:---|
+| PostgreSQL, Oracle | last | first |
+| SQLite, Turso, MySQL, MariaDB, SQL Server, MongoDB | first | last |
+| In-memory driver | last | last |
+
+So the first page of a `desc` sort on PostgreSQL can be all empty values, where the
+same query on SQLite starts with the largest ones. `SortNode` has no option for this.
+When the page must start with real values, leave the empty ones out with a filter on
+the sorted field: `where: { amount: { $null: false } }`.
 
 ### Sorting on Related Fields
 
@@ -974,7 +1024,7 @@ The `expand` property enables **recursive loading of related records** through t
 ```typescript
 const query: QueryAST = {
   object: 'opportunity',
-  fields: ['name', 'amount'],
+  fields: ['name', 'amount', 'account'],
   expand: {
     account: {
       object: 'account',
@@ -998,7 +1048,7 @@ const query: QueryAST = {
 ```typescript
 const query: QueryAST = {
   object: 'opportunity',
-  fields: ['name'],
+  fields: ['name', 'account', 'owner'],
   expand: {
     account: { object: 'account', fields: ['company_name'] },
     owner: { object: 'user', fields: ['name', 'email'] },
@@ -1011,7 +1061,7 @@ const query: QueryAST = {
 ```typescript
 const query: QueryAST = {
   object: 'task',
-  fields: ['title', 'assignee'],
+  fields: ['title', 'assignee', 'project'],
   expand: {
     assignee: { object: 'user', fields: ['name', 'email'] },
     project: {
@@ -1370,8 +1420,9 @@ expansion ignores them.
 
 Search targets are **this object's own columns**. A dotted path is not one of
 them: `searchFields: ['project_id.name']` is refused at the ingress rather than
-dropped, because the search axis does not resolve traversal the way `fields`,
-`sort` and `filters` do:
+dropped, and so is a dotted entry of `fields` or `orderBy`.
+Only a filter reaches a related record, in its nested form
+(`where: { project_id: { name: 'Apollo' } }`). The refusal reads:
 
 ```text
 Unknown field 'project_id.name' on object 'task'. '$searchFields' narrows which
@@ -1530,6 +1581,9 @@ const next = await engine.find('customer', {
 
 **Advantage:** Consistent performance regardless of page depth.
 
+The sort key must be a field whose stored values sort as the list does, so not an
+[option field](#option-fields).
+
 ---
 
 ## 8. Real-World Examples
@@ -1543,7 +1597,7 @@ const openOpportunities = await engine.find('opportunity', {
     owner_id: currentUser.id,
   },
   orderBy: [{ field: 'amount', order: 'desc' }],
-  fields: ['name', 'amount', 'close_date'],
+  fields: ['name', 'amount', 'close_date', 'account'],
   expand: {
     account: { object: 'account', fields: ['company_name'] },
   },
@@ -1581,7 +1635,8 @@ yourself. It does carry a `timezone` for bucketing.
 const monthlyRevenue = await engine.aggregate('order', {
   where: {
     status: 'completed',
-    // `created_at` is a datetime — a bare date is read as midnight UTC
+    // `created_at` is a datetime — a bare date starts at its first instant
+    // in the organization's time zone, or in `timezone` when the call names one
     created_at: { $gte: '2024-01-01' },
   },
   groupBy: [{ field: 'created_at', dateGranularity: 'month' }],

@@ -183,7 +183,7 @@ for (const managed of [true, false]) {
     it('a trusted write of served ai keys only is stored and recorded either way', async () => {
       hosted(managed);
       const b = boot();
-      await b.service.setMany('ai', { title_max_length: 24, trace_enabled: false });
+      await b.service.setMany('ai', { title_max_length: 24, title_generation_enabled: false });
       expect((await b.service.get('ai', 'title_max_length')).value).toBe(24);
       expectRecorded(b, 'ai', 'title_max_length');
     });

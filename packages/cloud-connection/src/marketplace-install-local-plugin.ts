@@ -282,6 +282,8 @@ import {
     // ({@link seedDatasetsOf}).
     resolveStackCollection,
     stackPackageBodies,
+    // [#43800] Which language a package declares its text to be written in.
+    recordPackageSourceLocales,
 } from '@objectstack/core';
 import {
     resolveTenancyPosture,
@@ -389,6 +391,7 @@ import {
     type UnmanagedCopyPackageStore,
 } from './marketplace-install-local-unmanaged-copies.js';
 import { SysUnmanagedCopy } from './sys-unmanaged-copy.object.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import {
     isStampableOwner,
     stampSeedOwner,
@@ -450,7 +453,7 @@ import type {
 // import verb raises (answered here after the payload, id and handshake checks,
 // before any write), the read-only-package rule (a namespace held by a WRITABLE base is
 // this environment's own metadata), and the client-facing sentence rule.
-import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SCOPES, clientFacingFailureText, captureUninstallDeclared } from '@objectstack/metadata-protocol';
+import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SCOPES, clientFacingFailureText, captureUninstallDeclared, undoableMetaItemSaves, type MetaItemSavesUndo, type UndoableMetaItemSaves } from '@objectstack/metadata-protocol';
 // [ADR-0146 D3, #30106] What a pair-shaped package's manifest must declare —
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
@@ -469,6 +472,10 @@ import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, r
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
 // [#42515] The organization customization package, checked whole before its first write.
+import {
+    addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
+    removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
+} from './marketplace-install-local-pair-check.js';
 import { checkOrganizationCustomizationItems, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
@@ -1704,6 +1711,21 @@ interface InstallStoredExpressionAdvisory {
 }
 
 /**
+ * [ADR-0078 · ADR-0164 D4] The install answer's other `advisories` element: the
+ * package delivers agents and this deployment has no AI service, so nothing
+ * here runs them. A `warning`, never a refusal: the install stands.
+ */
+const AGENT_WITHOUT_AI_SERVICE = 'agent-without-ai-service';
+interface InstallAgentAdvisory {
+    rule: typeof AGENT_WITHOUT_AI_SERVICE;
+    severity: 'warning';
+    where: string;
+    path: string;
+    message: string;
+    hint: string;
+}
+
+/**
  * [ADR-0090 D5] The rule id of one element of the install answer's
  * `pendingSuggestions`: a permission set this package declares with
  * `isDefault: true`, suggested for the `everyone` position and NOT accepted.
@@ -2409,6 +2431,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             else ctx.logger?.warn?.(message);
             return;
         }
+        contributeObjectTranslations(ctx);
         this.copyRecordEngine = () => {
             for (const name of ['objectql', 'data']) {
                 try {
@@ -2803,6 +2826,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         try { i18nService = ctx.getService<II18nService>('i18n'); } catch { return; /* no slot — nothing was loaded */ }
         if (!i18nService) return;
         try {
+            i18nService.setPackageSourceLocale?.(manifestId, undefined);
             if (typeof i18nService.replacePackageTranslations === 'function') {
                 i18nService.replacePackageTranslations(manifestId, {});
             } else {
@@ -4691,6 +4715,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const door = described?.writable === undefined || unsetRefs.some((r) => described.writable!.has(r));
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'managed', withheldMaps));
 
+        // 7b. [ADR-0078 · ADR-0164 D4] The delivered agents nothing here runs.
+        const advisories = [
+            ...storedExpressionAdvisories,
+            ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
+        ];
+
         // 8. [ADR-0090 D5] The package's `isDefault` permission sets still
         //    waiting for an acceptance — LAST, once everything above has made
         //    the version live, so the reconcile the listing runs reads what
@@ -4746,10 +4776,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 ...(accessAdjustments !== undefined ? { accessAdjustments } : {}),
                 // [#35390] Each stored computed field whose existing rows step
                 // 4d filled, or did not finish filling — the metadata doors'
-                // `advisories`, same rule ids and element shape. Omitted when
-                // the version changed none over rows, so that answer's key
-                // set is unchanged.
-                ...(storedExpressionAdvisories.length > 0 ? { advisories: storedExpressionAdvisories } : {}),
+                // `advisories`, same rule ids and element shape — and one more
+                // when the package's agents will not run here (step 7b).
+                // Omitted when there is none, so that answer's key set is
+                // unchanged.
+                ...(advisories.length > 0 ? { advisories } : {}),
                 // [ADR-0090 D5] Each `isDefault` set of this package the
                 // `everyone` position waits on: pending, never accepted by the
                 // install, with where it is accepted. Omitted when there is
@@ -6737,6 +6768,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             + `${userId ? ` by ${userId}` : ''}. Nothing is registered under '${manifestId}'; the copy follows no upgrade.`,
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'unmanaged', withheldMaps));
+        await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
         // [#30808] The door's record of this copy, in the same act — before
         // any row is loaded, so a load that fails partway is still purgeable —
         // tied to the base instance the package store now holds
@@ -6998,9 +7030,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * `marketplace-install-local-customization-pair.ts` says why a pair is never
      * registered as code.
      *
-     * In order, nothing written before step 4 (a runtime whose protocol
+     * In order, no item written before step 5 (a runtime whose protocol
      * lacks the pair's ensure door, the save door or the package delete is
-     * answered `503` after the refusals below, before step 4):
+     * answered `503` after the refusals of step 3):
      *  1. the body is converted forward ({@link convertPackageBodyForward}, as a
      *     managed install converts its artifact) and walked into its items
      *     ({@link planCustomizationPairInstall}); a key with no item form, a
@@ -7016,23 +7048,31 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     the uninstall and restart that clear it; otherwise the ensure door answers the
      *     writable pair, creating it when absent (ADR-0146 D3: its one
      *     creation path), and its refusals are answered as it states them;
-     *  4. every item, in load order, through `saveMetaItem` with `mode:
+     *  4. THE CHECK, whole body ([#44074]
+     *     `marketplace-install-local-pair-check.ts`): the save door is asked
+     *     about every item, in load order, before one is written, and is told
+     *     the items before it, so items of one body may need each other. Any
+     *     refusal answers the first one's status and code and lists every
+     *     refused item (`details.refused`); no item is written;
+     *  5. every item, in load order, through `saveMetaItem` with `mode:
      *     'publish'` and the pair as its package — the save door a Studio edit
      *     takes, which judges each item as it judges that edit.
      *
      * [S43, ruling A] An adjustment that names content the app installed here
      * lacks (a pair made on a newer version) is refused as before, never held
-     * dormant; the refusal of step 1 or 2e, or of step 4 for that item, also names the
+     * dormant; the refusal of step 1 or 2e, or of step 4 or 5 for that item, also names the
      * version gap and says to upgrade the app first (`details.versionGap`,
      * `pairVersionGapNoticeOf`).
      *
-     * A write the save door refuses answers failure, never success, naming the
-     * item, with the save's own code and status. A pair THIS install created
-     * is deleted again (its ensure and every write undone), so nothing of the
-     * package remains; a pair that existed before is kept, and the answer
-     * lists the items already written (they stay published) and the ones not
-     * written — the install is written to be run again: every item is saved
-     * again on the next run.
+     * [#44074] A refused install changes nothing. A write can still fail
+     * after a clean check (two items of the body conflict with each other, the
+     * store fails): it answers failure, never success, naming the item, with
+     * the save's own code and status, and what this install wrote is put back
+     * (`undoableMetaItemSaves`): an item it replaced to the version it
+     * replaced, an item it made is removed. What could not be put back, or
+     * was changed by somebody since and is therefore left, is named in the
+     * answer (`details.undone`). A pair THIS install created is deleted again
+     * after a refused check and after a failed write alike.
      *
      * Nothing is registered as code, ledgered under the pair's id or
      * rehydrated at boot: the pair's rows and its `sys_packages` record are its
@@ -7040,8 +7080,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * already holds that the body does not carry is left as it is — the install
      * writes the package's items, it deletes none. An item it carries is saved
      * whole over the pair's row of that name, so each access adjustment it
-     * replaces with another value is logged before the first write and listed
-     * in the answer (`replacedAdjustments`). Seed `data` is not loaded
+     * replaces with another value is logged once every item is written, and
+     * listed in the answer (`replacedAdjustments`). Seed `data` is not loaded
      * (it is data, not an item), and the answer says so.
      */
     private installCustomizationPair = async (
@@ -7154,17 +7194,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         // 3c. [ADR-0168 D2] The access adjustments the pair holds here that the
-        //     body's rows replace with another value — said before anything is
-        //     written, and listed in the answer ({@link pairReplacedAdjustments}).
+        //     body's rows replace with another value: read before anything is
+        //     written, said once every item is ({@link pairReplacedAdjustments}).
         const heldExtensions = (ql?.registry as { getObjectExtensionsOf?(id: string): unknown } | undefined)
             ?.getObjectExtensionsOf?.(manifestId);
         const replacedAdjustments = pairReplacedAdjustments(plan.items, (target) => (Array.isArray(heldExtensions)
             ? heldExtensions.find((row: unknown) => isPlainObject(row) && row.extend === target) as Record<string, unknown> | undefined
             : undefined));
-        if (replacedAdjustments.length > 0) {
-            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
-                + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
-        }
 
         let created: boolean;
         try {
@@ -7189,11 +7225,46 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `Package '${manifestId}' cannot be installed: ${message} Nothing was installed or written.`);
         }
 
-        // 4. Every item, through the save door.
+        // 4. [#44074] The whole body, asked of the save door before its first
+        //    write. The save door judges an item against its package, so the
+        //    ensure door ran first; a pair it created goes again.
+        // The slot holds the class: only it carries the doors asked for above.
+        const facade = protocol as ObjectStackProtocolImplementation;
+        const saves = undoableMetaItemSaves(facade, manifestId);
+        const check = await checkPairItems({
+            protocol: facade, packageId: manifestId, items: plan.items, actor: userId, refusalText: pairDoorRefusalText,
+        });
+        if (check.outcome !== 'clean') {
+            // Nothing was written, so whatever the created pair holds is somebody else's.
+            const { added, unread } = created ? await addedMeanwhile(saves) : { added: [] };
+            const residue = created && added.length === 0
+                ? unread ?? await removeCreatedPair(remove.bind(protocol), manifestId, userId) : undefined;
+            if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
+            const pair = { ...(residue !== undefined ? { residue } : {}), added };
+            if (check.outcome === 'refused') {
+                ctx.logger?.warn?.(`[MarketplaceInstallLocal] the install of ${manifestId} into the pair of '${baseId}' was refused `
+                    + `before anything was written: ${check.refused.map(({ refusal }) => `${refusal.type} '${refusal.name}' (${refusal.path}) `
+                        + `${refusal.code}`).join(', ')}.`);
+                return c.json(pairCheckRefusalBody({
+                    packageId: manifestId, items: plan.items, refused: check.refused, pair,
+                    versionGapOf: (item) => (isVersionGapItem(versionGap, item) ? versionGap : undefined),
+                }), check.refused[0].status as any);
+            }
+            const resolved = resolveThrownHttpError(check.error, 500);
+            ctx.logger.error(`[MarketplaceInstallLocal] the check of ${manifestId} before its install failed at ${check.item.type} `
+                + `'${check.item.name}' (${resolved.status} ${resolved.code}): ${(check.error as Error | undefined)?.message ?? check.error}`);
+            return c.json(pairCheckFailureBody({
+                packageId: manifestId, items: plan.items, item: check.item, code: resolved.code, pair,
+            }), resolved.status as any);
+        }
+
+        // 5. Every item, through the save door. A refusal here came after a
+        //    clean check: two items of the body conflict, something changed in
+        //    between, or the store failed. What was written is put back.
         const written: Array<{ type: string; name: string }> = [];
         for (const [at, entry] of plan.items.entries()) {
             try {
-                await save.call(protocol, {
+                await saves.save({
                     type: entry.type,
                     name: entry.name,
                     item: entry.item,
@@ -7205,27 +7276,26 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             } catch (err: any) {
                 const notWritten = plan.items.slice(at + 1).map((i) => ({ type: i.type, name: i.name }));
                 // Logged here, at `error`, with the save's own words: the
-                // install the operator asked for did not land, and the pair
-                // this environment holds is not what the export describes —
-                // removed again when this install created it, partly written
-                // when it existed before. The answer says the same, but its
-                // text withholds a reason the save door did not declare.
+                // install the operator asked for did not land. The answer says
+                // the same, but its text withholds a reason the save door did
+                // not declare.
                 const status = resolveThrownHttpError(err, 500);
                 ctx.logger.error(
                     `[MarketplaceInstallLocal] the install of ${manifestId} into the pair of '${baseId}' failed: `
                     + `${entry.type} '${entry.name}' (${entry.path}) was refused by the save door (${status.status} `
-                    + `${status.code}): ${err?.message ?? err}. `
-                    + (created
-                        ? 'The pair this install created is removed again.'
-                        : `The pair existed before and is kept: ${written.length} item(s) written before it stay `
-                            + `published, ${notWritten.length} were not written.`)
-                    + ' Correct the item and install the package again.',
+                    + `${status.code}): ${err?.message ?? err}. The ${written.length} item(s) written before it are put back`
+                    + `${created ? ', and the pair this install created is removed again' : ''}. Correct the item and install the `
+                    + 'package again.',
                 );
                 return this.pairInstallWriteFailure(c, ctx, remove.bind(protocol), {
-                    manifestId, baseId, created, userId, err, failed: entry, written, notWritten,
+                    manifestId, baseId, created, userId, err, failed: entry, written, notWritten, saves,
                     ...(isVersionGapItem(versionGap, entry) ? { versionGap } : {}),
                 });
             }
+        }
+        if (replacedAdjustments.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
         }
 
         ctx.logger?.info?.(
@@ -7234,6 +7304,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             + `${userId ? ` by ${userId}` : ''}. Nothing is registered as code or ledgered under '${manifestId}'.`,
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
+        await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
         return c.json({
             success: true,
             data: {
@@ -7278,9 +7349,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *  1. the body is converted forward and walked into its items
      *     ({@link planCustomizationPairInstall}); a key with no item form, a
      *     nameless item or two items claiming one name refuse it whole;
-     *  2. THE TYPE GATE, whole body: an item of any type but a position or a
-     *     permission set refuses the body, every such item named — nothing
-     *     is written (merge question 18);
+     *  2. THE TYPE GATE, whole body: an item of a type the package does not
+     *     take refuses the body, every such item named — nothing is written
+     *     (merge question 18);
      *  3. the manifest is the export's, judged on the keys that describe the
      *     package (`organizationCustomizationManifestRefusal`, `export`
      *     shape): an export writes no `type` or `scope`;
@@ -7294,7 +7365,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     permission set, every object it grants on that is missing here
      *     (`details.refused`); no item is written;
      *  6. every item through `saveMetaItem` with `mode: 'publish'` and the
-     *     package as its package — permission sets before positions — stating
+     *     package as its package — permission sets, then positions, then
+     *     views — stating
      *     the objects the platform's own sets grant on here
      *     (`inheritedGrantObjects`), as the check did.
      *
@@ -7349,7 +7421,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 .filter((entry) => organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install') !== undefined)
                 .map((entry) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                `${opening}: it takes positions and permission sets only (ADR-0146 D3), and the body carries `
+                `${opening}: it takes positions, permission sets and views only (ADR-0146 D3), and the body carries `
                 + `${named.slice(0, 5).join(', ')}${named.length > 5 ? ` (+${named.length - 5} more)` : ''}. Remove them from `
                 + 'the body, or install them in another package. Nothing was installed or written.',
                 { problems: wrongTypes });
@@ -7396,8 +7468,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
         // 5. The whole package, asked of the save door before its first write.
         //    Permission sets before the positions that may name them (both
-        //    load at the same order), here and in the writes below.
-        const items = [...plan.items].sort((a, b) => Number(a.type !== 'permission') - Number(b.type !== 'permission'));
+        //    load at the same order), views last, here and in the writes below.
+        const writeOrder = ['permission', 'position', 'view'];
+        const items = [...plan.items].sort((a, b) => writeOrder.indexOf(a.type) - writeOrder.indexOf(b.type));
         let engine: unknown;
         try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
         const check = await checkOrganizationCustomizationItems({
@@ -7505,12 +7578,17 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
     /**
      * [ADR-0146 D3, #30106] The answer of a pair install whose item `failed`
-     * the save door refused — failure, never success, with the save's own
-     * code and status, naming the item. A pair the install `created` is
-     * deleted again, so nothing of the package remains; a deletion that does
-     * not finish is logged at `error`, since the environment then holds a
-     * partial pair while the install answered failure. A pair that existed
-     * before is kept: the answer lists what was written and what was not.
+     * at its write — failure, never success, with the save's own code and
+     * status, naming the item.
+     *
+     * [#44074] What this install wrote is put back first, and the answer says
+     * so in words and in `details.undone`: `written` lists the items the
+     * install had written, not items that are live now. A pair the install
+     * `created` is deleted again, so nothing of the package remains, unless
+     * somebody changed or added one of its items meanwhile, or people hold
+     * one: then the other items are taken back one by one, and the pair stays
+     * with what was left. What a save changed beside its item and is not as it
+     * was is named in both cases (`details.undone.leftBehind`).
      */
     private pairInstallWriteFailure = async (
         c: any,
@@ -7521,58 +7599,81 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             failed: PairInstallItem;
             written: ReadonlyArray<{ type: string; name: string }>;
             notWritten: ReadonlyArray<{ type: string; name: string }>;
+            saves: UndoableMetaItemSaves;
             /** [S43, ruling A] The failed item names content the app installed here lacks. */
             versionGap?: PairVersionGapNotice;
         },
     ): Promise<Response> => {
-        const { manifestId, baseId, created, userId, err, failed, written, notWritten, versionGap } = args;
+        const { manifestId, baseId, created, userId, err, failed, written, notWritten, saves, versionGap } = args;
         const resolved = resolveThrownHttpError(err, 500);
         // The caller logged the save's own words at `error` before handing
         // the failure here, so the fallback's promise of a log line holds.
         const fallback = 'the reason is in the server log';
         const reason = pairDoorRefusalText(err, resolved, fallback);
+        // A pair nobody else touched goes whole. When that cannot be read, the
+        // items are taken back one by one, each compared before it is touched.
+        const { added, unread } = created ? await addedMeanwhile(saves) : { added: [] };
+        const deleteWhole = created && added.length === 0 && unread === undefined;
+        const untouched = deleteWhole && (await saves.keptItems().then((kept) => kept.length === 0, () => false));
+        let undo: MetaItemSavesUndo | undefined = untouched ? undefined : await saves.undo({
+            ...(userId ? { actor: userId } : {}),
+            message: `put back: the install of package '${manifestId}' was not completed`,
+        });
         let outcome: string;
-        if (created) {
-            let residue: string | undefined;
-            try {
-                const undone = await deletePackage({ packageId: manifestId, ...(userId ? { actor: userId } : {}) });
-                if (undone.failedCount > 0) residue = `${undone.failedCount} of its items could not be removed`;
-            } catch (deleteError) {
-                residue = `its deletion failed: ${clientFacingFailureText(deleteError, 'deletion failed')}`;
-            }
-            if (residue !== undefined) {
-                ctx.logger?.error?.(
-                    `[MarketplaceInstallLocal] the install of ${manifestId} failed and the pair it created was NOT fully `
-                    + `removed (${residue}): this environment still holds a partial '${manifestId}' while the install `
-                    + `answered failure. Delete the package '${manifestId}' to remove it.`,
-                );
-            }
-            outcome = residue === undefined
-                ? 'The pair this install created was removed again, so nothing of the package remains.'
-                : `The pair this install created could NOT be fully removed (${residue}): delete the package `
-                    + `'${manifestId}' to finish.`;
+        if (deleteWhole && (undo === undefined || undo.notUndone.length === 0)) {
+            const residue = await removeCreatedPair(deletePackage, manifestId, userId);
+            if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
+            // The items went with the package: what they changed beside themselves is settled now.
+            undo ??= { restored: [], removed: [], notUndone: [], leftBehind: await saves.afterPackageDeleted() };
+            outcome = (residue === undefined
+                ? 'The package did not exist here before, and it was removed again with everything this install had written.'
+                : `The package did not exist here before, and it could NOT be fully removed (${residue}): delete the package `
+                    + `'${manifestId}' to finish.`)
+                + `${wasLiveSentence(written)}${leftBehindSentences(undo.leftBehind)}`;
         } else {
-            outcome = `The pair '${manifestId}' existed before this install, so it is kept: the ${written.length} item(s) `
-                + 'written before this one stay published (`details.written`), and the rest were not written '
-                + '(`details.notWritten`). Correct the item and install again — every item is written again.';
+            outcome = undoSentences(undo!, written);
+            if (created && unread !== undefined) this.logCreatedPairResidue(ctx, manifestId, unread);
+            if (created) {
+                outcome += unread === undefined ? ` ${createdPairStays(manifestId, added)}`
+                    : ` The package '${manifestId}' did not exist here before; it stays, because ${unread}.`;
+            }
         }
-        const details = isPlainObject(err?.details) ? err.details : undefined;
+        for (const item of undo!.notUndone) {
+            ctx.logger?.error?.(`[MarketplaceInstallLocal] the install of ${manifestId} failed, and ${item.type} '${item.name}' was not put `
+                + `back (${item.reason})${item.error !== undefined ? `: ${(item.error as Error | undefined)?.message ?? item.error}` : ''}.`);
+        }
+        for (const left of undo!.leftBehind) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] the install of ${manifestId} failed, and beside ${left.type} '${left.name}' this stays `
+                + `as it left it: ${left.what}${left.error !== undefined ? ` (${(left.error as Error | undefined)?.message ?? left.error})` : ''}.`);
+        }
         return c.json({
             success: false,
             error: {
                 code: resolved.code,
                 message: `Package '${manifestId}' was not installed into the pair of '${baseId}': ${failed.type} `
-                    + `'${failed.name}' (\`${failed.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}. ${outcome}`
-                    + (versionGap ? ` ${versionGap.describe}` : ''),
+                    + `'${failed.name}' (\`${failed.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}.`
+                    + `${versionGap ? ` ${versionGap.describe}` : ''} ${outcome} ${resolved.status >= 500
+                        ? 'Install again once the cause is resolved.' : 'Correct the item and install again.'}`,
                 details: {
                     failed: { type: failed.type, name: failed.name, path: failed.path },
                     written: [...written],
                     notWritten: [...notWritten],
-                    ...(details ? { cause: details } : {}),
+                    undone: undoneDetails(undo!),
+                    ...addedDetails(added),
+                    ...causeOf(err),
                     ...(versionGap ? { versionGap } : {}),
                 },
             },
         }, resolved.status as any);
+    };
+
+    /** A pair a failed install created and could not remove: this environment holds what the install answered it did not leave. */
+    private logCreatedPairResidue = (ctx: PluginContext, manifestId: string, residue: string): void => {
+        ctx.logger?.error?.(
+            `[MarketplaceInstallLocal] the install of ${manifestId} failed and the pair it created was NOT fully `
+            + `removed (${residue}): this environment still holds a partial '${manifestId}' while the install `
+            + `answered failure. Delete the package '${manifestId}' to remove it.`,
+        );
     };
 
     /**
@@ -9108,6 +9209,47 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     };
 
     /**
+     * [ADR-0078 · ADR-0164 D4] Say once, for an install that succeeded, which of
+     * the agents it delivered will not run because this deployment has no AI
+     * service, at `warn` and as the advisory a managed install answers with.
+     * Nothing where something runs agents, or where no delivered agent would
+     * run anywhere (`active: false`). Which agents is the registration's answer
+     * ({@link deliveredAgents}); whether anything runs them, and the sentence,
+     * are the runtime's, the same ones its boot line uses. Never fails the
+     * install.
+     */
+    private warnAgentsWithoutAiService = async (
+        ctx: PluginContext,
+        manifestId: string,
+        body: Record<string, any>,
+    ): Promise<InstallAgentAdvisory[]> => {
+        const { agents } = deliveredAgents(body);
+        if (agents.length === 0) return [];
+        try {
+            const { deploymentRunsAgents, describeAgentsWithoutAiService, runnableAgents } = await import('@objectstack/runtime');
+            if (await deploymentRunsAgents(ctx)) return [];
+            const message = describeAgentsWithoutAiService(runnableAgents(
+                agents.map((d) => ({ ...(d.agent as Record<string, unknown>), name: d.name, _packageId: d.packageId })),
+            ));
+            if (message === null) return [];
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] installed ${manifestId}: ${message}`);
+            return [{
+                rule: AGENT_WITHOUT_AI_SERVICE,
+                severity: 'warning',
+                where: `package "${manifestId}"`,
+                path: 'agents',
+                message,
+                hint: 'Nothing to fix in the package: its agents run on a deployment that has an AI service.',
+            }];
+        } catch (err: any) {
+            ctx.logger?.warn?.(
+                `[MarketplaceInstallLocal] installed ${manifestId}: whether this deployment runs its agents could not be read: ${err?.message ?? err}`,
+            );
+            return [];
+        }
+    };
+
+    /**
      * [#21322] Announce a HOT install to the running kernel as
      * `metadata:reloaded` — the platform's one post-boot re-sync signal, which
      * a Studio package publish, a per-item publish and an artifact reload
@@ -9228,6 +9370,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     }
                 } catch { /* fallback unavailable */ }
             }
+            // [#43800] The language this version declares its text to be written
+            // in, or none: its labels are looked up by that answer.
+            if (i18nService) recordPackageSourceLocales(i18nService, manifest, appId);
             if (typeof i18nService?.replacePackageTranslations === 'function') {
                 for (const bundle of bundles) {
                     for (const data of Object.values(bundle ?? {})) if (data && typeof data === 'object') translationsLoaded++;
@@ -9571,7 +9716,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 return undefined;
             }
         };
-        const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, { landedKeys, getFieldFiles });
+        const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, {
+            landedKeys, getFieldFiles,
+            // [#30324 · ruling 6670861426, #44126] The rows this load CREATES get
+            // the person this door names as `owner_id` and `created_by`, written
+            // with the insert, then follow the ordinary permission rules like
+            // any record they own.
+            ...(isStampableOwner(owner.userId) ? { ownerUserId: owner.userId } : {}),
+        });
         // [#34613] `loadStored`: a stored dataset declaring a retired `mode`
         // is refused alone, as an error of the result; the rest load.
         // [#42086] The packages this environment loads ahead of this one: the
@@ -9603,10 +9755,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 ...(seedLocale ? { locale: seedLocale.locale } : {}),
             },
         });
-        // [#30324 · ruling 6670861426] The rows this load CREATED get the
-        // person this door names as `owner_id` and `created_by`, then follow
-        // the ordinary permission rules like any record they own.
-        await this.stampLoadOwner(ctx, ql, result?.results, owner, organizationId);
+        // [#44126] The created rows still without one of the two, none on an
+        // ordinary load: a row whose insert was refused with the owner on it
+        // (`stampSeedOwner`). A loader that does not say leaves every created
+        // row to this write.
+        const withoutOwner = typeof seedLoader.insertsWithoutOwner === 'function' && isStampableOwner(owner.userId)
+            ? seedLoader.insertsWithoutOwner()
+            : result?.results;
+        if (isStampableOwner(owner.userId) && result.summary.totalInserted > 0) {
+            ctx.logger?.info?.(
+                `[MarketplaceInstallLocal] ${owner.door}${organizationId ? ` (org=${organizationId})` : ''}: ${result.summary.totalInserted} `
+                + `sample row(s) created for ${owner.userId}, their owner and creator where the seed names none`,
+            );
+        }
+        await this.stampLoadOwner(ctx, ql, withoutOwner, owner, organizationId);
         return {
             inserted: result.summary.totalInserted,
             updated: result.summary.totalUpdated,

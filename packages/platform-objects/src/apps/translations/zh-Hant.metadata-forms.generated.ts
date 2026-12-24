@@ -1541,7 +1541,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "欄位"
       },
       "sort.order": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       searchableFields: {
         label: "可搜尋欄位",
@@ -1870,7 +1874,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "欄位"
       },
       "interfaceConfig.sort.order": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       "interfaceConfig.levels": {
         label: "層級",
@@ -2955,7 +2963,15 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "排序依據"
       },
       "order.direction": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
+      },
+      hideZeroRows: {
+        label: "不列全為 0 的行",
+        helpText: "一行裡所有數字都是 0 時不列出這一行，合計不變"
       },
       drilldown: {
         label: "下鑽",
@@ -2995,6 +3011,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideZeroRows": {
+        label: "不列全為 0 的行",
+        helpText: "此分塊的一行裡所有數字都是 0 時不列出這一行，合計不變"
       },
       runtimeFilter: {
         label: "執行時篩選",

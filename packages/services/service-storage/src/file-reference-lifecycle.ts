@@ -5,15 +5,16 @@ import { FILE_REFERENCE_TYPES, isFileIdToken, RAW_FILE_VALUES_CONTEXT_KEY } from
 import type { IStorageService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
   renderValidationMessage,
   resolveBundleLocale,
   translateObject,
   type ObjectLike,
   type RenderValidationMessageOptions,
-  type ResolveOptions,
   type TranslationBundle,
 } from '@objectstack/spec/system';
-import { isEmptyForRequired } from '@objectstack/core';
+import { isEmptyForRequired, storedHookRow } from '@objectstack/core';
 import { validationFailure } from '@objectstack/types';
 import { callerContext } from './attachment-access-hooks.js';
 import { isReclaimStampedUpload } from './attachment-lifecycle.js';
@@ -317,6 +318,7 @@ export interface FileReferenceLabelI18n {
   getFallbackLocale?(): string | undefined;
   getSourceLocale?(): string | undefined;
   getDefaultLocale?(): string | undefined;
+  getPackageSourceLocale?(packageId: string): string | undefined;
 }
 
 /** [#41444] Reads the i18n service per refusal; absent ⇒ the declared labels. */
@@ -349,16 +351,7 @@ function translatedFieldLabels(
       if (data && typeof data === 'object') bundle[code] = data;
     }
     if (Object.keys(bundle).length === 0) return out;
-    const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-    const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-    const authored = typeof source === 'string' && source.length > 0
-      ? source
-      : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
-    const options: ResolveOptions = {
-      locale,
-      ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-      ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
-    };
+    const options = itemTranslateOptions(i18n, locale, itemOwnerPackageId(engine.getObject?.(object)));
     const doc: ObjectLike = {
       name: object,
       fields: Object.fromEntries(fields.map((field) => {
@@ -598,7 +591,7 @@ const RELEASE_BATCH_LIMIT = 1_000;
  * inverted as well (see the hook below), so this whole path was dead code.
  *
  * Only needed for predicate deletes: a single-id delete's `afterDelete` reads
- * `input.id` directly.
+ * the pre-image's id directly.
  */
 const STASH_KEY = '__fileRefDeletedIds';
 
@@ -730,6 +723,11 @@ function asIdList(id: unknown): Array<string | number> | null {
   return null;
 }
 
+/** `value` as a row, or `undefined`. */
+function rowOf(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
 /** File-class field names on an object, or `[]`. */
 function fileFieldsOf(engine: FileReferenceEngine, objectName: string): string[] {
   const schema: any = engine.getObject(objectName);
@@ -825,6 +823,12 @@ export function assertFileConstraints(
 function idTokensIn(value: unknown): string[] {
   if (Array.isArray(value)) return value.filter((v) => isFileIdToken(v)) as string[];
   return isFileIdToken(value) ? [value] : [];
+}
+
+/** Are `tokens` exactly the ids in `held`? */
+function sameTokens(held: ReadonlySet<string>, tokens: readonly string[]): boolean {
+  const other = new Set(tokens);
+  return other.size === held.size && [...other].every((token) => held.has(token));
 }
 
 /** Does `row`'s recorded owner name exactly this slot? */
@@ -1348,16 +1352,18 @@ export function installFileReferenceHooks(
   );
 
   // ── afterInsert: claim ────────────────────────────────────────────
+  // The three `after*` handlers act on the record as stored (`storedHookRow`),
+  // whatever an app's hook put into the write's answer or its `ctx.input`.
   engine.registerHook(
     'afterInsert',
     async (ctx: any) => {
       const object: string = ctx?.object;
-      const row = ctx?.result;
-      if (!object || !row || typeof row !== 'object') return;
+      if (!object) return;
       const fileFields = activeFileFields(engine, object);
       if (fileFields.length === 0) return;
-      const recordId = row.id;
-      if (recordId == null) return;
+      const row = rowOf(storedHookRow(ctx).result);
+      const recordId = row?.id;
+      if (!row || recordId == null) return;
       const organizationId = actingOrganizationOf(ctx);
       const caller = referencingCallerOf(ctx);
       for (const field of fileFields) {
@@ -1384,11 +1390,14 @@ export function installFileReferenceHooks(
     'afterUpdate',
     async (ctx: any) => {
       const object: string = ctx?.object;
-      const data = ctx?.input?.data;
-      if (!object || !data || typeof data !== 'object') return;
+      if (!object) return;
       const fileFields = activeFileFields(engine, object);
       if (fileFields.length === 0) return;
-      const ids = asIdList(ctx?.input?.id);
+      const stored = storedHookRow(ctx);
+      const row = rowOf(stored.result);
+      const previous = rowOf(stored.previous);
+      const data = rowOf(ctx?.input?.data);
+      const ids = asIdList(previous?.id ?? row?.id ?? ctx?.input?.id);
       // [#6966] Deliberately NOT switched to the dispatch marker, unlike its
       // `beforeUpdate` twin. This test no longer means what its old comment
       // ("see beforeUpdate — no definite owner") said — since #5038 a predicate
@@ -1417,9 +1426,14 @@ export function installFileReferenceHooks(
 
       for (const field of fileFields) {
         // Only a field the write actually TOUCHED can have changed ownership;
-        // a PATCH that omits the field leaves its file alone.
-        if (!(field in data)) continue;
-        const incoming = new Set(idTokensIn(data[field]));
+        // a PATCH that omits the field leaves its file alone. A hook may have
+        // taken the field off the payload since: the two stored sides still
+        // tell. The value is the stored one, and the payload's where the
+        // answer has no such column (or there is none).
+        const inRow = row !== undefined && field in row;
+        const named = data !== undefined && field in data;
+        const incoming = new Set(idTokensIn(inRow ? row[field] : data?.[field]));
+        if (!named && !(inRow && previous && !sameTokens(incoming, idTokensIn(previous[field])))) continue;
         try {
           const current = await ownedBySlot(engine, object, recordId, field);
           const stale = current.filter((r) => !incoming.has(String(r.id)));
@@ -1445,7 +1459,7 @@ export function installFileReferenceHooks(
 
   // ── beforeDelete: collect the batch's ids for a predicate delete ──
   //
-  // A delete keyed by id needs nothing here — `afterDelete` reads `input.id`.
+  // A delete keyed by id needs nothing here — `afterDelete` reads the pre-image's id.
   //
   // [#6966] A predicate delete used to need a QUERY here: the batch dispatched
   // once with no id, so the only way to learn which rows were about to die was
@@ -1498,7 +1512,8 @@ export function installFileReferenceHooks(
       const collected = perRow && Array.isArray(perRow.scope[STASH_KEY])
         ? (perRow.scope[STASH_KEY] as Array<string | number>)
         : null;
-      const ids = (collected?.length ? collected : null) ?? asIdList(ctx?.input?.id);
+      const ids = (collected?.length ? collected : null)
+        ?? asIdList(rowOf(storedHookRow(ctx).previous)?.id ?? ctx?.input?.id);
       if (!ids || ids.length === 0) return;
       try {
         const owned = await engine.find('sys_file', {

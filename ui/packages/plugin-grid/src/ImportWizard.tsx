@@ -12,7 +12,7 @@ import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from '@object-ui/components';
 import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, XCircle, X, ArrowRight, ArrowLeft, Save, Trash2, ClipboardPaste, Download, Undo2, Link2 } from 'lucide-react';
-import { useObjectTranslation, notifyDataChanged } from '@object-ui/react';
+import { useAdapter, useObjectTranslation, useSettledSchema, notifyDataChanged } from '@object-ui/react';
 import { resolveAffordance, sanitizeFileNameBase } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useGridImportNamespace } from '@object-ui/i18n/namespaces/grid-import';
@@ -44,9 +44,10 @@ import type {
 } from '@object-ui/types';
 import {
   parseSpreadsheetFile, delimitedFileDelimiter, parseClipboardTable, inferColumnType, isTypeCompatible,
-  suggestColumnMappings, ImportParseError,
+  ImportParseError,
   type InferredType, type ColumnSuggestion, type MappingConfidence,
 } from './importParsers';
+import { suggestOfferedMappings, type ObjectFieldMap } from './importWithheldColumns';
 import {
   asSavedMapping, buildSourceRows, summarizeSavedMapping, savedMappingToDisplayIndexMap,
   savedMappingCoverage, savedMappingEntrySources, savedMappingRequestHeaders,
@@ -197,6 +198,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.validateHint': 'Check every row against the server before importing.',
   'grid.import.validatePassed': 'All {{ok}} rows are valid.',
   'grid.import.validateFailed': '{{ok}} valid, {{errors}} with errors.',
+  'grid.import.validateAppMayFill': 'Your app may fill these blank fields when the rows are saved: {{fields}}. A row where one stays blank is not imported.',
   'grid.import.errorRowPrefix': 'Row {{row}}: ',
   // Friendly, localized renderings of the server's structured import errors —
   // driven off the error `code` so the raw English server text (with its
@@ -958,18 +960,20 @@ function cellRefusalMessage(
 
 /**
  * Auto-map source columns to object fields, Airtable-style. Delegates to
- * {@link suggestColumnMappings} (name/label similarity + bilingual synonyms +
+ * {@link suggestOfferedMappings} (name/label similarity + bilingual synonyms +
  * token overlap + content-inferred type gating, assigned globally by
  * confidence) and keeps only the confidently-matched columns. `rows` is
- * optional; without it only name-based signals fire.
+ * optional; without it only name-based signals fire. `objectFields` is the
+ * whole object, which names the columns of the fields not offered here.
  */
 function autoMapColumns(
   headers: string[],
   fields: ImportWizardProps['fields'],
   rows?: string[][],
+  objectFields?: ObjectFieldMap | null,
 ): Record<number, string> {
   const mapping: Record<number, string> = {};
-  for (const s of suggestColumnMappings(headers, fields, rows)) {
+  for (const s of suggestOfferedMappings(headers, fields, rows, objectFields)) {
     if (s.fieldName) mapping[s.columnIndex] = s.fieldName;
   }
   return mapping;
@@ -1079,9 +1083,24 @@ function checkImportRow(
   return out;
 }
 
+/** The codes the server refuses a blank with, and names it with in a dry-run row's `warnings`. */
+const BLANK_WARNING_CODES: ReadonlySet<string> = new Set(['required', 'ERR_UNIT_CODE_REQUIRED', 'ERR_CURRENCY_CODE_REQUIRED']);
+
+/**
+ * The fields a dry-run row leaves blank and a hook of the app may fill when the
+ * row is saved (`ImportRowResultSchema.warnings`, objectstack#44465). The dry
+ * run runs no hook, so it reports such a blank beside an accepted row.
+ */
+function appMayFillFields(result: ImportRowResult): string[] {
+  return result.ok
+    ? (result.warnings ?? []).filter((w) => BLANK_WARNING_CODES.has(w.code)).map((w) => w.field)
+    : [];
+}
+
 /**
  * One list of findings per row: the preview's own, then each server dry-run
- * failure on a field the preview has not already flagged in that row. Rows are
+ * failure on a field the preview has not already flagged in that row. A blank
+ * the preview flagged gives way where the dry run says the app may fill it. Rows are
  * 0-based indexes into the loaded rows; the dry run numbers them from 1. A dry
  * run result with no row of its own (row 0) is a refusal of the whole request,
  * returned apart.
@@ -1098,8 +1117,16 @@ function mergeRowFindings(
   }
   const request: ImportRowResult[] = [];
   for (const result of dryRun?.results ?? []) {
-    if (result.ok) continue;
     const rIdx = result.row - 1;
+    if (result.ok) {
+      const fillable = appMayFillFields(result);
+      const kept = byRow.get(rIdx)?.filter((f) => !(
+        f.source === 'client' && f.refusal.code === 'required' && fillable.includes(f.field.name)
+      ));
+      if (kept?.length) byRow.set(rIdx, kept);
+      else byRow.delete(rIdx);
+      continue;
+    }
     if (!(rIdx >= 0 && rIdx < rowCount)) { request.push(result); continue; }
     const list = byRow.get(rIdx) ?? [];
     const field = rowResultField(result);
@@ -2703,7 +2730,7 @@ const ImportWizardWaiting: React.FC<{
         {...(failed ? {} : { 'aria-describedby': undefined })}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 pr-6">
+          <DialogTitle className="flex items-center gap-2 pe-6">
             <FileSpreadsheet className="h-5 w-5" /> {label}
           </DialogTitle>
           {failed && (
@@ -2750,7 +2777,32 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // The rows came from a CSV file (a delimited-text file), so the request
   // travels as CSV text (assembleImportRequest, objectui#13315).
   const [csvFile, setCsvFile] = useState(false);
+  // The object's own fields, offered here or not. `useAdapter` answers for a
+  // host that passes a write door with no schema read of its own (the user import).
+  const hostSource = useAdapter();
+  const ownSource = dataSource as Partial<DataSource> | undefined;
+  const { def: objectSchema } = useSettledSchema<{ fields?: ObjectFieldMap }>(
+    objectName, typeof ownSource?.getObjectSchema === 'function' ? dataSource : hostSource,
+  );
+  const objectFields = objectSchema?.fields;
   const [mapping, setMapping] = useState<Record<number, string>>({});
+  // The automatic mapping last set, and the object's fields it was made with.
+  // While `mapping` is still that value nobody has chosen another, so a schema
+  // read that answers after the file is loaded maps the file again. The fields
+  // reach `autoMap` through a ref: its identity must not move with that answer,
+  // or a pre-loaded file being parsed (`initialFile`) would be dropped.
+  const autoMappedRef = React.useRef<{ mapping: Record<number, string>; objectFields?: ObjectFieldMap } | null>(null);
+  const objectFieldsRef = React.useRef<ObjectFieldMap | undefined>(undefined);
+  const autoMap = useCallback((h: string[], r: string[][]) => {
+    const next = autoMapColumns(h, fields, r, objectFieldsRef.current);
+    autoMappedRef.current = { mapping: next, objectFields: objectFieldsRef.current };
+    setMapping(next);
+  }, [fields]);
+  useEffect(() => {
+    objectFieldsRef.current = objectFields;
+    const auto = autoMappedRef.current;
+    if (auto && auto.mapping === mapping && auto.objectFields !== objectFields) autoMap(headers, rows);
+  }, [mapping, objectFields, headers, rows, autoMap]);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -2980,9 +3032,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     setMappingName(null);
     setWriteMode(defaultWriteMode);
     setMatchFields([]);
-    setMapping(autoMapColumns(headers, fields, rows));
+    autoMap(headers, rows);
     setDryRunResult(null);
-  }, [headers, fields, rows, defaultWriteMode]);
+  }, [headers, rows, autoMap, defaultWriteMode]);
 
   const handleSelectTemplate = useCallback((id: string) => {
     const tpl = templates.find((t) => t.id === id);
@@ -3051,9 +3103,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     const kept = chosenByHandRef.current ? activeMapping : null;
     if (activeMapping && !kept) { setMappingName(null); setWriteMode(defaultWriteMode); setMatchFields([]); }
     if (!chosenByHandRef.current) preselectDecidedRef.current = false;
-    setMapping(kept ? savedMappingToDisplayIndexMap(kept, h) : autoMapColumns(h, fields, r));
+    if (kept) setMapping(savedMappingToDisplayIndexMap(kept, h)); else autoMap(h, r);
     setCorrections({}); setStep('mapping');
-  }, [fields, activeMapping, defaultWriteMode]);
+  }, [autoMap, activeMapping, defaultWriteMode]);
 
   // cloud#797 Excel→App: when opened with a pre-loaded file (from the AI build
   // panel's attachment), parse it once and jump straight to mapping — no
@@ -3090,8 +3142,8 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // file. Drives the "auto-matched" badges: a badge shows only while the user's
   // current mapping for a column still equals what we suggested.
   const suggestions = useMemo<ColumnSuggestion[]>(
-    () => suggestColumnMappings(headers, fields, rows),
-    [headers, fields, rows],
+    () => suggestOfferedMappings(headers, fields, rows, objectFields),
+    [headers, fields, rows, objectFields],
   );
 
   // ── Findings: what keeps a row out of the import (objectui#11814) ──────────
@@ -3160,6 +3212,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     const fieldLabel = fieldLabelByName.get(fieldName) ?? fieldName;
     return { fieldLabel, message: cellRefusalMessage(finding.refusal, t) };
   };
+  // The blank fields the dry run says the app may fill, each named once.
+  const appMayFill = [...new Set((dryRunResult?.results ?? []).flatMap(appMayFillFields))]
+    .map((name) => fieldLabelByName.get(name) ?? name);
   // The rows the import is expected to write: those with no finding at all.
   const importableRowCount = rows.length - findings.byRow.size;
 
@@ -3665,7 +3720,7 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
         onInteractOutside={(e) => e.preventDefault()}
       >
         <DialogHeader>
-          <div className="flex items-center justify-between gap-2 pr-6">
+          <div className="flex items-center justify-between gap-2 pe-6">
             <DialogTitle className="flex items-center gap-2">
               <FileSpreadsheet className="h-5 w-5" /> {t('grid.import.title', { object: label })}
             </DialogTitle>
@@ -3842,6 +3897,11 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
                             ? t('grid.import.validateFailed', { ok: dryRunResult.ok, errors: dryRunResult.errors })
                             : t('grid.import.validatePassed', { ok: dryRunResult.ok })}
                         </p>
+                        {appMayFill.length > 0 && (
+                          <p className="text-xs text-muted-foreground" data-testid="import-validate-app-may-fill">
+                            {t('grid.import.validateAppMayFill', { fields: appMayFill.join(', ') })}
+                          </p>
+                        )}
                         {/* The failures themselves join the preview's findings in
                             the one per-row list above. */}
                       </div>

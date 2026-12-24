@@ -1,0 +1,134 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44389] The statement of a predicate (`multi: true`) write whose object has
+ * `after*` hooks, and which of the rows read before it that statement wrote.
+ *
+ * The engine reads the matched rows, runs the `before*` hooks and validation,
+ * and then writes by the condition (ADR-0058 Addendum II, D7). Another writer
+ * can change or delete a row in between. The statement then skips that row, but
+ * the driver answers only a count, so the `after*` hooks used to run for every
+ * row read: two servers that each ran `update({ is_low: true }, { where: { id,
+ * is_low: false }, multi: true })` sent every notice twice, although the counts
+ * named one winner.
+ *
+ * What decides it, cheapest first:
+ *
+ * - **A count of 0** wrote no row. No driver needs help with this one.
+ * - **One row read:** its id joins the condition, so the count (0 or 1) speaks
+ *   about that row and no other.
+ * - **Several rows read, and a driver that locks rows** (`supports.lockRows`):
+ *   the ids that still match are read again under the lock, in the open
+ *   transaction or one opened here for these two statements, and the write
+ *   follows. No other writer reaches a locked row in between. This read serves
+ *   the statement only: the hooks and validation keep the one read of D7, as
+ *   they do beside the locked read of a predicate delete that walks a cascade.
+ *
+ * What stays undecided, and dispatches for every row read as before: several
+ * rows read, a count above 0 and below that number, and no row lock (the
+ * memory, MongoDB and OData drivers, remote libSQL, a federated object). Too
+ * many notices are better than a missing one.
+ *
+ * A federated object is never addressed by a second read of its ids here. Its
+ * remote role may hold no privilege to lock (`DriverCapabilities.lockRows`),
+ * which would refuse a delete that works today.
+ */
+
+import { driverSupportsTransactions } from '@objectstack/spec/data';
+import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
+import type { IDataDriver } from '@objectstack/core';
+import { isFederatedObject } from './federated-object.js';
+
+type Row = Record<string, unknown>;
+
+export interface PredicateWrite {
+  driver: IDataDriver;
+  object: string;
+  /** The object's registered schema. */
+  schema: unknown;
+  /** The composed, row-scoped condition the write binds. */
+  ast: QueryAST;
+  driverOptions: DriverOptions | undefined;
+  /** The rows read before the write, when the object has `after*` hooks; `null` when nothing asks which were written. */
+  matched: Row[] | null;
+  /** The most ids one statement binds. */
+  idLimit: number;
+  /** The driver's `updateMany` / `deleteMany`, bound to the payload. */
+  write: (ast: QueryAST, driverOptions: DriverOptions | undefined) => Promise<unknown>;
+}
+
+export interface PredicateWriteOutcome {
+  /** The driver's answer, as given: the affected count. */
+  result: unknown;
+  /** The rows of `matched` to dispatch `after*` hooks for; `null` when `matched` was. */
+  written: Row[] | null;
+}
+
+/** Issue the write, and say which of the matched rows it wrote. */
+export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWriteOutcome> {
+  const { matched, ast, driverOptions } = w;
+  if (matched === null || matched.length === 0) {
+    return { result: await w.write(ast, driverOptions), written: matched };
+  }
+  if (isFederatedObject(w.schema) || matched.some((row) => row?.id === undefined || row?.id === null)) {
+    return byCount(matched, await w.write(ast, driverOptions));
+  }
+  if (matched.length === 1) {
+    return byCount(matched, await w.write(withinIds(ast, [matched[0]!.id]), driverOptions));
+  }
+  if (w.driver.supports?.lockRows !== true) {
+    return byCount(matched, await w.write(ast, driverOptions));
+  }
+  if (driverOptions?.transaction !== undefined && driverOptions.transaction !== null) {
+    return writeLocked(w, matched, driverOptions);
+  }
+  if (!driverSupportsTransactions(w.driver)) {
+    return byCount(matched, await w.write(ast, driverOptions));
+  }
+  // The driver's own transaction, not `engine.transaction()`: only the two
+  // statements below run in it, so there is no engine work to enrol, and the
+  // object may live on another datasource than the default one.
+  const transaction = await w.driver.beginTransaction();
+  let outcome: PredicateWriteOutcome;
+  try {
+    outcome = await writeLocked(w, matched, { ...driverOptions, transaction } as DriverOptions);
+    await w.driver.commit(transaction);
+  } catch (error) {
+    // The write's own error is the answer; a failed rollback adds nothing to it.
+    await w.driver.rollback(transaction).catch(() => undefined);
+    throw error;
+  }
+  return outcome;
+}
+
+async function writeLocked(w: PredicateWrite, matched: Row[], driverOptions: DriverOptions): Promise<PredicateWriteOutcome> {
+  // In id order, so two such writes over the same rows queue instead of deadlocking.
+  const held = (await w.driver.find(
+    w.object,
+    { ...w.ast, fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST,
+    { ...driverOptions, lockRows: true },
+  )) ?? [];
+  const heldIds = new Set(held.map((row) => String(row.id)));
+  const written = matched.filter((row) => heldIds.has(String(row.id)));
+  if (written.length === 0) return { result: 0, written };
+  // Past the limit the condition runs alone. The rows it reaches are the locked
+  // ones; a row that came to match since the read is written without hooks, as
+  // every predicate write did before.
+  const bound = written.length <= w.idLimit ? withinIds(w.ast, written.map((row) => row.id)) : w.ast;
+  return { result: await w.write(bound, driverOptions), written };
+}
+
+/** The rows the count accounts for. An answer that is no count is left for the caller's shape check. */
+function byCount(matched: Row[], result: unknown): PredicateWriteOutcome {
+  return { result, written: result === 0 ? [] : matched };
+}
+
+/** `ast`, reaching none but the rows named. */
+function withinIds(ast: QueryAST, ids: unknown[]): QueryAST {
+  const where = ast.where as Row | undefined | null;
+  const id = ids.length === 1 ? ids[0] : { $in: ids };
+  if (where === undefined || where === null) return { ...ast, where: { id } } as QueryAST;
+  // The caller already named this one row.
+  if (ids.length === 1 && where.id === id) return ast;
+  return { ...ast, where: { $and: [where, { id }] } } as QueryAST;
+}

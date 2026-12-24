@@ -299,7 +299,7 @@ function ParamTable({
     <div className="rounded border bg-background overflow-hidden">
       <table className="w-full text-xs">
         <thead>
-          <tr className="bg-muted/30 text-left text-[10px] uppercase tracking-wider text-muted-foreground">
+          <tr className="bg-muted/30 text-left rtl:text-right text-[10px] uppercase tracking-wider text-muted-foreground">
             <th className="px-2.5 py-1.5 font-medium">{tr('engine.toolPreview.col.name', locale)}</th>
             <th className="px-2.5 py-1.5 font-medium">{tr('engine.toolPreview.col.type', locale)}</th>
             <th className="px-2.5 py-1.5 font-medium">{tr('engine.toolPreview.col.description', locale)}</th>

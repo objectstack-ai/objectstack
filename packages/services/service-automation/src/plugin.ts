@@ -3,7 +3,7 @@
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { installEgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, resolveUserAuthzGrants } from '@objectstack/core';
-import type { IClusterService, IDataEngine, IJobService, IPubSub } from '@objectstack/spec/contracts';
+import type { IClusterService, IDataEngine, IJobService, ILock, IPubSub } from '@objectstack/spec/contracts';
 import { installedManifestsOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type {
     Connector,
@@ -27,7 +27,8 @@ import type { AutomationEngineOptions, FlowContender, FlowHistorySource, FlowNam
 import type { FlowParsed } from '@objectstack/spec/automation';
 // [ADR-0150 D3] The ONE package-scoped resolver, read through its exports only
 // — never a second implementation of the rule in this package.
-import { resolvePackageScopedName } from '@objectstack/objectql';
+import { resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
+import { MemoryLock } from '@objectstack/service-cluster';
 import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnostics.js';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentialRedactor } from './flow-credential-projection.js';
@@ -44,9 +45,9 @@ import { SysSyncRun } from './sys-sync-run.object.js';
 import {
     ObjectStoreSyncRunLedger,
     SYNC_RUN_OBJECT,
-    closeInterruptedSyncRuns,
     type SyncRunLedgerEngine,
 } from './sync-run-ledger.js';
+import { InterruptedSyncRuns } from './interrupted-sync-runs.js';
 import type {
     ConnectorCredentialRef,
     ConnectorCredentialSetRequest,
@@ -83,9 +84,12 @@ import {
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
+import { SyncPullStarter } from './sync-pull-start.js';
+import { SyncPurger } from './sync-purge.js';
+import { SyncLeases } from './sync-lease.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
 import { functionResolverOf, packageScopedFunctionEngineOf } from './function-package-scope.js';
-import type { PackageScopedRefusal, PackageScopedRegistry } from '@objectstack/objectql';
+import type { ObjectQL, PackageScopedRefusal, PackageScopedRegistry } from '@objectstack/objectql';
 import { createConnectorRequestSigner } from './request-signing/index.js';
 import { ConnectorConnectionStore, type ConnectorConnectionRecord } from './connector-connections.js';
 import {
@@ -118,6 +122,7 @@ import {
     type PendingAuthorizationStore,
 } from './oauth2-grant/index.js';
 import { CONNECTOR_CREDENTIALS_UI_BUNDLE } from './connector-credentials-ui.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import {
     FlowCredentialChannel,
     SAVE_FLOW_CREDENTIAL_AGAIN,
@@ -135,6 +140,7 @@ import {
     DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW,
     type SuspendedRunStoreEngine,
 } from './suspended-run-store.js';
+import { bindRunRowOrganizationGate, type MiddlewareEngine } from './run-row-organization-gate.js';
 import { ObjectStoreFlowDispatchStore } from './flow-dispatch-store.js';
 import {
     backfillStoredReferencePackagesAtBoot,
@@ -661,6 +667,13 @@ function objectqlRegistryOf(ctx: PluginContext): InstalledPackageSource | undefi
  * scheduled flow.
  */
 const DISPATCH_REKEY_HOLD_MS = 120_000;
+
+/**
+ * The slot `@objectstack/objectql`'s `context-timezone.ts` declares
+ * (`CONTEXT_TIMEZONE_SLOT`), named by its `Symbol.for` key: a runtime import of
+ * that package is not one this plugin has.
+ */
+const CONTEXT_TIMEZONE_SLOT = Symbol.for('objectstack.objectql.contextTimezone');
 
 /**
  * [ADR-0150 D8 rows R8, R9, R10 and R11] At `kernel:bootstrapped`, once the
@@ -1896,6 +1909,8 @@ export class AutomationServicePlugin implements Plugin {
     private syncRunObjectRegistered = false;
     /** [ADR-0153 D7] Said once: a pull ran with no run ledger. */
     private syncRunLedgerAbsenceSaid = false;
+    /** [ADR-0153 D7] What judges, at the boot, the runs that read `running`. */
+    private interruptedSyncRuns?: InterruptedSyncRuns;
     /** The context `init()` received — what {@link pullConnectorSource} resolves its services through. */
     private ctx?: PluginContext;
     /**
@@ -2033,10 +2048,45 @@ export class AutomationServicePlugin implements Plugin {
                 mappingByPackage: mappingNameResolver(ctx),
                 ...(runs ? { runs } : {}),
                 ...(introspect ? { introspect } : {}),
+                leases: this.syncLeases,
             },
             opts,
         );
     }
+
+    /** [ADR-0153 D7] The pulls of this process that somebody started (`./sync-pull-start.ts`); {@link destroy} ends them. */
+    private readonly syncPullStarter = new SyncPullStarter({
+        pull: (request) => this.pullConnectorSource(request),
+        keepsRuns: () => this.ctx !== undefined && this.syncRunLedgerOf(this.ctx) !== undefined,
+        logger: () => this.ctx?.logger,
+    });
+
+    /** [ADR-0153 D4] The purges this process runs (`./sync-purge.ts`); {@link destroy} ends them. */
+    private readonly syncPurger = new SyncPurger(() => {
+        const ctx = this.ctx;
+        const engine = ctx && this.syncRunLedgerOf(ctx) ? this.resolveDataEngine(ctx) as Partial<ObjectQL> | undefined : undefined;
+        if (!ctx || !engine || typeof engine.delete !== 'function' || !engine.registry) return undefined;
+        return { engine: engine as ObjectQL, logger: ctx.logger, mappingByPackage: mappingNameResolver(ctx), leases: this.syncLeases };
+    });
+
+    /** [ADR-0153 D2] The lock of this kernel's sync runs where no cluster service is composed. */
+    private localSyncLock: ILock | undefined;
+
+    /** [ADR-0153 D2] What keeps two sync runs apart (`./sync-lease.ts`): every pull and purge of this process takes them here. */
+    private readonly syncLeases = new SyncLeases({
+        lock: () => (this.ctx && this.clusterService(this.ctx)?.lock) ?? (this.localSyncLock ??= new MemoryLock()),
+        warn: (message, meta) => this.ctx?.logger.warn(message, meta),
+        unstatedOrganization: async () => {
+            const engine = this.ctx && this.resolveDataEngine(this.ctx) as Partial<ObjectQL> | undefined;
+            const decision = typeof engine?.systemWriteOrganization === 'function' ? await engine.systemWriteOrganization() : undefined;
+            return decision?.kind === 'derived' ? decision.organizationId : undefined;
+        },
+        rowsHaveOrganization: (object) => {
+            const engine = this.ctx && this.resolveDataEngine(this.ctx) as Partial<ObjectQL> | undefined;
+            const target = engine?.registry?.getObject?.(object);
+            return !target || resolveTenantFieldName(target as never) !== null;
+        },
+    });
 
     /** [ADR-0153 D6] The data engine's live introspection (`IDataEngine.introspectDatasource`), when it serves one. */
     private datasourceIntrospectionOf(ctx: PluginContext): ConnectorPullDeps['introspect'] {
@@ -2061,7 +2111,8 @@ export class AutomationServicePlugin implements Plugin {
 
     /**
      * [ADR-0153 D7] At boot, close every pull a stopped server left `running`:
-     * `failed`, reason `interrupted`, its committed read position untouched.
+     * `failed`, reason `interrupted`, its committed read position untouched. One
+     * another server of the cluster still runs is left ({@link InterruptedSyncRuns}).
      * A store that cannot be written leaves those rows reading `running`, which
      * is said once at `error` — the next pull still starts from the right
      * position, because the position is read by commit time, never by status.
@@ -2070,8 +2121,9 @@ export class AutomationServicePlugin implements Plugin {
         const ledger = this.syncRunLedgerOf(ctx);
         if (!ledger) return;
         const engine = this.resolveDataEngine(ctx) as unknown as SyncRunLedgerEngine;
+        this.interruptedSyncRuns = new InterruptedSyncRuns(engine, this.syncLeases, ctx.logger);
         try {
-            await closeInterruptedSyncRuns(engine, ctx.logger);
+            await this.interruptedSyncRuns.close();
         } catch (err) {
             ctx.logger.error(
                 `[Automation] ${SYNC_RUN_OBJECT}: the pulls a stopped server left running could not be closed at boot — they keep `
@@ -2412,7 +2464,13 @@ export class AutomationServicePlugin implements Plugin {
         // `automation` service's contract (`pullConnectorSource`) — the door a
         // job's `pull` run form binds through. Attached before the service is
         // registered, so no caller can resolve the service without it.
-        this.engine.setConnectorPullSource((request) => this.pullConnectorSource(request));
+        this.engine.setConnectorPullSource(
+            (request) => this.pullConnectorSource(request),
+            (request) => this.syncPullStarter.start(request),
+        );
+
+        // [ADR-0153 D4] The purge of one mapping's rows, attached beside it.
+        this.engine.setSyncPurgeSource((request) => this.syncPurger.start(request));
 
         // [#22450] A refused run's message in the run's language: the engine
         // reads the `i18n` service through this reader when a refusing `end`
@@ -2510,6 +2568,13 @@ export class AutomationServicePlugin implements Plugin {
         // credential back into a definition either. Registering it arms nothing.
         this.registerCredentialChannelOnProtocol(ctx);
 
+        // [ADR-0093 D8.1] Who reads a run's row is a member of its organization:
+        // the generic data door's half of the rule, bound whichever run store
+        // is chosen, since rows written earlier are read there all the same.
+        let gated: Partial<MiddlewareEngine> | undefined;
+        try { gated = ctx.getService<Partial<MiddlewareEngine>>('objectql'); } catch { /* no data engine, so no rows to read */ }
+        if (typeof gated?.registerMiddleware === 'function') bindRunRowOrganizationGate(gated as MiddlewareEngine);
+
         // ── Inert mode (#4454) — an engine, and nothing armed ─────────────────
         // A one-shot tool (`os migrate meta --stored`) needs this engine for one
         // read-only thing: `canonicalizeStoredFlow`, whose registration preview
@@ -2540,6 +2605,8 @@ export class AutomationServicePlugin implements Plugin {
             );
             return;
         }
+        // Past the inert return: a process that arms nothing serves no console.
+        contributeObjectTranslations(ctx);
 
         // Upgrade to durable suspended-run persistence when an ObjectQL engine is
         // present (ADR-0019). The engine was constructed in init() before
@@ -2847,6 +2914,17 @@ export class AutomationServicePlugin implements Plugin {
                         throw new Error(`the localization settings${of} could not be read`);
                     }
                     return localization.currency;
+                });
+
+                // [ADR-0053 D-D1 item 16] The zone `today()` reads in a flow's
+                // CEL, through the engine's own step for a context with no zone,
+                // asked as the system for the run's organization and user: the
+                // question a data node's filter is completed by.
+                this.engine.setTimezoneResolver(async ({ tenantId, userId }) => {
+                    const complete = (engineQl as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT];
+                    if (typeof complete !== 'function') return undefined;
+                    const context = { isSystem: true, ...(tenantId ? { tenantId } : {}), ...(userId ? { userId } : {}) };
+                    return (await (complete as (c: object) => Promise<{ timezone?: string }>)(context)).timezone;
                 });
 
                 // #3475 — bridge the lookup expander for record-change flow
@@ -6747,6 +6825,11 @@ export class AutomationServicePlugin implements Plugin {
         this.unsubscribeFlowMutations = undefined;
         this.pendingFlowMutations.clear();
         await this.flowSyncQueue;
+        // [ADR-0153 D4] A purge ends after the batch it is in, and its run record says so.
+        // [ADR-0153 D7] A pull somebody started gets the time a scheduled one gets.
+        await Promise.all([this.syncPurger.stop(), this.syncPullStarter.stop()]);
+        // [ADR-0153 D7] No run record is judged after shutdown.
+        this.interruptedSyncRuns?.stop();
         this.clearDeclarativeRetryTimer();
         this.degradedInstances.clear();
         // Tear down materialized provider-bound connectors (ADR-0097) — e.g. an

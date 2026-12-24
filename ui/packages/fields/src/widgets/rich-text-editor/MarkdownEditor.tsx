@@ -42,7 +42,7 @@ import {
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/react';
 import { sanitizeHtml } from '../sanitizedHtml.js';
-import { FormattedEditor, hasFiles, LinkButton, ToolbarButton, type EditorFormat, type RichTextEditorProps, type ToolbarState } from './RichTextEditor.js';
+import { FormattedEditor, hasFiles, LinkButton, TOOLBAR_CLASS, ToolbarButton, type EditorFormat, type RichTextEditorProps, type ToolbarState } from './RichTextEditor.js';
 import { MARKDOWN_EDITOR_EXTENSIONS, MARKDOWN_EDITOR_TABLE_CLASS } from './markdownExtensions.js';
 import { parseMarkdown, pastedMarkdown, readMarkdownValue, serializeMarkdown, type MarkdownDocument } from './markdownCodec.js';
 
@@ -115,8 +115,7 @@ function MarkdownToolbar({ editor, state }: { editor: Editor; state: ToolbarStat
     <div
       role="toolbar"
       aria-label={t('fields.richText.editor.toolbar', { defaultValue: 'Formatting' })}
-      // One row that scrolls sideways on a narrow screen, never wraps.
-      className="flex h-8 items-center gap-0.5 overflow-x-auto border-b border-input px-1 [&>*]:shrink-0"
+      className={TOOLBAR_CLASS}
       data-testid="richtext-toolbar"
     >
       <ToolbarButton label={t('fields.richText.editor.bold', { defaultValue: 'Bold' })} pressed={state.bold} disabled={off} testId="richtext-toolbar-bold" onRun={run((c) => c.toggleBold())}>
@@ -239,7 +238,7 @@ function open(value: string, preferred: MarkdownEditorMode): Opened {
 
 export function MarkdownEditor(props: RichTextEditorProps) {
   const { t } = useObjectTranslation();
-  const { sourceEditor, value, fullHeight } = props;
+  const { sourceEditor, value, fullHeight, cornerButton } = props;
   const noticeId = useId();
   const [opened, setOpened] = useState<Opened>(() => open(value, storedMode()));
   const [confirming, setConfirming] = useState(false);
@@ -309,14 +308,16 @@ export function MarkdownEditor(props: RichTextEditorProps) {
 
   return (
     <div ref={containerRef} className={cn(fullHeight && 'flex h-full flex-col')} data-testid={`markdown-editor-${opened.mode}`}>
-      <div className="mb-1 flex items-center justify-end gap-2">
+      {/* The full-screen button takes the end of this row, beside the switch,
+          and stays at its top when a notice runs over several lines. */}
+      <div className={cn('mb-1 flex justify-end gap-2', cornerButton ? 'min-h-7 items-start pe-9 pt-px' : 'items-center')} data-testid="markdown-mode-row">
         {fallback && (
-          <p id={noticeId} role="note" className="min-w-0 flex-1 text-xs text-muted-foreground" data-testid="richtext-source-notice">
+          <p id={noticeId} role="note" className="min-w-0 flex-1 self-center text-xs text-muted-foreground" data-testid="richtext-source-notice">
             {notice}
           </p>
         )}
         {imageDropped && (
-          <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground" data-testid="markdown-image-dropped">
+          <p role="status" className="min-w-0 flex-1 self-center text-xs text-muted-foreground" data-testid="markdown-image-dropped">
             {t('fields.richText.editor.imageDropped', { defaultValue: 'Images are not supported here yet, so the pasted image was left out.' })}
           </p>
         )}

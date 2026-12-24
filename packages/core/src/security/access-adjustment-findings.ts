@@ -15,11 +15,16 @@
  * an `object_extension` that writes `sharingModel`, a `position_extension`
  * and a `permission_extension`. Each is compared with ONE version of the app,
  * read off a package body ({@link appAccessSideOf}): the plan hands it the
- * incoming body, the boot report the body the registry installed. So the plan
- * computed before an upgrade and the boot report after it give the same
- * findings. The plan also hands the installed body as the previous version,
- * which only it has: {@link AccessAdjustmentFinding.appValueBefore} and the
- * `vendor_added_set` class come from it.
+ * incoming body, the boot report the body the registry installed. A field cell
+ * is judged against the object as it is served, so beside that body each
+ * version carries the fields the object holds from elsewhere: a field a
+ * customer added, another package's, the environment's own definition of the
+ * object (`fieldsBesideApp`, `access-adjustment-fields.ts`), and the columns
+ * the platform adds to it. So the plan computed before an upgrade and the boot
+ * report after it give the same findings. The plan also hands the installed
+ * body as the previous version, which only it has:
+ * {@link AccessAdjustmentFinding.appValueBefore} and the `vendor_added_set`
+ * class come from it.
  *
  * ## The classes, in the order they are listed
  *
@@ -35,7 +40,10 @@
  *     never cleaned by an upgrade (a later version may change the app's value
  *     again, design §2.1 consequence 1).
  *  6. `orphan_harmless` — the target is gone and nothing it withheld comes
- *     back: the adjustment no longer has any effect.
+ *     back: the adjustment no longer has any effect. A field is gone when
+ *     neither the app's version nor anything beside it carries it; where what
+ *     is beside it could not be read, no field is taken for gone (one case of
+ *     class 1 apart: the rename evidence, below).
  *  7. `vendor_added_set` — information: the app added a set to a position the
  *     customer adjusted, and it is in force (decision 2).
  *
@@ -50,7 +58,14 @@
  *    surviving position, declares the old name AND the cell withheld
  *    something (a field cell `false`; a position row that removes a set);
  *    otherwise `orphan_harmless`. With no declaration it was deleted:
- *    harmless.
+ *    harmless. A field another package added and renamed is read the same way.
+ *    A rename is evidence only where the old name is gone. While the object
+ *    still carries a field of that name, the platform moves no values off it
+ *    (`renamedFrom`, `field.zod.ts`), so its cells are judged on that field.
+ *    Where what is beside the app could not be read, a rename the app itself
+ *    declares may or may not have moved them: a closed cell is then
+ *    `orphan_tightening_lost`, the class that asks for acknowledgement, and
+ *    any other cell is judged as on a field that is there.
  *  - A permission set declares no earlier name, so nothing tells a deleted set
  *    from a renamed one. A `permission_extension` row whose set the app no
  *    longer ships is `orphan_tightening_lost` whenever any of its cells
@@ -70,17 +85,30 @@
  * a fail-open one the upgrade changes needs acknowledging (ruling 7882563871,
  * 「全部列出,只确认有变化的」).
  *
+ * After the upgrade only the new version is installed, so that answer is read
+ * back from what the install door recorded: {@link readAccessAdjustmentStanding}
+ * puts it on the findings, for the findings door and the boot report alike, and
+ * {@link isOwedAccessAdjustment} says which findings an administrator still has
+ * to hear about.
+ *
  * ## What it does not do
  *
  * It writes nothing and rewrites no row: the upgrade never cleans, migrates or
  * re-targets an adjustment. Every next step is the administrator's, in Setup.
  */
 
-import { CUSTOM_SHARING_MODELS, extensionAccessKeys, isCustomSharingModel, objectDefaultVisibilityUnavailability } from '@objectstack/spec/data';
+import {
+  CUSTOM_SHARING_MODELS,
+  extensionAccessKeys,
+  isCustomSharingModel,
+  objectDefaultVisibilityUnavailability,
+  resolveInjectedSystemColumns,
+} from '@objectstack/spec/data';
 import { PositionExtensionSchema } from '@objectstack/spec/identity';
 import { customizationBasePackageId, customizationPackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { PermissionExtensionSchema, type PermissionExtensionParsed } from '@objectstack/spec/security';
 import { resolveStackCollection } from '../stack-collections.js';
+import type { FieldsBesideApp } from './access-adjustment-fields.js';
 import { composePermissionSetDefinition, PERMISSION_EXTENSION_TYPE } from './permission-set-adjustment.js';
 import { fieldValuesIn } from './permission-set-adjustment-diff.js';
 import { declaredPositionSetNames, POSITION_EXTENSION_TYPE } from './position-granted-sets.js';
@@ -177,6 +205,8 @@ export interface AppAccessSide {
   readonly positions: ReadonlyMap<string, Bag>;
   /** Permission set name → its definition. */
   readonly permissionSets: ReadonlyMap<string, Bag>;
+  /** The fields each object carries beside this version of the app (`fieldsBesideApp`). Absent: not read, as an `undefined` answer. */
+  readonly fieldsBeside?: FieldsBesideApp;
 }
 
 function byName(items: unknown[]): Map<string, Bag> {
@@ -196,21 +226,41 @@ function objectList(body: unknown): unknown[] {
   return Object.entries(record).map(([name, def]) => (isBag(def) ? { name, ...def } : def));
 }
 
-/** One app version read off a package body (a manifest, an artifact's package body). */
-export function appAccessSideOf(body: unknown): AppAccessSide {
+/**
+ * The bodies an app's items are read from: its own, and each nested
+ * `plugins[]` entry's. The registry files a nested plugin's objects, positions
+ * and permission sets under the app itself (ObjectQL's `registerPlugin`).
+ */
+function itemBodies(body: unknown): unknown[] {
+  return [body, ...(isBag(body) && Array.isArray(body.plugins) ? body.plugins.filter(isBag) : [])];
+}
+
+/**
+ * One app version read off a package body (a manifest, an artifact's package
+ * body), with what its objects carry beside it. A caller that reads field
+ * cells hands `fieldsBesideApp` (`access-adjustment-fields.ts`); without it
+ * nothing beside the app was read, so no field cell is taken for an orphan but
+ * a closed one on a field the app declares as renamed (module doc).
+ */
+export function appAccessSideOf(body: unknown, fieldsBeside?: FieldsBesideApp): AppAccessSide {
+  const bodies = itemBodies(body);
   return {
-    objects: byName(objectList(body)),
-    positions: byName(resolveStackCollection(body, 'positions')),
-    permissionSets: byName(resolveStackCollection(body, 'permissions')),
+    objects: byName(bodies.flatMap(objectList)),
+    positions: byName(bodies.flatMap((from) => resolveStackCollection(from, 'positions'))),
+    permissionSets: byName(bodies.flatMap((from) => resolveStackCollection(from, 'permissions'))),
+    ...(fieldsBeside !== undefined ? { fieldsBeside } : {}),
   };
 }
 
-/** The registry reads {@link readAccessAdjustmentRows} makes — ObjectQL's `SchemaRegistry` carries them. */
+/** The registry reads {@link readAccessAdjustmentRows} and `fieldsBesideApp` make — ObjectQL's `SchemaRegistry` carries them. */
 export interface AccessAdjustmentRegistry {
   listItems(type: string): readonly unknown[];
   getObjectExtensionsOf?(packageId: string): ReadonlyArray<Record<string, unknown>>;
   getAllPackages?(): ReadonlyArray<{ manifest?: unknown }>;
   isPackageDisabled?(packageId?: string): boolean;
+  getPackage?(packageId: string): { manifest?: unknown } | undefined;
+  /** The layers an object is served from: its owner's, each extension's, and the environment's overlay. */
+  getObjectContributors?(object: string): ReadonlyArray<{ packageId?: string; ownership: string; definition?: unknown }>;
 }
 
 function rowBody(item: Bag): Bag {
@@ -294,13 +344,31 @@ function withholds(extension: PermissionExtensionParsed): boolean {
   return Object.values(extension.tabPermissions ?? {}).some((value) => value === 'hidden');
 }
 
-/** The field of `object` that declares `field` an earlier key, if one does. */
-function renamedField(object: Bag | undefined, field: string): string | undefined {
-  const fields = isBag(object?.fields) ? object.fields : {};
-  for (const [key, def] of Object.entries(fields)) {
+/** The one of `fields` that declares `field` an earlier key, if one does. */
+function renamedField(fields: Iterable<readonly [string, unknown]>, field: string): string | undefined {
+  for (const [key, def] of fields) {
     if (isBag(def) && Array.isArray(def.renamedFrom) && def.renamedFrom.includes(field)) return key;
   }
   return undefined;
+}
+
+/**
+ * A field the app's version of an object it ships does not declare: whether
+ * the object carries it all the same (from beside the app, or as a column the
+ * platform adds), and, when it does not, the field it lives on under where a
+ * rename is declared (module doc, the rename evidence). A field the app
+ * declares, and one of an object the app does not ship, is served. Where what
+ * is beside the app could not be read, a field counts as served, and
+ * `renamed` names the field it may live on under by the app's own rename.
+ */
+function fieldStanding(side: AppAccessSide, objectName: string, field: string): { served: boolean; renamed?: string } {
+  const object = side.objects.get(objectName);
+  const declared = isBag(object?.fields) ? object.fields : {};
+  if (object === undefined || Object.prototype.hasOwnProperty.call(declared, field)) return { served: true };
+  const beside = side.fieldsBeside?.(objectName);
+  if (beside?.has(field) || resolveInjectedSystemColumns(object).names.has(field)) return { served: true };
+  const renamed = renamedField(Object.entries(declared), field);
+  return beside === undefined ? { served: true, renamed } : { served: false, renamed: renamed ?? renamedField(beside, field) };
 }
 
 /** The position that declares `name` an earlier name, if one does. */
@@ -491,16 +559,14 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
     const dot = key.indexOf('.');
     const objectName = key.slice(0, dot);
     const field = key.slice(dot + 1);
-    const object = side.objects.get(objectName);
-    // A field of an object this app ships, which the app no longer declares.
-    const gone = object !== undefined && !(isBag(object.fields) && Object.prototype.hasOwnProperty.call(object.fields, field));
+    const { renamed, served } = fieldStanding(side, objectName, field);
     for (const [cell, value] of Object.entries(cells as Bag)) {
       if (value === undefined) continue;
-      if (!gone) {
+      // Served, unless the object could not be read and a rename may have taken a closed cell's field away.
+      if (served && !(renamed !== undefined && value === false)) {
         scalar('fields', key, cell, value);
         continue;
       }
-      const renamed = renamedField(object, field);
       out.push(finding({
         ...base, class: renamed !== undefined && value === false ? 'orphan_tightening_lost' : 'orphan_harmless',
         cell: `fields.${key}.${cell}`, value, missing: key, ...(renamed !== undefined ? { renamedTo: `${objectName}.${renamed}` } : {}),
@@ -536,11 +602,13 @@ export function compareAccessAdjustmentFindings(a: AccessAdjustmentFinding, b: A
  * judged against an empty app: every target is gone.
  */
 export function classifyAccessAdjustments(rows: readonly AccessAdjustmentRow[], sides: AccessAdjustmentSides): AccessAdjustmentFinding[] {
-  const empty: AppAccessSide = { objects: new Map(), positions: new Map(), permissionSets: new Map() };
+  const empty = appAccessSideOf(undefined);
   const out: AccessAdjustmentFinding[] = [];
+  // Each app's sides are read once, however many rows its pair holds.
+  const read = new Map<string, { side: AppAccessSide; previous: AppAccessSide | undefined }>();
   for (const row of rows) {
-    const side = sides.current(row.base) ?? empty;
-    const previous = sides.previous?.(row.base);
+    if (!read.has(row.base)) read.set(row.base, { side: sides.current(row.base) ?? empty, previous: sides.previous?.(row.base) });
+    const { side, previous } = read.get(row.base)!;
     if (row.type === OBJECT_EXTENSION_TYPE) classifyObjectRow(row, side, previous, out);
     else if (row.type === POSITION_EXTENSION_TYPE) classifyPositionRow(row, side, previous, out);
     else classifyPermissionRow(row, side, previous, out);
@@ -599,4 +667,72 @@ export function classifyAccessUpgradeAdjustments(rows: readonly AccessAdjustment
   const compared = rows.filter((row) => sides.previous(row.base) !== undefined);
   const unchanged = unchangedAccessAdjustments(findings, classifyAccessAdjustments(compared, { current: (base) => sides.previous(base) }));
   return findings.map((f) => (unchanged.has(f) ? { ...f, unchanged: true } : f));
+}
+
+// ── after the upgrade ──────────────────────────────────────────────────────
+
+/** An adjusted cell an app's last upgrade left as it was, as the install door recorded it: the row's cell and the `basedOn` it had then. */
+export interface UnchangedAdjustmentCell {
+  readonly type: string;
+  readonly name: string;
+  readonly cell: string;
+  readonly basedOn: string;
+}
+
+/** A finding with the `basedOn` of the row it was read from: the app version the row was last written or kept under. Absent when the row records none. */
+export type AccessAdjustmentStanding = AccessAdjustmentFinding & { readonly basedOn?: string };
+
+/**
+ * `findings` (of `rows`), in their order, each with its row's `basedOn`, and
+ * `unchanged` where `recorded` names its cell at that `basedOn`. A record made
+ * before the row was last written marks nothing, and neither does an app with
+ * no record.
+ */
+export function readAccessAdjustmentStanding(
+  findings: readonly AccessAdjustmentFinding[],
+  rows: readonly AccessAdjustmentRow[],
+  recorded: (base: string) => readonly UnchangedAdjustmentCell[] | undefined,
+): AccessAdjustmentStanding[] {
+  const rowKey = (type: string, base: string, name: string): string => JSON.stringify([type, base, name]);
+  const cellKey = (base: string, f: { type: string; name: string; cell?: string }, basedOn: string): string =>
+    JSON.stringify([base, f.type, f.name, f.cell ?? null, basedOn]);
+  const basedOnOf = new Map<string, string>();
+  for (const row of rows) {
+    const basedOn = row.body?.basedOn;
+    if (typeof basedOn === 'string' && basedOn !== '') basedOnOf.set(rowKey(row.type, row.base, row.name), basedOn);
+  }
+  const unchanged = new Set<string>();
+  for (const base of new Set(rows.map((row) => row.base))) {
+    for (const cell of recorded(base) ?? []) unchanged.add(cellKey(base, cell, cell.basedOn));
+  }
+  return findings.map((f) => {
+    const basedOn = basedOnOf.get(rowKey(f.type, f.package, f.name));
+    if (basedOn === undefined) return f;
+    return { ...f, basedOn, ...(unchanged.has(cellKey(f.package, f, basedOn)) ? { unchanged: true as const } : {}) };
+  });
+}
+
+/**
+ * Is the finding about a value the installed app takes? Saving or keeping its
+ * row settles such a finding. An orphan and an unreadable row are not: a
+ * tightening the row still holds and the app no longer takes stays lost
+ * whatever version the row was last written on.
+ */
+function isAccessAdjustmentInForce(finding: AccessAdjustmentFinding): boolean {
+  return finding.class === 'in_force_wider_than_app' || finding.class === 'in_force_narrower_than_app'
+    || finding.class === 'equal_to_app' || finding.class === 'vendor_added_set';
+}
+
+/**
+ * Is the administrator still to hear about this finding after an upgrade? Not
+ * when the app's upgrades left the cell as it was, and not when it is about a
+ * value in force ({@link isAccessAdjustmentInForce}) on a row written or kept
+ * under the version installed now. Saving one cell stamps the whole row, so
+ * the row's version alone settles no orphan and no unreadable row. A row that
+ * records no `basedOn`, or an app whose installed version is not known, is
+ * owed: what is not known is never taken for settled.
+ */
+export function isOwedAccessAdjustment(finding: AccessAdjustmentStanding, installedVersion: unknown): boolean {
+  if (finding.unchanged) return false;
+  return finding.basedOn === undefined || finding.basedOn !== installedVersion || !isAccessAdjustmentInForce(finding);
 }

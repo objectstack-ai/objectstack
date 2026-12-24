@@ -246,8 +246,8 @@ codec, and it never handed the key to a remote database, whose storage
 encryption the server configures. So it encrypted nothing, in any mode. The
 parse and the driver constructor now refuse it in every mode: delete the key,
 and put a local file on an encrypted disk or volume if it must be encrypted at
-rest. `os migrate meta --from 17` deletes it for you where it was unset or
-beside a remote url; a stored legacy row that still carries it is redacted on
+rest. `os migrate meta --from 18.0` (from 17 for an app still on 17.x) lists
+the edit where it was unset or beside a remote url; a stored legacy row that still carries it is redacted on
 read like the keys above.
 </Callout>
 
@@ -772,7 +772,7 @@ Rather than serve a multi-tenant deployment without isolation, the driver
 
 | Signal | Checked in | Result |
 | :--- | :--- | :--- |
-| Tenancy posture is not `single` — `OS_TENANCY_POSTURE=group`/`isolated`, or derived from `OS_MULTI_ORG_ENABLED=true` | `new MongoDBDriver()`, re-checked in `connect()` | throws `MongoDBMultiTenantUnsupportedError`; `objectstack serve` exits 1 |
+| Tenancy posture is not `single` — `OS_TENANCY_POSTURE=isolated`, or derived from `OS_MULTI_ORG_ENABLED=true` | `new MongoDBDriver()`, re-checked in `connect()` | throws `MongoDBMultiTenantUnsupportedError`; `objectstack serve` exits 1 |
 | An object declares `tenancy.enabled: true` | `syncSchema()` / `syncSchemasBatch()` | throws, naming every offending object |
 
 The error carries `code === 'MONGODB_MULTI_TENANT_UNSUPPORTED'`. There is no

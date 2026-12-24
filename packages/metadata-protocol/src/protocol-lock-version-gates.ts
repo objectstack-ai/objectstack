@@ -53,8 +53,10 @@ import { overlayMemberValue } from './migrations/overlay-index.js';
 import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, draftsWithheldBesideEnvironmentItem, type DraftWithholdingRegistry, holdsEnvironmentOwnAction, unboundItemDraftAddress } from './sys-metadata-repository.js';
 import { holdsDraft } from './protocol-draft-holders.js';
 import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
+import { disabledDraftAddressRefusal } from './protocol-save.js';
 import { resolveItemLockLazily } from './item-lock.js';
-import { ConflictError } from '@objectstack/metadata-core';
+import { installedManifestsOfEngine } from './installed-manifests.js';
+import { ConflictError, pairsOf } from '@objectstack/metadata-core';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { evaluateLockForDelete, evaluateLockForWrite } from '@objectstack/spec/kernel';
 import type { MetadataLock } from '@objectstack/spec/kernel';
@@ -440,6 +442,47 @@ export async function readVersionToken(
     return stored === null ? null : this.receiptVersion(stored);
 }
 
+/**
+ * [#43523, ADR-0150 D3] The binding of the row a publish-mode save naming no
+ * package writes, for {@link readVersionToken}'s `packagelessPackageId`:
+ * `address` ({@link ObjectStackProtocolImplementation.packagelessAddress} at
+ * `active`) over the ENABLED packages it names, as the save judges it
+ * (`servedPackagelessSaveAddress` in `protocol-save.ts`):
+ *
+ *  - the one enabled package among them, when it ships the item, is the
+ *    shipper's customization pair, or nobody enabled ships it;
+ *  - with none of them enabled, the package-unbound row (`null`) while an
+ *    enabled package ships the item;
+ *  - otherwise `address.packageId`: the save is refused there (a name only
+ *    disabled packages hold, or one that two enabled packages hold).
+ *
+ * An `action` keeps it too: its save is addressed by the object its body binds.
+ *
+ * FROM (`main` 854e8cb6): the disabled package's binding, so the version was
+ * its row's beside the environment's content, and a save sending it back was
+ * refused `409 METADATA_CONFLICT` every time.
+ */
+export function packagelessSaveBinding(
+    host: Pick<LockVersionGateHost, 'engine' | 'shippedArtifactsOf'>,
+    type: string,
+    name: string,
+    member: string | undefined,
+    address: { readonly packageId: string | null; readonly candidates: readonly string[] },
+): string | null {
+    const registry = host.engine?.registry as { isPackageDisabled?(id: string): boolean } | undefined;
+    const disabled = (id: string): boolean => registry?.isPackageDisabled?.(id) === true;
+    const singular = pluralToSingular(type);
+    if (singular === 'action' || !address.candidates.some(disabled)) return address.packageId;
+    const enabled = address.candidates.filter((id) => !disabled(id));
+    const shippers = [...shippingPackageIds(host.shippedArtifactsOf(singular, name, undefined, member))].filter((id) => !disabled(id));
+    const [bound] = enabled;
+    if (bound === undefined) return shippers.length > 0 ? null : address.packageId;
+    const installed = installedManifestsOfEngine(host.engine);
+    return enabled.length === 1 && (shippers.length === 0 || shippers.some((id) => id === bound || pairsOf(id, installed).includes(bound)))
+        ? bound
+        : address.packageId;
+}
+
 /** The body of `ObjectStackProtocolImplementation#packagelessReadAddress`; the method's docblock there is its contract. */
 export async function packagelessReadAddress(
     this: Pick<LockVersionGateHost, 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>,
@@ -481,6 +524,10 @@ export interface StrictDraftReadAddress {
      * read then serves no `version` ({@link readVersionToken}: a token is the
      * save's address', and a read of another row serves `null`), never the
      * disabled package's draft version beside the environment's content.
+     *
+     * [#43523] …and, with no draft of the disabled package stored, where the
+     * save would store the package-unbound draft in that package, beside its
+     * own published row: the save is refused there too.
      */
     readonly saveAddressesAnotherDraft?: true;
 }
@@ -502,6 +549,12 @@ export async function strictDraftReadAddress(
     // (D3's 2026-11-26 note), and the address stays the withheld one.
     if (address.key !== null && address.drafts.unbound && !holdsDraft(this, singular, name, address.key)
         && [...shippingPackageIds(this.shippedArtifactsOf(singular, name))].some((shipper) => holdsDraft(this, singular, name, shipper))) {
+        return { packageId: null, bestEffort: false, saveAddressesAnotherDraft: true };
+    }
+    // [#43523] The save's own judgment of where that draft would be stored
+    // ({@link disabledDraftAddressRefusal}). An `action` is left as it was: its
+    // draft address follows the object the draft binds.
+    if (address.key === null && singular !== 'action' && disabledDraftAddressRefusal(this, 'save', singular, name, address.into) !== undefined) {
         return { packageId: null, bestEffort: false, saveAddressesAnotherDraft: true };
     }
     return { packageId: address.key, bestEffort: false };

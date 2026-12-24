@@ -263,7 +263,7 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
           onClick={getCurrentLocation}
           disabled={readonly || isLoading}
         >
-          <Crosshair className="w-4 h-4 mr-2" />
+          <Crosshair className="w-4 h-4 me-2" />
           {isLoading ? 'Getting location...' : 'Use Current Location'}
         </Button>
         {hasCoordinates(location) && (
@@ -273,7 +273,7 @@ export function GeolocationField({ value, onChange, field, readonly, error, ...p
             size="sm"
             onClick={openInMaps}
           >
-            <MapPin className="w-4 h-4 mr-2" />
+            <MapPin className="w-4 h-4 me-2" />
             View on map
           </Button>
         )}

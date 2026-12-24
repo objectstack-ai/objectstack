@@ -68,8 +68,10 @@ import {
     withReferenceTitleFields,
     type ExportCellMeta,
 } from './export-format.js';
+import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
 import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
+import { callerReads, judgeRelatedExport, planRelatedColumns, relatedColumnRefusal } from './export-related-columns.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { applyDroppedFieldsHeader, handleRouteError, logUnexpectedRouteError, mapDataError, nestedRefusalEnvelope } from './error-response.js';
@@ -258,6 +260,7 @@ export interface DataActionRouteHost {
     enforceApiAccess: RestServer['enforceApiAccess'];
     enforceImportTemplateGates: RestServer['enforceImportTemplateGates'];
     enforceExportPermission: RestServer['enforceExportPermission'];
+    exportDenial: RestServer['exportDenial'];
     translateMetaItem: RestServer['translateMetaItem'];
     resolveMessageTranslator: RestServer['resolveMessageTranslator'];
     resolveSecurityService: RestServer['resolveSecurityService'];
@@ -1199,14 +1202,24 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
         metadata: { summary: 'List import jobs (history)', tags: ['data', 'import'] },
     });
 
-    // GET /data/:object/export  — streaming export (M10.21 / C.21)
+    // GET  /data/:object/export  — streaming export (M10.21 / C.21)
+    // POST /data/:object/export  — the same export, its parameters in a JSON body
     //
-    // Query params:
+    // One handler, two transports: the POST exists because a long `filter` does
+    // not fit in an address. `readExportRequestBody` (`./export-request-body.ts`)
+    // puts its body where the GET has its query string, and everything below
+    // runs alike for both.
+    //
+    // Parameters:
     //   format=csv|json|xlsx (default: csv. json emits a JSON array, xlsx a workbook.
     //                        Any other value, empty included, is a 400.)
     //   fields=a,b,c        (every format. csv / xlsx write exactly these columns and
     //                        json rows carry exactly these keys, in list order; a key
     //                        the read did not return is absent from a json row.
+    //                        `<lookup>.<field>` is one field of the related record,
+    //                        see `./export-related-columns.ts`; a dotted name that is
+    //                        no such column is a 400, or an empty column where the
+    //                        caller may not read every field it is looked up among.
     //                        Default for csv / xlsx: the object schema's fields minus
     //                        those declared `hidden`; falls back to keys of the first
     //                        row. Without it json writes each row as the read returns it.)
@@ -1264,10 +1277,15 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     // `color` as the font colour (white cell background) when the effective
     // limit is <= 10000. Larger exports drop styling for performance and set
     // `X-Export-Styles: dropped` (else `applied`); csv / json are unaffected.
-    this.routeManager.register({
-        method: 'GET',
+    const registerExport = (
+        verb: 'GET' | 'POST',
+        summary: string,
+        readRequest: (caller: any) => ExportRequestRead,
+    ) => this.routeManager.register({
+        method: verb,
         path: `${dataPath}/:object/export`,
-        handler: async (req: any, res: any) => {
+        handler: async (caller: any, res: any) => {
+            let req = caller;
             // [#30955] The export this request is running, once it began
             // reading: the ledger's `export` row is recorded from it after the
             // stream ends, completed or failed. Unset for every request the
@@ -1278,8 +1296,18 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
             const environmentId = isScoped ? req.params?.environmentId : undefined;
             try {
                 const p = await this.resolveProtocol(environmentId, req);
-                const context = await this.resolveExecCtx(environmentId, req);
+                // [#44103] Who is asking is settled on the request as it
+                // arrived, before a body is read. A body the transport refuses
+                // (malformed JSON, a size over its limit) answers for itself as
+                // soon as it is touched, so reading it first would tell an
+                // anonymous caller about the body instead of `401`.
+                let context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
+                const asked = readRequest(caller);
+                req = asked.req;
+                // A GET's request is still the caller's own. A POST's body may
+                // name the `locale`, which the context above could not see.
+                if (req !== caller) context = { ...context, locale: this.extractLocale(req) ?? context.locale };
                 const objectName = String(req.params.object || '');
                 if (!objectName) {
                     res.status(400).json({ code: 'INVALID_REQUEST', error: 'object is required' });
@@ -1324,6 +1352,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // repeated `?filter=` still reaches the multiplicity gate
                 // and still answers what it answered before.
                 if (refuseUnknownQueryParams(req, res, DATA_EXPORT_PARAMS)) return;
+                if (asked.refusal !== undefined) {
+                    sendEnvelopeError(res, 400, 'VALIDATION_ERROR', asked.refusal);
+                    return;
+                }
                 if (refuseRepeatedQueryParams(req, res,
                     ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template'])) return;
                 const q = req.query ?? {};
@@ -1548,7 +1580,32 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Expand reference fields so lookup/user ids resolve to their record
                 // (and thus a name). Batched $in inside findData — no N+1.
-                const expandFields = referenceFieldNames(metaMap);
+                let expandFields = referenceFieldNames(metaMap);
+
+                // [#43831] The caller's `<lookup>.<field>` columns. A list that
+                // names none leaves everything below as it was.
+                const related = fieldsExplicit
+                    ? await planRelatedColumns(fields!, metaMap, objectName,
+                        async (target) => this.translateMetaItem(req, 'object', environmentId, await readObjectSchema(target), i18n),
+                        callerReads(() => this.resolveSecurityService(environmentId, req), context))
+                    : undefined;
+                if (related && 'refused' in related) {
+                    sendEnvelopeError(res, 400, 'INVALID_FIELD', relatedColumnRefusal(related.refused), { details: { column: related.refused } });
+                    return;
+                }
+                // What a direct export of each object those columns read answers this caller.
+                const denied = related && await judgeRelatedExport(
+                    related.columns, objectName,
+                    (target) => this.exportDenial(req, p, environmentId, target, context),
+                );
+                if (denied) {
+                    denied.denial(res, denied.column.name);
+                    return;
+                }
+                if (related) {
+                    metaMap = related.metaMap;
+                    expandFields = Object.keys(related.expand);
+                }
 
                 // [#8373] The clock every `datetime` cell below renders in.
                 // The business timezone is ALREADY on the context resolved
@@ -1655,7 +1712,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             ...(expandFields.length > 0
                                 ? {
                                     expand: Object.fromEntries(
-                                        expandFields.map((rel): [string, { object: string }] => [rel, { object: rel }]),
+                                        expandFields.map((rel): [string, { object: string; fields?: string[] }] =>
+                                            [rel, related?.expand[rel] ?? { object: rel }]),
                                     ),
                                 }
                                 : {}),
@@ -1672,10 +1730,11 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     // `findData` returns `{ object, records, total, hasMore }`;
                     // accept the legacy `data` / `rows` aliases and a bare array
                     // so test doubles and alternate protocols keep working.
-                    const rows: any[] = Array.isArray(result?.records) ? result.records
+                    const read: any[] = Array.isArray(result?.records) ? result.records
                         : Array.isArray(result?.data) ? result.data
                             : Array.isArray(result?.rows) ? result.rows
                                 : Array.isArray(result) ? result : [];
+                    const rows = related ? read.map((row) => related.row(row)) : read;
 
                     // [#27682] json's opening bracket follows the FIRST read, as
                     // csv's first byte does: the first `res.write` commits the
@@ -1847,9 +1906,12 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 });
             }
         },
-        metadata: {
-            summary: 'Streaming export of object rows (CSV, JSON, or XLSX)',
-            tags: ['data', 'export'],
-        },
+        metadata: { summary, tags: ['data', 'export'] },
     });
+    registerExport('GET', 'Streaming export of object rows (CSV, JSON, or XLSX)', (caller) => ({ req: caller }));
+    registerExport(
+        'POST',
+        'Streaming export of object rows (CSV, JSON, or XLSX), its parameters in a JSON body',
+        readExportRequestBody,
+    );
 }

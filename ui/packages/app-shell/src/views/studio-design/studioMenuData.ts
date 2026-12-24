@@ -25,10 +25,10 @@ import {
 } from "../metadata-admin/useMetadata.js";
 import { scopeDirectoryEntries } from "../metadata-admin/directoryScope.js";
 import { useAiServiceState, withoutAiServiceTypes } from "../../hooks/useAiService.js";
-import { customizationPackageId } from "@objectstack/spec/browser-safe";
+import { customizationBasePackageId, customizationPackageId } from "@objectstack/spec/browser-safe";
 import { fetchPackageCustomizations } from "./packageCustomizations-io.js";
 import { fetchListedPackageSummaries } from "./packageSummaryRead.js";
-import { countsWithPairAdditions } from "./studioMenuPairCounts.js";
+import { countsWithPairAdditions, countsWithoutOverrides } from "./studioMenuPairCounts.js";
 import { useMetadataRefreshNonce } from "./useMetadataRefreshNonce.js";
 import {
   STUDIO_MENU_ALWAYS_TYPES,
@@ -252,17 +252,41 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
       cancelled = true;
     };
   }, [client, pairId, packageId, refresh, packagesChanged]);
-  const counts = React.useMemo(
-    () =>
-      pairRead && pairRead.pairId === pairId
-        ? countsWithPairAdditions(
-            countsByType,
-            pairRead.counts,
-            pairRead.overrides,
-          )
-        : countsByType,
-    [countsByType, pairRead, pairId],
-  );
+  // objectstack#42846 — on the pair's own menu, the overrides its sweep counts
+  // are on none of its lists: they are served as the base's items. The base's
+  // customization read names them; until it answers, and where it fails, the
+  // sweep's counts stand.
+  const baseId = packageId ? customizationBasePackageId(packageId) : null;
+  const [ownOverrides, setOwnOverrides] = React.useState<{
+    baseId: string;
+    overrides: Array<{ type: string }>;
+  } | null>(null);
+  React.useEffect(() => {
+    if (!baseId) return undefined;
+    let cancelled = false;
+    fetchPackageCustomizations(baseId).then(
+      (read) => {
+        if (!cancelled) setOwnOverrides({ baseId, overrides: read.overrides });
+      },
+      () => {
+        if (!cancelled) setOwnOverrides(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [baseId, refresh, packagesChanged]);
+  const counts = React.useMemo(() => {
+    if (pairRead && pairRead.pairId === pairId)
+      return countsWithPairAdditions(
+        countsByType,
+        pairRead.counts,
+        pairRead.overrides,
+      );
+    if (ownOverrides && ownOverrides.baseId === baseId)
+      return countsWithoutOverrides(countsByType, ownOverrides.overrides);
+    return countsByType;
+  }, [countsByType, pairRead, pairId, ownOverrides, baseId]);
   // objectstack#42003 — a type only the pair holds (an extension type: the
   // pair is where they live) is listed on the base too, as its count is.
   const scopedPackagesByType = React.useMemo(

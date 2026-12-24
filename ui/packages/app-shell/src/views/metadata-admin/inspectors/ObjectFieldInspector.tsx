@@ -2277,7 +2277,7 @@ function DeveloperSection({ title, hint, children }: { title: string; hint: stri
         className="flex w-full items-center justify-between border-b pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
       >
         {title}
-        <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')} aria-hidden="true" />
+        <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', open ? 'rotate-90' : 'rtl:rotate-180')} aria-hidden="true" />
       </button>
       <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p>
       <div id={bodyId} hidden={!open} className="space-y-2">
@@ -2338,7 +2338,7 @@ function FieldMoreMenu({
             className="text-destructive focus:text-destructive"
             onSelect={() => setConfirming(true)}
           >
-            <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+            <Trash2 className="me-2 h-3.5 w-3.5" aria-hidden="true" />
             {removeLabel}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -2928,6 +2928,14 @@ function LookupConfigFields({
   const valueToText = (v: unknown): string => (Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v));
   const textToValue = (op: string | undefined, s: string): unknown =>
     op === 'in' || op === 'notIn' ? s.split(',').map((x) => x.trim()).filter(Boolean) : s;
+  // The value box being edited keeps its own text, so a typed `,` survives until
+  // the next key. It holds only while it still reads as the row's value: a value
+  // changed from elsewhere is shown instead.
+  const [typed, setTyped] = React.useState<{ rowId: number; text: string } | null>(null);
+  const valueBoxText = (rowId: number, f: LookupFilter): string =>
+    typed?.rowId === rowId && JSON.stringify(textToValue(f.operator, typed.text)) === JSON.stringify(f.value)
+      ? typed.text
+      : valueToText(f.value);
 
   const addDependsOn = (name: string) => {
     if (!name || dependsOn.includes(name)) return;
@@ -3022,8 +3030,12 @@ function LookupConfigFields({
               <InspectorSelectField label={tr('designer.field.lookup.filterOperator')} value={f.operator ?? 'eq'} options={lookupOperatorOptions(locale)} onCommit={(v) => filters.patch(row.id, { operator: v, value: valueForOperator(v, f.value) })} disabled={readOnly} />
               <InspectorTextField
                 label={tr('designer.field.lookup.filterValue')}
-                value={valueToText(f.value)}
-                onCommit={(v) => filters.patch(row.id, { value: textToValue(f.operator, v) })}
+                value={valueBoxText(row.id, f)}
+                onCommit={(v) => {
+                  setTyped({ rowId: row.id, text: v });
+                  filters.patch(row.id, { value: textToValue(f.operator, v) });
+                }}
+                onBlur={() => setTyped(null)}
                 placeholder={f.operator === 'in' || f.operator === 'notIn' ? 'comma,separated,values' : tr('engine.inspector.condition.valuePlaceholder')}
                 disabled={readOnly}
                 mono

@@ -43,3 +43,30 @@ export async function suspendedRunDelegation(
     const clientId = (run.context as { performedBy?: { clientId?: unknown } } | undefined)?.performedBy?.clientId;
     return typeof clientId === 'string' && clientId !== '' ? { onBehalfOf, clientId } : { onBehalfOf };
 }
+
+/** Which organization a paused run belongs to; `null` when it names none. */
+export interface SuspendedRunOrganization {
+    organizationId: string | null;
+}
+
+/**
+ * [ADR-0093 D8.1, as amended] The organization the suspension behind `runId`
+ * belongs to, or `null` when no run is suspended under that id: what the doors
+ * that continue a paused run, or read its screen, check the caller's
+ * membership against (who continues a run of an organization is a member of
+ * it).
+ *
+ * The organization is the one the run's own row is stamped with
+ * (`runOrganizationOf`, ./run-organization-scope.ts), so the door and the row
+ * name one organization. Read-only and strict, as
+ * {@link suspendedRunDelegation}: an outage throws, and a door admits nobody
+ * on it.
+ */
+export async function suspendedRunOrganization(
+    load: (runId: string) => Promise<SuspendedRun | null>,
+    organizationOf: (run: SuspendedRun) => string | null,
+    runId: string,
+): Promise<SuspendedRunOrganization | null> {
+    const run = await load(runId);
+    return run ? { organizationId: organizationOf(run) } : null;
+}

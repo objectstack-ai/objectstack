@@ -21,6 +21,10 @@
  * handed back at once, with no Apply step. Absent those props, the list only
  * picks a field, as the filter and sort panels use it.
  *
+ * With `relatedFields` a lookup's row opens to the fields of the record it
+ * points at, and one click adds one through `onAdd`. A search lists the ones it
+ * finds under a heading of their own, whether or not their lookup is open.
+ *
  * Keyboard: the search box keeps focus; ArrowUp / ArrowDown move the active
  * row and Enter picks it. On a grip handle, ArrowUp / ArrowDown move that
  * shown field one place. Reordering is off while a search narrows the list.
@@ -32,6 +36,7 @@ import {
   AlignLeft,
   Calendar,
   CalendarClock,
+  ChevronRight,
   CircleDot,
   Clock,
   Coins,
@@ -70,6 +75,20 @@ export interface FieldListItem {
   disabled?: boolean;
 }
 
+/** The fields of the record one lookup points at, opened from the lookup's row. */
+export interface RelatedFieldGroup {
+  /** The lookup, by its `value` in `fields`. */
+  lookup: string;
+  /** The related fields are still being read: the row opens, and says so. */
+  pending?: boolean;
+  /**
+   * What `onAdd` can add: `value` is the column (`account.industry`), `label`
+   * its full header, which a search result shows, `shortLabel` the name under
+   * the open lookup.
+   */
+  fields: ReadonlyArray<FieldListItem & { shortLabel: string }>;
+}
+
 export interface FieldListProps {
   fields: ReadonlyArray<FieldListItem>;
   /** The fields the view shows, in column order. Listed first; every other field follows under 「hidden」. */
@@ -91,6 +110,8 @@ export interface FieldListProps {
   addable?: ReadonlyArray<string>;
   /** One click on an addable row adds it. */
   onAdd?: (name: string) => void;
+  /** The fields of related records that can be added, by lookup. Read only beside `onAdd`. */
+  relatedFields?: ReadonlyArray<RelatedFieldGroup>;
   /** Overrides the search box's placeholder and accessible name. */
   searchPlaceholder?: string;
   /** `false` ⇒ no search box: a short list drawn in place (the 视图设置 panel's columns, objectstack#35878). */
@@ -154,7 +175,11 @@ export function fieldTypeIcon(type: string | undefined): LucideIcon {
   return (type && TYPE_ICONS[type]) || Type;
 }
 
-type Section = 'shown' | 'hidden' | 'addable';
+type RelatedField = RelatedFieldGroup['fields'][number];
+type Section = 'shown' | 'hidden' | 'addable' | 'related';
+type Row = { section: Section; field: FieldListItem };
+
+const NO_RELATED_FIELDS: ReadonlyArray<RelatedFieldGroup> = [];
 
 /**
  * The fields in display order: shown ones in column order (`order` when given,
@@ -202,6 +227,65 @@ function matches(field: FieldListItem, query: string): boolean {
   return field.label.toLocaleLowerCase().includes(q) || field.value.toLocaleLowerCase().includes(q);
 }
 
+/**
+ * The fields of related records in a field picker: which lookups open, what
+ * stands under an open one, and what a search finds. {@link FieldList} and the
+ * Studio's own field picker draw them through this one hook and keep their own
+ * rows.
+ */
+export function useRelatedFieldGroups(relatedFields: ReadonlyArray<RelatedFieldGroup>, query: string, testId: string) {
+  const { t } = useListConditionTranslation();
+  const [openLookups, setOpenLookups] = React.useState<ReadonlySet<string>>(() => new Set());
+  const q = query.trim();
+  // A lookup with nothing left to add has no row of its own to open.
+  const groups = new Map(
+    relatedFields.filter((g) => g.pending || g.fields.length > 0).map((g) => [g.lookup, g] as const),
+  );
+  return {
+    /** The fields listed under `lookup`: its group while that is open and no search runs. */
+    openGroup: (lookup: string) => (!q && openLookups.has(lookup) ? groups.get(lookup) : undefined),
+    /** The related fields a search finds, whether or not their lookup is open. */
+    matches: q ? [...groups.values()].flatMap((g) => g.fields.filter((f) => matches(f, q))) : [],
+    searchPending: !!q && [...groups.values()].some((g) => g.pending),
+    matchesHeading: t('listConditions.fieldList.related'),
+    /** The button that opens a lookup's row; `null` for a row with nothing under it. */
+    renderToggle: (lookup: string, label: string, className?: string) =>
+      groups.has(lookup) && !q ? (
+        <button
+          type="button"
+          className={cn(
+            'flex h-8 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 max-sm:w-11',
+            className,
+          )}
+          aria-label={t('listConditions.fieldList.openRelated', { label })}
+          title={t('listConditions.fieldList.openRelated', { label })}
+          aria-expanded={openLookups.has(lookup)}
+          data-testid={`${testId}-open-${lookup}`}
+          onClick={() =>
+            setOpenLookups((open) => {
+              const next = new Set(open);
+              if (!next.delete(lookup)) next.add(lookup);
+              return next;
+            })}
+        >
+          <ChevronRight
+            className={cn('h-3.5 w-3.5 transition-transform', openLookups.has(lookup) ? 'rotate-90' : 'rtl:rotate-180')}
+            aria-hidden="true"
+          />
+        </button>
+      ) : null,
+    /** What stands under an open lookup: its fields, or that they are being read. */
+    renderOpen: (group: RelatedFieldGroup, label: string, renderRow: (field: RelatedField, index: number) => React.ReactNode) =>
+      group.fields.length === 0 ? (
+        <p className="px-2 py-1.5 text-xs text-muted-foreground" role="status">
+          {t('listConditions.fieldList.relatedLoading')}
+        </p>
+      ) : (
+        <ul role="list" aria-label={label}>{group.fields.map(renderRow)}</ul>
+      ),
+  };
+}
+
 export function FieldList({
   fields,
   shownFields,
@@ -212,6 +296,7 @@ export function FieldList({
   onShow,
   addable,
   onAdd,
+  relatedFields = NO_RELATED_FIELDS,
   searchPlaceholder,
   searchable = true,
   header,
@@ -232,6 +317,8 @@ export function FieldList({
   const shownMatches = sections.shown.filter((f) => matches(f, q));
   const hiddenMatches = sections.hidden.filter((f) => matches(f, q));
   const addableMatches = sections.addable.filter((f) => matches(f, q));
+  const related = useRelatedFieldGroups(onAdd ? relatedFields : NO_RELATED_FIELDS, query, testId);
+  const { openGroup, matches: relatedMatches } = related;
   // A manager list (Options → Fields) carries buttons in its rows, so it is a
   // list of rows rather than a listbox of options.
   const managing = !!(onOrderChange || onHide || onShow || onAdd);
@@ -239,14 +326,21 @@ export function FieldList({
 
   const actionOf = (section: Section, field: FieldListItem): (() => void) | undefined => {
     if (field.disabled) return undefined;
-    if (section === 'addable') return onAdd ? () => onAdd(field.value) : undefined;
+    if (section === 'addable' || section === 'related') return onAdd ? () => onAdd(field.value) : undefined;
     if (section === 'hidden' && onShow) return () => onShow(field.value);
     return onPick ? () => onPick(field) : undefined;
   };
-  const rows: Array<{ section: Section; field: FieldListItem }> = [
-    ...shownMatches.map((field) => ({ section: 'shown' as const, field })),
-    ...hiddenMatches.map((field) => ({ section: 'hidden' as const, field })),
-    ...addableMatches.map((field) => ({ section: 'addable' as const, field })),
+  // In the order they are drawn: an open lookup's fields follow its row.
+  const rowsOf = (section: Section, list: ReadonlyArray<FieldListItem>): Row[] =>
+    list.flatMap((field) => [
+      { section, field },
+      ...(openGroup(field.value)?.fields ?? []).map((f): Row => ({ section: 'related', field: f })),
+    ]);
+  const rows: Row[] = [
+    ...rowsOf('shown', shownMatches),
+    ...rowsOf('hidden', hiddenMatches),
+    ...rowsOf('addable', addableMatches),
+    ...rowsOf('related', relatedMatches),
   ];
   const pickable = rows.filter((r) => actionOf(r.section, r.field));
   const [active, setActive] = React.useState(0);
@@ -295,7 +389,7 @@ export function FieldList({
     }
   };
 
-  const renderRow = (field: FieldListItem, section: Section, index: number) => {
+  const renderRow = (field: FieldListItem, section: Section, index: number, text: string = field.label) => {
     const Icon = fieldTypeIcon(field.type);
     const isActive = field.value === activeName;
     const act = actionOf(section, field);
@@ -305,21 +399,23 @@ export function FieldList({
     const body = (
       <>
         {typeIcons && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" data-testid={`${testId}-icon`} />}
-        <span className="truncate">{label}</span>
+        <span className="truncate">{text}</span>
         {managing && section === 'hidden' && onShow && (
           <EyeOff className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
-        {section === 'addable' && <Plus className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        {(section === 'addable' || section === 'related') && <Plus className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </>
     );
     // 44 px below `sm` (WCAG 2.5.5), as the row's own buttons and the search are (objectstack#43935).
+    // `w-full`: a picker's button is alone in its row and takes the whole of it (objectstack#44064);
+    // beside a manager's buttons `flex-1` sets the width.
     const rowClass = cn(
-      'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground max-sm:h-11',
+      'flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground max-sm:h-11',
       'disabled:cursor-not-allowed disabled:opacity-50',
       isActive && 'bg-accent text-accent-foreground',
     );
     const actionLabel =
-      section === 'addable'
+      section === 'addable' || section === 'related'
         ? t('listConditions.fieldList.add', { label })
         : section === 'hidden' && onShow
           ? t('listConditions.fieldList.show', { label })
@@ -421,6 +517,7 @@ export function FieldList({
           </button>
         )}
         {main}
+        {section !== 'related' && related.renderToggle(field.value, label)}
         {section === 'shown' && onHide && (
           <button
             type="button"
@@ -437,15 +534,28 @@ export function FieldList({
     );
   };
 
-  const section = (list: FieldListItem[], heading: string, key: Section) =>
+  const section = (list: ReadonlyArray<FieldListItem>, heading: string, key: Section) =>
     list.length === 0 ? null : (
       <div key={key} data-testid={`${testId}-${key}`}>
-        {headed && (
+        {(headed || key === 'related') && (
           <div className="px-2 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
             {heading}
           </div>
         )}
-        <ul role={managing ? 'list' : 'presentation'}>{list.map((f, i) => renderRow(f, key, i))}</ul>
+        <ul role={managing ? 'list' : 'presentation'}>{list.map((f, i) => {
+          const open = openGroup(f.value);
+          // One element shape, open or not: the row, and the focus in it, stay.
+          return (
+            <React.Fragment key={f.value}>
+              {renderRow(f, key, i)}
+              {open && (
+                <li className="ps-5" data-testid={`${testId}-related-${f.value}`}>
+                  {related.renderOpen(open, f.label, (field, at) => renderRow(field, 'related', at, field.shortLabel))}
+                </li>
+              )}
+            </React.Fragment>
+          );
+        })}</ul>
       </div>
     );
 
@@ -475,9 +585,10 @@ export function FieldList({
         {section(shownMatches, t('listConditions.fieldList.shown'), 'shown')}
         {section(hiddenMatches, hiddenTitle ?? t('listConditions.fieldList.hidden'), 'hidden')}
         {section(addableMatches, t('listConditions.fieldList.addable'), 'addable')}
+        {section(relatedMatches, related.matchesHeading, 'related')}
         {empty && (
           <p className="px-2 py-3 text-center text-xs text-muted-foreground" data-testid={`${testId}-empty`}>
-            {t('listConditions.fieldList.empty')}
+            {t(related.searchPending ? 'listConditions.fieldList.relatedLoading' : 'listConditions.fieldList.empty')}
           </p>
         )}
       </div>

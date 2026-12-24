@@ -58,7 +58,11 @@ export interface ActionVisibleOnlyGuardFinding {
   rule: string;
   /** Human-readable location, e.g. `action "mark_paid" on object "invoice"`. */
   where: string;
-  /** Config path of the condition, e.g. `objects[0].actions[1].visible`. */
+  /**
+   * Config path of the condition, e.g. `objects[0].actions[1].visible`; the
+   * action's own path (`objects[0].actions[1]`) when both of its conditions
+   * read record fields.
+   */
   path: string;
   /** What is wrong. */
   message: string;
@@ -218,7 +222,7 @@ export function validateActionVisibleOnlyGuard(stack: AnyRec): ActionVisibleOnly
       severity: 'warning',
       rule: ACTION_VISIBLE_ONLY_GUARD,
       where: `action "${name}" on object "${objectName}"`,
-      path: `${path}.${slots[0]}`,
+      path: slots.length === 1 ? `${path}.${slots[0]}` : path,
       message:
         `Action "${name}" is exposed to AI and its ${condition} condition reads the record's ${fieldList}, ` +
         `but no validation or hook on "${objectName}" covers ${all.length === 1 ? 'that field' : 'those fields'}: ` +

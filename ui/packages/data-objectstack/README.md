@@ -489,7 +489,7 @@ const unsubscribe = dataSource.onConnectionStateChange((event) => {
 });
 
 // Check current connection state
-console.log(dataSource.getConnectionState()); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error'
+console.log(dataSource.getConnectionState()); // 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'waking' | 'error'
 
 // Check if connected
 if (dataSource.isConnected()) {
@@ -506,13 +506,14 @@ unsubscribe();
 - `connecting` - Attempting initial connection
 - `connected` - Successfully connected
 - `reconnecting` - Attempting to reconnect after failure
+- `waking` - The server answered that its environment is still starting; reads are being sent again
 - `error` - Connection failed (check event.error for details)
 
 ### After the First Connect
 
 Once the first connection has succeeded, the state follows the outcome of the
-requests your app already makes. The adapter adds no timer, heartbeat or
-request of its own:
+requests your app already makes. The adapter adds no heartbeat or probe of its
+own:
 
 - **A request with no HTTP answer** (refused, reset, unreachable) moves the state
   to `reconnecting`. When the retry window is spent, it moves to `error`. The
@@ -522,12 +523,44 @@ request of its own:
 - **The next answered request** moves it back to `connected`.
 - **An answered HTTP error does not move it.** A 4xx or 5xx means the server is
   reachable. A request its caller aborted does not move it either.
+- **A starting environment is waited for.** An environment that is still starting
+  answers a request it did not execute with a `503` whose body carries
+  `retryable: true` and `retryAfterSeconds`. The adapter sends a **read**
+  again after that many seconds, for up to 60 seconds from the first try, and the
+  state is `waking` meanwhile. A read is a `GET`, or a `POST` to one of the routes
+  that only read: `/data/{object}/{id}/page`, `/data/{object}/query`,
+  `/analytics/dataset/query` and `/analytics/dataset/query/batch`. Your call resolves with the answer that follows.
+  When the 60 seconds are spent, your call rejects with the last answer, the
+  state is `error`, and `getEnvironmentStartFailure()` returns the server's error
+  code. `retryEnvironment()` then waits again, and resolves `true` once the
+  environment answers. Every other request is a write
+  and is never sent again, a `503` without those fields
+  is never waited for, and `autoReconnect: false` turns the wait off.
 
 Every request goes through the adapter's one fetch, including those made
 through `getClient()`, except `uploadFile` / `uploadFiles`. Those two call the
 same injected `fetch` directly, outside the state tracking, so an upload's
 outcome does not move the state. The response or rejection reaches your code
 unchanged.
+
+Requests your app sends to the same server past the adapter can join the same
+wait and the same connection state: hand your own fetch to `sendRequest`. It is
+called with the request as you give it, so it brings its own headers. Before the
+first successful `connect()` a read is sent once, like any other request, and
+moves no state.
+
+```typescript
+import { MetadataClient, type ObjectStackAdapter } from '@object-ui/data-objectstack';
+
+declare const dataSource: ObjectStackAdapter;
+declare const authenticatedFetch: typeof fetch;
+
+const metadata = new MetadataClient({
+  baseUrl: 'https://api.example.com',
+  fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+    dataSource.sendRequest(authenticatedFetch, input, init),
+});
+```
 
 ### Auto-Reconnect
 
@@ -1180,6 +1213,8 @@ new ObjectStackAdapter(config: {
 - `getConnectionState()` - Get current connection state
 - `isConnected()` - Check if adapter is connected
 - `onConnectionStateChange(listener)` - Subscribe to connection state changes (returns unsubscribe function)
+- `getEnvironmentStartFailure()` - Why the state is `error`, when the environment did not start in time
+- `retryEnvironment()` - Wait for a starting environment again; resolves `true` once it answers
 - `onBatchProgress(listener)` - Subscribe to batch operation progress (returns unsubscribe function)
 
 ## Best Practices

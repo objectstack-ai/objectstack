@@ -9,7 +9,7 @@
 //
 // ## Why a real export
 //
-// The export writes no `type` and no `scope`, and carries its items beside
+// The export writes the keys of the package's record, and carries its items beside
 // the manifest keys. A hand-built body cannot prove that the install door's
 // manifest judge accepts what the export door really writes (L2 N4 on #41683),
 // so the body here is the source's own export, unchanged.
@@ -253,15 +253,15 @@ describe('dogfood: the organization customization package\'s export installs int
     expect(wrongType.status, JSON.stringify(wrongType.body)).toBe(422);
     // The `/meta` door answers its refusal's code at the top level of the body.
     expect(wrongType.body?.code ?? wrongType.body?.error?.code, JSON.stringify(wrongType.body)).toBe('WRITABLE_PACKAGE_REQUIRED');
-    expect(JSON.stringify(wrongType.body)).toContain('takes positions and permission sets only');
+    expect(JSON.stringify(wrongType.body)).toContain('takes positions, permission sets and views only');
   });
 
-  it('source: the export carries the package\'s id and namespace, no type, and both items', () => {
+  it('source: the export carries the package\'s id and namespace, its type, and both items', () => {
     expect(exported.status, JSON.stringify(exported.body)).toBe(200);
     const manifest = exported.body?.data;
     expect(manifest?.id).toBe(ORG);
     expect(manifest?.namespace).toBe('org_customization');
-    expect(manifest?.type).toBeUndefined();
+    expect(manifest?.type).toBe('module');
     expect((manifest?.permissions ?? []).map((p: any) => p.name)).toContain(SET);
     expect((manifest?.positions ?? []).map((p: any) => p.name)).toContain(POSITION);
   });
@@ -279,7 +279,7 @@ describe('dogfood: the organization customization package\'s export installs int
   it('target: the package row stays writable, serves the types it takes, and is never uninstallable', () => {
     expect(targetRow.status, JSON.stringify(targetRow.body)).toBe(200);
     expect(targetRow.body?.data).toMatchObject({ writable: true, disableable: false, uninstallable: false });
-    expect(targetRow.body?.data?.admittedTypes).toEqual(['position', 'permission']);
+    expect(targetRow.body?.data?.admittedTypes).toEqual(['position', 'permission', 'view']);
   });
 
   it('target: both exported items are served, and its own position the body did not carry is kept', () => {
@@ -340,7 +340,7 @@ describe('dogfood: the organization customization package\'s export installs int
   });
 
   it('[#42515] app absent, rows 1 and 2: the package the first try created is empty and said so; the second try answers the same list', () => {
-    expect(appAbsentFirst.body?.error?.message).toContain('No position and no permission set was written.');
+    expect(appAbsentFirst.body?.error?.message).toContain('No position, permission set or view was written.');
     expect(appAbsentFirst.body?.error?.message).toContain('created and is empty');
     expect(appAbsentPackage.status, JSON.stringify(appAbsentPackage.body)).toBe(200);
     expect(appAbsentAgain.status, JSON.stringify(appAbsentAgain.body)).toBe(422);

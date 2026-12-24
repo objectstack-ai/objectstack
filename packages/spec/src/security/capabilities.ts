@@ -51,7 +51,7 @@ export const PLATFORM_CAPABILITIES: readonly PlatformCapability[] = [
   // tenant/Setup settings pages (branding, company, localization, feature
   // flags). Previously referenced by settings manifests but never declared or
   // granted — which was harmless only while settings writes went ungated.
-  { name: 'setup.write', label: 'Write Settings', description: 'Save changes to tenant/Setup settings pages.', scope: 'org' },
+  { name: 'setup.write', label: 'Write Settings', description: 'Save changes to tenant/Setup settings pages, and remove the rows a data sync wrote.', scope: 'org' },
   { name: 'studio.access', label: 'App Studio Access', description: 'Enter the App Studio metadata-design surfaces.', scope: 'platform' },
   // [ADR-0111 D9] Sharing administration right-sized below full platform admin:
   // gates the sharing-rule surface (define / delete / evaluate — an org-wide

@@ -224,9 +224,9 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
         className="cursor-pointer"
         data-testid={`account-menu-item-${item.id}`}
       >
-        <Icon className="mr-2 h-4 w-4" />
+        <Icon className="me-2 h-4 w-4" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        {leaves && <ArrowUpRight className="ml-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+        {leaves && <ArrowUpRight className="ms-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}
       </DropdownMenuItem>
     );
   };
@@ -271,7 +271,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
             className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           >
             {avatar('md')}
-            <span className="grid min-w-0 flex-1 text-left leading-tight">
+            <span className="grid min-w-0 flex-1 text-start leading-tight">
               <span className="truncate text-sm font-medium">{user?.name ?? 'User'}</span>
               {walledOrganization && (
                 <span className="truncate text-xs text-muted-foreground" data-testid="sidebar-account-organization">
@@ -279,7 +279,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
                 </span>
               )}
             </span>
-            <ChevronsUpDown className="ml-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <ChevronsUpDown className="ms-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
           </SidebarMenuButton>
         )}
       </DropdownMenuTrigger>
@@ -305,7 +305,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
                 {getUserInitials(user)}
               </AvatarFallback>
             </Avatar>
-            <div className="grid flex-1 text-left text-sm leading-tight">
+            <div className="grid flex-1 text-start text-sm leading-tight">
               <span className="truncate font-medium">{user?.name ?? 'User'}</span>
               <span className="truncate text-xs text-muted-foreground">{user?.email ?? ''}</span>
             </div>
@@ -342,7 +342,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
             className="cursor-pointer"
             data-testid="account-menu-language"
           >
-            <Globe className="mr-2 h-4 w-4" />
+            <Globe className="me-2 h-4 w-4" />
             <span className="min-w-0 flex-1 truncate">{t('user.language', { defaultValue: 'Language' })}</span>
           </DropdownMenuItem>
           {hostEntries?.()}
@@ -354,7 +354,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
                 onClick={() => leaveTo(`/apps/${appAddressSegment(metadataApps, app)}`)}
                 className="cursor-pointer"
               >
-                <AppIcon className="mr-2 h-4 w-4" />
+                <AppIcon className="me-2 h-4 w-4" />
                 {appLabel(app)}
               </DropdownMenuItem>
             );
@@ -373,7 +373,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => confirmUnsavedLeave(() => signOut())}>
-              <LogOut className="mr-2 h-4 w-4" />
+              <LogOut className="me-2 h-4 w-4" />
               {t('user.logout', { defaultValue: 'Log out' })}
             </DropdownMenuItem>
           </>

@@ -45,6 +45,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AutomationEngine, InMemorySuspendedRunStore, ObjectStoreSuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE, defineActionDescriptor } from '@objectstack/spec/automation';
+import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
@@ -872,5 +873,358 @@ describe('a recall from the revise window ends the runs that wait on the request
 
     expect(out.resumeError).toBeUndefined();
     expect(parked()).toEqual([outer.runId]);
+  });
+});
+
+/** Every resume this service asks for names the pause it answers, so the engine takes that one and no other. */
+describe('a resume the approval service asks for names the pause it answers', () => {
+  let automation: AutomationEngine;
+  let service: ApprovalService;
+  let fake: ReturnType<typeof makeFakeEngine>;
+  let named: Array<{ runId: string; branchLabel?: string; correlation?: string }>;
+  let store: InMemorySuspendedRunStore;
+
+  beforeEach(() => {
+    fake = makeFakeEngine();
+    store = new InMemorySuspendedRunStore();
+    ({ automation, service } = wireReplica(fake, store, tickingClock(), () => {}));
+    named = [];
+    const resume = automation.resume.bind(automation);
+    vi.spyOn(automation, 'resume').mockImplementation((runId, signal) => {
+      named.push({ runId, branchLabel: signal?.branchLabel, correlation: signal?.correlation });
+      return resume(runId, signal);
+    });
+  });
+
+  const requestFor = async (recordId: string, status: string) =>
+    (await fake.find('sys_approval_request', { where: { record_id: recordId, status } }))[0];
+  const launch = async (ids: string[]) => {
+    const { runId } = await automation.execute('release_signoff', { userId: 'submitter', params: { items: ids.map((id) => ({ id })) } } as never);
+    return { batch: runId!, first: await requestFor(ids[0]!, 'pending') };
+  };
+
+  it.each(['approve', 'reject'] as const)('%s names its request', async (decision) => {
+    const { first } = await launch(['t1']);
+    await service.decide(first.id, { decision, actorId: 'u1', comment: 'noted' }, SYSTEM_CTX);
+    expect(named).toEqual([{ runId: first.flow_run_id, branchLabel: decision, correlation: first.id }]);
+  });
+
+  it('a recall of a pending request names that request', async () => {
+    const { first } = await launch(['t1']);
+    await service.recall(first.id, { actorId: 'submitter' }, asUser('submitter'));
+    expect(named).toEqual([{ runId: first.flow_run_id, branchLabel: 'reject', correlation: first.id }]);
+  });
+
+  it('a send-back names its request, and the resubmit names the revise window', async () => {
+    const { first } = await launch(['t1']);
+    await service.sendBack(first.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+    await service.resubmit(first.id, { actorId: 'submitter' }, asUser('submitter'));
+    expect(named).toEqual([
+      { runId: first.flow_run_id, branchLabel: 'revise', correlation: first.id },
+      { runId: first.flow_run_id, branchLabel: 'resubmit', correlation: 'approval_revise:wait_revision' },
+    ]);
+  });
+
+  /** The read of the run's pause, answered by `answer` once a resubmit is recorded: the read right before the resume. */
+  const onceResubmitted = (answer: () => Promise<undefined>) => {
+    const read = automation.suspensionOf.bind(automation);
+    return vi.spyOn(automation, 'suspensionOf').mockImplementation((runId) =>
+      fake.tables.get('sys_approval_action')?.some((a) => a.action === 'resubmit') ? answer() : read(runId));
+  };
+
+  it('a resubmit whose window cannot be read is not resumed, and can be sent again', async () => {
+    const { first } = await launch(['t1']);
+    await service.sendBack(first.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+    named.length = 0;
+    const unread = onceResubmitted(async () => { throw new Error('store unavailable'); });
+
+    await expect(service.resubmit(first.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/STORE_UNAVAILABLE/);
+    unread.mockRestore();
+
+    expect(named).toEqual([]);
+    expect((await requestFor('t1', 'returned'))?.id).toBe(first.id);
+    expect((await service.resubmit(first.id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(true);
+  });
+
+  it('a resubmit that finds the run at no pause names its request, which no window carries', async () => {
+    const { first } = await launch(['t1']);
+    await service.sendBack(first.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+    named.length = 0;
+    const gone = onceResubmitted(async () => undefined);
+
+    expect((await service.resubmit(first.id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(false);
+    gone.mockRestore();
+
+    expect(named).toEqual([{ runId: first.flow_run_id, branchLabel: 'resubmit', correlation: first.id }]);
+    expect((await automation.suspensionOf(first.flow_run_id))?.nodeId).toBe('wait_revision');
+  });
+
+  it('a resubmit is refused, with nothing recorded, while the run is at a pause that is not a revise window of its step', async () => {
+    const { first } = await launch(['t1']);
+    await service.sendBack(first.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+    named.length = 0;
+    const at = (await automation.suspensionOf(first.flow_run_id))!;
+    for (const correlation of ['approval_revise:another', 'wait:else', undefined]) {
+      const elsewhere = vi.spyOn(automation, 'suspensionOf').mockResolvedValue({ ...at, correlation });
+      await expect(service.resubmit(first.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/INVALID_STATE/);
+      elsewhere.mockRestore();
+    }
+    expect(named).toEqual([]);
+    expect(fake.tables.get('sys_approval_action')!.filter((x) => x.action === 'resubmit')).toEqual([]);
+    expect((await service.resubmit(first.id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(true);
+  });
+
+  describe('a stored flow without an `approval_revise` step is resumed as before', () => {
+    /** The window as a step of `type`; its `revise` edge leads there, and `resubmit` leads on to `after`. */
+    const stored = (type: string, after: 'review' | 'later' = 'review', extra: object[] = []) => ({
+      name: 'stored_signoff', label: 'Stored Sign-off', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'user', value: 'u1' }] } },
+        { id: 'window', type, label: 'Rework', ...(type === 'wait' ? { waitEventConfig: { eventType: 'signal', signalName: 'rework_done' } } : {}) },
+        { id: 'later', type: 'hold', label: 'Later' },
+        { id: 'end', type: 'end', label: 'End' },
+        ...extra,
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'review' },
+        { id: 'e2', source: 'review', target: 'end', label: 'approve' },
+        { id: 'e3', source: 'review', target: 'end', label: 'reject' },
+        { id: 'e4', source: 'review', target: 'window', label: 'revise' },
+        { id: 'e5', source: 'window', target: after, label: 'resubmit', ...(after === 'review' ? { type: 'back' } : {}) },
+        { id: 'e6', source: 'later', target: 'end' },
+      ],
+    });
+    /** A returned request whose run waits at that window. */
+    const returned = async (flow: ReturnType<typeof stored>, recordId = 's1') => {
+      if (!automation.getRegisteredNodeTypes().includes('hold')) {
+        automation.registerNodeExecutor({ type: 'hold', async execute() { return { success: true, suspend: true }; } });
+      }
+      automation.registerFlow(flow.name, flow as never);
+      await automation.execute(flow.name, { userId: 'submitter', object: 'rel_task', record: { id: recordId } } as never);
+      const request = await requestFor(recordId, 'pending');
+      await automation.resume(request.flow_run_id, { branchLabel: 'revise', [RESUME_AUTHORITY_SERVICE]: true });
+      await fake.update('sys_approval_request', { id: request.id, status: 'returned' });
+      expect((await automation.suspensionOf(request.flow_run_id))?.nodeId).toBe('window');
+      named.length = 0;
+      return request;
+    };
+    const resubmit = (id: string) => service.resubmit(id, { actorId: 'submitter' }, asUser('submitter'));
+    const resubmits = () => (fake.tables.get('sys_approval_action') ?? []).filter((x) => x.action === 'resubmit');
+
+    it.each([['wait', 'rework_done'], ['hold', '']])('at a `%s` step, whose pause it names', async (type, correlation) => {
+      const request = await returned(stored(type));
+      expect((await resubmit(request.id)).resumed).toBe(true);
+      expect(named).toEqual([{ runId: request.flow_run_id, branchLabel: 'resubmit', correlation }]);
+      expect(await requestFor('s1', 'pending'), 'the next round is asked for').toBeDefined();
+    });
+
+    it.each([
+      ['an approval step', { nodeId: 'review', correlation: 'areq_another' }],
+      ['an approval step, read at the window', { correlation: 'areq_another' }],
+      ['a revise window, read at the window', { correlation: 'approval_revise:window' }],
+      ['a run it called', { correlation: 'subflow:run_called' }],
+      ['an item of its batch', { correlation: 'map:run_item' }],
+      ['another step', { nodeId: 'later', correlation: undefined }],
+    ])('is refused, with nothing recorded, while the run waits at %s', async (_where, pause) => {
+      const request = await returned(stored('hold'));
+      const at = (await automation.suspensionOf(request.flow_run_id))!;
+      const elsewhere = vi.spyOn(automation, 'suspensionOf').mockResolvedValue({ ...at, ...pause });
+      await expect(resubmit(request.id)).rejects.toThrow(/^INVALID_STATE/);
+      elsewhere.mockRestore();
+      expect(named).toEqual([]);
+      expect(resubmits()).toEqual([]);
+      expect((await resubmit(request.id)).resumed).toBe(true);
+    });
+
+    it.each(['approval', 'subflow', 'map'])('is refused where its `revise` edge leads to a step of type `%s`', async (type) => {
+      const request = await returned(stored('hold'));
+      const flow = (await automation.suspendedRunFlow(request.flow_run_id))!;
+      const body = vi.spyOn(automation, 'suspendedRunFlow').mockResolvedValue({
+        ...flow, nodes: flow.nodes.map((n) => (n.id === 'window' ? { ...n, type } : n)),
+      } as never);
+      await expect(resubmit(request.id)).rejects.toThrow(/^INVALID_STATE/);
+      body.mockRestore();
+      expect(named).toEqual([]);
+      expect(resubmits()).toEqual([]);
+    });
+
+    it('does not move a run that reached an approval step after its pause was read', async () => {
+      const request = await returned(stored('hold'));
+      const real = vi.mocked(automation.resume).getMockImplementation()!;
+      vi.mocked(automation.resume).mockImplementationOnce(async (runId, signal) => {
+        await real(runId, { branchLabel: 'resubmit', [RESUME_AUTHORITY_SERVICE]: true });
+        return real(runId, signal);
+      });
+      expect((await resubmit(request.id)).resumed).toBe(false);
+      const next = await requestFor('s1', 'pending');
+      expect((await automation.suspensionOf(request.flow_run_id))?.correlation).toBe(next.id);
+    });
+
+    it('is taken once: a second one after the first took effect is refused, with nothing recorded', async () => {
+      const again = await returned(stored('hold'), 's1');
+      await resubmit(again.id);
+      await expect(resubmit(again.id)).rejects.toThrow(/^INVALID_STATE/);
+      const onward = await returned({ ...stored('hold', 'later'), name: 'stored_onward' }, 's2');
+      await resubmit(onward.id);
+      expect((await automation.suspensionOf(onward.flow_run_id))?.nodeId).toBe('later');
+      await expect(resubmit(onward.id)).rejects.toThrow(/^INVALID_STATE/);
+      expect((await automation.suspensionOf(onward.flow_run_id))?.nodeId).toBe('later');
+      expect(resubmits()).toHaveLength(2);
+    });
+
+    it('is taken again where the flow led back to that step with no approval in between: the run waits there again', async () => {
+      const loop = stored('hold', 'later');
+      loop.edges.find((e) => e.id === 'e6')!.target = 'window';
+      Object.assign(loop.edges.find((e) => e.id === 'e6')!, { type: 'back' });
+      const request = await returned(loop);
+      expect((await resubmit(request.id)).resumed).toBe(true);
+      await automation.resume(request.flow_run_id, { [RESUME_AUTHORITY_SERVICE]: true });
+      expect((await automation.suspensionOf(request.flow_run_id))?.nodeId).toBe('window');
+      expect((await resubmit(request.id)).resumed).toBe(true);
+      expect((await automation.suspensionOf(request.flow_run_id))?.nodeId).toBe('later');
+    });
+
+    it.each(['pending', 'approved', 'rejected', 'recalled'])('is refused for a request that is %s', async (status) => {
+      const request = await returned(stored('hold'));
+      await fake.update('sys_approval_request', { id: request.id, status });
+      await expect(resubmit(request.id)).rejects.toThrow(/^INVALID_STATE/);
+      expect(named).toEqual([]);
+    });
+
+    it('is refused where the flow has an `approval_revise` step, for whichever approval', async () => {
+      const request = await returned(stored('hold', 'review', [{ id: 'other_window', type: APPROVAL_REVISE_NODE_TYPE, label: 'Other' }]));
+      await expect(resubmit(request.id)).rejects.toThrow(/^INVALID_STATE/);
+      expect(named).toEqual([]);
+      expect(resubmits()).toEqual([]);
+    });
+
+    it.each([
+      ['cannot be read, and can be sent again', () => Promise.reject(new Error('history down')), /^INVALID_STATE: the flow that run .* could not be read.*Try again/],
+      ['is not there, and the refusal says a recall ends it; once the flow is back, a send resumes', () => Promise.resolve(undefined), /^INVALID_STATE: there is no flow that run .* a recall ends it/],
+    ])('is refused, with nothing recorded, while the stored flow %s', async (_how, answer, refusal) => {
+      const request = await returned(stored('hold'));
+      const body = vi.spyOn(automation, 'suspendedRunFlow').mockImplementation(answer as never);
+      await expect(resubmit(request.id)).rejects.toThrow(refusal);
+      body.mockRestore();
+      expect(named).toEqual([]);
+      expect(resubmits()).toEqual([]);
+      expect((await resubmit(request.id)).resumed).toBe(true);
+    });
+
+    it('is told once for each flow of each package', async () => {
+      const warned = vi.spyOn((service as any).runs.logger, 'warn');
+      const told = () => warned.mock.calls.filter(([m]) => /has no 'approval_revise' step/.test(String(m)))
+        .map(([m, meta]) => [(meta as { package: unknown }).package, /flow '([^']+)'/.exec(String(m))![1]]);
+      await resubmit((await returned(stored('hold'), 's1')).id);
+      await resubmit((await returned(stored('hold'), 's2')).id);
+      await resubmit((await returned({ ...stored('hold'), name: 'stored_other' }, 's3')).id);
+      const other = await returned(stored('hold'), 's4');
+      await fake.update('sys_approval_request', { id: other.id, process_package: 'pkg_b' });
+      await resubmit(other.id);
+      expect(told()).toEqual([[null, 'stored_signoff'], [null, 'stored_other'], ['pkg_b', 'stored_signoff']]);
+    });
+  });
+
+  it('an approve inside a called flow names its request to the called run alone, and the calling run goes on', async () => {
+    automation.registerFlow('caller', {
+      name: 'caller', label: 'Caller', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'task_signoff', outputVariable: 'signoff' } },
+        { id: 'peek', type: 'peek', label: 'Peek' },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'c1', source: 'start', target: 'call' }, { id: 'c2', source: 'call', target: 'peek' }, { id: 'c3', source: 'peek', target: 'end' },
+      ],
+    } as never);
+    const { runId } = await automation.execute('caller', { userId: 'submitter', object: 'rel_task', record: { id: 't9' } } as never);
+    const request = await requestFor('t9', 'pending');
+    expect(request.flow_run_id).not.toBe(runId);
+
+    await service.decide(request.id, { decision: 'approve', actorId: 'u1' }, SYSTEM_CTX);
+
+    expect(named).toEqual([{ runId: request.flow_run_id, branchLabel: 'approve', correlation: request.id }]);
+    expect((await automation.getRun(runId!))?.status).toBe('completed');
+  });
+
+  it('a recall that cancelled a batch item names that item to the batch', async () => {
+    const { batch, first } = await launch(['t1', 't2']);
+    await service.sendBack(first.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+    named.length = 0;
+    await service.recall(first.id, { actorId: 'submitter' }, asUser('submitter'));
+    expect(named).toEqual([{ runId: batch, branchLabel: undefined, correlation: `map:${first.flow_run_id}` }]);
+  });
+
+  it('a record delete that cancelled a batch item names that item to the batch', async () => {
+    const { batch, first } = await launch(['t1', 't2']);
+    await service.cancelForDeletedRecord('rel_task', 't1');
+    expect(named).toEqual([{ runId: batch, branchLabel: undefined, correlation: `map:${first.flow_run_id}` }]);
+  });
+
+  it('a record delete whose wake meets the batch at its next item leaves that item alone', async () => {
+    const { batch } = await launch(['t1', 't2']);
+    const real = vi.mocked(automation.resume).getMockImplementation()!;
+    vi.mocked(automation.resume).mockImplementation(async (runId, signal) => {
+      const answer = await real(runId, signal);
+      return runId === batch ? real(runId, signal) : answer;
+    });
+    await service.cancelForDeletedRecord('rel_task', 't1');
+    const second = await requestFor('t2', 'pending');
+    expect(second, 'the next item is asked for and still waits').toBeDefined();
+    expect((await automation.suspensionOf(batch))?.correlation).toBe(`map:${second.flow_run_id}`);
+  });
+
+  describe('a wake refused because the batch no longer waits for the item says nothing', () => {
+    /** Send item 1 back, recall it, and answer the batch's wake as `answer` does. */
+    const recallWith = async (ids: string[], answer: (batch: string, wake: () => Promise<unknown>) => Promise<unknown>) => {
+      const { batch, first } = await launch(ids);
+      await service.sendBack(first.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+      const real = vi.mocked(automation.resume).getMockImplementation()!;
+      vi.mocked(automation.resume).mockImplementation((runId, signal) =>
+        (runId === batch ? answer(batch, () => real(runId, signal)) : real(runId, signal)) as never);
+      return service.recall(first.id, { actorId: 'submitter' }, asUser('submitter'));
+    };
+
+    it('when it waits for its next item', async () => {
+      const out = await recallWith(['t1', 't2'], async (_batch, wake) => { await wake(); return wake(); });
+      expect(out.request.status).toBe('recalled');
+      expect(out.resumeError).toBeUndefined();
+      expect(await requestFor('t2', 'pending'), 'the next item is asked for').toBeDefined();
+    });
+
+    it('when it has ended', async () => {
+      const out = await recallWith(['t1'], async (_batch, wake) => { await wake(); return wake(); });
+      expect(out.resumeError).toBeUndefined();
+    });
+
+    it('control: still told while it waits for the item', async () => {
+      const out = await recallWith(['t1', 't2'], async (batch) => ({ success: false, code: 'RESUME_IN_PROGRESS', error: `Run '${batch}' is already being resumed` }));
+      expect(out.resumeError).toMatch(/RESUME_IN_PROGRESS/);
+    });
+
+    it('control: still told where the pause cannot be read', async () => {
+      const out = await recallWith(['t1', 't2'], async (_batch, wake) => {
+        await wake();
+        vi.spyOn(automation, 'suspensionOf').mockRejectedValue(new Error('store unavailable'));
+        return wake();
+      });
+      expect(out.resumeError).toMatch(/RESUME_CHILD_PENDING/);
+    });
+
+    it('control: still told when the batch has no pause and has not ended', async () => {
+      const out = await recallWith(['t1', 't2'], async (batch, wake) => {
+        await store.delete(batch);
+        (automation as any).suspension.parked.suspendedRuns.delete(batch);
+        return wake();
+      });
+      expect(out.resumeError).toMatch(/RUN_NOT_FOUND/);
+    });
+
+    it('control: still told when the batch ended as failed because its flow is gone', async () => {
+      const out = await recallWith(['t1', 't2'], async (_batch, wake) => { automation.unregisterFlow('release_signoff'); return wake(); });
+      expect(out.resumeError).toMatch(/RUN_NOT_FOUND/);
+    });
   });
 });

@@ -582,6 +582,12 @@ with no HTTP answer moves it to `reconnecting`, then to `error` once the
 to `connected`. An answered 4xx or 5xx leaves it unchanged, because the server
 is reachable.
 
+A server whose environment is still starting answers a request it did not
+execute with a `503` that carries `retryable: true` and `retryAfterSeconds`. The
+adapter sends a read again after that many seconds, for up to 60 seconds, and
+the state is `waking` meanwhile. When the 60 seconds are spent, the read rejects
+with the last answer and the state is `error`. A write is never sent again.
+
 ### CORS Issues
 
 Configure CORS on your ObjectStack backend to allow your domain.

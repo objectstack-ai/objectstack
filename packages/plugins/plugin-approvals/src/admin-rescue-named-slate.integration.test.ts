@@ -85,6 +85,9 @@ const MEMBERS: Array<[string, string, string]> = [
   ['u_admin', ORG, 'admin'],
   ['u_member', ORG, 'member'],
   ['u_root', ORG, 'member'],
+  ['u_alice', ORG, 'member'],
+  ['u_fallback', ORG, 'member'],
+  ['u_cover', ORG, 'member'],
   ['u_other_owner', OTHER_ORG, 'owner'],
   ['u_lonely', LEADERLESS_ORG, 'member'],
 ];
@@ -337,9 +340,9 @@ describe('an empty admin_rescue slate opens on the organization\'s administrator
       expect(row.pending_approvers).toEqual(['u_alice@example.com']);
     });
 
-    it('CONTROL: a person of another organization\'s directory, named outright, keeps the slot (ADR-0105 D9)', async () => {
+    it('a person who is no member of the request\'s organization, named outright, holds no slot', async () => {
       const row = await open('other_org_user', [{ type: 'user', value: 'u_other_owner' }]);
-      expect(row.pending_approvers).toEqual(['u_other_owner']);
+      expect([...row.pending_approvers].sort()).toEqual(['u_admin', 'u_owner']);
     });
 
     it('CONTROL: a real user keeps the slot and no expanded-to-nobody line is logged', async () => {

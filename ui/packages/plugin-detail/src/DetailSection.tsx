@@ -36,7 +36,7 @@ import {
   useRecordContext,
   useRecordPagePreferences,
 } from '@object-ui/react';
-import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
 import { withHomeAmountSource } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
@@ -701,6 +701,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     if (objectName && Array.isArray(enrichedField.options) && enrichedField.options.length > 0) {
       enrichedField.options = translateOptions(objectName, field.name, enrichedField.options as any);
     }
+    // The field as its object makes it: a text field a quantity points at reads
+    // by its unit's name and edits in the unit picker, as in the form.
+    const unitCodeField = withObjectUnitCode(enrichedField, field.name, objectSchema?.fields);
 
     // Inline-edit eligibility for THIS field. Mirrors the input-branch gate so
     // the pencil / double-click affordance appears iff the field can actually
@@ -935,12 +938,16 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         // the text cell (`text`, `code`, `time`, `auto_number`, …) wraps and a
         // host that registered its own face for one of them keeps that face.
         // The value is coerced exactly as `TextCellRenderer` coerced it.
+        // A unit code field, declared or pointed at by a quantity, reads by its
+        // unit's name (ADR-0158); the record says which organization's unit it
+        // is.
         if (CellRenderer === TextCellRenderer) {
           return (
             <TextField
-              field={enrichedField as unknown as FieldMetadata}
+              field={unitCodeField as unknown as FieldMetadata}
               value={String(coerceToSafeValue(value))}
               onChange={ignoreReadOnlyChange}
+              dependentValues={data}
               readonly
             />
           );
@@ -1139,7 +1146,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         {isEditing && fieldEditable ? (
           <div className={cn('min-h-[44px] sm:min-h-0', frameless && 'min-w-0 flex-1')}>
             <InlineFieldInput
-              field={enrichedField}
+              field={unitCodeField}
               value={value}
               onChange={(v) => onFieldChange?.(field.name, v)}
               dataSource={dataSource}
@@ -1213,7 +1220,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             {inPlace && inPlaceWriter && (
               <FieldInPlaceEditor
                 name={field.name}
-                field={enrichedField}
+                field={unitCodeField}
                 record={data}
                 writer={inPlaceWriter}
                 toggle={isToggleFieldType(enrichedField.type)}

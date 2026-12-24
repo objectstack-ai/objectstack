@@ -71,6 +71,7 @@ import {
 } from './widgets.js';
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
+import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
 import { describeIssuePath, issuePathHead, issuePathRest, splitRowIssues, useIssuePrefixRegister } from './issuePath.js';
@@ -624,7 +625,10 @@ function inferWidget(
   // 3. Infer from JSON Schema
   if (schema) {
     const type = schema.type;
-    
+
+    // Rows that declare no properties have no columns: they are edited as JSON.
+    if (isOpenRowList(schema)) return 'json';
+
     // Array of enum → multi-select of the allowed values (picker, not free
     // text). Checked before the generic string-array case because a Zod
     // `z.enum` serialises as `items: { type: 'string', enum: [...] }`.
@@ -2029,7 +2033,7 @@ function SectionedSchemaForm({
           defaultOpen={!s.collapsed}
           className="rounded-md border border-border/40 bg-card/30"
         >
-          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 p-4 text-left">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 p-4 text-start">
             <span>
               <span className="block text-sm font-semibold text-foreground/90">
                 {s.label}
@@ -2430,7 +2434,7 @@ function FieldRow({
           <Label {...labelAssociation} className="text-sm font-medium cursor-pointer">
             {label}
             {showRequiredStar && (
-              <span className="text-destructive ml-0.5" aria-hidden="true" data-required-marker="true">*</span>
+              <span className="text-destructive ms-0.5" aria-hidden="true" data-required-marker="true">*</span>
             )}
           </Label>
           {description && (
@@ -2462,7 +2466,7 @@ function FieldRow({
         >
           {label}
           {showRequiredStar && (
-            <span className="text-destructive ml-0.5" aria-hidden="true" data-required-marker="true">*</span>
+            <span className="text-destructive ms-0.5" aria-hidden="true" data-required-marker="true">*</span>
           )}
         </Label>
       </div>
@@ -2492,6 +2496,18 @@ function FieldRow({
  * maps it back to `undefined` — never written to the draft.
  */
 const ENUM_UNSET_ITEM = '__schema_form_enum_unset__';
+
+/**
+ * Whether `path` is a view's user-filter control style, wherever the form nests
+ * the view. The one enum row whose unset trigger names its schema `default`:
+ * the list applies that default (`userFilterElement`, `@object-ui/plugin-list`).
+ * A `default` alone is no proof of that: an undeclared `user` `deleteBehavior`
+ * is not `set_null`, and a view `selection` without a `type` is not `none`
+ * (objectstack#43571).
+ */
+function isUserFilterStylePath(path: string | undefined): boolean {
+  return path === 'userFilters.element' || Boolean(path?.endsWith('.userFilters.element'));
+}
 
 /** The "— None —" item: `engine.form.none`, the word the metadata-admin pickers use. */
 function EnumUnsetItem({ locale }: { locale: SupportedLocale | string }) {
@@ -2780,6 +2796,11 @@ function FieldControl({
         </div>
       );
     }
+    if (isOpenRowList(schema)) {
+      return (
+        <OpenRowListEditor id={id} ariaLabelledBy={ariaLabelledBy} required={required} value={value} onChange={onChange} readOnly={readOnly} />
+      );
+    }
     return (
       <RawJsonEditor id={id} ariaLabelledBy={ariaLabelledBy} required={required} value={value} onChange={onChange} readOnly={readOnly} small />
     );
@@ -2821,7 +2842,7 @@ function FieldControl({
               {opt.label}
               {opt.color && (
                 <span
-                  className="ml-2 inline-block h-3 w-3 rounded"
+                  className="ms-2 inline-block h-3 w-3 rounded"
                   style={{ backgroundColor: opt.color }}
                 />
               )}
@@ -2833,7 +2854,11 @@ function FieldControl({
   }
   
   if (Array.isArray(enumValues) && enumValues.length > 0) {
-    // Fallback to schema.enum
+    // Fallback to schema.enum. The trigger of an unset key names the declared
+    // `default` only on the row where that default takes effect; it is shown,
+    // never written.
+    const defaultInEffect =
+      offerUnset && isUserFilterStylePath(idPath) && enumValues.includes(effective?.default) ? effective?.default : undefined;
     return (
       <Select
         value={value == null ? '' : String(value)}
@@ -2841,7 +2866,11 @@ function FieldControl({
         disabled={readOnly}
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
-          <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+          <SelectValue
+            placeholder={defaultInEffect == null
+              ? t('engine.form.selectEllipsis', locale)
+              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale) })}
+          />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}
@@ -3477,7 +3506,7 @@ function RepeaterField({
         })}
         {!readOnly && (
           <Button type="button" variant="outline" size="sm" onClick={addScalar}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.addItem', locale)}
+            <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.addItem', locale)}
           </Button>
         )}
       </div>
@@ -3510,7 +3539,7 @@ function RepeaterField({
                     key={s.field}
                     id={columnHeaderId(s.field)}
                     scope="col"
-                    className="px-2 py-1.5 text-left text-xs font-medium"
+                    className="px-2 py-1.5 text-start text-xs font-medium"
                   >
                     {s.label || prettify(s.field)}
                     {/* Visual-only (objectui#10367): every cell below is NAMED
@@ -3518,7 +3547,7 @@ function RepeaterField({
                         here was read as part of each cell's name. The cells
                         carry the requirement as `aria-required` instead. */}
                     {s.required && (
-                      <span className="text-destructive ml-0.5" aria-hidden="true" data-required-marker="true">*</span>
+                      <span className="text-destructive ms-0.5" aria-hidden="true" data-required-marker="true">*</span>
                     )}
                   </th>
                 ))}
@@ -3571,7 +3600,7 @@ function RepeaterField({
                     );
                   })}
                   {!readOnly && (
-                    <td className="p-1.5 text-right">
+                    <td className="p-1.5 text-end">
                       <Button type="button" variant="ghost" size="sm" onClick={() => remove(idx)}
                         className="h-7 w-7 p-0" aria-label={t('engine.form.remove', locale)}>
                         <Trash2 className="h-3.5 w-3.5" />
@@ -3586,7 +3615,7 @@ function RepeaterField({
         </div>
         {!readOnly && (
           <Button type="button" variant="outline" size="sm" onClick={add}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.add', locale)}
+            <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.add', locale)}
           </Button>
         )}
       </div>
@@ -3617,9 +3646,9 @@ function RepeaterField({
               <button
                 type="button"
                 onClick={() => setOpenIdx(isOpen ? null : idx)}
-                className="flex items-center gap-1.5 text-sm font-medium text-left flex-1 min-w-0"
+                className="flex items-center gap-1.5 text-sm font-medium text-start flex-1 min-w-0"
               >
-                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />}
                 <span className="truncate">#{idx + 1}{summary != null ? ` — ${String(summary)}` : ''}</span>
               </button>
               {!readOnly && (
@@ -3656,7 +3685,7 @@ function RepeaterField({
       })}
       {!readOnly && (
         <Button type="button" variant="outline" size="sm" onClick={add}>
-          <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.addItem', locale)}
+          <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.addItem', locale)}
         </Button>
       )}
     </div>
@@ -3978,9 +4007,9 @@ function RecordField({
               <button
                 type="button"
                 onClick={() => setOpenKey(isOpen ? null : key)}
-                className="flex items-center gap-1.5 text-sm font-medium text-left flex-1 min-w-0"
+                className="flex items-center gap-1.5 text-sm font-medium text-start flex-1 min-w-0"
               >
-                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />}
                 <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-muted/60">{key}</span>
                 {summary != null && <span className="truncate text-muted-foreground">— {String(summary)}</span>}
               </button>
@@ -4059,7 +4088,7 @@ function RecordField({
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } }}
           />
           <Button type="button" variant="outline" size="sm" onClick={addItem}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.add', locale)}
+            <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.add', locale)}
           </Button>
           {keyError && <span className="text-xs text-destructive">{keyError}</span>}
         </div>

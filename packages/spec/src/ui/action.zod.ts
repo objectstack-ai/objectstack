@@ -574,6 +574,37 @@ export const ActionParamSchema = lazySchema(() => strictObject(
     + 'action\'s door stays the authority. Only on a lookup, master_detail, user or tree param.',
   ).meta({ title: 'Lookup Filters' }),
   /**
+   * [#40212, ruling 7879706667] Whether the action's door reads this param's
+   * record ids IN THE CALLER'S OWN SCOPE before anything runs. Absent means
+   * yes: on every action, every id a reference param carries (each element of
+   * a `multiple` one) is read with the caller's own read, as `recordId` and
+   * `_selectedIds` are, and an id the caller cannot read refuses the call with
+   * `404 RECORD_NOT_FOUND`. A hidden row and an id naming nothing are one
+   * answer. A value that is not an id (an object, a boolean, a nested list) is
+   * refused `400`, and a param whose field or target object the door cannot
+   * resolve declines `503`: no id reaches the body unread. This holds whichever arm runs (a script body, a handler, a flow, a
+   * declarative update or an api forward), because a body runs elevated and
+   * would otherwise act on a record its caller cannot see.
+   *
+   * `false` is the author's exemption, for an action whose param legitimately
+   * names a record the caller cannot read (an administrator's door that takes
+   * a user or an organization from outside the caller's own). The body then
+   * owns the check.
+   *
+   * Only a reference param is read: a param whose `type` is set to anything
+   * but `lookup`, `master_detail`, `user` or `tree` is refused with this key
+   * (the `.refine()` below).
+   */
+  checkAsCaller: z.boolean().optional().describe(
+    'Whether the door reads this reference param\'s record ids in the caller\'s own scope before a registered '
+    + 'action runs, on every arm (script, handler, flow, declarative update, api). Absent means yes: an id the caller '
+    + 'cannot read (each element of a multiple param) refuses the call with 404 RECORD_NOT_FOUND, the per-record '
+    + 'door\'s answer; a value that is not an id is refused 400, and a param whose object the door cannot resolve '
+    + 'declines 503. false is the author\'s exemption for an action whose param legitimately names a record the caller '
+    + 'cannot read; the body then owns the check. Only on a lookup, master_detail, user or tree param of a registered '
+    + 'action; an inline action\'s param refuses it.',
+  ).meta({ title: 'Check As Caller' }),
+  /**
    * When true, the param's default value is pulled from the current row record
    * (key = the resolved field name) when the action runs from a list row (`record_row` / `record`)
    * context. Useful for edit dialogs that pre-fill from the selected row.
@@ -620,8 +651,15 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    * only accepts under an opt-in capability, e.g. the create-user `phoneNumber`
    * param gated on `features.phoneNumber` so the form never offers a field the
    * default backend rejects. Absent = always visible.
+   *
+   * On an action that declares a `preflight`, the scope also holds `preflight`:
+   * the answer the read's `path` selected, null until the answer to the current
+   * URL arrives and when the read fails. `has(preflight.x)` is false on both. A
+   * param a `${param.NAME}` hole of the read names is judged without it, since
+   * hiding that param would withdraw the read it asks about. The server never
+   * evaluates this predicate, so a param the answer may hide is not `required`.
    */
-  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false.').meta({ title: 'Visible When' }),
+  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names. The server checks `required` and never evaluates this predicate, so leave a param this predicate may hide optional.').meta({ title: 'Visible When' }),
   /**
    * Declarative capability gate (#2874): name a public auth feature flag
    * (see `PUBLIC_AUTH_FEATURES` in `@objectstack/spec/kernel`) and the schema
@@ -674,6 +712,18 @@ export const ActionParamSchema = lazySchema(() => strictObject(
       'ActionParam "lookupFilters" narrows a record picker, so it applies only to a lookup, master_detail, user or '
       + 'tree param — a field-backed param on such a field, or an inline one declaring that `type`. This param draws '
       + 'no picker, so nothing would read the filters. Drop `lookupFilters`, or make the param a reference param.',
+  },
+).refine(
+  // [#40212] `checkAsCaller` governs the door's read of a REFERENCE param's
+  // ids: on any other param there are no ids to read.
+  (p) => p.checkAsCaller === undefined
+    || (p.type !== undefined ? REFERENCE_VALUE_TYPES.has(p.type) : Boolean(p.field)),
+  {
+    path: ['checkAsCaller'],
+    message:
+      'ActionParam "checkAsCaller" governs the door\'s caller-scope read of a reference param\'s record ids, so it '
+      + 'applies only to a lookup, master_detail, user or tree param: a field-backed param on such a field, or an '
+      + 'inline one declaring that `type`. This param carries no record id. Drop `checkAsCaller`.',
   },
 ).superRefine((p, ctx) => {
   // #6970 — an authored `defaultValue` is checked against the param's OWN
@@ -2397,12 +2447,16 @@ const actionObject = () => strictObject({
    */
   requiresMembershipReach: z.enum(MEMBERSHIP_REACH_NAMES).optional().describe('Organization endpoint (a MEMBERSHIP_REACH row) whose membership-grade gate this action follows; lowered into `visible` over current_user.positions at parse time.'),
   /**
-   * Whether the action is offered but refused. Same three arms as `visible`
-   * ({@link ActionConditionInputSchema}) — a disabled action stays on screen
-   * (usually greyed, with the reason in a tooltip) where a non-visible one is
-   * gone entirely.
+   * Whether the console shows the action greyed and does not run it. Same three
+   * arms as `visible` ({@link ActionConditionInputSchema}) — a disabled action
+   * stays on screen (greyed, with the reason in a tooltip) where a non-visible
+   * one is gone entirely.
+   *
+   * ⚠️ UX, not authorization, like `visible`: no server door reads this key, so
+   * it stops no call from the API or an agent. A rule that must hold there goes
+   * in a validation, a hook, `requiredPermissions` or the action itself.
    */
-  disabled: ActionConditionInputSchema.optional().describe('Disabled predicate — `true`/`false` literal, CEL string, or `{dialect, source}` envelope. The action is shown but refused when it evaluates TRUE. Omit = never disabled.'),
+  disabled: ActionConditionInputSchema.optional().describe('Disabled predicate — `true`/`false` literal, CEL string, or `{dialect, source}` envelope. While it evaluates TRUE the console shows the action greyed and does not run it. The server does not read it, so it stops no call from the API or an agent: put a rule that must hold there in a validation, a hook, `requiredPermissions` or the action itself. Omit = never disabled.'),
   /**
    * Why the action is greyed — the reason `disabled` gives the user. Display
    * only; the contract is on {@link actionDisabledReason}.
@@ -3020,7 +3074,8 @@ function refuseUndeclaredLiteralActionRefusalCode(
  * the handle or on a name the body bound it to — at every door that parses an
  * action, one issue per object at `body.source`. An expression (L1) body
  * performs no IO, and reads of the four objects stay legal, as at run time.
- * `HookSchema` carries the same check for a `runAs: 'system'` hook.
+ * `HookSchema` carries the same check for a `runAs: 'system'` hook, and
+ * `JobSchema` for a job.
  */
 function refuseIdentityAssignmentBodyWrite(
   data: { type?: string; body?: { language?: string; source?: unknown } },
@@ -3709,8 +3764,29 @@ export const InlineActionSchema = lazySchema(() => z.preprocess(
     DOUBLED_POST_SUCCESS_NAVIGATION_REFUSAL,
   ).superRefine(refuseUnopenableUrlTarget(
     "An inline `type: 'url'` action's `target` (or its legacy spelling `to`)",
-  )).superRefine(refuseMisspeltBrowserTimeZoneHole("An inline action's `target`")),
+  )).superRefine(refuseMisspeltBrowserTimeZoneHole("An inline action's `target`"))
+    .superRefine((data, ctx) => {
+      // [#40212 L2 S3] `checkAsCaller` governs the server's read of a REGISTERED
+      // action's declared params; an inline action's own param list never reaches
+      // that door (the runner posts a registered action by name, or an `api` call
+      // to its target), so the key would parse here and change nothing.
+      (Array.isArray(data.params) ? data.params : []).forEach((p, i) => {
+        if (p && (p as { checkAsCaller?: unknown }).checkAsCaller !== undefined) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['params', i, 'checkAsCaller'],
+            message: INLINE_CHECK_AS_CALLER_REFUSAL,
+          });
+        }
+      });
+    }),
 ));
+
+/** [#40212 L2 S3] The refusal of `checkAsCaller` on an inline action's param. */
+const INLINE_CHECK_AS_CALLER_REFUSAL =
+  'An inline action\'s param cannot declare "checkAsCaller": the key governs the server\'s caller-scope read of a '
+  + 'REGISTERED action\'s declared params, and an inline action\'s own param list never reaches that door. Drop the key, '
+  + 'or register the action and declare it there.';
 
 /**
  * An inline action as an author writes it: the INPUT type of the object {@link InlineActionSchema}

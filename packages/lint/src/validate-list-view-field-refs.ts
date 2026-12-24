@@ -78,8 +78,9 @@
  *
  * The seam ({@link resolveFieldPath}) can walk `relationship.relationship.field`
  * hops, and its two other consumers do (#14105's dataset positions, #14148's
- * widget filter keys). **This rule deliberately does not**, and the reason is
- * the runtime, not economy of effort:
+ * widget filter keys). This rule walks none, with ONE exception: a list
+ * column, whose dotted form the console can request (the section "A related
+ * column" below). Everywhere else the reason is the runtime:
  *
  *  - A list view compiles **no joins**. `ListViewSchema` declares no
  *    ADR-0021 `include`, so there is no declaration that could make a
@@ -88,26 +89,68 @@
  *  - All three query axes a list view reaches **refuse** a dotted path by
  *    name. Projection: `assertProjectionFieldsExist` at the REST ingress
  *    (#7532) and `assertProjectionHasNoDottedPaths` on the engine's own
- *    boundary (#7589) — measured byte-identical to *no projection at all*
- *    before the refusal landed. Filter: the #8371 dotted-head door, "no
- *    backend serves the path, so the predicate can only match zero records".
- *    Sort: `assertSortFieldsExist`'s `unknown` > `dotted` > unmaterializable
- *    ladder (#6994).
+ *    boundary (#7589). Filter: the #8371 dotted-head door, "no backend serves
+ *    the path, so the predicate can only match zero records". Sort:
+ *    `assertSortFieldsExist`'s `unknown` > `dotted` > unmaterializable ladder
+ *    (#6994).
  *
- * So walking hops here would BLESS `owner.name` in a list view's columns — a
- * reference all three runtime doors refuse — which is the fail-open direction
- * the seam's own docblock reserves to the caller's judgement ("this function
- * answers EXISTENCE only"). It would also teach an AI author that a traversal
- * works on this surface when nothing implements it. Judging the HEAD segment
- * instead is the call `validate-sortable-fields.ts` (#9257) already made on
- * this same surface, for the same stated reason: linter and ingress gate must
- * agree about which names are "unknown" rather than disagreeing on dotted
- * paths.
+ * So walking hops at a filter key would BLESS `owner.name` where the door
+ * refuses it, the fail-open direction the seam's own docblock reserves to the
+ * caller's judgement ("this function answers EXISTENCE only"). Judging the
+ * HEAD segment instead is the call `validate-sortable-fields.ts` (#9257)
+ * already made on this same surface, for the same stated reason: linter and
+ * ingress gate must agree about which names are "unknown" rather than
+ * disagreeing on dotted paths.
  *
  * The result is strictly WIDER than the card's suggestion ("skip dotted
  * paths, as the chart rule already does"): a dotted path whose head resolves
  * to nothing (`ownr.name`) is reported here, where a skip would have passed
  * it.
+ *
+ * ## [#43828] A related column
+ *
+ * A list column's `field` may be `<lookup>.<field>`: one field of the record a
+ * reference field of the bound object points at. The doors above still refuse
+ * a dotted `select`; the console never sends one. It asks for the lookup,
+ * selected and expanded, and reads the value off the related record
+ * (`related-column.ts` in `@object-ui/core`, the one reader every surface that
+ * builds a request from columns goes through). A console older than that
+ * reader sends the name as written and its whole list fails, so a package
+ * that uses the form names the platform version it needs in `engines`.
+ *
+ * {@link relatedColumnRefusal} holds the form, and the reader's own test of a
+ * head is the same one. Refused, each by name:
+ *
+ *  - a head that is not a `lookup` or `master_detail`: a scalar, a structured
+ *    JSON value, a `tree` (it points at the listed object itself);
+ *  - a head that points at a user (a `user` field, or any reference to
+ *    `sys_user`), whose fields a list does not offer;
+ *  - a head that holds several records;
+ *  - two hops, since one relationship is expanded;
+ *  - a tail the related object does not declare, or that is itself a
+ *    reference (its cell would hold an id).
+ *
+ * Not judged: the tail, when the related object is not in this stack or
+ * declares no readable field map (skips 1 and 2, one object further); and the
+ * whole form, when two packages define the head and neither wins.
+ *
+ * A related column also cannot carry `sortable: true`, a `summary` or
+ * `link: true` ({@link RELATED_COLUMN_REFUSED_KEYS}): the first two are
+ * answered over the list's own object, and the third opens the list's own
+ * record. All of it was already refused under this id while every dotted
+ * column was, so nothing stored is newly refused.
+ *
+ * Two more positions hear a `warning` for a dotted name, because each passed
+ * in silence while it cannot work: `sort[].field`, which the server answers
+ * `400 INVALID_SORT` on every load of the list, and `rowColor.field`, which the
+ * grid reads as a flat key of the row, so it colours nothing. Refusing them
+ * would narrow what a stored list may hold: #43970.
+ *
+ * [#44556] The positions only a board, a gallery, a tree, a calendar, a
+ * timeline or a map draws hear the same `warning`: each reads the name as a
+ * flat key of the row, so it shows nothing. So does a `columns` entry of a list
+ * view no reader can open as a grid. The positions, what each renderer does and
+ * the layout test are `list-view-flat-names.ts`.
  *
  * ## [#14282] The SECOND finding class — a dotted reference the doors REFUSE
  *
@@ -125,15 +168,10 @@
  * an embedded record. So only the positions whose name reaches a query door
  * are judged, and each is judged by the door's OWN verdict:
  *
- *  - **Projection** — `columns[]`. objectui's `ListView.tsx` builds the
- *    `$select` projection out of `schema.columns` ("Build a `$select`
- *    projection from the columns the listview actually shows"). Both doors
- *    refuse a dotted entry UNCONDITIONALLY, with no carve-out:
- *    `assertProjectionHasNoDottedPaths` filters `fields` on
- *    `typeof f === 'string' && f.includes('.')` and throws
- *    `INVALID_FIELD` / 400 (`packages/objectql/src/engine.ts`, #7589), and
- *    `assertProjectionFieldsExist` answers the same at the REST ingress
- *    (#7532). So every dotted column is reported, whatever its head's type.
+ *  - **Column** — `columns[]`. The projection doors refuse a dotted entry
+ *    unconditionally, and the console does not send them one: it requests a
+ *    related column through its lookup. So a column is judged by that form,
+ *    not by the door — the section "A related column" above.
  *  - **Filter** — the view's own `filter`, its `userFilters.tabs[].filter`,
  *    and the position that DECLARES which names the end user may filter on
  *    (`userFilters.fields`; objectui folds the resulting conditions into the
@@ -161,9 +199,9 @@
  *    pinned.
  *  - **`gantt.tooltipFields[]`** — the same measurement: read client-side
  *    through `resolvePath(record, fieldName)`, which walks dots. Excluded.
- *  - **Every renderer binding** (`kanban` / `calendar` / `timeline` /
- *    `gallery` / `map` / `tree` scalars, `rowColor.field`, `hiddenFields`,
- *    `fieldOrder`, `columns[].summary.field`, `kanban.summary.field`,
+ *  - **Every other renderer binding** (the date, colour, grouping and summing
+ *    scalars of `kanban` / `calendar` / `timeline` / `map` / `tree`,
+ *    `hiddenFields`, `fieldOrder`, `columns[].summary.field`, `kanban.summary.field`,
  *    `columns[].prefix.field`, and `grouping.fields` on every kind but a
  *    grid). These reach no door this card measured. A
  *    dotted name at one of them is very likely still wrong — the gantt
@@ -172,13 +210,14 @@
  *    failure would be the SILENT class rather than this loud one. Recorded as
  *    a follow-up rather than guessed at here. [#38654] A grid's
  *    `grouping.fields[].field` was measured since: it reaches the aggregate
- *    door, and is judged in its own section below.
+ *    door, and is judged in its own section below. [#43828] `rowColor.field`
+ *    was measured since too, and warns. [#44556] So were the bindings that
+ *    show a field: `list-view-flat-names.ts`.
  *
- * `sort[]` keeps its owner: `validate-sortable-fields.ts` records that it
- * "deliberately does not add a third finding" for a dotted name because the
- * dotted verdict is "a posture shared with the FILTER and PROJECTION axes".
- * This card is that posture being ruled for the LIST-VIEW surface, on the two
- * axes this rule owns; the sort axis is untouched, and no finding here
+ * `sort[]` keeps its owner, `validate-sortable-fields.ts`, for every verdict
+ * but one: it judges a dotted name's head and adds no dotted verdict of its
+ * own. [#43828] A dotted name whose head resolves is warned here, under this
+ * section's id (the section "A related column" above), so no finding here
  * duplicates one of its.
  *
  * A new rule id rather than a second use of the first one, per the family's
@@ -194,7 +233,8 @@
  *  - **`sort[]`** — `validate-sortable-fields.ts` (#9257) owns it, on every
  *    one of the surfaces walked here, and adds a virtuality verdict this rule
  *    has no business restating. Re-measured on this base: a bad `sort[].field`
- *    already reports `sort-field-unknown`.
+ *    already reports `sort-field-unknown`. The dotted name with a resolving
+ *    head, which that rule leaves alone, is this rule's warning (above).
  *  - **`searchableFields[]`** — `validate-searchable-fields.ts` (#6674 /
  *    #4830) owns it, with a runtime-admissibility verdict on top of existence.
  *    Re-measured: a bad entry already reports `searchable-field-unknown`.
@@ -590,6 +630,7 @@ import {
   refusedAggregateRemedy,
 } from './aggregate-pair-verdict.js';
 import { walkFilterFieldKeys } from './filter-walk.js';
+import { flatNameAdvisories } from './list-view-flat-names.js';
 import { retiredKeyRemedy } from './validate-retired-permission-residue.js';
 import {
   closureDependencyRemedy,
@@ -601,6 +642,8 @@ import {
   recordsOf,
   resolveFieldPath,
   suggestName,
+  type FieldPathVerdict,
+  type GraphField,
   type ObjectGraph,
 } from './object-graph.js';
 
@@ -748,6 +791,47 @@ export const LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL = 'list-view-kanban-grou
  */
 export const LIST_VIEW_FILTER_FIELD_VIRTUAL = 'list-view-filter-field-virtual';
 
+/** A path that resolves to a field computed on read. */
+export type VirtualFieldPath = Extract<FieldPathVerdict, { kind: 'ok' }> & { meta: GraphField };
+
+/**
+ * [#35143, #44429] Does the path resolve to a field computed on read (the
+ * spec's `isVirtualSearchField`, today `formula`)? A type the graph cannot read
+ * answers `false`, as every storage question in this package does.
+ */
+export function resolvesToVirtualField(verdict: FieldPathVerdict | undefined): verdict is VirtualFieldPath {
+  return verdict?.kind === 'ok' && isVirtualSearchField(verdict.meta as never);
+}
+
+/**
+ * [#35143, #44429] What an author is told about a filter key that
+ * {@link resolvesToVirtualField}. `refused` completes the sentence "so the
+ * engine refuses …" for the surface that carries the filter.
+ *
+ * Shared by the list view rule and the dataset, widget and report filter
+ * rules, so one mistake reads the same on all four. `namesake` is the field
+ * path of a dataset dimension named as the key is: the dataset door reads a
+ * key as the object's field first, so that path is what the author meant.
+ */
+export function virtualFilterKeyAccount(
+  verdict: VirtualFieldPath,
+  written: string,
+  refused: string,
+  namesake?: string,
+): { message: string; hint: string } {
+  const type = verdict.meta.type ?? 'formula';
+  return {
+    message:
+      `filter key "${written}" is a \`${type}\` field of "${verdict.object}": it has no stored column, so the engine ` +
+      `refuses ${refused}`,
+    hint: namesake !== undefined
+      ? `To filter by the dimension "${written}", write its path "${namesake}" as the key; to filter by the ` +
+        `${type}, filter on the stored fields it reads`
+      : 'Filter on the stored fields the formula reads, or keep the value in a stored field written when its ' +
+        `sources change; or remove the "${written}" condition`,
+  };
+}
+
 /**
  * [#35143] The field types a board can draw a fixed set of lanes from, when
  * the field holds one value: the options of a `select` / `radio`, the two
@@ -834,7 +918,7 @@ export function retiredKeyVerdictHead(prescription: string): string {
  * measured" — the position is judged for head existence only, exactly as
  * before.
  */
-type DottedAxis = 'projection' | 'filter' | 'aggregate' | undefined;
+type DottedAxis = 'column' | 'filter' | 'aggregate' | undefined;
 
 export type ListViewFieldRefSeverity = 'error' | 'warning';
 
@@ -1070,7 +1154,7 @@ const POSITIONS: Record<string, BlockPositions> = {
  * exception: measured client-side, it ACCEPTS a dot-path. See the module note.
  */
 const DOTTED_AXIS: Record<string, Record<string, DottedAxis>> = {
-  '': { columns: 'projection' },
+  '': { columns: 'column' },
   userFilters: { fields: 'filter' },
 };
 
@@ -1304,6 +1388,107 @@ export function listViewWalkedPositions(): string[] {
   ];
 }
 
+/** The reference types a related column may start with. */
+const RELATED_COLUMN_HEAD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
+
+/** The object holding user accounts: a lookup at it is refused like a `user` field. */
+const USER_OBJECT = 'sys_user';
+
+/**
+ * [#43828] Why a dotted column is not a RELATED COLUMN, or `undefined` when it
+ * is one, or when this stack cannot tell. See the section "A related column"
+ * on this module. `meta` is the head's own definition. Also asked by
+ * `validate-field-consumers.ts`: a column refused here reads nothing.
+ */
+export function relatedColumnRefusal(
+  graph: ObjectGraph,
+  object: string,
+  written: string,
+  meta: GraphField | undefined,
+  subject: string,
+): { message: string; hint: string } | undefined {
+  // Two packages define the head and neither wins here: its type is not known.
+  if (meta === undefined) return undefined;
+  const [head, tail, ...rest] = written.split('.');
+  const denormalise = `denormalise the value onto "${object}" and name that`;
+  const wholeColumn = `Show the whole column "${head}", or ${denormalise}`;
+
+  if (meta.type === 'user' || meta.reference === USER_OBJECT) {
+    return {
+      message: `${subject} "${written}" reads a field of a user: "${head}" points at a person, whose fields a list column cannot show`,
+      hint: wholeColumn,
+    };
+  }
+  if (!meta.type || !RELATED_COLUMN_HEAD_TYPES.has(meta.type)) {
+    const kind = meta.type ? `of type \`${meta.type}\`` : 'of no declared type';
+    const why = meta.type && STRUCTURED_JSON_TYPES.has(meta.type) ? ', stored as one JSON value' : '';
+    return {
+      message: `${subject} "${written}" starts at "${head}", ${kind}${why}: a dotted column starts at a \`lookup\` or \`master_detail\``,
+      hint: wholeColumn,
+    };
+  }
+  if (isMultiValueField({ type: meta.type, multiple: meta.multiple === true } as never)) {
+    return {
+      message: `${subject} "${written}" starts at "${head}", a ${meta.type} that holds several records: a cell shows a field of one`,
+      hint: wholeColumn,
+    };
+  }
+  if (!meta.reference) {
+    return {
+      message: `${subject} "${written}" starts at "${head}", a ${meta.type} that names no object to read from`,
+      hint: `Give "${head}" a \`reference\`, or ${denormalise}`,
+    };
+  }
+  if (rest.length > 0) {
+    return {
+      message: `${subject} "${written}" crosses more than one relationship: a list column follows one`,
+      hint: `Name a field of "${meta.reference}" itself, or ${denormalise}`,
+    };
+  }
+  if (!tail) {
+    return {
+      message: `${subject} "${written}" names no field after "${head}."`,
+      hint: `Name a field of "${meta.reference}", or show the whole column "${head}"`,
+    };
+  }
+
+  const verdict = resolveFieldPath(graph, meta.reference, tail);
+  // The related object is another package's, or declares no field map here.
+  if (!verdict || isUnjudgeable(verdict)) return undefined;
+  if (verdict.kind !== 'ok') {
+    return {
+      message: `${subject} "${written}" names no field of "${meta.reference}".${suggestName(tail, graph.get(meta.reference)?.names ?? [])}`,
+      hint: `Name a field that exists on "${meta.reference}", or drop the column`,
+    };
+  }
+  const tailType = verdict.meta?.type;
+  if (tailType && REFERENCE_VALUE_TYPES.has(tailType)) {
+    return {
+      message: `${subject} "${written}" ends at a \`${tailType}\` field of "${meta.reference}", which holds a record's id, not a value to show`,
+      hint: `Name a field of "${meta.reference}" that is not a reference, or ${denormalise}`,
+    };
+  }
+  return undefined;
+}
+
+/**
+ * [#43828] What a related column cannot carry, each with what it would ask of
+ * the server. `none` is the summary that asks for nothing.
+ */
+const RELATED_COLUMN_REFUSED_KEYS: ReadonlyArray<{
+  key: 'sortable' | 'summary' | 'link';
+  declared: (value: unknown) => boolean;
+  because: string;
+}> = [
+  { key: 'sortable', declared: (v) => v === true, because: "a list sorts by its own object's fields only" },
+  {
+    key: 'summary',
+    declared: (v) => (isRec(v) ? v.type !== 'none' : typeof v === 'string' && v !== 'none'),
+    because: "a footer calculation runs over the list's own object only",
+  },
+  { key: 'link', declared: (v) => v === true, because: "the link opens the list's own record, not the related one" },
+];
+
 /**
  * [#14282] The message and hint for a dotted reference at a position whose
  * name reaches a query door, or `undefined` when the door itself leaves the
@@ -1320,7 +1505,7 @@ export function listViewWalkedPositions(): string[] {
  * `os explain list-view-field-dotted`.
  */
 function describeDottedRefusal(
-  axis: Exclude<DottedAxis, undefined>,
+  axis: 'filter' | 'aggregate',
   written: string,
   head: string,
   object: string,
@@ -1340,19 +1525,6 @@ function describeDottedRefusal(
         `${subject} "${written}" is a dotted path, so the group header query's aggregation refuses it ` +
         `and the grouped view's header query answers 400 INVALID_FIELD`,
       hint: `Order by a field of "${object}" itself, or ${denormalise}`,
-    };
-  }
-
-  if (axis === 'projection') {
-    // No classification: `assertProjectionHasNoDottedPaths` filters on
-    // `f.includes('.')` and refuses every dotted entry, whatever the head is.
-    return {
-      message:
-        `${subject} "${written}" is a dotted path, so the query projection refuses it ` +
-        `(\`assertProjectionHasNoDottedPaths\`) and the view's first fetch answers 400 INVALID_FIELD`,
-      hint:
-        `Name the whole column "${head}" and read into it in the client, read the related record ` +
-        `with \`expand\`, or ${denormalise}`,
     };
   }
 
@@ -1657,17 +1829,13 @@ export function validateListViewFieldRefs(
       // The SECOND class (#14282) does, at the positions whose name reaches a
       // door — see the module note.
       if (!dotted || !axis) return;
-      // `meta` is absent for a leaf resolved as a registry-injected column;
-      // the filter classifier answers `null` for it, which is the fail-open
-      // the seam documents. The projection door needs no head type at all.
-      const refusal = describeDottedRefusal(
-        axis,
-        written,
-        head,
-        object,
-        verdict.kind === 'ok' ? verdict.meta : undefined,
-        subject,
-      );
+      const meta = verdict.kind === 'ok' ? verdict.meta : undefined;
+      // A dotted column is one the console can request (#43828), so it is
+      // judged by its form; every other axis by its door's own refusal.
+      const refusal =
+        axis === 'column'
+          ? relatedColumnRefusal(graph, object, written, meta, subject)
+          : describeDottedRefusal(axis, written, head, object, meta, subject);
       if (!refusal) return;
       findings.push({
         // Always `error`, and not the position's own tier: the family's
@@ -1695,7 +1863,7 @@ export function validateListViewFieldRefs(
       // and why only the head is judged, are `os explain list-view-field-unknown`.
       message:
         account.message
-        + (dotted ? ` (the head of "${written}": a list view compiles no joins)` : ''),
+        + (dotted ? ` (the head of "${written}"${axis === 'column' ? '' : ': a list view compiles no joins'})` : ''),
       // [#22161] The remedy alone: the verdict's "Did you mean" names the
       // nearest field, so the object's field list (`account.detail`) is not
       // echoed.
@@ -1843,6 +2011,91 @@ export function validateListViewFieldRefs(
   };
 
   /**
+   * [#43828] The keys of one RELATED column that ask the server for what it
+   * serves over the list's own object only. Judged where the column itself is
+   * well formed or not judgeable; a refused one already has its finding.
+   * Returns whether the column's `field` is a dotted path at all.
+   */
+  const checkRelatedColumnKeys = (column: AnyRec, object: string, where: string, path: string): boolean => {
+    const written = strName(column.field);
+    if (!written || !written.includes('.')) return false;
+    const verdict = resolveFieldPath(graph, object, written.split('.')[0]!);
+    if (!verdict || verdict.kind !== 'ok') return true;
+    if (relatedColumnRefusal(graph, object, written, verdict.meta, 'field') !== undefined) return true;
+    for (const { key, declared, because } of RELATED_COLUMN_REFUSED_KEYS) {
+      if (!declared(column[key])) continue;
+      findings.push({
+        severity: 'error',
+        rule: LIST_VIEW_FIELD_DOTTED,
+        where,
+        path: `${path}.${key}`,
+        message: `column "${written}" shows a field of the related record and cannot carry \`${key}\`: ${because}`,
+        hint: `Remove \`${key}\` from the column, or denormalise the value onto "${object}" and name that`,
+      });
+    }
+    return true;
+  };
+
+  /**
+   * [#43828] A dotted name at `sort[].field` or `rowColor.field`: warned, not
+   * refused. The server answers `400 INVALID_SORT` to the first, on every load
+   * of the list; the grid reads the second as a flat key of the row and colours
+   * nothing. Judged where the head resolves: one that does not is
+   * `sort-field-unknown` or `list-view-field-unknown`.
+   */
+  const checkDottedAdvisories = (listView: AnyRec, object: string, where: string, path: string): void => {
+    const advise = (raw: unknown, at: string, subject: string, cost: string, verb: string): void => {
+      const written = strName(raw);
+      if (!written || !written.includes('.') || graph.get(object)?.names.has(written)) return;
+      const verdict = resolveFieldPath(graph, object, written.split('.')[0]!);
+      if (!verdict || verdict.kind !== 'ok') return;
+      findings.push({
+        severity: 'warning',
+        rule: LIST_VIEW_FIELD_DOTTED,
+        where,
+        path: `${path}.${at}`,
+        message: `${subject} "${written}" is a dotted path: ${cost}`,
+        hint: `${verb} by a field of "${object}" itself, or denormalise the value onto "${object}" and name that`,
+      });
+    };
+    if (Array.isArray(listView.sort)) {
+      listView.sort.forEach((entry, i) => {
+        if (!isRec(entry)) return;
+        advise(entry.field, `sort[${i}].field`, `sort[${i}].field`, 'the server refuses to sort by it, so every load of this list answers 400 INVALID_SORT', 'Sort');
+      });
+    }
+    if (isRec(listView.rowColor)) {
+      advise(listView.rowColor.field, 'rowColor.field', 'rowColor.field', "row colour reads the list's own fields only, so no row is coloured", 'Colour');
+    }
+  };
+
+  /**
+   * [#44556] A dotted name a layout other than a grid reads as a flat key of
+   * the row: warned, not refused. Judged where the head resolves, and never at
+   * a column that already has a dotted finding of its own.
+   */
+  const checkFlatNames = (listView: AnyRec, object: string, where: string, path: string): void => {
+    const readsFlat = (written: string): boolean =>
+      !graph.get(object)?.names.has(written) &&
+      resolveFieldPath(graph, object, written.split('.')[0]!)?.kind === 'ok';
+    for (const { block, at, message, hint } of flatNameAdvisories(listView, object, readsFlat)) {
+      const entry = `${path}.${at.replace(/\.field$/, '')}`;
+      const told = findings.some(
+        (f) => f.rule === LIST_VIEW_FIELD_DOTTED && (f.path === entry || f.path.startsWith(`${entry}.`)),
+      );
+      if (told) continue;
+      findings.push({
+        severity: 'warning',
+        rule: LIST_VIEW_FIELD_DOTTED,
+        where: block === '' ? where : `${where} › ${block}`,
+        path: `${path}.${at}`,
+        message,
+        hint,
+      });
+    }
+  };
+
+  /**
    * Every position on ONE list view record. `bindingPath` is the key the
    * binding `object` was read from, where an unresolvable binding is reported.
    */
@@ -1957,12 +2210,16 @@ export function validateListViewFieldRefs(
               `${nested.block}.${nested.key}`,
             );
           }
+          // [#43828] A related column carries no summary at all, so its function is not judged.
+          if (checkRelatedColumnKeys(entry, bound, hostWhere, entryPath)) return;
           // [#32449] The summary's function over the field it aggregates.
           checkColumnSummary(entry, bound, `${hostWhere} › ${key}[${i}].summary`, `${entryPath}.summary`);
         });
       }
     }
 
+    checkDottedAdvisories(listView, bound, where, path);
+    checkFlatNames(listView, bound, where, path);
     checkKanbanLanes(listView, bound, where, path);
     checkKanbanGroupField(listView, bound, where, path);
 
@@ -2002,19 +2259,17 @@ export function validateListViewFieldRefs(
       const written = strName(raw);
       if (!written || written.includes('.')) return;
       const verdict = resolveFieldPath(graph, object, written);
-      if (!verdict || verdict.kind !== 'ok' || !isVirtualSearchField(verdict.meta as never)) return;
-      const type = verdict.meta?.type ?? 'formula';
+      if (!resolvesToVirtualField(verdict)) return;
       findings.push({
         severity: 'error',
         rule: LIST_VIEW_FILTER_FIELD_VIRTUAL,
         where: filterWhere,
         path: at,
-        message:
-          `filter key "${written}" is a \`${type}\` field of "${object}": it has no stored column, so the engine ` +
-          'refuses the list\'s query (400 INVALID_FIELD) and the view opens on that error',
-        hint:
-          'Filter on the stored fields the formula reads, or keep the value in a stored field written when its ' +
-          `sources change; or remove the "${written}" condition`,
+        ...virtualFilterKeyAccount(
+          verdict,
+          written,
+          'the list\'s query (400 INVALID_FIELD) and the view opens on that error',
+        ),
       });
     };
 

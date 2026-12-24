@@ -8,6 +8,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectStackAdapter } from './index';
+import { MAX_LIST_READ_QUERY_LENGTH } from './find-request';
 
 /** Build an adapter whose fetch is a spy returning the given Response. */
 function makeDS(fetchImpl: any) {
@@ -80,6 +81,51 @@ describe('ObjectStackAdapter.exportDownload', () => {
     const raw = new URL(url).searchParams.get('filter');
     expect(raw).toBeTruthy();
     expect(JSON.parse(raw!)).toEqual([['status', '=', 'open']]);
+  });
+
+  it('POSTs a filter that names 1,000 ids, with the query the GET would have carried as its body (objectstack#44103)', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) => csvResponse());
+    const ds = makeDS(fetchImpl);
+    const request = (count: number) => ({
+      format: 'xlsx' as const,
+      fields: ['title', 'owner'],
+      filter: [['owner', 'not in', Array.from({ length: count }, (_, i) => `usr_${String(i).padStart(28, '0')}`)]],
+      search: 'acme',
+      searchFields: ['title'],
+      sort: [{ field: 'title', direction: 'desc' as const }],
+      includeHeaders: false,
+      limit: 5000,
+    });
+
+    // The control: the same export with a short list is the GET it was.
+    await ds.exportDownload('task', request(2));
+    const blob = await ds.exportDownload('task', request(1000));
+
+    expect(await blob.text()).toBe('ID,Name\n1,Acme');
+    const [[getUrl, getInit], [postUrl, postInit]] = fetchImpl.mock.calls;
+    expect(getInit.method).toBe('GET');
+    expect(postInit.method).toBe('POST');
+    expect(postUrl).toBe('http://test.local/api/v1/data/task/export');
+    expect(postInit.credentials).toBe('include');
+    expect(new Headers(postInit.headers).get('content-type')).toBe('application/json');
+
+    const viaGet = Object.fromEntries(new URL(getUrl).searchParams);
+    const { filter, ...body } = JSON.parse(String(postInit.body));
+    expect(JSON.parse(filter).flat(3)).toHaveLength(JSON.parse(viaGet.filter).flat(3).length + 998);
+    expect({ ...body, filter: viaGet.filter }).toEqual(viaGet);
+  });
+
+  it('switches at the length the list read switches at, and answers a refusal alike on both', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) =>
+      new Response(JSON.stringify({ code: 'EXPORT_NOT_PERMITTED', error: 'No export for you' }), { status: 403 }));
+    const ds = makeDS(fetchImpl);
+    const bare = new URLSearchParams({ format: 'csv', search: '' }).toString().length;
+
+    for (const [length, method] of [[MAX_LIST_READ_QUERY_LENGTH, 'GET'], [MAX_LIST_READ_QUERY_LENGTH + 1, 'POST']] as const) {
+      await expect(ds.exportDownload('task', { search: 'a'.repeat(length - bare) }))
+        .rejects.toMatchObject({ status: 403, code: 'EXPORT_NOT_PERMITTED', message: 'No export for you' });
+      expect(fetchImpl.mock.lastCall?.[1].method).toBe(method);
+    }
   });
 
   it('throws an error carrying the server message and status on failure', async () => {
@@ -184,6 +230,30 @@ describe('ObjectStackAdapter.exportDownload -- error envelope dialects', () => {
       message: "Export is not permitted on object 'crm_lead' for this user",
       code: 'EXPORT_NOT_PERMITTED',
       status: 403,
+    });
+  });
+
+  it('403 for a related column: the error names the column', async () => {
+    const ds = failWith(403, 'Forbidden', {
+      code: 'EXPORT_NOT_PERMITTED',
+      error: "Export is not permitted on object 'crm_account' for this user, so the column \"account.industry\" cannot be exported",
+      object: 'crm_account',
+      column: 'account.industry',
+    });
+
+    await expect(ds.exportDownload('crm_lead', { format: 'csv' })).rejects.toMatchObject({
+      code: 'EXPORT_NOT_PERMITTED', status: 403, column: 'account.industry',
+    });
+  });
+
+  it('400 for a column that is none: the error names it too', async () => {
+    const ds = failWith(400, 'Bad Request', {
+      success: false,
+      error: { code: 'INVALID_FIELD', message: 'The "fields" query parameter names "account.gone"', details: { column: 'account.gone' } },
+    });
+
+    await expect(ds.exportDownload('crm_lead', { format: 'csv' })).rejects.toMatchObject({
+      code: 'INVALID_FIELD', status: 400, column: 'account.gone',
     });
   });
 

@@ -26,7 +26,7 @@
 import { storedBatchPassPendingRefusal, storedKeysAwaitingBatchPass, storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
-import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
+import { MetadataAuthoringSurfaceSchema, isPackageAddressedHistoryMetaType } from '@objectstack/spec/api';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import { SysMetadataRepository, actionCustomizationHoldersOf, actionHeldOnlyOnOtherObjects, actionRowsBindingObjectOf, isPackageBoundRow, packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
@@ -64,9 +64,11 @@ import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
 import { withStillShownBy } from './destructive-still-shown-by.js';
 import { canonicalMetaType, canonicalizeMetaRequestType, resolveOverlaySchema } from './protocol-meta-type-schema.js';
 import {
+    isObjectOfDisabledPackage,
     permissionSetOwnerBindingRefusal,
     protectionBlockRefusal,
     runtimeHookWithoutBodyRefusal,
+    runtimeJobRefusal,
     withoutProtectionBlock,
 } from './protocol-authoring-refusals.js';
 import { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
@@ -362,7 +364,7 @@ export class ProtocolSaveFacet {
     }
 
     /** [#28355] The body of {@link saveMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView'>, request: SaveMetaItemRequest) {
+    static async saveMetaItemUnaudited(host: Pick<ProtocolHost, 'anonymousElevatedFlowRefusal' | 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'assertRuntimeAuthoringRules' | 'authoredLockFamily' | 'authoringChannel' | 'carryForwardRedactedCredentials' | 'classifyObjectContribution' | 'codeOnlyCreateError' | 'codeOnlyOverrideError' | 'credentialChannelFor' | 'declinesStoredRow' | 'defaultRecordPageSaveRefusal' | 'emitMetaItemPublished' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'envWritableTypes' | 'externalBindingSaveRefusal' | 'flowCanonicalizeFallbackWarned' | 'flowSaveReplaysRetired' | 'foldObjectExtendersFromRegistry' | 'getMetaItems' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'namedBaseOverlayWriteRefusal' | 'objectExtensionItemRefusal' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'overrideWriteVerdict' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'permissionSetNameCollisionRefusal' | 'readItemActiveRows' | 'readMetaItem' | 'receiptVersion' | 'recordMetadataAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseOverride' | 'refuseUngrammaticalMetaItemName' | 'refuseUnmintableMetaType' | 'registryAllowsOverlay' | 'resolveFlowCanonicalizer' | 'resolveSduiManifest' | 'restoreInjectedColumnEchoes' | 'restoreTranslatedObjectEchoes' | 'restoredCredentialPathsFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runAuthoringGate' | 'runMutationProjector' | 'saveConflict' | 'saveWriteBinding' | 'seedExternalIdSaveRefusal' | 'shippedArtifactsOf' | 'storableViewFallbackWarned' | 'storedParentForToken' | 'stripServedObjectColumns' | 'tenantAuthoredWriteRefusal' | 'uninstalledNamedBaseRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal' | 'viewContainerNameCollisionRefusal' | 'expandRuntimeViewContainer' | 'readFlattenedMetaItems' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers' | 'restoreArtifactRegistryView' | 'mutationProjectors'>, request: SaveMetaItemRequest) {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it
         // entered: later steps may copy the request.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
@@ -597,8 +599,8 @@ export class ProtocolSaveFacet {
             const unbound = host.uninstalledNamedBaseRefusal(request);
             if (unbound) throw unbound;
             // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
-            // organization customization package takes positions and
-            // permission sets only. Registry reads only, before any store
+            // organization customization package takes positions,
+            // permission sets and views only. Registry reads only, before any store
             // read. See {@link organizationCustomizationTypeRefusal}.
             const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
             if (wrongType) throw wrongType;
@@ -946,6 +948,14 @@ export class ProtocolSaveFacet {
                     : undefined;
                 const resolved = base ?? address.packageId;
                 if (resolved !== null) request = { ...request, packageId: resolved };
+            }
+            // [#42953, ADR-0150 D3] …and, of every type, never a row a disable
+            // hides ({@link disabledRowAddressRefusal}).
+            if (!environmentOwnAction) {
+                const disabledRefusal = disabledRowAddressRefusal(
+                    host, 'save', request.type, writeType, request.name, request.packageId ?? null, address,
+                );
+                if (disabledRefusal) throw disabledRefusal;
             }
         }
 
@@ -1652,12 +1662,14 @@ export class ProtocolSaveFacet {
             // [#35157] …and a `capability` the same way: one name, one
             // holder, and never a platform capability's name — the same
             // predicate, judged against the same landing binding.
+            // [ADR-0150 D7] …and a `position`: its name has one definition per
+            // environment, whichever package or the environment holds it.
             // [cloud ADR-0118 D5] …and a `skill` the same landing binding is
             // judged against: a save that would put the app (package) it lands
             // in over the skill text cap is refused `422 INVALID_METADATA`,
             // naming the app's total and the cap. See
             // {@link packageSkillTextCapRefusal}.
-            if (singularType === 'permission' || singularType === 'capability' || singularType === 'skill') {
+            if (singularType === 'permission' || singularType === 'capability' || singularType === 'position' || singularType === 'skill') {
                 let landsIn: string | null = null;
                 if (typeof request.packageId === 'string' && request.packageId !== '') {
                     landsIn = request.packageId;
@@ -2012,6 +2024,14 @@ export class ProtocolSaveFacet {
         {
             const hookRefusal = runtimeHookWithoutBodyRefusal(singularType, request.item, request.name);
             if (hookRefusal) throw hookRefusal;
+        }
+
+        // [ADR-0153 D11, #32063] …and a job that runs code, or any job where no
+        // bridge schedules a stored one. Same place, same reason: what is stored
+        // here must be able to run. See {@link runtimeJobRefusal}.
+        {
+            const jobRefusal = runtimeJobRefusal(singularType, request.item, request.name, host.mutationProjectors.has('job'));
+            if (jobRefusal) throw jobRefusal;
         }
 
         // One default record page per object per deployment (maintainer ruling
@@ -2726,8 +2746,8 @@ export class ProtocolSaveFacet {
                 state: mode === 'draft' ? 'draft' : 'active',
                 organizationId: null,
                 body: request.item,
-                // [#31698] The row a set's save landed in (ADR-0150 D4).
-                ...projectorEventPackage(singularType, permissionLandsIn),
+                // [#31698] The row a set's save landed in (ADR-0150 D4); a job's is the binding `put` wrote under.
+                ...projectorEventPackage(singularType, singularType === 'job' ? request.packageId ?? null : permissionLandsIn),
             });
             host.emitMetadataMutation({
                 type: singularTypeForRepo,
@@ -2765,11 +2785,21 @@ export class ProtocolSaveFacet {
             // whole package is the door's to make, never this per-item save's.
             // Their write face is server-stated, never a caller's. The signal
             // never rides the cluster channel, so only the origin node announces.
+            //
+            // ⛔ Nor does the package move-in's save (`carriesDefinitionOver`),
+            // which runs inside the move's one transaction. The signal is
+            // awaited, and `ObjectQLPlugin` answers it with a schema sync on a
+            // connection of its own: on a store with one connection (SQLite)
+            // the sync waits for the transaction and the transaction for the
+            // sync, and no later request gets a connection either. It would
+            // also announce a write that can still roll back. The move's route
+            // announces once, after the move has committed.
             if (
                 mode === 'publish'
                 && singularTypeForRepo === 'position'
                 && request.writeFace !== 'package-duplicate'
                 && request.writeFace !== 'package-unmanaged-import'
+                && request.carriesDefinitionOver !== true
             ) {
                 await host.emitMetaItemPublished({
                     type: singularTypeForRepo,
@@ -3990,6 +4020,32 @@ export async function besideOwnItemHoldersRefusal(
 }
 
 /**
+ * [ADR-0150 D3, ruling A] Whether packages hold `(type, name)` and every one
+ * of them is disabled: a registry holder, a code shipper or a stored row's
+ * binding (`candidates`); a row bound to a disabled holder's customization
+ * pair is that holder's. `false` for a name no package holds, and over a
+ * registry without the reads.
+ */
+function everyHolderDisabled(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    type: string,
+    name: string,
+    candidates: readonly string[],
+): boolean {
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (typeof registry?.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return false;
+    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
+    const known = [...new Set([
+        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
+        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
+    ])];
+    const installed = installedManifestsOfEngine(host.engine);
+    const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
+    const every = [...new Set([...known, ...candidates])];
+    return every.length > 0 && every.every((id) => disabled(id) || disabledHoldersPair(id));
+}
+
+/**
  * [ADR-0150 D3/D5 and red line 2] THE HOLDERS a write naming no package
  * counts before it takes its address from the stored rows' bindings
  * ({@link packagelessAddress}): the holders the read naming no package
@@ -4083,16 +4139,7 @@ export function packagelessHolderRefusal(
         const enabledHolders = enabledHoldersRefusal(registry, verb, shownType, type, name, member);
         if (enabledHolders) return enabledHolders;
     }
-    if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return undefined;
-    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
-    const known = [...new Set([
-        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
-        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
-    ])];
-    const installed = installedManifestsOfEngine(host.engine);
-    const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
-    const every = [...new Set([...known, ...address.candidates])];
-    if (every.length === 0 || every.some((id) => !disabled(id) && !disabledHoldersPair(id))) return undefined;
+    if (!everyHolderDisabled(host, type, name, address.candidates)) return undefined;
     // [ADR-0150 D3, the 2026-11-26 note] A package-unbound row of a name only
     // disabled packages hold is their customization, hidden with them: the
     // write is refused with the enable as its remedy, never `?package=`.
@@ -4146,6 +4193,69 @@ export function disabledDraftAddressRefusal(
     const err = new Error(
         `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
         + `in process pass packageId. ${outcome}`,
+    ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
+    err.code = 'RESOURCE_CONFLICT';
+    err.status = 409;
+    return err;
+}
+
+/**
+ * [#42953, ADR-0150 D3] The refusal of a publish-mode save naming no package
+ * whose resolved row a disable hides, so the save would change what no read
+ * shows; `undefined` for any other row. Asked of every type, after
+ * {@link packagelessHolderRefusal}, which judges only the types the registry
+ * reads by package and passes a name the registry also holds as the
+ * environment's own item. A `package` item is exempt, as the reads never hide
+ * one (`withheldByDisable`). Two rows:
+ *
+ *  - a DISABLED package's row (`packageId`): the `?package=` remedy, which
+ *    reaches that row. FROM (`main` 9ff8a754): the save rewrote it;
+ *  - the stored package-unbound row beside a disabled package's row, while
+ *    every package holding the name is disabled ({@link everyHolderDisabled},
+ *    {@link packagelessHolderRefusal}'s own judgment): the by-name read and
+ *    the list show neither row, so the remedy is the enable, as naming the
+ *    package leaves the unbound row where it is. While an enabled package
+ *    holds the name, by code alone too, the read serves that row and the save
+ *    edits it. An `object` is judged as its read is, by the package its
+ *    registered name belongs to. FROM: the save rewrote the hidden row and
+ *    answered success.
+ *
+ * Neither names the disabled package.
+ *
+ * [#44182] The rollback naming no package asks it too, of the row it would
+ * restore into. That door takes `?package=` only for the types in
+ * `PACKAGE_ADDRESSED_HISTORY_META_TYPES` and answers `400` for the rest
+ * (`object`, `view`, `position` and others), so for those the disabled
+ * package's own row has the enable as its remedy. FROM (`main` 3bcb7849): the
+ * rollback rewrote the hidden row and answered success.
+ */
+export function disabledRowAddressRefusal(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    verb: 'save' | 'rollback',
+    shownType: string,
+    type: string,
+    name: string,
+    packageId: string | null,
+    address: { readonly candidates: readonly string[]; readonly unbound: boolean },
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    if (type === 'package') return undefined;
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (packageId === null) {
+        return address.unbound && address.candidates.some((id) => registry?.isPackageDisabled?.(id) === true)
+            && everyHolderDisabled(host, type, name, address.candidates)
+            && (type !== 'object' || isObjectOfDisabledPackage(registry, name))
+            ? disabledHoldersCustomizationRefusal(verb, shownType, name)
+            : undefined;
+    }
+    if (registry?.isPackageDisabled?.(packageId) !== true) return undefined;
+    const outcome = `Nothing was written. The row of ${shownType} '${name}' that a ${verb} naming no package `
+        + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`;
+    const err = new Error(verb === 'rollback' && !isPackageAddressedHistoryMetaType(type)
+        ? `Enable the disabled package that holds ${shownType} '${name}' first, then send this rollback again `
+            + `(GET /api/v1/packages shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). `
+            + `${outcome} A rollback of this type cannot name a package.`
+        : `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
+            + `in process pass packageId. ${outcome}`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     err.code = 'RESOURCE_CONFLICT';
     err.status = 409;

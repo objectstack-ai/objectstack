@@ -464,7 +464,8 @@ function itemRelativeIssuePath(type: string, name: string, path: string): string
  * gets one only when there is something to report.
  *
  * [#43588] A webhook's `webhook/without-triggers` finding, an error on the
- * published item, is handed on as a warning: the publish does not refuse it.
+ * published item, is a warning here unless the publish refuses it ([#43823]):
+ * it does not when the live webhook it replaces already has no trigger.
  */
 export function withPublishVerdict(
     type: string,
@@ -764,14 +765,14 @@ export async function withListViewFieldWarnings<T>(
 }
 
 // ---------------------------------------------------------------------------
-// [#34901, #42179] The universe the field names of a view, a form, a dataset,
-// a report and a dashboard are judged against while a package that extends
-// their object is disabled
+// [#34901, #42179, #44030] The universe the field names of a view, a form, a
+// dataset, a report, a dashboard and a page are judged against while a package
+// that extends their object is disabled
 // ---------------------------------------------------------------------------
 
 /**
- * [#34901, #42179] The objects a `view`, `form`, `dataset`, `report` or
- * `dashboard` write is judged against: each object a disabled package extends,
+ * [#34901, #42179, #44030] The objects a `view`, `form`, `dataset`, `report`,
+ * `dashboard` or `page` write is judged against: each object a disabled package extends,
  * with the fields that package alone adds folded IN
  * (`includeDisabledExtensions`, the fold the storage layer keeps), and every
  * other object exactly as served.
@@ -784,7 +785,8 @@ export async function withListViewFieldWarnings<T>(
  * withheld name is the real, stored field it is, wherever the item names it:
  * a view's column, sort, filter, grouping level or searchable field, a form's
  * section, a dataset's dimension or measure, a report's or a dashboard's
- * filter. A name no contributor declares is still unknown.
+ * filter, a page block's column or filter. A name no contributor declares is
+ * still unknown.
  *
  * [#42179] Of the fields, only the withheld names come from the storage fold
  * (what else it carries, a `.custom` pair's field groups say, stays). A field the

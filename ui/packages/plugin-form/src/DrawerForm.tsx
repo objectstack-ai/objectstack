@@ -33,6 +33,7 @@ import {
   AlertDialogCancel,
   Skeleton,
   toast,
+  ComputedDefaultsContext,
 } from '@object-ui/components';
 import { Loader2 } from 'lucide-react';
 
@@ -67,6 +68,7 @@ import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
@@ -80,7 +82,7 @@ import {
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
 import { FormDirtyReportContext } from './formDirtyReport';
-import { useInitialFieldFocus } from './initialFieldFocus';
+import { useRecordFormFocus } from './initialFieldFocus';
 
 // Localized strings for the unsaved-changes guard and, since objectui#11039,
 // the form's own chrome (the default submit and cancel labels, the loading
@@ -277,6 +279,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const uploadGate = useUploadGate();
   const previewMode = usePreviewMode();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   /**
    * The ONE field-gate step every layout draws through (`gateFormFields`,
@@ -331,8 +335,9 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   // objectui#13219 — the drawer opens on its first editable field, not on the
   // sheet's Close button: the body loads after the sheet content mounts, so
   // Radix's own first-tabbable pick found only Close. The same pair the
-  // record dialog takes (objectui#13130); see `initialFieldFocus.ts`.
-  const initialFieldFocus = useInitialFieldFocus();
+  // record dialog takes (objectui#13130), which also gives focus back to the
+  // control that opened the form (objectstack#44279); see `initialFieldFocus.ts`.
+  const formFocus = useRecordFormFocus(isOpen);
 
   // Per-section LIVE collapse state, keyed by section name or index. Unseeded
   // on purpose: an untoggled section falls back to its declared `collapsed`
@@ -994,7 +999,9 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   ) : (
     <>
       {closedAffordanceNotice}
-      {renderContent()}
+      <ComputedDefaultsContext.Provider value={computedDefaults}>
+        {renderContent()}
+      </ComputedDefaultsContext.Provider>
     </>
   );
 
@@ -1028,8 +1035,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
     >
       <SheetContent
         side={side}
-        onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
-        onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
+        onOpenAutoFocus={formFocus.onOpenAutoFocus}
+        onCloseAutoFocus={formFocus.onCloseAutoFocus}
         className={cn('overflow-y-auto', className, schema.className)}
         style={widthStyle}
       >
@@ -1096,7 +1103,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
                   disabled={isSubmitting || uploadGate.uploading}
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {uploadGate.uploading ? uploadGate.busyLabel : submitLabel}
                 </Button>
               )}
@@ -1157,7 +1164,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
  *
  * So the drawer owns its body's wait: the header and the sheet stay, the body
  * shows this placeholder, and the sheet keeps focus until the first field
- * lands (`useInitialFieldFocus`). Distinct from the record READ's loading
+ * lands (`useRecordFormFocus`). Distinct from the record READ's loading
  * line, which `renderContent` draws while the drawer has nothing to draw.
  */
 function DrawerFormBodyPending() {

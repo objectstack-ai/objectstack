@@ -569,7 +569,7 @@ const NAV_PRUNE_LOGGED = new Set<string>();
  * protocol's own judge, handed through when it has one, as `RestServer` hands
  * it.
  */
-function metaItemReadGateSources(
+export function metaItemReadGateSources(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     protocol: MetaDomainProtocol | undefined,
@@ -599,6 +599,13 @@ function metaItemReadGateSources(
             }
         },
         navPruneLogged: NAV_PRUNE_LOGGED,
+        // [#42700] The dataset arm: this request's analytics service.
+        navDatasetReads: {
+            protocol,
+            resolveAnalyticsService: () => deps.resolveService(context, 'analytics'),
+            resolveSecurityService: () => deps.resolveService(context, 'security'),
+            resolveDataEngine: () => deps.getObjectQL(context),
+        },
         isItemOfDisabledPackage: async ({ type, name, packageId, member }) => {
             if (typeof protocol?.getMetaItem !== 'function') return false;
             const registry = (await deps.getObjectQL(context))?.registry;

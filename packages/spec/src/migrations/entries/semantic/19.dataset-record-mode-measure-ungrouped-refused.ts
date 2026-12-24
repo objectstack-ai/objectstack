@@ -45,7 +45,8 @@ export const entry: SemanticMigration = {
     + 'object edit, or carry that dimension in the same "Publish all". A dataset that was already ungrouped does '
     + 'not block an unrelated object edit. Every door that publishes the object refuses it: an active save, its '
     + 'per-item publish, a package\'s "Publish all" and the draft verdict of the object draft. An object extension '
-    + 'that does the same through a field it adds is refused at the same doors',
+    + 'that does the same through a field it adds, or through a field its own package\'s object declares and it '
+    + 'declares again, is refused at the same doors',
   acceptanceCriteria:
     '`os validate` reports no `measure-record-mode-ungrouped-refused` and no `measure-derived-unit-mixed-refused`, '
     + 'and every dataset compiles. A dataset on an object whose `amount` is record-currency over `currency_code`, '

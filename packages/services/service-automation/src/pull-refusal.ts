@@ -34,6 +34,11 @@ export type ConnectorPullRefusalReason =
     | 'connector_provider_unsupported'
     | 'connector_action_unknown'
     | 'upsert_key_empty'
+    /**
+     * [ADR-0153 D4] The mapping writes in a mode this source cannot be pulled
+     * in: a source that reads the same rows again writes in `upsert` only.
+     */
+    | 'write_mode_unhonourable'
     | 'unsupported_transform'
     | 'watermark_field_unmapped'
     | 'input_query_not_object'
@@ -77,6 +82,8 @@ export type ConnectorPullRefusalReason =
     | 'watermark_start_invalid'
     // [ADR-0153 D1, D2, D8] The datasource source's binding, judged before the
     // first read (`./datasource-pull.ts`): the build's tokens where it has one.
+    // `job_organization_missing` is a connector source's too, under a walled
+    // posture (`./sync-organization-wall.ts`).
     | 'source_key_missing'
     | 'source_binding_invalid'
     | 'source_organization_scope_unstated'
@@ -91,6 +98,24 @@ export type ConnectorPullRefusalReason =
      * parse refuses as well.
      */
     | 'delete_policy_unhonourable'
+    /**
+     * [ADR-0153 D4] A purge is removing the mapping's rows (`./sync-purge.ts`).
+     * Refused before anything is read: a row the pull writes now could be
+     * removed by the purge, past the position the pull commits.
+     */
+    | 'sync_purge_running'
+    /**
+     * [ADR-0153 D2] Another pull of the mapping in the organization is running
+     * (`./sync-lease.ts`). Refused before anything is read, and no run record is
+     * written: {@link ConnectorPullError.runId} names the run that is.
+     */
+    | 'pull_running'
+    /**
+     * [ADR-0153 D2] The lock that keeps two runs apart did not answer, so the
+     * pull did not start; or it was lost or stayed busy while the pull ran, so
+     * the pull stopped before its next batch.
+     */
+    | 'sync_lease_unavailable'
     /**
      * [ADR-0153 D7] The run record (`sys_sync_run`) failed the pull, in one of
      * four places. Before any read, so nothing was read: the run row could not
@@ -112,9 +137,11 @@ export class ConnectorPullError extends Error {
     readonly status: number;
     readonly reason: ConnectorPullRefusalReason;
     readonly mapping: string;
+    /** `pull_running` / `sync_purge_running`: the `sys_sync_run` id of the run in the way, where its row is known. */
+    readonly runId?: string;
 
     constructor(
-        init: { code: string; status: number; reason: ConnectorPullRefusalReason; mapping: string },
+        init: { code: string; status: number; reason: ConnectorPullRefusalReason; mapping: string; runId?: string },
         message: string,
     ) {
         super(message);
@@ -123,6 +150,7 @@ export class ConnectorPullError extends Error {
         this.status = init.status;
         this.reason = init.reason;
         this.mapping = init.mapping;
+        if (init.runId !== undefined) this.runId = init.runId;
     }
 }
 

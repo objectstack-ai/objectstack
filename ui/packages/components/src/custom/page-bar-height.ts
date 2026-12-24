@@ -11,12 +11,12 @@
  * line included where the bar draws one (objectstack#43758, amending
  * ADR-0167).
  *
- * Read by the page header of a list and of a column page, the sidebar's first
- * row, a record's first row (its page and the record drawer), the headers of
- * the comments panels, the list skeleton's bar and the boot shell's sidebar
- * head. So the docked sidebar's line meets the page bar's, and a list does not
- * move when it replaces its skeleton. The page header's row posture
- * (dashboards, reports) and its Setup posture do not read it.
+ * Read by the page header of every page outside Setup and of a column page
+ * (objectstack#43766), the sidebar's first row, a record's first row (its
+ * page and the record drawer), the headers of the comments panels, the list
+ * skeleton's bar and the boot shell's sidebar head. So the docked sidebar's
+ * line meets the page bar's, and a list does not move when it replaces its
+ * skeleton. The page header's Setup posture does not read it.
  *
  * It starts at `md`, the width from which the console docks its sidebar. A bar
  * that is also drawn on a narrower window writes its own height for that

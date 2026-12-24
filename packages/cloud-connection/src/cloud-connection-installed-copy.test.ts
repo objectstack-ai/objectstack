@@ -120,6 +120,23 @@ describe('[#39881] GET /installation answers an unmanaged copy the environment h
         expect(heldUnmanagedCopyOf).not.toHaveBeenCalled();
     });
 
+    // [#43811] A hosted environment's console reads through this door, so what
+    // it drops the installed app's page can never list.
+    it.each([
+        ['a list', { openAddresses: [{ kind: 'endpoint', method: 'POST', path: '/api/v1/ext/starter/lead', name: 'lead', packageId: 'com.example.starter' }] }],
+        ['an empty list', { openAddresses: [] }],
+        ['null, for "not read"', { openAddresses: null }],
+        ['no key, and none is made up', {}],
+    ])('passes on the open addresses of a managed installation as sent: %s', async (_state, sent) => {
+        const managed = { installed: true, installationId: 'inst_1', version: '1.3.0', withSampleData: false };
+        const { drive } = await mount({
+            controlPlane: async () => new Response(JSON.stringify({ success: true, data: { ...managed, ...sent } }), { status: 200 }),
+        });
+        const res = await drive('?package_id=pkg_rec_1&manifest_id=com.example.starter');
+        expect(res.payload).toEqual({ success: true, data: { ...managed, ...sent } });
+        expect('openAddresses' in res.payload.data).toBe('openAddresses' in sent);
+    });
+
     it('CONTROL: no copy held answers not installed', async () => {
         const { drive } = await mount();
         const res = await drive('?package_id=pkg_rec_2&manifest_id=com.example.other');

@@ -29,12 +29,24 @@ export interface MirrorRequestRef {
   readonly request: any;
   readonly step?: string | null;
   readonly opening?: boolean;
+  /** The write lands only while the field still reads this value; where it reads another, the answer says `moved`. */
+  readonly held?: {
+    readonly value: unknown;
+    /**
+     * Asked where the write lost although the field reads this value, as where
+     * a read hook of the app serves another value than the one stored. `true`
+     * (the write is still the caller's to make) writes without the condition.
+     */
+    readonly stillOwn?: () => Promise<boolean>;
+  };
 }
 
 /** A write of the status mirror refused on a field the object closes on. */
 export interface MirrorRefusal {
   readonly refused: unknown;
   readonly message: string;
+  /** Not the app's refusal: the field no longer read what the write was judged on ({@link MirrorRequestRef.held}). */
+  readonly moved?: true;
 }
 
 /**
@@ -68,4 +80,7 @@ export const FLOW_NOT_CONTINUED_TOPIC = 'approval.flow_not_continued';
  * read by the hold as well (`lifecycle-hooks.ts`), which owns its spelling.
  */
 export const ABANDONED_KEY = ABANDONED_SNAPSHOT_KEY;
+
+/** The snapshot key a decision leaves whose outcome was held back from the record: it is not written there yet. */
+export const OUTCOME_HELD_KEY = '__outcomeHeld';
 export const LATER_STEP_NOT_OPENED_KEY = '__laterStepNotOpened';

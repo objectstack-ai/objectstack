@@ -162,6 +162,14 @@ Links to a dashboard:
 { id: 'nav_analytics', type: 'dashboard', label: 'Analytics', dashboardName: 'sales_overview', icon: 'bar-chart' }
 ```
 
+A member who may read none of the data behind a dashboard does not see its entry:
+the server leaves it out of the app it returns when every widget reads a dataset
+that member is refused. One widget they can read keeps the entry. So does anything
+the server cannot decide, such as a dataset that is missing or broken. A `report`
+entry with a `reportName` follows the same rule, and a direct link still opens the
+page, which says there is no access. `visible` and `requiredPermissions` still
+apply and can only narrow further.
+
 ### Page Navigation
 
 Links to a custom page:
@@ -530,11 +538,12 @@ the same thing in either one. What differs is which tree the shell renders:
 </Callout>
 
 An area carries no gate of its own — gating lives on the items inside it, and
-the two item-level mechanisms are enforced in *different places*:
+the item-level mechanisms are enforced in *different places*:
 
 | Item property | Enforced where | What it actually does |
 | :--- | :--- | :--- |
 | `requiredPermissions`, `requiresService` | **Server**, in both trees — then re-checked in the shell | The entry is not served: it is absent from the rendered `/meta` body (the stored-version doors below answer by who is asking) |
+| `dashboardName` on a `dashboard` entry, `reportName` on a `report` entry | **Server**, in both trees | The entry is not served to a member who is refused every dataset behind it (see [Dashboard Navigation](#dashboard-navigation)) |
 | `visible` (CEL), `requiresObject` | **Client only**, at every level | Hides an entry the browser has already received |
 
 Since #4722 the authoritative server-side filter (`filterAppForUser`) runs the
@@ -559,8 +568,9 @@ who may **save** the app (the one `PUT /api/v1/meta/app/<name>` admits:
 gated entries included, because Studio's designer saves back what it loaded
 (its editors merge the pending draft over the layered view) and a pruned load
 would delete the entries withheld from its author. Every other caller reads it
-without the entries `requiredPermissions` or the docs audience withhold from
-them, left out as the single-app read leaves them out, on every layer, in the
+without the entries withheld from them by `requiredPermissions`, by the docs
+audience, or because they are refused every dataset behind a dashboard or
+report, left out as the single-app read leaves them out, on every layer, in the
 draft, and on both sides of a diff. These doors apply no per-deployment gate:
 an entry whose `requiresService` names a service this deployment lacks is part
 of the stored version, for every caller. The exemption lifts no whole refusal:
@@ -869,7 +879,7 @@ still has that entry; every other app opens on its menu.
 The **workbench** (app `workbench`, package `com.objectstack.workbench`) is a
 platform app that the stock boot registers in every environment, beside Setup
 and Account. Its menu is Home, Approvals (where the approvals service runs),
-Tasks and Notes.
+Tasks, Notes and People.
 
 - **Editable.** It carries no lock: an administrator customizes it, its menu
   included, through its paired customization package
@@ -888,6 +898,15 @@ Tasks and Notes.
   field, the product apps, then the platform's own apps (Setup, Studio) under
   **Platform**. Someone who may add apps also finds **New blank app** and
   **Install from Marketplace** there.
+- **People.** The directory of the organization's colleagues: search by name,
+  department or email address, or pick a department to list its people and those
+  of every department under it. A person opens as a card beside the list with
+  their department, email address, manager and direct reports, and from the card
+  you assign them a task, on the platform's own task form, or write them an
+  email. Disabled accounts, AI service accounts and external users are not
+  listed. The page asks for no phone number, which is a sign-in identifier, and
+  shows a dash for a field the reader's permissions withhold. An external user
+  is not offered the entry.
 - **Start wizard.** On a hosted environment with no product app, an
   administrator who may add apps sees **What do you want to do first?** on Home:
   the scenario apps the platform offers, each installed with its sample data in

@@ -598,7 +598,7 @@ notices:
 
 ### Showing a server read before submit: `preflight`
 
-> **Live.** The console's param dialog sends the read once every `${param.NAME}` hole in `read.url` has a value, draws the answer at `path` above the params (each `fields` row as the result dialog draws it), and applies each `seed` only from the answer to the current URL. A seeded param is drawn read-only and submitted as shown. A refused, unbound or failed read leaves the seeds empty.
+> **Live.** The console's param dialog sends the read once every `${param.NAME}` hole in `read.url` has a value, draws the answer at `path` above the params (each `fields` row as the result dialog draws it), and applies each `seed` only from the answer to the current URL. A seeded param is drawn read-only and submitted as shown; one that is not `required` is drawn only while the answer gives it a value. A refused, unbound or failed read leaves the seeds empty. When the endpoint refuses the read with an `error.userMessage`, the dialog shows that sentence.
 
 Some actions need the user to see what the server says before they confirm: an upgrade that lists the schema changes it will make, and that wants a confirmation token from the same answer submitted with the action. `preflight` declares that read. The param dialog sends one `GET`, shows the answer above the params, and can fill params from it.
 
@@ -626,12 +626,13 @@ preflight:
 - **Holes are closed** to `${param.NAME}` (a param this action declares), `${ctx.recordId}` and `${ctx.record.FIELD}`, each value percent-encoded. `${result.*}` is refused because there is no answer before the read, and so is every other hole.
 - **`path`** selects the part of the answer to use (`data` in a `{ success, data }` envelope). **`fields`** picks what the panel shows, with the same row and formats as `resultDialog.fields`. Without `fields`, the selected answer is shown as JSON. There is no `title`: the panel has a generic heading.
 - **`seed`** writes the value at each `path` into the named param, which the dialog draws read-only and submits as shown. A seeded param is declared in `params`, is seeded once, declares no `defaultValue`, `defaultFromRow` or `carryOver`, and is read by no hole of the URL. Mark it `required` so Confirm waits for the answer.
+- **A param's `visible` can read the answer** as `preflight`: the part `path` selected, null until the answer to the current URL arrives and when the read fails. `has(preflight.new_permissions) && size(preflight.new_permissions) > 0` shows an "Accept new permissions" checkbox only when there are some. A hidden param is not submitted, and a new answer starts it again from its default. A param that a hole of `read.url` names cannot ask: hiding it would withdraw the read, so it stays visible and the console reports the predicate. The server does not evaluate `visible`, so leave such a param optional and let the endpoint refuse when it is missing.
 - **Only where a param dialog opens.** An action with no `params` (or an empty list) is refused, as `submitText` is. So is an action with `execution: 'aggregate'`, because the grid's bulk dialog has no single record to read.
 - A preflight is UX, not authorization. The action's endpoint must still check what a seeded param carries.
 
 ## AI Tool Exposure (ADR-0011)
 
-An action can be exposed as an AI-callable tool. Exposure is **opt-in and default off** — set `ai.exposed: true`, which then **requires** `ai.description` (≥ 40 chars, the LLM-facing contract).
+An action can be exposed as an AI-callable tool. Exposure is **opt-in and default off** — set `ai.exposed: true`, which then **requires** `ai.description` (≥ 40 chars, the LLM-facing contract). For the in-product assistant there is a second opt-in: a [tool record](/docs/ai/tools) bound to the action offers it there without this flag, unless the action is on a system object (`sys_*`), which always needs the flag. Over MCP this flag alone decides.
 
 ```yaml
 name: merge_duplicate_customers
@@ -647,7 +648,7 @@ ai:
 
 - `category` — overrides the derived tool category (`data`, `action`, `flow`, `integration`, `vector_search`, `analytics`, `utility`).
 - `paramHints` — per-parameter hints (keyed by param name or `recordId`) that tighten the JSON Schema the model sees without changing UI metadata.
-- `outputSchema` — JSON Schema for the return value. The cloud AI runtime validates the action's result against it and withholds a result that does not conform; a schema it cannot enforce is refused before the action runs.
+- `outputSchema` — JSON Schema for the return value. The cloud AI runtime validates the result of the tool it generates from the action against it and withholds a result that does not conform; a schema it cannot enforce is refused before the action runs. A call made through a tool record is not checked against it.
 - `requiresConfirmation` — override the human-in-the-loop gate for AI invocations.
 
 ## Real-World Examples

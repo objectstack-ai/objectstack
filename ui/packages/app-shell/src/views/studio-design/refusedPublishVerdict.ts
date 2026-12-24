@@ -16,6 +16,14 @@
  * ⛔ No publish rule is restated here (objectstack#26858). The findings are the
  * server's, whole; this module only says which of them still describe what is
  * on the page.
+ *
+ * objectstack#43487 — a flow's start condition and its connections' conditions
+ * are kept the same way. A refusal of any other part of a flow is not.
+ *
+ * objectstack#44267 — an object opened with a refused draft pending has its
+ * verdict served with the draft, some rules spelled by name. It is read into
+ * the same shape here ({@link standingDraftVerdict}), so its rules' inputs find
+ * their findings by position whichever way the server spelled them.
  */
 
 import { valueAtPath, type ServerDiagnosticEntry, type ServerDiagnostics } from '../metadata-admin/draftVerdict.js';
@@ -47,13 +55,14 @@ function isBody(value: unknown): value is Body {
 /**
  * The expression text at each finding's path, in a body of nothing else. An
  * expression stored as an envelope reads as its source, the text its editor
- * shows and compares.
+ * shows and compares; a value that is no expression (a JSON schema) is kept.
  */
 function judgedTexts(body: Body, errors: readonly ServerDiagnosticEntry[]): Body {
   const judged: Body = {};
   for (const { path } of errors) {
-    const text = expressionSource(valueAtPath(body, path));
-    if (text === '') continue;
+    const value = valueAtPath(body, path);
+    const judgedValue = expressionSource(value) || value;
+    if (judgedValue === undefined || judgedValue === '') continue;
     const keys = path.split('.');
     const last = keys.pop()!;
     let at = judged;
@@ -61,7 +70,7 @@ function judgedTexts(body: Body, errors: readonly ServerDiagnosticEntry[]): Body
       if (!isBody(at[key])) at[key] = {};
       at = at[key] as Body;
     }
-    at[last] = text;
+    at[last] = judgedValue;
   }
   return judged;
 }
@@ -100,11 +109,49 @@ function readingOf(entry: Body, without: ReadonlySet<string>): string {
   );
 }
 
-/** Where the rule at `index` of the list `was` sits in `now`: by its name, so a rule added or removed before it moves nothing; an unnamed one by its place. */
-function indexNow(was: Body, index: number, now: unknown): number {
+/** Where the entry `was`, at `index` of its list, sits in `now`: by its `key` (a rule's name), so one added or removed before it moves nothing; one without by its place. */
+function indexNow(was: Body, index: number, now: unknown, key: 'name' | 'id' = 'name'): number {
   if (!Array.isArray(now)) return -1;
-  const same = now.flatMap((rule, at) => (isBody(rule) && rule.name === was.name ? [at] : []));
+  const same = now.flatMap((entry, at) => (isBody(entry) && entry[key] === was[key] ? [at] : []));
   return same.includes(index) ? index : same.length === 1 ? same[0]! : -1;
+}
+
+/** Keys that word or place a flow, a step or a connection. */
+const FLOW_WORDING_KEYS = ['label', 'description', 'successMessage', 'errorMessage', 'position'];
+
+/**
+ * What a flow's conditions are judged against: the start step (its trigger and
+ * object), the names the variables and the other steps bind, and the flow's
+ * own keys. Its connections are left out: no condition is judged against one.
+ */
+function flowScopeReading(flow: Body): string {
+  const wording = new Set(FLOW_WORDING_KEYS);
+  const steps = Array.isArray(flow.nodes) ? flow.nodes : [];
+  return readingOf(
+    { ...flow, nodes: steps.map((step) => (isBody(step) ? readingOf(step, wording) : step)) },
+    new Set([...FLOW_WORDING_KEYS, 'edges']),
+  );
+}
+
+/**
+ * {@link pathNow} for a flow: the start step's condition, or a connection's.
+ * `null` at any other place, so a refusal there keeps no verdict and holds
+ * nothing.
+ */
+function flowPathNow(path: string, sent: Body, draft: Body): string | null {
+  const [list, index, ...slots] = path.split('.');
+  const was = valueAtPath(sent, `${list}.${index}`);
+  if (!isBody(was)) return null;
+  const slot = slots.join('.');
+  if (list === 'nodes' ? was.type !== 'start' || slot !== 'config.condition' : slot !== 'condition') return null;
+  if (flowScopeReading(sent) !== flowScopeReading(draft)) return null;
+  // The steps read alike, in order: the start step is where it was.
+  if (list === 'nodes') return path;
+  const at = indexNow(was, Number(index), draft.edges, 'id');
+  const now = valueAtPath(draft, `edges.${at}`);
+  const wording = new Set(FLOW_WORDING_KEYS);
+  if (!isBody(now) || readingOf(was, wording) !== readingOf(now, wording)) return null;
+  return `edges.${at}.${slot}`;
 }
 
 /**
@@ -117,6 +164,7 @@ function indexNow(was: Body, index: number, now: unknown): number {
  */
 function pathNow(path: string, sent: Body, draft: Body): string | null {
   const [list, index, ...slots] = path.split('.');
+  if (list === 'nodes' || list === 'edges') return flowPathNow(path, sent, draft);
   if (list === undefined || index === undefined || !RULE_LISTS.has(list)) return null;
   const was = valueAtPath(sent, `${list}.${index}`);
   if (!isBody(was)) return null;
@@ -139,6 +187,39 @@ export function standingRefusal(refused: RefusedSave | null, draft: Body): Stand
     return path === null ? [] : [{ ...error, path }];
   });
   return errors.length > 0 ? { verdict: { valid: false, errors }, judged: judgedTexts(draft, errors) } : null;
+}
+
+/**
+ * What the served verdict on an opened object still says of the validation
+ * rules of `draft`, every rule at its position. A path is read against
+ * `judged`, the served body the verdict was computed on; a name no rule bears,
+ * or more than one, places nothing.
+ *
+ * `loaded` is the editable copy as it was opened. A rule switched on or off
+ * since, or an edit of the object's fields, makes the findings the server's to
+ * judge again, as after a refused Save: some publish rules skip a rule switched
+ * off, and a field's options are what a compared label is judged against. An
+ * edit of the text itself is each input's own to see (`serverHoldAt`).
+ */
+export function standingDraftVerdict(
+  served: ServerDiagnostics | undefined,
+  judged: unknown,
+  loaded: Body | null,
+  draft: Body,
+): StandingRefusal | null {
+  if (!served?.errors?.length || !isBody(judged) || loaded === null) return null;
+  if (JSON.stringify(loaded.fields) !== JSON.stringify(draft.fields)) return null;
+  const switchedOff = (body: Body, index: string) => {
+    const rule = valueAtPath(body, `validations.${index}`);
+    return isBody(rule) && rule.active === false;
+  };
+  const errors = served.errors.flatMap((error) => {
+    const path = publishIssuePath(error.path, '', judged);
+    const [list, index] = path;
+    if (list !== 'validations' || index === undefined || !/^\d+$/.test(index)) return [];
+    return switchedOff(loaded, index) === switchedOff(draft, index) ? [{ ...error, path: path.join('.') }] : [];
+  });
+  return errors.length > 0 ? { verdict: { valid: false, errors }, judged: judgedTexts(judged, errors) } : null;
 }
 
 /** The names of the validation rules a standing refusal is about, with its findings on each. */

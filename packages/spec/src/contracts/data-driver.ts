@@ -82,6 +82,29 @@ export type DriverAggregateQuery = DriverQuery & {
 };
 
 /**
+ * One field's change in {@link IDataDriver.incrementById}: add `by` to the stored
+ * number, and write only if the result stays inside the bounds given.
+ */
+export interface DriverIncrement {
+  /** The amount to add. Negative takes away. A finite number, never 0. */
+  by: number;
+  /** The lowest result allowed, inclusive. */
+  min?: number;
+  /** The highest result allowed, inclusive. */
+  max?: number;
+}
+
+/** What {@link IDataDriver.incrementById} writes on one row, in one statement. */
+export interface DriverIncrementChange {
+  /** The number fields to change, each by its amount. At least one. */
+  increment: Readonly<Record<string, DriverIncrement>>;
+  /** Ordinary values written beside them, as `update()` writes them. Names no field of `increment`, and not `id`. */
+  set?: Record<string, unknown>;
+  /** A condition the stored row must also meet, in the form `updateMany()` takes. */
+  where?: DriverQuery['where'];
+}
+
+/**
  * IDataDriver - Comprehensive Database Driver Interface
  * 
  * Pure TypeScript interface for all storage adapters (Postgres, Mongo, Excel, Salesforce).
@@ -300,6 +323,44 @@ export interface IDataDriver {
 
   /** Update multiple records matching a query (optional) */
   updateMany?(object: string, query: DriverQuery, data: Record<string, unknown>, options?: DriverOptions): Promise<number>;
+
+  /**
+   * Change number fields of one row by an amount, as ONE atomic change (optional).
+   *
+   * Reading a number, adding to it and writing it back loses changes: two
+   * buyers of the last unit both read 1 and both write 0. Here no other writer
+   * comes between the check and the write, so of many concurrent calls exactly
+   * as many succeed as the bound allows.
+   *
+   * - **All or nothing.** Every field of `increment` and `set` is written, or
+   *   none is. `updated_at` is stamped as `update()` stamps it.
+   * - **Answers the row it wrote**, as `update()` presents it. The numbers are
+   *   this call's own result, not those of a writer that came after it.
+   * - **Answers `null` when nothing was written**: no such row (or none in the
+   *   caller's tenant scope), a result outside a bound, an empty (null) field,
+   *   or a `where` the row does not meet. An empty field is never read as 0.
+   *   Which of these it was is the caller's to ask. A call that wrote never
+   *   answers `null`: `id` in the change is refused (a `TypeError`), and a
+   *   written row that cannot be read back throws.
+   * - **Decimals are decimal.** Taking 0.1 three times from 0.3 leaves 0 and
+   *   passes `min: 0`. A database that stores a float (SQLite) is exact while
+   *   the stored number, the amount and the result have at most 15 digits,
+   *   counted at the longer scale: 12.5 less 0.0000001 has 9.
+   * - **A change is not rounded away unseen.** A driver refuses a column
+   *   whose type it finds would do that (`NOT_IMPLEMENTED` / 501), such as a
+   *   4-byte float, which stores 20000000 less 1 as 20000000. Past 2^53
+   *   (9007199254740992) a JavaScript number, and an 8-byte float column, no
+   *   longer hold every whole number, so an amount can be lost there: adding 1
+   *   changes nothing on SQLite and still answers the row.
+   * - **No other writer in between.** A driver that cannot keep that omits the
+   *   member, or refuses the call (`NOT_IMPLEMENTED` / 501) where one class
+   *   serves a backend that can and one that cannot. A read followed by a
+   *   separate write does not keep it.
+   *
+   * Field rules are not judged here: whether the field may be changed, and what
+   * its declaration allows, is the caller's to settle before the call.
+   */
+  incrementById?(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null>;
 
   /** Delete multiple records matching a query (optional) */
   deleteMany?(object: string, query: DriverQuery, options?: DriverOptions): Promise<number>;

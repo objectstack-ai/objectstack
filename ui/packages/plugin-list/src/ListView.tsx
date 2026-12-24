@@ -7,9 +7,12 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
+import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
+import { failureKeepsRows, heldListAsk, heldListReadsOf, holdRows, sameRows, takeHeldRows } from './heldListRows';
+import { settleQuietRead } from './quietReread';
 import { Search, X, EyeOff, Group, Paintbrush, Download, Rows4, Rows3, Rows2, Lock, Printer, Plus, Trash2, CheckSquare, AlertTriangle, ShieldAlert, RotateCw, Loader2, Info, Inbox } from 'lucide-react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { VALUELESS_FILTER_BUILDER_OPERATORS, isFilterValueComplete, isCurrencyCompanion } from '@object-ui/components';
@@ -27,6 +30,7 @@ import {
   PHONE_TOUCH_TARGET,
   useBelowSm,
 } from './components/ViewSettingsPopover';
+import type { RelatedFieldGroup } from './conditions/FieldList';
 import {
   ListPhonePanelsContext,
   PhoneFilterSheet,
@@ -41,6 +45,7 @@ import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMem
 import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
 import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
+import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
 import {
   TOOLBAR_ROW,
   TOOLBAR_ROW_LEADING_PHONE,
@@ -62,13 +67,13 @@ import {
   type CalendarWindow,
 } from './calendarWindow';
 import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEffectiveFilter';
-import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useRereadAsked, createOpenRowEdits, OpenRowEditsContext, notifyDataChanged, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
-import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
+import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -95,7 +100,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
-import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState } from '@object-ui/plugin-grid';
+import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState, useRelatedColumns, useRelatedFieldChoices } from '@object-ui/plugin-grid';
 import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
 
 /**
@@ -1683,6 +1688,14 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // The export doors' refusal sentence, shared with `ObjectGrid` and
   // `RelatedList`. Byte-identical to the `en` pack.
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsNotPermitted': 'You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsSwitchedOff': 'These columns can’t be exported: {{columns}}. The records they come from are not open to export.',
+  'view.exportColumnsNotServed': 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.',
+  'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
+  'view.exportNoFile': 'No file was exported. {{reasons}}',
+  // Between the column names of the sentences above.
+  'validation.formInvalidJoiner': ', ',
   'list.color': 'Color',
   'list.rowColor': 'Row Color',
   'list.colorByField': 'Color by field',
@@ -2470,7 +2483,8 @@ export interface ListToolbarLeadingState {
 }
 
 /**
- * The list's export door, handed to a host that draws it (objectstack#36113):
+ * The list's export door, handed to a host that draws it in a menu
+ * (objectstack#36113):
  * the formats this reader may export the list as, and the act that exports
  * the list as one of them — the same `handleExport` the 视图设置 footer runs,
  * behind the same permission and format verdicts (`run` does nothing for a
@@ -2481,7 +2495,7 @@ export interface ListExportDoor {
   run: (format: string) => void;
   /** A server-streamed export is in flight. */
   busy: boolean;
-  /** The last export's failure, said in the list's words; `null` ⇒ none. */
+  /** The last export's failure, said in the list's words; `null` ⇒ none. A toast says it too, the menu having closed. */
   error: string | null;
 }
 
@@ -2993,6 +3007,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const [refreshKey, setRefreshKey] = React.useState(0);
   // objectstack#39927 — until the list has answered once (`ListLoadingState`).
   const firstLoad = useListFirstLoad(loading);
+  // objectstack#43826 — until this list's own read answers, the request whose
+  // rows from the last visit are on screen (`null`: none); `undefined` once it
+  // has. The read behind them failed: `refreshFailed`, said above the rows.
+  const heldRequestRef = React.useRef<string | null | undefined>(null);
+  const [refreshFailed, setRefreshFailed] = React.useState(false);
   const [dataLimitReached, setDataLimitReached] = React.useState(false);
 
   // --- P1: Imperative refresh API ---
@@ -3519,6 +3538,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     [onHiddenFieldsChange]
   );
   const [showHideFields, setShowHideFields] = React.useState(false);
+  // The object whose related fields the reader asked to see, by opening the
+  // Fields level of 视图设置 once.
+  const [relatedFieldsAskedOf, setRelatedFieldsAskedOf] = React.useState<string | undefined>(undefined);
 
 
   // Export State
@@ -3852,6 +3874,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     onRefresh: handlePullRefresh,
     enabled: !!dataSource && !!schema.objectName,
   });
+  // objectstack#44064 — the empty list's clear buttons go with what they clear: focus goes to the toolbar.
+  const leaveForToolbar = useFocusAfterRemoval(pullRef);
 
   const storageKey = React.useMemo(() => {
     return schema.id 
@@ -4228,7 +4252,49 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const listFetchesForItself =
     !Array.isArray(schema.data) && (schema.data as any)?.provider !== 'value';
   // objectstack#35685 — nor a cell save the grid holds in `ownWrites` (above).
-  const invalidationNonce = useDataInvalidation(listFetchesForItself ? schema.objectName || undefined : undefined, undefined, ownWrites);
+  // A column that shows a field of the related record changes when that record
+  // is saved, so the objects such columns read from are listened to as well.
+  const { relatedColumn, targets: relatedTargets } = useRelatedColumns({
+    dataSource, objectName: schema.objectName, fields: objectDef?.fields, columns: Array.isArray(schema.columns) ? schema.columns : undefined,
+  });
+  const busNonce = useDataInvalidation(
+    listFetchesForItself && schema.objectName ? [schema.objectName, ...relatedTargets] : undefined, undefined, ownWrites);
+  // objectstack#44385 — the assistant beside the list may have written its
+  // records. Rows this component holds are read again quietly, and what the
+  // answer changed is then said on the bus (`settleQuietRead`); a surface that
+  // reads for itself is told at once, as an action's own refresh tells it.
+  const quietRereadRef = React.useRef(false);
+  // A quiet read that has not answered yet.
+  const quietOutRef = React.useRef(false);
+  const [quietNonce, setQuietNonce] = React.useState(0);
+  // What makes the read below run again: a change said on the bus, or a quiet read asked for.
+  const invalidationNonce = `${busNonce}:${quietNonce}`;
+  const [quietChanges, setQuietChanges] = React.useState(0);
+  const rereadQuietly = () => {
+    quietRereadRef.current = true;
+    setQuietNonce((n) => n + 1);
+  };
+  const rowEdits = React.useMemo(createOpenRowEdits, []);
+  // What waits for an edit to be over, its save included: the rows a quiet read
+  // kept as they were, or a surface that takes its rows whole and so is told
+  // only once no cell of it is being edited.
+  const keptRowsRef = React.useRef<readonly string[]>([]);
+  const surfaceWaitsRef = React.useRef(false);
+  const reread = () => {
+    if (surfaceDrawsFetchedRows) rereadQuietly();
+    else if (rowEdits.has()) surfaceWaitsRef.current = true;
+    else notifyDataChanged({ objectName: schema.objectName! });
+  };
+  const rereadRef = React.useRef(reread);
+  React.useEffect(() => { rereadRef.current = reread; });
+  React.useEffect(() => rowEdits.onClose(() => {
+    const due = keptRowsRef.current.some((id) => !rowEdits.has(id)) || (surfaceWaitsRef.current && !rowEdits.has());
+    if (!due) return;
+    keptRowsRef.current = [];
+    surfaceWaitsRef.current = false;
+    rereadRef.current();
+  }), [rowEdits]);
+  useRereadAsked(reread, listFetchesForItself && !!schema.objectName);
 
   /**
    * objectstack#36871 — a board this component hands its window to (the lanes
@@ -4418,6 +4484,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   React.useEffect(() => {
     let isMounted = true;
     const requestId = ++fetchRequestIdRef.current;
+    // objectstack#44385 — a read over settled rows that shows nothing until its
+    // answer differs from them. With no settled rows it is an ordinary read.
+    // The next window asked for while one is out takes its place, as quietly.
+    const quietCutShort = quietOutRef.current && infiniteAppendSkipRef.current === fetchSkip;
+    const quiet = (quietRereadRef.current || quietCutShort) && !loading && !loadError;
+    quietRereadRef.current = false;
+    quietOutRef.current = quiet;
 
     // Rows handed in whole (`inlineRows`, above): no read, the search applied here.
     if (inlineRows) {
@@ -4458,7 +4531,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         return;
       }
       
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setLoadError(null);
       setLoadErrorIsSearchRefusal(false);
       setLoadErrorAnswer(null);
@@ -4468,6 +4541,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // settling it here would paint the empty window — and with it the
       // first-run empty state — for one frame before the clamped rows arrive.
       let clampedToPage: number | null = null;
+      // objectstack#43826 — the ask of this run, once it has gone out.
+      let sentAsk: HeldListAsk | undefined;
       try {
         // Construct filter — shared with the export path so the file a user
         // downloads is built from the same three sources as the rows on screen.
@@ -4982,7 +5057,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // ONE WINDOW PER REQUEST: a host caps a read's `$top`
         // (`OS_DATA_MAX_PAGE_SIZE`, refused with 400 MAX_RECORDS_EXCEEDED, never
         // clamped), so the held rows are never asked for in one read.
-        const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip;
+        // objectstack#43826 — nor over the last visit's rows, whose own read is
+        // still out: that run reads them again with the new window.
+        const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip
+          && !heldRequestRef.current && !quietCutShort;
         infiniteAppendSkipRef.current = null;
         const skip = infiniteScroll && !appendWindow ? 0 : fetchSkip;
         const rereadWindows = infiniteScroll && !appendWindow ? fetchSkip / effectivePageSize + 1 : 1;
@@ -5027,6 +5105,34 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           return;
         }
 
+        // objectstack#43826 — a return to the list: the rows it last showed for
+        // this very request, at once, and the read below behind them. The flat
+        // table only (`heldListRows`).
+        const heldReads = currentView === 'grid' && !calendarWindowNode ? heldListReadsOf(dataSource) : undefined;
+        const heldAsk = heldListAsk(schema.objectName, findParams, infiniteScroll, perms);
+        sentAsk = heldAsk;
+        const askedAt = heldReads?.mark();
+        let shown: readonly unknown[] | undefined;
+        if (heldReads && heldRequestRef.current !== undefined) {
+          const request = JSON.stringify(heldAsk.request);
+          const last = takeHeldRows(heldReads, heldAsk, windowSize);
+          // The line spoke of the rows of the request before this one.
+          if (heldRequestRef.current !== request) setRefreshFailed(false);
+          if (last) {
+            shown = last.rows;
+            heldRequestRef.current = request;
+            setData(last.rows as any[]);
+            setFetchedTotal(last.total);
+            setLastFindParams(findParams);
+            setDataLimitReached(last.full);
+            setLoading(false);
+          } else if (heldRequestRef.current !== null && heldRequestRef.current !== request) {
+            // Another request before the first answer: not those rows.
+            heldRequestRef.current = null;
+            setData([]);
+          }
+        }
+
         // Stale request guard: only apply the latest request's results
         const isCurrentRequest = () => isMounted && requestId === fetchRequestIdRef.current;
 
@@ -5066,8 +5172,23 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           items = readListRows(results);
         }
 
+        if ((shown || quiet) && heldReads && askedAt && heldReads.mark().writes !== askedAt.writes) {
+          // Written over the rows on screen while this read was out (a cell
+          // save): the answer may lack that write, so it is asked again.
+          quietRereadRef.current = quiet;
+          setRefreshKey((k) => k + 1);
+          return;
+        }
+        const quietly = quiet ? settleQuietRead(data, items, rowEdits.has) : undefined;
         if (appendWindow) setData((held) => [...held, ...items]);
-        else setData(items);
+        else if (quietly) {
+          keptRowsRef.current = quietly.kept;
+          setData(quietly.rows as any[]);
+        }
+        else if (!shown || !sameRows(shown, items)) setData(items);
+        heldRequestRef.current = undefined;
+        quietOutRef.current = false;
+        setRefreshFailed(false);
         if (windowCeiling) {
           const truncated = windowCeiling.truncated;
           setHeldCalendarWindow((held) => (held.truncated === truncated ? held : { ...held, truncated }));
@@ -5128,12 +5249,38 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // row behind a batch: when the ceiling stops it, the a′ footnote says
         // so instead (objectui#12081).
         setDataLimitReached(!calendarWindowNode && items.length >= windowSize);
+        if (heldReads && askedAt && clampedToPage === null) {
+          holdRows(heldReads, heldAsk, {
+            rows: items, total: knownTotal, asked: windowSize, full: items.length >= windowSize, mark: askedAt,
+          }, appendWindow ? skip : 0);
+        }
+        if (quietly && quietly.changed.length > 0) {
+          // Drawn above, so this list does not read again for them.
+          setQuietChanges((n) => n + 1);
+          for (const recordId of quietly.changed) {
+            const release = ownWrites.hold(schema.objectName, recordId);
+            notifyDataChanged({ objectName: schema.objectName, recordId });
+            release();
+          }
+        }
       } catch (err) {
         // Only log + surface errors from the latest request. A failed fetch is
         // NOT an empty result — record it so the render shows an error panel
         // (with retry) rather than "Create your first record".
         if (requestId === fetchRequestIdRef.current) {
           console.error("ListView data fetch error:", err);
+          // objectstack#43826 — no answer: the last visit's rows stay (and those
+          // of a quiet read, objectstack#44385), and the line above them says so. A refusal drops every held answer, any other
+          // answered failure the answer to this request.
+          if ((heldRequestRef.current || quiet) && failureKeepsRows(err)) {
+            setRefreshFailed(true);
+            return;
+          }
+          heldRequestRef.current = undefined;
+          setRefreshFailed(false);
+          const kind = classifyLoadError(err);
+          if (kind === 'forbidden' || kind === 'unauthorized') dataSource?.heldListReads?.clear();
+          else if (sentAsk && !failureKeepsRows(err)) dataSource?.heldListReads?.drop(sentAsk);
           setData([]);
           // No query to export with: the one refused here was never sent.
           if (gridOwnsGroupedFetch) setLastFindParams(null);
@@ -5515,6 +5662,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // lists it disabled, so its row can be removed but no other row and no "Add
   // sort" can choose it; a user-filter chip whose field a held selection names
   // stays, so that selection can be cleared.
+  //
+  // A column that shows a field of the related record is dropped with the
+  // right to read that field; `relatedColumn` answers it from both objects.
   const effectiveFields = React.useMemo(() => {
     // Defensive: `columns` is `string[] | ListColumn[]`, but metadata is
     // user-authored — anything non-array degrades to "no declared columns".
@@ -5523,7 +5673,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // FLS: drop columns the current user cannot read.
     if (perms?.isLoaded && schema.objectName) {
       fields = fields.filter((f: any) => {
-        // A column of the related record is readable only when its lookup is.
+        const related = relatedColumn(f);
+        if (related) return related.readable;
         const fieldName = columnRequestField(f, objectDef?.fields) ?? columnIdentity(f);
         if (!fieldName) return true;
         return perms.checkField(schema.objectName!, fieldName, 'read');
@@ -5556,7 +5707,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     
     return fields;
-  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef]);
+  }, [schema.columns, schema.objectName, hiddenFields, schema.fieldOrder, perms, withheldFields, objectDef, relatedColumn]);
 
   /**
    * Did the AUTHOR declare a column projection at all? (objectui#6598)
@@ -6708,7 +6859,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   }, [viewDefaultSortKey, emitSortChange, onRestoreViewDefaults]);
 
   // Export handler
-  const handleExport = React.useCallback((format: 'csv' | 'xlsx' | 'json' | 'pdf') => {
+  // `columnLabel` names a column as the list draws it. `menuCloses`: the menu
+  // that runs the export closes with the pick, so a failure drawn in it alone
+  // would not be seen.
+  const handleExport = React.useCallback((
+    format: 'csv' | 'xlsx' | 'json' | 'pdf',
+    columnLabel: (name: string) => string,
+    menuCloses: boolean,
+  ) => {
     // Object-level export permission gate. Default-allow.
     if (!exportPermitted) return;
     const exportConfig = resolvedExportOptions;
@@ -6767,12 +6925,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
     // Surface a failure instead of swallowing it (e.g. permission denied or a
     // server error): the toolbar shows the message. A refusal says the
-    // Console's sentence, never the server's text.
+    // Console's sentence, never the server's text, and names the related
+    // column it is about when there is one.
+    const sayExportFailure = (text: string) => {
+      setExportError(text);
+      if (menuCloses) toast.error(text, { duration: EXPORT_NOTICE_MS });
+    };
+    const labelsOf = (names: readonly string[]) => names.map(columnLabel).join(t('validation.formInvalidJoiner'));
     const showExportFailure = (err: unknown) => {
       console.error('ListView export failed:', err);
-      setExportError(isPermissionError(err)
-        ? t('view.exportNotPermitted')
-        : err instanceof Error ? err.message : String(err));
+      const refused = relatedColumnRefused(err);
+      sayExportFailure(refused ? columnsLeftOutText(refused, false, t, labelsOf)
+        : isPermissionError(err) ? t('view.exportNotPermitted')
+          : err instanceof Error ? err.message : String(err));
     };
 
     // Server-streamed path: csv / xlsx / json via dataSource.exportDownload.
@@ -6790,10 +6955,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       && exportConfig?.streaming !== false;
     if (serverEligible) {
       // A draft-only column (objectstack#34807) is drawn empty, never asked for.
-      // The export door serves no field of a related record, and one such
-      // name fails the whole file, so the file carries the lookup in its place.
-      const fields = columnRequestFields(effectiveFields, objectDef?.fields)
-        .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
+      const { fields, leftOut } = columnExportFields(
+        effectiveFields.filter((f) => !refersToDraftOnlyField(columnIdentity(f), queryDropFields)),
+        objectDef?.fields, relatedColumn, affordancePerms,
+      );
+      const nothingToExport = fields.length === 0 && columnsLeftOutText(leftOut, false, t, labelsOf);
+      if (nothingToExport) {
+        sayExportFailure(nothingToExport);
+        return;
+      }
 
       // The rows on screen were asked for with `serverSort`, so the file is too:
       // a refused entry would fail the export the way it failed the list.
@@ -6843,6 +7013,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           a.remove();
           URL.revokeObjectURL(url);
           setShowExport(false);
+          // On a toast: the menu that ran the export has closed by now.
+          const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
+          if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
         } catch (err) {
           showExportFailure(err);
         } finally {
@@ -6923,7 +7096,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     })();
     // `searchTerm` / `searchableFields` belong here: the export now narrows by
     // the active search, so a stale closure would export the wrong row set.
-  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields]);
+  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields, affordancePerms, relatedColumn]);
 
   // All available fields for hide/show (with i18n)
   //
@@ -6963,7 +7136,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         ...(def?.multiple === true ? { multiple: true } : {}),
       };
     };
-    return (Array.isArray(schema.columns) ? (schema.columns as any[]) : []).flatMap((f: any) => {
+    return (Array.isArray(schema.columns) ? (schema.columns as any[]) : []).flatMap((f: any): ViewSettingsField[] => {
+      const related = relatedColumn(f);
+      if (related) {
+        if (!related.readable) return [];
+        const own = f && typeof f === 'object' ? resolveInlineI18nLabel(f.label, displayLocale) : undefined;
+        return [{ name: columnIdentity(f)!, label: own || related.label, groupable: false, colorable: false }];
+      }
       if (typeof f === 'string') {
         if (!canReadField(perms, schema.objectName, f)) return [];
         return [{ name: f, label: tFieldLabel(f, definitionLabel(f) || f), ...groupability(f) }];
@@ -6977,7 +7156,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       if (!name || !canReadField(perms, schema.objectName, name)) return [];
       return [{ name, label: tFieldLabel(name, f.label || definitionLabel(name) || name), ...groupability(name) }];
     });
-  }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef]);
+  }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef, relatedColumn, displayLocale]);
+  const exportAs = (format: string, menuCloses = false) => handleExport(
+    format as 'csv' | 'xlsx' | 'json' | 'pdf',
+    (name) => allFields.find((field) => field.name === name)?.label ?? name,
+    menuCloses,
+  );
 
   // The order the reader's grid columns are drawn in (the column state the
   // header drag keeps), handed to the View settings menu's Fields level and,
@@ -7051,7 +7235,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // withheld (full read, or no answer loaded yet) both are exactly
   // `hiddenFields` and `updateHiddenFields`. Plain per-render values, not
   // memos (AGENTS.md #10).
-  const withheldHiddenFields = [...hiddenFields].filter((name) => !canReadField(perms, schema.objectName, name));
+  const withheldHiddenFields = [...hiddenFields].filter((name) =>
+    !(relatedColumn(name)?.readable ?? canReadField(perms, schema.objectName, name)));
   const offeredHiddenFields = withheldHiddenFields.length === 0
     ? hiddenFields
     : new Set([...hiddenFields].filter((name) => !withheldHiddenFields.includes(name)));
@@ -7081,6 +7266,22 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       }
     }
   }
+  // And the fields of the records its lookups point at, which 视图设置 offers
+  // under each lookup, less the ones that are columns already. The related
+  // objects' definitions are read once the reader opens that level.
+  const relatedFieldChoices = useRelatedFieldChoices({
+    dataSource,
+    objectName: schema.objectName,
+    fields: objectDef?.fields as Record<string, unknown> | undefined,
+    enabled: relatedFieldsAskedOf !== undefined && relatedFieldsAskedOf === schema.objectName && !!onAddedFieldsChange,
+  });
+  const offeredRelatedFields: RelatedFieldGroup[] = relatedFieldChoices.map(({ lookup, status, fields }) => ({
+    lookup,
+    pending: status === 'pending',
+    fields: fields
+      .filter((f) => !allFields.some((column) => column.name === f.name))
+      .map(({ name, ...face }) => ({ value: name, ...face })),
+  }));
   // What both hide-fields lists write through. Unticking a column the reader
   // added takes it off their list (`onAddedFieldsChange` without it) rather
   // than hiding it; every other change is a hide or a show, as before.
@@ -7990,6 +8191,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       allFields={allFields as any}
       kanban={kanbanSettings}
       fieldType={(name) => {
+        const related = relatedColumn(name);
+        if (related) return related.declared ? (related.def.type as string | undefined) : undefined;
         const type = (objectDef?.fields as Record<string, { type?: unknown } | undefined> | undefined)?.[name]?.type;
         return typeof type === 'string' ? type : undefined;
       }}
@@ -8027,6 +8230,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       updateHiddenFields={updateListedFields}
       addableFields={addableFields}
       onAddField={addListedField}
+      relatedFields={offeredRelatedFields}
+      onFieldsOpen={() => setRelatedFieldsAskedOf(schema.objectName)}
       changedCount={displayChangedCount}
       // objectstack#35551 — the view's name and its rename head the
       // menu; the field order is the grid's column order, the state
@@ -8046,7 +8251,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
       exportFormats={resolvedExportOptions && exportPermitted && exportableFormats.length > 0 ? exportableFormats : undefined}
-      onExport={(format) => handleExport(format as 'csv' | 'xlsx' | 'json' | 'pdf')}
+      onExport={(format) => exportAs(format)}
       exportBusy={exportBusy}
       exportError={exportError}
     />
@@ -8059,7 +8264,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // A format outside `formats` (one the server cannot stream, say) is
         // refused here, as the footer never offers it.
         run: (format) => {
-          if (exportableFormats.includes(format)) handleExport(format as 'csv' | 'xlsx' | 'json' | 'pdf');
+          if (exportableFormats.includes(format)) exportAs(format, true);
         },
         busy: exportBusy,
         error: exportError,
@@ -8072,6 +8277,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
   return (
     <OwnWritesContext.Provider value={ownWrites}>
+    <OpenRowEditsContext.Provider value={rowEdits}>
     <div
       ref={pullRef}
       className={cn('@container/list flex flex-col h-full bg-background relative min-w-0 overflow-hidden', className)}
@@ -8488,7 +8694,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     value={offeredRowColorConfig?.field || ''}
                     options={[
                       { value: '', label: t('list.none') },
-                      ...allFields.map((field: any) => ({ value: field.name, label: field.label })),
+                      ...allFields.filter((field) => field.colorable !== false).map((field) => ({ value: field.name, label: field.label ?? field.name })),
                     ]}
                     onPick={(field) => {
                       if (!field) {
@@ -8617,7 +8823,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                       size="sm"
                       className="w-full justify-start h-8 text-xs"
                       disabled={exportBusy}
-                      onClick={() => handleExport(format)}
+                      onClick={() => exportAs(format)}
                     >
                       {exportBusy
                         ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
@@ -8909,6 +9115,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         </div>
       )}
 
+      {refreshFailed && (
+        <ListRefreshFailedNotice
+          message={t('list.refreshFailed')}
+          retryLabel={t('list.retry')}
+          onRetry={() => setRefreshKey((k) => k + 1)}
+        />
+      )}
+
       {/* View Content */}
       <div key={currentView} className="flex-1 min-h-0 bg-background relative overflow-hidden animate-in fade-in-0 duration-200">
         {/* Re-fetch indicator: thin top progress bar shown when refreshing
@@ -9088,7 +9302,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // objectstack#27520 row 7 — the search persists across
             // navigation, so a user can come back to a list their own search
             // emptied: the empty state offers the way out.
-            onClearSearch={searchTerm && searchTerm.trim() ? () => handleSearchChange('') : undefined}
+            onClearSearch={searchTerm && searchTerm.trim() ? () => {
+              leaveForToolbar(0, document.activeElement);
+              handleSearchChange('');
+            } : undefined}
             // objectstack#28908 — a filter the reader applied (the panel's
             // finished conditions, the user-filter chips, the queue toggle) is
             // part of the empty query: the one clear action removes it, the
@@ -9097,7 +9314,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               userFilterChipsClearable ||
               appliedQueueSittingConditions.length > 0 ||
               (Array.isArray(appliedFilters?.conditions) && appliedFilterGroup(appliedFilters).conditions.length > 0)
-                ? handleClearReaderQuery
+                ? () => {
+                    leaveForToolbar(0, document.activeElement);
+                    handleClearReaderQuery();
+                  }
                 : undefined
             }
             t={t}
@@ -9111,6 +9331,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             fields={effectiveFields}
             objectName={schema.objectName}
             objectDef={objectDef}
+            relatedColumn={relatedColumn}
             onRowClick={navigation.handleClick}
           />
         ) : cappedPosture ? (
@@ -9121,6 +9342,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             fields={cappedFields}
             objectName={schema.objectName}
             objectDef={objectDef}
+            relatedColumn={relatedColumn}
             total={settledTotal}
             onRowClick={navigation.handleClick}
           />
@@ -9164,7 +9386,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     ...(searchFieldsSent && searchFieldsSent.length > 0
                       ? { searchFields: searchFieldsSent }
                       : {}),
-                    reloadKey: `${refreshKey}:${String(schema.refreshTrigger ?? '')}:${invalidationNonce}`,
+                    reloadKey: `${refreshKey}:${String(schema.refreshTrigger ?? '')}:${busNonce}:${quietChanges}`,
                   },
                 }
               : {})}
@@ -9527,6 +9749,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         </NavigationOverlay>
       )}
     </div>
+    </OpenRowEditsContext.Provider>
     </OwnWritesContext.Provider>
   );
 });

@@ -11,7 +11,7 @@ import type { TranslationData } from '@objectstack/spec/system';
  */
 export const ja: TranslationData = {
   packages: {
-    'com.example.starter': { name: 'スターター', description: '会社、連絡先、ヘルプ記事。メニューにはプラットフォームのタスクとメモもあります。' },
+    'com.example.starter': { name: '入門アプリ', description: '会社、連絡先、ヘルプ記事。メニューにはプラットフォームのタスクとメモもあります。' },
   },
   objects: {
     biz_company: {
@@ -147,7 +147,7 @@ export const ja: TranslationData = {
     },
   },
   permissions: {
-    biz_member: { label: 'スターターのメンバー', description: '会社、連絡先、ヘルプ記事を閲覧・作成・編集します。' },
-    biz_staff: { label: 'スターターのスタッフ', description: '会社、連絡先、ヘルプ記事を閲覧・エクスポートします。' },
+    biz_member: { label: '入門アプリのメンバー', description: '会社、連絡先、ヘルプ記事を閲覧・作成・編集します。' },
+    biz_staff: { label: '入門アプリのスタッフ', description: '会社、連絡先、ヘルプ記事を閲覧・エクスポートします。' },
   },
 };

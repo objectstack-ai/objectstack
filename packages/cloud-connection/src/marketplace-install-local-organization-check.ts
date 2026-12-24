@@ -4,7 +4,7 @@
  * [#42515, ruling 7968260606] The whole-package check of an organization
  * customization package's install
  * (`MarketplaceInstallLocalPlugin.installOrganizationCustomization`): every
- * position and permission set of the file is asked of the save door before the
+ * position, permission set and view of the file is asked of the save door before the
  * first one is written, so the install writes all of them or none, and one
  * answer names everything that stands in its way.
  *
@@ -19,8 +19,18 @@
  *    permission set the PLATFORM ships here grants on it too
  *    ({@link platformGrantObjects}): a copy of `member_default` carries the
  *    platform's own grants on objects of optional services, and those grants
- *    are in force here already. Every other grant on a missing object is
- *    refused.
+ *    are in force here already.
+ *  - [#43814] One more such grant is accepted, by the save door's own rule
+ *    and by nothing this check hands it: a grant on an object that the
+ *    published permission set of the same name, in this environment's
+ *    organization customization package, already grants on
+ *    (`unknownGrantObjectSaveRefusal`,
+ *    `packages/metadata-protocol/src/protocol-save-door-refusals.ts`). An
+ *    object whose app was uninstalled since is the case: the set kept its
+ *    grant, so the file's set of that name may grant on it, with the access
+ *    the file gives. The install answers there as a save of that set does
+ *    (`packages/qa/dogfood/test/organization-customization-held-grant-43814.dogfood.test.ts`).
+ *  - Any other grant on a missing object is refused.
  */
 
 import { permissionSetHolderIsPlatform, securityCatalogReaderOf } from '@objectstack/core';
@@ -147,7 +157,7 @@ export async function checkOrganizationCustomizationItems(args: {
  */
 export function nothingWrittenSentence(packageCreated: boolean): string {
     return packageCreated
-        ? 'No position and no permission set was written. The organization customization package did not exist here, so it was '
+        ? 'No position, permission set or view was written. The organization customization package did not exist here, so it was '
             + 'created and is empty; it stays (it is never uninstalled), and installing again writes into it.'
         : 'Nothing was installed or written.';
 }

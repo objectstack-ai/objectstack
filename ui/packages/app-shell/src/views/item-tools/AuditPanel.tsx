@@ -204,7 +204,7 @@ export function AuditPanel({
       <div className="flex-1 overflow-auto">
         {state.status === 'idle' || state.status === 'loading' ? (
           <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
-            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+            <Loader2 className="me-2 h-3 w-3 animate-spin" />
             {t('engine.edit.loading', locale)}
           </div>
         ) : state.status === 'error' ? (
@@ -230,7 +230,7 @@ export function AuditPanel({
           </Empty>
         ) : (
           <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-muted/40 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+            <thead className="sticky top-0 bg-muted/40 text-left rtl:text-right text-[10px] uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-2 py-1.5 font-medium">
                   {t('engine.edit.auditColTime', locale)}

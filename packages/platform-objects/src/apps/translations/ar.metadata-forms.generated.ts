@@ -1541,7 +1541,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الحقل"
       },
       "sort.order": {
-        label: "الاتجاه"
+        label: "الاتجاه",
+        options: {
+          asc: "تصاعدي",
+          desc: "تنازلي"
+        }
       },
       searchableFields: {
         label: "الحقول القابلة للبحث",
@@ -1870,7 +1874,11 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الحقل"
       },
       "interfaceConfig.sort.order": {
-        label: "الاتجاه"
+        label: "الاتجاه",
+        options: {
+          asc: "تصاعدي",
+          desc: "تنازلي"
+        }
       },
       "interfaceConfig.levels": {
         label: "المستويات",
@@ -2955,7 +2963,15 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الترتيب حسب"
       },
       "order.direction": {
-        label: "الاتجاه"
+        label: "الاتجاه",
+        options: {
+          asc: "تصاعدي",
+          desc: "تنازلي"
+        }
+      },
+      hideZeroRows: {
+        label: "إخفاء الصفوف الصفرية",
+        helpText: "لا تُعرض الصفوف التي تكون كل أرقامها 0. تبقى الإجماليات كما هي."
       },
       drilldown: {
         label: "التعمق",
@@ -2995,6 +3011,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "الترتيب"
+      },
+      "blocks.hideZeroRows": {
+        label: "إخفاء الصفوف الصفرية",
+        helpText: "لا تُعرض صفوف هذه الكتلة التي تكون كل أرقامها 0. تبقى الإجماليات كما هي."
       },
       runtimeFilter: {
         label: "عامل تصفية وقت التشغيل",

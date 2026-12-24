@@ -43,6 +43,8 @@ import {
   findMisplacedFixedReadLeaf,
   misplacedFixedReadLeafMessage,
   quoteSqliteIdentifier,
+  assertIncrementChange,
+  sqliteIncrementSumSql,
   type DeclaredRenameCarry,
   type DeclaredRenamePlan,
   type DriftOp,
@@ -55,7 +57,7 @@ import {
 } from '@objectstack/driver-sql';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import type { DriverQuery } from '@objectstack/spec/contracts';
+import type { DriverIncrementChange, DriverQuery } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
 import type { Client } from '@libsql/client';
 import { RemoteTransport, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
@@ -266,6 +268,15 @@ export interface TursoDriverConfig {
    * and either way the driver answers a number, or text past 2^53.
    */
   client?: Client;
+
+  /**
+   * [#43794] Who owns the tables (ADR-0015), as `SqlDriver` reads it. On
+   * `'external'` or `'validate-only'` the driver runs no schema change, in any
+   * transport mode, and refuses a call that asks for one
+   * (`EXTERNAL_SCHEMA_MODE_VIOLATION` / 403). A local or replica file is then
+   * read with an integer past 2^53 as its own digits. Default: `'managed'`.
+   */
+  schemaMode?: SqlDriverConfig['schemaMode'];
 }
 
 // ── Autonumber on the remote face ────────────────────────────────────────────
@@ -723,6 +734,8 @@ export const REMOTE_DRIFT_OP_ANSWERS = {
   // only. Answered as the varchar widths are, since a SQLite column's declared
   // type changes only with the table rebuild.
   widen_date_to_datetime: 'needs-table-rebuild',
+  // [#43978] Never emitted by the SQLite differ either: an INTEGER column holds a decimal.
+  widen_integer_to_numeric: 'needs-table-rebuild',
   manual_column_type_change: 'report-only',
   manual_widen_varchar_to_text: 'report-only',
   unbuildable_index: 'report-only',
@@ -1093,6 +1106,8 @@ export const REMOTE_FACE_ANSWERS = {
   bulkUpdate: 'remote',
   bulkDelete: 'remote',
   updateMany: 'remote',
+  // One UPDATE with the arithmetic and the bound in it.
+  incrementById: 'remote',
   deleteMany: 'remote',
   count: 'remote',
   aggregate: 'remote',
@@ -1608,7 +1623,7 @@ const ENCRYPTION_KEY_RETIRED_REFUSAL =
   + 'written through a SQLite engine that has no encryption codec, and the driver never handed the key to '
   + 'a remote database, whose storage encryption the server configures. Delete the key. A local file that '
   + 'must be encrypted at rest belongs on an encrypted disk or volume. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for the unset and remote-url cases; '
+  + 'Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for the unset and remote-url cases; '
   + '`--write` applies the ones it can prove, and you delete the key from a local or replica datasource by hand.';
 
 /**
@@ -2001,6 +2016,7 @@ export class TursoDriver extends SqlDriver {
       // SqlDriver's `true` promised that lock to a caller that reads the bit
       // first, as its TSDoc in `data/driver.zod.ts` asks. Local and
       // embedded-replica modes run SqlDriver's own `find()` and inherit `true`.
+      // `incrementById()` needs no lock (one statement), so its bit stays on.
       ...(this.transportMode === 'remote' ? { lockRows: false } : {}),
 
       // [ADR-0155 D4] `fixedReadLeaves` is inherited in every mode: local and
@@ -2310,6 +2326,10 @@ export class TursoDriver extends SqlDriver {
    * Extracts the file path from the URL for local/embedded modes.
    * In remote mode, hands the base a Knex with NO connection: the SQLite
    * dialect's compiler and nothing else (see the remote arm below).
+   *
+   * [#43794] Every arm passes `schemaMode` on. Without it the base took each
+   * datasource for a managed one, so a list over an external local file answered
+   * key ...993 as ...992 past 2^53, and a delete by the listed id removed ...992.
    */
   private static toKnexConfig(config: TursoDriverConfig, mode: TursoTransportMode): SqlDriverConfig {
     // [#20054] Remote mode: every CRUD and schema door delegates to
@@ -2354,6 +2374,7 @@ export class TursoDriver extends SqlDriver {
       return {
         client: 'better-sqlite3',
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
         url: config.url,
       } as SqlDriverConfig;
     }
@@ -2363,6 +2384,7 @@ export class TursoDriver extends SqlDriver {
         client: 'better-sqlite3',
         connection: { filename: ':memory:' },
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
       };
     }
 
@@ -2371,6 +2393,7 @@ export class TursoDriver extends SqlDriver {
         client: 'better-sqlite3',
         connection: { filename: config.url.slice('file:'.length) },
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
       };
     }
 
@@ -3145,12 +3168,14 @@ export class TursoDriver extends SqlDriver {
    * The remote statement moves the counter FORWARD only, in one atomic step:
    * `UPDATE … SET last_value = ? WHERE key_hash = ? AND last_value < ?` — the
    * same "never rewind" rule the inherited version applies in its transaction,
-   * without needing one.
+   * without needing one. `parentTrx` is a caller's transaction (#44558), which
+   * only the local faces accept: every remote write refuses one.
    */
   protected override async resyncSequenceToDataMax(
     reservation: Parameters<SqlDriver['resyncSequenceToDataMax']>[0],
+    parentTrx?: Parameters<SqlDriver['resyncSequenceToDataMax']>[1],
   ): Promise<void> {
-    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation);
+    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation, parentTrx);
     await this.ensureRemoteSequencesTable();
     const resolvedTenantId = this.resolveSequenceTenantId(
       reservation.tenantField,
@@ -3259,6 +3284,21 @@ export class TursoDriver extends SqlDriver {
       );
     }
     return super.update(object, id, data, options);
+  }
+
+  /** Local and embedded-replica modes run `SqlDriver`'s statement; remote mode sends the same sum and bounds as its own. */
+  override async incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+    this.assertRemoteTransactionUnsupported(options, 'incrementById');
+    if (!this.isRemote) return super.incrementById(object, id, change, options);
+    assertIncrementChange(object, change, (field) => this.aggregandColumnClassOf(object, field) === 'integral');
+    const table = this.remoteTableFor(object, 'incrementById');
+    await this.assertRemoteKeys(object, [id]);
+    if (change.where) await this.primeRemoteKeys(object, change.where);
+    const sums = Object.entries(change.increment).map(([column, { by, min, max }]) => ({ column, min, max, ...sqliteIncrementSumSql(column, by) }));
+    return this.formatRemoteRow(object, await this.remoteTransport!.incrementById(
+      object, id, sums, this.toRemoteWriteForms(object, { ...change.set }), this.toRemoteWhere(object, change.where, options), table,
+      this.remoteTenantScope(object, options),
+    ));
   }
 
   // [commit be5c60291] The return is the contract's own type, and this override needs it
@@ -3806,6 +3846,40 @@ export class TursoDriver extends SqlDriver {
   }
 
   /**
+   * [#43956] Before a REMOTE door's DDL, bind each object it syncs to its own
+   * table, releasing what an earlier external registration recorded (table,
+   * schema, column map). {@link remoteTableFor} reads that binding, and the
+   * post-DDL registration ({@link registerRemoteFieldMetadata}) is the only
+   * other place it is replaced: when the DDL failed, an object that had dropped
+   * its `external` block went on reading and writing the old external table.
+   * `SqlDriver` registers before its DDL on every other face (#43780).
+   *
+   * Only an object bound somewhere other than its own table (another table, a
+   * schema or a column map) is touched, so a first sync whose DDL fails still
+   * registers nothing. Such an object's field metadata was registered by its
+   * external registration already. The call and its shape are the post-DDL
+   * step's, where the release then finds the object bound to its own name and
+   * deletes nothing. The object is NOT recorded as a table this driver
+   * created; that waits for the DDL, as before. `registerExternalObject`
+   * releases first, so the binding is gone even when classifying the fields
+   * throws.
+   */
+  private bindRemoteObjectsToOwnTables(objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any }>): void {
+    for (const obj of objects) {
+      const boundElsewhere =
+        (this.physicalTableByObject[obj.name] ?? obj.name) !== obj.name ||
+        obj.name in this.physicalSchemaByObject ||
+        obj.name in this.columnFieldByObject;
+      if (!boundElsewhere) continue;
+      try {
+        this.registerExternalObject({ name: obj.name, fields: obj.fields, tenancy: obj.tenancy });
+      } catch {
+        /* best-effort, as registerRemoteFieldMetadata; the release already ran */
+      }
+    }
+  }
+
+  /**
    * The post-DDL half every REMOTE schema door owes, in its one order: register
    * each synced object's field metadata, then run the canonical temporal
    * backfill and the `date` / `json` storage backfill, each ONCE for the whole
@@ -3824,8 +3898,9 @@ export class TursoDriver extends SqlDriver {
    * drifting again.
    *
    * Callers reach here only after their DDL resolved, so a DDL failure throws
-   * before anything is registered and no object is recorded as a table this
-   * driver created unless it exists. Registration precedes the backfills
+   * before this runs and no object is recorded as a table this driver created
+   * unless it exists. (Each object's binding to its own table is already set
+   * before the DDL, by {@link bindRemoteObjectsToOwnTables}.) Registration precedes the backfills
    * because they read it to learn which columns are temporal, `date` or json.
    * Each backfill probes every column it finds in one round-trip, so calling
    * them once per call rather than once per object is what keeps a boot's
@@ -4605,10 +4680,26 @@ export class TursoDriver extends SqlDriver {
     }
   }
 
+  /**
+   * [#43794] The base's DDL gate (`assertSchemaMutable`, ADR-0015) for the remote
+   * schema doors, which never reach the base's own. The declarations are
+   * registered first, as `SqlDriver.initObjects` does: a refused schema change is
+   * no reason to read those objects' columns untyped.
+   */
+  private assertRemoteSchemaMutable(
+    operation: string,
+    objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }>,
+  ): void {
+    if (this.schemaMode !== 'managed') this.registerObjectMetadata(objects);
+    this.assertSchemaMutable(operation);
+  }
+
   override async syncSchema(object: string, schema: unknown, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'syncSchema');
     if (this.isRemote) {
+      this.assertRemoteSchemaMutable('syncSchema', [{ ...(schema as Record<string, any>), name: object }]);
       await this.refuseRemoteDeclaredRenames([{ table: object, schema }]);
+      this.bindRemoteObjectsToOwnTables([{ ...(schema as Record<string, any>), name: object }]);
       await this.remoteTransport!.syncSchema(object, schema);
       // Registration + canonical backfill, see completeRemoteSchemaSync(). Key
       // strictly by `object` (what find()/formatOutput look up) — never let a
@@ -4652,7 +4743,9 @@ export class TursoDriver extends SqlDriver {
   ): Promise<void> {
     if (this.isRemote) {
       if (objects.length === 0) return;
+      this.assertRemoteSchemaMutable('initObjects', objects);
       await this.refuseRemoteDeclaredRenames(objects.map((obj) => ({ table: obj.name, schema: obj })));
+      this.bindRemoteObjectsToOwnTables(objects);
       await this.remoteTransport!.syncSchemasBatch(
         objects.map((obj) => ({ object: obj.name, schema: obj })),
       );
@@ -4682,7 +4775,12 @@ export class TursoDriver extends SqlDriver {
   async syncSchemasBatch(schemas: Array<{ object: string; schema: unknown }>, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'syncSchemasBatch');
     if (this.isRemote) {
+      this.assertRemoteSchemaMutable(
+        'syncSchemasBatch',
+        schemas.map(({ object, schema }) => ({ ...(schema as Record<string, any>), name: object })),
+      );
       await this.refuseRemoteDeclaredRenames(schemas.map(({ object, schema }) => ({ table: object, schema })));
+      this.bindRemoteObjectsToOwnTables(schemas.map(({ object, schema }) => ({ ...(schema as Record<string, any>), name: object })));
       await this.remoteTransport!.syncSchemasBatch(schemas);
       // Key strictly by `object`, as syncSchema() does: it is the name the
       // engine hands every later read and write for this table.
@@ -4699,7 +4797,10 @@ export class TursoDriver extends SqlDriver {
 
   override async dropTable(object: string, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'dropTable');
-    if (this.isRemote) return this.remoteTransport!.dropTable(object);
+    if (this.isRemote) {
+      this.assertSchemaMutable('dropTable');
+      return this.remoteTransport!.dropTable(object);
+    }
     return super.dropTable(object, options);
   }
 

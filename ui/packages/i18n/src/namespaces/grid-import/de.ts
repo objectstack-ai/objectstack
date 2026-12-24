@@ -64,6 +64,7 @@ const de = {
       validateHint: "Jede Zeile vor dem Import auf dem Server prüfen.",
       validatePassed: "Alle {{ok}} Zeilen sind gültig.",
       validateFailed: "{{ok}} gültig, {{errors}} mit Fehlern.",
+      validateAppMayFill: "Diese leeren Felder füllt die App möglicherweise beim Speichern: {{fields}}. Eine Zeile, in der eines leer bleibt, wird nicht importiert.",
       errorRowPrefix: "Zeile {{row}}: ",
       referenceNotFound: "Kein passender Datensatz für „{{value}}“",
       referenceAmbiguous: "„{{value}}“ passt zu mehreren Datensätzen — verwenden Sie einen eindeutigen Wert oder die Datensatz-ID",

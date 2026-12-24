@@ -243,7 +243,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
           <div className="flex items-center gap-2" data-print-hide>
             {report.refreshIntervalSeconds && (
               <Button variant="outline" size="sm" onClick={handleRefresh}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+                <RefreshCw className="h-4 w-4 me-2" />
                 Refresh
               </Button>
             )}
@@ -255,7 +255,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                 aria-label={`Print: ${printHint}`}
                 title={printHint}
               >
-                <Printer className="h-4 w-4 mr-2" />
+                <Printer className="h-4 w-4 me-2" />
                 Print
               </Button>
             )}
@@ -266,7 +266,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                   size="sm" 
                   onClick={() => handleExport('pdf')}
                 >
-                  <Download className="h-4 w-4 mr-2" />
+                  <Download className="h-4 w-4 me-2" />
                   PDF
                 </Button>
                 <Button 
@@ -274,7 +274,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                   size="sm" 
                   onClick={() => handleExport('excel')}
                 >
-                  <Download className="h-4 w-4 mr-2" />
+                  <Download className="h-4 w-4 me-2" />
                   Excel
                 </Button>
                 <Button 
@@ -282,7 +282,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                   size="sm" 
                   onClick={() => handleExport('csv')}
                 >
-                  <Download className="h-4 w-4 mr-2" />
+                  <Download className="h-4 w-4 me-2" />
                   CSV
                 </Button>
               </div>
@@ -362,7 +362,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                       <thead className="bg-muted">
                         <tr>
                           {section.columns?.map((col: ReportField, idx: number) => (
-                            <th key={idx} className={`px-4 py-2 font-medium ${col.type === 'number' ? 'text-right' : 'text-left'}`}>
+                            <th key={idx} className={`px-4 py-2 font-medium ${col.type === 'number' ? 'text-right' : 'text-start'}`}>
                               {col.label || col.name}
                             </th>
                           ))}
@@ -452,7 +452,7 @@ export const ReportViewer: React.FC<ReportViewerProps> = ({ schema, onRefresh })
                 <thead className="bg-muted">
                   <tr>
                     {report.fields?.map((field: ReportField, idx: number) => (
-                      <th key={idx} className={`px-4 py-2 font-medium ${field.type === 'number' ? 'text-right' : 'text-left'}`}>
+                      <th key={idx} className={`px-4 py-2 font-medium ${field.type === 'number' ? 'text-right' : 'text-start'}`}>
                         {field.label || field.name}
                       </th>
                     ))}

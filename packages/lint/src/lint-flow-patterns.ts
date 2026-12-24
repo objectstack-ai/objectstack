@@ -190,6 +190,7 @@ import {
 import type { UserTextParams } from './finding-user-text.js';
 import { objectsAsServed, recordsOf } from './object-graph.js';
 import { scanApprovalRestore } from './lint-flow-approval-restore.js';
+import { scanScreenOptionTypes } from './lint-flow-screen-options.js';
 
 export interface FlowLintFinding {
   where: string;
@@ -765,7 +766,7 @@ function scanFilterForDateEquality(
 //     there is refused at `error` by the build door (`validate-expressions`,
 //     the spec's one judge);
 //   - the TEXT slots (#22110, ADR-0032 D3: a notify `title` / `message` /
-//     `actionUrl`, an http `url` and each `headers` value, a screen `title` /
+//     `actionUrl` / `dedupKey`, an http `url` and each `headers` value, a screen `title` /
 //     `description`, an `end` `message` — `FLOW_NODE_TEXT_SLOTS`): they render
 //     the `{{ }}` holes of the formula template dialect;
 //   - every other config string (a plugin node's own config, a
@@ -2777,6 +2778,7 @@ export function lintFlowPatterns(stack: AnyRec): FlowLintFinding[] {
       //       act, and a reject that leads on to more approval with it on.
       scanApprovalRestore(flow, flowName, at, graphNodes, graphEdges, findings, (n) => sites.nodes.get(n)?.path);
       scanHttpTimeouts(at, graphNodes, findings, sites);
+      scanScreenOptionTypes(at, graphNodes, findings, (n) => sites.nodes.get(n)?.path);
 
       // (d) #3863 — an edge labelled like an error path but typed 'default' is an
       //     unconditional out-edge: the handler runs on every SUCCESS, in parallel
