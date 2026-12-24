@@ -1,0 +1,242 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44638] After a by-id update a stored expression agrees with the row as it
+ * is stored, also when another update of that row committed while this one
+ * waited or ran. Through a real `ObjectQL` on real databases, at three doors:
+ * the engine, REST `PATCH`, and a hook's `ctx.api`.
+ *
+ * ## The dialect axis of THIS file
+ *
+ * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
+ * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and are a named skip
+ * otherwise. ⚠️ No CI job provisions those variables for this package, so the
+ * live cells are red-capable and un-run in CI; the PR that landed this file
+ * carries their local run. Each live cell owns its tables, dropped before and
+ * after.
+ */
+
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { RestServer } from './rest-server.js';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+
+const LINE = 'rest_fresh_row_line_44638';
+const PACKAGE = 'com.objectstack.qa.stored-expression-fresh-row';
+const SYS = { context: { isSystem: true } };
+const cel = (source: string) => ({ dialect: 'cel' as const, source });
+
+const OBJECT = {
+  name: LINE, label: 'Count line',
+  fields: {
+    title: { name: 'title', type: 'text' as const },
+    counted: { name: 'counted', type: 'number' as const },
+    system: { name: 'system', type: 'number' as const },
+    difference: { name: 'difference', type: 'number' as const, expression: cel('record.counted - record.system') },
+  },
+  // Refuses a fresh result beside an old input: what the rules read has to be one row.
+  validations: [{
+    name: 'one_row', type: 'script' as const, severity: 'error' as const, events: ['update'] as const,
+    message: 'The difference does not belong to its inputs.',
+    condition: 'record.difference != record.counted - record.system',
+  }],
+};
+
+type Data = Record<string, unknown>;
+
+/** Holds one update inside its `beforeUpdate` hook until it is let go. */
+function gate() {
+  let arrived!: () => void;
+  let open!: () => void;
+  const at = new Promise<void>((resolve) => { arrived = resolve; });
+  const opened = new Promise<void>((resolve) => { open = resolve; });
+  return { at, open, pass: async () => { arrived(); await opened; } };
+}
+
+interface Cell { id: 'sqlite' | 'pg' | 'mysql'; label: string; env: string | null; config: () => Record<string, unknown> | null }
+const CELLS: readonly Cell[] = [
+  { id: 'sqlite', label: 'sqlite', env: null, config: () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) },
+  { id: 'pg', label: 'live postgres', env: 'OS_TEST_POSTGRES_URL', config: () => (process.env.OS_TEST_POSTGRES_URL ? { client: 'pg', connection: process.env.OS_TEST_POSTGRES_URL } : null) },
+  { id: 'mysql', label: 'live mysql', env: 'OS_TEST_MYSQL_URL', config: () => (process.env.OS_TEST_MYSQL_URL ? { client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL } : null) },
+];
+
+for (const cell of CELLS) {
+  const config = cell.config();
+  describe.skipIf(!config)(
+    `[#44638] a stored expression agrees with its stored inputs — ${cell.label}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
+    () => {
+      let engine: ObjectQL;
+      let driver: SqlDriver;
+      let patch: (data: Data) => Promise<unknown>;
+      let onAfter: ((ctx: any) => unknown) | undefined;
+      /** The update running in this scope waits at its gate; every other one passes. */
+      const held = new AsyncLocalStorage<ReturnType<typeof gate>>();
+      const reads: string[] = [];
+
+      const dropTable = async () => {
+        if (cell.id !== 'sqlite') await driver.execute(`drop table if exists ${LINE}`).catch(() => {});
+      };
+      const stored = async () => {
+        const row = (await engine.findOne(LINE, { where: { id: 'l1' } } as never)) as Data;
+        return [Number(row.counted), Number(row.system), Number(row.difference)];
+      };
+      const doors: Record<string, (data: Data) => Promise<unknown>> = {
+        engine: (data) => engine.update(LINE, { id: 'l1', ...data }, SYS as never),
+        REST: (data) => patch(data),
+        'ctx.api': (data) => (engine as any).buildHookApi(SYS.context).object(LINE).update({ id: 'l1', ...data }),
+      };
+
+      beforeAll(async () => {
+        driver = new SqlDriver(config as any);
+        await dropTable();
+        engine = new ObjectQL();
+        engine.registerDriver(driver as never, true);
+        await engine.init();
+        engine.registry.registerObject(OBJECT as any);
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        engine.registerHook('beforeUpdate', async () => { await held.getStore()?.pass(); }, { object: LINE, packageId: PACKAGE });
+        engine.registerHook('afterUpdate', async (ctx: any) => { await onAfter?.(ctx); }, { object: LINE, packageId: PACKAGE });
+        (driver as any).knex.on('query', (q: { sql: string }) => { if (/^\s*select/i.test(q.sql)) reads.push(q.sql); });
+
+        const noop = () => {};
+        const http: any = Object.fromEntries(['get', 'post', 'put', 'delete', 'patch', 'use'].map((m) => [m, noop]));
+        http.listen = http.close = async () => {};
+        const rest: any = new RestServer(
+          http, new ObjectStackProtocolImplementation(engine as any) as any, { api: { requireAuth: false } } as any,
+          undefined, undefined, undefined, undefined, async () => engine as any,
+        );
+        rest.resolveExecCtx = async () => ({ userId: 'u1', isSystem: true });
+        rest.registerRoutes();
+        const route = rest.getRoutes().find((r: any) => r.method === 'PATCH' && r.path.endsWith('/data/:object/:id'));
+        patch = async (data) => {
+          let status = 200;
+          let body: unknown;
+          const res: any = { write: () => true, end: noop, header: () => res, status: (s: number) => { status = s; return res; }, json: (b: unknown) => { body = b; return res; } };
+          await route.handler({ method: 'PATCH', params: { object: LINE, id: 'l1' }, query: {}, headers: {}, body: data }, res);
+          if (status >= 300) throw new Error(`PATCH answered ${status}: ${JSON.stringify(body)}`);
+          return body;
+        };
+      });
+
+      beforeEach(async () => {
+        onAfter = undefined;
+        await engine.delete(LINE, { where: { id: { $ne: '' } }, multi: true, ...SYS } as never);
+        await engine.insert(LINE, { id: 'l1', title: 'Bolt', counted: 97, system: 100 } as never, SYS as never);
+        expect(await stored()).toEqual([97, 100, -3]);
+      });
+
+      afterAll(async () => {
+        await dropTable();
+        try { await engine?.destroy(); } catch { /* noop */ }
+      });
+
+      /** Start `waiting`, let `other` commit while it waits in its hook, then let it go on. */
+      const overtaken = async (update: (data: Data) => Promise<unknown>, waiting: Data, other: Data) => {
+        const g = gate();
+        const first = held.run(g, () => update(waiting));
+        await Promise.race([g.at, first]);
+        try { await update(other); } finally { g.open(); }
+        return first;
+      };
+
+      describe.each(Object.keys(doors))('through %s', (door) => {
+        const update = (data: Data) => doors[door]!(data);
+
+        it('two updates of different inputs at the same moment', async () => {
+          for (let round = 0; round < 15; round += 1) {
+            await update({ counted: 97, system: 100 });
+            await Promise.all([update({ counted: 98 }), update({ system: 101 })]);
+            expect(await stored()).toEqual([98, 101, -3]);
+          }
+        });
+
+        it.each([
+          ['one input waits, the other commits', { counted: 98 }, { system: 105 }, [98, 105, -7]],
+          ['the other order', { system: 105 }, { counted: 98 }, [98, 105, -7]],
+          ['the waiting one resends the value it read', { counted: 97 }, { counted: 98 }, [97, 100, -3]],
+          ['the waiting one touches no input', { title: 'Nut' }, { counted: 98 }, [98, 100, -2]],
+        ])('%s', async (_label, waiting, other, expected) => {
+          await overtaken(update, waiting, other);
+          expect(await stored()).toEqual(expected);
+        });
+      });
+
+      it('`previous` after the write is the row that was replaced', async () => {
+        const seen: number[][] = [];
+        onAfter = (ctx) => { seen.push([ctx.previous, ctx.result].flatMap((r) => [Number(r.counted), Number(r.system), Number(r.difference)])); };
+        await overtaken(doors.engine!, { counted: 98 }, { system: 105 });
+        expect(seen).toEqual([[97, 100, -3, 97, 105, -8], [97, 105, -8, 98, 105, -7]]);
+      });
+
+      it('a row deleted while the update waited is not found', async () => {
+        const g = gate();
+        const first = held.run(g, () => doors.engine!({ counted: 98 }));
+        const answer = first.then(() => 'stored', (e: any) => e.code);
+        await g.at;
+        await engine.delete(LINE, { where: { id: 'l1' }, ...SYS } as never);
+        g.open();
+        expect(await answer).toBe('RECORD_NOT_FOUND');
+      });
+
+      it("in a caller's own transaction the change is rolled back with it", async () => {
+        await expect(engine.transaction(async (trx: any) => {
+          await engine.update(LINE, { id: 'l1', counted: 50 }, { context: { ...SYS.context, ...trx } } as never);
+          throw new Error('caller gave up');
+        })).rejects.toThrow('caller gave up');
+        expect(await stored()).toEqual([97, 100, -3]);
+      });
+
+      it('an update that touches no input reads no more than before, one that does reads once more', async () => {
+        const count = async (data: Data) => { reads.length = 0; await doors.engine!(data); return reads.length; };
+        const plain = await count({ title: 'Nut' });
+        expect(plain).toBe(2);
+        expect(await count({ counted: 90 })).toBe(plain + 1);
+      });
+    },
+  );
+}
+
+describe('[#44638] an object on a second datasource', () => {
+  it('is held on its own datasource, and its inner reads do not wait for the held connection', async () => {
+    const sqlite = () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    const first = new SqlDriver(sqlite() as any);
+    const second = new SqlDriver(sqlite() as any);
+    Object.defineProperty(second, 'name', { value: 'second' });
+    const engine = new ObjectQL();
+    try {
+      engine.registerDriver(first as never, true);
+      engine.registerDriver(second as never);
+      await engine.init();
+      const RATE = 'rest_fresh_row_rate_44638';
+      engine.registry.registerObject({ name: RATE, label: 'Rate', datasource: 'second', fields: { name: { name: 'name', type: 'text' } } } as any);
+      engine.registry.registerObject({
+        ...OBJECT, datasource: 'second',
+        // The write checks this reference while it holds the row.
+        fields: { ...OBJECT.fields, rate: { name: 'rate', type: 'lookup', reference: RATE } },
+      } as any);
+      await engine.syncSchemas();
+      await installDefaultOrganization(engine);
+      expect(engine.getDriverForObject(LINE), 'the control: the line lives on the second datasource').toBe(second);
+      await engine.insert(RATE, { id: 'r1', name: 'A' } as never, SYS as never);
+      await engine.insert(LINE, { id: 'l1', counted: 97, system: 100 } as never, SYS as never);
+      const opened: string[] = [];
+      for (const [name, d] of [['first', first], ['second', second]] as const) {
+        const begin = d.beginTransaction.bind(d);
+        (d as any).beginTransaction = async (...a: []) => { opened.push(name); return begin(...a); };
+      }
+      await Promise.all([
+        engine.update(LINE, { id: 'l1', counted: 98, rate: 'r1' }, SYS as never),
+        engine.update(LINE, { id: 'l1', system: 105 }, SYS as never),
+      ]);
+      const row = (await engine.findOne(LINE, { where: { id: 'l1' } } as never)) as Data;
+      expect([row.counted, row.system, row.difference, row.rate].map(String)).toEqual(['98', '105', '-7', 'r1']);
+      expect(opened).toEqual(['second', 'second']);
+    } finally {
+      await engine.destroy().catch(() => {});
+    }
+  });
+});
