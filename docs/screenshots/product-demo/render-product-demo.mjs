@@ -13,8 +13,8 @@
 // composes picture, score and voice. `hotcrm` (the default) films HotCRM; `platform` films ObjectStack
 // itself through the showcase app of this repository; `shorts` films four short Chinese films on HotCRM,
 // from one boot, with the spoken lines read from `--voice`; `course` films the lessons of a Chinese course
-// that builds an app in Studio, starting from a blank project. `--only <id>` composes one of a set. README.md has the prerequisites, the licences of
-// what is downloaded, and the exit codes.
+// that builds an app in Studio, starting from a blank project, and `course-en` the same lessons in English. `--only <id>`
+// composes one of a set. README.md has the prerequisites, the licences of what is downloaded, and the exit codes.
 //
 // ## Honesty rules this script enforces rather than trusts
 //
@@ -238,13 +238,16 @@ const hotcrmCheckout = () => {
 
 /** A set of films from one set of screens: they share the music, the colours and a recorded voice. */
 const RECORDED = {
-  stories: ({ prefix, films, bpm, theme, music }) => Object.entries(films)
-    .filter(([id]) => !opt('--only') || id === opt('--only'))
-    .map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `${prefix}-${id}-zh` })),
+  stories({ prefix, films, bpm, theme, music }) {
+    return Object.entries(films)
+      .filter(([id]) => !opt('--only') || id === opt('--only'))
+      .map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `${prefix}-${id}-${this.lang}` }));
+  },
   voice: (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`),
   preflight(storyboard) {
     if (!opt('--voice')) throw new Refusal(2, 'these films take their voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
     for (const story of this.stories(storyboard)) for (const i of story.scenes.keys()) if (!existsSync(this.voice(story, i))) throw new Refusal(2, `no recording at ${this.voice(story, i)}`);
+    if (this.lang !== 'zh') return;
     // The screens are drawn with this machine's fonts, unlike the titles.
     const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
     if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
@@ -302,7 +305,7 @@ const FILMS = {
     playwright: join(REPO, 'package.json'),
     checkout() {
       const root = resolve(opt('--app') ?? '.');
-      if (!existsSync(join(root, 'node_modules', '.bin', 'objectstack'))) throw new Refusal(2, `${root} is no installed ObjectStack project: make one with "npx create-objectstack blank --template blank --locale zh-Hans" and pass it with --app`);
+      if (!existsSync(join(root, 'node_modules', '.bin', 'objectstack'))) throw new Refusal(2, `${root} is no installed ObjectStack project: make one with "npx create-objectstack blank --template blank --locale ${this.lang === 'zh' ? 'zh-Hans' : this.lang}" and pass it with --app`);
       return root;
     },
     ...RECORDED,
@@ -319,6 +322,9 @@ const FILMS = {
     },
   },
 };
+
+// The same lessons in English: the walk reads its words from the storyboard.
+FILMS['course-en'] = { ...FILMS.course, lang: 'en', storyboard: 'course.en.json' };
 
 // ── the film ─────────────────────────────────────────────────────────────────
 

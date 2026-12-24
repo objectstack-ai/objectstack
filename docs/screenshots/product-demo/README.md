@@ -30,10 +30,12 @@ instead of HotCRM:
 node docs/screenshots/product-demo/render-product-demo.mjs --film course --app ../blank --voice <recordings> --out /tmp/film
 ```
 
-They are `build-tables`, `build-views`, `build-flow` and `build-approval`. Every lesson goes on from the database the one
-before it left, so `--only <film>` still walks all of them and composes only that one. `course.json` holds the scenes, the
-sample data and the people; `capture-course.mjs` does the walk. The people and their passwords exist only in the throwaway
-database.
+They are `build-tables`, `build-views`, `build-flow` and `build-approval`. Every lesson goes on from the database the
+one before it left, so `--only <film>` still walks all of them and composes only that one. `course.json` holds the
+scenes, the sample data and the people; `capture-course.mjs` does the walk. `--film course-en` films the same lessons
+in English, on a blank project made with `--locale en`: `course.en.json` holds its scenes and data, and under `words`
+the English for every Chinese word the walk looks for, so a label that changes in the product is corrected there. The
+people and their passwords exist only in the throwaway database.
 
 ## What the command does
 
