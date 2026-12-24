@@ -437,9 +437,10 @@ export interface UpdatePreconditionOptions {
  *     that is undone takes back what every caller wrote since it began, their
  *     increments included. The engine opens one itself around an update when the
  *     app's metadata declares a `beforeUpdate` hook on the object, or an
- *     `afterUpdate` hook that blocks or carries a condition. So with such a
- *     hook, callers at the same time can be served more than there is: test
- *     that on a database.
+ *     `afterUpdate` hook that is not `async` and aborts on an error (the
+ *     default), or that carries a condition. A caller opens one with
+ *     `transaction()`. In each case callers at the same time can be served
+ *     more than there is: test that on a database.
  *   - The parent's roll-ups are worked out after the write, outside that wait.
  *     Two writes of one record can store them in the other order, as any two
  *     writes without a transaction can.

@@ -670,17 +670,30 @@ await engine.update('stock', { id }, {
 - **Refused, not guessed:** an empty field (declare `defaultValue: 0` to start at 0), a
   read-only or computed field, a field the object does not declare, an amount of 0, and
   `increment` on a `where` / `multi` update. A `beforeUpdate` hook that changes the number
-  itself is refused with `ERR_HOOK_MOVED_INCREMENT`.
-- **Buyers of one row wait for each other.** On the default datasource the row is locked
-  until the transaction ends.
+  itself, or moves the write to another transaction where the row is locked, is refused with
+  `ERR_HOOK_MOVED_INCREMENT`.
+- **Buyers of one row wait for each other.** Where the row is locked, they wait until the
+  transaction ends. Where it is not, see [below the table](#where-the-row-is-not-locked).
 
 Where it works:
 
 | Database | How |
 | :--- | :--- |
 | PostgreSQL, MySQL, SQLite, local Turso, as the default datasource | The row is locked |
-| Remote Turso, the in-memory driver, an object on another datasource, a system log object inside another datasource's transaction | No lock: the statement compares the number with the one that was judged. If another server process moved it, the answer is `409 CONCURRENT_UPDATE` with nothing written, and repeating the call helps |
-| MongoDB, SQL Server, Oracle | Not supported: `501 NOT_IMPLEMENTED`, nothing written |
+| Remote Turso, the in-memory driver, an object on another datasource with no transaction of its own open, a system log object inside another datasource's transaction | No lock: the statement compares the number with the one that was judged. If another writer moved it, the answer is `409 CONCURRENT_UPDATE` with nothing written, and repeating the call helps |
+| MongoDB, SQL Server, Oracle, OData | Not supported: `501 NOT_IMPLEMENTED`, nothing written |
+
+#### Where the row is not locked
+
+Calls with `increment` on one record, in one server process, first wait for each other, at
+most 10 seconds each, so they seldom get `409 CONCURRENT_UPDATE` from one another. Be ready
+to repeat the call all the same:
+
+- A write of the number without `increment`, and another server process, are not waited for.
+- A call made inside an open transaction, or in a hook of a write whose turn it is, does not
+  wait.
+
+#### Limits
 
 Numbers are exact up to 15 digits, decimals included. A number column that is a 4-byte float
 (`real` in PostgreSQL, `FLOAT` in MySQL), as tables built by older releases can have, is
@@ -701,8 +714,9 @@ the write the hook belongs to.
 The in-memory driver does not keep the transactions of callers apart: one that is undone takes
 back what every caller wrote since it began, their increments included. The engine opens one
 itself around an update when an app's metadata declares a `beforeUpdate` hook on the object, or
-an `afterUpdate` hook that blocks or carries a condition. So with such a hook, callers at the same time
-can be served more than there is: test that case on a database.
+an `afterUpdate` hook that is not `async` and aborts on an error (the default), or that carries
+a condition. A caller opens one with `transaction()`. In each case callers at the same time can
+be served more than there is: test that case on a database.
 
 Like `expect`, `increment` is in-process only: hooks, actions and plugins can pass it, and no
 REST body can set it.
@@ -857,7 +871,8 @@ detection locate drivers.
 | Code | HTTP | Description |
 |:---|:---|:---|
 | `RECORD_NOT_FOUND` | 404 | No record exists with the given ID |
-| `CONCURRENT_UPDATE` | 409 | The record changed since it was read: a by-id update's `expect` (or the data door's `expectedVersion`) no longer matches |
+| `CONCURRENT_UPDATE` | 409 | The record changed since it was read: a by-id update's `expect` (or the data door's `expectedVersion`) no longer matches, or another writer moved a number that an `increment` changes |
+| `INCREMENT_OUT_OF_BOUNDS` | 409 | An `increment` would take the number past its `min` or `max`; nothing is written |
 | `VALIDATION_FAILED` | 400 | Data does not match the object schema |
 | `DELETE_RESTRICTED` | 409 | Cannot delete; dependent child records reference it via a `restrict` delete behavior |
 
