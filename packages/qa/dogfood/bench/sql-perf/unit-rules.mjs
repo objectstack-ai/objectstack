@@ -147,7 +147,7 @@ async function productRun(h, databaseUrl, rules) {
   try {
     const admin = await h.signIn(server, h.ADMIN.email, h.ADMIN.password);
     for (const rule of rules) {
-      const r = await h.call(server, admin.token, 'POST', `/data/sharing/rules/${rule.name}/evaluate`, {});
+      const r = await h.call(server, admin.token, 'POST', `/sharing/rules/${rule.name}/evaluate`, {});
       if (r.status !== 200) throw new Error(`evaluating ${rule.name} answered ${r.status}: ${r.text.slice(0, 300)}`);
       if (r.json.matchedRecords !== SAMPLE_PER_RULE) throw new Error(`${rule.name} matched ${r.json.matchedRecords} of its ${SAMPLE_PER_RULE} sample records: ${r.text.slice(0, 300)}`);
     }
