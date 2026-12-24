@@ -17,6 +17,10 @@
 //   - acceptance[2]: an `organization_id` filter is 400 INVALID_FIELD, since
 //     the column does not exist on these tables.
 //
+// And the permission map tells each persona the same: for every registered
+// object declaring `requiredPermissions`, `/auth/me/permissions` says
+// "readable" exactly where this door serves the read.
+//
 // Isolated boot: the file promotes a membership.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -25,6 +29,7 @@ import { bootShowcase } from './showcase-boot.js';
 
 const SYS = { context: { isSystem: true } } as const;
 const ORG_ADMIN = 'deployment-tables-org-admin@verify.test';
+const MEMBER = 'deployment-tables-member@verify.test';
 const PASSWORD = 'Deploy-Tables-26571';
 const TABLES = [
   'sys_job', 'sys_job_queue', 'sys_job_run', 'sys_migration', 'sys_migration_journal', 'sys_flow_dispatch', 'sys_presence',
@@ -37,6 +42,8 @@ describe('deployment-level tables are the platform administrator\'s alone', () =
   let stack: VerifyStack;
   let admin: string;
   let orgAdmin: string;
+  let member: string;
+  let gated: string[];
 
   beforeAll(async () => {
     stack = await bootShowcase();
@@ -51,6 +58,10 @@ describe('deployment-level tables are the platform administrator\'s alone', () =
     await ql.update('sys_member', { id: membership.id, role: 'admin' }, SYS);
     // A fresh session reads the promoted role.
     orgAdmin = await stack.signIn(ORG_ADMIN, PASSWORD);
+    member = await stack.signUp(MEMBER, PASSWORD);
+    gated = ql.registry.getAllObjects()
+      .filter((object: any) => object.requiredPermissions && Object.keys(object.requiredPermissions).length > 0)
+      .map((object: any) => object.name);
   }, 120_000);
 
   afterAll(async () => {
@@ -81,4 +92,27 @@ describe('deployment-level tables are the platform administrator\'s alone', () =
     const body = await res.json();
     expect([res.status, codeOf(body)], JSON.stringify(body)).toEqual([400, 'INVALID_FIELD']);
   });
+
+  it('the permission map says readable exactly where the door serves the read, for a member, the org admin and the platform admin', async () => {
+    expect(gated, 'the sign-in methods and the seven tables declare a capability').toEqual(expect.arrayContaining(['sys_sso_provider', ...TABLES]));
+    for (const [who, token] of [['member', member], ['org admin', orgAdmin], ['platform admin', admin]] as const) {
+      const body = (await (await stack.apiAs(token, 'GET', '/auth/me/permissions')).json()) as any;
+      const objects = (body?.data ?? body).objects;
+      const disagree: string[] = [];
+      let entries = 0;
+      for (const name of gated) {
+        const entry = objects[name];
+        if (!entry) continue;
+        entries += 1;
+        const says = entry.allowRead === true || entry.viewAllRecords === true || entry.modifyAllRecords === true;
+        const { status } = await stack.apiAs(token, 'GET', `/data/${name}?limit=1`);
+        if (says ? status === 403 : status === 200) disagree.push(`${name}: map=${says} door=${status}`);
+      }
+      expect(entries, `${who}: the map carries gated objects`).toBeGreaterThan(0);
+      expect(disagree, who).toEqual([]);
+    }
+    // The reported case: a member's own permission set names the object.
+    const mine = (await (await stack.apiAs(member, 'GET', '/auth/me/permissions')).json()) as any;
+    expect((mine?.data ?? mine).objects.sys_sso_provider).toMatchObject({ allowRead: false });
+  }, 60_000);
 });
