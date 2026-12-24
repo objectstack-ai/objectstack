@@ -38,7 +38,7 @@
  * this module.
  */
 
-import { REFERENCE_VALUE_TYPES, referenceCarrierOf, referenceTargetOf } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
 import type { QueryAST, ServiceObject } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -46,6 +46,7 @@ import { withTransientRetry } from '@objectstack/core';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
 import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
 import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary-rule-reads.js';
+import { summaryRelationOf } from './summary-relation.js';
 import { conversionsPassed, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
@@ -437,43 +438,23 @@ export class SummariesAndExpansionFacet {
         // rather than thrown on — see the two comments below.
         const unreadableCarriers: string[] = [];
         if (!fkField) {
-          const child = this._registry.getObject(childObject) as any;
-          const cfields = child?.fields || {};
-          for (const [cfName, cdef] of Object.entries(cfields)) {
-            const cd: any = cdef;
-            if (cd?.type !== 'master_detail' && cd?.type !== 'lookup') continue;
-            // [#19082] The carrier is read through the ONE arbiter, the same
-            // one {@link ObjectQL.planCascadeAtomicity} and
-            // {@link ObjectQL.cascadeDeleteRelations} were routed through —
-            // but its refusal is CAUGHT here instead of propagated, for a
-            // reason those two seams do not have: this is a SCAN over every
-            // relation field on the child, looking for the one that points
-            // back. Letting the first unreadable carrier throw would hide a
-            // perfectly readable sibling that IS the foreign key, turning a
-            // roll-up that works today into a hard failure of every write.
-            // The three answers stay distinct:
-            //
-            //  - ABSENCE (`undefined` / `null` / `''`) is unchanged and still
-            //    silent — `referenceCarrierOf` answers `undefined` for all
-            //    three, this `continue` skips the field, and a field that
-            //    names no target is a legal thing to declare.
-            //  - A READABLE carrier compares exactly as `cd.reference ===
-            //    parent.name` compared it, so every roll-up that resolved
-            //    before resolves now.
-            //  - UNREADABILITY is recorded, and it is what the skip below
-            //    stops being silent about.
-            let carrier: string | undefined;
-            try {
-              carrier = referenceCarrierOf(cd, 'ObjectQL.buildSummaryIndex');
-            } catch {
-              unreadableCarriers.push(`${childObject}.${cfName}`);
-              continue;
-            }
-            if (carrier === parent.name) {
-              fkField = cfName;
-              break;
-            }
-          }
+          // [#44748] An authored link wins over the platform's own columns
+          // ({@link summaryRelationOf}).
+          //
+          // [#19082] The carrier is read through the ONE arbiter, the same
+          // one {@link ObjectQL.planCascadeAtomicity} and
+          // {@link ObjectQL.cascadeDeleteRelations} were routed through —
+          // but its refusal is CAUGHT here instead of propagated, for a
+          // reason those two seams do not have: this is a SCAN over every
+          // relation field on the child, looking for the one that points
+          // back. Letting the first unreadable carrier throw would hide a
+          // perfectly readable sibling that IS the foreign key, turning a
+          // roll-up that works today into a hard failure of every write.
+          // Unreadability is recorded, and it is what the skip below stops
+          // being silent about; a field that names no target is a legal thing
+          // to declare and stays silent.
+          fkField = summaryRelationOf(this._registry.getObject(childObject), parent.name,
+            (field) => unreadableCarriers.push(`${childObject}.${field}`));
         }
         if (!fkField) {
           // [#19082] The skip is unchanged; its SILENCE is what ends here.

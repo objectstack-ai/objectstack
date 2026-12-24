@@ -2664,6 +2664,7 @@ describe('[#44748] a roll-up onto an object the platform\'s own columns point at
     ['an authored owner_id', 'sys_user', { owner_id: lookup('sys_user', { label: 'Rep' }) }, { owner_id: 'ann' }, 'owner_id'],
     ['a lookup beside a relabelled created_by', 'sys_user', { created_by: lookup('sys_user', { label: 'Author' }), person: lookup('sys_user') }, { person: 'ann' }, 'person'],
     ['a lookup declared after a user field', 'sys_user', { reviewer: { type: 'user' }, person: lookup('sys_user') }, { reviewer: 'admin', person: 'ann' }, 'person'],
+    ['a user field beside one that holds several people', 'sys_user', { people: { type: 'user', multiple: true }, person: { type: 'user' } }, { people: ['admin'], person: 'ann' }, 'person'],
     ['the first of two lookups to Users', 'sys_user', { person: lookup('sys_user'), reviewer: lookup('sys_user') }, { person: 'ann', reviewer: 'admin' }, 'person'],
     ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_business_unit_id: 'admin' }, 'unit'],
     ['a lookup to organizations', 'sys_organization', { client: lookup('sys_organization') }, { client: 'ann', organization_id: 'admin' }, 'client'],

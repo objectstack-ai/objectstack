@@ -94,6 +94,7 @@ import {
   VALUE_DOMAIN_FIELD_TYPES,
 } from '@objectstack/spec/data';
 import { recordCurrencyFieldOf, recordCurrencyPathOf, type RecordCurrencyPath } from './validation/record-currency-code.js';
+import { summaryRelationOf } from './summary-relation.js';
 
 /**
  * [ADR-0144 D6, amended] The engine's own channel for a roll-up's aggregate:
@@ -325,18 +326,12 @@ function rawRollupOf(def: unknown): RawRollup | undefined {
 
 /**
  * The child relation a roll-up of `parent` reads through: its
- * `relationshipField`, else the child's first `master_detail` or `lookup`
- * field naming `parent` — the summary index's reading
- * (`ObjectQL.buildSummaryIndex`), so this door admits exactly the roll-up the
+ * `relationshipField`, else the field the summary index resolves
+ * ({@link summaryRelationOf}), so this door admits exactly the roll-up the
  * recompute then totals.
  */
 function rollupRelationOf(rollup: RawRollup, parent: string, childFields: Record<string, unknown>): string | undefined {
-  if (rollup.relationshipField !== undefined) return rollup.relationshipField;
-  for (const [name, def] of Object.entries(childFields)) {
-    const { type, reference } = (def ?? {}) as { type?: unknown; reference?: unknown };
-    if ((type === 'master_detail' || type === 'lookup') && reference === parent) return name;
-  }
-  return undefined;
+  return rollup.relationshipField ?? summaryRelationOf({ fields: childFields }, parent);
 }
 
 /**
