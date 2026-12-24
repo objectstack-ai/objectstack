@@ -13,7 +13,7 @@
 
 Views ship **inside a `defineView` container** — one per object, aggregating
 the default `list` and named `listViews`. The loader
-expands it into `<object>.<key>` view items for the view switcher.
+expands it into `<object>.<key>` view items.
 
 <!-- os:check -->
 ```typescript
@@ -40,8 +40,7 @@ data: { provider: 'object', object: 'support_case' }
 data: { provider: 'value', items: [...] }
 ```
 
-> `provider: 'object'` is an ObjectStack-managed object. A view never calls an API: an API read is a
-> page element's `dataSource` binding.
+> A view never calls an API: an API read is a page element's `dataSource` binding.
 
 ### Columns
 
@@ -50,9 +49,15 @@ columns: ['subject', 'status', 'priority', 'owner_id', 'due_date']
 columns: [
   { field: 'subject', link: true, width: 300 },
   { field: 'status', width: 120, align: 'center' },
-  { field: 'due_date', sortable: true, summary: 'min' },  // plain enum value
+  { field: 'due_date', sortable: true, summary: 'min' },
+  { field: 'account.industry' },
 ]
 ```
+
+A dotted column shows, read-only, one field of the record a single-valued `lookup` or
+`master_detail` points at: one hop, never a user's field or another reference. It takes no
+`sortable`, `summary` or `link`; `sort` and `rowColor` take no dotted name. Its package requires
+`engines: { protocol: '^19.1.0' }`: an older platform fails the list.
 
 ### Column Features
 
@@ -132,7 +137,7 @@ appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one en
   entry, rendered as a tab in the object's saved-view switcher.
 - **On an object list view (`*.view.ts` `list` / `listViews`), only
   `element: 'dropdown'` (value chips) is allowed — `tabs` is page-only**, a
-  parse error: the saved-view switcher owns the tab bar.
+  parse error.
 - **Omit `userFilters` when unsure: a clean toolbar.**
 - `userFilters: { element: 'dropdown' }` (no `fields`) is shorthand:
   the renderer fills the field list from the object's select/boolean fields.
@@ -154,8 +159,6 @@ const triage: ListView = {
 };
 ```
 
-**What the object allows**, resolved server-side:
-
 | The object … | The allowed set is |
 |:--|:--|
 | declares `searchableFields` | **that list, verbatim** — any stored field type |
@@ -163,13 +166,9 @@ const triage: ListView = {
 
 `searchable: false`, the default, removes nothing the type default scans.
 
-Modelling side: **objectstack-data → Search Fields**. Query side
-(`search.fields` over the API): **objectstack-query → Full-Text Search**.
+Modelling side: **objectstack-data → Search Fields**. Query side: **objectstack-query → Full-Text Search**.
 
 #### ⛔ One bad entry 400s EVERY search on that list
-
-The client sends this list verbatim as the `$searchFields` override and the
-ingress gate refuses any entry outside the allowed set before the engine runs.
 
 | What you write on the view | `os validate` | Toolbar search at runtime |
 |:--|:--|:--|
