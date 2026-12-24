@@ -14,11 +14,12 @@
  * `MePermissionsProvider`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { MePermissionsProvider } from '@object-ui/permissions';
 import { RecordContextProvider, SchemaRendererProvider } from '@object-ui/react';
 import { registerAllFields } from '@object-ui/fields';
+import { LineItemsPanel } from './LineItemsPanel';
 import { MasterDetailForm } from './MasterDetailForm';
 import {
   RecordBodyTableEditor,
@@ -106,6 +107,22 @@ async function throughForm(perms: any, mode: 'create' | 'edit') {
   return lineCreate(dataSource.batchTransaction.mock.calls[0][0]);
 }
 
+async function throughPanel(perms: any) {
+  const dataSource = makeDataSource();
+  const schema: any = { childObject: 'order_line', relationshipField: 'order', parentObject: 'order', parentId: 'o1', columns: COLUMNS };
+  const { container } = render(
+    <MePermissionsProvider initialPermissions={perms}>
+      <SchemaRendererProvider dataSource={dataSource}>
+        <LineItemsPanel schema={schema} />
+      </SchemaRendererProvider>
+    </MePermissionsProvider>,
+  );
+  await addLine(container);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /save/i })); });
+  await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+  return lineCreate(dataSource.batchTransaction.mock.calls[0][0]);
+}
+
 async function throughRecordPage(perms: any) {
   const dataSource = makeDataSource();
   let handle: BodyTableEditHandle | undefined;
@@ -132,13 +149,15 @@ async function throughRecordPage(perms: any) {
 describe.each([
   { surface: 'the master-detail create form', save: (p: any) => throughForm(p, 'create'), parent: { $ref: 0 } },
   { surface: 'the master-detail edit form', save: (p: any) => throughForm(p, 'edit'), parent: 'o1' },
+  // The panel starts a line on no defaults, so `grade` is empty there.
+  { surface: 'the line items block', save: throughPanel, parent: 'o1', grade: null },
   { surface: "the record page's line table", save: throughRecordPage, parent: 'o1' },
-])('$surface (objectstack#44719)', ({ save, parent }) => {
+])('$surface (objectstack#44719)', ({ save, parent, grade = 'std' }) => {
   it('a new line does not name the columns the person may not edit', async () => {
     expect(await save(SALES)).toEqual({ item: 'Desk', order: parent });
   });
 
   it('CONTROL: a person who may edit them sends the same line whole', async () => {
-    expect(await save(UNRESTRICTED)).toEqual({ item: 'Desk', discount: null, grade: 'std', order: parent });
+    expect(await save(UNRESTRICTED)).toEqual({ item: 'Desk', discount: null, grade, order: parent });
   });
 });

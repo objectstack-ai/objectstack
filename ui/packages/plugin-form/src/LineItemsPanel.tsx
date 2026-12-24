@@ -803,8 +803,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           relationshipField: schema.relationshipField,
           rows,
           original,
-          // Strip computed / read-only columns from each child row payload.
+          // Strip computed / read-only columns from each child row payload,
+          // and the fields this person may not write (objectstack#44719).
           childSchema,
+          perms,
         },
       ]);
       if (ops.length) {
@@ -834,7 +836,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc]);
+  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
 
   // objectui#12082 — adding and removing a line are rows of the
   // affordance-to-grant map (`resolveAffordance` in `@object-ui/core`), asked
