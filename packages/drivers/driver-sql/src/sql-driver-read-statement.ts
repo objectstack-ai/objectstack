@@ -7,7 +7,7 @@
  *
  * `explain` used to build its own. A plan is only worth reading when it is the
  * plan of the statement `find` runs, and the copy fell behind each time the
- * original changed: the tenant predicate (#6577), `limit: 0` (#6792), the
+ * original changed: the tenant predicate (#6792), `limit: 0` (#6577), the
  * remote columns (#42785), and at last the whole ORDER BY (the tie-breaker a
  * page is given, and the presented millisecond of #42844).
  *
@@ -47,8 +47,8 @@ import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-opti
  * refuses the same request before it reaches a driver; this is the answer a
  * direct caller gets.
  */
-function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: DriverOptions): Knex.QueryBuilder {
-  if (options?.lockRows !== true) return builder;
+function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: DriverOptions, forPlan = false): Knex.QueryBuilder {
+  if (options?.lockRows !== true || forPlan) return builder;
   if (!options.transaction) {
     const err = new Error(
       `Cannot lock the rows of "${object}" outside a transaction: a row lock is held until the transaction ` +
@@ -79,8 +79,12 @@ export interface ReadStatement {
 /**
  * Read what the filter and the order need from a catalog, then build the
  * statement of `query` over `object`. `singleRowLookup`: see `CrudFacet.findRows`.
+ *
+ * `forPlan`: the statement `explain` asks a plan for. It is `find`'s statement
+ * whole, the order `lockRows` asks for included, without the row lock itself
+ * (`QueryPlanFacet.analyzeQuery` says why), so it needs no transaction.
  */
-export async function readStatement(this: ReadStatementHost, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<ReadStatement> {
+export async function readStatement(this: ReadStatementHost, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false, forPlan = false): Promise<ReadStatement> {
   // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
   // the remote catalog before a comparand or a written value is bound.
   if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
@@ -136,7 +140,7 @@ export async function readStatement(this: ReadStatementHost, object: string, que
     if (withOrderBy && instantColumns.size > 0) {
       // [#42844] Carries its own pagination: `sql-driver-instant-order.ts`.
       const wholeRead = latestPer !== undefined || options?.lockRows === true;
-      return lockRowsIfAsked(orderAtPresentedInstant(this.knex, b, orderColumns, instantColumns, query, wholeRead, options), object, options);
+      return lockRowsIfAsked(orderAtPresentedInstant(this.knex, b, orderColumns, instantColumns, query, wholeRead, options), object, options, forPlan);
     }
     if (withOrderBy) {
       for (const { column, codes, direction } of orderColumns) {
@@ -157,12 +161,12 @@ export async function readStatement(this: ReadStatementHost, object: string, que
       if (window.offset !== null) b.offset(window.offset);
       const rows = window.top ?? window.fetch;
       if (rows !== null) b.limit(rows);
-      return lockRowsIfAsked(b, object, options);
+      return lockRowsIfAsked(b, object, options, forPlan);
     }
     if (query.offset !== undefined) b.offset(query.offset);
     if (query.limit !== undefined) b.limit(query.limit);
 
-    return lockRowsIfAsked(b, object, options);
+    return lockRowsIfAsked(b, object, options, forPlan);
   };
 
   const builder = buildBase();
