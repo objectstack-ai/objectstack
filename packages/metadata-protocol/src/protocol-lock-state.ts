@@ -225,9 +225,10 @@ export function declinesStoredRow(
     }
     if (typeof name !== 'string' || name === '') return false;
     if (this.isDeclaredCodeDatasource(type, name)) return true;
-    if (!this.isUnservedSealedOverlay(type, name)) return false;
+    const environmentActionHeld = packageHoldsEnvironmentActionKey(this, type, name, row);
+    if (!this.isUnservedSealedOverlay(type, name)) return environmentActionHeld === true;
     if (ownPackageItem()) return false;
-    if (isEnvironmentActionOnOwnKey(this, type, name, row)) return false;
+    if (environmentActionHeld === false) return false;
     // [#29613, ADR-0146 D8 item 2] …except, for a page, app, dataset, doc,
     // book or [#30062] mapping, the shipping package's declared override: judged as the flow's
     // above, on the row's own `package_id` and body, against the package
@@ -253,26 +254,32 @@ export function declinesStoredRow(
 }
 
 /**
- * [ADR-0150 D4, ruling 6902014292] Is `row` the environment's OWN action: bound
- * to no package, on an object where no package ships an action of its name? An
- * action on no object is its own key. Such a row is an item beside the
- * package's, not a customization of it, so the reads serve it. On the package's
- * own object it stays declined, and so does a question asked by name alone.
+ * [ADR-0150 D4, ruling 6902014292] For `row` a stored action bound to no
+ * package: does a package ship an action of its name on its key? The key is the
+ * object, and an action on no object is its own key; a package ships an action
+ * as an item, or inside its own object's `actions`. Where one does, the row is
+ * that package's leftover and stays declined; elsewhere it is the environment's
+ * own item beside the package's, and the reads serve it. `undefined` for any
+ * other row, and for a question asked by name alone.
  */
-function isEnvironmentActionOnOwnKey(
+function packageHoldsEnvironmentActionKey(
     host: Pick<LockStateHost, 'shippedArtifactsOf'>,
-    type: string, name: string, row: ServedOverrideRow | undefined): boolean {
-    if (canonicalMetaType(type) !== 'action' || row === undefined || row === null) return false;
-    if (boundPackageOf(row.package_id) !== undefined) return false;
+    type: string, name: string, row: ServedOverrideRow | undefined): boolean | undefined {
+    if (canonicalMetaType(type) !== 'action' || row === undefined || row === null) return undefined;
+    if (boundPackageOf(row.package_id) !== undefined) return undefined;
     let body: unknown;
     try {
         body = storedRowDocument(row);
     } catch {
-        return false;
+        return undefined;
     }
-    if (body === null || typeof body !== 'object' || Array.isArray(body)) return false;
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return undefined;
     const object = boundObjectOf(body);
-    return host.shippedArtifactsOf(type, name).every((artifact) => boundObjectOf(artifact) !== object);
+    if (host.shippedArtifactsOf(type, name).some((artifact) => boundObjectOf(artifact) === object)) return true;
+    return object !== undefined && host.shippedArtifactsOf('object', object).some((artifact) => {
+        const actions = (artifact as { actions?: unknown }).actions;
+        return Array.isArray(actions) && actions.some((action) => (action as { name?: unknown } | null)?.name === name);
+    });
 }
 
 /** The body of `ObjectStackProtocolImplementation#isUnservedSealedOverlay`; the method's docblock there is its contract. */

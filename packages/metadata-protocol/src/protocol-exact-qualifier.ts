@@ -535,8 +535,8 @@ export function exactQualifierItem(
  * layer. Only the five overlay types' package-less rows are a holder's
  * customization, judged by {@link packageLessRowOwners} (D4).
  *
- * A package-less action row is judged by its name alone: on another object it
- * is the environment's own item, which is not the holder's either.
+ * A package-less action row is judged by its name alone too: on another object
+ * it is the environment's own item, which is not the holder's either.
  */
 export function declinesPackageLessRowAt(
     host: Pick<ProtocolHost, 'declinesStoredRow'>,
@@ -545,7 +545,8 @@ export function declinesPackageLessRowAt(
     row?: ServedOverrideRow,
 ): boolean {
     return isPackageScopedType(type) && type !== 'flow'
-        && host.declinesStoredRow(type, name, type === 'action' && isPackageLessRow(row) ? undefined : row);
+        && (host.declinesStoredRow(type, name, row)
+            || (type === 'action' && isPackageLessRow(row) && host.declinesStoredRow(type, name)));
 }
 
 /** Is `row` a stored row bound to no package (its `package_id` column empty)? */
