@@ -3632,6 +3632,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.skip.freePlan': 'the free plan does not run agents in the background',
   'engine.agentRun.skip.noSeat': 'the AI service account has no seat',
   'engine.agentRun.skip.budgetExhausted': 'the AI budget is used up',
+  'engine.agentRun.skip.agentCreditLimit': 'this agent reached its monthly credit limit',
   'engine.agentRun.skip.agentRunCap': 'this agent reached its limit of background runs for now',
   'engine.agentRun.skip.webSearchUnavailable': 'this agent uses web search, which is not available for this run',
   'engine.agentRun.skip.checkUnavailable': 'a check before the run could not be read, so nothing ran',
