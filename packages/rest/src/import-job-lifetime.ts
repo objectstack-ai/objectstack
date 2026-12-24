@@ -205,6 +205,16 @@ export function versionOf(row: ImportJobRow): string {
     return new Date(instantOf(row.updated_at)).toISOString();
 }
 
+/**
+ * `data` as it may be written over `row`: a cancel that is stored stands, so a
+ * write that would set another status leaves the status and its reason out.
+ */
+export function keepingCancel(row: ImportJobRow, data: ImportJobRow): ImportJobRow {
+    if (String(row.status) !== 'cancelled' || data.status === undefined) return data;
+    const { status: _status, error: _error, error_code: _code, ...rest } = data;
+    return rest;
+}
+
 /** The calls {@link settleImportJob} makes, bound by the route to its protocol and caller. */
 export interface ImportJobStore {
     /** Write the job row as the system, refused when its version is no longer `expectedVersion`. */
@@ -256,11 +266,12 @@ export class ImportJobWriter {
 
     /**
      * @param write writes the job row and answers whether it was stored; it
-     *   reports its own failure and never throws
+     *   reports its own failure and never throws. `again`: the same data was
+     *   tried before, and somebody else may have written the row since
      * @param captureUndo whether this job keeps an undo log
      */
     constructor(
-        private readonly write: (data: ImportJobRow) => Promise<boolean>,
+        private readonly write: (data: ImportJobRow, again: boolean) => Promise<boolean>,
         private readonly captureUndo: boolean,
     ) {}
 
@@ -289,8 +300,10 @@ export class ImportJobWriter {
      */
     patch(data: ImportJobRow): Promise<boolean> {
         return this.enqueue(async () => {
+            let again = false;
             for (let wait = IMPORT_JOB_RETRY_MS; !this.lost; wait = Math.min(2 * wait, IMPORT_JOB_HEARTBEAT_MS)) {
-                if (await this.store(data)) return true;
+                if (await this.store(data, again)) return true;
+                again = true;
                 await new Promise<void>((resolve) => { setTimeout(resolve, wait).unref?.(); });
             }
             return false;
@@ -308,10 +321,10 @@ export class ImportJobWriter {
         return this.queue;
     }
 
-    private async store(data: ImportJobRow): Promise<boolean> {
+    private async store(data: ImportJobRow, again = false): Promise<boolean> {
         // The lease runs from before the write, so a slow one never lengthens it.
         const from = performance.now();
-        const stored = await this.write({ ...data, ...this.storedUndoLog() });
+        const stored = await this.write({ ...data, ...this.storedUndoLog() }, again);
         if (stored) this.storedAt = from;
         return stored;
     }

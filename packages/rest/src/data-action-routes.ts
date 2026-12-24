@@ -71,7 +71,7 @@ import {
 import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
 import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
 import {
-    ImportJobWatch, ImportJobWriter, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_PROGRESS_EVERY,
+    ImportJobWatch, ImportJobWriter, keepingCancel, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_PROGRESS_EVERY,
     interruptedEnding, isUndoStarted, pendingUndoIds, settleImportJob, unrecordedRows, versionOf,
 } from './import-job-lifetime.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
@@ -894,8 +894,16 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Background worker. Fire-and-forget: it owns its own error
                 // handling and persists terminal state to the job row.
-                const writeJob = async (data: Record<string, any>): Promise<boolean> => {
+                const writeJob = async (data: Record<string, any>, again: boolean): Promise<boolean> => {
                     try {
+                        // A status that is written again meets the row as it is now: a cancel
+                        // another server stored since the first try stands.
+                        if (again && data.status !== undefined) {
+                            const row = await loadImportJob(p, jobId, environmentId, context);
+                            if (!row) return false;
+                            await updateJobAt(p, jobId, keepingCancel(row, data), versionOf(row), environmentId, context);
+                            return true;
+                        }
                         // [ADR-0103] engine-owned
                         const jobPatchRequest: ServerScopedDataRequest<UpdateDataRequest> = { object: IMPORT_JOB_OBJECT, id: jobId, data, context: { ...(context as any), isSystem: true }, ...(environmentId ? { environmentId } : {}) };
                         await p.updateData(jobPatchRequest);
@@ -921,7 +929,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     try {
                         const row = await loadImportJob(p, jobId, environmentId, context);
                         if (!row || isUndoStarted(row)) return;
-                        await updateJobAt(p, jobId, { ...data, ...job.storedUndoLog() }, versionOf(row), environmentId, context);
+                        await updateJobAt(p, jobId, { ...keepingCancel(row, data), ...job.storedUndoLog() }, versionOf(row), environmentId, context);
                     } catch (err) {
                         logError('[REST] import job last write failed:', err);
                     }

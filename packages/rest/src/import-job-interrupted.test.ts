@@ -316,6 +316,29 @@ describe('an import cut off by a restart', () => {
 });
 
 describe('an import another server is still running', () => {
+  it.each([
+    ['its first', 'running', { created: 200, processed: 200 }],
+    ['its last', 'succeeded', { created: 400, processed: 400 }],
+  ])('⭐ keeps a cancel that another server stored while the worker was repeating %s write', async (_which, status, counts) => {
+    const runs = await serve();
+    const other = await serve();
+    let cancelled: Promise<any> | undefined;
+    const updateData = runs.protocol.updateData.bind(runs.protocol);
+    runs.protocol.updateData = async (request: any) => {
+      if (request.object === 'sys_import_job' && request.data.status === status && !cancelled) {
+        cancelled = other.cancel(request.id);
+        await cancelled;
+        throw new Error('connection reset');
+      }
+      return updateData(request);
+    };
+    const jobId = await runs.start({ format: 'json', rows: newRows(400) });
+    await until('the end of the job', async () => !!(await other.progress(jobId)).completedAt);
+    expect((await cancelled)._json).toMatchObject({ success: true });
+    expect(await other.progress(jobId)).toMatchObject({ status: 'cancelled', undoable: true, ...counts });
+    expect(await runs.tasks()).toHaveLength(counts.created);
+  });
+
   it('is not ended, however long one of its writes takes', async () => {
     const stop = goesSilent('bulkCreate', 2, true);
     const runs = await serve(stop.decorate);
