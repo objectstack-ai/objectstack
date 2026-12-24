@@ -234,9 +234,10 @@ this record keeps.
 >
 > That sentence keeps its meaning in both places: the restore reads who deleted the entry, not who owned the row, and
 > D2's refusals apply to it unchanged. A delete admitted by `allowDeleteOwn` always leaves an entry: where
-> the bin would not keep the row, that bit admits nothing. "This record adds no permission beyond that" in
-> [D7](#d7--what-this-record-fixes-that-the-ruling-left-open) stays true of this record: the new key is
-> ADR-0090's.
+> the bin would not keep the row, that bit admits nothing. The detail lines that go with the record are in
+> that same entry and come back with it, as D1 and D2 say of a cascade. "This record adds no permission
+> beyond that" in [D7](#d7--what-this-record-fixes-that-the-ruling-left-open) stays true of this record: the
+> new key is ADR-0090's.
 >
 > In v1 the member's restore is the Undo the delete offers: the restore door takes the entry's id, which
 > the delete answers. Listing entries stays with the bin-admin grant (`manageRecycleBin`), and the
