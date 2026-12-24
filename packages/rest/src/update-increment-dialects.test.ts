@@ -103,10 +103,15 @@ describe('[#44246] by-id update `increment` inside a transaction of another data
         };
         await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1 } } } as never))
           .rejects.toMatchObject({ code: 'CONCURRENT_UPDATE', status: 409 });
+      });
+      // Undone: the increment's own number is the last one written, and it stays.
+      await expect(engine.transaction(async (context: any) => {
+        delete (second as { incrementById?: unknown }).incrementById;
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1 } } } as never)).resolves.toMatchObject({ hits: 4 });
         throw new Error('undo');
-      }).catch((e: Error) => { if (e.message !== 'undo') throw e; });
+      })).rejects.toThrow('undo');
       expect(Number((await engine.findOne(ITEM, { where: { id: 'i1' } } as never) as any).qty)).toBe(10);
-      expect(Number((await engine.findOne(LOG, { where: { id: 'l1' } } as never) as any).hits), 'written outside the transaction, so it stays').toBe(3);
+      expect(Number((await engine.findOne(LOG, { where: { id: 'l1' } } as never) as any).hits), 'written outside the transaction, so it stays').toBe(4);
     } finally {
       await engine.destroy().catch(() => {});
     }

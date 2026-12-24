@@ -68,7 +68,7 @@ import {
   applyListStateParams,
   LIST_FILTER_PARAM,
   type ListStatePatch,
-  type ListUrlFieldGate,
+  listFieldGate,
   type ListUrlState,
 } from './userFilterUrlState.js';
 import {
@@ -442,9 +442,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     if (reset) {
       listSeedRef.current = { key: listSeedKey, state: {}, reset: true };
     } else {
-      const acceptField: ListUrlFieldGate = (field: string) =>
-        !!objectDef.fields?.[field]
-        && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
+      const acceptField = listFieldGate(objectDef, perms);
       const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
       const carried = addressPanelFilterConditionCount(searchParams);
       const refusedPanelFilter = carried > 0 && (state.filters?.conditions.length ?? 0) < carried;
