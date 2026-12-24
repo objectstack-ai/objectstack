@@ -216,7 +216,7 @@ async function openList(): Promise<HTMLElement> {
   const button = await screen.findByTestId('new');
   button.focus();
   server.holdRegistry = true;
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   return button;
 }
 
