@@ -38,6 +38,5 @@ Cut where the other home is a reference file of the skill:
 - First check 3 said that each type's Zod source is in `node_modules/@objectstack/spec/src/`. `references/_index.md`, which the check links, says where the sources are and gives the path of each.
 - The `connector_action` row said that `connectorConfig.input` is judged against the action's `inputSchema` only at dispatch. The `connector_action` row of `references/examples-flows.md` and "Holds on every recipe" in `references/integration-recipes.md` both say it, with what the judgement reads.
 - The `notify` section called `sourceObject` and `sourceId` a pair. `references/examples-flows.md` § `notify` — the rest says that one without the other is dropped.
-- "Integrations are declared, not coded" named the packaged spec and `auth.credentialRef`. `references/integration-recipes.md` shows each in its recipes. The three `provider` values stay in the section.
 
 Nothing an author can write changes.

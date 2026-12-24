@@ -103,12 +103,12 @@ A human sign-off is a `type: 'approval'` node.
   `org:members`).
 - `title` is inline XOR `template`. With no `sourceObject` + `sourceId` and no
   `actionUrl` the notice links to the trigger record.
-- `dedupKey` — optional text slot: one send per key in this organization, flow
-  and step while the key's notification is kept (90 days by default); after
-  that the key sends again. Until then a flow that runs again on the same
-  record (a second save, an hourly schedule) needs no "already sent" field.
-  Key on the record's id and what makes a notice new (a date, a status). A
-  repeat skips the step on every channel, with a step warning.
+- `dedupKey` — optional text slot: while the key's notification is kept
+  (90 days by default), one send per key in this organization, flow and step,
+  so a flow that runs again on the same record (a second save, an hourly
+  schedule) needs no "already sent" field. Key on the record's id and what
+  makes a notice new (a date, a status). A repeat skips the step on every
+  channel, with a step warning.
 
 An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mail
 `template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated once per run, before
@@ -190,4 +190,5 @@ An approval for the same people is an `approval` node with
 ## Integrations are declared, not coded
 
 A vendor system reachable over HTTP is a `connectors:` entry inside the app
-(`provider: 'openapi' | 'mcp' | 'rest'`). Never a plugin.
+(`provider: 'openapi' | 'mcp' | 'rest'`, a packaged spec,
+`auth.credentialRef`). Never a plugin.
