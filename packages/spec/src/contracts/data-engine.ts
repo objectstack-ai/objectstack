@@ -692,8 +692,11 @@ export interface IDataEngine {
    * that was read unlike the row does (`07` for 7, upper case for a stored
    * lower case): all of it, or, where a row is named twice, the part between two
    * such repeats. Two spellings of one `id` are not put in order when neither
-   * entry met its conditions at that read: the second may then miss what the
-   * first wrote, and is in `unchanged`. Pass each `id` as it was read.
+   * entry met its conditions at that read. If a hook then makes the first
+   * one's hold, the second is read before the first has written. It is left in
+   * `unchanged`, or, where its own conditions hold before and after that write,
+   * it is written, and its before hooks were handed the earlier row. Pass each
+   * `id` as it was read.
    *
    * In-process only: no route takes it from a wire body. Optional, because an
    * `IDataEngine` that is not the platform's engine may not have it.

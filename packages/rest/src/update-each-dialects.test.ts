@@ -516,22 +516,6 @@ for (const cell of CELLS) {
         expect(await run([{ where: { id: '7', qty: 19 }, data: { qty: 20 } }, { where: { id: '07', qty: 20 }, data: { qty: 21 } }]))
           .toEqual({ changed: 2, unchanged: [] });
         expect(await stored()).toEqual([16, 21, 2]);
-        // Neither holds at the read, so nothing says that they name one row. A hook then makes the first hold.
-        // The second is judged before the first has written: the documented limit, where one spelling is put in order.
-        await engine.update(COUNTER, { qty: 0 }, { where: { id: 7 }, context: system } as never);
-        let opened = false;
-        engine.registerHook('beforeUpdate', async () => {
-          if (opened) return;
-          opened = true;
-          await engine.update(COUNTER, { qty: 1 }, { where: { id: 7 }, context: system } as never);
-        }, { object: COUNTER } as never);
-        const late = (second: string) => [{ where: { id: '6' }, data: { qty: 16 } }, { where: { id: '7', qty: 1 }, data: { qty: 2 } }, { where: { id: second, qty: 2 }, data: { qty: 21 } }];
-        expect(await run(late('07'))).toEqual({ changed: 2, unchanged: [2] });
-        expect(await stored()).toEqual([16, 2, 2]);
-        await engine.update(COUNTER, { qty: 0 }, { where: { id: 7 }, context: system } as never);
-        opened = false;
-        expect(await run(late('7'))).toEqual({ changed: 3, unchanged: [] });
-        expect(await stored()).toEqual([16, 21, 2]);
         // The same in a list longer than one read, whichever read the row is in.
         const rest = Array.from({ length: 1100 }, (_, i) => ({ id: 1000 + i, qty: 5 }));
         await engine.insert(COUNTER, rest as never, { context: system } as never);
@@ -542,6 +526,44 @@ for (const cell of CELLS) {
           .toEqual({ changed: 1101, unchanged: [0] });
         expect((await stored()).slice(0, 4)).toEqual([16, 24, 2, 7]);
       }, 60_000);
+
+      it('two spellings of one id, neither met at the read: the documented limit, where one spelling is put in order', async () => {
+        await engine.delete(COUNTER, { where: { id: { $ne: 0 } }, multi: true, context: system } as never);
+        await engine.insert(COUNTER, [6, 7].map((id) => ({ id, qty: 0 })) as never, { context: system } as never);
+        // The hook of the first entry makes the condition of the second one hold. `handed`: what the hooks of row 7 were given.
+        let opened = true;
+        let handed: number[] = [];
+        engine.registerHook('beforeUpdate', async (ctx: any) => {
+          if (opened) {
+            if (String(ctx.previous.id) === '7') handed.push(Number(ctx.previous.qty));
+            return;
+          }
+          opened = true;
+          await engine.update(COUNTER, { qty: 1 }, { where: { id: 7 }, context: system } as never);
+          handed = [];
+        }, { object: COUNTER, packageId: 'spelling' } as never);
+        const run = async (id: string, condition: unknown) => {
+          await engine.update(COUNTER, { qty: 0 }, { where: { id: 7 }, context: system } as never);
+          [opened, handed] = [false, []];
+          const answer = await engine.updateEach(COUNTER, [
+            { where: { id: '6' }, data: { qty: 16 } },
+            { where: { id: '7', qty: 1 }, data: { qty: 2 } },
+            { where: { id, qty: condition }, data: { qty: 21 } },
+          ] as never, { context: system } as never);
+          const [, seven] = (await all(COUNTER)) as Array<Record<string, unknown>>;
+          return { ...answer, handed, stored: Number(seven!.qty) };
+        };
+        try {
+          // The second needs what the first writes: it is left unchanged.
+          expect(await run('07', 2)).toEqual({ changed: 2, unchanged: [2], handed: [1], stored: 2 });
+          expect(await run('7', 2)).toEqual({ changed: 3, unchanged: [], handed: [1, 2], stored: 21 });
+          // The second holds either way: it is written, after hooks that were handed the row as it was before the first wrote.
+          expect(await run('07', { $gte: 1 })).toEqual({ changed: 3, unchanged: [], handed: [1, 1], stored: 21 });
+          expect(await run('7', { $gte: 1 })).toEqual({ changed: 3, unchanged: [], handed: [1, 2], stored: 21 });
+        } finally {
+          engine.unregisterHooksByPackage('spelling');
+        }
+      });
 
       it.skipIf(cell.id === 'sqlite')('a row another connection inserts while a long list is read is judged on the condition of its own entry', async () => {
         await engine.delete(COUNTER, { where: { id: { $ne: 0 } }, multi: true, context: system } as never);

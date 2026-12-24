@@ -40,8 +40,9 @@
  * was read for it, that part of the list, up to the next repeated id, runs one
  * by one. No hook of it has run by then. Two spellings of a row that neither
  * entry got are not noticed: if a hook then makes the first one's condition
- * hold, the second may be judged before the first has written, and is left
- * unchanged.
+ * hold, the second is read before the first has written. It is left unchanged,
+ * or, where its own condition holds before and after that write, it is written,
+ * and its before hooks were handed the earlier row.
  *
  * ## A hook that writes a row of the list
  *
