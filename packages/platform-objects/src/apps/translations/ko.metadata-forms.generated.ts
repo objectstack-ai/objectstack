@@ -2039,6 +2039,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "widgets.description": {
         label: "설명"
       },
+      "widgets.emptyState": {
+        label: "빈 상태",
+        helpText: "목록이나 차트에 행이 없을 때 표시하는 내용으로, 제목, 메시지, 아이콘, 링크 하나입니다. 비워 두면 표준 문구를 표시합니다. 숫자 하나를 표시하는 위젯에는 사용할 수 없습니다."
+      },
       "widgets.type": {
         label: "시각화 유형"
       },

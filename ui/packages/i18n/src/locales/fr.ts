@@ -1875,13 +1875,14 @@ const fr = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Pas encore de données",
-      message: "Ce widget s'est chargé correctement, mais la requête n'a encore renvoyé aucun enregistrement.",
+      title: "Rien à afficher",
+      message: "Il n'y a rien ici pour le moment.",
       sourceLabel: "Source de données :",
     },
     loading: "Chargement…",

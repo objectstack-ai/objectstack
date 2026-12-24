@@ -2039,6 +2039,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "widgets.description": {
         label: "Widget-Beschreibung"
       },
+      "widgets.emptyState": {
+        label: "Leerer Zustand",
+        helpText: "Was eine Liste oder ein Diagramm ohne Zeilen anzeigt: eine Überschrift, eine Meldung, ein Symbol und ein Link. Leer lassen für den Standardtext. Ein Widget, das eine einzelne Zahl zeigt, nimmt ihn nicht an."
+      },
       "widgets.type": {
         label: "Visualisierungstyp"
       },

@@ -76,6 +76,7 @@ import {
   checkDashboardWidgetStageOrder,
   checkDashboardWidgetMetricMeasureArity,
   checkDashboardWidgetChartMeasureArity,
+  checkDashboardWidgetEmptyState,
 } from './dashboard.zod';
 import * as ui from './index';
 
@@ -498,6 +499,36 @@ const metricMeasureArityFixtures: Fixture[] = [
  */
 const DIMLESS_WIDGET = { id: 'stage_widget', dataset: 'contracts' } as const;
 
+/** `emptyState` is refused where the widget always draws a number. */
+const EMPTY_STATE = { title: 'Nothing has to be counted again' };
+const emptyStateFixtures: Fixture[] = [
+  ...(['metric', 'kpi', 'gauge', 'solid-gauge', 'bullet'] as const).map((type) => ({
+    label: `an \`emptyState\` on a \`${type}\`, dimension or not`,
+    value: { ...DIMLESS_WIDGET, type, dimensions: ['status'], values: ['count'], emptyState: EMPTY_STATE },
+    refusesAt: ['emptyState'],
+  })),
+  {
+    label: 'an `emptyState` on a dimensionless `table`: one row of totals',
+    value: { ...DIMLESS_WIDGET, type: 'table', values: ['count'], emptyState: EMPTY_STATE },
+    refusesAt: ['emptyState'],
+  },
+  {
+    label: 'an `emptyState` on a `bar` whose `dimensions` is an EMPTY array',
+    value: { ...DIMLESS_WIDGET, type: 'bar', dimensions: [], values: ['count'], emptyState: EMPTY_STATE },
+    refusesAt: ['emptyState'],
+  },
+  {
+    label: 'an `emptyState` on a `table` WITH a dimension',
+    value: { ...DIMLESS_WIDGET, type: 'table', dimensions: ['status'], values: ['count'], emptyState: EMPTY_STATE },
+    refusesAt: [],
+  },
+  {
+    label: 'a `metric` that declares none',
+    value: { ...DIMLESS_WIDGET, type: 'metric', values: ['count'] },
+    refusesAt: [],
+  },
+];
+
 const chartMeasureArityFixtures: Fixture[] = [
   ...(['pie', 'donut', 'funnel', 'scatter', 'radar', 'treemap', 'sankey'] as const).map((type) => ({
     label: `two measures on a dimensionless \`${type}\``,
@@ -621,6 +652,7 @@ const MIRRORED: MirroredSchema[] = [
         check: checkDashboardWidgetChartMeasureArity,
         fixtures: chartMeasureArityFixtures,
       },
+      { name: 'checkDashboardWidgetEmptyState', check: checkDashboardWidgetEmptyState, fixtures: emptyStateFixtures },
     ],
     cleanFixtures: [{ ...WIDGET, type: 'horizontal-bar' }],
   },
@@ -790,10 +822,11 @@ describe('each schema attaches its export BY IDENTIFIER — no inline copy', () 
 // ---------------------------------------------------------------------------
 
 describe('`./index` (the `@objectstack/spec/ui` surface) exports the same function objects', () => {
-  // NOT the full export list: the three widget checks —
+  // NOT the full export list: the four widget checks —
   // `checkDashboardWidgetStageOrder`,
-  // `checkDashboardWidgetMetricMeasureArity` and
-  // `checkDashboardWidgetChartMeasureArity` — are catalogued in `MIRRORED`
+  // `checkDashboardWidgetMetricMeasureArity`,
+  // `checkDashboardWidgetChartMeasureArity` and
+  // `checkDashboardWidgetEmptyState` — are catalogued in `MIRRORED`
   // above (legs 1-2) and carry their own legs 3-4 — barrel identity and
   // attached-by-identifier — beside the schema they guard, in
   // `dashboard.test.ts`. Read this `it.each` as the rows that live here, not as

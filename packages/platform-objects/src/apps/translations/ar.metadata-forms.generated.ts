@@ -2039,6 +2039,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "widgets.description": {
         label: "الوصف"
       },
+      "widgets.emptyState": {
+        label: "الحالة الفارغة",
+        helpText: "ما تقوله قائمة أو مخطط عند عدم وجود صفوف: عنوان، ورسالة، وأيقونة، ورابط واحد. اتركها فارغة لاستخدام النص القياسي. الأداة التي تعرض رقمًا واحدًا لا تقبلها."
+      },
       "widgets.type": {
         label: "نوع التصور"
       },

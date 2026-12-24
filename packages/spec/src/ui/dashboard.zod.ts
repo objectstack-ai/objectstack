@@ -26,6 +26,7 @@ import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 // tombstone of its own, removed in the same 17.0.0 — #6756.) See the
 // tombstone below.
 import { I18nLabelSchema } from './i18n.zod';
+import { EmptyStateSchema } from './view.zod';
 // `ResponsiveConfigSchema` is no longer imported here: `widgets[].responsive`
 // was retired (#4876). At the time the shape survived on
 // `page.components[].responsive`; #11027 then measured THAT carrier dead too
@@ -981,6 +982,51 @@ export function checkDashboardWidgetChartMeasureArity(
 }
 
 /**
+ * A widget declares an `emptyState` only where its result can have no rows.
+ *
+ * Two widgets always draw a number. A metric-family type reads no records as
+ * `0`, which is a value and not an empty state. A widget of any type with no
+ * `dimensions` asks for one row of totals, and the query answers that row over
+ * no records too. A text declared there would parse and never be shown, the
+ * declared ≠ delivered shape ADR-0049 ends, so it is refused at the key.
+ *
+ * Attached by identifier and exported like the three checks above, for the
+ * mirror that rebuilds this object from its `.shape`; `?? WIDGET_TYPE_DEFAULT`
+ * is there for a mirror whose `type` carries no default. A `type` the spec does
+ * not declare (a mirror's own `list` / `custom`) is not this check's to judge.
+ */
+export function checkDashboardWidgetEmptyState(
+  widget: { id?: unknown; type?: unknown; dimensions?: unknown; emptyState?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (widget.emptyState === undefined) return;
+  const type = widget.type ?? WIDGET_TYPE_DEFAULT;
+  if (typeof type !== 'string' || !(ChartTypeSchema.options as readonly string[]).includes(type)) return;
+
+  const drawsOneNumber = (SINGLE_MEASURE_WIDGET_TYPES as readonly string[]).includes(type);
+  const hasDimension = Array.isArray(widget.dimensions) && widget.dimensions.length > 0;
+  if (!drawsOneNumber && hasDimension) return;
+
+  const widgetName = typeof widget.id === 'string' && widget.id.length > 0
+    ? '`' + widget.id + '`'
+    : 'this widget';
+  ctx.addIssue({
+    code: 'custom',
+    path: ['emptyState'],
+    message:
+      'Widget ' + widgetName + ' declares `emptyState`, and it is never without a result: '
+      + (drawsOneNumber
+        ? "`type: '" + type + "'` draws one number, and that number is 0 when there are no records"
+        : 'with no `dimensions` its query always answers one row of totals')
+      + ', so the text would never be shown. Delete `emptyState`, or show the records as a list or a chart: '
+      + "a `type` such as `'table'` or `'bar'` with at least one entry in `dimensions`."
+      + (type === WIDGET_TYPE_DEFAULT
+        ? ' (`' + WIDGET_TYPE_DEFAULT + '` is also what a widget that declares no `type` resolves to.)'
+        : ''),
+  });
+}
+
+/**
  * The prescription each structural `chartConfig` key carries on a dashboard
  * widget. One builder rather than four literals, because all four refusals say
  * the same thing and differ only in the key and in where the intent belongs —
@@ -1128,6 +1174,23 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
 
   /** Widget Description (displayed below the title) */
   description: I18nLabelSchema.optional().describe('Widget description text below the header').meta({ title: 'Description' }),
+
+  /**
+   * What the widget says in place of its rows when its query answers none: the
+   * list view's own {@link EmptyStateSchema}, BY REFERENCE. It is for the widget
+   * where empty is the good answer ("Nothing has to be counted again"), which
+   * only the app knows; a widget that declares none shows the platform's
+   * default words. A failed query shows its error, never this text. Refused
+   * where the widget always draws a number: {@link checkDashboardWidgetEmptyState}.
+   */
+  emptyState: EmptyStateSchema.optional()
+    .describe(
+      'What the widget shows in place of its rows when there are none: `{ title, message, icon, link }`, the list '
+      + 'view\'s own empty-state shape. For a list where empty is the good answer, such as overdue tasks. With none '
+      + 'declared, the widget shows the platform\'s default text. Refused on a widget that always draws a number: a '
+      + 'metric-family `type`, or no `dimensions`.',
+    )
+    .meta({ title: 'Empty State' }),
   
   /** Visualization Type */
   type: ChartTypeSchema.default(WIDGET_TYPE_DEFAULT).describe('Visualization type').meta({ title: 'Visualization Type' }),
@@ -1443,7 +1506,9 @@ export const DashboardWidgetSchema = lazySchema(() => strictObject({
   // `sankey`) takes one whatever its dimension. Three siblings decide it
   // (`dimensions`, `values`, `type`), so it too runs at the object, attached by
   // identifier.
-  .superRefine(checkDashboardWidgetChartMeasureArity));
+  .superRefine(checkDashboardWidgetChartMeasureArity)
+  // A widget that always draws a number is never empty, so it takes no text for it.
+  .superRefine(checkDashboardWidgetEmptyState));
 
 /**
  * Dashboard date-range presets — the named windows a dashboard date filter may

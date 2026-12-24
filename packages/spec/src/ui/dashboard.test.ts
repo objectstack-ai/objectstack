@@ -19,11 +19,13 @@ import {
   checkDashboardWidgetStageOrder,
   checkDashboardWidgetMetricMeasureArity,
   checkDashboardWidgetChartMeasureArity,
+  checkDashboardWidgetEmptyState,
   DASHBOARD_WIDGET_MULTI_MEASURE_TYPES,
 } from './dashboard.zod';
 import * as ui from './index';
 import { readFileSync } from 'node:fs';
 import { ChartTypeSchema } from './chart.zod';
+import { EmptyStateSchema } from './view.zod';
 import { dashboardForm } from './dashboard.metadata-form';
 
 /**
@@ -1553,5 +1555,67 @@ describe('DashboardWidgetSchema — a single-series type takes one measure WITH 
       .shape.values.description ?? '';
     expect(described).toContain('single-series');
     expect(described).toContain(FIVE.join('/'));
+  });
+});
+
+/**
+ * [#44680] A widget says what its empty result means: `emptyState`, the list
+ * view's own `EmptyStateSchema` by reference.
+ */
+describe('DashboardWidgetSchema — `emptyState`', () => {
+  const COUNT_AGAIN = {
+    ...WIDGET_BASE,
+    id: 'count_again',
+    type: 'table',
+    title: 'To Be Counted Again',
+    emptyState: {
+      title: 'Nothing has to be counted again',
+      message: { en: 'Every count agrees with the stock.', 'zh-CN': '每次盘点都与库存一致。' },
+      icon: 'circle-check',
+      link: { label: 'Counting history', url: '/apps/erp/counts' },
+    },
+  };
+  const issuesOf = (emptyState: unknown, over: Record<string, unknown> = {}) => {
+    const r = DashboardWidgetSchema.safeParse({ ...COUNT_AGAIN, ...over, emptyState });
+    return r.success ? [] : r.error.issues.map((i) => ({ code: i.code, path: i.path.join('.') }));
+  };
+
+  it('is the list view\'s shape by reference, and every part survives the parse', () => {
+    const slot = (DashboardWidgetSchema as unknown as {
+      shape: { emptyState: { unwrap(): { shape: unknown } } };
+    }).shape.emptyState;
+    expect(slot.unwrap().shape === EmptyStateSchema.shape).toBe(true);
+    expect(DashboardWidgetSchema.parse(COUNT_AGAIN).emptyState).toEqual(COUNT_AGAIN.emptyState);
+  });
+
+  it('refuses an unknown key inside, also through the whole dashboard', () => {
+    expect(issuesOf({ titel: 'Nothing here' })).toEqual([{ code: 'unrecognized_keys', path: 'emptyState' }]);
+    const r = DashboardSchema.safeParse({
+      name: 'counting', label: 'Counting', widgets: [{ ...COUNT_AGAIN, emptyState: { titel: 'Nothing here' } }],
+    });
+    expect(r.success ? [] : r.error.issues.map((i) => i.path.join('.'))).toEqual(['widgets.0.emptyState']);
+  });
+
+  it('is refused where the widget always draws a number, and stands on every other type', () => {
+    const NUMBER = ['metric', 'kpi', 'gauge', 'solid-gauge', 'bullet'];
+    for (const type of ChartTypeSchema.options) {
+      expect(issuesOf({ title: 'None' }, { type }), type)
+        .toEqual(NUMBER.includes(type) ? [{ code: 'custom', path: 'emptyState' }] : []);
+      expect(issuesOf({ title: 'None' }, { type, dimensions: undefined }), `${type}, no dimension`)
+        .toEqual([{ code: 'custom', path: 'emptyState' }]);
+    }
+  });
+
+  it('the rule the door runs is the EXPORT, attached by identifier and shipped by the barrel', () => {
+    const src = readFileSync(new URL('./dashboard.zod.ts', import.meta.url), 'utf8');
+    expect(src.match(/^\s*(export )?function checkDashboardWidgetEmptyState\b/gm)).toHaveLength(1);
+    expect(src.match(/^[ \t]*\.superRefine\(checkDashboardWidgetEmptyState\)/gm)).toHaveLength(1);
+    expect((ui as Record<string, unknown>).checkDashboardWidgetEmptyState).toBe(checkDashboardWidgetEmptyState);
+    expect(checkDashboardWidgetEmptyState.length).toBe(2);
+  });
+
+  it('the dashboard form offers it on a widget row', () => {
+    const rows = JSON.stringify(dashboardForm);
+    expect(rows).toContain('"field":"emptyState"');
   });
 });

@@ -99,12 +99,47 @@ selects `dimensions` (X / group / split) and `values` (the measures to plot):
 | `type` | `ChartType` | optional | Visualization type (default `metric`, see below) |
 | `title` | `string` | optional | Widget display title |
 | `description` | `string` | optional | Text shown below the title |
+| `emptyState` | `object` | optional | What a list or a chart says when it has no rows: `{ title, message, icon, link }` — see [An empty widget](#an-empty-widget) |
 | `filter` | `FilterCondition` | optional | Presentation-scope filter (`runtimeFilter`) |
 | `layout` | `object` | optional | Grid position and size (auto-flowed into the grid when omitted) |
 | `chartConfig` | `object` | optional | Chart **appearance**: `title`, `subtitle`, `description`, `colors`, `height`, `showLegend`, `showDataLabels`, `annotations`, `interaction`. The bound dataset decides which series exist and which column each one reads, so `type`, `xAxis`, `yAxis` and `series` are refused here — see below |
 | `colorVariant` | `enum` | optional | KPI/card accent color |
 | `compareTo` | `object` | optional | Period-over-period comparison: `{ kind: 'previousPeriod' \| 'previousYear', dimension? }`. Omit `dimension` when the selection dates exactly one time dimension — the runtime resolves it, and errors naming the candidates rather than guessing when it cannot. The window's date key must be a dimension the dataset declares, so the date field it comes from must be a field of the dataset's own object — see [The Date Key of a Compare Widget](#the-date-key-of-a-compare-widget). The delta is coloured by the measure's `polarity`: `'lower'` draws a rise red and a fall green, `'neutral'` draws neither; undeclared, a rise is green. |
 | `options` | `object` | optional | The query keys below. Presentation does not go here — see below |
+
+### An empty widget
+
+A list or a chart whose query returns no rows says "Nothing to show" in the
+reader's language. That is enough for most widgets, and none has to declare
+anything. Declare `emptyState` where the reader has to know what empty *means*,
+as on a list of exceptions, where it is the good answer:
+
+```typescript
+{
+  id: 'count_again',
+  title: 'To Be Counted Again',
+  type: 'table',
+  dataset: 'last_counting',
+  dimensions: ['item', 'location'],
+  values: ['difference'],
+  emptyState: {
+    title: 'Nothing has to be counted again',
+    message: 'Every count agrees with the stock.',
+    icon: 'circle-check',
+    link: { label: 'Counting history', url: '/apps/erp/counts' },
+  },
+  layout: { x: 0, y: 0, w: 6, h: 4 },
+}
+```
+
+It is the shape a list view's `emptyState` has, and every part is optional. A
+title alone draws no second line; a message alone keeps the standard title. The
+texts are translated under `dashboards.<name>.widgets.<id>.emptyState`, as
+`title`, `message` and `link.label`.
+
+A query that fails shows its error, never this text. A widget that always draws
+a number is never empty, so `emptyState` is refused there: on `metric`, `kpi`,
+`gauge`, `solid-gauge` and `bullet`, and on a widget with no `dimensions`.
 
 ### What `chartConfig` does **not** carry
 

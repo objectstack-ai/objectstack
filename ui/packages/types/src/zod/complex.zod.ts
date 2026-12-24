@@ -22,6 +22,7 @@ import {
   ChartTypeSchema as SpecChartTypeSchema,
   checkDashboardReservedDateRangeGlobalFilters,
   checkDashboardWidgetChartMeasureArity,
+  checkDashboardWidgetEmptyState,
   checkDashboardWidgetMetricMeasureArity,
   checkDashboardWidgetStageOrder,
   DashboardSchema as SpecDashboardSchema,
@@ -1558,10 +1559,10 @@ export const DashboardWidgetSchema = specFieldsExcept(stripImportedDefaults(Spec
   // ⭐ THE SPEC'S OBJECT-LEVEL CHECKS, re-attached (objectui#7715, ruling B1; objectui#11073).
   //
   // `specFieldsExcept` rebuilds a fresh object from the spec's `.shape`, so it drops
-  // every check the spec attached to the OBJECT. The spec attaches three to
+  // every check the spec attached to the OBJECT. The spec attaches four to
   // `DashboardWidgetSchema` and exports each by name, so the one the spec runs is
-  // attached here instead of restated. All three are ATTACHABLE: each reads only `type`,
-  // `options.stageOrder` / `dimensions` / `values` and `id`, and on this node those are
+  // attached here instead of restated. All four are ATTACHABLE: each reads only `type`,
+  // `options.stageOrder` / `dimensions` / `values` / `emptyState` and `id`, and on this node those are
   // the spec's own fields (`type` adds objectui's closed `list` / `custom` extensions,
   // which the spec's checks judge as the non-funnel, non-metric, undeclared types they
   // are; an absent `type` resolves to the spec's default inside the check, as on the
@@ -1578,9 +1579,13 @@ export const DashboardWidgetSchema = specFieldsExcept(stripImportedDefaults(Spec
   // `ChartTypeSchema` (objectui's `list` / `custom`) is not this check's to judge, by the
   // check's own guard. Pinned on both doors by
   // `__tests__/dashboard-widget-metric-measure-door-8894.test.ts`.
+  //
+  // The fourth, `checkDashboardWidgetEmptyState` (objectstack#44680), refuses an
+  // `emptyState` on a widget that always draws a number and so is never empty.
   .superRefine(checkDashboardWidgetStageOrder)
   .superRefine(checkDashboardWidgetMetricMeasureArity)
-  .superRefine(checkDashboardWidgetChartMeasureArity);
+  .superRefine(checkDashboardWidgetChartMeasureArity)
+  .superRefine(checkDashboardWidgetEmptyState);
 
 /**
  * Global Filter Schema — a dashboard-level filter definition: `@objectstack/spec/ui`'s
