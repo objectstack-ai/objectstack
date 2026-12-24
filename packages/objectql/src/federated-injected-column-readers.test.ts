@@ -714,6 +714,20 @@ const READERS: Record<string, Row> = {
     disposition: 'definition',
     why: '[#42787] the write-side question: the general predicate, or a columnMap entry that names the remote column',
   },
+
+  // [#44613] The upgrade plan resolves the references of a seed's match key.
+  'package-upgrade-seed-keys.ts#readSeedKeyReferences :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "answers the target of a relation the seed dataset's own externalId names, from the field declaration; it reads no row",
+  },
+  'package-upgrade-seed-keys.ts#readTargets :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the plan never reads an injected organization column a federated target does not provision',
+  },
+  'package-upgrade-seed-keys.ts#readTargets :: resolveTenantFieldName()': {
+    disposition: 'skips',
+    why: 'the organization column of a target row is read only where the platform provisions it',
+  },
 };
 
 // ── The scan ─────────────────────────────────────────────────────────────
@@ -916,7 +930,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     }
   }, SCAN_BUDGET_MS);
 
-  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the home-amount recompute, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
+  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
     const skipping = new Set(
       Object.entries(READERS)
         .filter(([, row]) => row.disposition === 'skips')
@@ -928,6 +942,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
       'engine-cascade-planning.ts#planCascadeAtomicity',
       'home-amount-recompute.ts#recomputeHomeAmounts',
       'lifecycle/lifecycle-service.ts#tenantWindowsFor',
+      'package-upgrade-seed-keys.ts#readTargets',
       'record-currency-backfill.ts#resolveScope',
       'stored-expression-backfill.ts#backfillStoredExpressions',
       'unit-code-backfill.ts#resolveScope',

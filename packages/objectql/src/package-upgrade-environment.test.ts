@@ -197,6 +197,17 @@ describe('rows a customer edited that the seed replay overwrites', () => {
       expect(seeds).toEqual([expect.objectContaining({ matchedRows: 2, editedRows: 2, editedKeys: ['One', 'a2'] })]);
     });
 
+    it('an external target is not asked for the organization column its remote table does not have', async () => {
+      const remote = { ...ACCOUNT, external: { remoteName: 'accounts' } };
+      const engine = await makeEngine([remote, LINE], { acme_account: ACCOUNTS, acme_line: [{ id: 'l1', account: 'a1', note: 'by hand' }] });
+      const find = vi.spyOn(engine, 'find');
+      const body = bodyOf('account', [{ account: 'C1', note: 'seeded' }]);
+      const { environment } = await planPackageUpgrade(engine, body, structuredClone(body), { getObject: (n) => engine.registry.getObject(n) });
+      expect(environment.seeds).toEqual([expect.objectContaining({ matchedRows: 1, editedRows: 1 })]);
+      const fieldsRead = find.mock.calls.filter(([object]) => object === 'acme_account').map(([, query]) => (query as { fields: string[] }).fields);
+      expect(fieldsRead).toEqual([['id', 'code'], ['id', 'name'], ['id']]);
+    });
+
     it('a target that cannot be read leaves the counts null, never zero, and is told', async () => {
       const warn = vi.fn();
       const engine = await makeEngine([ACCOUNT, LINE], { acme_line: [{ id: 'l1', account: 'a1', note: 'by hand' }] });

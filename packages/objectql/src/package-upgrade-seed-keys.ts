@@ -18,6 +18,7 @@
 import { resolveTenantFieldName } from '@objectstack/core';
 import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
 import { SystemObjectName } from '@objectstack/spec/system';
+import { isFederatedUnprovisionedInjectedColumn } from './federated-object.js';
 
 type Bag = Record<string, any>;
 
@@ -64,7 +65,9 @@ async function readTargets(input: SeedKeyReferenceInput, target: string, authore
   // A person or an organization carries no organization column, yet resolves per
   // organization (through membership; as itself): same-named ones all stand.
   const everyMatch = target === SystemObjectName.USER || target === SystemObjectName.ORGANIZATION;
-  const organizationColumn = resolveTenantFieldName(definition);
+  // A federated target's remote table has no column the platform only injected.
+  const tenantColumn = resolveTenantFieldName(definition);
+  const organizationColumn = tenantColumn !== null && !isFederatedUnprovisionedInjectedColumn(definition, tenantColumn) ? tenantColumn : null;
   const idToAuthored = new Map<string, string>();
   const answered = new Set<string>();
   for (const probe of probes) {
