@@ -618,14 +618,16 @@ describe('#14107 — dotted paths, HEAD-segment resolution', () => {
     expect(key[0].message).toContain('compiles no joins');
   });
 
-  it('outside `columns` and the view's own `filter` hops are still NOT walked — a bad LEAF under a good head is not judged as a leaf', () => {
+  it('outside `columns` and the view\'s own `filter` hops are still NOT walked — a bad LEAF under a good head is not judged as a leaf', () => {
     // `owner` resolves, `duly_person` has no `nope`. Were hops walked, this
     // would be a `field-unknown` on `duly_person`. It is not: the finding is
-    // the #14282 dotted class, which never mentions the leaf at all. A column
-    // is the one exception (#43828): its leaf is judged, in
-    // `validate-list-view-field-refs.related-column-43828.test.ts`.
+    // the #14282 dotted class, which never mentions the leaf at all. Two
+    // positions judge their leaf: a column (#43828) and a key of the view's
+    // own filter (#43834), each in its own `related-*` test file.
     const findings = validateListViewFieldRefs(
-      stackWith(mutate({ filter: [{ field: 'owner.nope', operator: 'equals', value: 'x' }] })),
+      stackWith(mutate({
+        userFilters: { element: 'tabs', tabs: [{ name: 't', filter: [{ field: 'owner.nope', operator: 'equals', value: 'x' }] }] },
+      })),
     );
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
