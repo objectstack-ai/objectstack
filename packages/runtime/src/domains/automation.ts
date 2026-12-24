@@ -77,7 +77,7 @@ import {
 } from '../flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal, systemStartMark } from '../flow-start-admission.js';
+import { flowStartRefusal, membershipStartRefusal, systemStartMark } from '../flow-start-admission.js';
 import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-principal.js';
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
@@ -1361,6 +1361,18 @@ function isRunLifecycleWrite(parts: string[], method: string): boolean {
     if (parts[0] === 'trigger') return false;
     if (parts[1] !== 'runs' || !parts[2]) return false;
     return parts[3] === RUN_CANCEL_SEGMENT || parts[3] === RUN_RESTORE_SEGMENT;
+}
+
+/**
+ * The two routes that start a flow by name, matched as the route arms match
+ * them: `POST /:name/trigger`, at any depth, and the legacy `POST
+ * /trigger/:name`, exactly two parts (a deeper `trigger/…` `POST` is no route).
+ * Read by the flow-start gate, which answers before the name is judged.
+ */
+function isFlowStartDoor(parts: string[], method: string): boolean {
+    if (method !== 'POST') return false;
+    if (parts[0] === 'trigger') return parts.length === 2;
+    return parts[1] === 'trigger';
 }
 
 /** [#13953] Refusal vocabulary for the run-lifecycle operator gate (ADR-0112: code AND status). */
@@ -4269,6 +4281,18 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     if (isRunLifecycleWrite(parts, m)) {
         const refusal = refuseUngrantedRunLifecycleWrite(deps, context);
         if (refusal) return refusal;
+    }
+
+    // [Maintainer ruling, 2026-12-23] FLOW-START GATE: who starts a flow by name is
+    // a member of an organization. Ahead of the service probe and of the address
+    // judgement below, so a refused caller gets this one answer for every name:
+    // one that exists, one that does not, a disabled one, and one two packages
+    // hold.
+    if (isFlowStartDoor(parts, m)) {
+        const refusal = membershipStartRefusal(context?.executionContext);
+        if (refusal) {
+            return { handled: true, response: deps.error(refusal.message, refusal.status, { code: refusal.code }) };
+        }
     }
 
     let automationService = await deps.getService(context, CoreServiceName.enum.automation);
