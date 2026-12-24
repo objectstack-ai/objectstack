@@ -110,6 +110,8 @@ export interface BaseQuantityPlanEntry {
    * keep what a write sends ({@link baseQuantityOutputs}).
    */
   readonly fault?: string;
+  /** How to correct it, where that is not to correct or delete the declaration. */
+  readonly remedy?: string;
 }
 
 const isName = (value: unknown): value is string => typeof value === 'string' && value !== '';
@@ -176,6 +178,7 @@ const baseQuantityOf = (field: PlannedField | null | undefined): Record<string, 
 
 /** Where the registry's fold leaves, on the served object, the faults only it can see: quantity by quantity. */
 const EXTENSION_FAULTS = Symbol('baseQuantityExtensionFaults');
+type ExtensionFault = Pick<BaseQuantityPlanEntry, 'remedy'> & { readonly fault: string };
 
 /**
  * Note on a served object each quantity an extension declares whose result is
@@ -183,6 +186,10 @@ const EXTENSION_FAULTS = Symbol('baseQuantityExtensionFaults');
  * and name it once in the log (`warned` holds what was named). The extension's
  * parse cannot see either: it does not hold the object's fields. The owner's
  * own declaration, declared again unchanged, is no fault: one writer, as before.
+ * Declared again in any other way it is one, also with no `baseQuantity` or
+ * with results of the extension's own: the owner's base field would have no
+ * writer, and its totals would be wrong in silence. The owner is the package's
+ * definition, also under a tenant overlay that says otherwise.
  *
  * Never a refusal of the extension: the object is served, and the write of
  * that quantity is refused. Not enumerable: no copy or serialisation of the
@@ -200,26 +207,25 @@ export function noteExtensionBaseQuantities(
   const ownResults = new Set(Object.values(ownFields).flatMap((field) => RESULT_KEYS.map((key) => baseQuantityOf(field)?.[key])));
   // The last extension to declare a field is the one served.
   const declaredBy = new Map(extensions.flatMap(({ packageId, fields: added }) => Object.keys(added ?? {}).map((name) => [name, packageId] as const)));
-  const faults = new Map<string, string>();
+  const faults = new Map<string, ExtensionFault>();
   for (const [quantity, packageId] of declaredBy) {
     const declared = baseQuantityOf(fields[quantity]);
-    if (!declared) continue;
     const own = has(ownFields, quantity) ? baseQuantityOf(ownFields[quantity]) : undefined;
-    if (own && [...RESULT_KEYS, 'factorField'].every((key) => own[key] === declared[key])) continue;
-    const result = RESULT_KEYS.find((key) => isName(declared[key]) && has(ownFields, declared[key]));
-    if (!result && !(isName(declared.factorField) && ownResults.has(declared.factorField))) continue;
-    const says = result
-      ? `\`${result}\` names '${String(declared[result])}', which the object declares itself`
-      : `\`factorField\` names '${String(declared.factorField)}', in which the object stores a result`;
-    faults.set(quantity, says);
+    if (own && [...RESULT_KEYS, 'factorField'].every((key) => own[key] === declared?.[key])) continue;
+    const result = RESULT_KEYS.find((key) => isName(declared?.[key]) && has(ownFields, declared[key]));
+    const says = result ? `\`${result}\` names '${String(declared![result])}', which the object declares itself`
+      : isName(declared?.factorField) && ownResults.has(declared.factorField) ? `\`factorField\` names '${declared.factorField}', in which the object stores a result`
+      : own ? `as the extension declares it, nothing writes '${String(own.field)}' of the object` : undefined;
+    if (says === undefined) continue;
+    const remedy = own ? 'It is a quantity of the object: declare its `baseQuantity` and its two result fields in the extension as the object does, or change its display with `fieldPatches`' : undefined;
+    faults.set(quantity, { fault: says, ...(remedy ? { remedy } : {}) });
     const line = `baseQuantity|${String(object)}|${packageId ?? ''}|${quantity}|${says}`;
     if (warned.has(line)) continue;
     warned.add(line);
     console.warn(
-      `[Registry] The extension of object "${String(object)}"${packageId ? ` from package "${packageId}"` : ''} declares \`baseQuantity\` on `
-        + `"${quantity}", and ${says}. Every write of "${quantity}" is refused. `
-        + (own ? 'It is a quantity of the object: declare its `baseQuantity` as the object does, or change its display with `fieldPatches`.'
-          : 'Add a field under another name to the extension and point at it; the object\'s own fields work as before.'),
+      `[Registry] The extension of object "${String(object)}"${packageId ? ` from package "${packageId}"` : ''} declares ${own ? `"${quantity}" again` : `\`baseQuantity\` on "${quantity}"`}, `
+        + `and ${says}. Every write of "${quantity}" is refused. `
+        + `${remedy ?? 'Add a field under another name to the extension and point at it; the object\'s own fields work as before'}.`,
     );
   }
   if (faults.size > 0) Object.defineProperty(served, EXTENSION_FAULTS, { value: faults, enumerable: false, configurable: true });
@@ -240,8 +246,14 @@ export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
   const map = fields as Record<string, PlannedField | null | undefined>;
   const plan: BaseQuantityPlanEntry[] = [];
   const roles = new Map<string, { result: boolean; says: string }>();
-  const extensionFaults = (schema as { [EXTENSION_FAULTS]?: ReadonlyMap<string, string> })[EXTENSION_FAULTS];
+  const extensionFaults = (schema as { [EXTENSION_FAULTS]?: ReadonlyMap<string, ExtensionFault> })[EXTENSION_FAULTS];
   for (const [quantityField, def] of Object.entries(map)) {
+    const noted = extensionFaults?.get(quantityField);
+    if (noted) {
+      // It may declare no `baseQuantity` any more, and a refusal reads none of these.
+      plan.push({ quantityField, unitField: '', baseField: '', baseScale: 0, baseUnit: { fixed: '' }, factorUsedField: '', ...noted });
+      continue;
+    }
     if (def === null || typeof def !== 'object') continue;
     const { type, unitConfig } = def;
     if (type !== 'number' || unitConfig === null || typeof unitConfig !== 'object') continue;
@@ -249,7 +261,7 @@ export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
     if (unitMode !== 'record' || !isName(unitField) || baseQuantity === null || typeof baseQuantity !== 'object') continue;
     const { field, factorField, factorUsedField } = baseQuantity as Record<string, unknown>;
     if (!isName(field) || !isName(factorUsedField)) continue;
-    const fault = extensionFaults?.get(quantityField) ?? faultOf(quantityField, { field, factorField, factorUsedField }, map, roles);
+    const fault = faultOf(quantityField, { field, factorField, factorUsedField }, map, roles);
     if (fault === undefined) {
       if (isName(factorField)) roles.set(factorField, { result: false, says: `holds the factor the app writes for '${quantityField}'` });
       for (const name of [field, factorUsedField]) roles.set(name, { result: true, says: `already stores a result of '${quantityField}'` });
@@ -571,8 +583,8 @@ export function projectBaseQuantities(
       throw new ValidationError([{
         field: entry.quantityField,
         code: 'invalid_value',
-        message: `'${entry.quantityField}' of '${write.object}' declares \`baseQuantity\` and cannot be converted: ${entry.fault}. The record was not `
-          + 'written. Correct the declaration of the field, or delete its `baseQuantity`',
+        message: `'${entry.quantityField}' of '${write.object}' cannot be converted to its base quantity: ${entry.fault}. The record was not `
+          + `written. ${entry.remedy ?? 'Correct the declaration of the field, or delete its `baseQuantity`'}`,
       }]);
     }
     if (isUnitValueBlank(quantityValue)) {

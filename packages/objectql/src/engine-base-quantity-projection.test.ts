@@ -222,16 +222,6 @@ describe('insert', () => {
     warn.mockRestore();
     expect(named).toEqual([expect.stringMatching(/"bq_line" from package "com\.example\.returns" declares `baseQuantity` on "sheet", and `field` names 'base_quantity'/)]);
 
-    // A result of the object as the factor of the app: the extension's quantity is refused here too, though it stands first.
-    t = await boot();
-    t.engine.registry.registerObject({ name: 'bq_line', fields: {
-      sheet: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'base_sheet', factorField: 'base_factor', factorUsedField: 'sheet_factor' } } },
-      base_sheet: LINE.fields.base_quantity, sheet_factor: LINE.fields.base_factor,
-    } } as any, 'com.example.returns', undefined, 'extend');
-    await t.insert({ id: 'a', ...box(1) });
-    expect(t.line('a')).toMatchObject({ base_quantity: 200, base_factor: 200 });
-    expect(await refusalOf(t.insert({ id: 'b', sheet: 1, ...box(1) }))).toMatchObject({ fields: [{ field: 'sheet' }], message: expect.stringContaining("`factorField` names 'base_factor', in which the object stores a result") });
-
     // With results of its own, both convert.
     t = await boot();
     t.engine.registry.registerObject({ name: 'bq_line', fields: {
@@ -239,6 +229,16 @@ describe('insert', () => {
     } } as any, 'com.example.returns', undefined, 'extend');
     await t.insert({ id: 'a', returned: 2, ...box(1) });
     expect(t.line('a')).toMatchObject({ base_quantity: 200, base_returned: 400, returned_factor: 200 });
+  });
+
+  it('an extension whose `factorField` names a result of the object is refused its quantity, though its field stands first', async () => {
+    t.engine.registry.registerObject({ name: 'bq_line', fields: {
+      sheet: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'base_sheet', factorField: 'base_factor', factorUsedField: 'sheet_factor' } } },
+      base_sheet: LINE.fields.base_quantity, sheet_factor: LINE.fields.base_factor,
+    } } as any, 'com.example.returns', undefined, 'extend');
+    await t.insert({ id: 'a', ...box(1) });
+    expect(t.line('a')).toMatchObject({ base_quantity: 200, base_factor: 200 });
+    expect(await refusalOf(t.insert({ id: 'b', sheet: 1, ...box(1) }))).toMatchObject({ fields: [{ field: 'sheet' }], message: expect.stringContaining("`factorField` names 'base_factor', in which the object stores a result") });
   });
 
   it('an extension may declare the object\'s own quantity again, with the same results, and it converts as before', async () => {
@@ -254,7 +254,31 @@ describe('insert', () => {
     expect(await refusalOf(t.insert({ id: 'a', ...box(1.5) }))).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'quantity' }] });
     const named = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('`baseQuantity`'));
     warn.mockRestore();
-    expect(named).toEqual([expect.stringContaining('declare its `baseQuantity` as the object does')]);
+    expect(named).toEqual([expect.stringContaining('declare its `baseQuantity` and its two result fields in the extension as the object does')]);
+  });
+
+  it.each([
+    ['results of its own', { baseQuantity: { field: 'base_again', factorField: 'units_per_pack', factorUsedField: 'again_factor' } }],
+    ['no `baseQuantity`', {}],
+  ])('an extension that declares the object\'s own quantity again with %s is refused it, for nothing would write the object\'s result', async (_with, change) => {
+    const { quantity, base_quantity, base_factor } = LINE.fields;
+    const { baseQuantity: _own, ...unitConfig } = quantity.unitConfig;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    t.engine.registry.registerObject({ name: 'bq_line', fields: {
+      quantity: { ...quantity, unitConfig: { ...unitConfig, ...change } }, base_again: base_quantity, again_factor: base_factor,
+    } } as any, 'com.example.returns', undefined, 'extend');
+    const e = await refusalOf(t.insert({ id: 'a', ...box(1) }));
+    const named = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('nothing writes'));
+    warn.mockRestore();
+    expect(e).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'quantity' }] });
+    for (const says of [String((e as Error).message), ...named]) {
+      expect(says).toMatch(/nothing writes 'base_quantity' of the object\..*declare its `baseQuantity` and its two result fields in the extension as the object does/);
+      expect(says).not.toContain('delete its');
+    }
+    expect(named).toHaveLength(1);
+    // Beside no quantity there is nothing to refuse.
+    await t.insert({ id: 'b', sheet: 'S1' });
+    expect(t.line('b')).toMatchObject({ sheet: 'S1' });
   });
 
   it('a hook can fill the factor, and a validation rule judges the result', async () => {

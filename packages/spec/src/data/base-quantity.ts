@@ -133,8 +133,9 @@ export function refuseDishonestBaseQuantity(
       if (extension && target !== name && !has(target)) {
         if (key !== 'factorField') {
           refuse(key, `which this extension of \`${objectName}\` does not add. The engine writes that column for \`${name}\` alone, so `
-            + 'it is a field the extension adds itself: add one to its `fields`, under a name the object does not have, e.g. '
-            + `\`${declare.replace(/^base/, name)}\`, and point at it.`);
+            + `the extension declares it too. If \`${name}\` is a quantity of the object, declare both result fields of the object again `
+            + `in \`fields\`, as the object does. If the extension adds \`${name}\`, add a field under a name the object does not have, `
+            + `e.g. \`${declare.replace(/^base/, name)}\`, and point at it.`);
         }
         return undefined;
       }
