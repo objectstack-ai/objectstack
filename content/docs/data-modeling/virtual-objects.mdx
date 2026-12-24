@@ -804,7 +804,10 @@ return fewer rows than match, invent a row, or answer a failure as rows. Add
 `setupUnavailable` (a remote that is down) for the outage cases and `writeProbes` (one
 write the remote accepts, one it refuses) for the write cases; without them those cases
 report `not-offered`. `tiers: ['floor', 'direct']` adds the stricter tier, where the
-driver answers the whole query itself; the floor does not need it. The OData driver runs the
+driver answers the whole query itself; the floor does not need it. The `window` cases
+are the reads a mapping with a `datasourceSource` makes: a driver that does not apply both
+bounds passes, but a pull from it is refused once the table holds more rows than the cap,
+and the case's result says so. The OData driver runs the
 kit in `packages/drivers/driver-odata/src/odata-driver.conformance-kit.test.ts`.
 
 ## Five business examples
