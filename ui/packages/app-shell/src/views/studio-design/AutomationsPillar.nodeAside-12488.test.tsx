@@ -191,3 +191,21 @@ describe('a decision routed on its out-edges shows them as branch cards (objectu
     expect(within(header()).getByText('Hot lead? → Hot')).toBeInTheDocument();
   });
 });
+
+describe('the flow’s own Run as setting in the aside (objectstack#45022)', () => {
+  it('is there with nothing selected, above the node prompt', async () => {
+    await renderOpenFlow();
+    const el = aside();
+    const runAs = within(el).getByRole('combobox', { name: en('engine.flowPreview.pill.runAs') });
+    expect(runAs).toHaveTextContent(en('engine.inspector.flow.runAs.user'));
+    const prompt = within(el).getByText(new RegExp(en('engine.studio.auto.emptyLine1')));
+    expect(runAs.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('gives way to a selected node and is back when the selection is closed', async () => {
+    const el = await selectDecision();
+    expect(within(el).queryByTestId('flow-run-as')).toBeNull();
+    fireEvent.click(within(el).getByRole('button', { name: en('engine.studio.deselect') }));
+    expect(await within(aside()).findByTestId('flow-run-as')).toBeInTheDocument();
+  });
+});
