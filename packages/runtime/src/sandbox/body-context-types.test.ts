@@ -76,7 +76,7 @@ export const asBuilt = (user: ActionContext['user']): ActorUser => user;
 
 const API = membersOf<BodyApi>()(['object', 'transaction']);
 const OBJECT = membersOf<BodyObjectApi>()([
-  'find', 'findOne', 'count', 'aggregate', 'insert', 'update', 'updateById', 'delete',
+  'find', 'findOne', 'count', 'aggregate', 'insert', 'update', 'updateById', 'updateEach', 'delete',
 ]);
 const LOG = membersOf<BodyLog>()(['debug', 'info', 'warn', 'error']);
 

@@ -44,4 +44,4 @@ const { changed, unchanged } = await engine.updateEach('stock', [
 
 A hook, action or job body calls it as `ctx.api.object('stock').updateEach([...])` and needs `api.write`. No REST route, flow node or AI tool takes it.
 
-New in `@objectstack/spec`: `IDataEngine.updateEach` (optional), `IScopedObjectRepository.updateEach`, `HookObjectApi.updateEach`, and the types `EngineUpdateEachEntry` and `EngineUpdateEachResult`.
+New in `@objectstack/spec`: `IDataEngine.updateEach` (optional), `IScopedObjectRepository.updateEach`, `HookObjectApi.updateEach`, `BodyObjectApi.updateEach`, and the types `EngineUpdateEachEntry` and `EngineUpdateEachResult`.

@@ -16,7 +16,7 @@ import type { EngineAggregateOptions } from './data-engine.zod';
 import type { NowAnchor } from './filter.zod';
 import type { HookCountQuery, HookDeleteOptions, HookQuery, HookUpdateOptions } from './hook-api';
 import type { AggregationNode, DateGranularityValue } from './query.zod';
-import type { UpdateIncrementOptions, UpdatePreconditionValue } from '../contracts/data-engine';
+import type { EngineUpdateEachResult, UpdateIncrementOptions, UpdatePreconditionValue } from '../contracts/data-engine';
 import type { EngineTransactionInfo, EngineTransactionOptions } from '../contracts/objectql-engine';
 import type { PlatformObjectName } from '../system/constants/platform-object-names';
 
@@ -248,6 +248,12 @@ type UpdateOneOptions<O extends string> = UpdateOptions<O> & {
   increment?: { readonly [K in AppNumberField<O>]?: NonNullable<UpdateIncrementOptions['increment']>[string] };
 };
 
+/** One entry of an `updateEach`: the record, the condition it is changed on, and its new values. */
+interface UpdateEachEntry<O extends string> {
+  where: { id: string | number } & AppWhere<O>;
+  data: AppRecordWrite<O>;
+}
+
 type DeleteOptions<O extends string> = Omit<HookDeleteOptions, 'where' | 'multi'> & { where?: AppWhere<O> } & (
     | { multi: true }
     | {
@@ -285,6 +291,13 @@ export interface BodyObjectApi<O extends string = string> {
   update(data: AppRecordWrite<O>, options?: UpdateOneOptions<O>): Promise<AppRecord<O> | null>;
   /** Update one record by id and answer the stored row. */
   updateById(id: string | number, data: AppRecordWrite<O>): Promise<AppRecord<O> | null>;
+  /**
+   * Update many records in one call, each with its own values and its own
+   * condition. `where` names one record by `id` and may add conditions beside
+   * it. Answers how many were changed, and the positions of the entries that
+   * changed nothing.
+   */
+  updateEach(entries: readonly UpdateEachEntry<O>[]): Promise<EngineUpdateEachResult>;
   /** Delete one record by id, or every record `where` selects with `multi: true`. */
   delete(options?: DeleteOptions<O>): Promise<boolean | number>;
 }
