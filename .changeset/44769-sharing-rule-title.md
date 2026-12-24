@@ -9,4 +9,4 @@ Metadata-protocol: none
 
 `sys_sharing_rule` and `sys_assignment_rule` declared `name`, the lowercase API name, as the record title, while both require a display label. Saving a rule in Setup therefore confirmed "Sharing Rule "west_region_tickets" created", and the record page and every place that names the record read the same machine name. Both objects now point their title at `label`, as `sys_queue` already does.
 
-The API name stays visible and searchable: the list views of both objects show it in a Name column beside the label, the record page keeps it in the strip under the heading, and list search matches it as before.
+The API name stays visible and searchable: the list views of both objects show it in a Name column, the record page keeps it in the strip under the heading, and list search matches it as before.

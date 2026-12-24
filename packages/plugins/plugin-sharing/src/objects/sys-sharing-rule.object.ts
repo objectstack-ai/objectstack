@@ -49,13 +49,16 @@ export const SysSharingRule = ObjectSchema.create({
   nameField: 'label', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'active'],
 
+  // Every view carries the API name. All shows it beside the label; the working
+  // views put it after what the rule does, so object, recipient and access level
+  // stay in the first screenful at 1280 px.
   listViews: {
     active: {
       type: 'grid',
       name: 'active',
       label: 'Active',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['label', 'name', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'updated_at'],
+      columns: ['label', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'name', 'updated_at'],
       filter: [{ field: 'active', operator: 'equals', value: true }],
       sort: [{ field: 'object_name', order: 'asc' }, { field: 'label', order: 'asc' }],
       pagination: { pageSize: 50 },
@@ -65,7 +68,7 @@ export const SysSharingRule = ObjectSchema.create({
       name: 'inactive',
       label: 'Inactive',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['label', 'name', 'object_name', 'recipient_type', 'recipient_id', 'updated_at'],
+      columns: ['label', 'object_name', 'recipient_type', 'recipient_id', 'name', 'updated_at'],
       filter: [{ field: 'active', operator: 'equals', value: false }],
       sort: [{ field: 'label', order: 'asc' }],
       pagination: { pageSize: 50 },
@@ -75,7 +78,7 @@ export const SysSharingRule = ObjectSchema.create({
       name: 'by_object',
       label: 'By Object',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['object_name', 'label', 'name', 'recipient_type', 'access_level', 'active'],
+      columns: ['object_name', 'label', 'recipient_type', 'access_level', 'active', 'name'],
       // [#24701] Ordered by the target object, not grouped on it: a group header
       // draws `object_name` as its stored API name, while the Object cell draws
       // the object's icon and label (its object-picker widget). No column stores

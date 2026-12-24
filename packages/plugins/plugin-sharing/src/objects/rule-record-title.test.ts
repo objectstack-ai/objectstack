@@ -107,7 +107,7 @@ describe.each(RULES)('$def.name is titled by its display label', ({ def, row }) 
     }
   });
 
-  it('every list view shows the API name beside the label', () => {
+  it('every list view shows the label and the API name', () => {
     const views = Object.values(def.listViews ?? {}) as Array<{ columns?: unknown[] }>;
     expect(views.length).toBeGreaterThan(0);
     for (const view of views) expect(view.columns).toEqual(expect.arrayContaining(['label', 'name']));
@@ -120,6 +120,6 @@ describe('a sharing rule an app declares without a label', () => {
       name: 'share_west', object: 'ticket', condition: "record.status == 'open'",
       sharedWith: { type: 'user', value: 'u_lin' },
     } as never);
-    expect('rule' in answer && answer.rule.label).toBe('share_west');
+    expect(answer.rule?.label).toBe('share_west');
   });
 });
