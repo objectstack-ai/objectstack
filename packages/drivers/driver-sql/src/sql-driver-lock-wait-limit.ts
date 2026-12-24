@@ -141,7 +141,8 @@ function mysqlPlan(): Plan {
   };
 }
 
-function guardConnection(connection: Connection, plan: Plan): void {
+function guardConnection(connection: Partial<Connection>, plan: Plan): void {
+  if (typeof connection.query !== 'function') return;
   const send = connection.query.bind(connection);
   /** The statements that came while a setting was on its way: they keep their place. */
   let held: Array<() => void> | undefined;

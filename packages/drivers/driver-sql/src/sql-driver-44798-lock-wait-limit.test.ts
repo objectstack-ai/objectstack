@@ -150,7 +150,7 @@ describe('what goes to the server, statement by statement (#44798)', () => {
     const connection = {
       query(...args: any[]): unknown {
         sent.push(typeof args[0] === 'string' ? args[0] : args[0].text);
-        const done = args.at(-1);
+        const done = args[args.length - 1];
         if (typeof done !== 'function') return 'a stream';
         setTimeout(() => done(null, { rows: [{ own: '0' }] }), 1);
         return undefined;
