@@ -117,6 +117,12 @@ function mount(resume: Answer, { spec = FORM_SCREEN, routed = true }: { spec?: S
 
 const button = (name: string) => screen.queryByRole('button', { name });
 const notice = () => screen.queryByTestId('flow-saved-record-notice');
+/** The footer's Close and the dialog's own close control share the name; each must be live. */
+const closeEnabled = () => {
+  const closes = screen.getAllByRole('button', { name: 'Close' });
+  expect(closes.length).toBeGreaterThan(0);
+  for (const close of closes) expect(close).toBeEnabled();
+};
 
 async function save() {
   const user = userEvent.setup();
@@ -141,7 +147,7 @@ describe('objectstack#44756 — a resume that fails for good after the form save
     expect(link.getAttribute('href')).toBe('/apps/crm/crm_account/record/acc_1');
     expect(button('Retry')).toBeNull();
     expect(button('Stub save')).toBeNull();
-    expect(button('Close')).toBeEnabled();
+    closeEnabled();
     expect(resumes).toHaveBeenCalledExactlyOnceWith({ account_id: 'acc_1' });
 
     // Following it in this window leaves the dialog, which has nothing left to do.
@@ -185,6 +191,6 @@ describe('objectstack#44756 — the states the dialog already showed are kept', 
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Run is gone'));
     expect(notice()).toBeNull();
-    expect(button('Close')).toBeEnabled();
+    closeEnabled();
   });
 });

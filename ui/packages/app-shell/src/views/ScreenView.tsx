@@ -841,9 +841,10 @@ function navigatesInPlace(event: React.MouseEvent<HTMLAnchorElement>): boolean {
 /**
  * The link to a record's page, under a router: the record route the record
  * page's related lists build (`appRecordPath`), or the bare name when this
- * console cannot route there.
+ * console cannot route there. Also links the record a flow's `object-form`
+ * step saved (`FlowRunner`, objectstack#44756).
  */
-function RoutedRecordLink({
+export function RoutedRecordLink({
   objectName,
   recordId,
   objects,
