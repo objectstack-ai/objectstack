@@ -371,6 +371,7 @@ import {
     type LegacyLedgerAdoption,
     type SkippedManifestEntry,
 } from './local-manifest-source.js';
+import { readInstalledPackages, type InstalledPackagesReading } from './installed-packages-reading.js';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
@@ -2249,6 +2250,11 @@ export interface MarketplaceInstallLocalPluginConfig {
 // this plugin is its HTTP mutation surface).
 type InstalledEntry = InstalledManifestEntry;
 
+/** The `manifest` service, as the ledger's entries are handed to it. */
+interface ManifestRegistrar {
+    register(m: any, options?: { source?: 'code' | 'marketplace' }): void | Promise<void>;
+}
+
 /**
  * [#30324] The person a seeding door names as the owner of the rows its load
  * creates, or `null` with the reason the door has none (logged, never
@@ -2535,7 +2541,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
         if (entries.length === 0) return;
 
-        let manifestService: { register(m: any, options?: { source?: 'code' | 'marketplace' }): void | Promise<void> } | null = null;
+        let manifestService: ManifestRegistrar | null = null;
         try {
             manifestService = ctx.getService('manifest') as any;
         } catch {
@@ -2562,7 +2568,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // ({@link flattenPackageBody}), so an entry ledgered in the
                 // CLI's lifted shape before #28535 is judged by the range it
                 // nests, exactly as a flat entry with that range is.
-                const compat = checkProtocolCompat(flattenPackageBody(entry.manifest));
+                const compat = this.ledgerEntryCompat(entry);
                 if (compat.status === 'incompatible') {
                     // [#21822] Recorded where the GET listing reads it, so the
                     // entry is listed as not loaded rather than as installed.
@@ -2591,7 +2597,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // ([#28534], {@link asMarketplaceRegistration}), a ledger entry
                 // written before that rule included.
                 try {
-                    await manifestService!.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+                    await this.registerLedgerBody(manifestService!, converted);
                     this.noteRegisteredBy(entry.manifestId, converted);
                 } catch (err: unknown) {
                     // [#31566] A register the engine REFUSED (a declared 4xx,
@@ -2647,6 +2653,38 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // [#43415] Once every package is registered, so a route two of them
         // declare is read with its final owner.
         await recordOpenAddresses(ctx, this.ledger, loaded);
+    };
+
+    /** The ADR-0087 D1 handshake on a ledger entry, read as the install door reads a body (#28604). */
+    private ledgerEntryCompat = (entry: InstalledEntry): ReturnType<typeof checkProtocolCompat> =>
+        checkProtocolCompat(flattenPackageBody(entry.manifest));
+
+    /** Hand a ledger entry's converted body to the engine, as the marketplace install it is (#23972, #28534). */
+    private registerLedgerBody = async (manifestService: ManifestRegistrar, converted: unknown): Promise<void> => {
+        await manifestService.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+    };
+
+    /**
+     * [#44895] Register the installed packages on a boot that reads this
+     * deployment and serves nothing ({@link readInstalledPackages}): the same
+     * ledger, order, handshake, conversion and registration as {@link rehydrate},
+     * and none of its other effects. Writes nothing, and answers which packages
+     * it could not register instead of logging them. Call it where the served
+     * boot rehydrates, on `kernel:ready`. Throws when the ledger directory
+     * cannot be listed or this kernel takes no manifest.
+     */
+    registerInstalledPackagesForReading = async (ctx: PluginContext): Promise<InstalledPackagesReading> => {
+        const manifestService = ctx.getService<ManifestRegistrar>('manifest');
+        return readInstalledPackages({
+            listing: this.ledger.listWithoutAdopting(),
+            order: (entries) => this.inDependencyOrder(ctx, entries),
+            load: async (entry) => {
+                const compat = this.ledgerEntryCompat(entry);
+                if (compat.status === 'incompatible') return { incompatible: compat.diagnostic.message };
+                await this.registerLedgerBody(manifestService, this.convertPackageBodyForward(ctx, entry.manifest));
+                return {};
+            },
+        });
     };
 
     /**
