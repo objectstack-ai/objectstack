@@ -967,9 +967,11 @@ describe('ConditionChipRow — a view condition on a related record\'s field (ob
       chip,
       { key: 'view-1', field: 'amount', operator: '>=', value: 10 },
     ]);
-    // A nested condition it cannot say as one equality is the view's
-    // condition, never a value printed as `[object Object]`.
-    expect(readViewConditions(['crm_account', '=', { industry: { $in: ['technology'] } }])).toEqual([{ key: 'view-0' }]);
+    // Under an operator it is the row the filter panel writes for it (objectstack#43834).
+    expect(readViewConditions(['crm_account', '=', { industry: { $in: ['technology'] } }]))
+      .toEqual([{ ...chip, operator: 'in', value: ['technology'] }]);
+    // A nested condition one row cannot say is the view's condition, never a
+    // value printed as `[object Object]`.
     expect(readViewConditions(['crm_account', '=', { industry: 'technology', name: 'Acme' }])).toEqual([{ key: 'view-0' }]);
     // CONTROL: a condition on the list's own field reads as before.
     expect(readViewConditions(['amount', '>=', 10])).toEqual([{ key: 'view-0', field: 'amount', operator: '>=', value: 10 }]);

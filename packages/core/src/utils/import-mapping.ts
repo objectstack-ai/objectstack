@@ -182,6 +182,106 @@ export interface ApplyMappingOptions {
 /** A value the mapping declares, as one row takes it. It is JSON off the artifact; a primitive needs no copy. */
 const ownCopy = (value: unknown): unknown => (typeof value === 'object' ? structuredClone(value) : value);
 
+type CompoundPart = { field: string; part: string };
+
+/**
+ * Collects the part cells of ONE row into the value of each compound field
+ * they belong to: the rule {@link applyMappingToRows} states, in one place for
+ * both doors that assemble parts.
+ */
+function compoundPartsOfRow(options: ApplyMappingOptions) {
+    const trim = options.trimWhitespace !== false;
+    const values = new Map<string, Record<string, unknown>>();
+    return {
+        values,
+        write(at: CompoundPart, value: unknown): void {
+            let parts = values.get(at.field);
+            if (!parts) { parts = {}; values.set(at.field, parts); }
+            // A later cell naming the same part wins, blank included, as a
+            // repeated flat target's last write does.
+            if (isBlank(value, options.nullValues)) { delete parts[at.part]; return; }
+            parts[at.part] = trim && typeof value === 'string' ? value.trim() : value;
+        },
+    };
+}
+
+/** The part each of these targets names on a compound field; a target that names none is absent. */
+function indexPartTargets(targets: Iterable<string>, objectSchema: unknown): Map<string, CompoundPart> {
+    const partOf = new Map<string, CompoundPart>();
+    const index = indexImportMappingTargets(objectSchema);
+    if (!index) return partOf;
+    for (const target of targets) {
+        const verdict = judgeImportMappingTarget(index, target);
+        if (verdict.kind === 'part') partOf.set(target, { field: verdict.field, part: verdict.part });
+    }
+    return partOf;
+}
+
+/** What {@link assembleFieldKeyedParts} answers. */
+export type AssembledFieldKeyedRows = {
+    ok: true;
+    rows: Array<Record<string, unknown>>;
+    /** Each part key the rows carried, and the compound field it was assembled into. */
+    partFields: ReadonlyMap<string, string>;
+};
+
+/**
+ * [#44370] Assemble the parts of a compound field in rows that are already
+ * keyed by field: an import with no saved mapping, whose key names a declared
+ * part (`mailing_address.street`). The parts of one row become the field's one
+ * value by the rule {@link applyMappingToRows} states, so an import gives the
+ * same record whether a saved mapping or the request itself named the part.
+ *
+ * The rows may also carry the whole field, since the import template lists it
+ * as a column: left blank it yields to the parts, and filled beside parts that
+ * are blank in every row it stays. Where one import fills both, the import is
+ * refused before any row, as a saved mapping that writes both is.
+ *
+ * Every other key passes through, a dotted key that names no declared part
+ * included: the write door judges it.
+ */
+export function assembleFieldKeyedParts(
+    rows: Array<Record<string, unknown>>,
+    options: ApplyMappingOptions = {},
+): AssembledFieldKeyedRows | MappingFailure {
+    const keys = new Set<string>();
+    for (const row of rows) for (const key of Object.keys(row)) keys.add(key);
+    const partOf = indexPartTargets(keys, options.objectSchema);
+    const partFields = new Map([...partOf].map(([target, { field }]) => [target, field] as const));
+    if (partOf.size === 0) return { ok: true, rows, partFields };
+
+    // The first row that fills each field whole, and the first that fills it by part.
+    const wholeAt = new Map<string, number>();
+    const partAt = new Map<string, { row: number; key: string }>();
+    const compoundFields = new Set(partFields.values());
+    const out = rows.map((row, i) => {
+        const next: Record<string, unknown> = {};
+        const compound = compoundPartsOfRow(options);
+        for (const [key, value] of Object.entries(row)) {
+            const at = partOf.get(key);
+            if (at) compound.write(at, value); else next[key] = value;
+            if (isBlank(value, options.nullValues)) continue;
+            if (at && !partAt.has(at.field)) partAt.set(at.field, { row: i + 1, key });
+            if (compoundFields.has(key) && !wholeAt.has(key)) wholeAt.set(key, i + 1);
+        }
+        for (const [field, value] of compound.values) {
+            if (Object.keys(value).length > 0) next[field] = value;
+        }
+        return next;
+    });
+    for (const [field, whole] of wholeAt) {
+        const part = partAt.get(field);
+        if (!part) continue;
+        return {
+            ok: false, status: 400, code: 'INVALID_FIELD',
+            error: `The import fills a field both whole, in the column '${field}' (row ${whole}), and by part, in the column `
+                + `'${part.key}' (row ${part.row}). One record carries one value for a field, so the import is refused before any `
+                + 'row, on the dry run and the commit alike. Fill the field whole or by its parts, and leave the other blank.',
+        };
+    }
+    return { ok: true, rows: out, partFields };
+}
+
 /**
  * Apply the artifact's fieldMapping pipeline to raw parsed rows (headers as
  * in the source file). Returns NEW rows containing only mapped targets.
@@ -224,17 +324,10 @@ export function applyMappingToRows(
     options: ApplyMappingOptions = {},
 ): { ok: true; rows: Array<Record<string, unknown>> } | MappingFailure {
     // Judged once per mapping, by the one verdict the door refused with.
-    const partOf = new Map<string, { field: string; part: string }>();
-    const index = indexImportMappingTargets(options.objectSchema);
-    if (index) {
-        for (const entry of artifact.fieldMapping) {
-            for (const { target } of importMappingEntryTargets(entry)) {
-                const verdict = judgeImportMappingTarget(index, target);
-                if (verdict.kind === 'part') partOf.set(target, { field: verdict.field, part: verdict.part });
-            }
-        }
-    }
-    const trim = options.trimWhitespace !== false;
+    const partOf = indexPartTargets(
+        artifact.fieldMapping.flatMap((entry) => importMappingEntryTargets(entry).map(({ target }) => target)),
+        options.objectSchema,
+    );
     const sources = new Set(artifact.fieldMapping.flatMap(importMappingEntrySources));
     const has = (row: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(row, key);
     const cell = (row: Record<string, unknown>, source: string): unknown => {
@@ -247,16 +340,10 @@ export function applyMappingToRows(
     const out: Array<Record<string, unknown>> = [];
     for (const row of rows) {
         const mapped: Record<string, unknown> = {};
-        const assembled = new Map<string, Record<string, unknown>>();
+        const compound = compoundPartsOfRow(options);
         const write = (target: string, value: unknown): void => {
             const at = partOf.get(target);
-            if (!at) { mapped[target] = value; return; }
-            let parts = assembled.get(at.field);
-            if (!parts) { parts = {}; assembled.set(at.field, parts); }
-            // A later entry naming the same part wins, blank included — the
-            // same last-write rule a repeated flat target follows.
-            if (isBlank(value, options.nullValues)) { delete parts[at.part]; return; }
-            parts[at.part] = trim && typeof value === 'string' ? value.trim() : value;
+            if (at) compound.write(at, value); else mapped[target] = value;
         };
         for (const entry of artifact.fieldMapping) {
             const transform = entry.transform ?? 'none';
@@ -309,7 +396,7 @@ export function applyMappingToRows(
                     };
             }
         }
-        for (const [field, value] of assembled) {
+        for (const [field, value] of compound.values) {
             if (Object.keys(value).length > 0) mapped[field] = value;
         }
         out.push(mapped);

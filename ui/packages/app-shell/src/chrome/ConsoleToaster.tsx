@@ -350,6 +350,15 @@ export function ConsoleToaster(props: ToasterProps) {
             // `pointer-events: none` on a hidden toast and make it clickable.
             toast:
               'group toast pointer-events-auto group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg',
+            // objectstack#44824 — a refusal that names several reasons arrives
+            // as one title with a line break after each sentence; keep them.
+            title: 'whitespace-pre-line',
+            // The icon stays by the first line. Sonner centres it on the whole
+            // text, so in a list of reasons it marked the middle one. Its box
+            // now fills the row up to 24px (a toast's button is that high),
+            // so a one-line toast, with or without a button, looks as before.
+            // `!`: sonner's own icon styles are unlayered CSS.
+            icon: 'h-auto! max-h-6 self-stretch',
             description: 'group-[.toast]:text-muted-foreground',
             actionButton:
               'group-[.toast]:bg-primary group-[.toast]:text-primary-foreground',

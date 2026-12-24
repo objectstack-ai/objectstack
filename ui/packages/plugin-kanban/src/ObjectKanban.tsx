@@ -62,6 +62,7 @@ import {
   withheldNamesLeftOut,
   NO_WITHHELD_NAMES_LEFT_OUT,
   viewBindingFieldRefs,
+  declaresQuantityUnit,
   withObjectUnitCode,
   type SchemaLike,
 } from '@object-ui/core';
@@ -1581,11 +1582,15 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
             // every field type renders with its canonical widget.
             const fieldType = resolveCellRendererType(def ?? { type: 'text' });
             const CellRenderer = getCellRenderer(fieldType);
-            const fieldForCell: any = def ?? { name: f, type: fieldType };
+            // A unit reads by its name, also where a quantity of this object
+            // points at the field (ADR-0158); the row says whose unit it is
+            // and holds the code of a quantity beside it.
+            const fieldForCell: any = withObjectUnitCode(def, f, objectDef?.fields) ?? { name: f, type: fieldType };
             const node = (
               <CellRenderer
                 value={raw}
                 field={fieldForCell}
+                {...(declaresQuantityUnit(fieldForCell) ? { dependentValues: item } : {})}
                 deadlineSettled={isDeadlineSettled(def, item, { scope: predicateScope, fields: objectDef?.fields })}
               />
             );

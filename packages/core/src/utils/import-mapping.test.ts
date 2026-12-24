@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { applyMappingToRows, importMappingEntrySources, refuseUnknownMappingTargets, type MappingArtifactLike } from './import-mapping';
+import { applyMappingToRows, assembleFieldKeyedParts, importMappingEntrySources, refuseUnknownMappingTargets, type MappingArtifactLike } from './import-mapping';
 
 const artifact = (fieldMapping: MappingArtifactLike['fieldMapping']): MappingArtifactLike => ({
     name: 'm', targetObject: 'o', fieldMapping,
@@ -287,6 +287,60 @@ describe('applyMappingToRows — compound-field part assembly (#20149)', () => {
     it('control: without the object definition no target is read as a part (the door judged nothing either)', () => {
         const r = applyMappingToRows([{ Street: 'x' }], artifact([{ source: 'Street', target: 'mailing_address.street' }]));
         expect(r).toEqual({ ok: true, rows: [{ 'mailing_address.street': 'x' }] });
+    });
+});
+
+describe('assembleFieldKeyedParts — the parts of a field in rows already keyed by field (#44370)', () => {
+    const objectSchema = {
+        name: 'contact',
+        fields: { full_name: { type: 'text' }, home: { type: 'address' }, work: { type: 'address' } },
+    };
+
+    it('gives the row a saved mapping of the same columns gives', () => {
+        const rows = [
+            { full_name: 'Ada', 'home.street': ' 1 Main St ', 'home.city': 'Springfield', 'work.city': 'Paris' },
+            { full_name: 'Bea', 'home.street': '', 'home.city': 'N/A', 'work.city': ' ' },
+        ];
+        const options = { objectSchema, nullValues: ['N/A'] };
+        const targets = Object.keys(rows[0]);
+        const mapped = applyMappingToRows(rows, artifact(targets.map((t) => ({ source: t, target: t }))), options);
+        const keyed = assembleFieldKeyedParts(rows, options);
+        expect(keyed).toMatchObject(mapped);
+        expect(keyed.ok && keyed.rows).toEqual([
+            { full_name: 'Ada', home: { street: '1 Main St', city: 'Springfield' }, work: { city: 'Paris' } },
+            { full_name: 'Bea' },
+        ]);
+        expect(keyed.ok && Object.fromEntries(keyed.partFields)).toEqual({
+            'home.street': 'home', 'home.city': 'home', 'work.city': 'work',
+        });
+    });
+
+    it('a blank whole field yields to its parts, and a filled one stays beside blank parts', () => {
+        expect(assembleFieldKeyedParts([
+            { home: '', 'home.city': 'Springfield' }, { home: ' ', 'home.city': '' },
+        ], { objectSchema })).toMatchObject({ ok: true, rows: [{ home: { city: 'Springfield' } }, { home: ' ' }] });
+        const whole = { street: '2 Side St' };
+        expect(assembleFieldKeyedParts([{ home: whole, 'home.city': '' }], { objectSchema }))
+            .toMatchObject({ ok: true, rows: [{ home: whole }] });
+    });
+
+    it('refuses an import that fills the field whole and by part, in one row or in two, naming both columns', () => {
+        const refused = assembleFieldKeyedParts([
+            { home: '', 'home.city': 'Springfield' },
+            { home: '1 Main St, Paris', 'home.city': '' },
+        ], { objectSchema });
+        expect(refused).toMatchObject({ ok: false, status: 400, code: 'INVALID_FIELD' });
+        expect(!refused.ok && refused.error).toContain("whole, in the column 'home' (row 2), and by part, in the column 'home.city' (row 1)");
+        expect(assembleFieldKeyedParts([{ home: { city: 'Paris' }, 'home.city': 'Paris' }], { objectSchema })).toMatchObject({ ok: false });
+    });
+
+    it('leaves a dotted key that names no declared part to the write door, and rows without parts untouched', () => {
+        const rows = [{ 'home.stret': 'x', 'full_name.first': 'Ada' }];
+        const read = assembleFieldKeyedParts(rows, { objectSchema });
+        expect(read.ok && read.rows).toBe(rows);
+        const parts = [{ 'home.city': 'Paris' }];
+        const unresolved = assembleFieldKeyedParts(parts, {});
+        expect(unresolved.ok && unresolved.rows).toBe(parts);
     });
 });
 
