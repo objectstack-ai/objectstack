@@ -70,7 +70,7 @@ import { isStudioCatalogueLoaded } from '@object-ui/i18n/namespaces/studio';
 import { SchemaForm, type SchemaFormIssue } from './SchemaForm.js';
 import type { FormFieldSpec, FormViewSpec } from './form-spec.js';
 import { getPackageSchema, getPackageForm } from './package-schema.js';
-import { PackageDependenciesEditor, type DependencyMap, type InstalledPackages } from './PackageDependenciesEditor.js';
+import { PackageDependenciesEditor, hasEmptyRange, type DependencyMap, type InstalledPackages } from './PackageDependenciesEditor.js';
 import { romanizeHan, romanizerPending, useHanRomanizer } from './romanizeHan.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import type { NewAppStep } from '../studio-design/newAppDoor.js';
@@ -653,7 +653,8 @@ export function PackageFormDialog({
   // Namespace is required on create (framework#2694): every object name is
   // prefixed with it. On edit it's immutable and not resubmitted.
   const nsOk = !createMode || NAMESPACE_RE.test(String(draft.namespace ?? '').trim());
-  const canSubmit = !readOnly && nameOk && versionOk && idOk && nsOk && dependenciesValid && !busy;
+  const rangesOk = !hasEmptyRange(draft.dependencies);
+  const canSubmit = !readOnly && nameOk && versionOk && idOk && nsOk && dependenciesValid && rangesOk && !busy;
 
   // objectui#12512 — every field that keeps Create disabled says why under its
   // row. The spec form already does for the name and the version, and the id

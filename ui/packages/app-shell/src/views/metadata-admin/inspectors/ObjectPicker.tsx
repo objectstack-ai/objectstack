@@ -73,6 +73,7 @@
 import * as React from 'react';
 import { useParams } from 'react-router-dom';
 import { cn, Input, Label } from '@object-ui/components';
+import { useObjectLabel } from '@object-ui/i18n';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useMetadataClient } from '../useMetadata.js';
 import { usePickerLoad } from '../loadState.js';
@@ -351,8 +352,12 @@ export function ObjectPicker({
   // narrows nothing.
   const admitted = React.useMemo(() => (closure ? closure.admittedNames(entries) : null), [closure, entries]);
 
-  // An outside package as the author knows it: its name, else its id.
-  const packageName = React.useCallback((id: string) => closure?.listed.get(id)?.name ?? id, [closure]);
+  // A package as Installed apps names it: in the reader's language, else its own name, else its id.
+  const { packageName: localizedName } = useObjectLabel();
+  const packageName = React.useCallback(
+    (id: string) => localizedName({ id, name: closure?.listed.get(id)?.name }),
+    [closure, localizedName],
+  );
 
   const sections = React.useMemo<Section[]>(() => {
     const matches = (e: ObjectCatalogEntry) =>
@@ -674,7 +679,7 @@ export function ObjectPicker({
                       >
                         <span data-outside-reason="" className="block text-[11px] leading-snug text-muted-foreground">
                           {tFormat('engine.inspector.objectPicker.outsideReason', locale, {
-                            package: closure?.pkg.name ?? editingPackageId ?? '',
+                            package: packageName(closure?.pkg.id ?? editingPackageId ?? ''),
                           })}
                         </span>
                       </div>
@@ -740,7 +745,8 @@ export function ObjectPicker({
                           <span className="truncate font-mono text-[11px] text-muted-foreground">{entry.name}</span>
                         </>
                       )}
-                      {row.disabled && entry.packageId && (
+                      {/* A package that cannot be edited here draws no heading over its outside objects. */}
+                      {row.disabled && entry.packageId && !closure?.pkg.writable && (
                         <>
                           {' '}
                           <span data-outside-from="" className="truncate text-[10px] text-muted-foreground">

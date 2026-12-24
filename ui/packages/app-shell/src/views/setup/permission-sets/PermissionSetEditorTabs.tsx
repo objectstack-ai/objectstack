@@ -509,7 +509,7 @@ export function ObjectPermissionsTab({
       {onChange && (
         <div className="flex flex-wrap items-center gap-2" data-testid="permission-set-object-add">
           <InspectorComboField
-            ariaLabel={c('obj.addPick')}
+            ariaLabel={c('obj.add')}
             placeholder={c('obj.add')}
             searchPlaceholder={c('adj.addSearch')}
             emptyText={c('adj.addNone')}

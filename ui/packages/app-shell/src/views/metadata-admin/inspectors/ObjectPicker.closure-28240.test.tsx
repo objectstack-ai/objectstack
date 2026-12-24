@@ -16,6 +16,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { I18nProvider } from '@object-ui/i18n';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const OWN = 'com.default.acme-custom';
@@ -87,14 +88,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPicker() {
+/** The served names of packages, as the Installed apps page reads them. */
+const served = (names: Record<string, string>) => ({
+  en: { app: { packages: Object.fromEntries(Object.entries(names).map(([id, name]) => [id, { name }])) } },
+});
+
+function renderPicker(names: Record<string, string> = {}) {
   const onCommit = vi.fn();
   render(
-    <MemoryRouter initialEntries={[`/studio/${OWN}/automations`]}>
-      <Routes>
-        <Route path="/studio/:packageId/:tab" element={<ObjectPicker label="Object" value="" onCommit={onCommit} />} />
-      </Routes>
-    </MemoryRouter>,
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false, resources: served(names) }}>
+      <MemoryRouter initialEntries={[`/studio/${OWN}/automations`]}>
+        <Routes>
+          <Route path="/studio/:packageId/:tab" element={<ObjectPicker label="Object" value="" onCommit={onCommit} />} />
+        </Routes>
+      </MemoryRouter>
+    </I18nProvider>,
   );
   return { onCommit, input: screen.getByRole('combobox', { name: 'Object' }) };
 }
@@ -132,7 +140,9 @@ describe('ObjectPicker — only the package closure is pickable (objectstack#282
     await userEvent.type(input, 'task');
     const task = option('showcase_task') as HTMLElement;
     expect(task).toHaveAttribute('aria-disabled', 'true');
-    expect(task.querySelector('[data-outside-from]')).toHaveTextContent('Showcase');
+    // The package is its heading, and is not said again on the row.
+    expect(document.querySelector(`[data-outside-declare="${SHOWCASE}"]`)).toHaveTextContent('Showcase');
+    expect(task.textContent?.trim()).toBe('Task showcase_task');
     expect(document.querySelector('[data-outside-reason]')).toHaveTextContent('Acme Custom can use only its own objects');
     await userEvent.click(task);
     expect(onCommit).not.toHaveBeenCalled();
@@ -211,6 +221,18 @@ describe('ObjectPicker — only the package closure is pickable (objectstack#282
     expect(pickable()).not.toContain('showcase_task');
     await userEvent.click(option('crm_customer') as HTMLElement);
     expect(onCommit).toHaveBeenCalledWith('crm_customer');
+  });
+
+  it('[objectstack#44767] a package reads by its served name: in the reason, its heading and the row of the dialog', async () => {
+    const { input } = renderPicker({ [CRM]: 'Customers', [OWN]: 'Repairs' });
+    await openAndSettle(input);
+    await waitFor(() => expect(document.querySelector('[data-outside-toggle]')).not.toBeNull());
+    await userEvent.click(document.querySelector('[data-outside-toggle]') as HTMLElement);
+    expect(document.querySelector('[data-outside-reason]')).toHaveTextContent('Repairs can use only its own objects');
+    const declare = document.querySelector(`[data-outside-declare="${CRM}"]`) as HTMLElement;
+    expect(declare).toHaveTextContent('Customers');
+    await userEvent.click(declare);
+    expect(rowsOf(await screen.findByRole('dialog'))).toEqual([['Customers', '^7.0.0']]);
   });
 
   it('[objectstack#44767] a dependency declared already keeps its row; the new one joins it', async () => {

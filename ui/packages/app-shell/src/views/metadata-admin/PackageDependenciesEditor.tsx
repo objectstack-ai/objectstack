@@ -23,7 +23,8 @@
  *    non-empty, not-yet-seen package name, its range kept as typed text.
  *  - An empty or duplicate package name is flagged under its row and reported
  *    through `onChange`'s `valid` flag, which keeps the dialog's save
- *    disabled; nothing with such a row is sent.
+ *    disabled; nothing with such a row is sent. An empty range is flagged the
+ *    same way ({@link hasEmptyRange}).
  *  - The name box offers the installed packages by their names and, on a
  *    choice, fills in a range on the installed version (objectstack#44767);
  *    any other id can still be typed. The list is a help only: where it
@@ -35,6 +36,7 @@
 import * as React from 'react';
 import { Plus, X } from 'lucide-react';
 import { Button, Input, Label } from '@object-ui/components';
+import { useObjectLabel } from '@object-ui/i18n';
 import { t, tFormat, type SupportedLocale } from './i18n.js';
 import { InspectorComboField, type InspectorComboOption } from './inspectors/InspectorComboField.js';
 import { usePickerLoad } from './loadState.js';
@@ -51,7 +53,13 @@ interface Row {
   range: string;
 }
 
-type RowProblem = 'empty' | 'duplicate' | null;
+type RowProblem = 'empty' | 'duplicate' | 'range' | null;
+
+const PROBLEM_TEXT = {
+  empty: 'engine.packages.dependencies.nameRequired',
+  duplicate: 'engine.packages.dependencies.duplicate',
+  range: 'engine.packages.dependencies.rangeRequired',
+} as const;
 
 /** Row ids only need to be unique among one editor's rows; one sequence serves all. */
 let rowSeq = 0;
@@ -75,17 +83,27 @@ function rowProblems(rows: Row[]): RowProblem[] {
     if (!name) return 'empty';
     if (seen.has(name)) return 'duplicate';
     seen.add(name);
-    return null;
+    return r.range.trim() ? null : 'range';
   });
 }
 
-/** The flat map the rows stand for, leaving out every row with a problem. */
+/** The flat map the rows stand for, leaving out every row whose name has a problem. */
 function rowsToMap(rows: Row[], problems: RowProblem[]): DependencyMap {
   const out: DependencyMap = {};
   rows.forEach((r, i) => {
-    if (problems[i] === null) out[r.name.trim()] = r.range;
+    if (problems[i] === null || problems[i] === 'range') out[r.name.trim()] = r.range;
   });
   return out;
+}
+
+/**
+ * Whether a stored map declares a package with no version range. The package
+ * doors store such a row, and the install check then refuses the package
+ * (`unreadable-range`), so the dialog does not save it.
+ */
+export function hasEmptyRange(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.values(value).some((range) => typeof range === 'string' && !range.trim());
 }
 
 /** Order-insensitive signature of a stored map, to tell an outside change from our own. */
@@ -104,7 +122,8 @@ export interface PackageDependenciesEditorProps {
   value: unknown;
   /**
    * Called with the next flat map after every edit, and whether every row has
-   * a unique, non-empty package name. The map leaves out the rows that do not.
+   * a unique, non-empty package name and a range. The map leaves out the rows
+   * whose name has a problem.
    */
   onChange: (next: DependencyMap, valid: boolean) => void;
   readOnly?: boolean;
@@ -161,13 +180,14 @@ export function PackageDependenciesEditor({
   const reads = !installed && !readOnly && rows.length > 0;
   const read = usePickerLoad(reads ? fetchListedPackageSummaries : null);
   const packages = installed ?? (read.status === 'loaded' ? read.data : undefined);
+  const { packageName } = useObjectLabel();
 
   /** What one row's name box offers: the installed packages no other row names, by name. */
   const optionsFor = (row: Row): InspectorComboOption[] => {
     const taken = new Set(rows.filter((r) => r.id !== row.id).map((r) => r.name.trim()));
     return [...(packages?.values() ?? [])]
       .filter((p) => p.id === row.name || (isOffered(p) && p.id !== packageId && !taken.has(p.id)))
-      .map((p) => ({ value: p.id, label: p.name }))
+      .map((p) => ({ value: p.id, label: packageName(p) }))
       .sort((a, b) => a.label.localeCompare(b.label) || a.value.localeCompare(b.value));
   };
   const rangeFor = (name: string) => installedVersionRange(packages?.get(name)?.manifest.version);
@@ -194,7 +214,8 @@ export function PackageDependenciesEditor({
           </p>
         )}
         {rows.map((row, i) => {
-          const problem = problems[i];
+          // An empty range is the author's to fill in, not a reader's.
+          const problem = readOnly && problems[i] === 'range' ? null : problems[i];
           return (
             <div key={row.id} className="space-y-1" data-testid="package-dependency-row">
               <div className="flex items-center gap-2">
@@ -204,7 +225,7 @@ export function PackageDependenciesEditor({
                   <div className="w-0 min-w-0 flex-1">
                     <InspectorComboField
                       ariaLabel={nameLabel}
-                      triggerAria={problem ? { 'aria-invalid': true } : undefined}
+                      triggerAria={problem && problem !== 'range' ? { 'aria-invalid': true } : undefined}
                       value={row.name}
                       onCommit={(name) => choose(row, name)}
                       options={optionsFor(row)}
@@ -220,6 +241,7 @@ export function PackageDependenciesEditor({
                 )}
                 <Input
                   aria-label={rangeLabel}
+                  aria-invalid={problem === 'range' ? true : undefined}
                   value={row.range}
                   onChange={(e) => update(row.id, { range: e.target.value })}
                   placeholder="^1.0.0"
@@ -254,12 +276,7 @@ export function PackageDependenciesEditor({
               )}
               {problem && (
                 <p className="text-xs text-destructive" role="alert" data-testid="package-dependency-problem">
-                  {t(
-                    problem === 'empty'
-                      ? 'engine.packages.dependencies.nameRequired'
-                      : 'engine.packages.dependencies.duplicate',
-                    locale,
-                  )}
+                  {t(PROBLEM_TEXT[problem], locale)}
                 </p>
               )}
             </div>

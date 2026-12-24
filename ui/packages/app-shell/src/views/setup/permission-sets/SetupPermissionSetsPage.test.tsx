@@ -829,7 +829,7 @@ describe('[#42617] the set page says its cells in the served catalog\'s words', 
 
 describe('[objectstack#44757] Setup\'s 「添加对象」 is a list to search', () => {
   const ZH = permissionSetsCopy('zh-CN');
-  const picker = () => screen.getByRole('combobox', { name: ZH['obj.addPick'] });
+  const picker = () => screen.getByRole('combobox', { name: ZH['obj.add'] });
   /** The picker's own options, or null while it is closed; the page's scope selects have options too. */
   const offered = () => {
     const list = screen.queryByRole('listbox');
@@ -839,6 +839,7 @@ describe('[objectstack#44757] Setup\'s 「添加对象」 is a list to search', 
 
   it('lists business objects first and the platform\'s last, under a heading, each with its API name; nothing the set already names', () => {
     mount('/south_export/objects');
+    // Announced by the words it shows.
     expect(picker()).toHaveTextContent(ZH['obj.add']);
     fireEvent.click(picker());
     // Served first: the platform's `sys_user` and the app's `usage_log`, which carries the served mark and no prefix.

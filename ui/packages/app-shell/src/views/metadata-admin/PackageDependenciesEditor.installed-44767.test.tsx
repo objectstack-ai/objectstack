@@ -11,6 +11,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { I18nProvider } from '@object-ui/i18n';
 // The source under test loads these lazily: pay that load at collection.
 import '@objectstack/formula';
 import '@objectstack/lint';
@@ -126,6 +127,20 @@ describe('PackageDependenciesEditor — the name box offers the installed packag
     expect(rangeOf(rows()[0]).value).toBe('^6.0.0');
   });
 
+  it('the installed packages are offered by their served names', async () => {
+    const resources = { en: { app: { packages: { [HOTCRM]: { name: 'Customers' } } } } };
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false, resources }}>
+        <PackageFormDialog mode="edit" open onOpenChange={vi.fn()} manifest={OWN} />
+      </I18nProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Add dependency' }));
+    await userEvent.click(nameOf(rows()[0]));
+    await waitFor(() => expect(offered()).toEqual(['Customers', 'Next', 'Stock']));
+    await userEvent.click(screen.getByRole('option', { name: 'Customers' }));
+    expect(nameOf(rows()[0])).toHaveTextContent('Customers');
+  });
+
   it('a list that cannot be read leaves the box taking a typed id', async () => {
     listOk = false;
     openEdit();
@@ -140,6 +155,36 @@ describe('PackageDependenciesEditor — the name box offers the installed packag
     openEdit();
     await screen.findByRole('button', { name: 'Add dependency' });
     expect(reads).toHaveLength(0);
+  });
+});
+
+describe('PackageDependenciesEditor — a row with a problem', () => {
+  const problemOf = (row: HTMLElement) => within(row).queryByTestId('package-dependency-problem')?.textContent;
+  const submit = () => screen.getByTestId('package-form-submit');
+
+  it('an empty version range is said under the row and keeps Save disabled until one is typed', async () => {
+    openEdit();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add dependency' }));
+    await userEvent.click(nameOf(rows()[0]));
+    // A pre-release: no range admits it, so none is filled in.
+    await userEvent.click(await screen.findByRole('option', { name: /^Next/ }));
+    expect(problemOf(rows()[0])).toBe('Enter a version range, for example ^1.0.0.');
+    expect(rangeOf(rows()[0])).toHaveAttribute('aria-invalid', 'true');
+    expect(nameOf(rows()[0])).not.toHaveAttribute('aria-invalid');
+    expect(submit()).toBeDisabled();
+    await userEvent.type(rangeOf(rows()[0]), ' ');
+    expect(submit()).toBeDisabled();
+    await userEvent.type(rangeOf(rows()[0]), '^2.0.0');
+    expect(problemOf(rows()[0])).toBeUndefined();
+    expect(rangeOf(rows()[0])).not.toHaveAttribute('aria-invalid');
+    expect(submit()).toBeEnabled();
+  });
+
+  it('a dialog that opens with an empty range says so at once, with Save disabled', async () => {
+    openEdit(OWN, { id: 'com.acme.next', range: '' });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(problemOf(rows()[0])).toBe('Enter a version range, for example ^1.0.0.');
+    expect(submit()).toBeDisabled();
   });
 });
 

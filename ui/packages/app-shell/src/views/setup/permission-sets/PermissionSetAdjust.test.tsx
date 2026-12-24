@@ -296,7 +296,7 @@ describe('[#41801] each tab in 「调整」 mode', () => {
   it('objects: 添加对象 searches by label, offers no platform object, and says the S17 hint', () => {
     adjust('/crm_sales_user/objects');
     expect(screen.getByTestId('permission-set-object-add-hint')).toHaveTextContent(ZH['adj.addHint']);
-    fireEvent.click(screen.getByRole('combobox', { name: ZH['obj.addPick'] }));
+    fireEvent.click(screen.getByRole('combobox', { name: ZH['obj.add'] }));
     const offered = within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent).join(' ');
     expect(offered).toContain('showcase_project');
     expect(offered).not.toContain('sys_user');
