@@ -481,7 +481,7 @@ export async function priorMasterIdsCallerReads(
  * over).
  */
 export async function resolvePredicateRelated(
-  this: Pick<MasterDetailRelatedHost, 'buildReferentialFieldClear' | '_registry' | 'resolveOneHopRelated' | 'find' | 'logger'>,
+  this: Pick<MasterDetailRelatedHost, 'buildReferentialFieldClear' | '_registry' | 'resolveOneHopRelated' | 'find'>,
   schema: any,
   rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
   context: unknown,
@@ -565,28 +565,38 @@ export async function resolvePredicateRelated(
 /**
  * `lookup`, narrowed to what the caller's own read serves: a related row stays
  * bound only when that read returns it with each column `wanted` names of it
- * exactly as stored ({@link storedReferencesCallerReads}). A row the caller
+ * exactly as stored ({@link servedAsStored}). A row the caller
  * may not read and a column hidden or masked for it bind alike, `unresolved`,
  * as a row that exists nowhere does. ⛔ Never the caller's view of the row: a
  * withheld column would read as empty there and the rule would be judged on a
- * value the row does not hold. A SYSTEM caller's binding is unchanged.
+ * value the row does not hold. A SYSTEM caller's binding is unchanged. A read
+ * that fails for any reason but a denial throws, and the write with it.
  */
 async function relatedAsCallerReads(
-  this: Pick<MasterDetailRelatedHost, 'find' | 'logger'>,
+  this: Pick<MasterDetailRelatedHost, 'find'>,
   lookup: (row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined,
   wanted: ReadonlyMap<string, ReadonlySet<string>>,
   rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
   context: ExecutionContext | undefined,
 ): Promise<(row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined> {
+  if (context?.isSystem) return lookup;
   const narrowed = new Map<Record<string, unknown>, RelatedRecordBinding | undefined>();
   for (const row of rows) {
     if (!row) continue;
     const binding: Record<string, RelatedFieldBinding> = { ...(lookup(row) ?? {}) };
     for (const [fk, related] of Object.entries(binding)) {
-      if (!related.row) continue;
+      const stored = related.row;
+      if (!stored) continue;
       const named = [...new Set(['id', ...(wanted.get(fk) ?? [])])];
-      const [served] = await storedReferencesCallerReads.call(this, related.object, [related.row], named, context);
-      if (named.some((name) => !Object.prototype.hasOwnProperty.call(served, name))) {
+      const read = await this.find(related.object, { where: { id: stored.id }, fields: named, context } as EngineQueryOptions)
+        .catch((err: unknown) => {
+          if ((err as { code?: unknown } | null)?.code === 'PERMISSION_DENIED') return [];
+          throw err;
+        }) as Array<Record<string, unknown>>;
+      const served = read[0];
+      if (!served || named.some((name) => (
+        !Object.prototype.hasOwnProperty.call(served, name) || !servedAsStored(served[name], stored[name])
+      ))) {
         binding[fk] = { object: related.object, unavailable: 'unresolved' };
       }
     }
