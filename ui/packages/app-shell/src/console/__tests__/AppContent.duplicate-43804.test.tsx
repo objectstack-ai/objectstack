@@ -172,9 +172,9 @@ const RECORD_PATH = '/apps/ops/repair_order/record/r22';
 
 /** The open form, once its fields are drawn. */
 async function openForm() {
-  const dialog = await screen.findByRole('dialog', {}, { timeout: 5000 });
-  const subject = await within(dialog).findByRole('textbox', { name: /^Subject/ }, { timeout: 5000 });
-  return { dialog, subject: subject as HTMLInputElement };
+  // Looked up from the page: a form slow to load is announced by a dialog of its own, which the form's replaces.
+  const subject = await screen.findByRole('textbox', { name: /^Subject/ }, { timeout: 5000 });
+  return { dialog: subject.closest('[role="dialog"]') as HTMLElement, subject: subject as HTMLInputElement };
 }
 const save = (dialog: HTMLElement) => fireEvent.submit(dialog.querySelector('form') as HTMLFormElement);
 
