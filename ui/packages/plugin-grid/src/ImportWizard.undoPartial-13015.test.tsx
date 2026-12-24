@@ -103,7 +103,7 @@ describe('ImportWizard: an import undo that leaves rows unreverted says so (obje
   });
 
   it('History list: the undo of an interrupted import names the rows it cannot vouch for, and counts no refused row when there is none', async () => {
-    const UNRECORDED = 'The import was cut off while it was writing rows 201 to 400, so records named in those rows may still hold imported values. Please check them.';
+    const UNRECORDED = 'The import was undone as far as possible. It was cut off while it was writing rows 201 to 400 of the file, so the records in those rows may still hold imported values. Please check them.';
     const undoImportJob = vi.fn()
       .mockResolvedValueOnce({ ...PARTIAL, unrecorded: { fromRow: 201, toRow: 400 } })
       .mockResolvedValueOnce({ ...FULL, success: false, unrecorded: { fromRow: 201, toRow: 400 } });

@@ -113,7 +113,7 @@ const pt = {
       undoPartial_one: "{{count}} linha não foi desfeita. Ao desfazer novamente, só essa linha será tentada de novo.",
       undoPartial_many: "{{count}} de linhas não foram desfeitas. Ao desfazer novamente, só essas linhas serão tentadas de novo.",
       undoPartial_other: "{{count}} linhas não foram desfeitas. Ao desfazer novamente, só essas linhas serão tentadas de novo.",
-      undoUnrecorded: "A importação foi interrompida enquanto gravava as linhas {{from}} a {{to}}, por isso os registros dessas linhas ainda podem conter os valores importados. Verifique-os.",
+      undoUnrecorded: "A importação foi desfeita na medida do possível. Ela foi interrompida enquanto gravava as linhas {{from}} a {{to}} do arquivo, por isso os registros dessas linhas ainda podem conter os valores importados. Verifique-os.",
       jobStatus: {
         pending: "Pendente",
         running: "Em execução",

@@ -254,7 +254,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.undoPartial_one': '{{count}} row was not undone. Undo again to retry only that row.',
   'grid.import.undoPartial_other': '{{count}} rows were not undone. Undo again to retry only those rows.',
   // An interrupted import: rows whose changes its undo log may leave out.
-  'grid.import.undoUnrecorded': 'The import was cut off while it was writing rows {{from}} to {{to}}, so records named in those rows may still hold imported values. Please check them.',
+  'grid.import.undoUnrecorded': 'The import was undone as far as possible. It was cut off while it was writing rows {{from}} to {{to}} of the file, so the records in those rows may still hold imported values. Please check them.',
   'grid.import.jobStatus.pending': 'Pending',
   'grid.import.jobStatus.running': 'Running',
   'grid.import.jobStatus.succeeded': 'Succeeded',
@@ -1474,7 +1474,7 @@ const UNDO_REFUSAL_LIMIT = 10;
  *  a hook's or a rule's. Rows refused with the same sentence share one line,
  *  since one hook typically refuses many rows alike; the count above covers
  *  them all. The undo of an interrupted import also names the rows it cannot
- *  vouch for, with or without a refusal. */
+ *  vouch for, with or without a refusal, as a note rather than an error. */
 const ImportUndoOutcomeNotice: React.FC<{
   outcome: ImportUndoOutcome;
   t: (key: string, vars?: Record<string, unknown>) => string;
@@ -1497,7 +1497,12 @@ const ImportUndoOutcomeNotice: React.FC<{
       {refusals.length > UNDO_REFUSAL_LIMIT && (
         <p className="text-muted-foreground">{t('grid.import.moreErrors', { count: refusals.length - UNDO_REFUSAL_LIMIT })}</p>
       )}
-      {unrecorded && <p>{t('grid.import.undoUnrecorded', { from: unrecorded.fromRow, to: unrecorded.toRow })}</p>}
+      {unrecorded && (
+        <p className="mt-3 flex items-start gap-2 rounded-md border border-amber-400/40 bg-amber-50 p-3 text-amber-900 first:mt-0 dark:bg-amber-950/30 dark:text-amber-200">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{t('grid.import.undoUnrecorded', { from: unrecorded.fromRow, to: unrecorded.toRow })}</span>
+        </p>
+      )}
     </div>
   );
 };

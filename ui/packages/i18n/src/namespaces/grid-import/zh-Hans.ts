@@ -215,7 +215,7 @@ const zh = {
       undoPartial: '{{count}} 行未能撤销。再次撤销只会重试这些行。',
       undoPartial_one: '{{count}} 行未能撤销。再次撤销只会重试这一行。',
       undoPartial_other: '{{count}} 行未能撤销。再次撤销只会重试这些行。',
-      undoUnrecorded: '导入在写入第 {{from}} 到 {{to}} 行时中断，这些行对应的记录可能仍是导入后的值，请核对。',
+      undoUnrecorded: '已尽可能撤销。导入在写入文件第 {{from}} 到 {{to}} 行时中断，这些行对应的记录可能仍是导入后的值，请核对。',
       undoConfirm: '撤销此次导入？它新建的记录将被删除，它更新的记录将恢复为之前的值。',
     },
   },
