@@ -257,9 +257,9 @@ describe('a server refusal naming a field of another step (objectstack#44660)', 
         fields: [{ field: 'region', code: 'required', message: 'Region is required' }],
       }),
     );
-    wizard(ds, [['subject', 'region'], ['notes']]);
+    wizard(ds, [['subject'], ['region'], ['notes']], { allowSkip: true });
     await drawn('subject');
-    press(/Next/i);
+    toIndicator(2);
     await drawn('notes');
     press(/Create/i);
     await waitFor(() => expect(document.body.textContent).toContain('Region is required'));
