@@ -21,7 +21,9 @@
  *     two arms, but it is not in the public manifest, so it has no row here: this
  *     door does not reach it;
  *   - `record:related_list`: `title`
- *     (`record-related-list.titleI18nLabel-10993.test.tsx` in `plugin-detail`).
+ *     (`record-related-list.titleI18nLabel-10993.test.tsx` in `plugin-detail`);
+ *   - `record:line_items`: `title`, since objectstack#44946
+ *     (`LineItemsPanel.titleLocaleMap-44946.test.tsx` in `plugin-form`).
  *
  * Each input declared `'string'` only, so `validateTree` reported
  * `type-mismatch` on a legal map: the manifest gate contradicting the spec row
@@ -39,6 +41,9 @@ import { manifestFromConfigs, validateTree } from '@objectstack/sdui-parser';
 import type { Diagnostic, SchemaElement } from '@objectstack/sdui-parser';
 import '@object-ui/components';
 import '../register-plugins';
+// `register-plugins` registers `record:line_items` lazily, and a lazy stub declares
+// no inputs. Loading the package puts its real declaration in the registry.
+import '@object-ui/plugin-form';
 
 const manifest = manifestFromConfigs(
   ComponentRegistry.getPublicConfigs() as unknown as Parameters<typeof manifestFromConfigs>[0],
@@ -51,6 +56,11 @@ const BLOCKS: ReadonlyArray<{ block: string; base: Record<string, unknown>; keys
   {
     block: 'record:related_list',
     base: { objectName: 'task', relationshipField: 'account_id', columns: ['name'] },
+    keys: ['title'],
+  },
+  {
+    block: 'record:line_items',
+    base: { childObject: 'invoice_line', relationshipField: 'invoice', columns: [{ name: 'amount' }] },
     keys: ['title'],
   },
 ];
