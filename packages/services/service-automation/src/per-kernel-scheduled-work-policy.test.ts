@@ -302,6 +302,18 @@ function reasonsOf(bound: ReturnType<typeof bindOneLogged>) {
     return { audit, row, bindLog: bound.bindLog };
 }
 
+describe('AutomationEngine — says whether anything runs on a schedule (getScheduledWorkState)', () => {
+    it('reads the policy now, with the reason only where it is off, and whether the host said so', () => {
+        let current: ScheduledWorkPolicy = OFF;
+        const engine = new AutomationEngine(silentLogger(), undefined, { scheduledWorkPolicy: () => current });
+        expect(engine.getScheduledWorkState()).toEqual({ enabled: false, reason: SCHEDULED_WORK_DISABLED_REASON });
+        current = { ...OFF, hostDisabledReason: 'the plan of this workspace runs none' };
+        expect(engine.getScheduledWorkState()).toEqual({ enabled: false, reason: 'the plan of this workspace runs none', hostDisabled: true });
+        current = ON;
+        expect(engine.getScheduledWorkState()).toEqual({ enabled: true });
+    });
+});
+
 describe("AutomationEngine — a host-injected OFF reports the host's reason (#21110)", () => {
     const PRIOR_SWITCH = process.env[SCHEDULED_WORK_ENV];
     const PRIOR_POSTURE = process.env[POSTURE_ENV];

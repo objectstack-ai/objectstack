@@ -1113,7 +1113,7 @@ const wiredFileObject = {
   },
 };
 
-/** In-memory driver whose WHERE matcher REFUSES combinators/operator values by
+/** In-memory driver whose WHERE matcher answers `$and` and REFUSES other combinators/operator values by
  * throwing — the conforming shape `check-where-matcher-conformance.mjs` asks of
  * a double (silently wrong answers are the defect class, not incompleteness). */
 function makeWiredDriver() {
@@ -1126,6 +1126,10 @@ function makeWiredDriver() {
   const matches = (row: Record<string, unknown>, where: unknown): boolean => {
     if (!where || typeof where !== 'object') return true;
     for (const [k, v] of Object.entries(where)) {
+      if (k === '$and' && Array.isArray(v)) {
+        if (!v.every((clause) => matches(row, clause))) return false;
+        continue;
+      }
       if (k.startsWith('$')) throw new Error(`wired stub driver: unsupported combinator ${k}`);
       if (v !== null && typeof v === 'object') throw new Error(`wired stub driver: unsupported operator value on ${k}`);
       if ((row[k] ?? null) !== (v ?? null)) return false;

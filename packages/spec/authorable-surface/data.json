@@ -185,6 +185,7 @@
     "data/DocumentSchemaValidation:validationLevel",
     "data/DriverCapabilities:aggregationFilter",
     "data/DriverCapabilities:arrayFields [RETIRED]",
+    "data/DriverCapabilities:atomicIncrement",
     "data/DriverCapabilities:autonumber",
     "data/DriverCapabilities:batchSchemaSync",
     "data/DriverCapabilities:bulkCreate [RETIRED]",

@@ -524,7 +524,7 @@ export function FormattedEditor({
       {editor && format.toolbar(editor, state)}
       <div className={cn('relative', fullHeight && 'min-h-0 flex-1 overflow-auto')}>
         {state.empty && placeholder && (
-          <p aria-hidden="true" className="pointer-events-none absolute left-3 top-2 text-sm text-muted-foreground">
+          <p aria-hidden="true" className="pointer-events-none absolute start-3 top-2 text-sm text-muted-foreground">
             {placeholder}
           </p>
         )}

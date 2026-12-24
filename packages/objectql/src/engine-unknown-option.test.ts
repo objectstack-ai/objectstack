@@ -271,8 +271,9 @@ describe('unknown engine option keys are rejected (#4371 option 2)', () => {
         // the fifth: the engine only carries them to the hooks, on
         // `ctx.input.options`. `expect` (`UpdatePreconditionOptions`, ADR-0142
         // D4) is the by-id precondition, contract-only like
-        // `strictReadonlyWrites`: never settable from a wire body.
-        expectSetMatches('update', EngineUpdateOptionsSchema as any, ['onFieldsDropped', 'onValidationAdvisory', 'onMentionsWithheld', 'onNotice', 'strictReadonlyWrites', 'expect', ...PASSTHROUGH]);
+        // `strictReadonlyWrites`: never settable from a wire body. `increment`
+        // (`UpdateIncrementOptions`, #44246) is contract-only in the same way.
+        expectSetMatches('update', EngineUpdateOptionsSchema as any, ['onFieldsDropped', 'onValidationAdvisory', 'onMentionsWithheld', 'onNotice', 'strictReadonlyWrites', 'expect', 'increment', ...PASSTHROUGH]);
         // `onRecycleBinEntry` (#30237) is delete's one type-only extra: a
         // callback told the recycle-bin entry a by-id delete wrote, declared on
         // objectql's `RecycleBinDeleteObservability` because a function has no

@@ -39,6 +39,7 @@
 
 import type { Knex } from 'knex';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
+import { declaredOptionRank, type OptionOrderDirective } from './sql-driver-option-order.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /**
@@ -100,7 +101,8 @@ export interface LatestPerHost {
  * The ids of each group's first row, as one subquery `find` embeds as
  * `id IN (…)`. Tenant-walled with the read's own options and filtered by the
  * read's own final `where`; it carries no transaction of its own — it is part
- * of the outer statement, which does.
+ * of the outer statement, which does. An order key `optionOrder` names is
+ * ordered as its options are declared, as in the outer ORDER BY.
  */
 export function latestPerIdSubquery(
   this: Pick<LatestPerHost, 'applyFilters' | 'applyTenantScope' | 'getBuilder' | 'knex' | 'mapSortField' | 'remoteColumn'>,
@@ -108,6 +110,7 @@ export function latestPerIdSubquery(
   where: FilterCondition | undefined,
   directive: LatestPerDirective,
   options?: DriverOptions,
+  optionOrder?: OptionOrderDirective,
 ): Knex.QueryBuilder {
   const column = (field: string): string => this.remoteColumn(object, field, this.mapSortField(field));
   const idColumn = this.remoteColumn(object, 'id', 'id');
@@ -116,8 +119,12 @@ export function latestPerIdSubquery(
   const order: string[] = [];
   for (const key of directive.orderBy) {
     const physical = column(key.field);
-    bindings.push(physical, physical);
-    order.push(`CASE WHEN ?? IS NULL THEN 1 ELSE 0 END, ?? ${key.order === 'desc' ? 'DESC' : 'ASC'}`);
+    const codes = optionOrder?.get(key.field);
+    const first = codes === undefined
+      ? { sql: 'CASE WHEN ?? IS NULL THEN 1 ELSE 0 END', bindings: [physical] }
+      : declaredOptionRank(this.knex.client.dialect, physical, codes, key.order);
+    bindings.push(...first.bindings, physical);
+    order.push(`${first.sql}, ?? ${key.order === 'desc' ? 'DESC' : 'ASC'}`);
   }
   const last = directive.orderBy[directive.orderBy.length - 1];
   bindings.push(idColumn);

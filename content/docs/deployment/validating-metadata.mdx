@@ -743,7 +743,11 @@ target already serves included), another package's where that one outranks it.
 On a declared object neither judges a field two packages add at the priority
 that decides it. A field the entry adds under a label the target already shows,
 the platform's `owner_id` included, or under the label of another field of the
-same entry, is refused as `field-label-duplicate` (#33644), judged on the target as it will be served after the write, so only a
+same entry, is refused as `field-label-duplicate` (#33644), and so is a
+`fieldPatches` entry that relabels one of the target's fields into a label the
+target already shows (#44107). The labels compared are the ones the target
+serves once the patches are applied, so a field added under a label whose holder
+the same entry patches away is accepted. Both are judged on the target as it will be served after the write, so only a
 clash the entry creates is charged: not one the target already carried, nor
 what is left of one after the entry took a field out of it.
 

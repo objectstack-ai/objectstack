@@ -99,6 +99,21 @@ describe('list_actions surfaces a flow action’s inputs (#15705)', () => {
         ]);
     });
 
+    it('publishes a `list` input as an array and an `object` input as an object', async () => {
+        const flow = {
+            name: 'schedule_followup', type: 'autolaunched', nodes: [{ id: 'start', type: 'start' }],
+            variables: [
+                { name: 'names', type: 'list', isInput: true },
+                { name: 'options', type: 'object', isInput: true },
+            ],
+        };
+        const summary = await listed({ execute: vi.fn(), getFlow: vi.fn(async () => flow) });
+        expect(summary.params).toEqual([
+            { name: 'names', type: 'array', required: false },
+            { name: 'options', type: 'object', required: false },
+        ]);
+    });
+
     it('CONTROL — the reported shape: a service with no getFlow lists exactly as before', async () => {
         const summary = await listed({ execute: vi.fn() });
         expect(summary).toBeDefined();

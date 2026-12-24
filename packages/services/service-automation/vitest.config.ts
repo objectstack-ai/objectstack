@@ -60,6 +60,20 @@ export default defineConfig({
         replacement: path.resolve(__dirname, '../../platform-objects/src/index.ts'),
       },
       {
+        // The object translation bundle picks the current English source through
+        // `withSourceFallback` (`src/translations/index.ts`), so the served-label
+        // suite judges THIS checkout's rule. Same anchored-regex rule.
+        find: /^@objectstack\/platform-objects\/apps$/,
+        replacement: path.resolve(__dirname, '../../platform-objects/src/apps/index.ts'),
+      },
+      {
+        // `src/translations/object-translations-served.test.ts` reads an object
+        // through the metadata route this package mounts. Read from source for
+        // the reason the entries above give. Same anchored-regex rule.
+        find: /^@objectstack\/rest$/,
+        replacement: path.resolve(__dirname, '../../rest/src/index.ts'),
+      },
+      {
         // [#17396] `engine.ts` reads the deployment's scheduled-work switch
         // through `@objectstack/types`, and `engine.test.ts` asserts on the
         // exact reason string that package exports. Unaliased, the workspace
