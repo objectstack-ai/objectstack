@@ -12,6 +12,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { announceActionWrite } from '@object-ui/core';
 import type { DataSource, HeldListAnswer, HeldListAsk } from '@object-ui/types';
 import { useWholeSetSummary, type WholeSetSummaryInput } from '../useWholeSetSummary';
 
@@ -97,5 +98,21 @@ describe('the footer figures on a return to the list', () => {
     await visit(s);
     const back = renderHook(() => useWholeSetSummary(input(s.dataSource)));
     expect(back.result.current.status).toBe('pending');
+  });
+});
+
+describe("the footer figures when the assistant's turn is over (objectstack#44385)", () => {
+  it('are asked for once more, and stay until the answer differs', async () => {
+    const s = source();
+    const grid = renderHook(() => useWholeSetSummary(input(s.dataSource)));
+    await waitFor(() => expect(s.asks).toHaveLength(1));
+    await act(async () => s.asks[0].answer([{ count: 300, sum_amount: 40 }]));
+    await act(async () => announceActionWrite());
+    expect(s.asks).toHaveLength(1);
+    await act(async () => announceActionWrite({ reread: true }));
+    await waitFor(() => expect(s.asks).toHaveLength(2));
+    expect(grid.result.current).toEqual({ status: 'answered', row: { count: 300, sum_amount: 40 } });
+    await act(async () => s.asks[1].answer([{ count: 300, sum_amount: 55 }]));
+    expect(grid.result.current.row).toEqual({ count: 300, sum_amount: 55 });
   });
 });

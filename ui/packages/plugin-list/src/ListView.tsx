@@ -12,6 +12,7 @@ import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
 import { failureKeepsRows, heldListAsk, heldListReadsOf, holdRows, sameRows, takeHeldRows } from './heldListRows';
+import { settleQuietRead } from './quietReread';
 import { Search, X, EyeOff, Group, Paintbrush, Download, Rows4, Rows3, Rows2, Lock, Printer, Plus, Trash2, CheckSquare, AlertTriangle, ShieldAlert, RotateCw, Loader2, Info, Inbox } from 'lucide-react';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import { VALUELESS_FILTER_BUILDER_OPERATORS, isFilterValueComplete, isCurrencyCompanion } from '@object-ui/components';
@@ -66,7 +67,7 @@ import {
   type CalendarWindow,
 } from './calendarWindow';
 import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEffectiveFilter';
-import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useRereadAsked, createOpenRowEdits, OpenRowEditsContext, notifyDataChanged, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
@@ -4247,8 +4248,35 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const { relatedColumn, targets: relatedTargets } = useRelatedColumns({
     dataSource, objectName: schema.objectName, fields: objectDef?.fields, columns: Array.isArray(schema.columns) ? schema.columns : undefined,
   });
-  const invalidationNonce = useDataInvalidation(
+  const busNonce = useDataInvalidation(
     listFetchesForItself && schema.objectName ? [schema.objectName, ...relatedTargets] : undefined, undefined, ownWrites);
+  // objectstack#44385 — the assistant beside the list may have written its
+  // records. Rows this component holds are read again quietly, and what the
+  // answer changed is then said on the bus (`settleQuietRead`); a surface that
+  // reads for itself is told at once, as an action's own refresh tells it.
+  const quietRereadRef = React.useRef(false);
+  // A quiet read is out: a window asked for meanwhile takes its place, and
+  // reads the rows on screen again with it.
+  const quietOutRef = React.useRef(false);
+  const [quietNonce, setQuietNonce] = React.useState(0);
+  // What makes the read below run again: a change said on the bus, or a quiet read asked for.
+  const invalidationNonce = `${busNonce}:${quietNonce}`;
+  const [quietChanges, setQuietChanges] = React.useState(0);
+  const rereadQuietly = () => {
+    quietRereadRef.current = true;
+    setQuietNonce((n) => n + 1);
+  };
+  const rowEdits = React.useMemo(createOpenRowEdits, []);
+  const rowKeptRef = React.useRef(false);
+  React.useEffect(() => rowEdits.onClose(() => {
+    if (!rowKeptRef.current) return;
+    rowKeptRef.current = false;
+    rereadQuietly();
+  }), [rowEdits]);
+  useRereadAsked(() => {
+    if (surfaceDrawsFetchedRows) rereadQuietly();
+    else notifyDataChanged({ objectName: schema.objectName! });
+  }, listFetchesForItself && !!schema.objectName);
 
   /**
    * objectstack#36871 — a board this component hands its window to (the lanes
@@ -4438,6 +4466,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   React.useEffect(() => {
     let isMounted = true;
     const requestId = ++fetchRequestIdRef.current;
+    // objectstack#44385 — a read over settled rows that shows nothing until its
+    // answer differs from them. With no settled rows it is an ordinary read.
+    const quiet = quietRereadRef.current && !loading && !loadError;
+    quietRereadRef.current = false;
+    const quietCutShort = quietOutRef.current;
+    quietOutRef.current = quiet;
 
     // Rows handed in whole (`inlineRows`, above): no read, the search applied here.
     if (inlineRows) {
@@ -4478,7 +4512,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         return;
       }
       
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setLoadError(null);
       setLoadErrorIsSearchRefusal(false);
       setLoadErrorAnswer(null);
@@ -5007,7 +5041,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // objectstack#43826 — nor over the last visit's rows, whose own read is
         // still out: that run reads them again with the new window.
         const appendWindow = infiniteScroll && fetchSkip > 0 && infiniteAppendSkipRef.current === fetchSkip
-          && !heldRequestRef.current;
+          && !heldRequestRef.current && !quietCutShort;
         infiniteAppendSkipRef.current = null;
         const skip = infiniteScroll && !appendWindow ? 0 : fetchSkip;
         const rereadWindows = infiniteScroll && !appendWindow ? fetchSkip / effectivePageSize + 1 : 1;
@@ -5119,15 +5153,22 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           items = readListRows(results);
         }
 
-        if (shown && heldReads && askedAt && heldReads.mark().writes !== askedAt.writes) {
+        if ((shown || quiet) && heldReads && askedAt && heldReads.mark().writes !== askedAt.writes) {
           // Written over the rows on screen while this read was out (a cell
           // save): the answer may lack that write, so it is asked again.
+          quietRereadRef.current = quiet;
           setRefreshKey((k) => k + 1);
           return;
         }
+        const quietly = quiet ? settleQuietRead(data, items, rowEdits.has) : undefined;
         if (appendWindow) setData((held) => [...held, ...items]);
+        else if (quietly) {
+          rowKeptRef.current = quietly.kept;
+          setData(quietly.rows as any[]);
+        }
         else if (!shown || !sameRows(shown, items)) setData(items);
         heldRequestRef.current = undefined;
+        quietOutRef.current = false;
         setRefreshFailed(false);
         if (windowCeiling) {
           const truncated = windowCeiling.truncated;
@@ -5194,16 +5235,25 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             rows: items, total: knownTotal, asked: windowSize, full: items.length >= windowSize, mark: askedAt,
           }, appendWindow ? skip : 0);
         }
+        if (quietly && quietly.changed.length > 0) {
+          // Drawn above, so this list does not read again for them.
+          setQuietChanges((n) => n + 1);
+          for (const recordId of quietly.changed) {
+            const release = ownWrites.hold(schema.objectName, recordId);
+            notifyDataChanged({ objectName: schema.objectName, recordId });
+            release();
+          }
+        }
       } catch (err) {
         // Only log + surface errors from the latest request. A failed fetch is
         // NOT an empty result — record it so the render shows an error panel
         // (with retry) rather than "Create your first record".
         if (requestId === fetchRequestIdRef.current) {
           console.error("ListView data fetch error:", err);
-          // objectstack#43826 — no answer: the last visit's rows stay, and the
-          // line above them says so. A refusal drops every held answer, any other
+          // objectstack#43826 — no answer: the last visit's rows stay (and those
+          // of a quiet read, objectstack#44385), and the line above them says so. A refusal drops every held answer, any other
           // answered failure the answer to this request.
-          if (heldRequestRef.current && failureKeepsRows(err)) {
+          if ((heldRequestRef.current || quiet) && failureKeepsRows(err)) {
             setRefreshFailed(true);
             return;
           }
@@ -8181,6 +8231,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
   return (
     <OwnWritesContext.Provider value={ownWrites}>
+    <OpenRowEditsContext.Provider value={rowEdits}>
     <div
       ref={pullRef}
       className={cn('@container/list flex flex-col h-full bg-background relative min-w-0 overflow-hidden', className)}
@@ -9289,7 +9340,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     ...(searchFieldsSent && searchFieldsSent.length > 0
                       ? { searchFields: searchFieldsSent }
                       : {}),
-                    reloadKey: `${refreshKey}:${String(schema.refreshTrigger ?? '')}:${invalidationNonce}`,
+                    reloadKey: `${refreshKey}:${String(schema.refreshTrigger ?? '')}:${busNonce}:${quietChanges}`,
                   },
                 }
               : {})}
@@ -9652,6 +9703,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         </NavigationOverlay>
       )}
     </div>
+    </OpenRowEditsContext.Provider>
     </OwnWritesContext.Provider>
   );
 });

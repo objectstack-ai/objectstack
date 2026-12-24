@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, OpenRowEdit } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -4141,6 +4141,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           return (
             // objectstack#35688 — the editor draws on a layer over the cell; this
             // sets how wide the layer starts for the field's type.
+            <OpenRowEdit recordId={resolveRecordId(ctx.row)}>
             <div className={cellEditorWidthClass(fieldDef.type)}>
             <FieldEditWidget
               field={field}
@@ -4186,6 +4187,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               onCommit={() => ctx.commit()}
             />
             </div>
+            </OpenRowEdit>
           );
         }
       : undefined,

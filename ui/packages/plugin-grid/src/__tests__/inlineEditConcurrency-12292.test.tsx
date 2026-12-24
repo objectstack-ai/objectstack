@@ -35,7 +35,7 @@ import React from 'react';
 
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { registerAllFields } from '@object-ui/fields';
-import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
+import { ActionProvider, OpenRowEditsContext, SchemaRendererProvider, createOpenRowEdits } from '@object-ui/react';
 import { ObjectGrid } from '../ObjectGrid';
 import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
 import { installExplainDouble } from './explainDouble';
@@ -152,7 +152,7 @@ function makeServer(seed: Array<Record<string, unknown> & { id: string }>) {
   };
 }
 
-function renderGrid(server: ReturnType<typeof makeServer>) {
+function renderGrid(server: ReturnType<typeof makeServer>, edits = createOpenRowEdits()) {
   const schema: any = {
     type: 'object-grid',
     objectName: OBJECT,
@@ -166,7 +166,9 @@ function renderGrid(server: ReturnType<typeof makeServer>) {
   return render(
     <ActionProvider>
       <SchemaRendererProvider dataSource={server.dataSource}>
-        <ObjectGrid schema={schema} dataSource={server.dataSource} onEdit={() => {}} onDelete={() => {}} />
+        <OpenRowEditsContext.Provider value={edits}>
+          <ObjectGrid schema={schema} dataSource={server.dataSource} onEdit={() => {}} onDelete={() => {}} />
+        </OpenRowEditsContext.Provider>
       </SchemaRendererProvider>
     </ActionProvider>,
   );
@@ -295,5 +297,20 @@ describe('ObjectGrid inline edit carries the row token (objectui#12292)', () => 
     await loaded(server);
     const select = server.dataSource.find.mock.calls.at(-1)?.[1]?.$select as string[];
     expect(select).toEqual(expect.arrayContaining(['id', 'title', 'estimate_hours', 'updated_at']));
+  });
+});
+
+describe('ObjectGrid tells its list which row is being edited (objectstack#44385)', () => {
+  it('from the moment the cell editor opens until it closes', async () => {
+    const edits = createOpenRowEdits();
+    renderGrid(makeServer([{ id: 't1', title: 'Ingest pipeline', estimate_hours: 60 }]), edits);
+    const td = await waitFor(() => within(rowOf('Ingest pipeline')).getByText('60').closest('td') as HTMLElement);
+    fireEvent.click(td);
+    expect(edits.has('t1')).toBe(false);
+    fireEvent.doubleClick(td);
+    await waitFor(() => expect(edits.has('t1')).toBe(true));
+    await act(async () => {});
+    fireEvent.keyDown(td.querySelector('[data-slot="cell-editor-overlay"] input')!, { key: 'Escape' });
+    await waitFor(() => expect(edits.has('t1')).toBe(false));
   });
 });

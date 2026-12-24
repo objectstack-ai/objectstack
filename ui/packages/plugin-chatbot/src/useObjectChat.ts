@@ -1067,8 +1067,12 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     // source, so what a list holds is dropped when a running turn ends in any
     // way (finished, failed, stopped) or its chat closes. Every turn drops it:
     // nothing on a turn's parts says for certain that it only read.
-    return chatStatus === 'submitted' || chatStatus === 'streaming' ? announceActionWrite : undefined;
+    if (prev === 'submitted' && chatStatus === 'streaming') announceActionWrite();
   }, [chatStatus]);
+  // objectstack#44385 — and what is on screen beside the chat reads again, once
+  // a turn: at its end, not when its answer starts.
+  const turnRunning = chatStatus === 'submitted' || chatStatus === 'streaming';
+  useEffect(() => (turnRunning ? () => announceActionWrite({ reread: true }) : undefined), [turnRunning]);
 
   // --- Local/legacy mode state ---
   const [localMessages, setLocalMessages] = useState<ObjectChatMessage[]>(

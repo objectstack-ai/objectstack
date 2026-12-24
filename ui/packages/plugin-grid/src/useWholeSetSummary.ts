@@ -105,7 +105,7 @@ import {
 } from '@objectstack/spec/browser-safe';
 import type { AggregationNode, EngineAggregateOptions, FilterCondition } from '@objectstack/spec/data';
 import type { ColumnSummary, ListViewGroupHeaderRow } from '@objectstack/spec/ui';
-import { classifyLoadError, subscribeDataChanges, useDataInvalidation } from '@object-ui/react';
+import { classifyLoadError, subscribeDataChanges, useDataInvalidation, useRereadAsked } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { isMeasureAggregate, requiredAggregateGrouping } from './recordCurrencyAggregates';
 
@@ -298,6 +298,10 @@ export function useWholeSetSummary(input: WholeSetSummaryInput): WholeSetSummary
   // A write to the object changes the set's figures; only a grid that asks
   // listens (a hook without a record id is a list/aggregate reader).
   const invalidationNonce = useDataInvalidation(canAsk ? objectName : undefined);
+  // objectstack#44385 — and after a write nobody can name (the assistant's): it
+  // may be of a record past the page, which no row on screen shows.
+  const [serverWrites, setServerWrites] = useState(0);
+  useRereadAsked(() => setServerWrites((n) => n + 1), canAsk);
   const [held, setHeld] = useState<Held>(NOTHING_HELD);
   const perms = usePermissions();
 
@@ -337,7 +341,7 @@ export function useWholeSetSummary(input: WholeSetSummaryInput): WholeSetSummary
       },
     );
     return () => { cancelled = true; };
-  }, [canAsk, dataSource, objectName, question, reloadKey, invalidationNonce, perms]);
+  }, [canAsk, dataSource, objectName, question, reloadKey, invalidationNonce, serverWrites, perms]);
 
   if (!active) return OFF;
   if (awaitingFields) return PENDING;
