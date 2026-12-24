@@ -2667,6 +2667,8 @@ describe('[#44748] a roll-up onto an object the platform\'s own columns point at
     ['a lookup declared after a user field', 'sys_user', { reviewer: { type: 'user' }, person: lookup('sys_user') }, { reviewer: 'admin', person: 'ann' }, 'person'],
     ['a user field beside one that holds several people', 'sys_user', { people: { type: 'user', multiple: true }, person: { type: 'user' } }, { people: ['admin'], person: 'ann' }, 'person'],
     ['the first of two lookups to Users', 'sys_user', { person: lookup('sys_user'), reviewer: lookup('sys_user') }, { person: 'ann', reviewer: 'admin' }, 'person'],
+    ['a user field declared after a lookup that holds several people', 'sys_user', { watchers: lookup('sys_user', { multiple: true }), person: { type: 'user' } }, { watchers: ['admin', 'ann'], person: 'ann' }, 'person'],
+    ['a lookup beside a relabelled organization_id', 'sys_organization', { organization_id: lookup('sys_organization', { label: 'Company' }), client: lookup('sys_organization') }, { organization_id: 'admin', client: 'ann' }, 'client'],
     ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_business_unit_id: 'admin' }, 'unit'],
     ['a lookup to organizations', 'sys_organization', { client: lookup('sys_organization') }, { client: 'ann', organization_id: 'admin' }, 'client'],
   ])('counts through %s, not through the platform\'s column', async (_what, parent, fields, row, through) => {
@@ -2682,10 +2684,11 @@ describe('[#44748] a roll-up onto an object the platform\'s own columns point at
   it.each([
     ['nothing of its own', { title: { type: 'text' } }],
     ['a relabelled created_by', { created_by: lookup('sys_user', { label: 'Author' }) }],
+    ['a lookup that holds several people', { watchers: lookup('sys_user', { multiple: true }) }, { watchers: ['ann', 'admin'] }],
     ['a relabelled updated_by', { updated_by: lookup('sys_user', { label: 'Editor' }) }],
     ['both, updated_by first', { updated_by: lookup('sys_user', { label: 'Editor' }), created_by: lookup('sys_user', { label: 'Author' }) }],
-  ])('a child with no authored link, declaring %s, counts through the column the publish check names', async (_what, fields) => {
-    const { through, admin } = await countOf('sys_user', fields, {});
+  ])('a child with no authored link, declaring %s, counts through the column the publish check names', async (_what, fields, row = {}) => {
+    const { through, admin } = await countOf('sys_user', fields, row);
     expect({ through, admin }).toEqual({ through: 'created_by', admin: 1 });
     const summary = { type: 'summary', label: 'Badges', summaryOperations: { object: 'badge', function: 'count' } };
     const [finding, ...rest] = lintSummaryRollups([

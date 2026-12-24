@@ -767,7 +767,7 @@ Roll-up summary from child records.
 | `summaryOperations.object` | `string` | **required** | Child object to aggregate |
 | `summaryOperations.field` | `string` | **required** for `sum`, `avg`, `min`, `max` | Child field to aggregate; a `count` counts the child rows and reads no field, so it may omit it |
 | `summaryOperations.function` | `enum` | **required** | `count`, `sum`, `avg`, `min`, or `max` |
-| `summaryOperations.relationshipField` | `string` | auto | Child field that points back to the parent. Left out, it is the child's first authored `lookup` / `master_detail` to the parent (then, for a roll-up on Users, its first `user` field) |
+| `summaryOperations.relationshipField` | `string` | auto | Child field that points back to the parent. Left out, it is the child's first authored `lookup` / `master_detail` to the parent that holds one record (then, for a roll-up on Users, its first `user` field that holds one person) |
 | `summaryOperations.filter` | `FilterCondition` | — | Only child rows matching this `where` predicate are aggregated |
 
 The platform gives a business object lookups of its own: `created_by`, `updated_by` and

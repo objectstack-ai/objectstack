@@ -472,8 +472,12 @@ describe('rollup/platform-column-as-parent-reference', () => {
     expect(rulesOf(verdict.errors)).toEqual([]);
   });
 
-  it('a relabelled created_by, or a user field that holds several people, is no authored link', () => {
-    for (const fields of [{ created_by: lookup('sys_user', { label: 'Author' }) }, { people: { type: 'user', label: 'People', multiple: true } }]) {
+  it('a relabelled created_by, or a link that holds several people, is no authored link', () => {
+    for (const fields of [
+      { created_by: lookup('sys_user', { label: 'Author' }) },
+      { people: { type: 'user', label: 'People', multiple: true } },
+      { watchers: lookup('sys_user', { multiple: true }) },
+    ]) {
       expect(rulesOf(lintSummaryRollups([parentOf('sys_user'), ORDER_LINE(fields)]))).toEqual([PLATFORM_COLUMN]);
     }
   });
@@ -485,5 +489,13 @@ describe('rollup/platform-column-as-parent-reference', () => {
       { owner_id: lookup('sys_user', { label: 'Rep' }) },
     ]) expect(lintSummaryRollups([parentOf('sys_user'), ORDER_LINE(fields)])).toEqual([]);
     expect(lintSummaryRollups([parentOf('sys_user', 'created_by'), ORDER_LINE()])).toEqual([]);
+  });
+
+  it('a child with no platform columns: a user field for one person is its link to Users, and without one the refusal names it', () => {
+    const bare = (fields: AnyRec = {}) => ({ ...ORDER_LINE(fields), systemFields: false });
+    expect(lintSummaryRollups([parentOf('sys_user'), bare({ person: { type: 'user', label: 'Person' } })])).toEqual([]);
+    const [refusal, ...rest] = lintSummaryRollups([parentOf('sys_user'), bare()]);
+    expect(rest).toEqual([]);
+    expect(refusal).toMatchObject({ severity: 'error', rule: CHILD_WITHOUT_PARENT_REFERENCE, message: expect.stringContaining('nor a user field for one person'), fix: expect.stringContaining("{ type: 'user' }") });
   });
 });

@@ -129,6 +129,7 @@ import { dependsOnFromParent } from './relatedParentScope';
 import { useRelatedCardTitleField } from './relatedCardTitle';
 import { useRelatedDeleteCopy } from './relatedDeleteCopy';
 import { detectStatusField } from '@object-ui/types';
+import { summaryRelationOf } from '@objectstack/spec/browser-safe';
 
 export interface RelatedListProps {
   title: string;
@@ -748,10 +749,9 @@ const ROLLED_UP_FIELD_TYPES = new Set(['currency', 'number', 'integer', 'decimal
  * `sameRows` says whether the roll-up's value IS this list's total
  * (objectstack#35597): it sums every child row through this list's foreign key
  * with no `filter` of its own. A roll-up names that key by its
- * `relationshipField`; with none, the engine takes the child's FIRST `lookup` /
- * `master_detail` field that references the parent
- * (`ObjectQL.buildSummaryIndex`), so an absent one is this list's key only when
- * this list's key is that field (`engineRollUpForeignKey`). A child with two
+ * `relationshipField`; with none, the engine reads through the field
+ * `summaryRelationOf` answers, so an absent one is this list's key only when
+ * this list's key is that field (objectstack#44748). A child with two
  * keys to the same parent otherwise draws the other key's roll-up under this
  * list. Only then may the parent's stored figure stand for the list; otherwise
  * the column is still additive, and the server aggregates it over the list's
@@ -770,33 +770,17 @@ function fieldEntriesOf(container: unknown): Array<[string | undefined, unknown]
     : Object.entries(container as Record<string, unknown>);
 }
 
-/**
- * The child's foreign key a roll-up with no `relationshipField` sums through:
- * the engine's own pick (`ObjectQL.buildSummaryIndex`, the `fkField` scan) —
- * the FIRST `lookup` / `master_detail` field, in the child's declared order,
- * whose `reference` names the parent. `undefined` when none does.
- */
-function engineRollUpForeignKey(childFields: unknown, parentObject: string | undefined): string | undefined {
-  if (!parentObject) return undefined;
-  for (const [name, def] of fieldEntriesOf(childFields)) {
-    const d = def as { type?: unknown; reference?: unknown } | null;
-    if (d?.type !== 'master_detail' && d?.type !== 'lookup') continue;
-    if (typeof name === 'string' && name !== '' && d.reference === parentObject) return name;
-  }
-  return undefined;
-}
-
 function rolledUpSums(
   parentFields: unknown,
   childObject: string | undefined,
   referenceField: string | undefined,
-  childFields: unknown,
+  childSchema: unknown,
   parentObject: string | undefined,
 ): ReadonlyMap<string, RolledUpSum> {
   const out = new Map<string, RolledUpSum>();
   if (!childObject || !parentFields || typeof parentFields !== 'object') return out;
   const entries = fieldEntriesOf(parentFields);
-  const engineKey = engineRollUpForeignKey(childFields, parentObject);
+  const engineKey = parentObject ? summaryRelationOf(childSchema, parentObject)?.field : undefined;
   for (const [name, def] of entries) {
     const d = def as {
       type?: unknown;
@@ -902,7 +886,7 @@ function useBodyTableTotals(opts: {
 
   const plans = React.useMemo<BodyTableTotalPlan[]>(() => {
     if (!enabled) return [];
-    const rolledUp = rolledUpSums(parentSchema?.fields, childObject, referenceField, objectSchema?.fields, parentObject);
+    const rolledUp = rolledUpSums(parentSchema?.fields, childObject, referenceField, objectSchema, parentObject);
     const out: BodyTableTotalPlan[] = [];
     for (const col of columns ?? []) {
       const key = col?.accessorKey || columnIdentity(col);

@@ -389,9 +389,9 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
   });
 
   // A child with TWO keys to the parent, the second a lookup: a roll-up with
-  // no `relationshipField` sums through the one the engine picks — the FIRST
-  // (`ObjectQL.buildSummaryIndex`) — so its stored figure is that list's total
-  // and never the other list's.
+  // no `relationshipField` sums through the one the engine picks
+  // (`summaryRelationOf`, here the first), so its stored figure is that list's
+  // total and never the other list's.
   const twoKeyFields = {
     ...planFields,
     renewal_of: { type: 'lookup', label: 'Renewal of', reference: 'clm_contract' },
@@ -408,6 +408,25 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
     await waitFor(() => expect(summaryOf('planned_amount')).toContain('383,000.5'));
     expect(other.aggregate).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(other.aggregate.mock.calls[0][1].where)).toContain('renewal_of');
+  });
+
+  // objectstack#44748: the served child carries the platform's columns first, and
+  // the engine passes over them when the author declared a link.
+  it("a key the platform adds is not the engine's pick beside an authored one, whatever its order", async () => {
+    const parent = { ...contract({ planned_total: rollUp('sum', 'planned_amount') }, { planned_total: 7 }), name: 'sys_user' };
+    const childFields = {
+      created_by: { type: 'lookup', label: 'Created by', reference: 'sys_user', readonly: true },
+      ...planFields,
+      contract: { type: 'lookup', label: 'Person', reference: 'sys_user' },
+    };
+    const picked = renderPlan({ columns: ['name', 'planned_amount'], childFields, parent });
+    await waitFor(() => expect(summaryOf('planned_amount')).toBe('7'));
+    expect(picked.aggregate).not.toHaveBeenCalled();
+    picked.unmount();
+
+    const created = renderPlan({ columns: ['name', 'planned_amount'], childFields, referenceField: 'created_by', parent });
+    await waitFor(() => expect(summaryOf('planned_amount')).toContain('383,000.5'));
+    expect(created.aggregate).toHaveBeenCalledTimes(1);
   });
 
   it('CONTROL — a roll-up naming the second key is that list\'s total', async () => {

@@ -91,10 +91,10 @@ import {
   recordCurrencyDynamicRollupNotHomeError,
   recordCurrencyFollowedCodeError,
   recordCurrencyUnfollowedRollupError,
+  summaryRelationOf,
   VALUE_DOMAIN_FIELD_TYPES,
 } from '@objectstack/spec/data';
 import { recordCurrencyFieldOf, recordCurrencyPathOf, type RecordCurrencyPath } from './validation/record-currency-code.js';
-import { summaryRelationOf } from './summary-relation.js';
 
 /**
  * [ADR-0144 D6, amended] The engine's own channel for a roll-up's aggregate:
@@ -331,7 +331,7 @@ function rawRollupOf(def: unknown): RawRollup | undefined {
  * recompute then totals.
  */
 function rollupRelationOf(rollup: RawRollup, parent: string, child: ObjectLike): string | undefined {
-  return rollup.relationshipField ?? summaryRelationOf(child, parent);
+  return rollup.relationshipField ?? summaryRelationOf(child, parent)?.field;
 }
 
 /**

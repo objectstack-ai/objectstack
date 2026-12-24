@@ -18,7 +18,6 @@
 
 import {
   AGGREGATE_FIELD_TYPE_COMPATIBILITY,
-  AUDIT_PROVENANCE_FIELDS,
   BOOLEAN_VALUE_TYPES,
   NUMERIC_VALUE_TYPES,
   REFERENCE_VALUE_TYPES,
@@ -28,12 +27,11 @@ import {
   fieldGroupsPlaceRelationship,
   readFieldGroupMembership,
   isGroupPlaceableRelationship,
-  isMultiValueField,
   deriveInlineRowFormFields,
   masterDetailRequiredOmitted,
   referenceCarrierOf,
   resolveEffectiveApiMethods,
-  resolveInjectedColumnProvenance,
+  summaryRelationOf,
   type AggregationFunction,
 } from '@objectstack/spec/data';
 import { VALUE_DOMAIN_FIELD_NAMES, type ValueDomain } from '@objectstack/spec/shared';
@@ -948,7 +946,7 @@ function acceptedChildTypesOf(fn: AggregationFunction): string {
  * when it is written, and otherwise the first authored `lookup` / `master_detail`
  * field of the child whose `reference` names the parent, then, for a roll-up on
  * Users, the first authored `user` field, and last a column the platform adds
- * (`summary-relation.ts`). With none of them, the index
+ * (`summaryRelationOf` in `@objectstack/spec/data`). With none of them, the index
  * build `continue`s past the summary with nothing logged: it is never seeded
  * and never recomputed, so it reads 0 / null on every parent while every child
  * write reports success. Refused at `error`, mirroring that scan exactly — the
@@ -994,26 +992,6 @@ const ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE = 'rollup/child-without-parent-refer
  * points at the parent only through a column the platform adds.
  */
 const ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE = 'rollup/platform-column-as-parent-reference';
-
-/** Platform columns under any label: the platform writes them, whoever declares them. */
-const AUDIT_COLUMNS: ReadonlySet<string> = new Set(AUDIT_PROVENANCE_FIELDS);
-
-/**
- * Does the engine's foreign-key scan take this child field as the parent's
- * foreign key? A `reference` that is not a string makes `refOf` throw; the
- * engine's scan catches exactly that and moves on to the next field, so one
- * unreadable sibling hides no readable foreign key, and so does this: such a
- * field does not point back. (A served child can carry one — a raw
- * registration, or a row stored before the parse tightened.)
- */
-function pointsBackTo(def: any, parent: string): boolean {
-  if (def?.type !== 'master_detail' && def?.type !== 'lookup') return false;
-  try {
-    return refOf(def) === parent;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * {@link lintSummaryRollups}, with the child's fields AS SERVED when the
@@ -1076,18 +1054,11 @@ export function summaryRollupFindings(
           });
         }
       } else {
-        const served = { ...child, fields: Object.fromEntries(childFields.map((f) => [f.name, f.def])) };
-        const authored = childFields.filter(
-          (f) => !AUDIT_COLUMNS.has(f.name) && resolveInjectedColumnProvenance(served, f.name) === 'author',
+        const relation = summaryRelationOf(
+          { ...child, fields: Object.fromEntries(childFields.map((f) => [f.name, f.def])) }, obj.name,
         );
-        const hasAuthoredLink =
-          authored.some((f) => pointsBackTo(f.def, obj.name)) ||
-          (obj.name === SystemObjectName.USER && authored.some((f) => f.def?.type === 'user' && !isMultiValueField(f.def)));
-        // Of several platform columns the engine takes the first by name, so `created_by` first.
-        const platformColumn = hasAuthoredLink
-          ? undefined
-          : [...childFields.map((f) => [f.name, f.def] as const), ...injected].filter(([, def]) => pointsBackTo(def, obj.name)).map(([name]) => name).sort()[0];
-        if (platformColumn !== undefined) {
+        if (relation?.platformColumn) {
+          const platformColumn = relation.field;
           issues.push({
             severity: 'warning',
             rule: ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE,
@@ -1101,7 +1072,8 @@ export function summaryRollupFindings(
               `Add a field to ${childName} that points to ${obj.name} and name it in summaryOperations.relationshipField. ` +
               `If '${platformColumn}' is what you mean, name that: relationshipField: '${platformColumn}'.`,
           });
-        } else if (!hasAuthoredLink) {
+        } else if (relation === undefined) {
+          const onUsers = obj.name === SystemObjectName.USER;
           issues.push({
             severity: 'error',
             rule: ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE,
@@ -1109,12 +1081,12 @@ export function summaryRollupFindings(
             // One verdict: why the engine skips it is the docblock's text.
             message:
               `summary field "${obj.name}.${fieldName}" rolls up ${childName}, which has no lookup or ` +
-              `master_detail field referencing ${obj.name}: the engine finds no child rows of a ${obj.name}, ` +
+              `master_detail field${onUsers ? ', nor a user field for one person,' : ''} referencing ${obj.name}: the engine finds no child rows of a ${obj.name}, ` +
               `so the summary is never computed and reads 0 or empty`,
             path: `${fieldPath}.summaryOperations.object`,
             fix:
               `Add a field to ${childName} that points back: { type: 'master_detail', reference: '${obj.name}' } ` +
-              `(or a lookup), or roll up a child object that already references ${obj.name}.`,
+              `(or a lookup${onUsers ? ", or { type: 'user' }" : ''}), or roll up a child object that already references ${obj.name}.`,
           });
         }
       }

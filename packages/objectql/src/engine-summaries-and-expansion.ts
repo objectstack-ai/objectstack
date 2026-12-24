@@ -38,7 +38,7 @@
  * this module.
  */
 
-import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
 import type { QueryAST, ServiceObject } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -46,7 +46,6 @@ import { withTransientRetry } from '@objectstack/core';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from './summary-errors.js';
 import { aggregateSummaryValue, aggregateSummaryValues, summaryEmptySetValue } from './summary-aggregate.js';
 import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary-rule-reads.js';
-import { summaryRelationOf } from './summary-relation.js';
 import { conversionsPassed, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
@@ -454,7 +453,7 @@ export class SummariesAndExpansionFacet {
           // being silent about; a field that names no target is a legal thing
           // to declare and stays silent.
           fkField = summaryRelationOf(this._registry.getObject(childObject), parent.name,
-            (field) => unreadableCarriers.push(`${childObject}.${field}`));
+            (field) => unreadableCarriers.push(`${childObject}.${field}`))?.field;
         }
         if (!fkField) {
           // [#19082] The skip is unchanged; its SILENCE is what ends here.
