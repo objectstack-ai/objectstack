@@ -71,9 +71,18 @@ function neighbourTabbable(from: HTMLElement, backwards: boolean): HTMLElement |
   return all[at + (backwards ? -1 : 1)] ?? null;
 }
 
-/** A key that types a character: it opens a select cell's list as its search. */
+/** A key that types a character: it opens a select or unit cell's list as its search. */
 function isTypedCharacter(e: React.KeyboardEvent): boolean {
   return e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
+}
+
+/** The panel's search box takes the caret, after any text it opened with, so the next letter is added to it. */
+function focusSearchBox(e: Event): void {
+  e.preventDefault();
+  const box = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>('input');
+  if (!box) return;
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
 }
 
 export interface GridSelectCellProps {
@@ -163,14 +172,7 @@ export function GridSelectCell({
         sideOffset={2}
         className={cn(PANEL_CLASS, 'max-w-[min(24rem,calc(100vw-2rem))]')}
         data-testid="line-items-select-panel"
-        onOpenAutoFocus={(e) => {
-          // The search box takes the caret, after any letter it opened with.
-          e.preventDefault();
-          const box = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLInputElement>('input');
-          if (!box) return;
-          box.focus();
-          box.setSelectionRange(box.value.length, box.value.length);
-        }}
+        onOpenAutoFocus={focusSearchBox}
         onKeyDown={(e) => {
           if (e.key !== 'Tab') return;
           // The panel lives outside the table, so Tab is moved on by hand.
@@ -205,6 +207,8 @@ export interface GridPanelFace<V> {
   setDraft: (next: V) => void;
   /** Write the value being edited and close the panel (a single pick ends the edit). */
   commit: () => void;
+  /** The text the panel was opened with ({@link GridPanelCellProps.onPasteText}); absent when it was opened without any. */
+  initialQuery: string | undefined;
 }
 
 export interface GridPanelCellProps<V> {
@@ -220,6 +224,14 @@ export interface GridPanelCellProps<V> {
   /** The grid's own key handler: the arrows move between lines. */
   onNavKeyDown: (e: React.KeyboardEvent) => void;
   'data-cell': string;
+  /**
+   * For a face that searches (the unit cell, objectstack#44333). Given, a typed
+   * letter opens the panel with that letter as the face's `initialQuery`, as a
+   * select cell's list opens, and text pasted into the closed cell is handed
+   * here: `true` when it was written, `false` to open the panel searching for
+   * it. Absent, the cell takes neither.
+   */
+  onPasteText?: (text: string) => boolean;
   /** The panel's test id. */
   panelTestId: string;
   /** The face drawn in the panel: a widget's own `inCell` face. */
@@ -243,11 +255,13 @@ export function GridPanelCell<V>({
   label,
   onNavKeyDown,
   'data-cell': dataCell,
+  onPasteText,
   panelTestId,
   children,
 }: GridPanelCellProps<V>) {
   const [open, setOpen] = React.useState(false);
   const [draft, setDraftState] = React.useState<V>(value);
+  const [initialQuery, setInitialQuery] = React.useState<string | undefined>(undefined);
   // Read by `commit`, which a face may call in the same handler that set the draft.
   const draftRef = React.useRef<V>(value);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
@@ -256,8 +270,9 @@ export function GridPanelCell<V>({
     draftRef.current = next;
     setDraftState(next);
   };
-  const openPanel = () => {
+  const openPanel = (query?: string) => {
     setDraft(value);
+    setInitialQuery(query);
     setOpen(true);
   };
   const close = (write: boolean) => {
@@ -288,10 +303,22 @@ export function GridPanelCell<V>({
             if (e.key === 'Enter' || e.key === ' ' || e.key === 'F2' || (e.altKey && e.key === 'ArrowDown')) {
               e.preventDefault();
               openPanel();
+            } else if (onPasteText && isTypedCharacter(e)) {
+              e.preventDefault();
+              openPanel(e.key);
             } else {
               onNavKeyDown(e);
             }
           }}
+          onPaste={
+            onPasteText &&
+            ((e) => {
+              const text = e.clipboardData.getData('text/plain').trim();
+              if (open || !text) return;
+              e.preventDefault();
+              if (!onPasteText(text)) openPanel(text);
+            })
+          }
           onClick={(e) => {
             // The trigger's own toggle is replaced: a click always opens.
             e.preventDefault();
@@ -313,6 +340,7 @@ export function GridPanelCell<V>({
         sideOffset={2}
         className={cn(PANEL_CLASS, 'max-w-[min(24rem,calc(100vw-2rem))]')}
         data-testid={panelTestId}
+        onOpenAutoFocus={onPasteText && focusSearchBox}
         onEscapeKeyDown={(e) => {
           // Esc takes back what the panel changed.
           e.preventDefault();
@@ -332,6 +360,7 @@ export function GridPanelCell<V>({
         {children({
           draft,
           setDraft,
+          initialQuery,
           commit: () => {
             close(true);
             triggerRef.current?.focus();

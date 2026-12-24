@@ -53,6 +53,7 @@ import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploa
 import { FormDirtyReportContext } from './formDirtyReport';
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
+import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -717,6 +718,12 @@ interface HeaderRecordFeed {
    */
   objectFieldGroups: unknown;
   /**
+   * The header object's definition itself, landed with its field names: the
+   * line that names a created record reads its name field off it
+   * (objectstack#44210). `undefined` until then.
+   */
+  objectSchema: unknown;
+  /**
    * The header's own `getObjectSchema(objectName)` answer, once it asked
    * (objectstack#41414): the collections' resolution reads the parent's field
    * groups off it instead of asking a second time.
@@ -728,7 +735,7 @@ interface HeaderRecordFeed {
 }
 
 function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordFeed {
-  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set() };
+  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchema: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set() };
 }
 
 /**
@@ -796,6 +803,7 @@ function observeHeaderReads(
                 feed.objectHandLock = served?.uiReadonlyWhen ?? undefined;
                 feed.objectClosedStates = served?.closedStates ?? undefined;
                 feed.objectFieldGroups = served?.fieldGroups ?? undefined;
+                feed.objectSchema = served ?? undefined;
                 feed.listeners.forEach((listener) => listener('objectFields'));
               });
             }
@@ -1495,6 +1503,15 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   preloadGridField();
   const rawDetails = schema.details || [];
   const isEdit = schema.mode === 'edit' && !!schema.recordId;
+  // objectstack#44210 — a create form that sits in a page says what it created,
+  // and a press on the cleared form writes nothing. Asked of the WHOLE form's
+  // schema: the header form and the row editor are handed an `onSuccess` and a
+  // `submitHandler` of this form's own, so neither starts a rule of its own.
+  const pageCreate = sitsInPage({ ...schema, mode: schema.mode ?? 'create' }, dataSource);
+  const { created, recordCreated, nextEntryStarted, userActs, once } = usePageCreate();
+  // The header object's definition as the save left it: the header remounts
+  // after a create and reads its definition again.
+  const [createdObjectSchema, setCreatedObjectSchema] = useState<unknown>(undefined);
   // `title` / `submitText` / `cancelText` are `I18nLabel` (see the schema
   // above), so a locale map is resolved here, against the UI language — the
   // source `ObjectMetricWidget` resolves its own `I18nLabel` members against.
@@ -2172,12 +2189,16 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     linesSavedRef.current.clear();
   }, [rowState, saving, expanded, entries, readLines, unsavedLines]);
 
+  // The grid's own change: the user added, edited, pasted, moved or removed a
+  // line, so the next entry has started. The starting lines a collection is
+  // seeded with (`initialRowsFor`) never come through here.
   const setRows = useCallback((entryId: string, rows: Record<string, any>[]) => {
+    nextEntryStarted(true);
     setRowState((prev) => ({
       ...prev,
       [entryId]: { rows, original: prev[entryId]?.original ?? [] },
     }));
-  }, []);
+  }, [nextEntryStarted]);
 
   /**
    * Whether this document holds input a close would discard, reported to the
@@ -2197,6 +2218,16 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   const frame = useContext(MasterDetailFrameContext);
   const [headerDirty, setHeaderDirty] = useState(false);
   const [rowEditorDirty, setRowEditorDirty] = useState(false);
+  // The user's first change in the header or in the row editor also starts a
+  // page's next entry (`usePageCreate`).
+  const reportHeaderDirty = useCallback((dirty: boolean) => {
+    nextEntryStarted(dirty);
+    setHeaderDirty(dirty);
+  }, [nextEntryStarted]);
+  const reportRowEditorDirty = useCallback((dirty: boolean) => {
+    nextEntryStarted(dirty);
+    setRowEditorDirty(dirty);
+  }, [nextEntryStarted]);
   const linesDirty = useMemo(
     () =>
       entries.some((e) =>
@@ -2228,6 +2259,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
 
   const applyRowEdit = useCallback(
     (entryId: string, rowIdx: number, values: Record<string, any>) => {
+      nextEntryStarted(true);
       setRowState((prev) => {
         const cur = prev[entryId] ?? { rows: [], original: [] };
         return {
@@ -2238,18 +2270,19 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         };
       });
     },
-    [],
+    [nextEntryStarted],
   );
 
   /** List/form mode "Add": append a blank row and open it in the full form. */
   const addRowViaForm = useCallback((entryId: string) => {
+    nextEntryStarted(true);
     setRowState((prev) => {
       const cur = prev[entryId] ?? { rows: [], original: [] };
       const rows = [...cur.rows, {}];
       setExpanded({ entryId, rowIdx: rows.length - 1, isNew: true });
       return { ...prev, [entryId]: { ...cur, rows } };
     });
-  }, []);
+  }, [nextEntryStarted]);
 
   /** Editor cancelled: drop the row if it was a freshly-added (empty) one. */
   const cancelRowEdit = useCallback(() => {
@@ -2274,14 +2307,19 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
    * it owns confirmation (e.g. the console toasts a localized message via its
    * crud-success handler), so we stay quiet to avoid double-confirming — the
    * same contract flat `ObjectForm` follows. Without a host `onSuccess` we keep
-   * the built-in toast so the save is never silent.
+   * the built-in toast so the save is never silent — except on a create form
+   * that sits in a page, where the line that names the new record says it
+   * (objectstack#44210).
    */
   const handleSaved = useCallback(
     async (parent: any) => {
       releaseSave();
       setHeaderDirty(false);
       setSaveTried(false);
-      if (!schema.onSuccess) {
+      if (pageCreate) {
+        setCreatedObjectSchema(headerReadRef.current?.feed.objectSchema);
+        recordCreated(parent ?? {});
+      } else if (!schema.onSuccess) {
         toast.success(
           isEdit
             ? (titleText ? t('form.savedNamed', { title: titleText }) : t('form.saved'))
@@ -2309,7 +2347,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       await schema.onSuccess?.(parent);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isEdit, schema.onSuccess, titleText, entries.length, releaseSave, outcomeToastId, formInstanceId, t],
+    [isEdit, schema.onSuccess, titleText, entries.length, releaseSave, outcomeToastId, formInstanceId, t, pageCreate, recordCreated],
   );
 
   /**
@@ -2522,23 +2560,9 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, saveBatchWithOcc, releaseSave],
   );
 
-  /**
-   * The header form's `submitHandler`: one batch at a time, with the save
-   * guard held until its outcome (objectui#10631).
-   *
-   * A second batch built while the first is in flight diffs against the same
-   * baseline and writes every created row again. The Save button cannot start
-   * one while the guard holds it, but a submit of the header form that does
-   * not come through that button can (an implicit submission, when the header
-   * has a single text input). That submit is refused by THROWING, so the
-   * header `ObjectForm` neither advances its baseline nor reports a success
-   * for a write that was never sent, and `handleError` releases nothing.
-   */
-  const submitViaBatch = useCallback(
+  /** One batch out, with the save guard held until its outcome. */
+  const writeBatch = useCallback(
     async (parentValues: Parameters<typeof sendBatch>[0]) => {
-      if (batchInFlightRef.current) {
-        throw new Error('This save was not sent: another save of this form was still in progress.');
-      }
       batchInFlightRef.current = true;
       setSaveTried(true);
       // Past validation: the last refusal's marks retire, as the form's own do.
@@ -2553,6 +2577,40 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       }
     },
     [sendBatch, holdSaveForBatch, slotStore],
+  );
+
+  /**
+   * The header form's `submitHandler`: one batch at a time, with the save
+   * guard held until its outcome (objectui#10631).
+   *
+   * A second batch built while the first is in flight diffs against the same
+   * baseline and writes every created row again. The Save button cannot start
+   * one while the guard holds it, but a submit of the header form that does
+   * not come through that button can (an implicit submission, when the header
+   * has a single text input). That submit is refused by THROWING, so the
+   * header `ObjectForm` neither advances its baseline nor reports a success
+   * for a write that was never sent, and `handleError` releases nothing.
+   *
+   * On a page's create form one entry is written once (`usePageCreate`,
+   * objectstack#44210): a press on the cleared, untouched form sends no batch,
+   * answers the header form as an unsent save, and gives the guard back.
+   */
+  const submitViaBatch = useCallback(
+    async (parentValues: Parameters<typeof sendBatch>[0]) => {
+      if (batchInFlightRef.current) {
+        throw new Error('This save was not sent: another save of this form was still in progress.');
+      }
+      const writeEntry = () => writeBatch(parentValues);
+      if (!pageCreate) return writeEntry();
+      const saved = await once(writeEntry);
+      if (saved !== undefined) return saved;
+      releaseSave();
+      // No save was tried: a line added next is not flagged for a cell the
+      // user has not reached (objectstack#35940).
+      setSaveTried(false);
+      return OCC_SAVE_KEPT_EDITING;
+    },
+    [pageCreate, once, writeBatch, releaseSave],
   );
 
   // The parent form renders WITHOUT its own submit button — the master-detail
@@ -2690,7 +2748,10 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     <>
       {/* 1) Header fields on top */}
       <div ref={formHostRef}>
-        <FormDirtyReportContext.Provider value={setHeaderDirty}>
+        {created != null && (
+          <CreatedRecordLine objectName={schema.objectName} objectSchema={createdObjectSchema} record={created} />
+        )}
+        <FormDirtyReportContext.Provider value={reportHeaderDirty}>
           <ObjectForm key={formKey} schema={parentSchema as any} dataSource={headerDataSource} />
         </FormDirtyReportContext.Provider>
       </div>
@@ -2755,7 +2816,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
                 row its id. A disabled fieldset disables every control in the
                 editor, "Apply" included, until the save has settled. */}
             <fieldset disabled={saving} className="min-w-0">
-              <FormDirtyReportContext.Provider value={setRowEditorDirty}>
+              <FormDirtyReportContext.Provider value={reportRowEditorDirty}>
               <ObjectForm
                 key={`row-${expanded.entryId}-${expanded.rowIdx}`}
                 schema={{
@@ -2788,7 +2849,10 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
 
   return (
     <UploadGateProvider gate={uploadGate}>
-    <div className={cn(frame ? 'flex min-h-0 flex-1 flex-col' : 'space-y-6', className, schema.className)}>
+    <div
+      className={cn(frame ? 'flex min-h-0 flex-1 flex-col' : 'space-y-6', className, schema.className)}
+      {...(pageCreate ? userActs : undefined)}
+    >
       {frame ? (
         <div className={cn('min-h-0 flex-1 overflow-y-auto space-y-6', frame.bodyClassName)} data-testid="md-form-body">
           {body}
