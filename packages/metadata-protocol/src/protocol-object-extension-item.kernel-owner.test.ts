@@ -203,9 +203,9 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         const summary = (over: Record<string, unknown> = {}) => ({
             type: 'summary', label: 'S', summaryOperations: { object: 'sys_session', function: 'count', filter }, ...over,
         });
-        const askRollUp = (field: Record<string, unknown>, answer: Verdict | ((schemaOf: (name: string) => unknown) => Verdict)): Refusal =>
+        const askRollUp = (field: Record<string, unknown>, answer: Verdict | ((schemaOf: (name: string) => unknown) => Verdict), more: Record<string, unknown> = {}): Refusal =>
             objectExtensionItemRefusal('object_extension', {
-                item: { extend: 'sys_user', fields: { new__c: { type: 'text', label: 'New' }, s__c: field } },
+                item: { extend: 'sys_user', fields: { new__c: { type: 'text', label: 'New' }, s__c: field }, ...more },
                 name: 'sys_user',
                 binding: ORG,
                 registry: {
@@ -238,9 +238,16 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
             expect(fields).toEqual(['email', 'new__c', 's__c']);
         });
 
-        it('takes no `unique`; CONTROL: a text field does', () => {
-            expect(askRollUp(summary({ unique: true }), undefined)?.issues?.map((i) => i.path)).toEqual(['fields.s__c.unique']);
-            expect(askRollUp({ type: 'text', label: 'T', unique: true }, undefined)).toBeUndefined();
+        it.each([[true], ['organization'], ['global']])('is not `unique: %j`; CONTROL: a text field may be', (unique) => {
+            expect(askRollUp(summary({ unique }), undefined)?.issues?.map((i) => i.path)).toEqual(['fields.s__c.unique']);
+            expect(askRollUp({ type: 'text', label: 'T', unique }, undefined)).toBeUndefined();
+        });
+
+        it.each([['organization'], ['global']])('stands in no index that is `unique: %j`; CONTROL: in one that is not, and beside one of another field', (unique) => {
+            const index = (field: string, more: Record<string, unknown> = {}) => ({ indexes: [{ fields: ['new__c'] }, { fields: ['new__c', field], ...more }] });
+            expect(askRollUp(summary(), undefined, index('s__c', { unique }))?.issues?.map((i) => i.path)).toEqual(['indexes[1].unique']);
+            expect(askRollUp(summary(), undefined, index('s__c'))).toBeUndefined();
+            expect(askRollUp(summary(), undefined, index('email', { unique }))).toBeUndefined();
         });
     });
 

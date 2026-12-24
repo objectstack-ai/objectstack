@@ -7,14 +7,15 @@
  * A roll-up is recomputed by the writes of its child records, where the
  * author of the field sees no error. So the save refuses one that names
  * a column the platform never returns, one the engine could not compute, and one
- * declared `unique`: the value is computed, two people reach the same one, and
- * the write that computes it fails.
+ * declared unique, on the field or in an index: the value is computed, two
+ * people reach the same one, and the write that computes it fails.
  *
  * The judgement of the declaration is `@objectstack/objectql`'s
  * (`SchemaRegistry#rollUpRefusal`), reached through the registry the doors hold;
- * a registry without the member leaves it unasked. Pure: no I/O, no throw.
+ * a registry without the member leaves it unasked. No I/O.
  */
 
+import { isUniqueDeclared } from '@objectstack/spec/data';
 import { valuesOf } from './protocol-extension-internal-column.js';
 import type { ObjectExtensionRegistry } from './protocol-object-extension-item.js';
 
@@ -31,6 +32,14 @@ function pathInFilter(filter: unknown, column: string | undefined): string {
         if (head(key) === column || (key === '$field' && head(value) === column)) return `.${path}`;
     }
     return '';
+}
+
+/** The path of `unique` in the first unique index of `item` that names `field`. */
+function uniqueIndexOver(item: Record<string, unknown>, field: string): string | undefined {
+    const indexes = Array.isArray(item.indexes) ? item.indexes : [];
+    const at = indexes.findIndex((index) =>
+        isRecord(index) && isUniqueDeclared(index.unique) && Array.isArray(index.fields) && index.fields.includes(field));
+    return at === -1 ? undefined : `indexes[${at}].unique`;
 }
 
 /** `target` as it would be served with `fields` in place of what `packageId` adds to it now. */
@@ -62,16 +71,17 @@ export function extensionRollUpRefusal(
         (name === target ? withFields(registry, target, packageId, fields) : registry.getObject?.(name));
     for (const [name, field] of Object.entries(fields)) {
         if (!isRecord(field) || field.type !== 'summary') continue;
-        if (field.unique === true) {
+        const unique = isUniqueDeclared(field.unique) ? `fields.${name}.unique` : uniqueIndexOver(item, name);
+        if (unique !== undefined) {
             return {
-                path: `fields.${name}.unique`,
-                message: `roll-up '${name}' cannot be \`unique\`: its value is computed, and two records with the same value `
-                    + 'would refuse the write that computes it. Remove `unique`.',
+                path: unique,
+                message: `roll-up '${name}' cannot be unique, on the field or in an index: its value is computed, and two records `
+                    + 'with the same value would refuse the write that computes it. Remove `unique`.',
             };
         }
         const ops = field.summaryOperations;
         if (!isRecord(ops) || typeof ops.object !== 'string' || typeof ops.function !== 'string') continue;
-        const refused = registry.rollUpRefusal?.(ops as { object: string; function: string }, schemaOf);
+        const refused = registry.rollUpRefusal?.({ ...(ops as { object: string; function: string }), parent: target }, schemaOf);
         if (!refused) continue;
         const at = `fields.${name}.summaryOperations.${refused.key}`;
         return {

@@ -18,6 +18,8 @@ const objects: Record<string, unknown> = {
       person_id: { type: 'lookup', reference: 'person' },
       code: { type: 'text', internal: true },
       key: { type: 'secret' },
+      host_id: { type: 'user' },
+      visit_id: { type: 'lookup', reference: 'visit' },
       place: { type: 'text' },
       cost: { type: 'number' },
       ends_at: { type: 'datetime' },
@@ -27,7 +29,7 @@ const objects: Record<string, unknown> = {
 };
 const registry = new SchemaRegistry({ multiTenant: false });
 const ask = (over: Partial<RollUpDeclaration>) => {
-  const refused = registry.rollUpRefusal({ object: 'visit', relationshipField: 'person_id', function: 'count', ...over }, (name) => objects[name]);
+  const refused = registry.rollUpRefusal({ parent: 'person', object: 'visit', relationshipField: 'person_id', function: 'count', ...over }, (name) => objects[name]);
   return refused && [refused.key, refused.column, refused.withheld];
 };
 
@@ -50,6 +52,9 @@ describe('SchemaRegistry.rollUpRefusal', () => {
   it.each<[string, Partial<RollUpDeclaration>, string, string | undefined]>([
     ['a field the child does not have', { function: 'max', field: 'nope' }, 'field', 'nope'],
     ['a relationship field the child does not have', { relationshipField: 'nope' }, 'relationshipField', 'nope'],
+    ['an ordinary column as the relationship field', { relationshipField: 'place' }, 'relationshipField', 'place'],
+    ['the child\'s id as the relationship field', { relationshipField: 'id' }, 'relationshipField', 'id'],
+    ['a reference to another object as the relationship field', { relationshipField: 'visit_id' }, 'relationshipField', 'visit_id'],
     ['a function that does not take the field\'s type', { function: 'max', field: 'place' }, 'field', 'place'],
     ['a filter key the child does not have', { filter: { nope: 1 } }, 'filter', 'nope'],
     ['a filter key the related object does not have', { filter: { person_id: { nope: 1 } } }, 'filter', 'nope'],
@@ -67,6 +72,8 @@ describe('SchemaRegistry.rollUpRefusal', () => {
 
   it.each<[string, Partial<RollUpDeclaration>]>([
     ['a count', {}],
+    ['a relationship field the engine finds', { relationshipField: undefined }],
+    ['a user field, on users', { parent: 'sys_user', relationshipField: 'host_id' }],
     ['the latest of a datetime', { function: 'max', field: 'ends_at' }],
     ['a sum with a filter', { function: 'sum', field: 'cost', filter: { place: 'a', cost: { $gt: 5 } } }],
     ['a comparison of two columns', { filter: { $or: [{ cost: { $gt: { $field: 'cost' } } }, { place: { $like: 'a%' } }] } }],

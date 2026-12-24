@@ -11,7 +11,8 @@
  *  - does it name a column the platform never returns, `internal: true` or a
  *    credential type, on the child or on an object its filter reaches through a
  *    relation, a `{ $field }` comparand and `$and` / `$or` included;
- *  - would the aggregate run: each name is a column of the object it is read on,
+ *  - would the recompute run: `relationshipField` is a reference to the object that
+ *    declares the roll-up, each name is a column of the object it is read on,
  *    the function takes the field's type (`isAggregateCompatibleWithFieldType`),
  *    each operator of the filter is a declared one (`FieldOperatorsSchema`), a
  *    `{ $field }` comparand is one the drivers compile
@@ -21,12 +22,12 @@
  * The filter is read by the walk of the internal-column guard
  * ({@link collectFilterReads}), so the two cannot disagree about which names a
  * filter reads. A child object nobody registered is not judged: nothing
- * recomputes the roll-up. Pure: no I/O, and nothing of a row is read.
+ * recomputes the roll-up. No I/O, and nothing of a row is read.
  */
 
 import {
   FieldOperatorsSchema, LOGICAL_OPERATORS, NUMBER_COMPARAND_DOOR_SCALAR_OPERATORS, crossFieldComparisonVerdict,
-  isAggregateCompatibleWithFieldType, isFilterAST, parseFilterAST, summaryFunctionReadsField,
+  isAggregateCompatibleWithFieldType, isFilterAST, parseFilterAST, referenceTargetOf, summaryFunctionReadsField,
 } from '@objectstack/spec/data';
 import { relationConditionSites, resolveTenantFieldName } from '@objectstack/core';
 import { declaredColumnSet } from './declared-read-columns.js';
@@ -34,8 +35,10 @@ import { judgeWhereAdmission } from './engine-top-level.js';
 import { collectFilterReads } from './internal-field-evaluation-guard.js';
 import { collectCredentialFields, collectInternalReadFields } from './secret-fields.js';
 
-/** A `summaryOperations` value. */
+/** A `summaryOperations` value, and the object that declares it. */
 export interface RollUpDeclaration {
+  /** The object the `summary` field is on. */
+  parent: string;
   object: string;
   function: string;
   field?: string;
@@ -64,6 +67,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const fieldsOf = (schema: unknown): Record<string, FieldMeta> => (schema as { fields?: Record<string, FieldMeta> } | undefined)?.fields ?? {};
+
+/** The object `field` refers to; `undefined` for a field that is no reference, or whose target no reader can read. */
+function referencedBy(field: unknown): string | undefined {
+  try {
+    return referenceTargetOf(field);
+  } catch {
+    return undefined;
+  }
+}
 
 /** The columns of `schema` a filter may compare with one another: a driver keeps the tenant column out of it. */
 function comparableFieldsOf(schema: unknown): Record<string, FieldMeta> {
@@ -131,7 +143,7 @@ function uncomputable(condition: unknown, fields: Record<string, FieldMeta>, col
 
 /** {@link RollUpRefusal} for `rollUp`, or `undefined` when it would be computed and names nothing withheld. */
 export function rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: SchemaOf): RollUpRefusal | undefined {
-  const { object, field, relationshipField, filter } = rollUp;
+  const { parent, object, field, relationshipField, filter } = rollUp;
   const child = schemaOf(object);
   if (child === null || child === undefined) return undefined;
 
@@ -155,6 +167,15 @@ export function rollUpRefusal(rollUp: RollUpDeclaration, schemaOf: SchemaOf): Ro
     const declared = declaredColumnSet(schemaOf(read.object) as never);
     if (!declared || declared.has(read.column)) continue;
     return { ...read, withheld: false, reason: `'${read.object}' has no field '${read.column}'` };
+  }
+
+  // The engine takes a written name as the foreign key without asking what it is,
+  // and then writes the parent whose id is that column's value.
+  if (relationshipField !== undefined && referencedBy(fieldsOf(child)[relationshipField]) !== parent) {
+    return {
+      key: 'relationshipField', object, column: relationshipField, withheld: false,
+      reason: `'${relationshipField}' of '${object}' is no reference to '${parent}'`,
+    };
   }
 
   const type = aggregated && field !== undefined ? fieldsOf(child)[field]?.type : undefined;

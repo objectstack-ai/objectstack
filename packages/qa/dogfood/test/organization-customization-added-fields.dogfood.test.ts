@@ -224,10 +224,14 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     ['the same under $or', rollUp({ filter: { $or: [{ token: { $gte: 'a' } }] } }), `${AT}.filter.$or[0].token`],
     ['the same through a relation', rollUp({ filter: { user_id: { dev_seed_credential: { $gte: 'a' } } } }), `${AT}.filter.user_id.dev_seed_credential`],
     ['a field the child does not have', rollUp({ function: 'max', field: 'nope' }), `${AT}.field`],
+    ['a relationship field that is no reference to a person', rollUp({ relationshipField: 'ip_address' }), `${AT}.relationshipField`],
+    ['the child\'s own id as the relationship field', rollUp({ relationshipField: 'id' }), `${AT}.relationshipField`],
     ['a function that does not take the field', rollUp({ function: 'max', field: 'ip_address' }), `${AT}.field`],
     ['a filter key the child does not have', rollUp({ filter: { nope: 'a' } }), `${AT}.filter.nope`],
     ['a dotted filter key', rollUp({ filter: { 'user_id.email': 'a' } }), `${AT}.filter`],
     ['`unique`', rollUp({}, { unique: true }), 'fields.sessions__c.unique'],
+    ['`unique` spelled with its scope', rollUp({}, { unique: 'global' }), 'fields.sessions__c.unique'],
+    ['a unique index over it', { ...rollUp(), indexes: [{ fields: ['sessions__c'], unique: 'global' }] }, 'indexes[0].unique'],
   ])('refused: a roll-up with %s', async (_what, body, path) => {
     const refused = await save(source, admin, body);
     expect(refused.status, JSON.stringify(refused.body)).toBe(400);

@@ -138,7 +138,7 @@ export interface ObjectExtensionRegistry {
     newRowRefusal?(schema: { fields: Record<string, any>; validations?: unknown[] }, row: Record<string, unknown>): Error | undefined;
     /** What a roll-up `summary` field would be refused for, by the engine's own reading of it (step 8c). */
     rollUpRefusal?(
-        rollUp: { object: string; function: string; field?: string; relationshipField?: string; filter?: unknown },
+        rollUp: { parent: string; object: string; function: string; field?: string; relationshipField?: string; filter?: unknown },
         schemaOf: (name: string) => unknown,
     ): { key: 'field' | 'relationshipField' | 'filter'; column?: string; withheld: boolean; reason: string } | undefined;
 }
@@ -281,8 +281,9 @@ export interface ObjectExtensionItemSubject {
  *     each field it reads, and nothing names a column another package declares
  *     `internal: true` ({@link extensionReadRefusal}).
  *  8c. In the same package a roll-up names no column the platform never returns,
- *     on the child or through a relation in its filter, and is one the engine
- *     can compute ({@link extensionRollUpRefusal}).
+ *     on the child or through a relation in its filter, is one the engine can
+ *     compute, and is not unique, on the field or in an index of the item
+ *     ({@link extensionRollUpRefusal}).
  *  9. Ruling 7411414171 (B): in a `.custom` package, a validation rule the
  *     extension adds may not carry the name of a rule another package ships
  *     for the target (the owner's and every other contributor's, as
@@ -435,9 +436,10 @@ export function objectExtensionItemRefusal(
     // 8b.
     if (registry && organizationCustomizationExtends(registry, target, binding)) {
         const parsed = OBJECT_EXTENSION_ITEM_SCHEMA.safeParse(item);
+        const body = parsed.success && isRecord(parsed.data) ? parsed.data : item;
         const read = extensionReadRefusal(
             item,
-            parsed.success && isRecord(parsed.data) ? parsed.data : item,
+            body,
             [
                 ownerContributor?.definition ?? registry.getObject?.(target),
                 ...(registry.getObjectContributors?.(target) ?? []).filter((c) => c.packageId !== binding).map((c) => c.definition),
@@ -449,14 +451,15 @@ export function objectExtensionItemRefusal(
                 read.column !== undefined
                     ? `${what} names '${read.column}', which object '${target}' declares \`internal: true\`: its value is `
                         + 'never returned to anyone. Use another field.'
-                    : `${what}: an expression here is CEL and names each field it reads, as in \`record.email\`. Another `
-                        + 'dialect, a computed member name, and `record` or `previous` used as a value, are refused.',
+                    : `${what}: an expression here is CEL and names each field it reads, as in \`record.email\`. A source `
+                        + 'CEL cannot read, another dialect, a computed member name, and `record` or `previous` used as a value, '
+                        + 'are refused.',
                 read.path,
             );
         }
 
         // 8c.
-        const rollUp = extensionRollUpRefusal(item, target, binding, registry);
+        const rollUp = extensionRollUpRefusal(body, target, binding, registry);
         if (rollUp) return refusal(`Object extension '${name}' in package '${binding}': ${rollUp.message}`, rollUp.path);
     }
 
