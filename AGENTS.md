@@ -543,11 +543,11 @@ Even inside your own worktree, operate defensively:
    the task is done** (`kill $(lsof -ti tcp:<port>)`). ⛔ One process table per container: **kill only a PID you
    recorded, and wait only on one, never a name** — `pgrep -f` matches the asking shell (`guard-process-kill.sh`).
 9. **After pulling `main` into a long-lived worktree, refresh its build state before you
-   trust a single test or gate**
+   trust a test or gate**
    ([why](docs/agents/multi-agent-discipline.md#stale-build-state-after-a-merge-the-artefacts-that-lie)).
    So after any `git merge origin/main`:
    `pnpm install --frozen-lockfile && pnpm --filter '<pkg>...' build && rm -rf packages/runtime/.objectstack`,
-   per package your diff touches or a gate reads built (not `^...`).
+   per package your diff touches or a gate reads built (`^...` skips `<pkg>`).
    `gen:api-surface` reads `.d.ts`: no `OS_SKIP_DTS=1`.
 10. **A clean merge is not a working merge — but scope the re-check to the overlap**
    ([why](docs/agents/multi-agent-discipline.md#why-a-clean-merge-is-not-a-working-merge)). **Before opening a PR, pull

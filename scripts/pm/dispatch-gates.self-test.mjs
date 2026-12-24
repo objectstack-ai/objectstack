@@ -6507,13 +6507,21 @@ export function selfTest({ tier = 'full' } = {}) {
   // (`dispatch-gates.tombstone-sets.mjs`). Driven on the live declarations, one edit at a time.
   const TS_DASH = 'packages/spec/src/ui/dashboard.zod.ts';
   const TS_CHART = 'packages/spec/src/ui/chart.zod.ts';
-  const tsLive = Object.fromEntries([TS_DASH, TS_CHART, 'packages/spec/src/ui/page.zod.ts'].map((p) => [p, readFileSync(nodePath.join(ROOT, p), 'utf8')]));
+  const TS_VIEW = 'packages/spec/src/ui/view.zod.ts';
+  const TS_PROTECTION = 'packages/spec/src/shared/protection.zod.ts';
+  const TS_OVERRIDE = 'packages/spec/src/kernel/override-declaration.zod.ts';
+  const tsLive = Object.fromEntries([...new Set(TOMBSTONE_SET_DECLARATIONS.map((d) => d.path))].map((p) => [p, readFileSync(nodePath.join(ROOT, p), 'utf8')]));
   const tsRead = (declares) => tombstonedMembers(tsLive[TOMBSTONE_SET_DECLARATIONS.find((d) => d.declares === declares).path], TOMBSTONE_SET_DECLARATIONS.find((d) => d.declares === declares), declaredLiteralSpan);
   const TS_EDITS = [
     ['a dashboard key retired in place', TS_DASH, /^  gap: z\.number\(\)/m, "  gap: retiredKey('gone') ?? z.number()", true],
     ['a widget key retired in place', TS_DASH, /^  requiresObject: /m, "  requiresObject: retiredKey('gone') ?? ", true],
     ['a key retired in place inside an inline nested object', TS_DASH, /^    allowCustomRange: /m, "    allowCustomRange: retiredKey('gone') ?? ", true],
     ['a chart config key retired in place', TS_CHART, /^  height: /m, "  height: retiredKey('gone') ?? ", true],
+    ['an empty-state key retired in place, served from view.zod.ts', TS_VIEW, /^  icon: (?=z\.string\(\)\.optional\(\)\n    \.describe\('Icon name drawn above the heading)/m, "  icon: retiredKey('gone') ?? ", true],
+    ['an empty-state LINK key retired in place, declared by a function', TS_VIEW, /^  label: (?=I18nLabelSchema\n    \.describe\('Text of the link)/m, "  label: retiredKey('gone') ?? ", true],
+    ['a protection key retired in place', TS_PROTECTION, /^(\s+)docsUrl: /m, "$1docsUrl: retiredKey('gone') ?? ", true],
+    ['an override key retired in place', TS_OVERRIDE, /^  package: /m, "  package: retiredKey('gone') ?? ", true],
+    ['a list-view key retired in place in the same file, which no dashboard payload serves', TS_VIEW, /^  searchableFields: /m, "  searchableFields: retiredKey('gone') ?? ", false],
     ['a tombstone restored to a live key', TS_DASH, /^  refreshInterval: retiredKey\(/m, '  refreshInterval: z.string(', true],
     ['the guidance inside a tombstone reworded', TS_DASH, /was renamed to `refreshIntervalSeconds`/, 'is now `refreshIntervalSeconds`', false],
     ['a comment that spells a retired member', TS_DASH, /^  gap: z\.number\(\)/m, "  // colour: retiredKey('gone')\n  gap: z.number()", false],
@@ -6537,8 +6545,19 @@ export function selfTest({ tier = 'full' } = {}) {
       && quoted(ROWS_PIN, 'RETIRED_COMPONENT_COLUMNS').length > 0 && tsRead('PageComponentSchema').join() === quoted(ROWS_PIN, 'RETIRED_COMPONENT_COLUMNS').join());
   const tsInFile = (p) => [...maskCommentsAndLiterals(tsLive[p]).matchAll(/:\s*retiredKey\s*\(/g)].length;
   const tsInRows = (p) => TOMBSTONE_SET_DECLARATIONS.filter((d) => d.path === p).flatMap((d) => tsRead(d.declares)).length;
-  t(`⭐ LIVE census: the rows read every tombstone dashboard.zod.ts (${tsInFile(TS_DASH)}) and chart.zod.ts (${tsInFile(TS_CHART)}) declare: one more, in a shape no row names, owes a row`,
-    tsInFile(TS_DASH) > 0 && [TS_DASH, TS_CHART].every((p) => tsInRows(p) === tsInFile(p)));
+  const TS_WHOLE = [TS_DASH, TS_CHART, TS_PROTECTION, TS_OVERRIDE, 'packages/spec/src/kernel/metadata-protection.zod.ts'];
+  t(`⭐ LIVE census: the rows read every tombstone declared in the files dashboard serves whole (${TS_WHOLE.map((p) => `${nodePath.basename(p)} ${tsInFile(p)}`).join(', ')}): one more, in a shape no row names, owes a row`,
+    tsInFile(TS_DASH) > 0 && TS_WHOLE.every((p) => tsInRows(p) === tsInFile(p)));
+  // The other direction: a shape served from ANY file owes a row the day a `dashboard` row names it. The leaves carry no
+  // object key of their own, but for the chart axis and series, which the widget's chart config retires whole.
+  const tsNamed = new Set(TOMBSTONE_SET_DECLARATIONS.filter((d) => d.declares !== 'PageComponentSchema').flatMap((d) => {
+    const masked = maskCommentsAndLiterals(tsLive[d.path]);
+    const span = declaredLiteralSpan(masked, d);
+    return [...masked.slice(span.open, span.close).matchAll(/\b\w+(?:Schema|Fields)\b/g)].map((m) => m[0]);
+  }));
+  const tsUnrowed = [...tsNamed].filter((name) => !TOMBSTONE_SET_DECLARATIONS.some((d) => d.declares === name)).sort();
+  t(`⭐ LIVE census: every schema a dashboard row names is a row itself or a named leaf (${tsUnrowed.join(', ')})`,
+    tsUnrowed.join() === 'ChartAxisSchema,ChartSeriesSchema,ChartTypeSchema,I18nLabelSchema,MetadataLockSchema,MetadataLockSourceSchema,MetadataProvenanceSchema,SnakeCaseIdentifierSchema,WidgetActionTypeSchema,WidgetColorVariantSchema');
   const CENSUS_PIN = maskComments(readFileSync(nodePath.join(ROOT, 'ui/packages/plugin-dashboard/src/__tests__/dashboard-widget-options-census.test.ts'), 'utf8'));
   t('⭐ LIVE: the ui census still enumerates DashboardWidgetOptionsSchema\'s shape whole, and the reader sees a non-empty set',
     /Object\.keys\(DashboardWidgetOptionsSchema\.shape\)/.test(CENSUS_PIN) && liveSet('DashboardWidgetOptionsSchema').length > 0);

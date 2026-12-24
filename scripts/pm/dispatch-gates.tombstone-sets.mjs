@@ -18,18 +18,21 @@
  * ## What is read, and what is not
  *
  * One row per declaration whose tombstones the test holds whole: the `page.regions[].components` row, and every shape
- * `dashboard` serves, whose removed columns the test spells as one closed list at every depth. Each row reads the
- * members of its literal AT ANY DEPTH whose value is a `retiredKey(…)` call, so an inline nested object needs no row
- * of its own. The chart axis and the chart series have none: `DashboardWidgetChartConfigSchema` retires `xAxis`,
- * `yAxis` and `series` whole, so nothing inside them is served by `dashboard`. Not read: a tombstone reached through
- * a spread, or through a helper that returns one. The self-test holds the rows to the live files: every tombstone
- * `dashboard.zod.ts` and `chart.zod.ts` declare is read by a row.
+ * `dashboard` serves, in whichever file it is declared, because the test spells the columns removed from `dashboard`
+ * as one closed list at every depth. Each row reads the members of its literal AT ANY DEPTH whose value is a
+ * `retiredKey(…)` call, so an inline nested object needs no row of its own. The chart axis and the chart series have
+ * none: `DashboardWidgetChartConfigSchema` retires `xAxis`, `yAxis` and `series` whole, so nothing inside them is
+ * served by `dashboard`. Not read: a tombstone returned by a helper of another name. The self-test holds the rows to
+ * the live files twice: every schema a `dashboard` row names is a row itself or a named leaf, and every tombstone
+ * declared in a file `dashboard` serves whole is read by a row.
  */
 
 import { maskCommentsAndLiterals } from '../js-comment-mask.mjs';
 
 const DASHBOARD = 'packages/spec/src/ui/dashboard.zod.ts';
 const CHART = 'packages/spec/src/ui/chart.zod.ts';
+const VIEW = 'packages/spec/src/ui/view.zod.ts';
+const OVERRIDE = 'packages/spec/src/kernel/override-declaration.zod.ts';
 
 /** The declarations, addressed as a `SERVED_KEY_SET_DECLARATIONS` row addresses one (`declares`, `call`, `argument`). */
 export const TOMBSTONE_SET_DECLARATIONS = Object.freeze([
@@ -45,6 +48,13 @@ export const TOMBSTONE_SET_DECLARATIONS = Object.freeze([
   Object.freeze({ path: CHART, declares: 'ChartConfigSchema', call: 'strictObject', argument: 1 }),
   Object.freeze({ path: CHART, declares: 'ChartAnnotationSchema', call: 'strictObject', argument: 1 }),
   Object.freeze({ path: CHART, declares: 'ChartInteractionSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ path: VIEW, declares: 'EmptyStateSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ path: VIEW, declares: 'emptyStateLinkSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ path: 'packages/spec/src/data/filter.zod.ts', declares: 'FilterConditionSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({ path: 'packages/spec/src/shared/protection.zod.ts', declares: 'ProtectionSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ path: 'packages/spec/src/kernel/metadata-protection.zod.ts', declares: 'MetadataProtectionFields', call: null, argument: 0 }),
+  Object.freeze({ path: OVERRIDE, declares: 'OverrideDeclarationSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ path: OVERRIDE, declares: 'OverrideDeclarationFields', call: null, argument: 0 }),
 ]);
 
 /** A member, plain or quoted, whose value is a `retiredKey(…)` call. Read over masked text, so prose never matches. */
