@@ -27,7 +27,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { BaseResponseSchema, ApiErrorSchema, envelopeViolations } from '@objectstack/spec/api';
+import { BaseResponseSchema, ApiErrorSchema, RuntimeAuthoringIssueSchema, envelopeViolations } from '@objectstack/spec/api';
 // The plugin reaches `@objectstack/runtime` through a lazy `import()`; its first
 // load is paid here, at module top, never inside a clocked `it`.
 import '@objectstack/runtime';
@@ -71,7 +71,7 @@ function makeC(body: unknown, manifestId?: string) {
  * is recorded. `deploymentSkills` set mounts a protocol whose skill listing
  * answers them; absent, there is no protocol service.
  */
-async function mount(dir: string, opts: { deploymentSkills?: Bag[]; listingThrows?: boolean } = {}) {
+async function mount(dir: string, opts: { deploymentSkills?: Bag[]; listingThrows?: boolean; ai?: boolean; services?: Bag } = {}) {
     const rawApp = makeRawApp();
     const hooks = new Map<string, any>();
     const register = vi.fn(async () => undefined);
@@ -93,8 +93,12 @@ async function mount(dir: string, opts: { deploymentSkills?: Bag[]; listingThrow
             },
         }),
         ...(opts.deploymentSkills !== undefined || opts.listingThrows ? { protocol: { getMetaItems } } : {}),
+        ...(opts.ai ? { ai: {} } : {}),
+        ...opts.services,
     };
     const ctx = {
+        // The kernel an AI service publishes its route table on.
+        getKernel: () => (opts.ai ? { __aiRoutes: [] } : {}),
         hook: (e: string, h: any) => hooks.set(e, h),
         getService: (name: string) => {
             if (name === 'http-server') return { getRawApp: () => rawApp };
@@ -389,6 +393,106 @@ describe('[ADR-0164 D1] install-local installs an agent within the bounds', () =
     });
 });
 
+describe('[ADR-0164 D4] an install that delivers agents says once that a deployment with no AI service will not run them', () => {
+    const agentWarnings = (h: { logger: { warn: { mock: { calls: unknown[][] } } } }) =>
+        h.logger.warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('AI service'));
+
+    it('managed, no AI service: installs, warns once naming each agent, and answers one `warning` advisory', async () => {
+        const h = await mount(dir);
+        const res = await h.install(body([agent(), agent({ name: 'ticket_reply' }), agent({ name: 'ticket_paused', active: false })]));
+        expectInstalled(res, h);
+        const [line, ...more] = agentWarnings(h);
+        expect(more).toEqual([]);
+        expect(line).toContain('[MarketplaceInstallLocal] installed com.example.helpdesk: this deployment has no AI service, so 2 AI agents');
+        expect(line).toContain("'ticket_reply', 'ticket_triage'");
+        expect(line).not.toContain('ticket_paused');
+        expect(res.payload.data.advisories).toEqual([
+            expect.objectContaining({ rule: 'agent-without-ai-service', severity: 'warning', path: 'agents' }),
+        ]);
+        expect(line).toContain(res.payload.data.advisories[0].message);
+        expect(RuntimeAuthoringIssueSchema.safeParse(res.payload.data.advisories[0]).success).toBe(true);
+    });
+
+    it('a multi-package artifact: each agent is named with the package that carries it', async () => {
+        const h = await mount(dir);
+        const res = await h.install({
+            manifest: {
+                ...meta(),
+                packages: [
+                    { manifest: { ...meta(), objects: OBJECTS, agents: [agent()] } },
+                    { manifest: { ...meta({ id: 'com.example.kb', namespace: 'kb', name: 'KB' }), agents: [agent({ name: 'kb_answer' })] } },
+                ],
+            },
+        });
+        expectInstalled(res, h);
+        expect(agentWarnings(h)).toHaveLength(1);
+        expect(agentWarnings(h)[0]).toContain("'kb_answer' (com.example.kb), 'ticket_triage' (com.example.helpdesk)");
+    });
+
+    it('with an AI service: silent, and the answer carries no `advisories`', async () => {
+        const h = await mount(dir, { ai: true });
+        const res = await h.install(body([agent()]));
+        expectInstalled(res, h);
+        expect(agentWarnings(h)).toEqual([]);
+        expect(res.payload.data).not.toHaveProperty('advisories');
+    });
+
+    it('with no AI service, a package without agents, or with none switched on: silent', async () => {
+        for (const agents of [[], [agent({ active: false })]]) {
+            const h = await mount(dir);
+            const res = await h.install(body(agents));
+            expectInstalled(res, h);
+            expect(agentWarnings(h)).toEqual([]);
+            expect(res.payload.data).not.toHaveProperty('advisories');
+        }
+    });
+
+    it('a refused install says nothing about its agents', async () => {
+        const h = await mount(dir);
+        const res = await h.install(body([agent({ surface: 'build' })]));
+        expect(res.status).toBe(422);
+        expect(agentWarnings(h)).toEqual([]);
+    });
+
+    it('into the writable pair of its base: warns once too', async () => {
+        const base = { id: 'com.example.helpdesk', namespace: 'helpdesk', version: '1.0.0' };
+        const h = await mount(dir, {
+            services: {
+                protocol: {
+                    ensureCustomizationPackage: async () => ({
+                        basePackageId: base.id, packageId: `${base.id}.custom`, namespace: 'helpdesk_custom',
+                        dependencyRange: '^1', created: true, writable: true,
+                    }),
+                    saveMetaItem: async (request: Bag) => ({ success: true, type: request.type, name: request.name }),
+                    deletePackage: async () => ({ success: true }),
+                },
+                objectql: withInstallerGrants({
+                    syncSchemas: async () => undefined,
+                    manifests: new Map(),
+                    registry: {
+                        getAllPackages: () => [],
+                        getNamespaceOwners: () => [],
+                        getPackage: (id: string) => (id === base.id ? { manifest: base } : undefined),
+                        getObjectExtensionsOf: () => [],
+                        getArtifactItem: () => undefined,
+                    },
+                }),
+            },
+        });
+        const res = await h.install({
+            manifest: {
+                id: `${base.id}.custom`, namespace: 'helpdesk_custom', version: '1.0.0', type: 'app', name: 'Helpdesk custom',
+                dependencies: { [base.id]: '^1.0.0' },
+                agents: [agent()],
+            },
+        });
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(res.payload.data).toHaveProperty('customizationPair');
+        expect(agentWarnings(h)).toHaveLength(1);
+        expect(agentWarnings(h)[0]).toContain("'ticket_triage'");
+    });
+});
+
 // ─── [#40906] The retired `access` / `permissions` at install, over a real engine ──
 
 type Stores = Map<string, Map<string, Record<string, unknown>>>;
@@ -516,6 +620,7 @@ async function mountReal(storageDir: string) {
     register.mockClear();
     return {
         kernel,
+        warnings: (): string[] => ctx.logger.warn.mock.calls.map((call: unknown[]) => String(call[0])),
         install: (b: unknown) => rawApp.routes.get(`POST ${ROUTE}`)!(makeC(b)),
         /** The sample-data count door, which reads the installed ledger entry. */
         count: (id: string) => rawApp.routes.get(`GET ${ROUTE}/:manifestId/sample-data`)!(makeC({}, id)),
@@ -597,6 +702,8 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
             const h = await boot();
             const res = await h.install({ ...retiredKeysPackage(range), installMode: 'unmanaged' });
             expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            // [ADR-0164 D4] The copy's agent is named as the managed install's is.
+            expect(h.warnings().filter((line) => line.includes('no AI service') && line.includes("'ticket_triage'"))).toHaveLength(1);
             const [stored, ...rest] = h.storedAgents();
             expect(rest).toEqual([]);
             expect(stored).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
