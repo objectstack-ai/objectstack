@@ -113,28 +113,6 @@
   "knowledge_source.fields.refresh.onRecordChange.label": ["ar","de","fr","ko","pt-BR","ru","zh-Hant"],
   "knowledge_source.fields.refresh.onRecordChange.helpText": ["ar","de","fr","ko","pt-BR","ru","zh-Hant"]
  },
- "packages/platform-objects/src/apps/translations/objects.generated.ts": {
-  "sys_business_unit.fields.active.label": ["fr"],
-  "sys_oauth_application._actions.create_oauth_application.params.type.options.web": ["ja-JP"],
-  "sys_oauth_application._actions.create_oauth_application.params.type.options.native": ["fr"],
-  "sys_oauth_application._actions.create_oauth_application.resultDialog.fields.client.client_id": ["zh-CN"],
-  "sys_oauth_application._actions.create_oauth_application.resultDialog.fields.client.client_secret": ["zh-CN"],
-  "sys_sso_provider._actions.register_sso_provider.params.mapEmail.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_sso_provider._actions.register_sso_provider.params.mapName.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_sso_provider._actions.register_sso_provider.params.mapGroups.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_sso_provider._actions.register_saml_provider.params.mapEmail.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_sso_provider._actions.register_saml_provider.params.mapLastName.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_sso_provider._actions.register_saml_provider.params.mapGroups.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_sso_provider._actions.edit_sso_groups_claim.params.groupsClaim.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_sso_provider._actions.edit_sso_attribute_mapping.params.email.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_sso_provider._actions.edit_sso_attribute_mapping.params.lastName.placeholder": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"],
-  "sys_email.fields.bcc_addresses.label": ["ja-JP"],
-  "sys_identity_email.fields.bcc_addresses.label": ["ja-JP"],
-  "sys_job.fields.active.label": ["fr"],
-  "sys_metadata.fields.checksum.label": ["es-ES"],
-  "sys_metadata_history.fields.checksum.label": ["es-ES"],
-  "sys_trusted_key.fields.status.options.active": ["fr"]
- },
  "packages/plugins/plugin-approvals/src/translations/objects.generated.ts": {
   "sys_approval_request.fields.process_package.label": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru"],
   "sys_approval_request.fields.process_package.help": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru"],

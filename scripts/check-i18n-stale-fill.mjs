@@ -143,6 +143,7 @@ import { findExtractConfigs, flagsFromDocstring } from './i18n-bundle-surface.mj
 import {
   COPY_BASELINE_PATH,
   DECISIONS_PATH,
+  baseCommitCases,
   changedSince,
   compareCopies,
   decisionProblems,
@@ -176,13 +177,14 @@ import { isEntrypoint } from './invoked-as.mjs';
 const SELF_TEST_BATTERIES = Object.freeze({
   'Verdict 2 — UNSERVED PROVENANCE': 24,
   'Verdict 2, the EMPTY-LEDGER cases': 3,
-  'Verdict 3 — ENGLISH COPY': 26,
-  'Verdict 4 — SOURCE MOVED ALONE': 8,
+  'Verdict 3 — ENGLISH COPY': 33,
+  'Verdict 4 — SOURCE MOVED ALONE': 9,
+  'Verdicts 3 and 4 — THE BASE COMMIT': 6,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 4;
+const SELF_TEST_BATTERY_FLOOR = 5;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -800,6 +802,8 @@ function selfTest() {
   englishCopyCases(expect);
   battery('Verdict 4 — SOURCE MOVED ALONE');
   sourceMovedAloneCases(expect);
+  battery('Verdicts 3 and 4 — THE BASE COMMIT');
+  baseCommitCases(expect);
 
   // ── The floor: every declared battery RAN, and ran its cases (#13489) ───
   //
@@ -981,19 +985,23 @@ const readLedger = (path) => {
 const quoted = (text) => JSON.stringify(text.length > 160 ? `${text.slice(0, 157)}…` : text);
 
 /** Verdict 3. With `--update`, drops the baseline rows that were translated. */
-function judgeEnglishCopies(sets, decisions) {
+function judgeEnglishCopies(sets, decisions, { base }) {
   const baseline = readLedger(COPY_BASELINE_PATH);
+  // `null` is a base older than the file. Without a base, verdict 4 fails the run.
+  const before = base && textAt(ROOT, base, COPY_BASELINE_PATH);
+  const allowed = before ? JSON.parse(before) : baseline;
   const next = {};
   const added = [];
   let gone = 0;
   let held = 0;
   for (const set of sets) {
     const id = setIdOf(set);
-    const found = findEnglishCopies(set.byLocale, decisions.kept);
-    const verdict = compareCopies(found, baseline[id] ?? {});
+    const found = findEnglishCopies(set.byLocale, decisions, id);
+    const counted = shrinkBaseline(allowed[id] ?? {}, baseline[id] ?? {});
+    const verdict = compareCopies(found, counted);
     for (const row of verdict.added) added.push({ id, ...row, text: set.byLocale[DEFAULT_LOCALE].get(row.path) });
     gone += verdict.gone.reduce((n, row) => n + row.locales.length, 0);
-    const kept = shrinkBaseline(found, baseline[id] ?? {});
+    const kept = shrinkBaseline(found, counted);
     held += Object.values(kept).reduce((n, locales) => n + locales.length, 0);
     if (Object.keys(kept).length) next[id] = kept;
   }
@@ -1023,14 +1031,17 @@ function judgeEnglishCopies(sets, decisions) {
       `\`node scripts/check-i18n-bundles.mjs --write\`. Use the word the neighbouring bundles use.\n\n` +
       `If the English text IS the right word in that language (a product name, a format, the\n` +
       `same word), record it once under \`kept\` in ${DECISIONS_PATH}\n` +
-      `with the locales and the reason. It then holds in every bundle.\n`,
+      `with the locales and the reason. It then holds in every bundle. If it is right only at\n` +
+      `this one leaf (a value someone types, a name copied from elsewhere), record the leaf\n` +
+      `under \`keptAt\` instead, with its English text.\n\n` +
+      `There is no third way: ${COPY_BASELINE_PATH} only shrinks, and a row\n` +
+      `added to it does not count. A key you moved or renamed is new too, so translate it now.\n`,
   );
   return false;
 }
 
-/** Verdict 4. Reads git only when an \`en\` bundle differs from the base. */
-function judgeSourceMovedAlone(sets, decisions) {
-  const { base, ref, tried } = resolveBase(ROOT);
+/** Verdict 4. Reads a bundle from git only when its `en` file differs from the base. */
+function judgeSourceMovedAlone(sets, decisions, { base, ref, tried }) {
   if (!base) {
     console.error(
       `\ncheck-i18n-stale-fill: PREREQUISITE NOT MET — no base commit to compare the English text with.\n` +
@@ -1045,7 +1056,7 @@ function judgeSourceMovedAlone(sets, decisions) {
     if (!changed.has(sourceFileOf(set))) continue;
     const before = readBundleSet(set, (file) => textAt(ROOT, base, file));
     const id = setIdOf(set);
-    for (const f of findSourceMovedAlone(before, set.byLocale, { ...decisions, setId: id })) findings.push({ id, ...f });
+    for (const f of findSourceMovedAlone(before, set.byLocale, decisions, id)) findings.push({ id, ...f });
   }
   console.log(
     `check-i18n-stale-fill: ${changed.size} English bundle(s) changed since ${base.slice(0, 10)} (merge base with ${ref}), ` +
@@ -1068,7 +1079,8 @@ function judgeSourceMovedAlone(sets, decisions) {
     `\nFix: translate the new text in each locale above, then run\n` +
       `\`node scripts/check-i18n-bundles.mjs --write\`.\n\n` +
       `If every translation is still right (a typo in the English), record the leaf under\n` +
-      `\`unmoved\` in ${DECISIONS_PATH} with the new English text and the reason.\n`,
+      `\`unmoved\` in ${DECISIONS_PATH} with the new English text\n` +
+      `and the reason. That covers translations, not a locale that still holds the old English.\n`,
   );
   return false;
 }
@@ -1117,7 +1129,7 @@ if (update) {
       `Every new entry is recorded as "${NEW_REASON}" — classify it before committing.\n`,
   );
   // A new copy is not something --update can settle, so it still fails the run.
-  process.exit(judgeEnglishCopies(sets, readLedger(DECISIONS_PATH)) ? 0 : 1);
+  process.exit(judgeEnglishCopies(sets, readLedger(DECISIONS_PATH), resolveBase(ROOT)) ? 0 : 1);
 }
 
 console.log(`check-i18n-stale-fill: scanned ${sets.length} bundle set(s), ${found.length} stale-fill leaf/leaves, ${Object.keys(baseline).length} baselined.`);
@@ -1148,12 +1160,10 @@ if (added.length) {
 }
 
 if (removed.length) {
-  console.error(
-    `\ncheck-i18n-stale-fill: ${removed.length} baselined leaf/leaves are no longer stale (improvement!)\n`,
-  );
-  for (const id of removed) console.error(`  • ${id}`);
-  console.error(`\nRatchet the baseline down: \`node scripts/check-i18n-stale-fill.mjs --update\` and commit ${BASELINE_PATH}.\n`);
-  process.exit(1);
+  // Reported, not failed: translating a leaf never turns this gate red.
+  console.log(`check-i18n-stale-fill: ${removed.length} baselined leaf/leaves are no longer stale.`);
+  for (const id of removed) console.log(`  • ${id}`);
+  console.log(`  Passing. \`node scripts/check-i18n-stale-fill.mjs --update\` drops them from ${BASELINE_PATH}.`);
 }
 
 // Verdicts 3 and 4 are both judged before either ends the run, so one push
@@ -1166,7 +1176,8 @@ if (problems.length) {
   for (const problem of problems) console.error(`  • ${problem}`);
   process.exit(1);
 }
-const verdicts = [judgeEnglishCopies(sets, decisions), judgeSourceMovedAlone(sets, decisions)];
+const against = resolveBase(ROOT);
+const verdicts = [judgeEnglishCopies(sets, decisions, against), judgeSourceMovedAlone(sets, decisions, against)];
 if (verdicts.includes(false)) process.exit(1);
 
 console.log(`\ncheck-i18n-stale-fill: OK (${sets.length} bundle set(s) — no new stale fills, ${found.length} baselined).`);

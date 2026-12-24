@@ -32,13 +32,21 @@
 //     kept      `{ "<English text>": { "locales": "all" | [..], "reason": ".." } }`
 //               One decision covers the word in every bundle, so the next field
 //               labelled `Status` costs nobody anything.
+//     keptAt    `{ "<bundle set>#<path>": { "en", "locales", "reason" } }`
+//               The same decision for ONE leaf, where the word is right there
+//               and wrong elsewhere: `email` is the claim name an administrator
+//               types into one placeholder and an untranslated label anywhere
+//               else; `Position` is French for a place, not for a job.
 //     unmoved   verdict 4's waivers, below.
 //
 //   scripts/i18n-english-copy-baseline.json
 //     The copies that stood when the verdict landed: debt, not decisions. It
 //     only SHRINKS. `--update` drops what has been translated and never adds a
-//     row, so a new copy is translated or decided. Translating a leaf never
-//     turns the gate red: a row that no longer matches is reported and passes.
+//     row, and a row the merge base's baseline does not hold is not counted, so
+//     a row typed in by hand silences nothing. A new copy is translated or
+//     decided. That includes a leaf whose key moved or was renamed: the row does
+//     not follow it. Translating a leaf never turns the gate red: a row that no
+//     longer matches is reported and passes.
 //
 // ## Verdict 4: what is judged
 //
@@ -52,8 +60,16 @@
 //     unmoved   `{ "<bundle set>#<path>": { "en": "<the NEW text>", "reason": ".." } }`
 //
 // It names the new text, so it covers that one edit and expires with the next.
+// It says a TRANSLATION is still right, so it does not cover a leaf that still
+// holds the old English: that one reads like no source any more, and verdict 3
+// would lose sight of it.
 
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { gitFreeEnv } from './git-env.mjs';
 
 export const DECISIONS_PATH = 'scripts/i18n-english-copy-decisions.json';
 export const COPY_BASELINE_PATH = 'scripts/i18n-english-copy-baseline.json';
@@ -76,24 +92,27 @@ export function carriesProse(text) {
   return /[a-z]{2,}/.test(rest);
 }
 
-/** Is `locale` covered by the decision recorded for this English text? */
-export function isKept(kept, text, locale) {
-  const row = Object.hasOwn(kept, text) ? kept[text] : undefined;
-  return row !== undefined && (row.locales === 'all' || row.locales.includes(locale));
+const own = (table, key) => (table && Object.hasOwn(table, key) ? table[key] : undefined);
+const names = (row, locale) => row !== undefined && (row.locales === 'all' || row.locales.includes(locale));
+
+/** Is this English text recorded as right in `locale`, for the word or for the leaf `id`? */
+export function isKept({ kept, keptAt }, id, text, locale) {
+  const at = own(keptAt, id);
+  return names(own(kept, text), locale) || (at?.en === text && names(at, locale));
 }
 
 /**
  * The undecided English copies of one bundle set: `{ path: [locales] }`.
  * `byLocale` is `{ [locale]: Map<path, value> }`, `en` included.
  */
-export function findEnglishCopies(byLocale, kept) {
+export function findEnglishCopies(byLocale, decisions, setId) {
   const source = byLocale[DEFAULT_LOCALE];
   const out = {};
   if (!source) return out;
   const locales = Object.keys(byLocale).filter((l) => l !== DEFAULT_LOCALE).sort();
   for (const [path, text] of source) {
     if (!carriesProse(text)) continue;
-    const copies = locales.filter((l) => byLocale[l].get(path) === text && !isKept(kept, text, l));
+    const copies = locales.filter((l) => byLocale[l].get(path) === text && !isKept(decisions, `${setId}#${path}`, text, l));
     if (copies.length) out[path] = copies;
   }
   return out;
@@ -109,11 +128,15 @@ export function compareCopies(found, baselined) {
   return { added: minus(found, baselined), gone: minus(baselined, found) };
 }
 
-/** The baseline rows that still hold. This is all `--update` ever writes. */
-export function shrinkBaseline(found, baselined) {
+/**
+ * The rows of `baselined` that `other` holds too. Against the copies in the tree
+ * that is what `--update` writes; against the baseline at the merge base it is
+ * the rows that count, because no change may add one.
+ */
+export function shrinkBaseline(other, baselined) {
   const next = {};
   for (const [path, locales] of Object.entries(baselined)) {
-    const held = locales.filter((l) => (found[path] ?? []).includes(l));
+    const held = locales.filter((l) => (other[path] ?? []).includes(l));
     if (held.length) next[path] = held;
   }
   return next;
@@ -133,7 +156,7 @@ export function renderCopyBaseline(sets) {
  * path or a locale missing on either side is a key-set change, which
  * `check:i18n` owns.
  */
-export function findSourceMovedAlone(before, after, { kept, unmoved, setId }) {
+export function findSourceMovedAlone(before, after, decisions, setId) {
   const was = before[DEFAULT_LOCALE];
   const now = after[DEFAULT_LOCALE];
   const findings = [];
@@ -142,15 +165,17 @@ export function findSourceMovedAlone(before, after, { kept, unmoved, setId }) {
     const old = was.get(path);
     if (old === undefined || old === text) continue;
     if (!carriesProse(old) && !carriesProse(text)) continue;
-    if (unmoved[`${setId}#${path}`]?.en === text) continue;
+    const id = `${setId}#${path}`;
+    const waived = own(decisions.unmoved, id)?.en === text;
     const locales = Object.keys(after)
       .filter((l) => l !== DEFAULT_LOCALE && before[l])
       .filter((l) => {
         const value = after[l].get(path);
         const held = before[l].get(path);
         if (value === undefined || held === undefined) return false;
-        if (value === text) return carriesProse(text) && !isKept(kept, text, l);
-        return value === held;
+        if (value === text) return !waived && carriesProse(text) && !isKept(decisions, id, text, l);
+        if (value !== held) return false;
+        return !waived || (value === old && carriesProse(old) && !isKept(decisions, id, old, l));
       })
       .sort();
     if (locales.length) findings.push({ path, old, text, locales });
@@ -161,8 +186,14 @@ export function findSourceMovedAlone(before, after, { kept, unmoved, setId }) {
 /** Every malformed row of the decision ledger, in words. */
 export function decisionProblems(decisions, knownLocales) {
   const problems = [];
-  for (const [text, row] of Object.entries(decisions.kept ?? {})) {
-    const at = `kept ${JSON.stringify(text)}`;
+  const rows = [
+    ...Object.entries(decisions.kept ?? {}).map(([text, row]) => [`kept ${JSON.stringify(text)}`, row]),
+    ...Object.entries(decisions.keptAt ?? {}).map(([id, row]) => [`keptAt ${id}`, row]),
+  ];
+  for (const [id, row] of Object.entries(decisions.keptAt ?? {})) {
+    if (typeof row?.en !== 'string') problems.push(`keptAt ${id}: does not name the English text`);
+  }
+  for (const [at, row] of rows) {
     if (!row?.reason?.trim()) problems.push(`${at}: no reason`);
     if (row?.locales === 'all') continue;
     if (!Array.isArray(row?.locales) || row.locales.length === 0) problems.push(`${at}: locales is neither "all" nor a list`);
@@ -177,8 +208,9 @@ export function decisionProblems(decisions, knownLocales) {
 
 // ── git ─────────────────────────────────────────────────────────────────────
 
+// Local reads of the repository `root` names, so a hook's `GIT_DIR` must not redirect them.
 const git = (root, args) =>
-  execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  execFileSync('git', args, { cwd: root, env: gitFreeEnv(), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 
 const gitQuiet = (root, args) => {
   try {
@@ -221,7 +253,10 @@ export function textAt(root, base, file) {
 /** Verdict 3's cases, run by `check-i18n-stale-fill.mjs --self-test`. */
 export function englishCopyCases(expect) {
   const M = (o) => new Map(Object.entries(o));
-  const kept = { Status: { locales: ['de'], reason: 'German' }, Android: { locales: 'all', reason: 'a product name' } };
+  const decisions = {
+    kept: { Status: { locales: ['de'], reason: 'German' }, Android: { locales: 'all', reason: 'a product name' } },
+    keptAt: { 's#claim.placeholder': { en: 'email', locales: 'all', reason: 'the claim name' } },
+  };
 
   for (const text of ['Checkpoint ID', 'Inbox zero', 'email', 'Tokens per {{unit}}']) {
     expect(`prose is judged: ${text}`, carriesProse(text));
@@ -232,17 +267,21 @@ export function englishCopyCases(expect) {
 
   const found = findEnglishCopies(
     {
-      en: M({ a: 'Audit Checkpoint', b: 'Status', c: 'API', d: 'Android' }),
-      de: M({ a: 'Audit Checkpoint', b: 'Status', c: 'API', d: 'Android' }),
-      'zh-CN': M({ a: '审计检查点', b: 'Status', c: 'API', d: 'Android' }),
+      en: M({ a: 'Audit Checkpoint', b: 'Status', c: 'API', d: 'Android', e: 'email', 'claim.placeholder': 'email' }),
+      de: M({ a: 'Audit Checkpoint', b: 'Status', c: 'API', d: 'Android', e: 'email', 'claim.placeholder': 'email' }),
+      'zh-CN': M({ a: '审计检查点', b: 'Status', c: 'API', d: 'Android', e: '邮箱', 'claim.placeholder': 'email' }),
     },
-    kept,
+    decisions,
+    's',
   );
   expect('a new object left in English is reported, in the locale that has it', found.a?.join() === 'de');
   expect('a recorded word passes in the locales its row names', !(found.b ?? []).includes('de'));
   expect('…and is still reported in a locale the row does not name', found.b?.join() === 'zh-CN');
   expect('a name kept in every language passes everywhere', found.d === undefined);
-  expect('a word on Object.prototype is not a decision', !isKept(kept, 'constructor', 'de'));
+  expect('a text kept at one leaf passes there', found['claim.placeholder'] === undefined);
+  expect('…and is still reported at every other leaf', found.e?.join() === 'de');
+  expect('…and stops passing when its English text changes', !isKept(decisions, 's#claim.placeholder', 'mail', 'de'));
+  expect('a word on Object.prototype is not a decision', !isKept(decisions, 's#constructor', 'constructor', 'de'));
 
   const debt = { a: ['de', 'fr'], z: ['de'] };
   const { added, gone } = compareCopies({ a: ['de', 'ko'], n: ['de'] }, debt);
@@ -252,6 +291,10 @@ export function englishCopyCases(expect) {
   const next = shrinkBaseline({ a: ['de', 'ko'], n: ['de'] }, debt);
   expect('--update drops what is translated', next.z === undefined && next.a.join() === 'de');
   expect('--update never records a new copy', next.n === undefined);
+  const typed = { ...debt, n: ['de'] };
+  const counted = shrinkBaseline(debt, typed);
+  expect('a baseline row typed in by hand does not count: the copy stays new', compareCopies({ n: ['de'] }, counted).added.length === 1);
+  expect('…and the rows the merge base holds still count', JSON.stringify(counted) === JSON.stringify(debt));
 
   const table = { 'x/objects.generated.ts': { 'a.b': ['de', 'fr'], c: ['ko'] } };
   expect('the baseline is written as JSON that reads back the same', JSON.stringify(JSON.parse(renderCopyBaseline(table))) === JSON.stringify(table));
@@ -259,6 +302,8 @@ export function englishCopyCases(expect) {
   const known = new Set(['de']);
   expect('a decision without a reason is refused', decisionProblems({ kept: { X: { locales: 'all', reason: ' ' } } }, known).length === 1);
   expect('a decision naming an unknown locale is refused', decisionProblems({ kept: { X: { locales: ['dee'], reason: 'r' } } }, known).length === 1);
+  expect('a one-leaf decision without its English text is refused', decisionProblems({ keptAt: { 'a#b': { locales: 'all', reason: 'r' } } }, known).length === 1);
+  expect('a one-leaf decision without a reason is refused', decisionProblems({ keptAt: { 'a#b': { en: 'x', locales: ['de'] } } }, known).length === 1);
   expect('a well-formed ledger passes', decisionProblems({ kept: { X: { locales: ['de'], reason: 'r' } }, unmoved: { 'a#b': { en: 'x', reason: 'r' } } }, known).length === 0);
 }
 
@@ -267,7 +312,7 @@ export function sourceMovedAloneCases(expect) {
   const M = (o) => new Map(Object.entries(o));
   const set = (en, de, zh) => ({ en: M({ p: en }), de: M({ p: de }), 'zh-CN': M({ p: zh }) });
   const judge = (before, after, ledger = {}) =>
-    findSourceMovedAlone(before, after, { kept: ledger.kept ?? {}, unmoved: ledger.unmoved ?? {}, setId: 's' });
+    findSourceMovedAlone(before, after, ledger, 's');
   const old = set('Duplicate to customize', 'Zum Anpassen duplizieren', '复制后自定义');
 
   expect(
@@ -292,7 +337,49 @@ export function sourceMovedAloneCases(expect) {
       unmoved: { 's#p': { en: 'Duplicate, to customize', reason: 'a comma' } },
     }).length === 1,
   );
+  expect(
+    'a waiver does not cover a copy of the old English',
+    judge(set('Duplicate to customize', 'Duplicate to customize', '复制后自定义'), set('Duplicate, to customize', 'Duplicate to customize', '复制后自定义'), {
+      unmoved: { 's#p': { en: 'Duplicate, to customize', reason: 'a comma' } },
+    })[0]?.locales.join() === 'de',
+  );
   expect('a leaf new in this change is not a moved source', judge({ en: M({}), de: M({}), 'zh-CN': M({}) }, old).length === 0);
   const { de: _gone, ...withoutDe } = old;
   expect('a locale new in this change is not judged', judge(withoutDe, set('X is new', 'Zum Anpassen duplizieren', '新')).length === 0);
+}
+
+/**
+ * What verdict 4 and the baseline are measured against, in throwaway
+ * repositories: a branch, `main` itself and a clone too shallow to answer.
+ */
+export function baseCommitCases(expect) {
+  const dir = mkdtempSync(join(tmpdir(), 'i18n-english-copies-'));
+  try {
+    const repo = join(dir, 'repo');
+    const commit = (text) => {
+      writeFileSync(join(repo, 'en.ts'), text);
+      git(repo, ['add', 'en.ts']);
+      git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', text]);
+      return git(repo, ['rev-parse', 'HEAD']).trim();
+    };
+    git(dir, ['init', '-q', '-b', 'main', repo]);
+    const fork = commit('one');
+    git(repo, ['checkout', '-q', '-b', 'change']);
+    commit('two');
+    git(repo, ['checkout', '-q', 'main']);
+    const tip = commit('three');
+    const shallow = join(dir, 'shallow');
+    git(dir, ['clone', '-q', '--depth=1', '--branch=change', `file://${repo}`, shallow]);
+
+    expect('on main, the base is HEAD and nothing is in the diff', resolveBase(repo, {}).base === tip);
+    git(repo, ['checkout', '-q', 'change']);
+    expect('on a branch, the base is the fork point and not the tip of main', resolveBase(repo, {}).base === fork);
+    expect('a file the change edits is in the diff', changedSince(repo, fork, ['en.ts']).has('en.ts'));
+    expect('its old text is read from the base', textAt(repo, fork, 'en.ts') === 'one');
+    expect('a file the base does not have reads as absent', textAt(repo, fork, 'gone.ts') === null);
+    const none = resolveBase(shallow, { GITHUB_BASE_REF: 'main' });
+    expect('a clone too shallow for a merge base has no base, and names what it tried', none.base === null && none.tried.includes('origin/main'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
