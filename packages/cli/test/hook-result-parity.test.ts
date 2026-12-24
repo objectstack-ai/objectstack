@@ -154,8 +154,22 @@ describe('what else reads the record an insert or update hook was given', () => 
   const REBUILT: Hook['handler'] = async (ctx: Ctx) => { ctx.result = { ...ctx.result, title: 'answered', order: null }; };
 
   it.each([
+    ['at the default priority', {}, 'answered'],
+    ['at a priority above theirs', { priority: 1000 }, 'new'],
+  ] as const)('a later hook on the event reads what the hook left, in place or a new record: %s', async (_name, order, read) => {
+    for (const surface of ['source', 'built'] as const) for (const handler of [IN_PLACE, REBUILT]) {
+      const ql = await boot(surface, [{ name: 'shape', object: 'par_entry', events: ['afterInsert'], handler, ...order }]);
+      const seen: string[] = [];
+      ql.registerHook('afterInsert', async (ctx: any) => { seen.push(ctx.result.title); }, { object: 'par_entry' });
+      expect(await ql.insert('par_entry', { id: 'e1', title: 'new', amount: 5 }, SYS), surface).toMatchObject({ title: 'answered' });
+      expect(seen, surface).toEqual([read]);
+      await ql.destroy();
+    }
+  }, 60_000);
+
+  it.each([
     ['a change in place reaches the roll-up and the realtime event', IN_PLACE, { totals: [0, 7], told: [['answered', null], ['answered', null]] }],
-    ['a new record is the answer alone', REBUILT, { totals: [5, 7], told: [['new', 'o1'], ['stored', 'o1']] }],
+    ['a new record reaches neither', REBUILT, { totals: [5, 7], told: [['new', 'o1'], ['stored', 'o1']] }],
   ] as const)('%s', async (_name, handler, seen) => {
     for (const surface of ['source', 'built'] as const) {
       const ql = await boot(surface, [{ name: 'shape', object: 'par_entry', events: ['afterInsert', 'afterUpdate'], handler }]);

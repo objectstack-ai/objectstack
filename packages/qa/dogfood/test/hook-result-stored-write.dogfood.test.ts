@@ -5,6 +5,10 @@
 // it is, so that nobody sends it twice. Asked at the REST doors for a create, an
 // update and a delete, each beside what the store holds afterwards. A read, and
 // a write that is rolled back, say nothing of the kind.
+//
+// A write that is stored is finished before the error leaves: the hooks after
+// the refused one, the roll-up and the realtime event have what a write that is
+// answered gives them.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -30,15 +34,31 @@ const OBJECTS: Array<{ name: string; what: string; stored: boolean; policy: Row;
   { name: 'hrw_read', what: 'a read', stored: false, policy: { onError: 'log' }, events: ['afterFind'] },
 ];
 
+/** A child of `hrw_team`, whose `total` it moves, with the refused hook at the default priority and before all others. */
+const CHILDREN = [{ name: 'hrw_task', hook: {} }, { name: 'hrw_first', hook: { priority: 50 } }];
+const CHILD_OBJECTS = [
+  ObjectSchema.create({
+    name: 'hrw_team', label: 'Team', pluralLabel: 'Teams', sharingModel: 'public_read_write', fields: {
+      name: Field.text({ label: 'Name' }),
+      ...Object.fromEntries(CHILDREN.map(({ name }) => [`${name}_total`, Field.summary({ label: 'Total', summaryOperations: { object: name, field: 'points', function: 'sum' } } as any)])),
+    },
+    actions: [{ name: 'hrw_add', label: 'Add', type: 'script', locations: ['record'], body: { language: 'js', capabilities: ['api.write'], source: `await ctx.api.object('hrw_task').insert({ id: 'by_action', name: 'after', points: 1, team: ctx.record.id });` } }],
+  } as any),
+  ...CHILDREN.map(({ name }) => ObjectSchema.create({
+    name, label: 'Ticket', pluralLabel: 'Tickets', sharingModel: 'public_read_write',
+    fields: { name: Field.text({ label: 'Name' }), points: Field.number({ label: 'Points' }), team: Field.lookup('hrw_team', { label: 'Team' }) },
+  } as any)),
+];
+
 const fixture = defineStack({
   manifest: { id: 'com.dogfood.hook-stored', namespace: 'hrw', version: '0.0.0', type: 'app', name: 'Hook Stored Fixture', description: 'Hooks whose change cannot be carried back.' },
-  objects: OBJECTS.map(({ name }) => ObjectSchema.create({
+  objects: [...CHILD_OBJECTS, ...OBJECTS.map(({ name }) => ObjectSchema.create({
     name, label: 'Ticket', pluralLabel: 'Tickets', sharingModel: 'public_read_write', fields: { name: Field.text({ label: 'Name' }) },
-  })),
-  hooks: OBJECTS.flatMap(({ name, policy, events = WRITES, beside }) => [
+  }))],
+  hooks: [...CHILDREN.map(({ name, hook }) => ({ name: `${name}_shape`, object: name, events: WRITES, body: UNCARRIED, onError: 'log', ...hook })), ...OBJECTS.flatMap(({ name, policy, events = WRITES, beside }) => [
     { name: `${name}_shape`, object: name, events, body: UNCARRIED, ...policy },
     ...(beside ? [{ name: `${name}_beside`, object: name, body: QUIET, ...beside }] : []),
-  ]),
+  ])],
 } as never);
 
 describe('a change to ctx.result that cannot be carried back, at the REST doors', () => {
@@ -105,5 +125,61 @@ describe('a change to ctx.result that cannot be carried back, at the REST doors'
     expect(answer.status).toBe(500);
     expect(JSON.stringify(answer.body)).not.toMatch(/was saved|do not send it again/i);
     expect([await stored('hrw_read', 'first'), await stored('hrw_log', 'second')]).toEqual([undefined, undefined]);
+  });
+
+  describe.each(CHILDREN)('a stored write is finished: $name', ({ name }) => {
+    /** What a hook registered in code, as the platform's own are, and the realtime event were given. */
+    let ran: string[] = [];
+    beforeAll(async () => {
+      for (const event of WRITES) {
+        ql.registerHook(event, async (ctx: any) => { ran.push(`${event} ${(ctx.result ?? ctx.previous)?.id ?? ctx.input.id}`); }, { object: name });
+      }
+      ql.setRealtimeService({ publish: async (e: Row) => { if (e.object === name) ran.push(`${e.type} ${e.payload.recordId}`); } });
+      await ql.getDriverForObject('hrw_team').create('hrw_team', { id: name, name: 'team', organization_id: DEFAULT_ORGANIZATION_ID });
+    }, 60_000);
+
+    const row = (id: string, points: number) => ({ id, name: 'after', points, team: name });
+    const MORE = { options: { continueOnError: true } };
+    // In this order: each finds what the ones before it left.
+    const steps: Array<{ what: string; write: () => Promise<{ status: number; body: Row }>; verb: 'saved' | 'deleted'; ran: string[]; rows: Row; total: number }> = [
+      { what: 'create', write: () => refused('POST', `/data/${name}`, row('a', 1)), verb: 'saved',
+        ran: ['afterInsert a', 'data.record.created a'], rows: { a: 1 }, total: 1 },
+      { what: 'batch create', write: () => refused('POST', `/data/${name}/createMany`, [row('b', 2), row('c', 4)]), verb: 'saved',
+        ran: ['afterInsert b', 'afterInsert c', 'data.record.created b', 'data.record.created c'], rows: { a: 1, b: 2, c: 4 }, total: 7 },
+      { what: 'update', write: () => refused('PATCH', `/data/${name}/a`, { points: 10 }), verb: 'saved',
+        ran: ['afterUpdate a', 'data.record.updated a'], rows: { a: 10, b: 2, c: 4 }, total: 16 },
+      { what: 'bulk update', write: () => refused('POST', `/data/${name}/updateMany`, { ...MORE, records: ['b', 'c'].map((id) => ({ id, data: { points: 20 } })) }), verb: 'saved',
+        ran: ['afterUpdate b', 'data.record.updated b', 'afterUpdate c', 'data.record.updated c'], rows: { a: 10, b: 20, c: 20 }, total: 50 },
+      { what: 'delete', write: () => refused('DELETE', `/data/${name}/a`), verb: 'deleted',
+        ran: ['afterDelete a', 'data.record.deleted a'], rows: { b: 20, c: 20 }, total: 40 },
+      { what: 'bulk delete', write: () => refused('POST', `/data/${name}/deleteMany`, { ...MORE, ids: ['b', 'c'] }), verb: 'deleted',
+        ran: ['afterDelete b', 'data.record.deleted b', 'afterDelete c', 'data.record.deleted c'], rows: {}, total: 0 },
+    ];
+
+    it.each(steps)('$what', async ({ write: send, verb, rows, total, ran: expected }) => {
+      ran = [];
+      const answer = await send();
+      const sentence = expect.stringMatching(new RegExp(`^The Ticket was ${verb}, `));
+      if (Array.isArray(answer.body.results)) {
+        expect(answer.body.results.map((r: Row) => [r.success, r.errors?.[0]])).toEqual(answer.body.results.map(() => [false, expect.objectContaining({ code: 'INTERNAL_ERROR', userMessage: sentence })]));
+      } else {
+        expect(answer).toMatchObject({ status: 500, body: { code: 'INTERNAL_ERROR', userMessage: sentence } });
+      }
+      const kept = (await ql.getDriverForObject(name).find(name, {})) as Row[];
+      expect({ ran, rows: Object.fromEntries(kept.map((r) => [r.id, r.points])), total: Number((await stored('hrw_team', name))?.[`${name}_total`]) }).toEqual({ ran: expected, rows, total });
+    });
+  });
+
+  it('an action whose body makes such a write', async () => {
+    const answer = await refused('POST', '/actions/hrw_team/hrw_add', { recordId: 'hrw_task' });
+    expect(answer).toMatchObject({ status: 500, body: { error: { code: 'INTERNAL_ERROR', message: 'Internal server error', userMessage: expect.stringMatching(/^The Ticket was saved, .*Do not save it again/) } } });
+    expect(await stored('hrw_task', 'by_action')).toMatchObject({ name: 'after' });
+  });
+
+  it('an import reports the stored rows as failed, and stores none twice', async () => {
+    const answer = await refused('POST', '/data/hrw_task/import', { format: 'json', rows: [{ name: 'i1', points: 1 }, { name: 'i2', points: 2 }] });
+    expect(answer).toMatchObject({ status: 200, body: { created: 0, errors: 2, results: [{ ok: false, action: 'failed' }, { ok: false, action: 'failed' }] } });
+    const kept = ((await ql.getDriverForObject('hrw_task').find('hrw_task', {})) as Row[]).map((r) => r.name).filter((n) => /^i\d$/.test(n));
+    expect(kept.sort()).toEqual(['i1', 'i2']);
   });
 });

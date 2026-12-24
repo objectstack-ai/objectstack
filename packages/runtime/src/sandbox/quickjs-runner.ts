@@ -57,6 +57,7 @@ import type {
 } from './script-runner.js';
 import { installSandboxIntl } from './sandbox-intl.js';
 import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.js';
+import { isStoredWriteRefusal } from './stored-write-mark.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
@@ -651,8 +652,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // the body's origin: it crosses as a coded refusal
           // (`throwCapabilityDenial`) and takes the relay below like a body's
           // own coded throw.
+          // The refusal of a stored write a nested hook raised is one as well, and
+          // leaves as itself when the body passes it on.
           if (info?.sandboxFault) {
-            throw new SandboxError(withoutSandboxErrorPrefix(String(errStr)));
+            throw relayedEngineRefusal(vm, bodyPromise) ?? new SandboxError(withoutSandboxErrorPrefix(String(errStr)));
           }
           // [#23702] The body let an ENGINE refusal leave unchanged — the very
           // error a host call rejected with, nothing that crosses the VM
@@ -2209,6 +2212,9 @@ function hostErrorToVm(vm: QuickJSContext, err: unknown): QuickJSHandle {
  * as a `SandboxError` it was neither recognised nor carried its `cause`. Its
  * status and code are the ones the `SandboxError` lifted, `500
  * INTERNAL_ERROR`, so no door's answer moves.
+ *
+ * And for the refusal of a stored write (`hook-result-stored.ts`): its readers,
+ * the actions door and the hook-dispatch seam, know it by a mark on the object.
  */
 interface HeldEngineRefusal {
   /** A dup of the VM error {@link hostErrorToVm} built; released before `vm.dispose()`. */
@@ -2231,13 +2237,14 @@ export function markEngineRefusal(standIn: object): void {
 
 /** Is `err` one of the engine refusals a body relays as the engine's own error ({@link HeldEngineRefusal})? */
 export function isEngineRefusal(err: unknown): boolean {
-  return isEngineDuplicateRecordEnvelope(err) || isUnlandedWriteRefusal(err)
+  return isEngineDuplicateRecordEnvelope(err) || isUnlandedWriteRefusal(err) || isStoredWriteRefusal(err)
     || (typeof err === 'object' && err !== null && engineRefusalStandIns.has(err));
 }
 
 /**
  * [#23702] Remember `errH` when `err` is the engine's unique-constraint
- * envelope, or [#29527] objectql's converted stale-roll-up refusal.
+ * envelope, [#29527] objectql's converted stale-roll-up refusal, or the refusal
+ * of a stored write.
  * Best-effort: a failure leaves the error crossing as it always did.
  */
 function holdEngineRefusal(vm: QuickJSContext, errH: QuickJSHandle, err: unknown): void {

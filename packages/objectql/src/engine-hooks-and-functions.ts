@@ -49,6 +49,7 @@ import {
 } from '@objectstack/core';
 import { callerlessFunctionResolution } from './package-scoped-resolver.js';
 import { hookStoppedRefusal } from './summary-errors.js';
+import { putDownStoredWriteRefusal } from './stored-write-refusal.js';
 import { startSummaryRefreshOnEnable } from './summary-enable-refresh.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { declaredHookCondition } from './hook-wrappers.js';
@@ -469,6 +470,7 @@ export class HooksAndFunctionsFacet {
       try {
         await entry.handler(context);
       } catch (e) {
+        if (putDownStoredWriteRefusal(e, event, context)) continue;
         throw hookStoppedRefusal(e, event, context.object, entry.hookName);
       }
     }

@@ -42,6 +42,7 @@ import { trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { READABLE_IDS_WRITE_IN_FLIGHT } from './engine-readable-ids-permission-formula.js';
 import { isDetachedUnitHandle, trioCommitQueueOf } from './unit-detach.js';
 import { bridgeAuthzInvalidation } from './authz-invalidation-bridge.js';
+import { settlingStoredWrite } from './stored-write-refusal.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { ORGANIZATION_OBJECT, SystemWriteOrganizationRequiredError, carriesOrganization, resolveSystemWriteOrganization, resolveTenantFieldName, type SystemWriteOrganizationDecision } from './tenancy/system-write-organization.js';
 import { isFederatedObject } from './federated-object.js';
@@ -123,7 +124,7 @@ export class MiddlewareAndContextFacet {
   /**
    * Execute an operation through the middleware chain
    */
-  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'facade' | 'middlewares' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
+  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'facade' | 'logger' | 'middlewares' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
     // [#11968] Advance the write epoch FIRST — ahead of every middleware, and
     // so ahead of any `isSystem` bypass one of them applies. The writes most
     // likely to change what a caller may see are system ones: the platform
@@ -181,7 +182,8 @@ export class MiddlewareAndContextFacet {
       if (!ctx.context?.isSystem) ctx.context = await withContextTimezone(this.facade, ctx.context);
       await chain();
     };
-    await publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled);
+    // A stored write a hook refused completes first, and throws here.
+    await settlingStoredWrite(ctx, () => publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled), this.logger);
     return ctx.result;
   }
 

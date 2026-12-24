@@ -17,11 +17,15 @@
  * holds, and dispatches `after*` hooks inside it, so an open one is what
  * `openTransactionKind` finds here. None open means the row is already
  * committed. One open means that whoever opened it decides, so nothing is said.
+ *
+ * An error that says so is marked as well (`stored-write-mark.ts`), so that the
+ * engine finishes the stored write before the error leaves.
  */
 
 import { openTransactionKind } from '@objectstack/objectql';
 import { readItemTranslation, renderOperationMessage } from '@objectstack/spec/system';
 import { negotiatedLocale, type HookRefusalI18nService, type HookRefusalI18nSource } from './hook-refusal-catalogue.js';
+import { markStoredWriteRefusal } from './stored-write-mark.js';
 
 /** The write events: how each is named, and the sentence its caller reads. A read stores nothing. */
 const WRITES: Readonly<Record<string, { stored: string; messageKey: string }>> = {
@@ -46,6 +50,7 @@ export function sayWriteIsStored(
   const event = String(engineCtx.event);
   const write = Object.prototype.hasOwnProperty.call(WRITES, event) ? WRITES[event] : undefined;
   if (!write || openTransactionKind(opts.ql, engineCtx.transaction) !== 'none') return;
+  markStoredWriteRefusal(err, engineCtx);
   const object = String(engineCtx.object);
   // Double quotes: a quoted 'object' beside a "not" reads as an unknown object
   // to the data door's message heuristic, which answers it 404.

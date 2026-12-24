@@ -5,7 +5,8 @@
  *
  * The localized message templates for the data path's OPERATION-level
  * refusals — a write the engine declines as a whole, rather than a constraint
- * one field violated. Members today: the referential-integrity refusal
+ * one field violated — and, for the four `record_*_unanswered*` keys, for a
+ * write that was done and whose answer was refused. Members today: the referential-integrity refusal
  * (`409 DELETE_RESTRICTED`, `cascadeDeleteRelations`'s `restrict` branch, #7307),
  * three `403 PERMISSION_DENIED` gates in plugin-security — the object CRUD
  * grant and the capability AND-gate (#7414, #7451), the row-level pre-image
@@ -383,9 +384,8 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * (`sandbox/hook-result-stored.ts`, `@objectstack/runtime`). They say that the
  * write was done, so that nobody sends it again, and are set only where no
  * transaction is open that could still take it back. `{{object}}` is the
- * object's LABEL in the caller's locale, because the write may be one a hook or
- * an action made beside the one the caller asked for; an object with no label
- * reads the `_opaque` form, which names nothing. `record_saved_*` is one key for
+ * object's LABEL in the caller's locale, because the write may be one an action
+ * made; an object with no label reads the `_opaque` form, which names nothing. `record_saved_*` is one key for
  * an insert and an update: the user's situation is the same.
  *
  * The five `print_*` keys are the print door's own sentences for a print that

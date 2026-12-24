@@ -623,7 +623,9 @@ export function hookBodyRunnerFactory(
         // The body ran, and what it did to `ctx.result` cannot be handed on. The
         // operation fails whatever the hook's `onError` says, and the body is
         // not run again: the policy wrapper reads this mark (`hook-wrappers.ts`).
-        if (isHookResultNotCarried(err)) {
+        // One that has it already is another hook's: this body made the write
+        // it is about, and let its refusal leave.
+        if (isHookResultNotCarried(err) && !(HOOK_RESULT_NOT_CARRIED in err)) {
           Object.defineProperty(err, HOOK_RESULT_NOT_CARRIED, { value: engineCtx, configurable: true });
           sayWriteIsStored(err, engineCtx, opts);
         }
