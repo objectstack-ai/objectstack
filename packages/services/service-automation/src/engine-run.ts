@@ -42,10 +42,12 @@
  * from this module.
  */
 
+import type { ServedOrganizations } from '@objectstack/core';
 import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, FlowRunSummary } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, Logger, RunListResult } from '@objectstack/spec/contracts';
+import type { AutomationContext, AutomationResult, IAutomationService, Logger, RunListResult } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
+import { readRunOrganization, storedRunOrganization, type RunReadScope } from './run-organization-scope.js';
 import { HeldValueCycleError } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -138,6 +140,15 @@ export class RunModule {
      * served verbatim by the run-detail route.
      */
     private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
+    /**
+     * [ADR-0093 D8.1] The organization of each in-memory run entry, as the
+     * run's row is stamped ({@link readRunOrganization}): whose members a
+     * bounded read serves the entry to. Beside the entry for the reason above;
+     * an entry without one here is served to no bounded read.
+     */
+    private readonly entryOrganizations = new WeakMap<ExecutionLogEntry, string | null>();
+    /** The entries whose ended run's own row names no organization, so the row is not asked again. */
+    private readonly unownedEntries = new WeakSet<ExecutionLogEntry>();
 
     /** [#38708] The runs this process is advancing: the engine's one map, on its collaborators ({@link EngineCollaborators.advancingRuns}). */
     private readonly advancingRuns: EngineCollaborators['advancingRuns'];
@@ -1214,6 +1225,9 @@ export class RunModule {
         // The body a finished run ran, beside its ring entry (see {@link RunModule.getRunFlowChecksum}).
         const checksum = runRecordFlowChecksum(context, logged.id, consumedSuspension);
         if (checksum !== undefined && isTerminalRunStatus(logged.status)) this.entryFlowChecksums.set(logged, checksum);
+        // …and the run's organization, off the context its row is stamped from.
+        const organization = readRunOrganization(this.store, { context: context ?? {} });
+        if (organization !== undefined) this.entryOrganizations.set(logged, organization);
         return logged;
     }
 
@@ -1267,7 +1281,7 @@ export class RunModule {
     /** `AutomationEngine#listRunsPage`; the method's docblock there is its contract. */
     listRunsPage(
         flowName: string,
-        options?: { limit?: number; status?: ExecutionStatus },
+        options?: { limit?: number; status?: ExecutionStatus } & RunReadScope,
     ): Promise<RunListResult> {
         // The body lives in ./run-history.ts (#25222).
         const readStore = () => this.store;
@@ -1277,8 +1291,38 @@ export class RunModule {
             suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
             logger: this.logger,
             runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
+            organizationOfRun: (...a) => this.organizationOfRun(...a),
+            organizationOfEntry: (...a) => this.organizationOfEntry(...a),
         };
         return listRunsPage.call(host, flowName, options);
+    }
+
+    /** The body of `IAutomationService.runReadsWithin`, whose docblock is its contract; the rule is ./run-organization-scope.ts. */
+    runReadsWithin(organizations: ServedOrganizations): ReturnType<NonNullable<IAutomationService['runReadsWithin']>> {
+        const within = { organizations: [...organizations] };
+        return {
+            listRunsPage: (flowName, options) => this.listRunsPage(flowName, { ...options, ...within }),
+            getRun: (runId) => this.getRun(runId, within),
+        };
+    }
+
+    /** The organization a stored or advancing run is of, `undefined` where it cannot be told. */
+    organizationOfRun(run: SuspendedRun): string | null | undefined {
+        return readRunOrganization(this.store, run);
+    }
+
+    /**
+     * The organization a ring entry's run is of, `undefined` where it was not
+     * recorded. A run whose context names none is asked of its stored row,
+     * which may have been filed under one ({@link storedRunOrganization}).
+     */
+    async organizationOfEntry(entry: ExecutionLogEntry): Promise<string | null | undefined> {
+        const recorded = this.entryOrganizations.get(entry);
+        if (recorded !== null || !this.store || this.unownedEntries.has(entry)) return recorded;
+        const { organization, settled } = await storedRunOrganization(this.store, entry.id);
+        if (typeof organization === 'string') this.entryOrganizations.set(entry, organization);
+        else if (settled) this.unownedEntries.add(entry);
+        return organization;
     }
 
     /** Rehydrate a durable {@link RunRecord} into an {@link ExecutionLogEntry}
@@ -1323,7 +1367,7 @@ export class RunModule {
     }
 
     /** `AutomationEngine#getRun`; the method's docblock there is its contract. */
-    getRun(runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
+    getRun(runId: string, options?: { strict?: boolean } & RunReadScope): Promise<ExecutionLogEntry | null> {
         // The body lives in ./run-history.ts (#25222).
         const readStore = () => this.store;
         const host: ThisParameterType<typeof getRun> = {
@@ -1333,6 +1377,8 @@ export class RunModule {
             logger: this.logger,
             suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
             advancingRuns: this.advancingRuns,
+            organizationOfRun: (...a) => this.organizationOfRun(...a),
+            organizationOfEntry: (...a) => this.organizationOfEntry(...a),
         };
         return getRun.call(host, runId, options);
     }
@@ -1345,7 +1391,7 @@ export class RunModule {
      * (`FlowSlotsModule#flowKeyNow`). A moved entry is a new object, so the
      * body checksum beside the old one ({@link RunModule.entryFlowChecksums})
      * moves to it: a finished run answers the body it ran wherever its entry
-     * is filed.
+     * is filed. So does its organization ({@link RunModule.entryOrganizations}).
      */
     rekeyFlow(from: string, to: string): void {
         for (let i = 0; i < this.executionLogs.length; i++) {
@@ -1354,6 +1400,8 @@ export class RunModule {
             const moved = { ...entry, flowName: to };
             const checksum = this.entryFlowChecksums.get(entry);
             if (checksum !== undefined) this.entryFlowChecksums.set(moved, checksum);
+            const organization = this.entryOrganizations.get(entry);
+            if (organization !== undefined) this.entryOrganizations.set(moved, organization);
             this.executionLogs[i] = moved;
         }
     }

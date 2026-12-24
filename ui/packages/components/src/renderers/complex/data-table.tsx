@@ -18,6 +18,7 @@ import { useGridCellSelection } from '../../context/gridCellSelection';
 import { useGridHeaderMenu } from '../../context/gridHeaderMenu';
 import { caretToEnd, cellOpenerAt, defaultTyping, defaultValueFromText, firstCellOpener, firstEditorControl, firstRecordChip, isCellWidgetTarget, isCommandLetter, isImeKey, isPrintableKey, recordChipAt } from './dataTableCellSelection';
 import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from '../../custom/use-horizontal-overflow';
+import { isRightToLeft, startEdgeX } from './dataTableDirection';
 import { ActiveListRow, listRecordIdOf } from '../../custom/record-list-face';
 import { describeIgnoredBind, describeNonArrayData, describeUnsavableEditable } from './dataTableBindDiagnostic';
 import { CellOverlay } from './dataTableCellOverlay';
@@ -1034,7 +1035,8 @@ function resolveSelectionMode(selectable: DataTableSchema['selectable'] | 'none'
  * The last frozen column's edge while the rows are scrolled sideways under it
  * (objectstack#35548): a shadow, never a rule, and none at rest.
  */
-const FROZEN_EDGE_SHADOW = 'shadow-[4px_0_6px_-4px_rgba(0,0,0,0.18)] dark:shadow-[4px_0_6px_-4px_rgba(0,0,0,0.6)]';
+const FROZEN_EDGE_SHADOW =
+  'shadow-[4px_0_6px_-4px_rgba(0,0,0,0.18)] dark:shadow-[4px_0_6px_-4px_rgba(0,0,0,0.6)] rtl:shadow-[-4px_0_6px_-4px_rgba(0,0,0,0.18)] dark:rtl:shadow-[-4px_0_6px_-4px_rgba(0,0,0,0.6)]';
 
 /**
  * The leading (selection / row-number) column's width, on every cell of that
@@ -1054,7 +1056,7 @@ const LEADING_CELL_WIDTH = 'w-[1%] min-w-10';
  * The checkbox's place in the leading cell without row numbers: 16px in, the
  * list page's one left edge, 8px before the first column (16 + 16 + 8 = 40).
  */
-const LEADING_CELL_INSET = 'pl-4 pr-2';
+const LEADING_CELL_INSET = 'ps-4 pe-2';
 
 const EMPTY_COLUMNS = Object.freeze([]) as unknown as DataTableSchema['columns'];
 const EMPTY_ROWS = Object.freeze([]) as unknown as DataTableSchema['data'];
@@ -1195,12 +1197,14 @@ const SIDEWAYS_SCROLLBAR_CLASSES =
 /**
  * A right-pinned column: its sticky utilities arrive on `col.className` (the
  * auto-pinned row-actions column, and an author's `pinned: 'right'`, both
- * from `ObjectGrid`).
+ * from `ObjectGrid`; a host's own column may still spell the side `right-0`).
+ * "Right" is where the pin sits in a left-to-right page: it is the end side, the
+ * left in a right-to-left one.
  */
 function isPinnedRightColumn(col: { className?: unknown }): boolean {
   return typeof col.className === 'string'
     && /\bsticky\b/.test(col.className)
-    && /\bright-0\b/.test(col.className);
+    && /\b(?:end|right)-0\b/.test(col.className);
 }
 
 /**
@@ -1447,7 +1451,7 @@ function CellOpenButton({ label, onOpen }: { label: string; onOpen: (cell: HTMLE
       title={label}
       data-testid="cell-open-button"
       className={cn(
-        'absolute right-1 top-1/2 z-20 size-5 -translate-y-1/2 items-center justify-center rounded border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground group-hover/cell:opacity-100',
+        'absolute end-1 top-1/2 z-20 size-5 -translate-y-1/2 items-center justify-center rounded border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-foreground group-hover/cell:opacity-100',
         opens ? 'flex' : 'hidden',
       )}
       onMouseDown={(e) => e.preventDefault()}
@@ -1510,7 +1514,7 @@ function CellEditButton({
       title={label}
       data-testid="cell-edit-button"
       className={cn(
-        'absolute right-1 top-1/2 z-20 size-5 -translate-y-1/2 items-center justify-center rounded border bg-background text-muted-foreground shadow-sm transition-opacity hover:text-foreground',
+        'absolute end-1 top-1/2 z-20 size-5 -translate-y-1/2 items-center justify-center rounded border bg-background text-muted-foreground shadow-sm transition-opacity hover:text-foreground',
         allowed ? 'flex' : 'hidden',
         selected ? 'opacity-100' : 'opacity-0 group-hover/cell:opacity-100',
       )}
@@ -1583,7 +1587,7 @@ function CellSaveFailure({
           ) : (
             <div className="min-w-0 break-words">
               <span>{title}:</span>
-              <ul className="list-disc pl-4">
+              <ul className="list-disc ps-4">
                 {lines.map((line) => <li key={line}>{line}</li>)}
               </ul>
             </div>
@@ -2060,12 +2064,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   }, [stickyLeadingCount, columns]);
 
   // Sticky-right offsets for the trailing pinned cells (objectui#11682), the
-  // mirror of the lefts above. Every right-pinned column carries `right-0`, so
+  // mirror of the lefts above. Every right-pinned column carries `end-0`, so
   // with two of them (an author's `pinned: 'right'` beside the auto-pinned
   // row-actions column) both stuck to the same edge and the outer one drew
   // over the inner one's content. Pin each at the cumulative measured width of
   // the pinned header cells AFTER it instead; the outermost stays at
-  // `right-0`, so a table with one right-pinned column renders as before.
+  // `end-0`, so a table with one right-pinned column renders as before.
   const [measuredStickyRights, setMeasuredStickyRights] = useState<Record<string, number> | null>(null);
   useLayoutEffect(() => {
     const headerRow = headerRowRef.current;
@@ -2269,6 +2273,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const resizingColumn = useRef<string | null>(null);
   const startX = useRef<number>(0);
   const startWidth = useRef<number>(0);
+  /** Which way a drag widens the column: right (1), or left (-1) in a right-to-left table. */
+  const resizeSign = useRef<1 | -1>(1);
   /**
    * Final width produced by the in-flight drag, so `handleResizeEnd` can report
    * it once. It has to be a ref, not state: the document-level listeners are one
@@ -2670,9 +2676,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const openHeaderMenu = (header: HTMLElement, columnKey: string, byKeyboard: boolean) => {
     columnMenuReturnFocusRef.current = header;
     columnMenuByKeyboardRef.current = byKeyboard;
-    const r = header.getBoundingClientRect();
+    const x = startEdgeX(header);
+    const y = header.getBoundingClientRect().bottom;
     setContextMenu((open) =>
-      !byKeyboard && open?.columnKey === columnKey ? null : { x: r.left, y: r.bottom, columnKey },
+      !byKeyboard && open?.columnKey === columnKey ? null : { x, y, columnKey },
     );
   };
   // A menu opened from the keyboard starts on its first entry. Radix moves
@@ -2821,12 +2828,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const getSortIcon = (columnKey: string) => {
     const index = activeSort.findIndex((s) => s.field === columnKey);
     if (index === -1) {
-      return <ChevronsUpDown className="h-3 w-3 ml-0.5 opacity-0 group-hover:opacity-50 transition-opacity" />;
+      return <ChevronsUpDown className="h-3 w-3 ms-0.5 opacity-0 group-hover:opacity-50 transition-opacity" />;
     }
     const Arrow = activeSort[index].order === 'asc' ? ChevronUp : ChevronDown;
     return (
       <span className="inline-flex items-center shrink-0">
-        <Arrow className="h-3 w-3 ml-0.5 text-primary" />
+        <Arrow className="h-3 w-3 ms-0.5 text-primary" />
         {activeSort.length > 1 && (
           <span className="text-xs font-medium text-primary tabular-nums leading-none">
             {index + 1}
@@ -2849,6 +2856,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const headerCell = (e.target as HTMLElement).closest('th');
     if (headerCell) {
       startWidth.current = headerCell.offsetWidth;
+      resizeSign.current = isRightToLeft(headerCell) ? -1 : 1;
     }
     
     document.addEventListener('mousemove', handleResizeMove);
@@ -2858,7 +2866,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const handleResizeMove = (e: MouseEvent) => {
     if (!resizingColumn.current) return;
     
-    const diff = e.clientX - startX.current;
+    const diff = (e.clientX - startX.current) * resizeSign.current;
     const newWidth = Math.max(50, startWidth.current + diff); // Min width 50px
     
     setColumnWidths(prev => ({
@@ -3395,9 +3403,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const tableRef = useRef<HTMLTableElement | null>(null);
 
   /**
-   * objectui#12463 — the right-edge scroll shadow: drawn while more columns
-   * remain to the right of the box (`scrollLeft + clientWidth < scrollWidth`)
-   * and gone at the far right. It replaces the box's static inset shadow,
+   * objectui#12463 — the scroll shadow at the edge the columns run toward (the
+   * right, or the left in a right-to-left page): drawn while more columns
+   * remain past it and gone at the far end. It replaces the box's static inset shadow,
    * which the table cells' own opaque backgrounds painted over, so it never
    * showed. The overlay sits beside the box (not inside it, or it would scroll
    * away with the content), at the seam where the content slides under the
@@ -3421,7 +3429,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       setScrolledX(false);
       return;
     }
-    const read = () => setScrolledX(box.scrollLeft > 0);
+    const read = () => setScrolledX(Math.abs(box.scrollLeft) > 0);
     read();
     box.addEventListener('scroll', read, { passive: true });
     return () => box.removeEventListener('scroll', read);
@@ -3448,7 +3456,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           if (cell) pinnedRight += cell.getBoundingClientRect().width;
         });
       }
-      const right = Math.round(scrollbarY + pinnedRight + (cs ? parseFloat(cs.borderRightWidth) || 0 : 0));
+      const right = Math.round(scrollbarY + pinnedRight + (cs ? parseFloat(isRightToLeft(box) ? cs.borderLeftWidth : cs.borderRightWidth) || 0 : 0));
       const bottom = Math.round(scrollbarX + (cs ? parseFloat(cs.borderBottomWidth) || 0 : 0));
       setRightShadow((prev) => (prev && prev.right === right && prev.bottom === bottom ? prev : { right, bottom }));
     };
@@ -4377,9 +4385,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       y = pointer.clientY;
     } else {
       // The keyboard has no pointer: open below the focused element.
-      const rect = target.getBoundingClientRect();
-      x = rect.left;
-      y = rect.bottom;
+      x = startEdgeX(target);
+      y = target.getBoundingClientRect().bottom;
     }
     if (fromKeyboard) rowContextMenuKeyboardAtRef.current = e.timeStamp;
     const focusable = fromKeyboard ? target : target.closest<HTMLElement>('[tabindex]');
@@ -4504,7 +4511,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           <TableHeader className="sticky top-0 bg-background z-10">
             <TableRow ref={headerRowRef}>
               {selectable && (
-                <TableHead className={cn(LEADING_CELL_WIDTH, "bg-background", showRowNumbers ? "px-0" : LEADING_CELL_INSET, frozenColumns > 0 && "sticky left-0 z-20")}>
+                <TableHead className={cn(LEADING_CELL_WIDTH, "bg-background", showRowNumbers ? "px-0" : LEADING_CELL_INSET, frozenColumns > 0 && "sticky start-0 z-20")}>
                   {/* Select-all is a multi-select affordance; a 'single' view
                       keeps the column (alignment) but offers no way to select
                       more than one row (#2941). */}
@@ -4529,7 +4536,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
               {/* With selection on, the row number shares the select-all
                   column's cell (objectui#12423), so `#` heads it only alone. */}
               {showRowNumbers && !selectable && (
-                <TableHead className={cn(LEADING_CELL_WIDTH, "bg-background text-center px-3", frozenColumns > 0 && "sticky left-0 z-20")}>
+                <TableHead className={cn(LEADING_CELL_WIDTH, "bg-background text-center px-3", frozenColumns > 0 && "sticky start-0 z-20")}>
                   <span className="text-xs text-muted-foreground">#</span>
                 </TableHead>
               )}
@@ -4577,7 +4584,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                       // A header that opens the column menu is a tab stop (objectstack#35876).
                       headerMenuOn(col) && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                       isDragging && 'opacity-50',
-                      isDragOver && 'border-l-2 border-primary',
+                      isDragOver && 'border-s-2 border-primary',
                       col.align === 'right' && 'text-right',
                       col.align === 'center' && 'text-center',
                       isFit && 'whitespace-nowrap',
@@ -4588,15 +4595,15 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                       !isPinnedRight && 'relative',
                       // Re-assert the pin AFTER col.className so tailwind-merge
                       // keeps it, and bump above body pinned cells (z-10).
-                      isPinnedRight && 'sticky right-0 z-20',
+                      isPinnedRight && 'sticky end-0 z-20',
                       isFrozen && 'sticky z-20',
                       isFrozen && index === frozenColumns - 1 && scrolledX && FROZEN_EDGE_SHADOW,
                     )}
                     style={{ 
                       width: columnWidth,
                       minWidth: columnWidth,
-                      ...(isFrozen && { left: frozenOffset }),
-                      ...(pinnedRightOffset ? { right: pinnedRightOffset } : {}),
+                      ...(isFrozen && { insetInlineStart: frozenOffset }),
+                      ...(pinnedRightOffset ? { insetInlineEnd: pinnedRightOffset } : {}),
                     }}
                     draggable={reorderEnabled}
                     onDragStart={(e) => handleColumnDragStart(e, index)}
@@ -4624,7 +4631,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                   >
                     <div className={cn(
                       "flex items-center",
-                      col.align === 'right' ? 'justify-end' : 'justify-between'
+                      col.align === 'right' ? 'justify-end rtl:justify-start' : 'justify-between'
                     )}>
                       <div
                         className="flex items-center gap-1"
@@ -4653,7 +4660,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                             title={fieldAuthoring!.editColumnLabel ?? 'Edit field'}
                             aria-label={fieldAuthoring!.editColumnLabel ?? 'Edit field'}
                             data-testid={`grid-edit-column-${col.accessorKey}`}
-                            className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground/50 opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+                            className="ms-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground/50 opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
                           >
                             <Edit className="h-3 w-3" />
                           </button>
@@ -4666,13 +4673,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               // select), and not the document listener that
                               // closes an open menu.
                               e.stopPropagation();
-                              const r = e.currentTarget.getBoundingClientRect();
+                              const x = startEdgeX(e.currentTarget);
+                              const y = e.currentTarget.getBoundingClientRect().bottom;
                               columnMenuReturnFocusRef.current = e.currentTarget;
                               columnMenuByKeyboardRef.current = false;
                               setContextMenu((open) =>
                                 open?.columnKey === col.accessorKey
                                   ? null
-                                  : { x: r.left, y: r.bottom, columnKey: col.accessorKey },
+                                  : { x, y, columnKey: col.accessorKey },
                               );
                             }}
                             title={columnMenuLabel}
@@ -4687,7 +4695,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                       </div>
                       {resizableColumns && col.resizable !== false && (
                         <div
-                          className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary opacity-0 hover:opacity-100 transition-opacity"
+                          className="absolute end-0 top-0 h-full w-1 cursor-col-resize hover:bg-primary opacity-0 hover:opacity-100 transition-opacity"
                           onMouseDown={(e) => handleResizeStart(e, col.accessorKey)}
                           onClick={(e) => e.stopPropagation()}
                         />
@@ -4700,7 +4708,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                   column's header label uses (objectui#11816): a bare string
                   here took the cell's larger default type. */}
               {drawRowActionsColumn && (
-                <TableHead className="w-24 text-right bg-background">
+                <TableHead className="w-24 text-end bg-background">
                   <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">{t('common.actions')}</span>
                 </TableHead>
               )}
@@ -4970,7 +4978,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                             if (e.shiftKey) window.getSelection?.()?.removeAllRanges();
                             handleSelectRow(rowId, !isSelected, rowIndex);
                           }}
-                          className={cn(cellClassName, LEADING_CELL_WIDTH, "relative cursor-pointer", showRowNumbers ? "px-0 text-center" : LEADING_CELL_INSET, frozenColumns > 0 && ["sticky left-0 z-10 bg-background", STICKY_ROW_TINT])}
+                          className={cn(cellClassName, LEADING_CELL_WIDTH, "relative cursor-pointer", showRowNumbers ? "px-0 text-center" : LEADING_CELL_INSET, frozenColumns > 0 && ["sticky start-0 z-10 bg-background", STICKY_ROW_TINT])}
                         >
                           {/* objectui#12423 — the leading cell (see
                               `leadingCellCount`). With row numbers on: the row
@@ -5017,7 +5025,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                         </TableCell>
                       )}
                       {showRowNumbers && !selectable && (
-                        <TableCell className={cn("text-center relative", cellClassName, LEADING_CELL_WIDTH, frozenColumns > 0 && ["sticky left-0 z-10 bg-background", STICKY_ROW_TINT])}>
+                        <TableCell className={cn("text-center relative", cellClassName, LEADING_CELL_WIDTH, frozenColumns > 0 && ["sticky start-0 z-10 bg-background", STICKY_ROW_TINT])}>
                           <span className={cn("text-xs text-muted-foreground tabular-nums select-none", !selectable && schema.onRowClick && "group-hover/row:invisible")}>
                             {globalIndex + 1}
                           </span>
@@ -5167,11 +5175,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               // other auto columns absorb the remaining space.
                               minWidth: isFit ? undefined : columnWidth,
                               maxWidth: isFit ? undefined : columnWidth,
-                              ...(isFrozen && { left: frozenOffset }),
+                              ...(isFrozen && { insetInlineStart: frozenOffset }),
                               // Stacked right pins (objectui#11682): the
                               // header cell's offset, so each body cell sticks
                               // where its column does.
-                              ...(pinnedRightOffset ? { right: pinnedRightOffset } : {}),
+                              ...(pinnedRightOffset ? { insetInlineEnd: pinnedRightOffset } : {}),
                             }}
                             onClickCapture={selectFirst ? (e) => {
                               // objectstack#36015 — a plain click on a link, a referenced
@@ -5347,7 +5355,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                   data-state={state}
                                   role="img"
                                   aria-label={t(state === 'saving' ? 'table.cellSaving' : 'table.cellSaved')}
-                                  className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground"
+                                  className="pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground"
                                 >
                                   {state === 'saving'
                                     ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -5629,7 +5637,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                         );
                       })}
                       {drawRowActionsColumn && (
-                        <TableCell className={cn("text-right", cellClassName)}>
+                        <TableCell className={cn("text-end", cellClassName)}>
                           <div className="flex items-center justify-end gap-1">
                             {/* Trigger + menu, or nothing when this row's
                                 predicates leave no item to show (#3562). */}
@@ -5687,7 +5695,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
               first column's figure still ends at its column's right edge.
               Both are frozen or neither (`frozenColumns > 0` freezes the
               leading cell and the first column), so the span keeps the
-              `left-0` the leading cell had. */}
+              `start-0` the leading cell had. */}
           {summaryRow && (() => {
             const leadSpansLeading = leadingCellCount > 0
               && summaryRow.lead != null
@@ -5697,7 +5705,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
             <tfoot className="sticky bottom-0 z-10 bg-background" data-testid="data-table-summary-row">
               <TableRow className="border-t border-b-0 hover:bg-transparent">
                 {leadingCellCount > 0 && !leadSpansLeading && (
-                  <TableCell className={cn(LEADING_CELL_WIDTH, "h-8 py-0 bg-background", frozenColumns > 0 && "sticky left-0 z-20")} />
+                  <TableCell className={cn(LEADING_CELL_WIDTH, "h-8 py-0 bg-background", frozenColumns > 0 && "sticky start-0 z-20")} />
                 )}
                 {columns.map((col, colIndex) => {
                   const isFrozen = frozenColumns > 0 && colIndex < frozenColumns;
@@ -5718,14 +5726,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                         col.align === 'center' && 'text-center',
                         // After the align arms: `list-frame-geometry-35548.spec.ts`
                         // reads the base class and the right-aligned arm as adjacent lines.
-                        spansLeading && "pl-4",
+                        spansLeading && "ps-4",
                         isFrozen && 'sticky z-20',
                         isFrozen && colIndex === frozenColumns - 1 && scrolledX && FROZEN_EDGE_SHADOW,
-                        isPinnedRight && 'sticky right-0 z-20',
+                        isPinnedRight && 'sticky end-0 z-20',
                       )}
                       style={{
-                        ...(isFrozen && { left: spansLeading ? 0 : measuredStickyLefts?.[leadingCellCount + colIndex] }),
-                        ...(pinnedRightOffset ? { right: pinnedRightOffset } : {}),
+                        ...(isFrozen && { insetInlineStart: spansLeading ? 0 : measuredStickyLefts?.[leadingCellCount + colIndex] }),
+                        ...(pinnedRightOffset ? { insetInlineEnd: pinnedRightOffset } : {}),
                       }}
                     >
                       {lead != null && figure != null ? (
@@ -5751,10 +5759,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         <div
           aria-hidden="true"
           data-testid="data-table-scroll-shadow-right"
-          className="pointer-events-none absolute top-0 z-30 w-6 bg-gradient-to-l from-foreground/10 to-transparent"
-          // Measured offsets, like the frozen cells' `left` in this file: the
+          className="pointer-events-none absolute top-0 z-30 w-6 bg-gradient-to-l from-foreground/10 to-transparent rtl:bg-gradient-to-r"
+          // Measured offsets, like the frozen cells' offsets in this file: the
           // seam before the right-pinned columns and the box's scrollbars.
-          style={{ right: rightShadow.right, bottom: rightShadow.bottom }}
+          style={{ insetInlineEnd: rightShadow.right, bottom: rightShadow.bottom }}
         />
       )}
       {/* objectstack#35678 — the host's floating bar (`floatingBar`), centred

@@ -515,7 +515,7 @@ const RowActionMenuItem: React.FC<{
     >
       {/* Resolved from the shared icon seam, not a component created during render. */}
       {/* eslint-disable-next-line react-hooks/static-components */}
-      {ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
+      {ActionIcon && <ActionIcon className="me-2 h-4 w-4" />}
       {/* An item with no reason keeps its bare label, as before. */}
       {disabledReason
         ? <DisabledReasonMenuLabel reason={disabledReason}>{def.label ?? formatActionLabel(def.name)}</DisabledReasonMenuLabel>
@@ -645,7 +645,7 @@ export const RowActionInlineButton: React.FC<{
     >
       {/* Resolved from the shared icon seam, not a component created during render. */}
       {/* eslint-disable-next-line react-hooks/static-components */}
-      {ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
+      {ActionIcon && <ActionIcon className="me-2 h-4 w-4" />}
       {def.label ?? formatActionLabel(def.name)}
     </Button>
   );
@@ -781,7 +781,7 @@ export const RowActionMenuItems: React.FC<{
           name="edit"
           predicates={editPredicates}
           row={row}
-          icon={<Edit className="mr-2 h-4 w-4" />}
+          icon={<Edit className="me-2 h-4 w-4" />}
           label={t('grid.edit')}
           objectFields={objectFields}
           verdictPending={!!crudVerdictPending?.edit}
@@ -817,7 +817,7 @@ export const RowActionMenuItems: React.FC<{
           name="delete"
           predicates={deletePredicates}
           row={row}
-          icon={<Trash2 className="mr-2 h-4 w-4" />}
+          icon={<Trash2 className="me-2 h-4 w-4" />}
           label={t('grid.delete')}
           objectFields={objectFields}
           verdictPending={!!crudVerdictPending?.delete}
