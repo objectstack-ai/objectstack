@@ -2080,7 +2080,10 @@ it). An item whose run is gone *without* a `cancelled` entry in its run history
 is refused with the same 409: the map has nothing true to record for it. A
 submitter's recall of a batch item from its revise window does this itself: the
 recall cancels the item's run and resumes the batch, so the item's slot holds
-the cancelled marker and the next item opens.
+the cancelled marker and the next item opens. A batch goes on only past an item
+it could read: while the store of paused runs cannot be read, a resume of the
+map's run is refused, **503** `STORE_UNAVAILABLE` or one of the **409** answers,
+nothing changes, and the same resume can be sent again.
 
 v1 is sequential and
 fail-fast (the first item whose subflow fails fails the map). Concurrent fan-out (all items at once) is the
