@@ -35,11 +35,13 @@
  *    draws the bottom sheet: the fix did not come from changing the primitive.
  *
  * `ObjectGrid` is a sink that keeps the handlers the view hands it, and
- * `ObjectForm` a sink that shows the mode it was built for.
+ * `ObjectForm` a sink that shows the mode it was built for, with one field.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import '@testing-library/jest-dom/vitest';
 import { render, screen, waitFor, cleanup, act, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { DataSource, ObjectViewSchema } from '@object-ui/types';
 import { Drawer, DrawerContent, DrawerTitle } from '@object-ui/components';
 import { ObjectView } from '../ObjectView';
@@ -56,7 +58,9 @@ vi.mock('@object-ui/plugin-grid', async (importOriginal) => ({
 }));
 vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  ObjectForm: ({ schema }: { schema: { mode?: string } }) => <div data-testid="object-form" data-mode={schema.mode} />,
+  ObjectForm: ({ schema }: { schema: { mode?: string } }) => (
+    <div data-testid="object-form" data-mode={schema.mode}><input aria-label="Name" /><button type="button">Save</button></div>
+  ),
 }));
 
 /** The card's viewport, and a phone below `useIsMobile`'s 768px breakpoint. */
@@ -192,5 +196,35 @@ describe('objectui#11775 — the record drawer is a right panel on a desktop, a 
     expect(surface).not.toBeNull();
     expect(surface!.getAttribute('data-vaul-drawer-direction')).toBe('bottom');
     expect(classesOf(surface!)).toEqual(expect.arrayContaining(BOTTOM_SHEET));
+  });
+});
+
+/**
+ * The keyboard in an open drawer (objectstack#44179): it takes the focus
+ * itself, no field does; Tab and Shift+Tab stay inside; Escape gives the focus
+ * back to the button.
+ */
+async function holdsTheKeyboard(user: ReturnType<typeof userEvent.setup>, drawer: HTMLElement, button: HTMLElement) {
+  await waitFor(() => expect(drawer).toHaveFocus());
+  for (const shift of [true, false, false, false, true]) {
+    await user.tab({ shift });
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+  }
+  await user.keyboard('{Escape}');
+  expect(drawer).toHaveAttribute('data-state', 'closed');
+  // No animation runs here: the end of the slide out is what unmounts it.
+  const slideOut = Object.assign(new Event('animationend'), { animationName: getComputedStyle(drawer).animationName });
+  act(() => { drawer.dispatchEvent(slideOut); });
+  await waitFor(() => expect(button).toHaveFocus());
+}
+
+describe('the phone form holds the keyboard (objectstack#44179)', () => {
+  it('its drawer takes the focus, not its first field, and gives it back to New', async () => {
+    setViewport(MOBILE);
+    await mount();
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: 'New' });
+    await user.click(button);
+    await holdsTheKeyboard(user, await surfaceOf('create'), button);
   });
 });

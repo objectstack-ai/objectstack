@@ -1854,13 +1854,13 @@ describe('[#38837] a run in flight across a relabel names its steps by the label
     const name = 'reshape_list';
     automation.registerFlow(name, base(name) as any);
     await submit(name);
-    const spy = vi.spyOn(automation, 'suspendedRunFlow');
+    const spies = [vi.spyOn(automation, 'suspendedRunFlow'), vi.spyOn(automation, 'suspendedRunFlows')];
     try {
       const rows = await svc.listRequests({ status: 'pending' } as any, asUser(SUBMITTER));
       expect(rows.length, 'the list served the pending requests').toBeGreaterThan(0);
-      expect(spy).not.toHaveBeenCalled();
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     } finally {
-      spy.mockRestore();
+      for (const spy of spies) spy.mockRestore();
     }
   });
 
