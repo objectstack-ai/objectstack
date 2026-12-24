@@ -695,7 +695,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
     },
   },
   agent: {
-    label: 'AI 代理',
+    label: 'AI 智能体',
     fields: {
       name: { label: '名称' },
       label: { label: '显示名称' },

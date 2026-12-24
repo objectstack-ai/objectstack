@@ -2552,8 +2552,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "除非已安裝此服務，否則隱藏此項。"
       },
       defaultAgent: {
-        label: "預設 AI 代理",
-        helpText: "環境助手使用的平台 AI 代理（預設 'ask'；創作類介面用 'build'）"
+        label: "預設 AI 智慧體",
+        helpText: "環境助手使用的平台 AI 智慧體（預設 'ask'；創作類介面用 'build'）"
       },
       branding: {
         label: "品牌",
@@ -2787,7 +2787,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       description: {
         label: "描述",
-        helpText: "顯示在此動作參數對話方塊標題下方的說明文字。對於會收集參數的動作，確認問題應寫在這裡而不是 confirmText 中——一個對話方塊，而不是兩個。它不是 ai.description，後者是 AI 代理讀取的文字。"
+        helpText: "顯示在此動作參數對話方塊標題下方的說明文字。對於會收集參數的動作，確認問題應寫在這裡而不是 confirmText 中——一個對話方塊，而不是兩個。它不是 ai.description，後者是 AI 智慧體讀取的文字。"
       },
       submitText: {
         label: "提交按鈕文字",
@@ -2879,7 +2879,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       ai: {
         label: "AI 暴露",
-        helpText: "AI 暴露（需顯式開啟）：設定 ai.exposed=true 並填寫 ai.description（≥40 個字元），此動作即可被代理呼叫。"
+        helpText: "AI 暴露（需顯式開啟）：設定 ai.exposed=true 並填寫 ai.description（≥40 個字元），此動作即可被智慧體呼叫。"
       },
       recordIdParam: {
         label: "記錄 ID 參數",
@@ -3709,11 +3709,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
     }
   },
   agent: {
-    label: "AI 代理",
+    label: "AI 智慧體",
     sections: {
       identity: {
         label: "身分資訊",
-        description: "使用者如何識別與呼叫該代理"
+        description: "使用者如何識別與呼叫該智慧體"
       },
       ai_configuration: {
         label: "AI 設定",
@@ -3721,7 +3721,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       capabilities: {
         label: "能力設定",
-        description: "代理可使用的技能與知識來源"
+        description: "智慧體可使用的技能與知識來源"
       },
       write_back: {
         label: "Write-back",
@@ -3733,7 +3733,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       access: {
         label: "安全",
-        description: "代理每次執行時套用的防護措施與內容策略。"
+        description: "智慧體每次執行時套用的防護措施與內容策略。"
       }
     },
     fields: {
@@ -3747,7 +3747,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       role: {
         label: "人設角色",
-        helpText: "代理人設（如：「客戶支援專家」）"
+        helpText: "智慧體人設（如：「客戶支援專家」）"
       },
       description: {
         label: "Description",
@@ -3759,11 +3759,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       active: {
         label: "啟用",
-        helpText: "啟用或停用此代理"
+        helpText: "啟用或停用此智慧體"
       },
       instructions: {
         label: "指令",
-        helpText: "系統提示詞——告訴代理如何行動與可以做什麼",
+        helpText: "系統提示詞——告訴智慧體如何行動與可以做什麼",
         placeholder: "例如：你負責分揀新的客服工單。閱讀每張工單，設定優先順序，並為接手的人寫一段簡短摘要。"
       },
       model: {
@@ -3772,7 +3772,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       planning: {
         label: "規劃",
-        helpText: "自主推理設定：防止失控迴圈的保險絲，按模型呼叫次數計（一次模型呼叫加上它發起的一批工具呼叫），達到後代理停止（1–1000，預設 10）。"
+        helpText: "自主推理設定：防止失控迴圈的保險絲，按模型呼叫次數計（一次模型呼叫加上它發起的一批工具呼叫），達到後智慧體停止（1–1000，預設 10）。"
       },
       memory: {
         label: "記憶",
@@ -3780,11 +3780,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       structuredOutput: {
         label: "結構化輸出",
-        helpText: "代理最終回答的輸出契約：JSON 格式、用於驗證回答的 JSON Schema、重試、回退格式與轉換步驟。由雲端 AI 執行時強制執行。"
+        helpText: "智慧體最終回答的輸出契約：JSON 格式、用於驗證回答的 JSON Schema、重試、回退格式與轉換步驟。由雲端 AI 執行時強制執行。"
       },
       skills: {
         label: "技能",
-        helpText: "這個 AI 代理使用的技能。只列出它所在應用能用的技能；標出原因的技能會讓它執行失敗。工具來自所關聯的技能；知識依據在指令中描述。"
+        helpText: "這個 AI 智慧體使用的技能。只列出它所在應用能用的技能；標出原因的技能會讓它執行失敗。工具來自所關聯的技能；知識依據在指令中描述。"
       },
       webSearch: {
         label: "Web Search",
@@ -3925,8 +3925,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "啟用或停用此技能"
       },
       surface: {
-        label: "繫結 AI 代理介面",
-        helpText: "哪個 AI 代理可以使用此技能：Ask 在對話中回答問題，Build 建置和修改應用，也可以選「兩者」。預設為 Ask。",
+        label: "繫結 AI 智慧體介面",
+        helpText: "哪個 AI 智慧體可以使用此技能：Ask 在對話中回答問題，Build 建置和修改應用，也可以選「兩者」。預設為 Ask。",
         options: {
           ask: "Ask（對話介面）",
           build: "Build（創作介面）",

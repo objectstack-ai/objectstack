@@ -2879,7 +2879,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       ai: {
         label: "AI 暴露",
-        helpText: "AI 暴露（需显式开启）：设置 ai.exposed=true 并填写 ai.description（≥40 个字符），此操作即可被代理调用。"
+        helpText: "AI 暴露（需显式开启）：设置 ai.exposed=true 并填写 ai.description（≥40 个字符），此操作即可被智能体调用。"
       },
       recordIdParam: {
         label: "记录 ID 参数",
@@ -3709,11 +3709,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     }
   },
   agent: {
-    label: "AI 代理",
+    label: "AI 智能体",
     sections: {
       identity: {
         label: "身份信息",
-        description: "用户如何识别与调用该代理"
+        description: "用户如何识别与调用该智能体"
       },
       ai_configuration: {
         label: "AI 配置",
@@ -3721,7 +3721,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       capabilities: {
         label: "能力配置",
-        description: "代理可使用的技能与知识来源"
+        description: "智能体可使用的技能与知识来源"
       },
       write_back: {
         label: "回写",
@@ -3733,7 +3733,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       access: {
         label: "安全",
-        description: "代理每次运行时应用的防护措施与内容策略。"
+        description: "智能体每次运行时应用的防护措施与内容策略。"
       }
     },
     fields: {
@@ -3747,11 +3747,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "人设角色",
-        helpText: "代理人设，显示在代理选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
+        helpText: "智能体人设，显示在智能体选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
       },
       description: {
         label: "说明",
-        helpText: "此代理做什么，供挑选、审核或停用它的管理员查看"
+        helpText: "此智能体做什么，供挑选、审核或停用它的管理员查看"
       },
       avatar: {
         label: "头像",
@@ -3759,11 +3759,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "启用",
-        helpText: "启用或禁用此代理"
+        helpText: "启用或禁用此智能体"
       },
       instructions: {
         label: "指令",
-        helpText: "系统提示词——告诉代理如何行动与可以做什么",
+        helpText: "系统提示词——告诉智能体如何行动与可以做什么",
         placeholder: "例如：你负责分拣新的客服工单。阅读每张工单，设定优先级，并为接手的人写一段简短摘要。"
       },
       model: {
@@ -3772,7 +3772,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       planning: {
         label: "规划",
-        helpText: "自主推理配置：防止失控循环的保险丝，按模型调用次数计（一次模型调用加上它发起的一批工具调用），达到后代理停止（1–1000，默认 10）。"
+        helpText: "自主推理配置：防止失控循环的保险丝，按模型调用次数计（一次模型调用加上它发起的一批工具调用），达到后智能体停止（1–1000，默认 10）。"
       },
       memory: {
         label: "记忆",
@@ -3780,7 +3780,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       structuredOutput: {
         label: "结构化输出",
-        helpText: "代理最终回答的输出契约：JSON 格式、用于校验回答的 JSON Schema、重试、回退格式与转换步骤。由云端 AI 运行时强制执行。"
+        helpText: "智能体最终回答的输出契约：JSON 格式、用于校验回答的 JSON Schema、重试、回退格式与转换步骤。由云端 AI 运行时强制执行。"
       },
       skills: {
         label: "技能",
