@@ -4540,6 +4540,7 @@ const en = {
     docNotFoundDescription: 'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
     bookNotFoundTitle: 'Book not found',
     bookNotFoundDescription: 'No book named {{name}} is installed.',
+    bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
     bookEmpty: 'This book has no documents yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',

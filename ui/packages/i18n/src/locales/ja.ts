@@ -3761,6 +3761,7 @@ const ja = {
     docNotFoundDescription: '{{name}} という名前のドキュメントはインストールされていません。インストールされていないパッケージのものか、新しいバージョンで削除された可能性があります。',
     bookNotFoundTitle: 'ブックが見つかりません',
     bookNotFoundDescription: '{{name}} という名前のブックはインストールされていません。',
+    bookOrDocNotFoundDescription: '{{name}} という名前のブックまたはドキュメントはインストールされていません。',
     bookEmpty: 'このブックにはまだドキュメントがありません。',
     documentation: 'ドキュメント',
     uncategorized: '未分類',

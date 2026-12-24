@@ -3759,6 +3759,7 @@ const ko = {
     docNotFoundDescription: '이름이 {{name}}인 문서가 설치되어 있지 않습니다. 설치되지 않은 패키지의 문서이거나 새 버전에서 제거되었을 수 있습니다.',
     bookNotFoundTitle: '책을 찾을 수 없습니다',
     bookNotFoundDescription: '이름이 {{name}}인 책이 설치되어 있지 않습니다.',
+    bookOrDocNotFoundDescription: '이름이 {{name}}인 책이나 문서가 설치되어 있지 않습니다.',
     bookEmpty: '이 책에는 아직 문서가 없습니다.',
     documentation: '문서',
     uncategorized: '미분류',

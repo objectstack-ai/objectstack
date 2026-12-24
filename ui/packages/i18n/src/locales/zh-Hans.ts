@@ -3888,6 +3888,7 @@ const zh = {
     docNotFoundDescription: '没有安装名为 {{name}} 的文档。它可能属于尚未安装的包，也可能已在新版本中移除。',
     bookNotFoundTitle: '未找到手册',
     bookNotFoundDescription: '没有安装名为 {{name}} 的手册。',
+    bookOrDocNotFoundDescription: '没有安装名为 {{name}} 的手册或文档。',
     bookEmpty: '本手册还没有任何文档。',
     documentation: '文档',
     uncategorized: '未分类',

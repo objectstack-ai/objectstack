@@ -4034,6 +4034,7 @@ const ar = {
     docNotFoundDescription: 'لا يوجد مستند مثبّت باسم {{name}}. قد يكون تابعًا لحزمة غير مثبّتة، أو أُزيل في إصدار أحدث.',
     bookNotFoundTitle: 'لم يتم العثور على الدليل',
     bookNotFoundDescription: 'لا يوجد دليل مثبّت باسم {{name}}.',
+    bookOrDocNotFoundDescription: 'لا يوجد دليل أو مستند مثبّت باسم {{name}}.',
     bookEmpty: 'لا يحتوي هذا الدليل على أي مستندات بعد.',
     documentation: 'الوثائق',
     uncategorized: 'غير مصنف',

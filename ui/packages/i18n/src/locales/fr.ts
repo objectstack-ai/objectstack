@@ -3825,6 +3825,7 @@ const fr = {
     docNotFoundDescription: 'Aucun document nommé {{name}} n’est installé. Il appartient peut-être à un package qui n’est pas installé, ou il a été supprimé dans une version plus récente.',
     bookNotFoundTitle: 'Manuel introuvable',
     bookNotFoundDescription: 'Aucun manuel nommé {{name}} n’est installé.',
+    bookOrDocNotFoundDescription: 'Aucun manuel ni document nommé {{name}} n’est installé.',
     bookEmpty: 'Ce manuel ne contient encore aucun document.',
     documentation: 'Documentation',
     uncategorized: 'Non classé',

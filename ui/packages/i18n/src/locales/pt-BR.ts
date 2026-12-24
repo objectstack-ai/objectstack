@@ -3824,6 +3824,7 @@ const pt = {
     docNotFoundDescription: 'Não há nenhum documento instalado com o nome {{name}}. Ele pode pertencer a um pacote que não está instalado ou ter sido removido em uma versão mais recente.',
     bookNotFoundTitle: 'Manual não encontrado',
     bookNotFoundDescription: 'Não há nenhum manual instalado com o nome {{name}}.',
+    bookOrDocNotFoundDescription: 'Não há nenhum manual nem documento instalado com o nome {{name}}.',
     bookEmpty: 'Este manual ainda não tem documentos.',
     documentation: 'Documentação',
     uncategorized: 'Sem categoria',

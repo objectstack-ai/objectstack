@@ -3904,6 +3904,7 @@ const ru = {
     docNotFoundDescription: 'Документ с именем {{name}} не установлен. Возможно, он относится к пакету, который не установлен, или был удалён в более новой версии.',
     bookNotFoundTitle: 'Руководство не найдено',
     bookNotFoundDescription: 'Руководство с именем {{name}} не установлено.',
+    bookOrDocNotFoundDescription: 'Руководство или документ с именем {{name}} не установлены.',
     bookEmpty: 'В этом руководстве пока нет документов.',
     documentation: 'Документация',
     uncategorized: 'Без категории',

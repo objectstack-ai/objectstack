@@ -3888,6 +3888,7 @@ const zhHant = {
     docNotFoundDescription: '沒有安裝名為 {{name}} 的文件。它可能屬於尚未安裝的包，也可能已在新版本中移除。',
     bookNotFoundTitle: '未找到手冊',
     bookNotFoundDescription: '沒有安裝名為 {{name}} 的手冊。',
+    bookOrDocNotFoundDescription: '沒有安裝名為 {{name}} 的手冊或文件。',
     bookEmpty: '本手冊還沒有任何文件。',
     documentation: '文件',
     uncategorized: '未分類',

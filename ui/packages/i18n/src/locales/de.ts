@@ -3759,6 +3759,7 @@ const de = {
     docNotFoundDescription: 'Es ist kein Dokument namens {{name}} installiert. Es gehört möglicherweise zu einem nicht installierten Paket oder wurde in einer neueren Version entfernt.',
     bookNotFoundTitle: 'Handbuch nicht gefunden',
     bookNotFoundDescription: 'Es ist kein Handbuch namens {{name}} installiert.',
+    bookOrDocNotFoundDescription: 'Es ist kein Handbuch oder Dokument namens {{name}} installiert.',
     bookEmpty: 'Dieses Handbuch enthält noch keine Dokumente.',
     documentation: 'Dokumentation',
     uncategorized: 'Nicht kategorisiert',
