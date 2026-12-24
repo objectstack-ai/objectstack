@@ -449,7 +449,8 @@ type Translate = (key: string, defaultValue: string, opts?: Record<string, unkno
 
 function RequestCell({ r, tr }: { r: ApprovalRequestRow; tr: Translate }) {
   // The label and step wrap rather than truncate: a one-line label's
-  // unbreakable width would size this column and push the table past its card
+  // unbreakable width would size this column and push the table past its card.
+  // The column head's minimum width keeps the wrapping readable
   // (see the column heads in the page body).
   return (
     <div className="min-w-0">
@@ -1801,20 +1802,24 @@ function ApprovalsQueue() {
                     spreading five auto columns evenly and leaving 审批事项
                     over-wide next to a cramped 状态. */}
                 {/* objectstack#37534 — the three text columns (Request,
-                    Record, Requester) WRAP instead of holding one line, so
-                    none of them sets a minimum width the card cannot give:
-                    from a 928 px card up the table fits, and the pinned
+                    Record, Requester) WRAP instead of holding one line, and
+                    the minimum widths below add up to less than a 928 px
+                    card: from there up the table fits, and the pinned
                     Approve / Reject column covers no other column at rest.
                     Narrower, the table scrolls under the pin (#12708).
+                    objectstack#44743 — each text column carries a minimum:
+                    Chinese text can break between any two characters, so
+                    without one a narrow card shrinks the column to a single
+                    character per line instead of scrolling.
                     `e2e/approvals-inbox-desktop-columns-37534.spec.ts`
-                    measures it in Chromium. */}
-                <TableHead className="w-[22%]">{tr('colRequest', 'Request')}</TableHead>
+                    measures both in Chromium. */}
+                <TableHead className="w-[22%] min-w-48">{tr('colRequest', 'Request')}</TableHead>
                 {/* objectui#12816 — the Record cells are `max-w-0` (below),
                     so this floor is the column's only minimum: enough to
                     tell one record from the next at 1024 px, however long
                     the titles are. */}
                 <TableHead className="w-[30%] min-w-40">{tr('colRecord', 'Record')}</TableHead>
-                <TableHead className="w-[16%]">{tr('colRequester', 'Requester')}</TableHead>
+                <TableHead className="w-[16%] min-w-28">{tr('colRequester', 'Requester')}</TableHead>
                 <TableHead className="w-[110px] min-w-[96px] whitespace-nowrap">{tr('colStatus', 'Status')}</TableHead>
                 <TableHead className="w-[132px]">{tr('colWaiting', 'Submitted')}</TableHead>
                 <TableHead className={cn('w-px whitespace-nowrap', PINNED_ACTIONS_CLASSES, 'after:bg-muted/50')} aria-label={tr('colActions', 'Actions')} />
