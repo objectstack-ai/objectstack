@@ -72,7 +72,7 @@ import { FILTER_TOKEN_WRAPPED_RE } from '@objectstack/spec/data';
 import { selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
 import { planStoredExpressions, storedExpressionsReading } from './engine-top-level.js';
-import { baseQuantitiesTouched, planBaseQuantities } from './base-quantity-projection.js';
+import { baseQuantitiesTouched, baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
 import { homeAmountsTouched, planHomeAmounts } from './home-amount-projection.js';
 
 /** One parent's delta from the batch's admitted rows, for one descriptor. */
@@ -515,7 +515,7 @@ function withCalculatedNames(payload: Readonly<Record<string, unknown>>, childSc
     size = Object.keys(named).length;
     for (const entry of storedExpressionsReading(expressions, new Set(Object.keys(named)))) add(entry.name);
     for (const entry of homeAmountsTouched(homeAmounts, named)) { add(entry.homeField); add(entry.rateField); }
-    for (const entry of baseQuantitiesTouched(baseQuantities, named)) { add(entry.baseField); add(entry.factorUsedField); }
+    baseQuantityOutputs(baseQuantitiesTouched(baseQuantities, named)).forEach(add);
   }
   return named;
 }

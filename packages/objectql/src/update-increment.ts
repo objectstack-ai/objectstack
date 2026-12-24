@@ -28,7 +28,7 @@ import { NUMERIC_VALUE_TYPES, driverSupportsTransactions } from '@objectstack/sp
 import type { DriverIncrement, IDataDriver } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
-import { planBaseQuantities } from './base-quantity-projection.js';
+import { baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
 import { ConcurrentUpdateError } from './concurrent-update-error.js';
 import { planHomeAmounts } from './home-amount-projection.js';
 import { IncrementOutOfBoundsError, IncrementUnsupportedError } from './increment-out-of-bounds-error.js';
@@ -61,7 +61,7 @@ function fieldsOf(schema: unknown): FieldDefs | undefined {
 function projectedFields(schema: unknown): ReadonlySet<string> {
   return new Set([
     ...planHomeAmounts(schema).flatMap((entry) => [entry.homeField, entry.rateField]),
-    ...planBaseQuantities(schema).flatMap((entry) => [entry.baseField, entry.factorUsedField]),
+    ...baseQuantityOutputs(planBaseQuantities(schema)),
   ]);
 }
 

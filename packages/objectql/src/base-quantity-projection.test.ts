@@ -87,6 +87,10 @@ describe('the plan', () => {
     ['a stored factor in a text field', { baseQuantity: { ...BASE_QUANTITY, factorUsedField: 'note' } }, "`factorUsedField` names 'note'"],
     ['a base field without a unit', { base: { unitConfig: undefined } }, "'base_quantity' declares no unit"],
     ['a base field without a scale', { base: { scale: undefined } }, "'base_quantity' declares no `scale`"],
+    ['a base field that converts again', { base: { unitConfig: { unitMode: 'record', unitField: 'base_unit_code', baseQuantity: { field: 'x', factorUsedField: 'y' } } } }, "'base_quantity' declares a `baseQuantity` itself"],
+    ['the quantity as its own factor', { baseQuantity: { ...BASE_QUANTITY, factorField: 'quantity' } }, "`factorField` names 'quantity'"],
+    ['one field for both results', { baseQuantity: { field: 'base_quantity', factorUsedField: 'base_quantity' } }, "both name 'base_quantity'"],
+    ['a result as the factor of the app', { baseQuantity: { ...BASE_QUANTITY, factorField: 'base_factor' } }, "`factorField` names 'base_factor', which already stores a result of 'quantity'"],
   ])('refuses a quantity whose declaration has %s, and lets a blank one through', (_name, declaration, says) => {
     const plan = planBaseQuantities(stockLine(declaration as never));
     const row = { quantity: 1, unit_code: 'XBX', units_per_pack: 200, base_unit_code: 'H87' };
@@ -96,6 +100,16 @@ describe('the plan', () => {
     expect(refused.message).toContain("'quantity' of 'stock_line'");
     expect(refusal(() => update(row, { quantity: 2 }, plan)).message).toContain(says);
     expect(insert({ ...row, quantity: null }, plan)).toEqual({});
+  });
+
+  it('gives a result two quantities name to the first, and refuses the write of the second', () => {
+    const { fields } = stockLine();
+    const plan = planBaseQuantities({ fields: { ...fields, returned: fields.quantity } });
+    const row = { quantity: 1, unit_code: 'XBX', units_per_pack: 200, base_unit_code: 'H87' };
+    expect(insert(row, plan)).toEqual({ base_quantity: 200, base_factor: 200 });
+    const refused = refusal(() => insert({ ...row, returned: 1 }, plan));
+    expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'returned', code: 'invalid_value' }] });
+    expect(refused.message).toContain("`field` names 'base_quantity', which already stores a result of 'quantity'");
   });
 
   it('an update projects only when it carries an input or a projected field', () => {

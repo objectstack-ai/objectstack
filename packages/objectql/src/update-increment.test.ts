@@ -87,6 +87,14 @@ describe('judgeCallerIncrement', () => {
     for (const input of ['amount', 'qty', 'per_pack']) expect(on(input)).not.toThrow();
   });
 
+  it('takes a field that a refused `baseQuantity` declaration names, which the engine does not calculate', () => {
+    const schema = { name: 'line', fields: {
+      crates: { type: 'number' }, factor: { type: 'number' },
+      returned: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'crates', factorUsedField: 'factor' } } },
+    } };
+    expect(judgeCallerIncrement('line', { crates: { by: 1 }, factor: { by: 1 } }, true, { id: 'l1' }, schema, ABLE)).toBeDefined();
+  });
+
   it('refuses an object with no field list, where the column might hold text', () => {
     for (const schema of [undefined, { name: 'item' }]) {
       expect(() => judgeCallerIncrement('item', { qty: { by: 1 } }, true, { id: 'i1' }, schema, ABLE)).toThrow(/does not declare/);

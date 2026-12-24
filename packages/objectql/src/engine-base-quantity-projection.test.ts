@@ -180,6 +180,25 @@ describe('insert', () => {
     expect([...t.storeFor('bq_line').values()].map((r) => [r.id, r.base_quantity])).toEqual([['b', 200]]);
   });
 
+  it('leaves a field alone that an extension names as a base field without a unit, but for the quantity itself', async () => {
+    t.engine.registry.registerObject({ name: 'bq_line', fields: {
+      cases: { type: 'number' },
+      returned: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code', baseQuantity: { field: 'cases', factorUsedField: 'units_per_pack' } } },
+    } } as any, 'com.example.returns', undefined, 'extend');
+    await t.insert({ id: 'a', sheet: 'S1', cases: 1, ...box(1) });
+    expect(t.line('a')).toMatchObject({ cases: 1 });
+    // As on a row stored before the declaration.
+    for (const returned of [null, 1]) {
+      Object.assign(t.line('a')!, { returned });
+      await t.update({ id: 'a', cases: 2 });
+      expect(t.line('a')).toMatchObject({ cases: 2, units_per_pack: 200 });
+      await t.update({ cases: 3, units_per_pack: 100 }, MULTI);
+      expect(t.line('a')).toMatchObject({ cases: 3, units_per_pack: 100, base_quantity: 100 });
+      await t.update({ id: 'a', units_per_pack: 200 });
+    }
+    expect(await refusalOf(t.update({ id: 'a', returned: 1 }))).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'returned' }] });
+  });
+
   it('a hook can fill the factor, and a validation rule judges the result', async () => {
     t.engine.registerHook('beforeInsert', async (ctx: any) => {
       const row = ctx.input.data ?? ctx.input;

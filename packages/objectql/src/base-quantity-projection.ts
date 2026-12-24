@@ -105,8 +105,9 @@ export interface BaseQuantityPlanEntry {
   /**
    * What is wrong with the declaration, on an object an extension gave it: the
    * spec judges the pointers of an object, not of an extension, which does not
-   * hold the other fields. Nothing else of such an entry is read, and a write
-   * of its quantity is refused.
+   * hold the other fields. Such an entry refuses the write of its quantity and
+   * does nothing else: the fields its pointers name are not the engine's, and
+   * keep what a write sends ({@link baseQuantityOutputs}).
    */
   readonly fault?: string;
 }
@@ -128,14 +129,17 @@ function baseUnitOf(unitConfig: unknown): BaseQuantityPlanEntry['baseUnit'] | un
  * Every `baseQuantity` declaration of an object's field map, in declaration
  * order. An incomplete one is answered with its {@link BaseQuantityPlanEntry.fault},
  * never left out: a quantity stored with no base quantity would make a total
- * short in silence. Empty for an object declaring none (the common case), so
- * an ordinary write pays one loop over its fields.
+ * short in silence. An output belongs to the first declaration that names it,
+ * as the spec judges it. Empty for an object declaring none (the common case),
+ * so an ordinary write pays one loop over its fields.
  */
 export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
   const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
   if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return [];
   const map = fields as Record<string, { type?: unknown; scale?: unknown; unitConfig?: unknown } | null | undefined>;
   const plan: BaseQuantityPlanEntry[] = [];
+  /** Every output of a whole entry, with the quantity stored there. */
+  const outputs = new Map<string, string>();
   for (const [quantityField, def] of Object.entries(map)) {
     if (def === null || typeof def !== 'object') continue;
     const { type, unitConfig } = def;
@@ -147,11 +151,16 @@ export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
     const baseUnit = baseUnitOf(map[field]?.unitConfig);
     const scale = map[field]?.scale;
     const baseScale = typeof scale === 'number' && Number.isInteger(scale) && scale >= 0 ? scale : undefined;
-    const lost = Object.entries({ field, factorField, factorUsedField })
-      .find(([, name]) => name !== undefined && map[String(name)]?.type !== 'number');
-    const fault = lost ? `\`${lost[0]}\` names '${String(lost[1])}', which is no number field of the object`
-      : baseUnit === undefined ? `'${field}' declares no unit in a \`unitConfig\` of its own`
-        : baseScale === undefined ? `'${field}' declares no \`scale\`` : undefined;
+    const pointers = Object.entries({ field, factorField, factorUsedField });
+    const lost = pointers.find(([, name]) => name !== undefined && (name === quantityField || map[String(name)]?.type !== 'number'));
+    const taken = pointers.find(([key, name]) => key !== 'factorField' && outputs.has(String(name)));
+    const fault = lost ? `\`${lost[0]}\` names '${String(lost[1])}', which is no other number field of the object`
+      : taken ? `\`${taken[0]}\` names '${String(taken[1])}', which already stores a result of '${outputs.get(String(taken[1]))}'`
+        : field === factorUsedField ? `\`field\` and \`factorUsedField\` both name '${field}'`
+          : baseUnit === undefined ? `'${field}' declares no unit in a \`unitConfig\` of its own`
+            : (map[field]!.unitConfig as { baseQuantity?: unknown }).baseQuantity !== undefined ? `'${field}' declares a \`baseQuantity\` itself`
+              : baseScale === undefined ? `'${field}' declares no \`scale\`` : undefined;
+    if (fault === undefined) outputs.set(field, quantityField).set(factorUsedField, quantityField);
     plan.push({
       quantityField,
       unitField,
@@ -164,11 +173,20 @@ export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
       ...(fault !== undefined ? { fault } : {}),
     });
   }
-  return plan;
+  // Judged once every output is known, whichever entry stores it.
+  return plan.map((entry) => (entry.fault === undefined && entry.factorField !== undefined && outputs.has(entry.factorField)
+    ? { ...entry, fault: `\`factorField\` names '${entry.factorField}', which already stores a result of '${outputs.get(entry.factorField)}'` }
+    : entry));
+}
+
+/** The fields the engine alone writes for `plan`: the base quantities and the factors used. */
+export function baseQuantityOutputs(plan: readonly BaseQuantityPlanEntry[]): string[] {
+  return plan.flatMap((entry) => (entry.fault === undefined ? [entry.baseField, entry.factorUsedField] : []));
 }
 
 /** The keys whose presence in an update payload makes the projection run for `entry`. */
 function projectionInputs(entry: BaseQuantityPlanEntry): readonly string[] {
+  if (entry.fault !== undefined) return [entry.quantityField];
   return [
     entry.quantityField,
     entry.unitField,
@@ -309,7 +327,8 @@ export class UnitFactorMissingError extends Error {
         + `${tooSmall ? `the ratio of the two units is zero at ${UNIT_FACTOR_PLACES} decimals` : 'no ratio connects the two units'}${factorField !== undefined ? `, and '${factorField}' is blank` : ''}. The row was not written. `
         + (factorField !== undefined
           ? `Write how many of the base unit one of the quantity's unit holds into '${factorField}', or use a unit that converts by ratio. `
-          : 'Use a unit of the base unit\'s own dimension that has a ratio. ')
+          : tooSmall ? 'Use a larger unit for the quantity, or a smaller base unit. '
+            : 'Use a unit of the base unit\'s own dimension that has a ratio. ')
         + 'A missing factor is never replaced by 1 or by an empty base quantity.',
     );
     this.name = 'UnitFactorMissingError';
@@ -516,8 +535,9 @@ export function settleBulkBaseQuantities(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...patch };
   const refused: Array<{ field: string; code: 'invalid_value'; message: string }> = [];
-  for (const { quantityField, baseField, factorUsedField } of touched) {
-    for (const name of [baseField, factorUsedField]) {
+  for (const entry of touched) {
+    const { quantityField } = entry;
+    for (const name of baseQuantityOutputs([entry])) {
       delete out[name];
       if (projected.length === 0) continue;
       const first = projected[0]![name];
