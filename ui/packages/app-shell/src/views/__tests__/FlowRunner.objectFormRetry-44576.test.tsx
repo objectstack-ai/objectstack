@@ -26,6 +26,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { registerAllFields } from '@object-ui/fields';
+import { I18nProvider } from '@object-ui/i18n';
 
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() }),
@@ -98,15 +99,17 @@ function mount(resumes: Answer[], opts: { position?: Answer; lines?: boolean } =
     return resumes[sent.length - 1]();
   });
   render(
-    <FlowRunner
-      state={{ flowName: 'new_customer', runId: 'run_1', screen: FORM_SCREEN }}
-      authFetch={authFetch}
-      baseUrl=""
-      dataSource={dataSource}
-      objects={[opts.lines ? { ...ACCOUNT, groupSubforms: LINES } : ACCOUNT]}
-      onClose={vi.fn()}
-      onComplete={vi.fn()}
-    />,
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+      <FlowRunner
+        state={{ flowName: 'new_customer', runId: 'run_1', screen: FORM_SCREEN }}
+        authFetch={authFetch}
+        baseUrl=""
+        dataSource={dataSource}
+        objects={[opts.lines ? { ...ACCOUNT, groupSubforms: LINES } : ACCOUNT]}
+        onClose={vi.fn()}
+        onComplete={vi.fn()}
+      />
+    </I18nProvider>,
   );
   return { written, sent };
 }
@@ -135,7 +138,7 @@ describe.each([['a plain form', false], ['a form with line items', true]])(
       const user = await save();
 
       await waitFor(() => expect(button('Retry')).toBeEnabled());
-      expect(screen.getByTestId('flow-saved-record-notice')).toHaveTextContent('Acme');
+      expect(screen.getByTestId('flow-saved-record-notice')).toHaveTextContent('Account "Acme" created');
       expect(button('Save & Continue')).toBeNull();
       expect(screen.queryByRole('textbox')).toBeNull();
 
@@ -160,7 +163,7 @@ describe.each([['a plain form', false], ['a form with line items', true]])(
       await waitFor(() => expect(button('Submitting…')).toBeDisabled());
       expect(button('Save & Continue')).toBeNull();
       expect(button('Cancel')).toBeNull();
-      expect(screen.getByRole('textbox', { name: 'Name' }).closest('[inert]')).not.toBeNull();
+      expect((await screen.findAllByRole('textbox'))[0].closest('[inert]')).not.toBeNull();
       expect(written).toHaveLength(1);
       expect(sent).toHaveLength(1);
     });
@@ -174,7 +177,7 @@ describe.each([['a plain form', false], ['a form with line items', true]])(
       expect(button('Retry')).toBeNull();
       expect(button('Save & Continue')).toBeNull();
       expect(screen.getAllByRole('button', { name: 'Close' })[0]).toBeEnabled();
-      expect(screen.getByRole('textbox', { name: 'Name' }).closest('[inert]')).not.toBeNull();
+      expect((await screen.findAllByRole('textbox'))[0].closest('[inert]')).not.toBeNull();
       expect(written).toHaveLength(1);
     });
   },
@@ -202,7 +205,7 @@ describe('objectstack#44576 — what a Retry can find', () => {
     await user.click(button('Retry')!);
 
     expect(await screen.findByRole('heading', { name: 'Partner' })).toBeInTheDocument();
-    expect((await screen.findByRole('textbox', { name: 'Name' })).closest('[inert]')).toBeNull();
+    expect((await screen.findAllByRole('textbox'))[0].closest('[inert]')).toBeNull();
     await save();
     expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
     expect(written).toHaveLength(2);

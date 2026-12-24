@@ -1142,6 +1142,32 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     if (complete) void submit();
   };
 
+  const screenView = (
+    <ScreenView
+      screen={shown}
+      values={values}
+      onValueChange={setVal}
+      errors={fieldErrors}
+      onRecordLinkFollow={followRecordLink}
+      dataSource={dataSource}
+      objects={objects}
+      // Two columns from `sm` up; `space-y-0` replaces the body's own
+      // stack spacing, which would offset every grid cell but the last.
+      className={isLongScreen ? 'grid gap-4 space-y-0 sm:grid-cols-2' : undefined}
+      objectForm={{
+        onSuccess: onObjectFormSaved,
+        onCancel: onClose,
+        // Withdrawn once the record is saved: a second Save would store
+        // it again. The footer below has the buttons from then on
+        // (objectstack#44576 — see the header).
+        showSubmit: savedStep === null,
+        showCancel: savedStep === null,
+        submitText: t('flowRunner.saveAndContinue', { defaultValue: 'Save & Continue' }),
+        cancelText: t('common.cancel', { defaultValue: 'Cancel' }),
+      }}
+    />
+  );
+
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !submitting) dismiss(); }}>
       {/* Bounded on every screen (objectui#12080): a flex column at most 90vh
@@ -1217,33 +1243,11 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
                 run it is driving) with it. */}
             <Suspense fallback={<div className="py-6 text-sm text-muted-foreground">{t('common.loading', { defaultValue: 'Loading…' })}</div>}>
               <UploadingScopeProvider scope={uploads}>
-                {/* Inside the scrolling region, so a saved form can still be
-                    scrolled and read while it takes no input. */}
-                <div inert={savedStep !== null || undefined}>
-                  <ScreenView
-                    screen={shown}
-                    values={values}
-                    onValueChange={setVal}
-                    errors={fieldErrors}
-                    onRecordLinkFollow={followRecordLink}
-                    dataSource={dataSource}
-                    objects={objects}
-                    // Two columns from `sm` up; `space-y-0` replaces the body's own
-                    // stack spacing, which would offset every grid cell but the last.
-                    className={isLongScreen ? 'grid gap-4 space-y-0 sm:grid-cols-2' : undefined}
-                    objectForm={{
-                      onSuccess: onObjectFormSaved,
-                      onCancel: onClose,
-                      // Withdrawn once the record is saved: a second Save would store
-                      // it again. The footer below has the buttons from then on
-                      // (objectstack#44576 — see the header).
-                      showSubmit: savedStep === null,
-                      showCancel: savedStep === null,
-                      submitText: t('flowRunner.saveAndContinue', { defaultValue: 'Save & Continue' }),
-                      cancelText: t('common.cancel', { defaultValue: 'Cancel' }),
-                    }}
-                  />
-                </div>
+                {isObjectForm
+                  // Inside the scrolling region, so a saved form can still be
+                  // scrolled and read while it takes no input.
+                  ? <div inert={savedStep !== null || undefined}>{screenView}</div>
+                  : screenView}
               </UploadingScopeProvider>
             </Suspense>
           </div>
