@@ -11,11 +11,13 @@ Metadata-protocol: semantic
 
 <!-- adr-0087: registered flow-cel-days-in-the-organization-zone -->
 
-**Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. `today()`, `daysFromNow(n)` and `daysAgo(n)` in a flow's CEL used to name the UTC day. They now name the day in that zone, in a start condition, an edge or decision condition, a screen field's `visibleWhen` and every CEL value envelope. In Asia/Shanghai, a flow that runs at 01:00 no longer takes yesterday for today, and `isoDate(today())` names the same day as `{today}` in a filter of the same flow.
+**Behaviour change for an organization whose effective time zone is not UTC.** The effective zone is the organization's own `localization.timezone`, else the deployment's default. `today()`, `daysFromNow(n)` and `daysAgo(n)` in a flow's CEL used to name the UTC day. They now name the day in that zone, in a start condition, an edge or decision condition and every CEL value envelope. In Asia/Shanghai, a flow that runs at 01:00 no longer takes yesterday for today, and `isoDate(today())` names the same day as `{today}` in a filter of the same flow.
 
 - A run with no user (a schedule, a record change made by a system write) reads the organization's day too. A run that names no organization uses the deployment's default zone; under the `single` tenancy posture with exactly one organization, that organization's.
 - The zone is read when a run starts and again each time it resumes, so a run parked while the setting changed reads the new one.
 - The preview of which flows a record update would start (`POST /api/v1/automation/_record-starts`) judges the start condition in the caller's zone, as the save does.
+
+Three expressions still name the UTC day: a screen field's `visibleWhen`, which the browser judges as well, an approval step's `expression` approver, and the condition on an AI agent's record trigger.
 
 Unchanged: an effective zone of `UTC`, `now()`, `isoDate(now())`, `isoDatetime(now())`, and a flow variable named `timezone`, which stays an ordinary variable.
 

@@ -10,8 +10,9 @@ export const entry: SemanticMigration = {
   id: 'flow-cel-days-in-the-organization-zone',
   surface:
     'today(), daysFromNow() and daysAgo() in the CEL of a flow: a start condition, an edge condition, a decision '
-    + 'branch, a screen field\'s visibleWhen, and every CEL value envelope (record field values, assignment values, '
-    + 'filter operands, and the inputs handed to a subflow, map, script, notify or http node)',
+    + 'branch, and every CEL value envelope (record field values, assignment values, filter operands, and the inputs '
+    + 'handed to a subflow, map, script, notify or http node). Not a screen field\'s visibleWhen or an approval step\'s '
+    + 'expression approver: there they still name the UTC day',
   replacement:
     'Nothing to rewrite where the expression means the organization\'s own calendar day: that is what it now names. To '
     + 'keep the UTC day, read it off the instant: isoDate(now()) in place of isoDate(today()), isoDate(addDays(now(), 7)) '

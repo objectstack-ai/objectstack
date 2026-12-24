@@ -1089,13 +1089,17 @@ which is the layer that owns that knowledge.
 >     the organization's zone (PR #43902 leaves this as it is; #44135 is the
 >     issue for it)~~. **Amended 2026-12-24 (#44135):** that scope carries the
 >     run's zone (`AutomationContext.timezone`), so `today()`, `daysFromNow()`
->     and `daysAgo()` name the organization's day in every CEL expression of a
->     flow. The run asks the engine's step for it, at run setup and again on
+>     and `daysAgo()` name the organization's day in a flow's conditions and
+>     CEL value envelopes. The run asks the engine's step for it, at run setup and again on
 >     each resumed segment, as the system in the run's organization. So a run
 >     that names no user reads the organization's day too, a run an anonymous
 >     request started included: the exception above is for a request's own
->     reads. The condition on an AI agent's record trigger is evaluated outside
->     any run, and `today()` there is still the UTC day. Only the engine's step completes a context, so an
+>     reads. In three expressions `today()` is still the UTC day: a screen
+>     field's `visibleWhen`, which the console and the submit check judge with
+>     no zone, so that they agree on what the user saw; an approval step's
+>     `expression` approver; and the condition on an AI agent's record trigger
+>     (#44509), which is evaluated outside any run. Only the engine's step
+>     completes a context, so an
 >     analytics seam reads the zone a query names, or the one its context
 >     came with.
 > 17. **A day starts at its first instant in the zone, never at "local

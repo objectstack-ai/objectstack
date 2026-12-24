@@ -27,10 +27,13 @@ function testLogger(warnings: unknown[][] = []) {
 }
 
 /** start → `before` → (a screen) → `after` → end; the outputs are the days each step named. */
-function dayFlow(options: { condition?: string; screen?: boolean; assign?: Record<string, unknown> } = {}) {
+function dayFlow(options: { condition?: string; screen?: boolean; reasonWhen?: string; assign?: Record<string, unknown> } = {}) {
     const steps = [
         { id: 'before', type: 'assignment', label: 'Before', config: { assignments: options.assign ?? { before: cel('isoDate(today())') } } },
-        ...(options.screen ? [{ id: 'ask', type: 'screen', label: 'Ask', config: { fields: [{ name: 'note', label: 'Note', type: 'text' }] } }] : []),
+        ...(options.screen ? [{ id: 'ask', type: 'screen', label: 'Ask', config: { fields: [
+            { name: 'note', label: 'Note', type: 'text' },
+            ...(options.reasonWhen ? [{ name: 'reason', label: 'Reason', type: 'text', required: true, visibleWhen: options.reasonWhen }] : []),
+        ] } }] : []),
         { id: 'after', type: 'assignment', label: 'After', config: { assignments: { after: cel('isoDate(today())') } } },
     ];
     const chain = ['start', ...steps.map((s) => s.id), 'end'];
@@ -150,6 +153,19 @@ describe('a run\'s CEL names days in the zone the engine seeds', () => {
         expect(outputOf(await engine.resume(second.runId!, { variables: { note: 'x' } }))).toMatchObject({
             before: '2026-10-02', after: '2026-10-01',
         });
+    });
+
+    it.each([
+        ['2026-10-02', 'hidden in the browser, whose day is UTC\'s', true],
+        ['2026-10-01', 'shown in the browser', false],
+    ])('a required screen field shown from %s, %s: the submit without it succeeds: %s', async (day, _case, accepted) => {
+        const engine = engineOver(dayFlow({ screen: true, reasonWhen: `today() >= date("${day}")` }));
+        engine.setTimezoneResolver(() => SHANGHAI);
+        const paused = await engine.execute('day_flow', { userId: 'u1' });
+        const done = await engine.resume(paused.runId!, { variables: { note: 'x' } });
+        expect(done.success, JSON.stringify(done)).toBe(accepted);
+        if (accepted) expect(outputOf(done)).toMatchObject({ after: '2026-10-02' });
+        else expect(JSON.stringify(done)).toContain('INVALID_SCREEN_INPUT');
     });
 
     it('the record-update preview judges a start condition in the zone it is handed', () => {
