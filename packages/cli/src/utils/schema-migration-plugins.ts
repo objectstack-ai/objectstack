@@ -1153,8 +1153,8 @@ export function createDeclarationBootWriteGuard(): DeclarationBootWriteGuard {
       parts.push(
         `Refused ${total} write(s) during the declaration boot`
         + `${writesNothingHeld ? ' — a plan writes no row or table' : ''}: ${detail}. `
-        + 'A plugin in this stack registers a writing hook outside start(); the plan below is '
-        + 'unaffected, but that write WOULD have landed on a served boot of the same stack.',
+        + 'A plugin in this stack registers a writing hook outside start(); what this run '
+        + 'reports is unaffected, but that write WOULD have landed on a served boot of the same stack.',
       );
     }
     if (rawExecutions.size > 0) {

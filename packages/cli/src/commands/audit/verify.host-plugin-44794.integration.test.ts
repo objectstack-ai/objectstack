@@ -389,6 +389,11 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
     expect(runs.brokenSigner.code).toBe(2);
   });
 
+  it('6. a plugin whose init() throws: no verdict, the cause named, exit 2', () => {
+    expect(doc(runs.brokenInit)).toMatchObject({ error: 'boot_failed', message: expect.stringContaining('the licence server did not answer') });
+    expect(runs.brokenInit.code).toBe(2);
+  });
+
   it('7. the same plugin installed with `os plugin install`: its ledger is checked as one of the config is, exit 0, then 1', () => {
     expect(runs.install.code, runs.install.stdout + runs.install.stderr).toBe(0);
     expect(doc(runs.installed)).toMatchObject({ signer: 'local', notComposed: [], report: { ok: true, unchecked: [], rows: [] } });
@@ -402,10 +407,5 @@ describe('os audit verify checks a sealed object a host plugin declares (#44794)
     expect(runs.unnamedHuman.stdout).toContain('NOT checked: 1 stored checkpoint(s) that name no object');
     expect(runs.unnamedHuman.stdout).not.toContain('The sealed ledger verifies');
     expect(runs.unnamedHuman.code).toBe(2);
-  });
-
-  it('6. a plugin whose init() throws: no verdict, the cause named, exit 2', () => {
-    expect(doc(runs.brokenInit)).toMatchObject({ error: 'boot_failed', message: expect.stringContaining('the licence server did not answer') });
-    expect(runs.brokenInit.code).toBe(2);
   });
 });

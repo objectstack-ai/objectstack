@@ -51,6 +51,7 @@ describe('the plugins `os plugin install` installed, on a declaration boot', () 
     expect(notComposed).toBeUndefined();
     const composed = plugins.find((p) => (p as { name: string }).name === 'com.acme.ledger');
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    await kernel.use({ name: 'com.acme.data-stub', version: '1.0.0', init: async (ctx: { registerService(name: string, service: unknown): void }) => ctx.registerService('data', {}) } as never);
     await kernel.use(composed as never);
     await kernel.bootstrap();
     expect(ran).toEqual(['init']);

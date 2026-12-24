@@ -152,7 +152,18 @@ describe('os audit verify, the live check, on a live engine (ADR-0154 D9)', () =
       await hot().create('sys_audit_checkpoint', { ...stored, id: `cp_odd${i}`, sequence: 1000 + i });
       await knex.raw(`UPDATE sys_audit_checkpoint SET sealed_object = ${value} WHERE id = ?`, [`cp_odd${i}`]);
     }
-    const report = await verify();
+    // A walk that never ends would starve the test's own timeout, so the driver ends it.
+    let reads = 0;
+    const bounded = new Proxy(engine, {
+      get: (target, prop) => {
+        if (prop !== 'getDriverForObject') return Reflect.get(target, prop, target);
+        return (object: string) => {
+          if ((reads += 1) > 1_000) throw new Error('the check does not end: 1000 reads');
+          return target.getDriverForObject(object);
+        };
+      },
+    });
+    const report = await verifyAuditLedger({ engine: bounded as never, crypto });
     expect(report).toMatchObject({ ok: false, unchecked: ['zz_removed'], unnamed_checkpoints: 2 });
   }, 20_000);
 });

@@ -790,6 +790,13 @@ describe('a ledger this boot does not register (#44794)', () => {
   /** The database of {@link sealedLedger}, read by a boot whose registry holds other objects. */
   const readBy = async (names: Array<{ name: string; fields?: unknown; lifecycle?: unknown }>, extra: { orgs?: string[]; from?: Date; to?: Date } = {}) => {
     const s = await sealedLedger();
+    // A walk that never ends would starve the test's own timeout, so the store ends it.
+    let reads = 0;
+    const find = s.hot.find.bind(s.hot);
+    s.hot.find = (object, query) => {
+      if ((reads += 1) > 1_000) throw new Error('the check does not end: 1000 reads');
+      return find(object, query);
+    };
     let bundle: AuditProofBundle | undefined;
     const check = () => verifyAuditLedger({
       engine: { ...s.engine, registry: { getAllObjects: () => names } },
