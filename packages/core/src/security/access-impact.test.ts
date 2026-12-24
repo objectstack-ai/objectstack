@@ -715,8 +715,7 @@ describe('computeAccessImpact: a change to the row-level rules on an object', ()
 
 /**
  * The object's own `requiredPermissions` (ADR-0066 D3) are asked of each
- * person: the preview says what the person's own `/auth/me/permissions` will
- * say after the change, not what the edited grant states.
+ * person: a verb they refuse is not reported as given by the edited grant.
  */
 describe('computeAccessImpact: a capability the object requires', () => {
   const ORG = 'org_required_caps';

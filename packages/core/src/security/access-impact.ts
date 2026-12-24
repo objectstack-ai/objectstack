@@ -307,10 +307,9 @@ interface Folded {
 }
 
 /**
- * One person's whole held sets, folded as the platform serves them. The
- * capabilities those sets give go with them, so the object map withholds what
- * an object's own `requiredPermissions` refuse the person, as the person's own
- * `/auth/me/permissions` does.
+ * One person's whole held sets, folded. The capabilities those sets give go
+ * with them, so the object map withholds what an object's own
+ * `requiredPermissions` refuse the person.
  */
 function fold(sets: readonly Definition[], source: EffectiveObjectPermissionsSchemaSource): Folded {
   const systemPermissions = new Set(sets.flatMap((s) => strings(s.systemPermissions)));
