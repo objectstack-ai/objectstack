@@ -109,9 +109,9 @@ describe('[ADR-0170 D3] the unit-grant leaf on the analytics native compiler', (
     const { sql, params } = compileScopedFilterToSql({ id: { $in: leaf } } as FilterCondition, 't', { object: 'usrid_doc' });
     expect(sql).toBe(
       '"t"."id" IN (SELECT "record_id" FROM "sys_record_share" WHERE "object_name" = ? AND "recipient_type" = ? ' +
-        'AND "organization_id" = ? AND "recipient_id" IN (?, ?) AND "record_id" IS NOT NULL AND "record_id" <> \'\')',
+        'AND "source" = ? AND "organization_id" = ? AND "recipient_id" IN (?, ?) AND "record_id" IS NOT NULL AND "record_id" <> \'\')',
     );
-    expect(params).toEqual(['usrid_doc', 'unit_and_subordinates', 'org_a', ...units]);
+    expect(params).toEqual(['usrid_doc', 'unit_and_subordinates', 'rule', 'org_a', ...units]);
   });
 
   const MISPLACED: Array<[string, () => unknown]> = [

@@ -54,8 +54,13 @@ describe('the inner read names the sys_record_share declaration\'s own table, co
       expect([unitRead.table, unitRead.column]).toEqual([read.table, read.column]);
       // `organization_id` is no field the declaration writes: the platform adds it to every tenant-scoped object.
       const declared = [...Object.keys(unitRead.equals), ...Object.keys(unitRead.memberOf)].filter((c) => c !== 'organization_id');
-      expect(declared).toEqual(['object_name', 'recipient_type', 'recipient_id', 'access_level']);
+      expect(declared).toEqual(['object_name', 'recipient_type', 'source', 'recipient_id', 'access_level']);
       for (const column of declared) expect(source, column).toMatch(new RegExp(`^\\s*${column}:\\s*Field\\.`, 'm'));
+    });
+
+    it('the source it reads is one the table stores', () => {
+      const select = source.slice(source.search(/^\s*source:\s*Field\.select\(/m));
+      expect(select.slice(0, select.indexOf('],'))).toContain(`'${unitRead.equals.source}'`);
     });
 
     it('`unit_and_subordinates` is a recipient_type the table stores', () => {

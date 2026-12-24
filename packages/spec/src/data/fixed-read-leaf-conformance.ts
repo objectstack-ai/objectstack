@@ -22,8 +22,9 @@
  * side.
  *
  * `{ id: { $in: UnitSharedRecordIds.read(…) } }` is the same property over
- * ADR-0170 D3's set: the grant rows of one unit row type that carry the leaf's
- * organization and name one of its units, whoever the person is.
+ * ADR-0170 D3's set: the grant rows of one unit row type that a rule wrote
+ * (`source = 'rule'`), that carry the leaf's organization and that name one of
+ * its units, whoever the person is.
  *
  * # How a driver suite consumes a case-set
  *
@@ -618,7 +619,7 @@ const UNIT_DOC_ROWS: readonly FixedReadLeafRow[] = frozenRows([
 ]);
 
 /**
- * Eleven grant rows. Each row exists for one predicate of the inner read:
+ * Twelve grant rows. Each row exists for one predicate of the inner read:
  *
  * - `ug1`–`ug3` grant `ud1` and `ud2` to the units `bu_east` and `bu_west`;
  *   `ud2` holds one row per unit, at two levels, and is still one member;
@@ -632,20 +633,23 @@ const UNIT_DOC_ROWS: readonly FixedReadLeafRow[] = frozenRows([
  *   OUTER wall drops it;
  * - `ug9` and `ug10` carry a NULL and an empty `record_id` (the blank-id guard);
  * - `ug11` is a PERSON's grant whose id happens to be `bu_east`
- *   (`recipient_type` again: neither unit type reads it).
+ *   (`recipient_type` again: neither unit type reads it);
+ * - `ug12` grants `ud4` to `bu_east` by hand, where every other row is a
+ *   rule's (`source`).
  */
 const UNIT_GRANT_ROWS: readonly FixedReadLeafRow[] = frozenRows([
-  { id: 'ug1', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', record_id: 'ud1', access_level: LEVEL_READ, organization_id: 'org_a' },
-  { id: 'ug2', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', record_id: 'ud2', access_level: LEVEL_READ, organization_id: 'org_a' },
-  { id: 'ug3', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_west', record_id: 'ud2', access_level: LEVEL_EDIT, organization_id: 'org_a' },
-  { id: 'ug4', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_north', record_id: 'ud4', access_level: LEVEL_EDIT, organization_id: 'org_a' },
-  { id: 'ug5', object_name: UNIT_OTHER, recipient_type: 'business_unit', recipient_id: 'bu_east', record_id: 'ud5', access_level: LEVEL_EDIT, organization_id: 'org_a' },
-  { id: 'ug6', object_name: UNIT_DOC, recipient_type: 'unit_and_subordinates', recipient_id: 'bu_east', record_id: 'ud6', access_level: LEVEL_EDIT, organization_id: 'org_a' },
-  { id: 'ug7', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', record_id: 'ud7', access_level: LEVEL_FULL, organization_id: 'org_b' },
-  { id: 'ug8', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', record_id: 'ud8', access_level: LEVEL_FULL, organization_id: 'org_a' },
-  { id: 'ug9', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', record_id: null, access_level: LEVEL_EDIT, organization_id: 'org_a' },
-  { id: 'ug10', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', record_id: '', access_level: LEVEL_EDIT, organization_id: 'org_a' },
-  { id: 'ug11', object_name: UNIT_DOC, recipient_type: 'user', recipient_id: 'bu_east', record_id: 'ud9', access_level: LEVEL_EDIT, organization_id: 'org_a' },
+  { id: 'ug1', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'rule', record_id: 'ud1', access_level: LEVEL_READ, organization_id: 'org_a' },
+  { id: 'ug2', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'rule', record_id: 'ud2', access_level: LEVEL_READ, organization_id: 'org_a' },
+  { id: 'ug3', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_west', source: 'rule', record_id: 'ud2', access_level: LEVEL_EDIT, organization_id: 'org_a' },
+  { id: 'ug4', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_north', source: 'rule', record_id: 'ud4', access_level: LEVEL_EDIT, organization_id: 'org_a' },
+  { id: 'ug5', object_name: UNIT_OTHER, recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'rule', record_id: 'ud5', access_level: LEVEL_EDIT, organization_id: 'org_a' },
+  { id: 'ug6', object_name: UNIT_DOC, recipient_type: 'unit_and_subordinates', recipient_id: 'bu_east', source: 'rule', record_id: 'ud6', access_level: LEVEL_EDIT, organization_id: 'org_a' },
+  { id: 'ug7', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'rule', record_id: 'ud7', access_level: LEVEL_FULL, organization_id: 'org_b' },
+  { id: 'ug8', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'rule', record_id: 'ud8', access_level: LEVEL_FULL, organization_id: 'org_a' },
+  { id: 'ug9', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'rule', record_id: null, access_level: LEVEL_EDIT, organization_id: 'org_a' },
+  { id: 'ug10', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'rule', record_id: '', access_level: LEVEL_EDIT, organization_id: 'org_a' },
+  { id: 'ug11', object_name: UNIT_DOC, recipient_type: 'user', recipient_id: 'bu_east', source: 'rule', record_id: 'ud9', access_level: LEVEL_EDIT, organization_id: 'org_a' },
+  { id: 'ug12', object_name: UNIT_DOC, recipient_type: 'business_unit', recipient_id: 'bu_east', source: 'manual', record_id: 'ud4', access_level: LEVEL_EDIT, organization_id: 'org_a' },
 ]);
 
 /** Five notes, the nested position's rows. `un4` names no doc; `un5` names `ud7`, whose only grant carries `org_b`. */
@@ -687,7 +691,7 @@ const UNIT_SHARED_RECORD_IDS_CASES: readonly FixedReadLeafMatchesCase[] = Object
     where: () => ({ id: { $in: unitRead('u1') } }),
     holdsLeaf: true,
     expected: ['ud1', 'ud2', 'ud8'],
-    note: 'ud4\'s unit is not in the list, ud5\'s grant names another object, ud6\'s row is of the other unit type, '
+    note: 'ud4\'s one row names a unit that is not in the list and its other row is no rule\'s, ud5\'s grant names another object, ud6\'s row is of the other unit type, '
       + 'ud7\'s row carries another organization, ud9\'s names a person, and the NULL and empty record_id rows name '
       + 'no record. A driver that drops one of the predicates admits that row.',
   },

@@ -60,6 +60,7 @@ type Reading =
   | 'recipient-type-unfixed'
   | 'recipient-unfixed'
   | 'organization-unfixed'
+  | 'source-unfixed'
   | 'person-as-recipient'
   | 'levels-ignored'
   | 'levels-restated'
@@ -96,6 +97,7 @@ function compiled(leaf: FixedReadLeaf, reading: Reading): FixedInnerRead {
     delete memberOf.recipient_id;
   }
   if (reading === 'organization-unfixed') delete equals.organization_id;
+  if (reading === 'source-unfixed') delete equals.source;
   if (reading === 'person-as-recipient' && isUnitSharedRecordIds(leaf)) equals.recipient_id = leaf.user;
   if (reading === 'levels-ignored') delete memberOf.access_level;
   if (reading === 'levels-restated' && memberOf.access_level) memberOf.access_level = RESTATED_LEVELS;
@@ -311,10 +313,12 @@ describe('UNIT_SHARED_RECORD_IDS_CASE_SET — each wrong reading of the leaf fai
     ]));
   });
 
-  it('dropping any one of the four predicates fails the read form', () => {
-    for (const reading of ['object-unfixed', 'recipient-type-unfixed', 'recipient-unfixed', 'organization-unfixed'] as const) {
+  it('dropping any one of the five predicates fails the read form', () => {
+    for (const reading of ['object-unfixed', 'recipient-type-unfixed', 'recipient-unfixed', 'organization-unfixed', 'source-unfixed'] as const) {
       expect(failing(reading), reading).toContain(READ_FORM);
     }
+    // The hand-made row holds an edit level, so losing `source` widens the write form too.
+    expect(failing('source-unfixed')).toContain('the write form admits only the levels it carries');
     expect(failing('recipient-type-unfixed')).toContain('the other row type reads its own rows only');
     expect(failing('recipient-unfixed')).toContain('units that hold no grant: the leaf admits nothing');
     expect(failing('organization-unfixed')).toContain('a row is matched under the organization it carries, and no other');

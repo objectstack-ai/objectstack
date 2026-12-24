@@ -2,9 +2,9 @@
 
 /**
  * [ADR-0170 D3] `UnitSharedRecordIds` — one branded comparand value meaning
- * *"the ids of the records of object `object` that `sys_record_share` grants
- * to one of the business units `units`, by rows of type `recipientType` that
- * carry the organization `organization`"*: at every access level (the read
+ * *"the ids of the records of object `object` that a sharing rule granted, in
+ * `sys_record_share`, to one of the business units `units`, by rows of type
+ * `recipientType` that carry the organization `organization`"*: at every access level (the read
  * form), or at the levels it names (the write form).
  *
  * A grant to a business unit is one row that names the unit, not one row per
@@ -24,7 +24,7 @@
  *
  * ```sql
  * id IN (SELECT record_id FROM sys_record_share
- *        WHERE object_name = :object AND recipient_type = :recipientType AND organization_id = :organization
+ *        WHERE object_name = :object AND recipient_type = :recipientType AND source = 'rule' AND organization_id = :organization
  *          AND recipient_id IN (:units) AND record_id IS NOT NULL AND record_id <> '')
  * -- with no organizations (organization: null), the organization_id predicate is left out
  * -- the write form adds, inside the subquery:  AND access_level IN (:levels)
@@ -56,6 +56,12 @@
  * it admits the leaf only for the context's own user or that user's delegator,
  * as it does the first leaf's recipient. ⛔ The seam compares it and never
  * replaces it, and it never re-reads the units: those are the producer's.
+ *
+ * ## Only rows a rule wrote
+ *
+ * `source = 'rule'` is a constant of the leaf, not an input: a unit row of any
+ * other source (one a person added by hand, say) grants nothing through it, and
+ * no producer can ask for one.
  *
  * ## The organization is the grant row's, and part of the leaf's meaning
  *
@@ -107,8 +113,8 @@ const UNIT_RECIPIENT_TYPES: readonly UnitShareRecipientType[] = Object.freeze(['
 
 /**
  * A `UnitSharedRecordIds` leaf: the ids of the records of
- * {@link UnitSharedRecordIds.object} that `sys_record_share` grants to one of
- * {@link UnitSharedRecordIds.units}.
+ * {@link UnitSharedRecordIds.object} that a sharing rule granted, in
+ * `sys_record_share`, to one of {@link UnitSharedRecordIds.units}.
  *
  * Built only by {@link UnitSharedRecordIds.read} and
  * {@link UnitSharedRecordIds.write}. The brand is part of the type, so an
@@ -324,6 +330,8 @@ function inputsOf(factory: 'read' | 'write', inputs: unknown): LeafFields {
 /** The table and columns of the inner read — named once, here. */
 const TABLE = 'sys_record_share';
 const COLUMN = 'record_id';
+/** The one `source` of a grant row the leaf reads: a rule wrote it. */
+const SOURCE = 'rule';
 
 /**
  * The `UnitSharedRecordIds` factory. `read(…)` builds the read form,
@@ -380,7 +388,7 @@ export const UnitSharedRecordIds: {
           `${Array.isArray(leaf) ? 'an array' : describeArgument(leaf)}${isObject ? ' without the UnitSharedRecordIds brand' : ''}.`,
       );
     }
-    const equals: Record<string, string> = { object_name: fields.object, recipient_type: fields.recipientType };
+    const equals: Record<string, string> = { object_name: fields.object, recipient_type: fields.recipientType, source: SOURCE };
     if (fields.organization !== null) equals.organization_id = fields.organization;
     const memberOf: Record<string, readonly string[]> = { recipient_id: fields.units };
     if (fields.accessLevels !== undefined) memberOf.access_level = fields.accessLevels;

@@ -258,11 +258,12 @@ describe('[ADR-0155 ② ruled R2] the explainer says why a share on the record a
 
 describe('[ADR-0170 D3] the explainer resolves the unit-grant leaf at the record', () => {
   const UNIT_ROWS = [
-    { id: 'us1', object_name: OBJECT, record_id: SHARED, recipient_type: 'business_unit', recipient_id: 'bu_east', organization_id: 'org1', access_level: 'read' },
-    // Another unit, the other row type and another organization: none is the leaf's.
-    { id: 'us2', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'business_unit', recipient_id: 'bu_north', organization_id: 'org1', access_level: 'read' },
-    { id: 'us3', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'unit_and_subordinates', recipient_id: 'bu_east', organization_id: 'org1', access_level: 'read' },
-    { id: 'us4', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'business_unit', recipient_id: 'bu_east', organization_id: 'org2', access_level: 'read' },
+    { id: 'us1', object_name: OBJECT, record_id: SHARED, recipient_type: 'business_unit', recipient_id: 'bu_east', organization_id: 'org1', access_level: 'read', source: 'rule' },
+    // Another unit, the other row type, another organization and a row no rule wrote: none is the leaf's.
+    { id: 'us2', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'business_unit', recipient_id: 'bu_north', organization_id: 'org1', access_level: 'read', source: 'rule' },
+    { id: 'us3', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'unit_and_subordinates', recipient_id: 'bu_east', organization_id: 'org1', access_level: 'read', source: 'rule' },
+    { id: 'us4', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'business_unit', recipient_id: 'bu_east', organization_id: 'org2', access_level: 'read', source: 'rule' },
+    { id: 'us5', object_name: OBJECT, record_id: UNSHARED, recipient_type: 'business_unit', recipient_id: 'bu_east', organization_id: 'org1', access_level: 'read', source: 'manual' },
   ];
   const inputs = (object: string, user: string) =>
     ({ object, user, recipientType: 'business_unit', organization: 'org1', units: ['bu_east', 'bu_west'] }) as const;
@@ -282,7 +283,7 @@ describe('[ADR-0170 D3] the explainer resolves the unit-grant leaf at the record
     expect(decision.records.map((r: any) => r.visible)).toEqual([true, false]);
     const keyed = shareReads(engine).filter((r) => (r.where as any)?.recipient_id !== undefined);
     expect(keyed.map((r) => r.where)).toEqual([{
-      object_name: OBJECT, recipient_type: 'business_unit', organization_id: 'org1',
+      object_name: OBJECT, recipient_type: 'business_unit', source: 'rule', organization_id: 'org1',
       recipient_id: { $in: ['bu_east', 'bu_west'] }, record_id: { $in: [SHARED, UNSHARED] },
     }]);
   });

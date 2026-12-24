@@ -228,7 +228,7 @@ describe('UnitSharedRecordIds.innerRead — the fixed inner read each form denot
     expect(inner).toEqual({
       table: 'sys_record_share',
       column: 'record_id',
-      equals: { object_name: 'account', recipient_type: 'business_unit', organization_id: 'org_a' },
+      equals: { object_name: 'account', recipient_type: 'business_unit', source: 'rule', organization_id: 'org_a' },
       memberOf: { recipient_id: ['bu_1', 'bu_2'] },
       tenantScope: 'none',
     });
@@ -242,9 +242,19 @@ describe('UnitSharedRecordIds.innerRead — the fixed inner read each form denot
     expect(inner.equals).toEqual(UnitSharedRecordIds.innerRead(readLeaf()).equals);
   });
 
+  it('reads only rows a rule wrote, on both forms, and no producer can ask for another source', () => {
+    for (const leaf of [readLeaf(), writeLeaf()]) expect(UnitSharedRecordIds.innerRead(leaf).equals.source).toBe('rule');
+    for (const build of [read({ ...INPUTS, source: 'manual' }), write({ ...INPUTS, accessLevels: ['edit'], source: 'rule' })]) {
+      const err = refusalOf(build);
+      expect(err).toBeInstanceOf(TypeError);
+      expect(err.message).toContain('received source');
+    }
+    expect(isUnitSharedRecordIds(handBuilt({ ...FIELDS, source: 'manual' }))).toBe(false);
+  });
+
   it('with no organizations the organization predicate is left out, never bound to null', () => {
     const inner = UnitSharedRecordIds.innerRead(UnitSharedRecordIds.read({ ...INPUTS, organization: null }));
-    expect(inner.equals).toEqual({ object_name: 'account', recipient_type: 'business_unit' });
+    expect(inner.equals).toEqual({ object_name: 'account', recipient_type: 'business_unit', source: 'rule' });
   });
 
   it('answers a fresh value per call, and the shared dispatch answers the same description', () => {
