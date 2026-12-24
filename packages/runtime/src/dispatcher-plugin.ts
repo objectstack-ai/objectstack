@@ -6,6 +6,7 @@ import { DispatcherErrorCode } from '@objectstack/spec/api';
 import type { IAuthService, IMetadataService, Logger } from '@objectstack/spec/contracts';
 import { HttpDispatcher, HttpDispatcherResult, type HttpProtocolContext } from './http-dispatcher.js';
 import { isServiceServeable } from './service-serveable.js';
+import { announceAgentsWithoutAiService } from './agents-without-ai-service.js';
 import { deferRequestBody } from './deferred-request-body.js';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from './validation-failure.js';
 import { buildApiError } from './error-envelope.js';
@@ -917,6 +918,13 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
         },
 
         start: async (ctx: PluginContext) => {
+            // [ADR-0078 · ADR-0164 D4] This plugin answers `501` for the AI
+            // routes where no AI service serves them, so it is also the one
+            // that says, once per boot, which published agents will not run.
+            // At `kernel:bootstrapped`: the marketplace ledger is restored
+            // during `kernel:ready`, and its packages' agents count.
+            ctx.hook('kernel:bootstrapped', () => announceAgentsWithoutAiService(ctx));
+
             let server: IHttpServer | undefined;
             try {
                 server = ctx.getService<IHttpServer>('http.server');
@@ -1940,6 +1948,16 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 server!.post(`${base}/automation/_sync-purge`, async (req: any, res: any) => {
                     try {
                         const result = await dispatcher.dispatch('POST', '/automation/_sync-purge', deferRequestBody(req), req.query, { request: req });
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+
+                // [ADR-0153 D7] One pull job started now, another such literal.
+                server!.post(`${base}/automation/_sync-run`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch('POST', '/automation/_sync-run', deferRequestBody(req), req.query, { request: req });
                         sendResult(result, res);
                     } catch (err: any) {
                         errorResponse(err, res);

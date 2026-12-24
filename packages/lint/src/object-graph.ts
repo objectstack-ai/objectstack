@@ -472,6 +472,12 @@ export interface StoredObjectExtension {
   priority?: number;
   /** Its field records (a record keyed by name, or an array). */
   fields?: unknown;
+  /**
+   * [#44107] Its `fieldPatches` as written. The target the door states already
+   * serves the labels they won, so {@link objectsWithPatchedLabels} reads them
+   * for one question: at which priority each was decided.
+   */
+  fieldPatches?: unknown;
   /** The package it belongs to, for the record; the fold reads only the order. */
   packageId?: string;
 }
@@ -584,7 +590,8 @@ export function objectExtensionsByTarget(
  * `resolveInjectedSystemColumns(baseDefinition)`), and that plan reads no
  * field, so {@link indexObjectGraph} over these objects injects what it
  * injects over the declared ones. `fieldPatches` add no field (they patch the
- * owner's own), so they are not read.
+ * owner's own), so they are not read here; a caller that compares the labels
+ * the object is drawn with asks {@link objectsWithPatchedLabels}.
  *
  * A field two packages write at the priority that decides it is merged (its
  * name is served whichever wins) and named in `tied`, for a caller whose
@@ -1068,4 +1075,107 @@ export function servedFieldGroupsByObject(
     out.set(name, options.arrangement === false ? served : arrangement ?? served);
   }
   return out;
+}
+
+/** [#44107] One field whose served `label` an extension's `fieldPatches` wrote. */
+export interface PatchedLabel {
+  /** The field as it stands without the patch: the owner's, or an extension's whole redeclaration. */
+  base: AnyRec;
+  /** The extension whose patch decides the label. */
+  by: VisibleObjectExtension;
+}
+
+/**
+ * [#44107] {@link objectsAsServed} with the labels the registry serves once
+ * every extension's `fieldPatches` are applied, for the one rule that compares
+ * the labels of an object's fields (`field-label-duplicate`). A separate
+ * function: every caller that asks for the field set reads
+ * {@link objectsAsServed}, which this leaves as it is.
+ *
+ * Applied as the registry applies them (`mergeObjectDefinitions` and
+ * `applyFieldPatches`, `@objectstack/objectql`), over the one order
+ * {@link objectExtensionsByTarget} states: each entry's `fields` replace a
+ * field whole, then its patches write over what stands, so the last writer in
+ * fold order decides. A patch reaches the owner's own fields only, never one an
+ * extension adds.
+ *
+ * `label` is the only key read. A patch may carry the
+ * `BASE_FIELD_DISPLAY_WHITELIST` keys: `description`, `inlineHelpText`,
+ * `placeholder` and the option labels change neither whether a field is drawn
+ * nor the label it is drawn under, and `hidden` is not patchable.
+ *
+ * `tied` is {@link objectsAsServed}'s plus every field whose label two packages
+ * write at the priority that decides it, by a patch or by a redeclaration:
+ * registration order decides that one, and a stack does not state it.
+ *
+ * `stored` entries ({@link StoredObjectExtension}) are the exception to "apply":
+ * the target beside them is the registry's served definition, which already
+ * carries the label that won and may carry the tenant's own over it. So a
+ * stored patch is read as the priority of the label the target serves, and one
+ * whose label the target does not serve decided nothing. A field a stored entry
+ * adds is one of the target's plain fields there and is not the owner's.
+ */
+export function objectsWithPatchedLabels(
+  stack: unknown,
+  stored: readonly StoredObjectExtension[] = [],
+): { objects: AnyRec[]; tied: Map<string, Set<string>>; patched: Map<string, Map<string, PatchedLabel>> } {
+  const served = objectsAsServed(stack, stored);
+  const patched = new Map<string, Map<string, PatchedLabel>>();
+  const extensions = objectExtensionsByTarget(stack, stored);
+  if (extensions.size === 0) return { ...served, patched };
+
+  const declared = isRec(stack) ? recordsOf(stack.objects) : [];
+  const tied = new Map(served.tied);
+  const objects = served.objects.map((obj, i) => {
+    const name = strName(obj.name);
+    const exts = name ? extensions.get(name) : undefined;
+    if (!name || !exts) return obj;
+
+    const own = new Map<string, AnyRec>();
+    for (const f of recordsOf(declared[i].fields)) {
+      const key = strName(f.name);
+      if (key) own.set(key, f);
+    }
+    for (const ext of exts) if (ext.stored) for (const f of ext.fields) own.delete(strName(f.name) ?? '');
+
+    // The last writer of each own field's label, and the label a patch wrote.
+    const lastWriter = new Map<string, VisibleObjectExtension>();
+    const labels = new Map<string, { label: string; by: VisibleObjectExtension }>();
+    const tiedKeys = new Set<string>();
+    const wrote = (key: string, ext: VisibleObjectExtension): void => {
+      const last = lastWriter.get(key);
+      if (last === ext) return;
+      if (last?.priority === ext.priority) tiedKeys.add(key);
+      else tiedKeys.delete(key);
+      lastWriter.set(key, ext);
+    };
+    for (const ext of exts) {
+      for (const f of ext.fields) {
+        const key = strName(f.name);
+        if (!key || !own.has(key)) continue;
+        wrote(key, ext);
+        labels.delete(key);
+      }
+      for (const [key, patch] of Object.entries(ext.fieldPatches)) {
+        if (typeof patch.label !== 'string' || !own.has(key)) continue;
+        if (ext.stored && patch.label !== own.get(key)?.label) continue;
+        wrote(key, ext);
+        labels.set(key, { label: patch.label, by: ext });
+      }
+    }
+    if (tiedKeys.size > 0) tied.set(name, new Set([...(served.tied.get(name) ?? []), ...tiedKeys]));
+    if (labels.size === 0) return obj;
+
+    const marks = new Map<string, PatchedLabel>();
+    const fields = recordsOf(obj.fields).map((f) => {
+      const key = strName(f.name);
+      const mark = key ? labels.get(key) : undefined;
+      if (!key || !mark) return f;
+      marks.set(key, { base: f, by: mark.by });
+      return { ...f, label: mark.label };
+    });
+    patched.set(name, marks);
+    return { ...obj, fields };
+  });
+  return { objects, tied, patched };
 }

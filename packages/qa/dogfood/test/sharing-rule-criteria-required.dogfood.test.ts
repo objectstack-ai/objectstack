@@ -89,7 +89,7 @@ describe('#3896 — a sharing rule POSTed without criteria is rejected, never ma
       label: 'Red projects',
       object: OBJECT,
       recipientType: 'position',
-      recipientId: 'sales_rep',
+      recipientId: 'showcase_exec',
       criteria: { health: 'red' },
       accessLevel: 'read',
     });

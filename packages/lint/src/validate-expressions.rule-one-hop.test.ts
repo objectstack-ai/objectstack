@@ -292,3 +292,84 @@ describe('[#43493] an operator on a nullable field of the referenced record', ()
     });
   }
 });
+
+/**
+ * [#44269] An operator on the object's OWN nullable field, in a branch the
+ * enclosing `conditional`'s `when` reaches only where that field is set. The
+ * engine runs `then` on a true `when` and `otherwise` on any other answer, so
+ * the operand is never null there and the rule has no finding. A `when` that
+ * proves nothing about the field leaves the refusal in place. The runtime half
+ * is `rule-null-omitted.test.ts` in `@objectstack/objectql`.
+ */
+describe('[#44269] an own nullable field an enclosing `conditional` proves set', () => {
+  const order = (validations: unknown[]) => ({
+    name: 'on_order', label: 'Order', sharingModel: 'private',
+    fields: {
+      a: { type: 'number', label: 'A' },
+      b: { type: 'number', label: 'B' },
+      s: { type: 'text', label: 'S' },
+    },
+    validations,
+  });
+  const script = (condition: string) => ({ name: 'in', type: 'script', severity: 'error', message: 'x', condition });
+  const gate = (when: string, then: unknown, otherwise?: unknown) =>
+    ({ name: 'g', type: 'conditional', severity: 'error', message: 'x', when, then, ...(otherwise ? { otherwise } : {}) });
+  const OVER = script('record.a > 1');
+  const QUIET = script("record.s == 'never'");
+  type Verdict = { rule?: string; severity?: string; path?: string; message: string };
+  const doors: Array<[string, (rule: unknown) => Verdict[]]> = [
+    ...(['validate', 'build'] as const).map((command): [string, (rule: unknown) => Verdict[]] => [`os ${command}`, (rule) => {
+      const stack = specValid({ objects: [order([rule])] });
+      return runAuthoringRules(command, { normalized: stack, parsed: stack }).filter((f) => f.rule === 'expression-invalid');
+    }]),
+    ['the object door', (rule) => runRuntimeAuthoringRules({ type: 'object', item: order([rule]), context: { objects: [] } }).errors],
+    ['the object_extension door', (rule) => runRuntimeAuthoringRules({
+      type: 'object_extension', item: { extend: 'on_order', validations: [rule] },
+      context: { objects: [applyInjectedSystemColumns(order([]))] },
+    }).errors],
+  ];
+
+  for (const [door, judge] of doors) {
+    for (const [title, rule] of [
+      ['`then` under `!= null`', gate('record.a != null', OVER)],
+      ['`otherwise` under `== null`', gate('record.a == null', QUIET, OVER)],
+      ['`then` under `!isBlank()`', gate('!isBlank(record.a)', OVER)],
+      ['`then` under a test joined by `&&`', gate("record.s == 'x' && record.a != null", OVER)],
+      ['two levels down, proven by the outer `when`', gate('record.a != null', gate("record.s == 'x'", OVER))],
+      ['two levels down, a proof from each', gate('record.a != null', gate('record.b == null', QUIET, script('record.a > record.b')))],
+      ['the inner `when` itself', gate('record.a != null', gate('record.a > 5', QUIET))],
+    ] as const) {
+      it(`⭐ CONTROL: ${door} accepts ${title}`, () => {
+        expect(judge(rule)).toEqual([]);
+      });
+    }
+
+    for (const [title, rule, slots] of [
+      ['a `when` that tests another field', gate('record.b != null', OVER), ['then.condition']],
+      ['`otherwise` under `!= null`', gate('record.a != null', QUIET, OVER), ['otherwise.condition']],
+      ['`then` under `== null`', gate('record.a == null', OVER), ['then.condition']],
+      ['a test under `||`', gate("record.a != null || record.s == 'x'", OVER), ['then.condition']],
+      ['a `has()` test', gate('has(record.a)', OVER), ['then.condition']],
+      ['a `when` that is itself unguarded', gate('record.a > 0', OVER), ['when', 'then.condition']],
+      ['an inner `conditional` under an outer one, neither proving it', gate("record.s == 'x'", gate('record.b != null', OVER)), ['then.then.condition']],
+      ['a test of the optional read, true for a null field', gate('!isBlank(record.?a)', OVER), ['then.condition']],
+      ['a test of `previous.a` for `record.a`', gate('previous != null && previous.a != null', OVER), ['then.condition']],
+      ['a test of `record.a` for `previous.a`', gate('record.a != null', script('previous.a > 1')), ['then.condition']],
+    ] as const) {
+      it(`⭐ LIT: ${door} still refuses under ${title}`, () => {
+        const errors = judge(rule);
+        expect(errors.map((e) => e.path?.replace(/^.*validations\[0\]\./, '')), JSON.stringify(errors)).toEqual(slots);
+        for (const e of errors) {
+          expect([e.rule, e.severity]).toEqual(['expression-invalid', 'error']);
+          expect(e.message).toContain('declares as nullable');
+        }
+      });
+    }
+
+    it(`⭐ LIT: ${door} takes no proof from a \`when\` that does not parse`, () => {
+      const errors = judge(gate('record.a != != null', OVER));
+      expect(errors, JSON.stringify(errors)).toHaveLength(2);
+      expect(errors.filter((e) => e.message.includes('declares as nullable'))).toHaveLength(1);
+    });
+  }
+});

@@ -4,7 +4,8 @@ import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
 import { optionLabelCriteriaRefusal, sameCriteria, type OptionLabelSchemaSource } from './rule-criteria-option-label.js';
-import type { SharingService } from './sharing-service.js';
+import { ruleReferenceRefusal, storedRuleReferences } from './rule-reference-refusal.js';
+import type { SharingEngine, SharingService } from './sharing-service.js';
 import { isSummaryRecomputeRefusal, validationFailure } from '@objectstack/types';
 import {
   RULE_RECOMPUTE_ROW_CAP,
@@ -37,6 +38,8 @@ export const RULE_OBJECT_ENFORCEMENT_GUARD_PACKAGE = 'plugin-sharing:rule-object
 
 /** Package id of {@link bindRuleRecipientGuard}'s hooks. */
 export const RULE_RECIPIENT_GUARD_PACKAGE = 'plugin-sharing:rule-recipient-guard';
+/** Package id of {@link bindRuleReferenceGuard}'s hooks. */
+export const RULE_REFERENCE_GUARD_PACKAGE = 'plugin-sharing:rule-reference-guard';
 
 /*
  * RETIRED — the `isSystem` materialisation skip, and with it the INFO line that
@@ -623,6 +626,58 @@ export function bindRuleRecipientGuard(
     }
   };
   const opts = { object: 'sys_sharing_rule', packageId: RULE_RECIPIENT_GUARD_PACKAGE, priority: 100 };
+  engine.registerHook('beforeInsert', guard(true), opts);
+  engine.registerHook('beforeUpdate', guard(false), opts);
+}
+
+/**
+ * [#42847] Refuse a `sys_sharing_rule` write that names an object, a recipient
+ * or a criteria field the deployment does not have.
+ *
+ * The verdict and the sentence are `defineRule`'s own
+ * ({@link ruleReferenceRefusal}, whose module doc states what counts as known
+ * and which references an update is judged on); a `user` recipient stays
+ * {@link bindRuleRecipientGuard}'s. The refusal is `VALIDATION_FAILED` (400)
+ * under the column it is about.
+ *
+ * Judged on the row the write leaves: a column the write does not send, or
+ * sends as `undefined`, keeps its stored value, and the organization is the
+ * write's, else the stored row's, else the caller's active one, as the
+ * recipient guard reads it. As there, only an organization the write supplies
+ * moves the rule to another one. System writes pass, as with the object and
+ * recipient guards.
+ */
+export function bindRuleReferenceGuard(
+  engine: MinimalEngine & SharingEngine,
+  sharing: Pick<SharingService, 'organizationScopeRequired'>,
+): void {
+  if (typeof engine.registerHook !== 'function') return;
+  if (typeof engine.unregisterHooksByPackage === 'function') {
+    engine.unregisterHooksByPackage(RULE_REFERENCE_GUARD_PACKAGE);
+  }
+  const guard = (insert: boolean) => async (ctx: any) => {
+    if ((ctx?.session as any)?.isSystem) return;
+    const data = ctx?.input?.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
+      ? ctx.previous as Record<string, unknown>
+      : undefined;
+    const sent = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
+    const present = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+    const supplied = present(sent.organization_id);
+    const organizationId = supplied ?? present(previous?.organization_id) ?? present(ctx?.session?.organizationId);
+    const refusal = await ruleReferenceRefusal(
+      { engine, walled: sharing.organizationScopeRequired() },
+      { ...storedRuleReferences({ ...previous, ...sent }), organizationId },
+      // Only an organization the write supplies moves the rule: one read off the caller, for a stored row that
+      // carries none, is where the rule is judged and not a change.
+      previous && { ...storedRuleReferences(previous), ...(supplied === null ? { organizationId } : {}) },
+    );
+    if (refusal) {
+      throw validationFailure(refusal.message, [{ field: refusal.field, code: 'invalid_value', message: refusal.message }]);
+    }
+  };
+  const opts = { object: 'sys_sharing_rule', packageId: RULE_REFERENCE_GUARD_PACKAGE, priority: 100 };
   engine.registerHook('beforeInsert', guard(true), opts);
   engine.registerHook('beforeUpdate', guard(false), opts);
 }

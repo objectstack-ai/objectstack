@@ -460,6 +460,14 @@ describe('enclosingGuardKeys — what an enclosing `conditional` proves on each 
     ]);
     expect([...keys].sort()).toEqual(['record.owner_id', 'record.parent']);
   });
+
+  it('[#44269] `plainReads`: a test of the optional read `record.?a` proves nothing, a plain one still does', () => {
+    const keys = (whenSource: string) => [...enclosingGuardKeys([{ whenSource, branch: 'then' }], { plainReads: true })];
+    expect(keys('!isBlank(record.?a)')).toEqual([]);
+    expect(keys('!isBlank(record.a)')).toEqual(['record.a']);
+    // Each root is its own key.
+    expect(keys('previous.a != null')).toEqual(['previous.a']);
+  });
 });
 
 describe('nullableHopMessage (#41833)', () => {

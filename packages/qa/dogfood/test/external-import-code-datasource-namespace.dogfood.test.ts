@@ -324,7 +324,9 @@ describe('isolated: an import never creates the customization package (showcase)
     const ensured = await call('POST', `/packages/${PACKAGE_ID}/ensure-customization`, {});
     expect(ensured.status, JSON.stringify(ensured.json)).toBe(201);
 
-    const imported = await call('POST', `${ext}/tables/customers/import`, {});
+    // Under a wall an external object states its organization scope (ADR-0015
+    // §10): this one is walled by the remote column mapped onto the wall's.
+    const imported = await call('POST', `${ext}/tables/customers/import`, { rename: { region: 'organization_id' } });
     expect(imported.status, JSON.stringify(imported.json)).toBe(201);
     expect((imported.json.data as { object?: { name?: string } }).object?.name).toBe(LANDED);
 

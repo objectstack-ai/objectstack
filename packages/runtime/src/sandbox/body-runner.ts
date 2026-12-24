@@ -1542,19 +1542,24 @@ function refuseBodyPermanentDeletes<T>(api: T, errLabel: string): T {
 function buildSandboxApiSource(engineCtx: any, ql: any, errLabel: string) {
   const engineApi = engineCtx?.api;
   if (engineApi && typeof engineApi.object === 'function') return engineApi;
-  // [#3914] The host's own execution envelope, when it supplied one. Hooks get
-  // `api` from the engine and never reach here; actions now supply both, so
-  // this stays the fallback for hosts that predate either.
+  // [#3914] The host's own execution envelope, when it supplied one: a job's
+  // ({@link buildJobSandboxContext}), and an action's that host code dispatched
+  // without an api. Hooks, and actions through the platform's doors, bring one.
+  //
+  // [#44521] The engine's scoped context itself, never its `object()` alone:
+  // it also carries `beginTransaction` and its two closes, the seam
+  // `ctx.api.transaction` opens a transaction through. One context for the run,
+  // because it remembers the transactions it joined.
   const execCtx = engineCtx?.executionContext;
+  if (typeof ql?.createContext === 'function' && execCtx) {
+    try { return ql.createContext(execCtx); } catch { /* fall through */ }
+  }
   return {
     object: (objectName: string) => {
       if (!ql) throw new Error(`ObjectQL engine unavailable to ${errLabel}`);
-      // Prefer the engine's own ScopedContext-based `.object()` when
-      // present; otherwise synthesize a minimal repo facade against the
-      // engine's CRUD primitives (so the body can call .insert/.find/etc).
-      if (typeof ql.createContext === 'function' && execCtx) {
-        try { return ql.createContext(execCtx).object(objectName); } catch { /* fall through */ }
-      }
+      // Prefer the engine's own `.object()` when present; otherwise synthesize
+      // a minimal repo facade against the engine's CRUD primitives (so the body
+      // can call .insert/.find/etc).
       if (typeof ql.object === 'function') {
         try { return ql.object(objectName); } catch { /* fall through */ }
       }

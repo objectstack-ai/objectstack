@@ -291,7 +291,7 @@ export class ApproverResolver {
     for (const key of raw) {
       let users: string[] = [];
       try {
-        if (resolveAs === 'department') users = await this.holders.expandBusinessUnitUsers(key, directoryOrg, memberOf);
+        if (resolveAs === 'department') users = await this.holders.expandBusinessUnitUsers(key, directoryOrg, memberOf, now);
         else if (resolveAs === 'position') users = await this.holders.expandPositionUsers(key, directoryOrg, memberOf);
         // #10230: `directoryOrg` and NOT the request org, the opposite of the
         // static `team` branch — and deliberately so. `expression` IS org-scoped
@@ -895,7 +895,7 @@ export class ApproverResolver {
         const users = await this.holders.expandTeamUsers(String(a.value), organizationId);
         if (users.length) return users;
       } else if (type === 'department' || type === 'business_unit' || type === 'bu') {
-        const users = await bounded(await this.holders.expandBusinessUnitUsers(String(a.value), directoryOrg, memberOf));
+        const users = await bounded(await this.holders.expandBusinessUnitUsers(String(a.value), directoryOrg, memberOf, now));
         if (users.length) return users;
       } else if (type === 'position') {
         const users = await bounded(await this.holders.expandPositionUsers(String(a.value), directoryOrg, memberOf));

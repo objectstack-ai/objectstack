@@ -379,17 +379,22 @@ export class ResumeAdmissionModule {
     }
 
     /**
-     * [#29333] {@link ResumeAdmissionModule.resolveSuspensionChain} for a caller that is about to
-     * CANCEL the chain, or to take a pause of it, read through the STRICT loader
+     * [#29333] {@link ResumeAdmissionModule.resolveSuspensionChain} for a caller that acts on
+     * what the chain holds, read through the STRICT loader
      * ({@link SuspendedRunsModule.loadSuspendedRunStrict}, the read {@link AutomationEngine.cancelRun} itself takes).
+     * Two do: one about to CANCEL the chain, and a resume that has loaded a
+     * run waiting for a `map` item (`refuseTakenPause` in ./run-resume.ts).
      *
      * The degrading walk answers a link it cannot read as "nothing suspended
-     * there" and stops, which is right for the incidental readers (the resume
-     * gate) and wrong for a cancel: the runs below that link are left parked
-     * and nothing at `error` says so. This walk stops at the same place but
-     * says WHY: `unreadable` names the link whose read threw, with the cause,
-     * so the caller can still cancel what it read and record the rest. A link
-     * that is simply not found ends the chain as it does in the degrading walk.
+     * there" and stops. That is right for the resume gate at the public door,
+     * whose question the resume asks again of the pause it has loaded, and
+     * wrong for these two: a cancel would leave the runs below that link
+     * parked with nothing at `error` saying so, and a map goes on only past an
+     * item it could read. This walk stops at the same place but says WHY:
+     * `unreadable` names the link whose read threw, with the cause, so a
+     * cancel can still cancel what it read and record the rest, and a resume
+     * is refused. A link that is simply not found ends the chain as it does in
+     * the degrading walk.
      *
      * Same walk, same bounds: only the loader differs.
      */

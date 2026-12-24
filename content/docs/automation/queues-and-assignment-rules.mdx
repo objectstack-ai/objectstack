@@ -46,6 +46,8 @@ A queue's **members** are written with the recipient kinds a sharing rule alread
 
 An organization staffs its own queues too. A `sys_queue` record (with `sys_queue_member` records naming any of `user`, `team`, `position`, `business_unit` or `unit_and_subordinates`) is a queue exactly like a declared one. Both live in **one namespace, by name**: a `sys_queue` record may not take a declared queue's name, and every reference — the record's `queue` column, an assignment rule, an approver, a sharing recipient — resolves the name registry-first, then the organization's records. A declared queue is switched off through the activation ledger like any other declared metadata.
 
+A member who comes through a business unit is in the queue while their unit membership counts, [within its dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates): outside them they see nothing parked there, and an assignment rule does not hand them new rows.
+
 An empty member list is allowed: it is a queue nobody staffs yet, and records still sit in it.
 
 ### 2. Declare an assignment rule

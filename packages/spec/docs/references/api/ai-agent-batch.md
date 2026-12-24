@@ -194,7 +194,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 | **runId** | `string` | ✅ | Id of the record's run, as the runs list holds it |
 | **recordId** | `string` | ✅ | The record |
 | **status** | `Enum<'failed' \| 'skipped'>` | ✅ | How its run ended |
-| **reason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +45 more>` | optional | Why, as one closed word a client shows in its own language; absent when the run recorded no word. The set grows with the run reasons, so a client drops a word it does not know and still shows the record |
+| **reason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +46 more>` | optional | Why, as one closed word a client shows in its own language; absent when the run recorded no word. The set grows with the run reasons, so a client drops a word it does not know and still shows the record |
 
 ### Allowed Values: `AiAgentBatchProblem.reason`
 
@@ -215,6 +215,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `free_plan`
 * `no_seat`
 * `budget_exhausted`
+* `agent_credit_limit`
 * `agent_run_cap`
 * `web_search_unavailable`
 * `check_unavailable`
@@ -276,6 +277,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `free_plan`
 * `no_seat`
 * `budget_exhausted`
+* `agent_credit_limit`
 * `agent_run_cap`
 * `web_search_unavailable`
 * `check_unavailable`

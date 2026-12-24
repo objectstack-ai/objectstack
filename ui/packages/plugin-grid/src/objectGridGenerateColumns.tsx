@@ -14,7 +14,7 @@ import { resolveGridCellRendering, gridCellRendererForFixedKey, linkCellRenderer
 import { isWithheldGridColumn } from './maskedColumn';
 import { humanizeLabel, MaskedCellRenderer } from '@object-ui/fields';
 import { Button, EmptyValue } from '@object-ui/components';
-import { isDeadlineSettled, leadWithNameField, columnIdentity, readWithheldFieldNames, refersToWithheldField } from '@object-ui/core';
+import { isDeadlineSettled, leadWithNameField, columnIdentity, readWithheldFieldNames, refersToWithheldField, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { Type, Hash, Calendar, CheckSquare, User, Tag, Clock } from 'lucide-react';
 import { applyRelationalMeta } from './relationalMetaKeys';
@@ -111,7 +111,7 @@ export function useObjectGridGenerateColumns({
       isDeadlineSettled(field as Parameters<typeof isDeadlineSettled>[0], row, { scope: predicateScope, fields: objectFields });
     const related = relatedFaceOf(fieldName);
     if (related) return related.readable ? relatedDraft(fieldName, related) : null;
-    const field = objectSchema.fields?.[fieldName];
+    const field = withObjectUnitCode(objectSchema.fields?.[fieldName], fieldName, objectSchema.fields);
     if (!field) return null;
 
     // FLS: drop columns the current user cannot read (server-resolved
@@ -390,7 +390,9 @@ export function useObjectGridGenerateColumns({
             // Format hints (e.g. `text` + `format: 'phone'`) promote to the
             // richer renderer (PhoneCellRenderer) via the grid's one shared
             // resolve, `./cellRendererResolution` (objectui#8920).
-            const objectDefField = related ? related.def : objectFields?.[col.field];
+            // A field a quantity points at reads as the unit code field it is,
+            // in every path below (`withObjectUnitCode`).
+            const objectDefField = related ? related.def : withObjectUnitCode(objectFields?.[col.field], col.field, objectFields);
             // objectui#10657 — an untyped column while the object's field types
             // are unknown is WITHHELD: drawn as the mask, never as text, and
             // flagged masked (`isWithheldGridColumn`). No type is inferred for
@@ -702,7 +704,7 @@ export function useObjectGridGenerateColumns({
         .map((fieldName, colIndex) => {
           // A field of the related record, as path A reads it.
           const related = relatedFaceOf(fieldName);
-          const fieldDef = related ? related.def : objectFields?.[fieldName];
+          const fieldDef = related ? related.def : withObjectUnitCode(objectFields?.[fieldName], fieldName, objectFields);
           // objectui#10657 — a bare field name carries no type of its own, so
           // while the object's field types are unknown it is WITHHELD (see
           // path A): the mask, no inferred type.
@@ -920,7 +922,7 @@ export function useObjectGridGenerateColumns({
         return fieldsToShow.map((fieldName): ObjectGridColumnDraft => {
           const related = relatedFaceOf(fieldName);
           if (related) return relatedDraft(fieldName, related);
-          const fieldDef = objectFields?.[fieldName];
+          const fieldDef = withObjectUnitCode(objectFields?.[fieldName], fieldName, objectFields);
           // objectui#10657 — a row key carries no type of its own, so while
           // the object's field types are unknown it is WITHHELD (see path A):
           // the mask, no inferred type. This is the path a host-fetched grid

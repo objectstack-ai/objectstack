@@ -135,6 +135,14 @@ reads: it names no schema while several schemas have the table, or it states a s
 `remoteName` and `remoteSchema`. Save the binding once with one `remoteSchema` and a bare
 `remoteName`, then import again.
 
+**A table whose own name contains a dot cannot be bound yet.** `external.remoteName` reads a
+dot as the separator between schema and table, on every dialect, so an object bound to such a
+table would read another table, or none. The Tables tab and `list_remote_tables` still list it
+under its real name, but drafting an object from it is refused with
+`400 EXTERNAL_DATASOURCE_ERROR`, and importing it with `400 EXTERNAL_IMPORT_ERROR`, both with the
+reason `table_name_dotted`. To bind it, rename the table in the remote database to a name
+without a dot.
+
 The object's **own** `datasource` must name a datasource declared
 `schemaMode: 'external'` or `'validate-only'` (ADR-0015 §4.2). An `external` binding on
 `'default'` (also the value when `datasource` is omitted) is refused by `ObjectSchema.create()`,
