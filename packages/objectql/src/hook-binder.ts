@@ -400,6 +400,18 @@ export function bindHooksToEngine(
 }
 
 /**
+ * Whose hook this is, for the api it writes through
+ * (`app-automation-owner.ts`, `@objectstack/core`). A hook bound under a
+ * package's handler owner (`app:PACKAGE`) is that package's code. Any other
+ * owner says nothing about a package, so the answer is what the server stamped
+ * on a stored hook as it read its row, or `undefined`.
+ */
+function hookOwner(hook: Hook, handlerOwner: string | undefined): AppAutomationOwner | undefined {
+  const packageId = handlerOwner === undefined ? undefined : handlerOwnerPackageId(handlerOwner);
+  return packageId !== undefined && packageId !== handlerOwner ? shippedByPackage(packageId) : appAutomationOwnerOf(hook);
+}
+
+/**
  * Resolve a hook's declared target to the object names it registers on.
  *
  * Returns `[]` when the target names nothing. This used to fall back to
@@ -413,18 +425,6 @@ export function bindHooksToEngine(
  * skipped and recorded by the caller rather than widened: a wildcard hook is
  * legitimate, it just has to be spelled `'*'` so a reviewer can see it.
  */
-/**
- * Whose hook this is, for the api it writes through
- * (`app-automation-owner.ts`, `@objectstack/core`). A hook bound under a
- * package's handler owner (`app:PACKAGE`) is that package's code. Any other
- * owner says nothing about a package, so the answer is what the server stamped
- * on a stored hook as it read its row, or `undefined`.
- */
-function hookOwner(hook: Hook, handlerOwner: string | undefined): AppAutomationOwner | undefined {
-  const packageId = handlerOwner === undefined ? undefined : handlerOwnerPackageId(handlerOwner);
-  return packageId !== undefined && packageId !== handlerOwner ? shippedByPackage(packageId) : appAutomationOwnerOf(hook);
-}
-
 function normalizeObjects(target: Hook['object']): string[] {
   const names = Array.isArray(target) ? target : [target];
   return names.filter((name): name is string => typeof name === 'string' && name.trim().length > 0);
