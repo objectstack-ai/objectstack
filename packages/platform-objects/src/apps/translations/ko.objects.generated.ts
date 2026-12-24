@@ -287,7 +287,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "관리자 이메일",
-            helpText: "선택 사항. 이 사람의 관리자 이메일 주소로, 이 환경의 사용자여야 합니다."
+            helpText: "선택 사항. 이 사람의 관리자 이메일 주소로, 이 시스템의 사용자여야 합니다."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "조직 나가기",
-        confirmText: "이 조직에서 나가시겠습니까? 조직의 환경과 구성원에 대한 액세스를 잃게 됩니다.",
+        confirmText: "이 조직에서 나가시겠습니까? 조직의 시스템과 구성원에 대한 액세스를 잃게 됩니다.",
         successMessage: "조직에서 나갔습니다"
       }
     },
