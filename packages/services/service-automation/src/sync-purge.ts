@@ -45,16 +45,21 @@
  *    them, under any tenancy posture; they never block an organization's
  *    delete. An `external` binding means the rows live in the source system,
  *    and a purge deletes only the platform's copy.
- * 2. The purge's `sys_sync_run` row is opened. A pull does the same before it
+ * 2. The run lease of the mapping is taken (`./sync-lease.ts`), the one its pull
+ *    holds: a pull of it going on refuses the purge by name, and the purge
+ *    refuses the pull (`sync_purge_running`). Each batch then takes the target's
+ *    write lease, so it never deletes a row between another mapping's look-up
+ *    and its write.
+ * 3. The purge's `sys_sync_run` row is opened. A pull does the same before it
  *    looks for a purge, so of the two starting together at least one sees the
- *    other: a pull of the mapping still open refuses the purge by name, and an
- *    open purge refuses the pull (`sync_purge_running`). For the rows with no
+ *    other: this is what keeps a purge of the rows with no package or no source,
+ *    whose lease no pull holds, and a pull apart. For the rows with no
  *    source it is any pull or purge into the object, since no row says whose
  *    it is.
- * 3. The rows are walked once: counted, and asked for references that would
+ * 4. The rows are walked once: counted, and asked for references that would
  *    refuse their delete (`findRestrictingReferences`). One is enough to refuse
  *    `409 DELETE_RESTRICTED`, naming the rows.
- * 4. The mapping's read position is dropped. Kept, an incremental pull would
+ * 5. The mapping's read position is dropped. Kept, an incremental pull would
  *    start past the removed rows and never bring them back. It goes before the
  *    first batch, so a purge that stops half-way leaves no such position, and
  *    again when the purge ends, against a pull that ran beside it: a boot of
@@ -78,6 +83,8 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ENVIRONMENT_ADDRESS_SEGMENT } from '@objectstack/spec/kernel';
 import { SYNC_PROVENANCE_COLUMNS } from '@objectstack/spec/data';
 import { SyncSourceRows, rowsWithoutPackage, rowsWithoutSource, syncSourceOf, type OwnSyncRuns } from './sync-source-identity.js';
+import type { HeldLease } from '@objectstack/service-cluster';
+import { SYNC_WRITE_WAIT_MS, SyncLeaseLostError, SyncWriteBusyError, type SyncLeases } from './sync-lease.js';
 import {
     NO_SOURCE_MAPPING, ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT, SYSTEM_CONTEXT, affectedRows, nextSyncRunId, organizationWhere, rowsOf,
 } from './sync-run-ledger.js';
@@ -95,7 +102,7 @@ export const PURGE_BLOCKERS_NAMED = 20;
 /** Why a purge was refused before it removed anything. */
 export type SyncPurgeRefusalReason =
     | 'target_refused' | 'source_malformed' | 'organization_missing' | 'pull_running' | 'purge_running' | 'rows_referenced'
-    | 'run_record_unavailable';
+    | 'run_record_unavailable' | 'sync_lease_unavailable';
 
 /** A refused purge: an ADR-0112 `code` + `status`, and the reason. Nothing was removed. */
 export class SyncPurgeError extends Error {
@@ -143,6 +150,8 @@ export interface SyncPurgeDeps {
     logger: Logger;
     /** A `mapping` name as a job of a package reads it (`mappingNameResolver`, `./connector-package-scope.ts`). */
     mappingByPackage: (name: string, callerPackageId: string) => PackageScopedResolution | undefined;
+    /** [ADR-0153 D2] What keeps the purge and a pull apart (`./sync-lease.ts`). */
+    leases: SyncLeases;
 }
 
 /**
@@ -227,7 +236,13 @@ export class SyncPurger {
         }
         const address = addressOf(request);
         const purge = new Purge(deps, request, address);
-        await purge.open();
+        const lease = await purge.hold();
+        try {
+            await purge.open();
+        } catch (error) {
+            await lease.release();
+            throw error;
+        }
         let counted: { rows: number; left: number; withoutSource: number };
         let jobs: SyncPurgeJob[];
         try {
@@ -237,9 +252,12 @@ export class SyncPurger {
             await purge.dropPosition();
         } catch (error) {
             await purge.close(error);
+            await lease.release();
             throw error;
         }
-        const work: Promise<void> = purge.removeAll(() => this.stopping).finally(() => this.running.delete(work));
+        const work: Promise<void> = purge.removeAll(() => this.stopping, lease)
+            .finally(() => lease.release())
+            .finally(() => this.running.delete(work));
         this.running.add(work);
         return {
             runId: purge.id, object: request.object, mapping: address.mapping, package: request.package ?? null,
@@ -315,6 +333,31 @@ class Purge {
             this.rows = new SyncSourceRows(syncSourceOf(mapping, mappingPackage), ownRuns);
         }
         this.where = this.rows?.where ?? (mapping === null ? rowsWithoutSource() : rowsWithoutPackage(mapping));
+    }
+
+    /** Hold the purge's run lease, the one a pull of the mapping holds, or refuse. */
+    async hold(): Promise<HeldLease> {
+        const { rows, mapping, mappingPackage } = this.address;
+        const { organizationId } = this;
+        let lease: HeldLease | null;
+        try {
+            lease = await this.deps.leases.run(mapping === null ? { kind: 'without_source', object: this.request.object, organizationId }
+                : { kind: rows === 'mapping' ? 'mapping' : 'without_package', mapping, organizationId, ...(mappingPackage ? { mappingPackage } : {}) });
+        } catch (error) {
+            this.deps.logger.error('[Automation] sync purge: the lock that keeps it and a pull apart did not answer', error as Error);
+            throw new SyncPurgeError(
+                { code: 'SERVICE_UNAVAILABLE', status: 503, reason: 'sync_lease_unavailable' },
+                'The lock that keeps a purge and a pull apart did not answer, so the purge did not start. Nothing was removed. Try again; the server log has the cause.',
+            );
+        }
+        if (lease) return lease;
+        // Its row names it; one not written yet, or not readable, is in the way all the same.
+        await this.refuseWhileOpen().catch((error) => { if (error instanceof SyncPurgeError) throw error; });
+        throw new SyncPurgeError(
+            { code: 'RESOURCE_CONFLICT', status: 409, reason: rows === 'mapping' ? 'pull_running' : 'purge_running' },
+            `A ${rows === 'mapping' ? 'pull or purge' : 'purge'} of the rows of '${this.request.object}' ${this.address.words} is starting. `
+            + 'Nothing was removed. Wait until it ends, then purge again.',
+        );
     }
 
     /** Write the purge's `running` row. */
@@ -442,18 +485,33 @@ class Purge {
     }
 
     /** Remove the rows, batch by batch, and close the run. Never rejects. */
-    async removeAll(stopping: () => boolean): Promise<void> {
+    async removeAll(stopping: () => boolean, lease: HeldLease): Promise<void> {
         let failure: unknown;
         let finished = false;
         try {
             finished = await this.pages(async (_page, own) => {
                 if (stopping() || !await this.stillOpen()) return false;
                 if (own.length > 0) {
-                    this.purged += affectedRows(await this.engine.delete(this.request.object, {
-                        where: { $and: [{ id: { $in: own.map((row) => row.id) } }, this.where, this.organization] },
-                        multi: true,
-                        context: this.context,
-                    }));
+                    // Another mapping's pull may be about to write one of these rows.
+                    let started = false;
+                    await this.deps.leases.write(lease, this.request.object, this.organizationId, async () => {
+                        started = true;
+                        this.purged += affectedRows(await this.engine.delete(this.request.object, {
+                            where: { $and: [{ id: { $in: own.map((row) => row.id) } }, this.where, this.organization] },
+                            multi: true,
+                            context: this.context,
+                        }));
+                    }).catch((error) => {
+                        // The batch's own refusal keeps its reason; what the lock did is said as the pull says it.
+                        if (started && !(error instanceof SyncLeaseLostError)) throw error;
+                        this.deps.logger.error('[Automation] sync purge: the lock that keeps it and a pull apart failed', error as Error);
+                        throw new SyncPurgeError(
+                            { code: 'SERVICE_UNAVAILABLE', status: 503, reason: 'sync_lease_unavailable' },
+                            `The lock that keeps a purge and a pull apart ${error instanceof SyncLeaseLostError ? 'was lost'
+                                : error instanceof SyncWriteBusyError ? `was held for ${SYNC_WRITE_WAIT_MS / 60_000} minutes by a pull into '${this.request.object}'`
+                                    : 'did not answer'}, so the purge stopped there. ${this.purged} row(s) were removed and stay removed. Run it again to remove the rest.`,
+                        );
+                    });
                 }
                 return true;
             });

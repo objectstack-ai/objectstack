@@ -151,7 +151,7 @@ describe('the history and rollback doors take `?package=`, the `/layers` spellin
     for (const { door, method, path, body } of DOORS) {
         it(`${door}: REFUSAL — \`?package=\` on a type not stored per package is a 400 naming the parameter`, async () => {
             const { drive } = boot({ real: true });
-            const answer = await drive(method, path, { package: 'com.acme.alpha' }, body, { type: 'view', name: 'shared_view' });
+            const answer = await drive(method, path, { package: 'com.acme.alpha' }, body, { type: 'capability', name: 'shared_capability' });
             expect(answer.status, JSON.stringify(answer.body)).toBe(400);
             expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
             expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
@@ -222,9 +222,149 @@ describe('the diff door takes `?package=`, the `/layers` spelling (#33308)', () 
 
     it('REFUSAL — `?package=` on a type not stored per package is a 400 naming the parameter', async () => {
         const { drive } = boot({ real: true });
-        const answer = await drive('GET', DIFF, { package: 'com.acme.alpha' }, {}, { type: 'view', name: 'shared_view' });
+        const answer = await drive('GET', DIFF, { package: 'com.acme.alpha' }, {}, { type: 'capability', name: 'shared_capability' });
         expect(answer.status, JSON.stringify(answer.body)).toBe(400);
         expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
         expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
     });
+});
+
+/**
+ * [#44063 L1 review 8006850490 / 8010685622] A gated-per-caller door reads the
+ * item's CURRENT document FIRST, and that read now carries `?package=` — so it
+ * is a PRECISE qualifier read. When the named package holds no item of the name
+ * while ANOTHER holder does, the read refuses `409 not-held-by-qualifier`.
+ *
+ * The name IS held, so `fetchCurrentMetaDocument` reads AGAIN by name alone and
+ * carries on with what THAT read answers — exactly how `main` judged this door
+ * before the current read took the selector: by name first, finding the other
+ * holder's document, which the per-caller gate then judges. The `?package=`
+ * VERSIONS read keeps the selector (the holder whose log is served). So:
+ *
+ *  - (a) a `dashboard`, `app`, `book` or `doc` — a package-addressed history
+ *    type — whose named package stored then deleted the name while another
+ *    ships it in code: the by-name current read finds the other holder's
+ *    document, the gate serves it, and the versions read (`historyMetaItem` /
+ *    `diffMetaItem`, which take `?package=`) answers the named holder's log —
+ *    `main`'s answer again, not `409`. `doc` is the N1 reach: same path;
+ *  - (b) a `view` — gated per caller but NOT package-addressed — answered `409`
+ *    before its own `400` ("drop the `package` selector") was reached; it now
+ *    reaches that `400`, `main`'s answer.
+ *
+ * The by-name read's OWN refusals stand: when it too refuses the caller (a bare
+ * name of two OTHER holders is still ambiguous), both doors answer that refusal
+ * rather than inventing a fall-through. And a BARE name of two holders (no
+ * `?package=`) still refuses `409` at the first read, unchanged.
+ */
+describe('a named-package current read that refuses `not-held-by-qualifier` re-reads by name (#44063)', () => {
+    const NAMED = 'com.acme.alpha.custom';
+    const OTHER = 'com.acme.beta.custom';
+
+    function currentReadRefusal(
+        reason: 'not-held-by-qualifier' | 'ambiguous-in-environment',
+        type: string,
+        name: string,
+    ): PackageScopedNameRefusedError {
+        const base: Omit<PackageScopedRefusal, 'message'> = {
+            status: 'refused',
+            reason,
+            type: type as PackageScopedRefusal['type'],
+            name,
+            // The qualifier the caller named holds nothing; the bare refusal names no one.
+            callerPackageId: reason === 'not-held-by-qualifier' ? NAMED : null,
+            candidates: reason === 'not-held-by-qualifier'
+                ? [{ kind: 'package', packageId: OTHER }]
+                : [{ kind: 'package', packageId: NAMED }, { kind: 'package', packageId: OTHER }],
+        };
+        return new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
+    }
+
+    // The current read: the PRECISE (named) read refuses `not-held-by-qualifier`,
+    // and the by-name re-read then answers however `byName()` says. Keyed on the
+    // request shape, so call order and count never matter.
+    function currentReadByName(type: string, name: string, byName: () => Promise<any>) {
+        return (r: any): Promise<any> =>
+            r?.packageId === NAMED
+                ? Promise.reject(currentReadRefusal('not-held-by-qualifier', type, name))
+                : byName();
+    }
+
+    // (a) The package-addressed, gated-per-caller history types — `doc` is N1.
+    for (const type of ['dashboard', 'app', 'book', 'doc']) {
+        it(`(a) GET /history: a ${type} the named package no longer holds is judged by the other holder's document and answers its versions, not 409`, async () => {
+            const { protocol, drive } = boot();
+            protocol.getMetaItem.mockImplementation(currentReadByName(type, 'shared_item',
+                () => Promise.resolve({ type, name: 'shared_item', item: { name: 'shared_item' }, lock: 'none' })));
+            protocol.historyMetaItem.mockResolvedValue({ events: [{ version: 1 }, { version: 2 }] });
+            const answer = await drive('GET', `${ITEM}/history`, { package: NAMED }, {}, { type, name: 'shared_item' });
+            expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+            expect((answer.body?.events ?? []).map((e: any) => e.version), type).toEqual([1, 2]);
+            // The current read was retried by name alone — a call carrying no package.
+            expect(protocol.getMetaItem.mock.calls.some((c: any[]) => !('packageId' in (c[0] ?? {}))), type).toBe(true);
+            // The versions read still carries the named package.
+            expect(protocol.historyMetaItem).toHaveBeenCalledTimes(1);
+            expect(protocol.historyMetaItem.mock.calls[0][0], type).toMatchObject({ type, name: 'shared_item', packageId: NAMED });
+        });
+
+        it(`(a) GET /diff: a ${type} the named package no longer holds is judged by the other holder's document and compares its versions, not 409`, async () => {
+            const { protocol, drive } = boot();
+            protocol.getMetaItem.mockImplementation(currentReadByName(type, 'shared_item',
+                () => Promise.resolve({ type, name: 'shared_item', item: { name: 'shared_item' }, lock: 'none' })));
+            protocol.diffMetaItem.mockResolvedValue({ type, name: 'shared_item', fromVersion: 1, toVersion: 2, added: [], removed: [], changed: [] });
+            const answer = await drive('GET', `${ITEM}/diff`, { package: NAMED }, {}, { type, name: 'shared_item' });
+            expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+            expect([answer.body?.fromVersion, answer.body?.toVersion], type).toEqual([1, 2]);
+            expect(protocol.getMetaItem.mock.calls.some((c: any[]) => !('packageId' in (c[0] ?? {}))), type).toBe(true);
+            expect(protocol.diffMetaItem).toHaveBeenCalledTimes(1);
+            expect(protocol.diffMetaItem.mock.calls[0][0], type).toMatchObject({ type, name: 'shared_item', packageId: NAMED });
+        });
+    }
+
+    // (b) A view is gated per caller but takes no `?package=`: the 409 the
+    // current read would throw hid the 400 its own versions read answers.
+    // The precise current read refuses the view; the by-name re-read finds it,
+    // so the door reaches its own versions read, where the REAL protocol answers
+    // a view's `?package=` with the `400` selector refusal — `main`'s answer.
+    const viewByName = () => Promise.resolve({ type: 'view', name: 'shared_view', item: { name: 'shared_view' }, lock: 'none' });
+    it('(b) GET /history: a view addressed with `?package=` reaches its own 400, never 409', async () => {
+        const { protocol, drive } = boot({ real: true });
+        protocol.getMetaItem.mockImplementation(currentReadByName('view', 'shared_view', viewByName));
+        const answer = await drive('GET', `${ITEM}/history`, { package: NAMED }, {}, { type: 'view', name: 'shared_view' });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(400);
+        expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
+        expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
+    });
+
+    it('(b) GET /diff: a view addressed with `?package=` reaches its own 400, never 409', async () => {
+        const { protocol, drive } = boot({ real: true });
+        protocol.getMetaItem.mockImplementation(currentReadByName('view', 'shared_view', viewByName));
+        const answer = await drive('GET', `${ITEM}/diff`, { package: NAMED }, {}, { type: 'view', name: 'shared_view' });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(400);
+        expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
+        expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
+    });
+
+    // The by-name re-read's OWN refusal stands: the named package holds nothing
+    // and TWO OTHER packages hold the name, so the by-name read is ambiguous.
+    // Both doors answer that refusal — no invented fall-through. [#44063 8010685622]
+    for (const { door, path } of [{ door: 'history', path: `${ITEM}/history` }, { door: 'diff', path: `${ITEM}/diff` }]) {
+        it(`GET /${door}: when the by-name re-read also refuses the caller, the door answers 409`, async () => {
+            const { protocol, drive } = boot();
+            protocol.getMetaItem.mockImplementation(currentReadByName('dashboard', 'shared_item',
+                () => Promise.reject(currentReadRefusal('ambiguous-in-environment', 'dashboard', 'shared_item'))));
+            const answer = await drive('GET', path, { package: NAMED }, {}, { type: 'dashboard', name: 'shared_item' });
+            expect(answer.status, JSON.stringify(answer.body)).toBe(409);
+        });
+    }
+
+    // The fall-through is narrow: only `not-held-by-qualifier`, only with a
+    // package named. A bare name of two holders keeps its 409 at both doors.
+    for (const { door, path } of [{ door: 'history', path: `${ITEM}/history` }, { door: 'diff', path: `${ITEM}/diff` }]) {
+        it(`CONTROL — GET /${door}: a bare two-holder name still answers 409 (the current read's ambiguous refusal is unchanged)`, async () => {
+            const { protocol, drive } = boot();
+            protocol.getMetaItem.mockRejectedValue(currentReadRefusal('ambiguous-in-environment', 'dashboard', 'shared_item'));
+            const answer = await drive('GET', path, {}, {}, { type: 'dashboard', name: 'shared_item' });
+            expect(answer.status, JSON.stringify(answer.body)).toBe(409);
+        });
+    }
 });

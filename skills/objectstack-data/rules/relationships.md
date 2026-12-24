@@ -130,14 +130,14 @@ field keeps the deleted user's id. `restrict`, and `set_null` on a `required`
 field (a `multiple` one only when the removal would empty it), refuse the delete
 with `409 DELETE_RESTRICTED`.
 
-**Change Owner:** `transferBehavior: 'cascade'` (default `'none'`) on a child's `lookup` /
-`master_detail` has the parent's Change Owner dialog offer to move the child rows its
-previous owner owns too; declare it where children follow the parent's owner. Parse
-refuses the key on other types, and `cascade` on a `sys_*` reference, `multiple: true`,
-or a child not offering Change Owner itself (a `controlled_by_parent` detail).
-`os validate` and lint also refuse a `cascade` the dialog never offers: on such a child
-through `objectExtensions[].fields`, to a parent in the stack that does not offer Change
-Owner, or on a child whose `enable` does not serve `update`.
+**Change Owner:** when children follow the parent's owner, `transferBehavior: 'cascade'`
+(default `'none'`) on a child's `lookup` / `master_detail` has the parent's dialog offer
+to move child rows its previous owner owns. Parse refuses the key on other types, and
+`cascade` on a `sys_*` reference, `multiple: true` or a child without Change Owner (a
+`controlled_by_parent` detail). `os validate`, `os build`, `os lint` and a Studio or MCP
+save (within its package and dependencies) refuse one never offered (rule ids:
+`os explain`): on such a child via `objectExtensions[].fields`, on one whose `enable`
+does not serve `update`, or to a parent without Change Owner.
 
 ## Roll-up Summaries
 

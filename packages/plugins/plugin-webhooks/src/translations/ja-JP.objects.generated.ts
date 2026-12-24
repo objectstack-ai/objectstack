@@ -123,6 +123,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _validations: {
+      active_webhook_has_trigger: {
+        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+      }
+    },
     _relatedLists: {
       "sys_http_delivery.webhook_id": {
         label: "最近の配信"

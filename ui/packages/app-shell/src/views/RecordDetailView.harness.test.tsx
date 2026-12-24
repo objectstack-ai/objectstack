@@ -64,7 +64,7 @@ import { recentItemObject } from '../console/home/recentItemTypeLabel';
 import { NavigationProvider, useNavigationContext } from '../context/NavigationContext';
 import { RecentItemsProvider, useRecentItems, type RecentItem } from '../context/RecentItemsProvider';
 import { RecordDetailView } from './RecordDetailView';
-import { usePalettePageActions } from '../chrome/palettePageActions';
+import { useDrawnActions, useTopRecordScope } from '../chrome/recordScopes';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 
@@ -4079,9 +4079,9 @@ describe('RecordDetailView.paletteEdit-36286', () => {
   });
 
   /** What the ⌘K palette reads: the entries the page's header reports (objectstack#43809). */
-  let published: ReturnType<typeof usePalettePageActions> = [];
+  let published: ReturnType<typeof useDrawnActions> = [];
   function CommandsProbe() {
-    const actions = usePalettePageActions(true);
+    const actions = useDrawnActions(useTopRecordScope(true)?.actions);
     React.useEffect(() => {
       published = actions;
     });
@@ -4189,12 +4189,18 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     expect(editCommand()?.disabled).toBe(false);
   });
 
-  it('CONTROL: a record in a drawer or pane publishes nothing (the page behind it is the list)', async () => {
-    const { ds } = renderDeal({ embedded: true });
-    await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByText('Wayne deal').length).toBeGreaterThan(0), { timeout: 5000 });
-    await act(async () => {});
-    expect(published).toEqual([]);
+  it('E on the page runs the header\'s Edit', async () => {
+    const { onEdit } = renderDeal();
+    await headerEdit();
+    await waitFor(() => expect(editCommand()).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: 'e' });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenLastCalledWith({ id: ID }, OBJECT);
+  });
+
+  it('a record in a drawer or pane publishes its own header\'s entries', async () => {
+    renderDeal({ embedded: true });
+    await waitFor(() => expect(editCommand()).toBeTruthy(), { timeout: 5000 });
   });
 });
 

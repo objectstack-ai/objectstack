@@ -17,6 +17,7 @@
  * package, as the server's does, so an import that goes back to it fails here.
  */
 
+import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, act, fireEvent, screen } from '@testing-library/react';
@@ -221,6 +222,18 @@ describe('SchemaBrowser — the datasource page lists the entity sets and import
     fireEvent.click(screen.getByRole('button', { name: 'Import selected (3)' }));
     await flush();
     expect(service.saved.map((s) => s.name)).toEqual(['erp_custom_categories', 'erp_custom_products', 'erp_custom_order_details']);
+  });
+
+  // objectstack#43171 — a table wider than its card scrolls inside it. Clipped,
+  // the last column went with it: Import could not be reached on a phone.
+  it('lets a table wider than its card scroll sideways, so Import is never cut off', async () => {
+    mockService();
+    mount(false);
+    const [importButton] = await screen.findAllByRole('button', { name: 'Import' });
+    const table = screen.getByRole('table');
+    expect(table).toContainElement(importButton!);
+    expect(table.parentElement).toHaveClass('overflow-x-auto', 'rounded', 'border');
+    expect(table.parentElement).not.toHaveClass('overflow-hidden');
   });
 
   it('offers the write opt-in when the datasource allows writes, off until ticked', async () => {

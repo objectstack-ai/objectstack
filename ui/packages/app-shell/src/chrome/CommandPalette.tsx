@@ -110,9 +110,12 @@ import {
   paletteCurrentPage,
   usePaletteCurrentPageChip,
   usePaletteCurrentPageRows,
+  usePaletteSelectionRows,
   type PaletteCurrentPageRow,
+  type PaletteRecord,
 } from './PaletteCurrentPage.js';
 import { PaletteInputLine } from './PaletteInput.js';
+import { useTopRecordScope } from './recordScopes.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
 
@@ -294,14 +297,24 @@ function AppCommandPaletteBody(props: AppCommandPaletteProps) {
   const gates = useNavMemberGates(props.activeApp ?? undefined);
   const { open } = useCommandPalette();
   const { pathname } = useLocation();
-  // objectstack#36286 — what the page behind the palette offers: its record's
-  // own actions, its ticked rows' (objectstack#43809), its favorites entry, its
-  // list's 「Add view」. Nothing is asked for while the palette is closed.
+  // objectstack#36286 — what the page behind the palette offers: its ticked
+  // rows' actions, those of the record on screen (objectstack#43809), its
+  // list's 「Add view」, and the favorites entries. A record in a drawer or a
+  // pane is the one on screen, over the page's own. Nothing is asked for while
+  // the palette is closed.
   const servedObject = (name: string) => (props.objects ?? []).find((object) => object?.name === name);
   const page = open ? paletteCurrentPage(pathname, (name) => servedObject(name) !== undefined) : null;
-  const pageObject = page ? servedObject(page.objectName) : undefined;
-  const pageRows = usePaletteCurrentPageRows(page, pageObject);
-  const pageChip = usePaletteCurrentPageChip(page, pageObject);
+  const top = useTopRecordScope(open);
+  const list = page?.kind === 'list' ? page : null;
+  const record: PaletteRecord | null = top?.appSegment
+    ? { ...top, kind: 'record', appSegment: top.appSegment }
+    : page?.kind === 'record' ? page : null;
+  const listObject = list ? servedObject(list.objectName) : undefined;
+  const selectionRows = usePaletteSelectionRows(list);
+  const recordRows = usePaletteCurrentPageRows(record, undefined);
+  const listRows = usePaletteCurrentPageRows(list, listObject);
+  const pageRows = [...selectionRows, ...recordRows, ...listRows];
+  const pageChip = usePaletteCurrentPageChip(list, record, listObject);
   return <CommandPaletteBody {...props} gates={gates} pageRows={pageRows} pageChip={pageChip} />;
 }
 

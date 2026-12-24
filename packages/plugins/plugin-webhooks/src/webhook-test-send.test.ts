@@ -183,6 +183,8 @@ async function insertWebhook(engine: ObjectQL, row: Record<string, unknown>): Pr
         url: `${base}/hook`,
         method: 'post',
         active: true,
+        // An active webhook names a trigger (`active_webhook_has_trigger`).
+        triggers: ['create'],
         ...row,
     }, { context: { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID } } as any);
     return created.id;
