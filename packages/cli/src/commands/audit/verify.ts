@@ -25,6 +25,8 @@ import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { exitOneShotCommand } from '../../utils/one-shot-exit.js';
 import { examineArchiveTargets } from '../../utils/ledger-copy-archive.js';
 import { oneShotCrypto, type OneShotCrypto } from '../../utils/one-shot-settings.js';
+import { hostSeam } from '../../utils/audit-redaction-seal.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 
 type VerifyOptions = Parameters<typeof import('@objectstack/plugin-audit').verifyAuditLedger>[0];
 type Driver = ReturnType<VerifyOptions['engine']['getDriverForObject']>;
@@ -50,6 +52,12 @@ const FINGERPRINT = /^[0-9a-f]{64}$/;
  * with (`oneShotCrypto`: the declaring plugin's, or the existing local data
  * key; it never mints one). A signing key is trusted only through its wrapped
  * private half: a key row nobody can open is named, and trusted by nothing.
+ * The host config's plugins are composed for their declarations (`init()` runs,
+ * `start()` does not), so a sealed object one of them declares is checked too.
+ * A ledger that stored checkpoints name and this boot does not register (its
+ * plugin was removed, its licence lapsed) is named as not checked, and the run
+ * does not pass.
+ *
  * With a host `audit.checkpointSigner` registered, the trusted keys are the
  * ones it vouches for (Ed25519 or ES256, by the key's type) and the local
  * derivation is not asked: a key the local signer used stays trusted after
@@ -77,7 +85,8 @@ const FINGERPRINT = /^[0-9a-f]{64}$/;
  * Exit codes (D9): 0 when every chain, link and signature verifies and every
  * row is `unmodified`, `late` (sealed), `redacted` or `expired` — and when
  * nothing is sealed; 1 when any row is `modified`, `missing` or `late`
- * unsealed, or any chain fault was found; 2 for a usage error, a stack that
+ * unsealed, or any chain fault was found; 2 when nothing judged failed and a
+ * sealed ledger was not checked, and for a usage error, a stack that
  * would not boot, a crypto provider that cannot open what is sealed, or an
  * archive datasource a sealed object declares that this boot did not connect.
  * Nothing is written.
@@ -201,6 +210,11 @@ export default class AuditVerify extends Command {
         // The platform objects register `sys_secret`; plugin-audit registers the
         // ledger, the checkpoints and the signing keys.
         extraPlugins: [...(await buildDataMigrationPlugins({ audit: true })), ...crypto.plugins],
+        // The host config's plugins, for their declarations: a ledger one of
+        // them declares is checked, and the checkpoint signer it registers is asked.
+        // Not `composeServedPlatform`: it refuses a config that leaves the AI
+        // plugin to `os serve`, whose audit log is still to be checked.
+        composeHostStack: true,
         // Connect the declared datasources as `os serve` does, so a declared
         // archive datasource is registered under its name.
         composeDeclaredDatasources: true,
@@ -214,6 +228,11 @@ export default class AuditVerify extends Command {
     }
 
     try {
+      const unloadable = describeUnloadableHostConfig(stack.composition);
+      if (unloadable !== null) {
+        await this.refuse(json, 'host_config_unloadable', unloadable);
+        return;
+      }
       const engine = stack.kernel.getService('objectql') as (IObjectQLEngine & VerifyOptions['engine']) | undefined;
       if (typeof engine?.getDriverForObject !== 'function' || typeof engine?.registry?.getAllObjects !== 'function') {
         await this.refuse(json, 'no_engine', 'No ObjectQL engine on this stack: the ledger cannot be read.');
@@ -290,12 +309,10 @@ export default class AuditVerify extends Command {
       }
 
       // The trust anchor the sealer signs through: a host's `audit.checkpointSigner`, else the local key's.
-      let trust: VerifyOptions['trust'];
-      try {
-        trust = stack.kernel.getService(AUDIT_CHECKPOINT_SIGNER_SERVICE) ?? undefined;
-      } catch {
-        trust = undefined;
-      }
+      const trust = await hostSeam<NonNullable<VerifyOptions['trust']>>(stack.kernel, AUDIT_CHECKPOINT_SIGNER_SERVICE, {
+        caller: 'Audit verify',
+        consequence: 'no verdict is given; the check does not trust the local key in place of a service the host registered',
+      });
 
       let bundle: AuditProofBundle | undefined;
       const report = await verifyAuditLedger({
@@ -325,7 +342,7 @@ export default class AuditVerify extends Command {
       if (json) {
         reads.notice(true);
         await emitJson({ database: stack.dbLabel, report, ...(out !== undefined ? { out } : {}), duration: timer.elapsed() });
-        if (!report.ok) this.exit(1);
+        if (!report.ok) this.exit(exitCodeOf(report));
         return;
       }
 
@@ -341,7 +358,7 @@ export default class AuditVerify extends Command {
       }
       console.log(chalk.dim(`  ${timer.display()}`));
       console.log('');
-      if (!report.ok) this.exit(1);
+      if (!report.ok) this.exit(exitCodeOf(report));
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       // The check did not finish: no verdict, so neither 0 nor 1.
@@ -392,7 +409,7 @@ export default class AuditVerify extends Command {
     }
     if (json) {
       await emitJson({ bundle: file, report, duration: timer.elapsed() });
-      if (!report.ok) this.exit(1);
+      if (!report.ok) this.exit(exitCodeOf(report));
       return;
     }
     printHeader('Audit · verify (offline proof bundle)');
@@ -400,7 +417,7 @@ export default class AuditVerify extends Command {
     this.render(report, true);
     console.log(chalk.dim(`  ${timer.display()}`));
     console.log('');
-    if (!report.ok) this.exit(1);
+    if (!report.ok) this.exit(exitCodeOf(report));
   }
 
   private render(report: AuditVerifyReport, offline = false): void {
@@ -413,7 +430,7 @@ export default class AuditVerify extends Command {
       report.scope.orgs ? `organization(s) ${report.scope.orgs.join(', ')}` : 'every chain, the deployment chain included',
       report.scope.from || report.scope.to ? `rows of the windows ${report.scope.from ?? '…'} to ${report.scope.to ?? '…'}` : null,
     ].filter(Boolean).join('; ');
-    console.log(`  Sealed object(s): ${report.objects.join(', ')}`);
+    console.log(`  Sealed object(s): ${report.objects.length > 0 ? report.objects.join(', ') : 'none checked'}`);
     console.log(`  Scope: ${scope}`);
     console.log('');
     console.log(offline ? '  Signing keys trusted (--trusted-key):' : '  Trusted signing keys (publish these fingerprints out of band):');
@@ -489,12 +506,28 @@ export default class AuditVerify extends Command {
           `are not counted (${stop.message}). The verdict on the sealed rows is complete without it.`,
       );
     }
+    if (report.unchecked.length > 0) {
+      console.log('');
+      printError(
+        offline
+          ? `NOT checked: ${report.unchecked.join(', ')}. The run that wrote this bundle found signed checkpoints of each and no ` +
+              'declaration of the object, so the bundle holds none of its records.'
+          : `NOT checked: ${report.unchecked.join(', ')}. The database holds signed checkpoints of each, and nothing this run ` +
+              'composed declares the object, so none of its rows was read. Its plugin was removed, its licence lapsed, or the ' +
+              'plugin is not in the `plugins` of the host config. Run the check where the stack declares it.',
+      );
+    }
     console.log('');
     const t = report.totals;
     if (report.ok) {
       printSuccess(
         `The sealed ledger verifies: ${t.unmodified} unmodified, ${t.late} late, ${t.redacted} redacted, ${t.expired} expired, ` +
           'every link and signature under a trusted key.',
+      );
+    } else if (!judgedFailed(report)) {
+      printWarning(
+        `Every sealed ledger this run checked verifies: ${t.unmodified} unmodified, ${t.late} late, ${t.redacted} redacted, ${t.expired} expired. ` +
+          'It did not check every one, so this is not a pass.',
       );
     } else {
       printError(
@@ -503,6 +536,17 @@ export default class AuditVerify extends Command {
       );
     }
   }
+}
+
+/** Whether anything the check judged failed: D9's exit 1. */
+function judgedFailed(report: AuditVerifyReport): boolean {
+  const { modified, missing, unsealed } = report.totals;
+  return report.faults.length > 0 || modified > 0 || missing > 0 || unsealed > 0;
+}
+
+/** The exit code of a report that is not `ok`: 1 when something judged failed, 2 when a ledger was only not checked. */
+function exitCodeOf(report: AuditVerifyReport): 1 | 2 {
+  return judgedFailed(report) ? 1 : 2;
 }
 
 /** An ISO-8601 date or date-time as an instant, or `null` when it is neither. */

@@ -785,6 +785,53 @@ describe('the archive is read or the check does not run', () => {
   });
 });
 
+describe('a ledger this boot does not register (#44794)', () => {
+  /** The database of {@link sealedLedger}, read by a boot whose registry holds other objects. */
+  const readBy = async (names: Array<{ name: string; fields?: unknown; lifecycle?: unknown }>, extra: { orgs?: string[]; from?: Date; to?: Date } = {}) => {
+    const s = await sealedLedger();
+    let bundle: AuditProofBundle | undefined;
+    const check = () => verifyAuditLedger({
+      engine: { ...s.engine, registry: { getAllObjects: () => names } },
+      crypto: s.crypto, now: () => s.clock.now, ...extra, onProofBundle: (b) => { bundle = b; },
+    });
+    return { s, check, bundleOf: () => JSON.parse(JSON.stringify(bundle)) as Record<string, unknown> };
+  };
+  const plain = { name: 'plain', fields: {} };
+
+  it('names the ledger its stored checkpoints name, and does not pass', async () => {
+    const { check } = await readBy([plain]);
+    expect(await check()).toMatchObject({ ok: false, sealed: true, objects: [], unchecked: ['ledger_probe'], faults: [], rows: [] });
+  });
+
+  it('names each such ledger once, wherever its name sorts, and still judges the ones it registers', async () => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    for (const sealed_object of ['zz_removed', 'aa_removed', 'zz_removed']) s.checkpoints().push({ ...stored, id: `cp_${s.checkpoints().length}`, sealed_object });
+    s.checkpoints().push({ ...stored, id: 'cp_nameless', sealed_object: null });
+    const report = await check();
+    expect(report).toMatchObject({ ok: false, objects: ['ledger_probe'], unchecked: ['aa_removed', 'zz_removed'], faults: [], rows: [] });
+    expect(report.totals.unmodified).toBe(5);
+  });
+
+  it('names it only where the run\'s organizations have a chain of it, whatever the window range', async () => {
+    expect((await (await readBy([plain], { orgs: ['org_b'] })).check()).unchecked).toEqual(['ledger_probe']);
+    expect(await (await readBy([plain], { orgs: ['org_none'] })).check()).toMatchObject({ ok: true, unchecked: [] });
+    expect((await (await readBy([plain], { from: new Date(DAY0 + 20 * H) })).check()).unchecked).toEqual(['ledger_probe']);
+  });
+
+  it('carries the names in the proof bundle, which does not pass offline either', async () => {
+    const { s, check, bundleOf } = await readBy([plain]);
+    await check();
+    const bundle = bundleOf();
+    const offline = (value: unknown) => verifyAuditProofBundle(value, { trustedKeys: [s.keyId], now: () => s.clock.now });
+    expect(await offline(bundle)).toMatchObject({ ok: false, sealed: true, unchecked: ['ledger_probe'] });
+    await expect(offline({ ...bundle, unchecked: [''] })).rejects.toThrow(/unchecked: a list of object names is required/);
+    // A bundle written before the key existed says nothing about it, and reads as it did.
+    const { unchecked: _unchecked, ...older } = bundle;
+    expect(await offline(older)).toMatchObject({ ok: true, unchecked: [] });
+  });
+});
+
 describe('the proof bundle: written by the live check (--out), judged offline (--bundle)', () => {
   type Bundle = { keys: Array<{ fingerprint: string; public_key: string }>; objects: Array<{ checkpoints: Array<Record<string, any>>; amendments: Array<Record<string, any>>; unsealed: unknown[] }> };
   const offline = (bundle: unknown, trustedKeys: string[], now?: number) =>

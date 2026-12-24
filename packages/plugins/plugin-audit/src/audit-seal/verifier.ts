@@ -175,7 +175,7 @@ export interface AuditUncoveredStop {
 }
 
 export interface AuditVerifyReport {
-  /** No chain fault, and no row `modified`, `missing` or `late` unsealed: exit 0 (D9). */
+  /** No chain fault, no row `modified`, `missing` or `late` unsealed, and no ledger {@link unchecked}: exit 0 (D9). */
   readonly ok: boolean;
   /** `false` when no object declares `seal` and no checkpoint is stored: there is nothing to check. */
   readonly sealed: boolean;
@@ -183,6 +183,13 @@ export interface AuditVerifyReport {
   readonly scope: { readonly orgs: readonly string[] | null; readonly from: string | null; readonly to: string | null };
   /** The sealed objects checked. */
   readonly objects: readonly string[];
+  /**
+   * The objects that stored checkpoints in scope name and that this engine does
+   * not register: the plugin that declares one is not composed, was removed, or
+   * its licence lapsed. Nothing of theirs was judged, so {@link ok} is `false`
+   * while one is listed: a check that skipped a ledger is not a pass.
+   */
+  readonly unchecked: readonly string[];
   /** Fingerprints of the signing keys records named: those the anchor vouched for, and those it did not. */
   readonly keys: { readonly trusted: readonly string[]; readonly untrusted: readonly string[] };
   readonly totals: AuditVerdictCounts;
@@ -252,6 +259,12 @@ export interface AuditProofBundle {
    */
   readonly keys: ReadonlyArray<{ readonly fingerprint: string; readonly public_key: string }>;
   readonly objects: readonly AuditProofBundleObject[];
+  /**
+   * The live run's {@link AuditVerifyReport.unchecked}, carried as its
+   * statement: this bundle holds none of their records. Absent from a bundle
+   * written before the live check reported them.
+   */
+  readonly unchecked?: readonly string[];
 }
 
 /** The engine surface the verifier reads: the registry, a driver per object, the archive datasource. */
@@ -380,15 +393,15 @@ export abstract class VerdictLedger {
     return this.trust.keys;
   }
 
-  protected report(objects: readonly string[]): AuditVerifyReport {
+  protected report(objects: readonly string[], unchecked: readonly string[]): AuditVerifyReport {
     const chains = [...this.chains.values()].sort((a, b) => (a.object === b.object ? cmp(a.chain, b.chain) : cmp(a.object, b.object)));
     const totals = zero();
     for (const chain of chains) for (const k of Object.keys(totals) as Array<keyof AuditVerdictCounts>) totals[k] += chain.counts[k];
     const trusted = [...this.keys].filter(([, key]) => key !== null).map(([id]) => id).sort();
     const untrusted = [...this.keys].filter(([, key]) => key === null).map(([id]) => id).sort();
     return {
-      ok: this.faults.length === 0 && totals.modified === 0 && totals.missing === 0 && totals.unsealed === 0,
-      sealed: objects.length > 0,
+      ok: this.faults.length === 0 && totals.modified === 0 && totals.missing === 0 && totals.unsealed === 0 && unchecked.length === 0,
+      sealed: objects.length > 0 || unchecked.length > 0,
       checked_at: iso(this.now),
       scope: {
         orgs: this.scope.orgs ? [...this.scope.orgs] : null,
@@ -396,6 +409,7 @@ export abstract class VerdictLedger {
         to: this.scope.to ? this.scope.to.toISOString() : null,
       },
       objects: [...objects],
+      unchecked: [...unchecked],
       keys: { trusted, untrusted },
       totals,
       chains,
@@ -543,7 +557,7 @@ class LedgerCheck extends VerdictLedger {
       await new ObjectCheck(this, object, amendmentsRegistered, bundle).run();
       if (bundle) bundled.push(bundle as AuditProofBundleObject);
     }
-    const report = this.report(sealed);
+    const report = this.report(sealed, await this.uncheckedLedgers(new Set(objects.map((o) => o.name))));
     this.options.onProofBundle?.({
       format: AUDIT_PROOF_BUNDLE_FORMAT,
       checked_at: report.checked_at,
@@ -553,6 +567,7 @@ class LedgerCheck extends VerdictLedger {
         .map(([fingerprint, { publicKey }]) => ({ fingerprint, public_key: publicKey }))
         .sort((a, b) => cmp(a.fingerprint, b.fingerprint)),
       objects: bundled,
+      unchecked: report.unchecked,
     });
     return report;
   }
@@ -602,13 +617,36 @@ class LedgerCheck extends VerdictLedger {
     return anchoredPublicKeyOf(this.options.engine, this.options.crypto, this.options.trust)(keyId);
   }
 
+  /**
+   * The objects that checkpoints of the run's chains name and `registered` does
+   * not hold. One read per name, each from the name after the last one found.
+   * The window range does not narrow it: links are checked whole, whatever it says.
+   */
+  private async uncheckedLedgers(registered: ReadonlySet<string>): Promise<string[]> {
+    const { orgs } = this.options;
+    const inScope: Row = orgs ? { chain_key: { $in: orgs.map((org) => chainKeyOf(org)) } } : {};
+    const unchecked: string[] = [];
+    // `$null: false` first: a store may order a row with no name ahead of every name.
+    for (let after: string | undefined; ;) {
+      const [next] = await this.firstCheckpoint({ ...inScope, sealed_object: after === undefined ? { $null: false } : { $gt: after } }, 'sealed_object');
+      if (!next) return unchecked;
+      after = String(next.sealed_object);
+      if (after !== '' && !registered.has(after)) unchecked.push(after);
+    }
+  }
+
   private async hasCheckpoints(object: string): Promise<boolean> {
+    return (await this.firstCheckpoint({ sealed_object: object }, 'id')).length > 0;
+  }
+
+  /** The first stored checkpoint `where` matches, in `field` order; none where nothing was ever sealed. */
+  private async firstCheckpoint(where: Row, field: string): Promise<Row[]> {
     const driver = this.options.engine.getDriverForObject(AUDIT_CHECKPOINT_OBJECT);
-    if (!driver) return false;
+    if (!driver) return [];
     try {
-      return (await driver.find(AUDIT_CHECKPOINT_OBJECT, { where: { sealed_object: object }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 })).length > 0;
+      return await driver.find(AUDIT_CHECKPOINT_OBJECT, { where, orderBy: [{ field, order: 'asc' }], limit: 1 });
     } catch (err) {
-      if (isMissingTableError(err, AUDIT_CHECKPOINT_OBJECT)) return false;
+      if (isMissingTableError(err, AUDIT_CHECKPOINT_OBJECT)) return [];
       throw err;
     }
   }

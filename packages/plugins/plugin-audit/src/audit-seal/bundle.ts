@@ -32,7 +32,8 @@ import {
  *
  * What the bundle cannot prove is what no checkpoint it carries lists: the
  * rows of a sealed window the live run found unheld are carried as its
- * statement, and read `late` and unsealed here as there; and, as for any hash
+ * statement, and read `late` and unsealed here as there, and so are the ledgers
+ * that run could not check (`unchecked`), which fail here as there; and, as for any hash
  * chain, a chain's newest checkpoints left out leave no gap behind them.
  */
 
@@ -104,6 +105,9 @@ function bundleOf(value: unknown): AuditProofBundle {
       refuse(`${at}.unsealed: a list of { chain, row } is required`);
     }
   }
+  if (value.unchecked !== undefined && (!Array.isArray(value.unchecked) || value.unchecked.some((name) => typeof name !== 'string' || name === ''))) {
+    refuse('unchecked: a list of object names is required');
+  }
   return value as unknown as AuditProofBundle;
 }
 
@@ -124,7 +128,7 @@ class BundleCheck extends VerdictLedger {
 
   async run(): Promise<AuditVerifyReport> {
     for (const object of this.bundle.objects) await new BundleObjectCheck(this, object).run();
-    return this.report(this.bundle.objects.map((o) => o.object));
+    return this.report(this.bundle.objects.map((o) => o.object), this.bundle.unchecked ?? []);
   }
 
   /** A key the caller trusts, whose public half the bundle carries and hashes to that fingerprint. */
