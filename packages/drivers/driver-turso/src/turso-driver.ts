@@ -4417,7 +4417,9 @@ export class TursoDriver extends SqlDriver {
    * other write of every process waits meanwhile. So it is for a caller that has
    * all its data at hand. It ends by itself after 5 s.
    *
-   * Nothing is sent, and nothing is locked, before the first statement.
+   * Nothing is locked before the first statement. Nothing is sent before it
+   * either, except by the first call of a process, which makes sure that the
+   * table of the record-number counters exists.
    */
   async beginShortTransaction(options?: ShortTransactionOptions): Promise<ShortTransaction> {
     if (!this.isRemote) {

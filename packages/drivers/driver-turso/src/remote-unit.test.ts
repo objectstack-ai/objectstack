@@ -281,6 +281,27 @@ describe('[#44244] nested parts of a short transaction', () => {
     expect(sent.slice(1)).toEqual(['RELEASE os_unit; ROLLBACK TO os_part_1; RELEASE os_part_1; COMMIT', '(close)']);
   });
 
+  it('a part that ends in the same tick as the one around it leaves the part around both open', async () => {
+    const { unit, handle, run, sent } = bench();
+    const wait = gate();
+    let inner!: Promise<unknown>;
+    await handle.transaction(async (p0) => {
+      await p0.transaction(async (p1) => {
+        inner = refusal(p1.transaction(async (p2) => { await run('i1', p2); await wait.promise; }));
+        await settle();
+        wait.open('ok');
+      });
+      await run('o1', p0);
+    });
+    expect(await inner).toMatchObject({ reason: 'ended', message: expect.stringContaining('could not be kept') });
+    await unit.commit(handle);
+    expect(sent.slice(1)).toEqual([
+      'RELEASE os_unit; RELEASE os_part_2; SAVEPOINT os_unit; o1',
+      'RELEASE os_unit; RELEASE os_part_1; COMMIT',
+      '(close)',
+    ]);
+  });
+
   it('COMMIT while one is open is refused, and the unit is rolled back', async () => {
     const { unit, handle, run, sent } = bench();
     const wait = gate();

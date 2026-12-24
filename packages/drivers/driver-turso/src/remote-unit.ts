@@ -324,13 +324,14 @@ export class RemoteUnit {
   }
 
   private closePart(part: Part, step: 'keep' | 'undo'): Promise<void> {
-    const wasOpen = part.open;
     // Its statements that still wait in the queue are refused; the one under way is waited for.
     part.open = false;
     return this.inTurn(false, () => {
-      if (!wasOpen) throw new RemoteUnitError('ended', 'The part around this one is over, so this one could not be kept.');
+      // Asked in its turn, not before: the part around it may have closed since, and took it along.
+      const depth = this.openParts.indexOf(part);
+      if (depth < 0) throw new RemoteUnitError('ended', 'The part around this one is over, so this one could not be kept.');
       // A part still open inside goes with it.
-      for (const inner of this.openParts.splice(this.openParts.indexOf(part))) inner.open = false;
+      for (const inner of this.openParts.splice(depth)) inner.open = false;
       const at = this.steps.findIndex(([kind, name]) => kind === 'open' && name === part.name);
       // Its opening has not been sent, so nothing was sent in it: the database never hears of it.
       if (at >= 0) this.steps.splice(at);
