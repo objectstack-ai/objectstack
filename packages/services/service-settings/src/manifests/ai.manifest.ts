@@ -291,9 +291,9 @@ const manifest = {
         'changed. An agent or a request with its own temperature keeps it. Some models ignore ' +
         'this setting, mainly those that reason before they answer.' },
     // No `default` on these two: unset means the AI runtime's own limits stay,
-    // and those are no one number. A default here would show a limit nothing
-    // applies, and saving that same number would be no change at all. The
-    // runtime uses a value only when its `source` is not `default`.
+    // and those are no one number. A default here would show an administrator
+    // a limit nothing applies. The runtime uses a value only when its `source`
+    // is not `default`.
     { type: 'number', key: 'max_tokens', label: 'Max output tokens',
       required: false, min: 1, max: 1048576,
       description:
