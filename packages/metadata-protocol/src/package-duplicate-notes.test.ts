@@ -1,18 +1,19 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#43598, #43631, #43947] What a duplicate changes in a copied item, and what
+ * [#43598, #43631, #43947, #44525] What a duplicate changes in a copied item, and what
  * the answer says of it. The judges are pinned on their own, then through
  * `duplicatePackage` with the save door stubbed, so what is asserted there is
  * the body each item is saved with and the answer the caller reads. The real
  * save door over a real store is `package-duplicate-public-form.dogfood.test.ts`,
- * `package-duplicate-webhook.dogfood.test.ts` and `package-duplicate-flow.dogfood.test.ts`.
+ * `package-duplicate-webhook.dogfood.test.ts`, `package-duplicate-flow.dogfood.test.ts`
+ * and `package-duplicate-job.dogfood.test.ts`.
  */
 import { describe, expect, it, vi } from 'vitest';
 // The source under test loads this on first use; loaded here, no case's time limit pays for it.
 import '@objectstack/lint';
 import { DuplicatePackageResponseSchema } from '@objectstack/spec/api';
-import { copiedAppNaming, switchedOffFlow, switchedOffWebhook, withoutPublicLink } from './package-duplicate-notes.js';
+import { copiedAppNaming, switchedOffFlow, switchedOffJob, switchedOffWebhook, withoutPublicLink } from './package-duplicate-notes.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 const SOURCE = 'com.example.desk';
@@ -41,6 +42,10 @@ const flow = (name: string, type: string, start: Record<string, unknown>, more: 
 const ON_RECORD = { objectName: 'desk_ticket', triggerType: 'record-after-create' };
 const EVERY_HOUR = { schedule: { type: 'cron', expression: '0 * * * *' } };
 const ON_A_DATE = { timeRelative: { object: 'desk_ticket', dateField: 'due', offsetDays: [0] } };
+
+const job = (name: string, more: Record<string, unknown> = {}) => ({
+    name, label: `Job ${name}`, schedule: { type: 'interval', intervalMs: 60_000 }, pull: { mapping: 'desk_pull' }, ...more,
+});
 
 type Stored = readonly [type: string, name: string, body: unknown];
 
@@ -177,6 +182,35 @@ describe('switchedOffFlow', () => {
     });
 });
 
+describe('switchedOffJob', () => {
+    it.each([
+        ['that says it is on', { enabled: true }],
+        ['that says nothing, which is on', {}],
+        ['whatever it runs', { pull: undefined, body: { language: 'js', source: 'return 1;' } }],
+    ])('switches a job off %s, and changes nothing else', (_state, more) => {
+        const body = job('desk_sync', more);
+        const before = structuredClone(body);
+        const out = switchedOffJob({ type: 'job', name: 'desk2_sync', body });
+        expect(out?.body).toEqual({ ...body, enabled: false });
+        expect(out?.note).toEqual({ type: 'job', name: 'desk2_sync', label: 'Job desk_sync', code: 'job_switched_off' });
+        expect(body, 'the body handed in is left as it was').toEqual(before);
+    });
+
+    it('knows a stored plural type, and leaves out a label the job has not', () => {
+        const { label: _label, ...body } = job('desk_sync');
+        expect(switchedOffJob({ type: 'jobs', name: 'desk2_sync', body })).toEqual({
+            body: { ...body, enabled: false },
+            note: { type: 'jobs', name: 'desk2_sync', code: 'job_switched_off' },
+        });
+    });
+
+    it('has nothing to say of a job that is off already, of another type, or of a body that is no record', () => {
+        expect(switchedOffJob({ type: 'job', name: 'desk2_sync', body: job('desk_sync', { enabled: false }) })).toBeUndefined();
+        expect(switchedOffJob({ type: 'report', name: 'desk2_sync', body: job('desk_sync') })).toBeUndefined();
+        for (const body of [null, 'text', [], undefined]) expect(switchedOffJob({ type: 'job', name: 'desk2_sync', body })).toBeUndefined();
+    });
+});
+
 describe('copiedAppNaming', () => {
     const copyName = (_type: string, name: string) => name.replace(/^desk_/, 'desk2_');
     const naming = (rows: Array<{ type: string; name: string }>, targetName: string | undefined = NAME) =>
@@ -298,6 +332,28 @@ describe('duplicatePackage of a package with flows', () => {
     it('notes nothing of a flow the save door refuses: it is in `failed[]` alone', async () => {
         const { answer } = await duplicate([OBJECT, ['flow', NOTIFY.name, NOTIFY]], { refuse: 'desk2_notify' });
         expect(answer.failed).toEqual([{ type: 'flow', name: 'desk_notify', error: 'refused by the save door' }]);
+        expect(answer).not.toHaveProperty('notes');
+    });
+});
+
+describe('duplicatePackage of a package with jobs', () => {
+    const SYNC = job('desk_sync');
+    const OFF = job('desk_quiet', { enabled: false });
+    const ITEMS: Stored[] = [OBJECT, ['job', SYNC.name, SYNC], ['job', OFF.name, OFF]];
+
+    it('copies every job switched off, and notes the one that was on', async () => {
+        const { answer, saved } = await duplicate(ITEMS);
+        expect(answer).toMatchObject({ success: true, copiedCount: 3, failedCount: 0 });
+        expect(answer.notes).toEqual([{ type: 'job', name: 'desk2_sync', label: 'Job desk_sync', code: 'job_switched_off' }]);
+        expect(saved.get('job/desk2_sync')).toMatchObject({ name: 'desk2_sync', schedule: SYNC.schedule, enabled: false });
+        expect(saved.get('job/desk2_quiet').enabled).toBe(false);
+        for (const note of answer.notes ?? []) expect(answer.copied).toContainEqual({ type: note.type, name: note.name });
+        expect(DuplicatePackageResponseSchema.parse(answer)).toEqual(answer);
+    });
+
+    it('notes nothing of a job the save door refuses: it is in `failed[]` alone', async () => {
+        const { answer } = await duplicate(ITEMS, { refuse: 'desk2_sync' });
+        expect(answer.failed).toEqual([{ type: 'job', name: 'desk_sync', error: 'refused by the save door' }]);
         expect(answer).not.toHaveProperty('notes');
     });
 });

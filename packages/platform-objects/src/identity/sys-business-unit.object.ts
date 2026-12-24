@@ -288,7 +288,7 @@ export const SysBusinessUnit = ObjectSchema.create({
       label: 'Active',
       required: false,
       defaultValue: true,
-      description: 'Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members.',
+      description: 'Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members. People assigned to a position in this unit keep the permissions of that position: to end those, set Valid Until on the assignment or remove it.',
       group: 'Lifecycle',
     }),
 

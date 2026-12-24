@@ -377,6 +377,7 @@
     "ui/DashboardWidget:dataset",
     "ui/DashboardWidget:description",
     "ui/DashboardWidget:dimensions",
+    "ui/DashboardWidget:emptyState",
     "ui/DashboardWidget:filter",
     "ui/DashboardWidget:filterBindings",
     "ui/DashboardWidget:id",
