@@ -313,12 +313,12 @@ describe('the place a pass keeps', () => {
   };
 
   it.each(['stored', 'declared'] as const)('%s: says each group once it is settled, and the end of each page', async (kind) => {
-    // 400 people on a record: a group is 25 records.
-    const w = world(won(60), userIds(400));
+    // 400 people on a record: a group is 25 records, and the last one is alone.
+    const w = world(won(26), userIds(400));
     const { said, place } = placeAt();
     await (kind === 'stored' ? w.stored(rule(), { place }) : w.declared('grant', rule(), { place }));
-    expect(said).toEqual([recordId(24), recordId(49), recordId(59)]);
-    expect(w.grants.size).toBe(60 * 400);
+    expect(said).toEqual([recordId(24), recordId(25)]);
+    expect(w.grants.size).toBe(26 * 400);
   });
 
   it.each(['stored', 'declared'] as const)('%s: writes only after its place, and withdraws before it too', async (kind) => {
@@ -331,8 +331,8 @@ describe('the place a pass keeps', () => {
   });
 
   it('says nothing past a group whose grants could not be written', async () => {
-    const w = world(won(60), userIds(400));
-    w.hooks.beforeGrant = (record) => { if (record === recordId(30)) throw new Error('refused by the database'); };
+    const w = world(won(26), userIds(400));
+    w.hooks.beforeGrant = (record) => { if (record === recordId(25)) throw new Error('refused by the database'); };
     const { said, place } = placeAt();
     await expect(w.stored(rule(), { place })).rejects.toThrow('refused by the database');
     expect(said).toEqual([recordId(24)]);
@@ -340,12 +340,12 @@ describe('the place a pass keeps', () => {
 
   it('stands still from the first organization that failed, while the others are settled to the end', async () => {
     const other = 'org_2';
-    const records = won(60).map((row, i) => (i % 2 ? { ...row, organization_id: other } : row));
+    const records = won(27).map((row, i) => (i % 2 ? { ...row, organization_id: other } : row));
     const w = world(records, userIds(400));
-    w.hooks.beforeGrant = (record) => { if (record === recordId(31)) throw new Error('refused by the database'); };
+    w.hooks.beforeGrant = (record) => { if (record === recordId(1)) throw new Error('refused by the database'); };
     const { said, place } = placeAt();
     await expect(w.declared('grant', rule(), { place }, [rule(), rule({ organization_id: other })])).rejects.toThrow('refused by the database');
-    expect(said).toEqual([recordId(24)]);
-    expect(w.held().filter((g) => g.startsWith(recordId(58)))).toHaveLength(400);
+    expect(said).toEqual([]);
+    expect(w.held().filter((g) => g.startsWith(recordId(26)))).toHaveLength(400);
   });
 });
