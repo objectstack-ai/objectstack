@@ -875,3 +875,16 @@ function RoutedRecordLink({
     </Link>
   );
 }
+
+/**
+ * {@link RoutedRecordLink} where a router sits above, the bare children where
+ * none does: the record a flow's `object-form` step saved (`FlowRunner`,
+ * objectstack#44756). The router is asked here, in a component drawn only once
+ * there is a record to link, so a dialog that never links one never asks it.
+ */
+export function RecordLinkWhereRouted(props: React.ComponentProps<typeof RoutedRecordLink>) {
+  // Rules-of-hooks safe: whether a router sits above is a fact about the mount,
+  // and cannot change under it.
+  const routed = useInRouterContext();
+  return routed ? <RoutedRecordLink {...props} /> : <>{props.children}</>;
+}

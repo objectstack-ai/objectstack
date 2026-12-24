@@ -104,9 +104,9 @@ Each node performs a specific action in the flow.
 | `end` | Flow termination — `config.outcome` says how: `completed` (default) or `refused` with an interpolated `message` ([below](#end-node-outcome)) |
 | `decision` | Conditional branching (if/else) |
 | `assignment` | Set variable values |
-| `loop` | Structured iteration **container** — runs a body region once per item (ADR-0031) |
-| `parallel` | Structured **parallel block** — runs N branch regions concurrently, implicit join (ADR-0031) |
-| `try_catch` | Structured **try/catch/retry** error handling (ADR-0031) |
+| `loop` | Structured iteration **container** — runs a body region once per item |
+| `parallel` | Structured **parallel block** — runs N branch regions concurrently, implicit join |
+| `try_catch` | Structured **try/catch/retry** error handling |
 | `create_record` | Create a new record |
 | `update_record` | Update existing records |
 | `delete_record` | Delete records |
@@ -117,10 +117,10 @@ Each node performs a specific action in the flow.
 | `screen` | Display a user form/screen (durable pause) |
 | `wait` | Pause for a timer or named signal (durable pause; timers auto-resume) |
 | `subflow` | Invoke another flow — a pause inside the child suspends both runs as a linked chain. The child's `requiredPermissions` are checked against the user the run acts for before it starts |
-| `map` | Sequential multi-instance — run a per-item subflow for each element, one at a time (each may pause); batch approval (ADR-0039). The per-item flow's `requiredPermissions` are checked against the user the run acts for before an item starts |
+| `map` | Sequential multi-instance — run a per-item subflow for each element, one at a time (each may pause); batch approval. The per-item flow's `requiredPermissions` are checked against the user the run acts for before an item starts |
 | `connector_action` | Execute an external connector action |
 
-`connector_action` dispatches against the runtime **connector registry**, which connector plugins populate. The three **generic executors** — `rest`, `openapi`, and `mcp` — double as provider factories: with them in your app's `plugins:`, a declarative `connectors:` entry that names a `provider` is materialized into a live, dispatchable connector at boot with no plugin code (ADR-0097). Scaffolded projects (`npm create objectstack`) ship all three executors by default — paired with the `automation` capability that performs the materialization — and the showcase wires them too. Brand connectors (Slack, …) are installed separately. One security note: a declarative `mcp` instance using a **stdio** transport spawns a local process from metadata and is therefore denied by default — the host opts in with `new ConnectorMcpPlugin({ declarativeStdio: ['<trusted-command>'] })`; `http` transports need no opt-in. [Connectors](/docs/automation/connectors) is the full authoring guide — provider config contracts, `credentialRef` auth, and failure modes.
+`connector_action` dispatches against the runtime **connector registry**, which connector plugins populate. The three **generic executors** — `rest`, `openapi`, and `mcp` — double as provider factories: with them in your app's `plugins:`, a declarative `connectors:` entry that names a `provider` is materialized into a live, dispatchable connector at boot with no plugin code. Scaffolded projects (`npm create objectstack`) ship all three executors by default — paired with the `automation` capability that performs the materialization — and the showcase wires them too. Brand connectors (Slack, …) are installed separately. One security note: a declarative `mcp` instance using a **stdio** transport spawns a local process from metadata and is therefore denied by default — the host opts in with `new ConnectorMcpPlugin({ declarativeStdio: ['<trusted-command>'] })`; `http` transports need no opt-in. [Connectors](/docs/automation/connectors) is the full authoring guide — provider config contracts, `credentialRef` auth, and failure modes.
 
 ### Node Structure
 
@@ -137,14 +137,14 @@ Each node performs a specific action in the flow.
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `id` | `string` | ✅ | Unique node identifier — unique across the **whole flow**: the top-level `nodes[]` and every region body (`loop.body`, `parallel.branches[]`, `try_catch.try` / `.catch`, at any depth) share one id space, and `FlowSchema` refuses a reused id at parse (`Duplicate node id …`, naming both locations) |
-| `type` | `string` | ✅ | Node type — a built-in id from the table above **or** a plugin-registered one. Per ADR-0018 the spec does not gate this with a closed enum; it is checked against the live action registry once that registry is complete — plugins contribute node types while they start, so flows registered during boot are checked in one pass when the vocabulary closes (all plugins started), and anything registered after that (Studio publish, dev reload) is checked immediately. Unknown types warn, never reject; executing one fails with `NO_EXECUTOR` |
+| `type` | `string` | ✅ | Node type — a built-in id from the table above **or** a plugin-registered one. The spec does not gate this with a closed enum; it is checked against the live action registry once that registry is complete — plugins contribute node types while they start, so flows registered during boot are checked in one pass when the vocabulary closes (all plugins started), and anything registered after that (Studio publish, dev reload) is checked immediately. Unknown types warn, never reject; executing one fails with `NO_EXECUTOR` |
 | `label` | `string` | ✅ | Display label |
 | `config` | `object` | optional | Type-specific configuration — its node type owns its shape. On every built-in node type with an executor contract, a key that contract does not declare is refused at the flow parse, at the key's path; on a plugin node type, a key the published `configSchema` does not declare is rejected at `registerFlow()`. An `approval` node's config is judged whole against its declared contract at the flow parse, and the built-in executors `parse()` the value against their Zod contract before running |
 | `connectorConfig` | `object` | ✅ on `connector_action` | `{ connectorId, actionId, input }` — the only input a `connector_action` node's executor reads. `FlowSchema` refuses a `connector_action` node without it, and one whose `connectorId` or `actionId` is blank (empty or whitespace only), at any depth including a region body. `connectorId` is the registered connector's `name`, `actionId` one of the action keys it declares; `input` is optional. The same three keys written under the node's `config` are refused (since 18), each naming its `connectorConfig` key |
 | `position` | `{ x, y }` | optional | Visual position on canvas |
 | `timeoutMs` | `number` | optional | Per-node execution timeout |
 | `inputSchema` | `object` | optional | Declared input parameter types, for Studio form generation and runtime validation |
-| `waitEventConfig` | `object` | ✅ on `wait` | `wait`-node event descriptor (`eventType`, `timerDuration`, `signalName`). `FlowSchema` refuses a `wait` node without it; `eventType` has no default, and `eventType: 'timer'` requires a non-blank `timerDuration`. `timeoutMs` / `onTimeout` were removed in 17 (#4158) — `wait` has no timeout; `timerDuration` is a string, and a quoted bare number (`'60000'`) is read as milliseconds. Event keys written under the node's `config` instead (`eventType`, `timerDuration` or `duration`, `signalName` or `signal`, `timeoutMs`) are refused (since 18), each naming its `waitEventConfig` key |
+| `waitEventConfig` | `object` | ✅ on `wait` | `wait`-node event descriptor (`eventType`, `timerDuration`, `signalName`). `FlowSchema` refuses a `wait` node without it; `eventType` has no default, and `eventType: 'timer'` requires a non-blank `timerDuration`. `timeoutMs` / `onTimeout` were removed in 17 — `wait` has no timeout; `timerDuration` is a string, and a quoted bare number (`'60000'`) is read as milliseconds. Event keys written under the node's `config` instead (`eventType`, `timerDuration` or `duration`, `signalName` or `signal`, `timeoutMs`) are refused (since 18), each naming its `waitEventConfig` key |
 | `boundaryConfig` | `object` | ✅ on `boundary_event` | BPMN boundary-event descriptor (interop). `FlowSchema` refuses a `boundary_event` node without it |
 
 <Callout type="info">
@@ -256,18 +256,17 @@ those two validators accept.
 
 That includes the two shapes the persistence contract alone would accept but no
 engine can run — an `ast`-only envelope (the CEL engine evaluates `source`) and
-a whitespace-only `source` — refused at authoring since [#15430]. What remains
+a whitespace-only `source` — refused at authoring. What remains
 for run time is an envelope that parses but cannot evaluate on the live values
 (an absent variable, say): it fails the run with its source attached, and
 nothing is assigned or written in its place.
 
-[#15430]: https://github.com/objectstack-ai/objectstack/issues/15430
 
 </Callout>
 
 <Callout type="warn" title="The `{…}` template dialect is retired from value slots">
 
-A value slot no longer reads `{token}` interpolation ([#19939]): a string there
+A value slot no longer reads `{token}` interpolation: a string there
 is the literal text it spells, so one carrying a `{…}` token — `'{record.owner}'`,
 `'Hello {name}'`, `'{round(x * 100) / 100}'`, at any depth of an array or object
 value, in all three `assignment` shapes — is **refused** at `objectstack
@@ -449,9 +448,12 @@ notification:
   hole beside other text is not caught: with `low-stock-{{ record.sku }}`, every
   record without a `sku` shares the key `low-stock-`. Use a value every record
   has, such as `record.id`.
-- **In a flow that runs before the save.** On PostgreSQL, two saves that overlap
-  with one new key can fail one of the two saves, which then has to be saved
-  again. A flow that runs after the save is not affected.
+- **In a flow that runs before the save.** Two saves that overlap with one
+  new key are both stored: one sends, the other skips. Do not let another branch
+  of such a flow write records at the same moment as this step, for example in a
+  `parallel` block. On PostgreSQL, when the step finds its key just taken, that
+  write can fail, or be undone without an error. Put it before or after the step.
+  A flow that runs after the save is not affected.
 
 **A `notify` node mails a person who is not a user through an email field.**
 An applicant who came in through a public form has no account, so no user id
@@ -555,17 +557,15 @@ does evaluate:
 - a legacy `assignment` shape: move the node's assignments into the
   `assignments` map, where the envelope evaluates.
 
-[#19939]: https://github.com/objectstack-ai/objectstack/issues/19939
 
 </Callout>
 
 ### Text slots read double-brace holes
 
 A flow's **text** slots — a `notify` node's `title`, `message`, `dedupKey` and `actionUrl`
-(the link, since [#19939](https://github.com/objectstack-ai/objectstack/issues/19939)), an `http` node's `url` and each of its `headers` values
-(since the same card), a `screen` node's `title` and `description`, and a
-refusing `end` node's `message` — render through the formula template engine
-([#22110], ADR-0032 §3): each
+(the link), an `http` node's `url` and each of its `headers` values,
+a `screen` node's `title` and `description`, and a
+refusing `end` node's `message` — render through the formula template engine: each
 `{{ }}` hole is a **variable path** with an optional **formatter**, and every
 other character is literal.
 
@@ -615,7 +615,6 @@ check.
 | `'Due {TODAY() + 7}'` | compute its ISO text into a variable with an `assignment` node's CEL value envelope (`assignments: { due: { dialect: 'cel', source: 'isoDate(daysFromNow(7))' } }`), then `'Due {{ due }}'` |
 | `'By {$User.Id}'` | compute the run user's id into a variable with an `assignment` node's CEL value envelope (`assignments: { by: { dialect: 'cel', source: 'current_user.id' } }`), then `'By {{ by }}'` — guarded as `current_user != null ? current_user.id : null` in a flow that can run without a user |
 
-[#22110]: https://github.com/objectstack-ai/objectstack/issues/22110
 
 ### Text a record keeps — a field value marked as text
 
@@ -802,7 +801,7 @@ nothing registered fails the step loudly rather than passing silently.
 <Callout type="warn" title="The other dispatch forms were retired in spec 17">
 
 `config.actionType`, `config.template`, `config.recipients`, `config.variables`
-and inline `config.script` were removed in `@objectstack/spec` 17 ([#4343]).
+and inline `config.script` were removed in `@objectstack/spec` 17.
 None of them ran: the `'email'` / `'slack'` action types were **logger-backed
 stubs** that recorded the intent, reported success and delivered nothing under
 any configuration, and an inline JS body was recognized but never executed (the
@@ -822,7 +821,6 @@ Run `os migrate meta --from 16` to list the mechanical edits for existing flow
 sources; apply them by hand. Authoring one of these keys in TypeScript is now a
 compile error carrying the same prescription.
 
-[#4343]: https://github.com/objectstack-ai/objectstack/issues/4343
 
 </Callout>
 
@@ -1026,7 +1024,7 @@ again.
   lookup target.
 - **A non-string `inlineHelpText` or `reference`.**
 - **A `lookup` field with no `reference`.** A picker with no target object
-  resolves nothing, which is ADR-0078's own example of silently-inert
+  resolves nothing and is silently inert
   metadata, so `reference` is **required** when `type` is `lookup` — as it is
   on an object field. The refusal names the key and shows the spelling.
   ⚠️ This is a **narrowing**: a stored flow declaring a bare `lookup` screen
@@ -1200,12 +1198,12 @@ An `end` node with no `config` parses exactly as before.
 <Callout type="warn" title="Declared first — the engine and runner halves follow">
 This page states the contract (`@objectstack/spec`). The engine half —
 `service-automation` stamping `refused` and persisting the rendered message at
-the `end` node (#15788) — and the runner half — the console `FlowRunner`
-rendering Close-only (objectui#7707) — land separately. Until both do, a
+the `end` node — and the runner half — the console `FlowRunner`
+rendering Close-only — land separately. Until both do, a
 `refused` end parses and registers but the run still ends as `completed`.
 </Callout>
 
-## Structured control flow (ADR-0031)
+## Structured control flow [#structured-control-flow-adr-0031]
 
 `loop`, `parallel`, and `try_catch` are **structured control-flow constructs** —
 the native, AI-authored model for iteration, concurrency, and error handling.
@@ -1429,7 +1427,7 @@ the child's call is durable or nothing retries it.
 > protocol as the **interop** representation and map onto these constructs on
 > import/export — they are not the native authoring model.
 
-## Durable pause & resume (ADR-0019)
+## Durable pause & resume [#durable-pause--resume-adr-0019]
 
 Some nodes don't finish in one pass — they **suspend** the run and wait for
 the outside world. The engine snapshots the run (variables, step log, position)
@@ -1638,7 +1636,7 @@ submission still lands.
 
 The refusal also names each finding on its own, in `error.details.fields`: one
 `{ field, code, message }` entry per finding, with the field's `name`
-and an ADR-0114 field code (`required`, `invalid_type`, `invalid_value`,
+and a field code (`required`, `invalid_type`, `invalid_value`,
 `min_value`, `max_value`, `unknown_field`), the same entries a
 `VALIDATION_FAILED` carries. One field can carry more than one entry: a value
 above a field's `max` but below its larger `min`, for instance, breaks both
@@ -1906,8 +1904,7 @@ This is the **aggregating-node** pattern (Camunda multi-instance / Step Function
 `Map`): the run keeps a single program counter and pauses once, so it needs no
 concurrent-token machinery. Durable pause **inside** a hand-drawn `parallel`
 branch or `loop` iteration — where two unrelated positions pause independently —
-is a separate, larger capability ([ADR-0039](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0039-token-scope-tree-execution.md)
-Track B); the aggregating node covers the common parallel/batch-approval demand
+is a separate, larger capability; the aggregating node covers the common parallel/batch-approval demand
 without it. Worked example: `showcase_invoice_signoff` in the showcase app.
 
 **Two pausing steps on concurrent branches are refused.** A node's out-edges
@@ -2123,9 +2120,8 @@ map's run is refused, **503** `STORE_UNAVAILABLE` or one of the **409** answers,
 nothing changes, and the same resume can be sent again.
 
 v1 is sequential and
-fail-fast (the first item whose subflow fails fails the map). Concurrent fan-out (all items at once) is the
-larger [ADR-0039](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0039-token-scope-tree-execution.md)
-Track B work. Worked example: `showcase_release_signoff` → `showcase_one_task_signoff`.
+fail-fast (the first item whose subflow fails fails the map). Concurrent fan-out (all items at once) is not
+supported yet. Worked example: `showcase_release_signoff` → `showcase_one_task_signoff`.
 
 ### Nested pause — pausing inside a subflow
 
@@ -2175,8 +2171,7 @@ paused at is still checked: its required fields are sent, and are not taken eith
 
 **Who the parent continues as.** A parent woken by its child keeps the identity it
 paused with, except after a step an OAuth-delegated agent took for a user (an
-approval decided, or a recall or a resubmit asked for, through the agent;
-ADR-0090 D10). When the segment that step started ends the child (or a `map`
+approval decided, or a recall or a resubmit asked for, through the agent). When the segment that step started ends the child (or a `map`
 item), the parent's next steps run as that same delegation: the agent's
 consented scope intersected with that user's own permissions, and so up the
 chain to every waiting ancestor. The parent is bounded whenever the child's
@@ -2223,8 +2218,7 @@ on the child's behalf, and the parent's own downstream node throws. There the
 bubble — not a resume the caller issued — is exactly what moves the parent,
 and it is the parent, not the child, that lands on the engine's `'stranded'`
 exit, terminal. The child's own resume genuinely succeeded, so its resumer
-(an approvals decision door, a wait timer) is told the resume succeeded; as
-of #15556 an approval `decide()` also reports the stranded parent on
+(an approvals decision door, a wait timer) is told the resume succeeded; an approval `decide()` also reports the stranded parent on
 `resumeFailure` (`{ code: 'RESUME_FAILED', runId: '<parent>', status:
 'stranded', repairable: true }`). Repair it the same way: the same
 `restore-suspension` verb (`restoreConsumedSuspension` underneath), issued on
@@ -2510,7 +2504,7 @@ Edges connect nodes and define the execution path:
 | `id` | `string` | ✅ | Unique edge identifier |
 | `source` | `string` | ✅ | Source node ID |
 | `target` | `string` | ✅ | Target node ID |
-| `type` | `enum` | optional | `'default'` (success), `'fault'` (error), `'conditional'` (expression-guarded), or `'back'` (declared back-edge, ADR-0044); defaults to `'default'` |
+| `type` | `enum` | optional | `'default'` (success), `'fault'` (error), `'conditional'` (expression-guarded), or `'back'` (declared back-edge); defaults to `'default'` |
 | `condition` | `string` | optional | Boolean CEL predicate for branching (a bare string is stored as `{ dialect: 'cel', source }`); on a record-triggered flow a nullable field needs its `!= null` guard — see [Expressions in flows](#expressions-in-flows) |
 | `label` | `string` | optional | Label displayed on the connector — cosmetic only. It does **not** select a path except on a branching node (`decision` / `approval`), which picks its out-edge by label. |
 | `isDefault` | `boolean` | optional | BPMN default flow — the **"otherwise" branch**. Traversed only when no sibling `condition` on the same source node matched; never part of the unconditional parallel fan-out. Mutually exclusive with `condition`, at most one per node |
@@ -2518,7 +2512,7 @@ Edges connect nodes and define the execution path:
 ### Branching — pick one mechanism per node
 
 A node has exactly two ways to split its path, and mixing them is what makes a
-guard stop guarding (#4414).
+guard stop guarding.
 
 **Branch on the edges** (BPMN gateway — the default choice):
 
@@ -2574,7 +2568,7 @@ shape in which more than one branch can run for one record.
 
 <Callout type="info">
 **Upgrading a flow written before protocol 18.** An edge-branched decision used
-to take every out-edge whose condition held. The ADR-0087 conversion
+to take every out-edge whose condition held. The conversion
 `flow-decision-mode-inclusive-explicit` writes `mode: 'inclusive'` onto every
 decision with two or more conditioned out-edges and no `mode` when the chain is
 replayed, so the migrated flow runs exactly as before; delete the key where the
@@ -2616,7 +2610,7 @@ reports the branch `default`, claimed by an out-edge labelled `'default'` or by
 the `isDefault` edge. A branch label that no out-edge carries cannot route: the
 engine logs a warning and falls back to considering every out-edge. That
 fallback used to be silent, and a decision declaring `'Yes — already converted'`
-against an out-edge labelled `'Yes'` is how #4414 shipped. `os validate` reports
+against an out-edge labelled `'Yes'` shipped that way. `os validate` reports
 the shape as `flow-branch-label-unmatched` at build time, along with
 `flow-decision-unconditional-branch` (a guarded decision with an unconditional
 sibling), `flow-default-edge-with-condition`, `flow-multiple-default-edges`,
@@ -2633,7 +2627,7 @@ redundant but not wrong: the node picks a branch, and then that branch's edge
 re-decides with the same predicate. The Studio flow designer emits exactly this
 (it copies each branch's expression and label onto the edge it wires), and it
 routes correctly because the two are kept in sync by construction. Hand-written
-metadata has no such guarantee, which is the whole of #4414: when the two
+metadata has no such guarantee: when the two
 disagree, the node's branch wins the narrowing and the edge's predicate decides
 what actually runs. If you are writing the flow by hand, pick one.
 </Callout>
@@ -2665,7 +2659,7 @@ The handler reads what went wrong from two variables:
 | Variable | Scope | Use |
 | :--- | :--- | :--- |
 | `{<nodeId>.error}` | the failing node | `{charge_card.error}` — addressable by name, so one handler shared by several fault edges can tell which node it is handling |
-| `{$error}` | run-wide | `{$error.nodeId}` / `{$error.message}` — the most recent failure only. `{$error.code}` is also present when the failing node's own result carried a platform-classified error code (e.g. `create_record`'s `DUPLICATE_RECORD`, ADR-0112) — absent otherwise, so a handler branching on it should treat "unset" as "no classified code", not as "nothing failed" |
+| `{$error}` | run-wide | `{$error.nodeId}` / `{$error.message}` — the most recent failure only. `{$error.code}` is also present when the failing node's own result carried a platform-classified error code (e.g. `create_record`'s `DUPLICATE_RECORD`) — absent otherwise, so a handler branching on it should treat "unset" as "no classified code", not as "nothing failed" |
 
 A run that takes a fault branch and completes reports **success**, but the
 failed step stays in the run trace with `status: 'failure'` and its message —
@@ -2932,7 +2926,7 @@ The retry knobs are the converged `RetryPolicySchema` contract — one declarati
 shared by exactly **three** surfaces: this block, `job.retryPolicy` and a
 `try_catch` node's `retry`. A spelling learned on any one of those three is
 correct on the other two. An ETL pipeline's `retry` was a fourth until 17.0.0
-retired the whole ETL layer (#6414); there is no longer a pipeline to author it
+retired the whole ETL layer; there is no longer a pipeline to author it
 on, and every removed `ETL*` name fails at `tsc`.
 
 <Callout type="warn">
@@ -2987,8 +2981,7 @@ is fine and simply ignored.
   Before ObjectStack 17 the count depended on how the flow reached the engine:
   a flow parsed by `FlowSchema` retried `0` times when the count was unstated,
   while a hand-built definition passed straight to the engine retried `3` — the
-  schema and the engine each carried a default and they disagreed
-  ([#4247](https://github.com/objectstack-ai/objectstack/issues/4247)). The
+  schema and the engine each carried a default and they disagreed. The
   engine's copy is gone; the schema is the only source, and the case that was
   ambiguous is now rejected instead of guessed.
 </Callout>
@@ -2997,7 +2990,7 @@ is fine and simply ignored.
 
 `strategy: 'retry'` governs **one synchronous dispatch**. When a run parks on a
 node that pauses durably — `approval`, `screen`, `wait`
-([ADR-0019](#durable-pause--resume-adr-0019)) — the pause **ends the
+([Durable pause & resume](#durable-pause--resume-adr-0019)) — the pause **ends the
 retry-governed segment**. The continuation that resumes later, possibly days
 later and in a different process, is a new segment outside it: whatever fails
 after the resume gets exactly **one** attempt.
@@ -3136,7 +3129,7 @@ Modified`. It is the verdict of the engine in the process that answered.
 `POST /api/v1/automation/_record-starts` answers, before anything is written,
 which flows a proposed update of one record would start. The console's stage
 confirms read it: the list cell's state-machine confirm and the record page's
-stage confirm name those flows under their sentence (objectstack#35928).
+stage confirm name those flows under their sentence.
 
 ```json
 // request
@@ -3191,7 +3184,7 @@ placeholder such as `{today}` among them, which the query engine resolves.
 | Start-node `condition` | **CEL** (bare, no braces) | `record.amount != null && record.amount > 500` | `record.*`, `previous.*`, bare field names, `vars.*`, `current_user` |
 | Edge `condition` | **CEL** (bare, no braces) | `record.status == 'open'` | same as above |
 | Decision-node `conditions[].expression` | **CEL** (bare, no braces) | `order_amount > 10000` | flow variables by name, `vars.*` and `current_user` |
-| Field values and assignment values, as a **literal** | none — written as it is | `'open'`, `42`, `true`, `['a', 'b']` | — (a `{…}` template token is refused here since [#19939](https://github.com/objectstack-ai/objectstack/issues/19939), `{$User.*}` and the date macros `{NOW()}` / `{TODAY() ± N}` included: a date is `isoDate(today())` / `isoDatetime(now())` in an envelope) |
+| Field values and assignment values, as a **literal** | none — written as it is | `'open'`, `42`, `true`, `['a', 'b']` | — (a `{…}` template token is refused here, `{$User.*}` and the date macros `{NOW()}` / `{TODAY() ± N}` included: a date is `isoDate(today())` / `isoDatetime(now())` in an envelope) |
 | Field values and assignment values, as a **CEL value envelope** | **CEL** (in an envelope) | `{ dialect: 'cel', source: 'round(price * 100.0) / 100.0' }` | flow variables by name, `vars.*` and `current_user` — the whole CEL stdlib (`joinNonEmpty`, …) |
 | A CRUD `filter` operand — a field's value, an operator's comparand, a list comparand's element | **CEL** (in an envelope), or a literal — a query placeholder (`{current_user_id}`, `{today}`) included | `{ id: { dialect: 'cel', source: 'record.id' }, due_date: { $lt: '{today}' } }` | flow variables by name, `vars.*` and `current_user`; the placeholders are the query engine's |
 | Text slots — `notify` `title` / `message` / `actionUrl` / `dedupKey`, `http` `url` and `headers` values, `screen` `title` / `description`, `end` `message` | **template** (`{{ }}` holes) | `'Deal won: {{ record.name }} ({{ record.amount \| currency }})'` | flow variables by name (`$`-named ones too: `{{ $error.message }}`) — a path and an optional formatter, never logic |
@@ -3269,7 +3262,7 @@ and is read as `vars["current_user"]` / `vars["vars"]`.
 </Callout>
 
 <Callout type="info">
-**Decision-node expressions used to be compared as text** (#4414, #4336), so
+**Decision-node expressions used to be compared as text**, so
 `'order_amount > 10000'` compared the string `"order_amount"` against `"10000"`
 and was **always true**, while `'{lead_record.status} == "converted"'` was
 **always false** — the brace form substitutes a whole flow variable by name, and
@@ -3283,7 +3276,7 @@ start node's `config.condition`, an edge's `condition`, a decision's
 spelling (`{amount} > 100`) is a build failure: `os build` and `registerFlow`
 reject it, naming the slot (`config.conditions[N].expression`, …). Write
 `amount > 100`, `status == 'active'`. The template path the evaluator kept for a
-braced string is deleted (#19939), so a direct `evaluateCondition` call refuses
+braced string is deleted, so a direct `evaluateCondition` call refuses
 the same spelling as a CEL fault, and a `template` or `flow` envelope with it.
 </Callout>
 
@@ -3339,11 +3332,11 @@ curl -b cookies.txt -X POST \
 | Endpoint | Purpose |
 |:---|:---|
 | `POST /api/v1/automation/:name/trigger` | Start a flow (canonical) |
-| `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
+| `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5**: this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }` |
 | `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
-| `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
+| `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 
 **Two packages may each hold a flow of one name.** Each flow runs on its own:
@@ -3838,7 +3831,7 @@ To branch on **which** event fired, test `previous` — it is empty on create
 (there was no prior row) and populated on update:
 
 ```typescript
-// Edge conditions are bare CEL (ADR-0032) — no {…} braces.
+// Edge conditions are bare CEL — no {…} braces.
 { id: 'e_created', source: 'start', target: 'on_create', condition: 'previous == null' },
 { id: 'e_updated', source: 'start', target: 'on_update', condition: 'previous != null' },
 ```
