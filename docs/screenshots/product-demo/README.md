@@ -1,7 +1,7 @@
 # Product overview films
 
 One command records a film (3840 x 2160) from the really running product. There are two in English, one of them
-also in Chinese, and a set of eight shorts in Chinese:
+also in Chinese, and a set of eight shorts in Chinese and in English:
 
 ```bash
 # HotCRM, about 70 seconds, to /tmp/film/hotcrm-overview-en.mp4
@@ -15,13 +15,17 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film platform --lan
 
 # Eight Chinese shorts on HotCRM, 35 to 50 seconds each, to /tmp/film/short-<film>-zh.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
+
+# The same eight in English, to /tmp/film/short-<film>-en.mp4
+node docs/screenshots/product-demo/render-product-demo.mjs --film shorts-en --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
 ```
 
 The shorts are `access` (who sees what), `dashboard` (the figures on the home page), `views` (one set of deals as a
 board, a table and a calendar), `recycle-bin` (a deleted lead taken back), `excel-import` (a sheet of leads imported,
 corrected and undone), `lead-form` (a public form becomes a lead), `discount` (a discount that needs approval) and
-`add-field` (a field added in Studio). They share one boot, on Chinese sample data. `excel-import` uploads
-`trade-show-leads.xlsx`, whose fourth line lacks its company on purpose.
+`add-field` (a field added in Studio). They share one boot and one walk; each language has its own
+sample data, storyboard and on-screen labels (`shorts.json`, `shorts-en.json`). `excel-import` uploads
+`trade-show-leads.xlsx` or `trade-show-leads-en.xlsx`, whose fourth line lacks its company on purpose.
 
 The films are not committed.
 
@@ -32,9 +36,9 @@ The films are not committed.
 2. Signs in as a demo person, walks the story, and photographs every screen at three times its size.
    Approvals are clicked and confirmed for real. The platform film also sends an MCP call twice, with an
    admin's key and with a read-only key, and stops if the second one is not refused.
-3. Speaks the narration on this machine, with no account and no API key. The Chinese films take theirs from recordings
-   instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json`
-   and `platform.json`, and `narrate-qwen.py` speaks them (see below). An English film takes recordings too, when `--voice` names them.
+3. Speaks the narration on this machine, with no account and no API key. The Chinese films and the shorts take theirs
+   from recordings instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in the
+   storyboard, and `narrate-qwen.py` speaks them (see below). The other English films take recordings too, when `--voice` names them.
 4. Draws the titles, synthesises the score and the interface sounds, and composes the film.
 
 Every pixel of product UI is one of those screenshots. If a screen, button or label in the story is
@@ -58,7 +62,7 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 
 | File | Holds |
 |:---|:---|
-| `storyboard.json`, `platform.json`, `shorts.json` | the scenes of each film: spoken lines, titles, on-screen labels, camera, lifts, clicks |
+| `storyboard.json`, `platform.json`, `shorts.json`, `shorts-en.json` | the scenes of each film: spoken lines, titles, on-screen labels, camera, lifts, clicks |
 | `capture.mjs`, `capture-platform.mjs`, `capture-shorts.mjs` | the walk through each app, and what must be on each screen |
 | `screens.mjs`, `cards.mjs` | photographing a screen; drawing code, terminal and request cards |
 | `titles.mjs`, `timeline.mjs` | the title layers; scene lengths, which follow the spoken lines and the beat |
@@ -75,7 +79,7 @@ flow have English names in the showcase, and stay English on screen.
 To check single frames without encoding a film, run a recording once with `--keep`, then
 `compose.py <work>/<film>/timeline.json <dir> --size 1920 --still 0,12.5`.
 
-## The Chinese voice
+## The recorded voice
 
 `narrate-qwen.py` speaks the lines of a storyboard with Qwen3-TTS, on a CPU, in about ten minutes and 5 GB of memory. The
 recorder does not call it: it needs Python 3.12, its own packages, a 4.5 GB model and access to huggingface.co.
@@ -86,14 +90,15 @@ uv venv --python 3.12 /tmp/tts
 VIRTUAL_ENV=/tmp/tts uv pip install -r requirements-qwen.txt --extra-index-url https://download.pytorch.org/whl/cpu
 /tmp/tts/bin/hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --revision 0c0e3051f131929182e2c023b9537f8b1c68adfe --local-dir /tmp/qwen
 /tmp/tts/bin/python -I narrate-qwen.py shorts.json /tmp/voice --model /tmp/qwen    # or platform.json
+/tmp/tts/bin/python -I narrate-qwen.py shorts-en.json /tmp/voice-en --model /tmp/qwen --lang en    # or platform.json
 ```
 
 Listen to every line, and take one that is unclear, or off in pitch from its neighbours, again with
-`--only <film>-<line> --seed <n>`. The recorded films use seed 7, but seed 8 for `access-2`, `lead-form-0`,
+`--only <film>-<line> --seed <n>`. The recorded Chinese films use seed 7, but seed 8 for `access-2`, `lead-form-0`,
 `lead-form-4`, `discount-0`, `add-field-1` and `add-field-2`, and seed 10 for the line every film closes on
 (`access-4`, `lead-form-5`, `discount-5` and `add-field-4`).
 
-The platform film in Chinese uses seed 7, but seed 8 for `platform-4` and `platform-8`.
+The platform film uses seed 7 in both languages, but in Chinese seed 8 for `platform-4` and `platform-8`.
 
 ## What is downloaded, and under which licence
 
@@ -106,7 +111,7 @@ Nothing below is committed. The npm tarballs are pinned by version and sha512 in
 | Voice `af_heart`, from Kokoro-82M v1.0 | npm `@beatsheet/voice-kokoro` | Apache-2.0 (the voice files; the package around them is MIT) |
 | Running the model | PyPI `kokoro-onnx` | MIT |
 | Text to phonemes | PyPI `phonemizer` and `espeak-ng`, installed by `kokoro-onnx` | GPL-3.0, run as a tool and not distributed with this repository or the film |
-| Chinese voice: Qwen3-TTS-12Hz-1.7B-CustomVoice | huggingface.co `Qwen` | Apache-2.0 |
+| Voice of the shorts: Qwen3-TTS-12Hz-1.7B-CustomVoice | huggingface.co `Qwen` | Apache-2.0 |
 | Title font: Inter | npm `@fontsource-variable/inter` | OFL-1.1 |
 | Title font for Chinese: Noto Sans SC | npm `@fontsource-variable/noto-sans-sc` | OFL-1.1 |
 | Code and terminal font: IBM Plex Mono | npm `@fontsource/ibm-plex-mono` | OFL-1.1 |

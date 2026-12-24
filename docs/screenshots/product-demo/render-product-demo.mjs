@@ -99,6 +99,7 @@ async function preflight(film, storyboard, lang) {
   if (!['3.12', '3.13'].includes(version)) throw new Refusal(2, `python3 is ${version}; the speech packages need 3.12 or 3.13`);
   if (lang === 'zh') preflightChinese();
   if (opt('--voice')) preflightVoice(film.stories(storyboard, lang));
+  else if (lang === 'zh' || film.recorded) throw new Refusal(2, 'this film takes its voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
   mkdirSync(out, { recursive: true });
   return { out: resolve(out), root, executablePath };
 }
@@ -234,7 +235,7 @@ const hotcrmCheckout = () => {
   return root;
 };
 
-/** A Chinese film takes its voice from recordings; an English one is spoken here unless `--voice` is given. */
+/** A Chinese film and the shorts take their voice from recordings; another English film is spoken here unless `--voice` is given. */
 const recording = (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`);
 
 function preflightVoice(stories) {
@@ -242,11 +243,26 @@ function preflightVoice(stories) {
 }
 
 function preflightChinese() {
-  if (!opt('--voice')) throw new Refusal(2, 'a Chinese film takes its voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
   // The screens are drawn with this machine's fonts, unlike the titles.
   const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
   if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
 }
+
+/** The short HotCRM films, one storyboard for each language they are recorded in. */
+const shorts = (lang, storyboard) => ({
+  langs: [lang],
+  storyboard,
+  recorded: true,
+  icon: null, // the ObjectOS mark, beside this script
+  playwright: 'package.json',
+  checkout: hotcrmCheckout,
+  /** Several films from one set of screens: they share the music and the colours, and each has its own scenes. */
+  stories: ({ films, bpm, theme, music }) => Object.entries(films).map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `short-${id}-${lang}` })),
+  async record({ root, storyboard: board, ...run }) {
+    const base = await bootHotcrm(root, lang === 'en' ? undefined : board.languages[lang].browserLocale);
+    return captureShorts({ ...run, base, storyboard: board });
+  },
+});
 
 const FILMS = {
   hotcrm: {
@@ -280,19 +296,8 @@ const FILMS = {
       return capturePlatform({ ...run, base, repo: root, storyboard, bootLog: bootLog(), command: `pnpm ${argv.join(' ')}` });
     },
   },
-  shorts: {
-    langs: ['zh'],
-    storyboard: 'shorts.json',
-    icon: null, // the ObjectOS mark, beside this script
-    playwright: 'package.json',
-    checkout: hotcrmCheckout,
-    /** Four films from one set of screens: they share the music and the colours, and each has its own scenes. */
-    stories: ({ films, bpm, theme, music }) => Object.entries(films).map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `short-${id}-zh` })),
-    async record({ root, storyboard, ...run }) {
-      const base = await bootHotcrm(root, storyboard.languages.zh.browserLocale);
-      return captureShorts({ ...run, base, storyboard });
-    },
-  },
+  shorts: shorts('zh', 'shorts.json'),
+  'shorts-en': shorts('en', 'shorts-en.json'),
 };
 
 // ── the film ─────────────────────────────────────────────────────────────────

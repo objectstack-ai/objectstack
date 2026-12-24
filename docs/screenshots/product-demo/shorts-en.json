@@ -1,0 +1,1728 @@
+{
+  "app": "/_console/apps/app.objectstack.hotcrm",
+  "studio": "/_console/studio/app.objectstack.hotcrm/metadata",
+  "setup": "/_console/apps/com.objectstack.setup",
+  "people": {
+    "admin": {"email": "admin@objectos.ai", "password": "admin123", "name": "Jordan Lee"},
+    "manager": {"email": "sales.manager@objectos.ai", "password": "demo1234", "name": "Marta Quinn"},
+    "north": {"email": "na.rep@objectos.ai", "password": "demo1234", "name": "Nina Reyes"},
+    "europe": {"email": "eu.rep@objectos.ai", "password": "demo1234", "name": "Emil Roth"},
+    "service": {"email": "service.manager@objectos.ai", "password": "demo1234", "name": "Tomas Okafor"},
+    "agent": {"email": "service.agent@objectos.ai", "password": "demo1234", "name": "Priya Raman"},
+    "finance": {"email": "finance.controller@objectos.ai", "password": "demo1234", "name": "Farah Lindqvist"},
+    "receivables": {"email": "ar.accountant@objectos.ai", "password": "demo1234", "name": "Arjun Mehta"}
+  },
+  "visitor": {
+    "first": "Maya",
+    "last": "Ellis",
+    "email": "maya.ellis@larkfield.example",
+    "company": "Larkfield Clinics",
+    "need": "Looking for pricing and how approvals work. About fifty users."
+  },
+  "quote": {
+    "name": "Vertex Analytics Expansion Quote",
+    "discount": "35",
+    "deal": "Vertex Analytics Expansion",
+    "lines": [["OS-SVC-MIGR", 1], ["OS-ADDON-ANL", 1], ["OS-ADDON-INT", 1], ["OS-SVC-TRN", 1]]
+  },
+  "field": {
+    "name": "Competitor price",
+    "type": "Currency",
+    "deal": "Vertex Analytics Expansion",
+    "value": "85000"
+  },
+  "views": {
+    "deal": "Vertex Analytics Expansion",
+    "beside": "Initech Cloud Migration",
+    "stage": "Needs Analysis",
+    "chance": "40%",
+    "contract": "Acme Platform Subscription"
+  },
+  "lost": {
+    "name": "Mira Costa",
+    "company": "Atlas Construction"
+  },
+  "sheet": {
+    "name": "Trade show leads.xlsx",
+    "file": "trade-show-leads-en.xlsx",
+    "columns": 6,
+    "companies": [
+      "Clearlight Labs",
+      "Farsail Freight",
+      "Oakhome Interiors",
+      "Greenfield Foods",
+      "Sprucewell Medical"
+    ],
+    "fix": "Greenfield Foods"
+  },
+  "labels": {
+    "records": "records",
+    "revenueYear": "Total Revenue (YTD)",
+    "activeAccounts": "Active Accounts",
+    "revenueTrend": "Revenue Trend",
+    "byIndustry": "Revenue by Industry",
+    "thisQuarter": "This quarter",
+    "nextQuarter": "Next quarter",
+    "negotiation": "Negotiation",
+    "openDeals": "Open Deals (Selected Period)",
+    "byStage": "Pipeline by Stage",
+    "byOwner": "Pipeline by Owner",
+    "nextPeriod": "Next period",
+    "more": "More actions",
+    "delete": "Delete",
+    "alsoDeletes": "also deletes",
+    "inBin": "moved to the recycle bin",
+    "restore": "Restore",
+    "restored": "restored",
+    "campaignMembers": "Campaign Members",
+    "writes": "Writes",
+    "import": "Import",
+    "importLeads": "Import Lead",
+    "savedMapping": "Lead Import (CSV)",
+    "manualMapping": "Map columns manually",
+    "autoMatched": "Auto-matched · ",
+    "next": "Next",
+    "line4": "Row 4",
+    "background": "Import in the background",
+    "importRows": "Import 5 Rows",
+    "importDone": "Import Complete",
+    "created": "5 created",
+    "history": "History",
+    "undoImport": "Undo import",
+    "undone": "Undone",
+    "submit": "Submit",
+    "firstName": "First Name",
+    "lastName": "Last Name",
+    "email": "Email",
+    "company": "Company",
+    "web": "Web",
+    "newLead": "New lead assigned to you",
+    "flowStart": "Start (lead created)",
+    "flowDue": "Set 3-Day SLA",
+    "flowTell": "Alert — New Lead Assigned",
+    "details": "Details",
+    "edit": "Edit",
+    "discount": "Discount",
+    "save": "Save",
+    "review": "Submit for Review",
+    "inApproval": "In approval",
+    "recall": "Recall",
+    "remind": "Send reminder",
+    "quoteApproval": "Quote Discount Approval",
+    "openNext": "Open next",
+    "approve": "Approve",
+    "confirm": "Confirm",
+    "maxDiscount": "Highest Line Discount %",
+    "totalPrice": "Total Price",
+    "addField": "Add field",
+    "newField": "New field",
+    "create": "Create",
+    "savedLive": "Saved, live now"
+  },
+  "languages": {
+    "en": {"browserLocale": "en-US", "timezone": "UTC"}
+  },
+  "bpm": 120,
+  "theme": {
+    "accent": [129, 140, 248],
+    "glows": [[99, 102, 241], [139, 92, 246], [190, 132, 252]],
+    "dust": [190, 180, 255],
+    "bounce": [70, 66, 130],
+    "text": ["#818cf8", "#a78bfa", "#bd84fc"]
+  },
+  "music": {
+    "chords": [
+      [40, 55, 59, 62, 66, 71],
+      [48, 55, 59, 64, 67, 71],
+      [43, 55, 59, 62, 66, 69],
+      [50, 57, 62, 66, 69, 73]
+    ]
+  },
+  "sourceFacts": [
+    {
+      "says": "Anything over thirty percent",
+      "file": "src/sales/objects/_thresholds.ts",
+      "text": ["QUOTE_DISCOUNT_APPROVAL_PERCENT = 30"]
+    },
+    {
+      "says": "While it waits, the quote is locked",
+      "file": "src/revenue/flows/quote-discount-approval.flow.ts",
+      "text": ["lockRecord: true", "max_line_discount"]
+    },
+    {
+      "says": "the demo people and their dev-only password",
+      "file": "src/sales/sharing/demo-staffing.ts",
+      "text": ["demo1234"]
+    }
+  ],
+  "films": {
+    "access": {
+      "title": "Same list, different view for each person",
+      "seconds": {"min": 30, "max": 65},
+      "wall": ["managerAccounts", "managerDeals", "europeAccounts", "europeDeals"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {"style": "hook", "y": 810, "at": 0},
+            {"style": "hook", "y": 1050, "at": 0}
+          ],
+          "text": {
+            "en": {
+              "say": "Should everyone see your whole customer list?",
+              "lines": [
+                "Should everyone see",
+                "**your whole customer list?**"
+              ]
+            }
+          },
+          "tail": 2.0
+        },
+        {
+          "id": "manager",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [[0, "managerAccounts"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 6}],
+            [0.45, {"on": [880, 330], "zoom": 1.22, "ry": 3, "rx": 3}],
+            [1, {"on": [870, 350], "zoom": 1.27, "ry": 5, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "managerAccounts.count",
+              "pad": [8, 14, 8, 14],
+              "from": "@All nine",
+              "to": 0.985,
+              "scale": 2.4,
+              "dx": 60,
+              "dy": 10
+            }
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "The sales manager opens the customer list. All nine customers are there.",
+              "headline": "The manager sees **all 9 customers**",
+              "line": "Marta Quinn, sales manager"
+            }
+          }
+        },
+        {
+          "id": "europe",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [[0, "managerAccounts"], ["@the same list", "europeAccounts"]],
+          "camera": [
+            [0, {"on": [870, 350], "zoom": 1.2, "ry": 5, "rx": 3}],
+            [1, {"on": [860, 320], "zoom": 1.28, "ry": -4, "rx": 3}]
+          ],
+          "turn": true,
+          "lifts": [
+            {
+              "box": "europeAccounts.table",
+              "pad": [0, 0, 12, 0],
+              "from": "@Only two",
+              "to": 0.985,
+              "scale": 1.04
+            }
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "A sales rep in Europe opens the same list. Only two.",
+              "headline": "The rep in Europe **sees 2**",
+              "line": "Emil Roth, Europe sales, same list"
+            }
+          }
+        },
+        {
+          "id": "deals",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "managerDeals"], ["@The rep", "europeDeals"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 5}],
+            ["@The manager", {"on": [870, 390], "zoom": 1.2, "ry": 3, "rx": 3}],
+            ["@The rep", {"on": [870, 390], "zoom": 1.24, "ry": 3, "rx": 3}],
+            [1, {"on": [870, 330], "zoom": 1.3, "ry": -4, "rx": 3}]
+          ],
+          "turn": true,
+          "lifts": [
+            {
+              "box": "managerDeals.count",
+              "pad": [8, 14, 8, 14],
+              "from": "@sees ten",
+              "to": "@The rep-0.2",
+              "scale": 2.4,
+              "dx": 60,
+              "dy": 10
+            },
+            {
+              "box": "managerDeals.sum",
+              "pad": [8, 14, 8, 40],
+              "from": "@just over",
+              "to": "@The rep-0.2",
+              "scale": 2.4,
+              "dx": -40,
+              "dy": 10
+            },
+            {
+              "box": "europeDeals.count",
+              "pad": [8, 14, 8, 14],
+              "from": "@sees three",
+              "to": 0.985,
+              "scale": 2.4,
+              "dx": 60,
+              "dy": 50
+            },
+            {
+              "box": "europeDeals.sum",
+              "pad": [8, 14, 8, 40],
+              "from": "@two hundred-0.4",
+              "to": 0.985,
+              "scale": 2.4,
+              "dx": -40,
+              "dy": 50
+            }
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "Deals work the same way. The manager sees ten, just over two million in total. The rep sees three, about two hundred and twenty-six thousand.",
+              "headline": "Totals count **only what you can see**",
+              "line": "Manager: 10 deals, 2,017,500. Rep: 3 deals, 226,500"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 740, "at": "@You set", "stagger": 0.12},
+            {"style": "slogan", "y": 1020, "at": "@The system", "stagger": 0.12},
+            {"style": "line", "y": 1400, "at": "@follows"}
+          ],
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**",
+                "Recorded in HotCRM, a CRM built on ObjectOS"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "lead-form": {
+      "title": "A website form that becomes a lead",
+      "seconds": {"min": 30, "max": 65},
+      "wall": ["leads", "notice", "flow", "leads", "notice", "flow"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {"style": "hook", "y": 810, "at": 0},
+            {"style": "hook", "y": 1050, "at": 0}
+          ],
+          "text": {
+            "en": {
+              "say": "Someone filled in your website form. Who follows up?",
+              "lines": [
+                "Someone filled in your website form.",
+                "**Who follows up?**"
+              ]
+            }
+          },
+          "tail": 2.0
+        },
+        {
+          "id": "form",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [0, "form0"],
+            ["@a name", "form1"],
+            ["@a company", "form2"],
+            ["@what they need", "form3"]
+          ],
+          "camera": [
+            [0, {"on": [450, 330], "zoom": 1.25, "ry": -6, "rx": 5}],
+            ["@a name", {"on": [450, 300], "zoom": 1.45, "ry": 3, "rx": 3}],
+            [
+              "@what they need",
+              {"on": [450, 560], "zoom": 1.45, "ry": 3, "rx": 3}
+            ],
+            [
+              "@then click",
+              {"on": [450, 1080], "zoom": 1.45, "ry": -2, "rx": 3}
+            ],
+            [1, {"on": [450, 1090], "zoom": 1.48, "ry": -3, "rx": 3}]
+          ],
+          "cursor": [
+            ["@what they need", [560, 820]],
+            ["@Submit", "form3.send"],
+            [1, "form3.send"]
+          ],
+          "clicks": ["@Submit+0.15"],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "This is a public form. Visitors don't need to sign in. They enter a name, a company, and what they need, then click Submit.",
+              "headline": "A **public form**",
+              "line": "No sign-in. Fill it in and submit"
+            }
+          }
+        },
+        {
+          "id": "lead",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "leads"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 6}],
+            ["@a lead", {"on": [860, 300], "zoom": 1.22, "ry": 3, "rx": 3}],
+            [1, {"on": [880, 300], "zoom": 1.27, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "leads.row",
+              "pad": [0, -170, 0, 0],
+              "from": "@a lead",
+              "to": "@the source-0.15",
+              "scale": 1.05,
+              "dy": 6
+            },
+            {
+              "box": "leads.source",
+              "pad": [8, 14, 8, 14],
+              "from": "@the source",
+              "to": 0.985,
+              "scale": 2.2,
+              "dy": 30
+            }
+          ],
+          "tail": 1.1,
+          "text": {
+            "en": {
+              "say": "Now it's a lead in the system, with the source filled in.",
+              "headline": "Submitted, and **it's a lead**",
+              "line": "Name, company, email and source, all on the record"
+            }
+          }
+        },
+        {
+          "id": "notice",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "notice"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            ["@a reminder", {"on": [760, 260], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [1, {"on": [740, 260], "zoom": 1.36, "ry": 1, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "notice.item",
+              "from": "@assigns",
+              "to": 0.985,
+              "scale": 1.75,
+              "dx": 180,
+              "dy": 60,
+              "pad": [0, 0, 12, 0]
+            }
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "The system assigns it to a sales rep, with a reminder to follow up within three days.",
+              "headline": "Assigned to a rep, **due in three days**",
+              "line": "The notice reaches the rep's inbox right away"
+            }
+          }
+        },
+        {
+          "id": "flow",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "flow"]],
+          "camera": [
+            [0, {"on": [760, 470], "zoom": 1.05, "ry": -8, "rx": 6}],
+            [1, {"on": [750, 520], "zoom": 1.22, "ry": 5, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "flow.tell",
+              "from": "@Who gets",
+              "to": "@how soon-0.1",
+              "scale": 1.6
+            },
+            {
+              "box": "flow.due",
+              "from": "@how soon",
+              "to": "@all in+0.6",
+              "scale": 1.6
+            }
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "Who gets the reminder, and how soon they follow up, is all in this flow.",
+              "headline": "The rule **is this diagram**",
+              "line": "New Lead Routing & SLA: set the deadline, then alert the owner"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 740, "at": "@You set", "stagger": 0.12},
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            },
+            {"style": "line", "y": 1400, "at": "@follows"}
+          ],
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**",
+                "Recorded in HotCRM, a CRM built on ObjectOS"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "discount": {
+      "title": "Over 30% off? The manager signs off first",
+      "seconds": {"min": 30, "max": 65},
+      "wall": ["quoteLocked", "inbox", "request", "approved", "quoteSaved"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {"style": "hook", "y": 810, "at": 0},
+            {"style": "hook", "y": 1050, "at": 0}
+          ],
+          "text": {
+            "en": {
+              "say": "Who checks a discount that goes too far?",
+              "lines": ["Who checks a discount", "**that goes too far?**"]
+            }
+          },
+          "tail": 2.0
+        },
+        {
+          "id": "quote",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [0, "quote"],
+            ["@adds a", "quoteOpen"],
+            ["@Thirty-five", "quoteEdit"],
+            ["@Save it+0.45", "quoteSaved"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1.05, "ry": -7, "rx": 5}],
+            ["@on data", {"on": [1080, 620], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [
+              "@Thirty-five",
+              {"on": [1190, 710], "zoom": 1.55, "ry": 3, "rx": 3}
+            ],
+            ["@Save it", {"on": [1050, 330], "zoom": 1.2, "ry": -3, "rx": 3}],
+            [1, {"on": [1050, 320], "zoom": 1.24, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "quoteEdit.discount",
+              "pad": [4, 6, 4, 6],
+              "from": "@Thirty-five+0.2",
+              "to": "@Save it-0.35",
+              "scale": 2.2,
+              "dx": -60,
+              "dy": -30
+            }
+          ],
+          "cursor": [
+            [0, [1300, 300]],
+            ["@adds a-0.05", "quote.edit"],
+            ["@data migration+0.3", "quoteOpen.discount"],
+            ["@Thirty-five+0.4", "quoteEdit.discount"],
+            ["@Save it+0.2", "quoteEdit.save"],
+            ["@submit it", "quoteSaved.submit"],
+            [1, "quoteSaved.submit"]
+          ],
+          "clicks": [
+            "@adds a",
+            "@data migration+0.45",
+            "@Save it+0.35",
+            "@submit it+0.3"
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "A sales rep adds a discount on data migration. Thirty-five percent. Save it, then submit it for review.",
+              "headline": "The rep enters **35% off**",
+              "line": "Save, then Submit for Review"
+            }
+          }
+        },
+        {
+          "id": "locked",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "quoteLocked"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            ["@goes to", {"on": [900, 300], "zoom": 1.25, "ry": 2, "rx": 3}],
+            ["@While it", {"on": [1000, 300], "zoom": 1.28, "ry": -2, "rx": 3}],
+            [1, {"on": [1020, 300], "zoom": 1.32, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "quoteLocked.state",
+              "pad": [4, 6, 4, 6],
+              "from": "@goes to",
+              "to": "@While it-0.15",
+              "scale": 2.3,
+              "dx": 80,
+              "dy": 60
+            },
+            {
+              "box": "quoteLocked.actions",
+              "pad": [4, 6, 4, 6],
+              "from": "@is locked",
+              "to": 0.985,
+              "scale": 1.9,
+              "dx": -110,
+              "dy": 60
+            }
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Anything over thirty percent goes to the sales manager. While it waits, the quote is locked.",
+              "headline": "Over 30%, it **goes to the manager**",
+              "line": "In approval: the Edit button is gone"
+            }
+          }
+        },
+        {
+          "id": "approve",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [0, "inbox"],
+            ["@checks-0.2", "request"],
+            ["@clicks+0.45", "requestConfirm"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 5}],
+            ["@opens", {"on": [840, 300], "zoom": 1.2, "ry": 3, "rx": 3}],
+            ["@checks", {"on": [860, 520], "zoom": 1.2, "ry": 3, "rx": 3}],
+            ["@clicks", {"on": [980, 430], "zoom": 1.2, "ry": -2, "rx": 3}],
+            [1, {"on": [980, 440], "zoom": 1.24, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "inbox.row",
+              "from": "@The manager",
+              "to": "@the request+0.3",
+              "scale": 1.05
+            },
+            {
+              "box": "request.discount",
+              "pad": [8, -120, 26, 14],
+              "from": "@discount",
+              "to": "@clicks-0.1",
+              "scale": 1.9,
+              "dx": -120,
+              "dy": -70
+            },
+            {
+              "box": "request.total",
+              "pad": [8, -120, 26, 14],
+              "from": "@total",
+              "to": "@clicks-0.1",
+              "scale": 1.9,
+              "dx": 240,
+              "dy": -183
+            }
+          ],
+          "cursor": [
+            ["@opens", [700, 420]],
+            ["@the request+0.5", "inbox.open"],
+            ["@checks", [900, 420]],
+            ["@clicks+0.2", "request.approve"],
+            ["@clicks+0.65", "request.approve"],
+            ["@clicks+1.3", "requestConfirm.confirm"],
+            [1, "requestConfirm.confirm"]
+          ],
+          "clicks": ["@checks-0.3", "@clicks+0.3", "@clicks+1.45"],
+          "tail": 1.6,
+          "text": {
+            "en": {
+              "say": "The manager opens the request, checks the discount and the total, and clicks Approve.",
+              "headline": "The manager decides, **with the numbers in view**",
+              "line": "Discount and total on one page"
+            }
+          }
+        },
+        {
+          "id": "record",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "approved"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            [0.5, {"on": [1080, 360], "zoom": 1.25, "ry": -3, "rx": 3}],
+            [1, {"on": [1100, 360], "zoom": 1.3, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "approved.activity",
+              "from": 0.18,
+              "to": 0.985,
+              "scale": 1.7,
+              "dx": -170,
+              "dy": 40
+            }
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Who submitted it, who approved it, and when. It's all on record.",
+              "headline": "Every step, **on record**",
+              "line": "Submitted: Nina Reyes. Approved: Marta Quinn"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 740, "at": "@You set", "stagger": 0.12},
+            {"style": "slogan", "y": 1020, "at": "@The system", "stagger": 0.12},
+            {"style": "line", "y": 1400, "at": "@follows"}
+          ],
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**",
+                "Recorded in HotCRM, a CRM built on ObjectOS"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "add-field": {
+      "title": "Add a field without code",
+      "seconds": {"min": 30, "max": 65},
+      "wall": ["object", "fieldLive", "dealFilled", "dealSaved", "fieldAdded"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {"style": "hook", "y": 810, "at": 0},
+            {"style": "hook", "y": 1050, "at": 0}
+          ],
+          "text": {
+            "en": {
+              "say": "One more field on a deal. Do you have to wait for a developer?",
+              "lines": [
+                "One more field on a deal.",
+                "Do you have to **wait for a developer?**"
+              ]
+            }
+          },
+          "tail": 2.0
+        },
+        {
+          "id": "add",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [0, "object"],
+            ["@Add field+0.5", "fieldNew"],
+            ["@Competitor", "fieldNamed"],
+            ["@the type+0.1", "fieldTypes"],
+            ["@Currency+0.5", "fieldReady"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 5}],
+            ["@Add field", {"on": [700, 330], "zoom": 1.3, "ry": 2, "rx": 3}],
+            ["@Name it", {"on": [560, 330], "zoom": 1.75, "ry": 3, "rx": 3}],
+            [1, {"on": [540, 340], "zoom": 1.85, "ry": 5, "rx": 3}]
+          ],
+          "cursor": [
+            ["@clicks-0.5", [620, 420]],
+            ["@Add field+0.1", "object.add"],
+            ["@Name it", "fieldNew.name"],
+            ["@Competitor+0.3", "fieldNew.name"],
+            ["@the type", "fieldNamed.type"],
+            ["@Currency+0.2", "fieldTypes.choice"],
+            ["@Currency+1.1", "fieldReady.create"],
+            [1, "fieldReady.create"]
+          ],
+          "clicks": [
+            "@Add field+0.35",
+            "@the type+0.05",
+            "@Currency+0.4",
+            "@Currency+1.4"
+          ],
+          "tail": 1.5,
+          "text": {
+            "en": {
+              "say": "An admin opens the deals table and clicks Add field. Name it Competitor price. For the type, pick Currency.",
+              "headline": "Give it a name, **pick a type**",
+              "line": "The admin adds a field to Opportunity in App Studio"
+            }
+          }
+        },
+        {
+          "id": "save",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [[0, "fieldAdded"], ["@it's-0.1", "fieldLive"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 6, "rx": 4}],
+            ["@it's", {"on": [980, 300], "zoom": 1.25, "ry": 2, "rx": 3}],
+            [1, {"on": [980, 300], "zoom": 1.32, "ry": -2, "rx": 3}]
+          ],
+          "cursor": [
+            [0, [900, 300]],
+            ["@Save", "fieldAdded.save"],
+            ["@it's+0.2", "fieldAdded.save"]
+          ],
+          "clicks": ["@Save+0.2"],
+          "lifts": [
+            {
+              "box": "fieldLive.toast",
+              "from": "@live-0.1",
+              "to": 0.985,
+              "scale": 1.7,
+              "dy": 60
+            }
+          ],
+          "tail": 1.6,
+          "text": {
+            "en": {
+              "say": "Click Save, and it's live.",
+              "headline": "Click Save, **and it's live**",
+              "line": "No code, no redeployment"
+            }
+          }
+        },
+        {
+          "id": "use",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [0, "deal"],
+            ["@opens+0.3", "dealEdit"],
+            ["@to fill in", "dealFilled"],
+            ["@to fill in+1.5", "dealSaved"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 5}],
+            ["@opens+0.3", {"on": [900, 420], "zoom": 1.15, "ry": 3, "rx": 3}],
+            ["@to fill in", {"on": [800, 430], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [1, {"on": [780, 440], "zoom": 1.36, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "dealFilled.row",
+              "pad": [0, -800, 0, 8],
+              "from": "@to fill in+0.1",
+              "to": "@to fill in+1.4",
+              "scale": 1.7,
+              "dx": 210
+            },
+            {
+              "box": "dealSaved.row",
+              "pad": [0, -800, 0, 8],
+              "from": "@to fill in+1.7",
+              "to": 0.985,
+              "scale": 1.7,
+              "dx": 210
+            }
+          ],
+          "cursor": [
+            [0, [1200, 300]],
+            ["@opens", "deal.edit"],
+            ["@to fill in", "dealEdit.field"],
+            ["@to fill in+1.2", "dealFilled.save"],
+            ["@to fill in+1.6", "dealFilled.save"]
+          ],
+          "clicks": ["@opens+0.15", "@to fill in+1.4"],
+          "tail": 3.4,
+          "text": {
+            "en": {
+              "say": "The sales rep opens a deal, and the field is there to fill in.",
+              "headline": "Sales can **use it right away**",
+              "line": "The new field is on the deal's edit page"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 740, "at": "@You set", "stagger": 0.12},
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            },
+            {"style": "line", "y": 1400, "at": "@follows"}
+          ],
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**",
+                "Recorded in HotCRM, a CRM built on ObjectOS"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "dashboard": {
+      "title": "Open the home page. The numbers are there",
+      "seconds": {"min": 30, "max": 65},
+      "wall": ["home", "nextQuarter", "owners", "overview"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {"style": "hook", "y": 810, "at": 0},
+            {"style": "hook", "y": 1050, "at": 0}
+          ],
+          "text": {
+            "en": {
+              "say": "Your boss wants the sales numbers. Do you still build a report?",
+              "lines": [
+                "Your boss wants the sales numbers.",
+                "Do you still **build a report?**"
+              ]
+            }
+          },
+          "tail": 2.0
+        },
+        {
+          "id": "home",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [[0, "home"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 6}],
+            ["@One point", {"on": [840, 300], "zoom": 1.2, "ry": 3, "rx": 3}],
+            [1, {"on": [860, 310], "zoom": 1.25, "ry": 5, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "home.revenue",
+              "from": "@One point",
+              "to": 0.985,
+              "scale": 1.5,
+              "dx": 60,
+              "dy": 60
+            },
+            {
+              "box": "home.customers",
+              "from": "@Nine",
+              "to": 0.985,
+              "scale": 1.5,
+              "dx": 250,
+              "dy": 60
+            }
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Open the home page, and the numbers are there. One point two nine million in revenue this year. Nine active customers.",
+              "headline": "Open the home page. **The numbers are there**",
+              "line": "Total revenue this year 1,290,000. Active accounts 9"
+            }
+          }
+        },
+        {
+          "id": "charts",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [[0, "home"]],
+          "camera": [
+            [0, {"on": [800, 520], "zoom": 1.15, "ry": 5, "rx": 3}],
+            [1, {"on": [880, 560], "zoom": 1.25, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "home.trend",
+              "from": "@Revenue by month",
+              "to": "@revenue by industry+0.3",
+              "scale": 1.08
+            },
+            {
+              "box": "home.industries",
+              "from": "@revenue by industry+0.4",
+              "to": 0.985,
+              "scale": 1.12,
+              "dx": -40
+            }
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Revenue by month, revenue by industry. Both come straight from the records.",
+              "headline": "Charts **straight from the records**",
+              "line": "Revenue Trend, Revenue by Industry"
+            }
+          }
+        },
+        {
+          "id": "quarter",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [0, "overview"],
+            ["@next quarter+0.35", "periods"],
+            ["@Ten open-0.3", "nextQuarter"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 5}],
+            [
+              "@next quarter",
+              {"on": [640, 330], "zoom": 1.3, "ry": 3, "rx": 3}
+            ],
+            ["@Ten open", {"on": [780, 330], "zoom": 1.2, "ry": 3, "rx": 3}],
+            [1, {"on": [760, 470], "zoom": 1.22, "ry": -4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "nextQuarter.open",
+              "from": "@Ten open",
+              "to": "@what stage-0.1",
+              "scale": 1.5,
+              "dx": 60,
+              "dy": 40
+            },
+            {
+              "box": "nextQuarter.stages",
+              "from": "@what stage",
+              "to": 0.985,
+              "scale": 1.02,
+              "dx": 40,
+              "dy": -60
+            }
+          ],
+          "cursor": [
+            [0, [900, 300]],
+            ["@next quarter+0.1", "overview.period"],
+            ["@next quarter+0.4", "overview.period"],
+            ["@Ten open-0.6", "periods.next"],
+            ["@Ten open-0.2", "periods.next"],
+            ["@Ten open+0.5", [700, 560]]
+          ],
+          "clicks": ["@next quarter+0.25", "@Ten open-0.45"],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Want next quarter? Change the date range. Ten open deals, and you can see what stage they're in.",
+              "headline": "Change the dates, **see next quarter**",
+              "line": "10 open deals, by stage"
+            }
+          }
+        },
+        {
+          "id": "owners",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [[0, "owners"]],
+          "camera": [
+            [0, {"on": [860, 560], "zoom": 1.1, "ry": 5, "rx": 3}],
+            [1, {"on": [880, 620], "zoom": 1.22, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "owners.table",
+              "pad": [12, 14, 12, 14],
+              "from": "@each rep",
+              "to": 0.985,
+              "scale": 1.08,
+              "dy": -30
+            }
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "And what each rep has in progress is right below.",
+              "headline": "What **each rep** is working on",
+              "line": "Pipeline by Owner: total amount, deals, average deal size"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 740, "at": "@You set", "stagger": 0.12},
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            },
+            {"style": "line", "y": 1400, "at": "@follows"}
+          ],
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**",
+                "Recorded in HotCRM, a CRM built on ObjectOS"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "views": {
+      "title": "One set of deals, every view you need",
+      "seconds": {"min": 30, "max": 65},
+      "wall": ["board", "table", "calendarNext", "gantt"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {"style": "hook", "y": 810, "at": 0},
+            {"style": "hook", "y": 1050, "at": 0}
+          ],
+          "text": {
+            "en": {
+              "say": "How many copies of the same data do you keep?",
+              "lines": [
+                "How many copies",
+                "**of the same data** do you keep?"
+              ]
+            }
+          },
+          "tail": 2.0
+        },
+        {
+          "id": "board",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [0, "board"],
+            ["@drag it", "boardDrag"],
+            ["@next column+0.3", "boardMoved"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 6}],
+            ["@When a", {"on": [794, 310], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [1, {"on": [844, 340], "zoom": 1.36, "ry": -3, "rx": 3}]
+          ],
+          "cursor": [
+            [0, [820, 560]],
+            ["@When a", "board.deal"],
+            ["@drag it-0.05", "board.deal"],
+            ["@drag it+0.3", [974, 320]],
+            ["@next column+0.3", [974, 390]],
+            [1, [974, 470]]
+          ],
+          "clicks": ["@drag it-0.15"],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "Here are your deals on a board, sorted by stage. When a deal moves forward, drag it to the next column.",
+              "headline": "Deal moves on? **Drag it over**",
+              "line": "Opportunities on a board, by stage"
+            }
+          }
+        },
+        {
+          "id": "table",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "tableBefore"], ["@The stage", "table"]],
+          "camera": [
+            [0, {"on": [900, 330], "zoom": 1.1, "ry": -6, "rx": 5}],
+            ["@The stage", {"on": [920, 310], "zoom": 1.25, "ry": 3, "rx": 3}],
+            [1, {"on": [960, 300], "zoom": 1.32, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "table.stage",
+              "pad": [8, 14, 8, 14],
+              "from": "@has changed-0.2",
+              "to": 0.985,
+              "scale": 2.4,
+              "dy": 60
+            },
+            {
+              "box": "table.chance",
+              "pad": [8, 14, 8, 75],
+              "from": "@forty-0.3",
+              "to": 0.985,
+              "scale": 2.2,
+              "dx": -20,
+              "dy": 60
+            }
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "Switch to the list. The stage has changed, and the chance of winning went from twenty-five to forty percent.",
+              "headline": "The list **already has it**",
+              "line": "Stage: Needs Analysis. Probability: 25% to 40%"
+            }
+          }
+        },
+        {
+          "id": "calendar",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "calendar"], ["@next month+0.2", "calendarNext"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 7, "rx": 5}],
+            ["@next month", {"on": [820, 330], "zoom": 1.15, "ry": 2, "rx": 3}],
+            [1, {"on": [880, 400], "zoom": 1.2, "ry": -3, "rx": 3}]
+          ],
+          "cursor": [
+            [0, [800, 300]],
+            ["@next month", "calendar.next"],
+            ["@next month+0.4", "calendar.next"],
+            ["@what day+0.8", [640, 420]]
+          ],
+          "clicks": ["@next month+0.1"],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "On the calendar, you see which deals should close next month, and on what day.",
+              "headline": "On a calendar, **see next month**",
+              "line": "Deals placed by their expected close date"
+            }
+          }
+        },
+        {
+          "id": "gantt",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "gantt"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 5}],
+            ["@when each", {"on": [840, 260], "zoom": 1.25, "ry": 3, "rx": 3}],
+            [1, {"on": [1000, 270], "zoom": 1.35, "ry": -3, "rx": 3}]
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "Contracts have views too. On a Gantt chart, you see when each one starts and ends.",
+              "headline": "Contracts on **a Gantt chart**",
+              "line": "Start and end dates, side by side"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 740, "at": "@You set", "stagger": 0.12},
+            {"style": "slogan", "y": 1020, "at": "@The system", "stagger": 0.12},
+            {"style": "line", "y": 1400, "at": "@follows"}
+          ],
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**",
+                "Recorded in HotCRM, a CRM built on ObjectOS"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "recycle-bin": {
+      "title": "Deleted by mistake? Get it back",
+      "seconds": {"min": 30, "max": 65},
+      "wall": ["bin", "lead", "audit", "leadBack"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {"style": "hook", "y": 810, "at": 0},
+            {"style": "hook", "y": 1050, "at": 0}
+          ],
+          "text": {
+            "en": {
+              "say": "You deleted an important lead by mistake. Can you get it back?",
+              "lines": [
+                "You deleted an important lead by mistake.",
+                "**Can you get it back?**"
+              ]
+            }
+          },
+          "tail": 2.0
+        },
+        {
+          "id": "delete",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [0, "lead"],
+            ["@anything-0.3", "leadMenu"],
+            ["@warns-0.1", "leadConfirm"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 6}],
+            [
+              "@anything-0.4",
+              {"on": [1150, 260], "zoom": 1.25, "ry": 3, "rx": 3}
+            ],
+            ["@warns", {"on": [830, 430], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [1, {"on": [820, 440], "zoom": 1.36, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "leadConfirm.dialog",
+              "from": "@warns+0.3",
+              "to": 0.985,
+              "scale": 1.25
+            }
+          ],
+          "cursor": [
+            [0, [1200, 420]],
+            ["@anything-0.5", "lead.more"],
+            ["@anything-0.15", "lead.more"],
+            ["@warns-0.3", "leadMenu.remove"],
+            ["@warns+0.1", "leadMenu.remove"],
+            ["@which+0.4", [1200, 480]]
+          ],
+          "clicks": ["@anything-0.4", "@warns-0.2"],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "Before anything is deleted, the system warns you which related records go with it.",
+              "headline": "Before it deletes, **it warns you**",
+              "line": "It lists event attendees and campaign members"
+            }
+          }
+        },
+        {
+          "id": "bin",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "bin"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            [
+              "@who deleted",
+              {"on": [1000, 230], "zoom": 1.25, "ry": 2, "rx": 3}
+            ],
+            [1, {"on": [1060, 220], "zoom": 1.32, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "bin.row",
+              "pad": [0, 0, 0, 14],
+              "from": "@who deleted",
+              "to": 0.985,
+              "scale": 1.12,
+              "dy": 40
+            }
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Deleted records go to the recycle bin first. You can see who deleted them, when, and how long they're kept.",
+              "headline": "Deleted records go **to the recycle bin**",
+              "line": "Deleted by, Deleted, Kept until"
+            }
+          }
+        },
+        {
+          "id": "restore",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [0, "bin"],
+            ["@Restore+0.3", "binRestored"],
+            ["@with its-0.2", "leadBack"]
+          ],
+          "camera": [
+            [0, {"on": [1150, 220], "zoom": 1.3, "ry": -3, "rx": 3}],
+            [
+              "@Restore+0.3",
+              {"on": [800, 200], "zoom": 1.2, "ry": 3, "rx": 3}
+            ],
+            [
+              "@with its",
+              {"on": [920, 280], "zoom": 1.15, "ry": 3, "rx": 3}
+            ],
+            [1, {"on": [980, 270], "zoom": 1.24, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "binRestored.toast",
+              "from": "@Restore+0.4",
+              "to": "@with its-0.3",
+              "scale": 1.6,
+              "dx": 60,
+              "dy": 50
+            },
+            {
+              "box": "leadBack.related",
+              "pad": [37, 0, 0, 0],
+              "from": "@with its+0.4",
+              "to": 0.985,
+              "scale": 1.1,
+              "dy": 20
+            }
+          ],
+          "cursor": [
+            [0, [1300, 330]],
+            ["@Restore", "bin.restore"],
+            ["@Restore+0.45", "bin.restore"],
+            ["@with its", [1300, 420]]
+          ],
+          "clicks": ["@Restore+0.15"],
+          "tail": 1.3,
+          "text": {
+            "en": {
+              "say": "Click Restore, and the lead is back, together with its related records.",
+              "headline": "One click, **and it's back**",
+              "line": "The lead and its related records, back in place"
+            }
+          }
+        },
+        {
+          "id": "audit",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [[0, "audit"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -8, "rx": 5}],
+            ["@shows", {"on": [1010, 560], "zoom": 1.28, "ry": 3, "rx": 3}],
+            [1, {"on": [1040, 570], "zoom": 1.36, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "audit.deleted",
+              "pad": [0, 0, 0, -176],
+              "from": "@the delete",
+              "to": 0.985,
+              "scale": 1.08,
+              "dy": 14
+            },
+            {
+              "box": "audit.restored",
+              "pad": [0, 0, 0, -176],
+              "from": "@the restore",
+              "to": 0.985,
+              "scale": 1.08,
+              "dy": -14
+            }
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "The audit log keeps both steps, the delete and the restore, and shows who did them.",
+              "headline": "Who did it **is on record**",
+              "line": "Audit log: Delete, Restore, and the person"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 740, "at": "@You set", "stagger": 0.12},
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            },
+            {"style": "line", "y": 1400, "at": "@follows"}
+          ],
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**",
+                "Recorded in HotCRM, a CRM built on ObjectOS"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "excel-import": {
+      "title": "Import an Excel list, and undo it if it's wrong",
+      "seconds": {"min": 30, "max": 65},
+      "wall": ["importOpen", "importMapped", "importList", "importFixed"],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {"style": "hook", "y": 810, "at": 0},
+            {"style": "hook", "y": 1050, "at": 0}
+          ],
+          "text": {
+            "en": {
+              "say": "Back from a trade show with a list of leads. Type them in one by one?",
+              "lines": [
+                "Back from a trade show with a list of leads.",
+                "**Type them in one by one?**"
+              ]
+            }
+          },
+          "tail": 2.0
+        },
+        {
+          "id": "map",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [[0, "importOpen"], ["@All six-0.2", "importMapped"]],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 6}],
+            [
+              "@All six-0.2",
+              {"on": [800, 590], "zoom": 1.6, "ry": 2, "rx": 3}
+            ],
+            [1, {"on": [800, 610], "zoom": 1.66, "ry": -2, "rx": 3}]
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "Upload the Excel file. All six columns are matched to the right fields.",
+              "headline": "Columns **match by themselves**",
+              "line": "An Excel file with 6 columns, all matched"
+            }
+          }
+        },
+        {
+          "id": "check",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [[0, "importChecked"], ["@Fill it in", "importFixed"]],
+          "camera": [
+            [0, {"on": [800, 470], "zoom": 1.12, "ry": -5, "rx": 3}],
+            [
+              "@Row four",
+              {"on": [790, 640], "zoom": 1.35, "ry": 3, "rx": 3}
+            ],
+            [1, {"on": [850, 650], "zoom": 1.38, "ry": -3, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "importChecked.line",
+              "from": "@Row four",
+              "to": "@Fill it in-0.05",
+              "scale": 1.1,
+              "dy": -20
+            },
+            {
+              "box": "importFixed.line",
+              "from": "@Fill it in+0.1",
+              "to": 0.985,
+              "scale": 1.1,
+              "dy": -20
+            }
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Check before you import. Row four has no company name. Fill it in right here, and all five rows are ready.",
+              "headline": "**Check first,** then import",
+              "line": "Row 4 has no company. Fill it in right here"
+            }
+          }
+        },
+        {
+          "id": "result",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [0, "importFixed"],
+            ["@five new-0.2", "importDone"],
+            ["@are in+0.4", "importList"]
+          ],
+          "camera": [
+            [0, {"on": [980, 690], "zoom": 1.35, "ry": -3, "rx": 3}],
+            [
+              "@Import+0.3",
+              {"on": [980, 690], "zoom": 1.35, "ry": -3, "rx": 3}
+            ],
+            [
+              "@five new",
+              {"on": [800, 430], "zoom": 1.25, "ry": 3, "rx": 3}
+            ],
+            [
+              "@are in+0.4",
+              {"on": [880, 330], "zoom": 1.15, "ry": 3, "rx": 3}
+            ],
+            [1, {"on": [880, 310], "zoom": 1.24, "ry": 4, "rx": 3}]
+          ],
+          "lifts": [
+            {
+              "box": "importList.rows",
+              "pad": [0, -170, 0, 0],
+              "from": "@are in+0.7",
+              "to": 0.985,
+              "scale": 1.05
+            }
+          ],
+          "cursor": [
+            [0, [1000, 640]],
+            ["@Import", "importFixed.go"],
+            ["@Import+0.4", "importFixed.go"],
+            ["@five new+0.5", [1000, 560]]
+          ],
+          "clicks": ["@Import+0.1"],
+          "tail": 2.2,
+          "text": {
+            "en": {
+              "say": "Click Import, and five new leads are in.",
+              "headline": "Five leads, **all in**",
+              "line": "The new ones are at the top of the list"
+            }
+          }
+        },
+        {
+          "id": "undo",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [0, "importHistory"],
+            ["@whole import+0.45", "importUndone"],
+            ["@the list is back+1.1", "importListAfter"]
+          ],
+          "camera": [
+            [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
+            ["@Undo", {"on": [900, 470], "zoom": 1.35, "ry": 2, "rx": 3}],
+            [
+              "@the list is back+1.1",
+              {"on": [860, 330], "zoom": 1.1, "ry": -3, "rx": 3}
+            ],
+            [1, {"on": [860, 330], "zoom": 1.16, "ry": -4, "rx": 3}]
+          ],
+          "cursor": [
+            [0, [800, 640]],
+            ["@whole import-0.1", "importHistory.undo"],
+            ["@whole import+0.4", "importHistory.undo"],
+            ["@the list is back+1.1", [1200, 600]]
+          ],
+          "clicks": ["@whole import+0.1"],
+          "lifts": [
+            {
+              "box": "importUndone.row",
+              "from": "@whole import+0.6",
+              "to": "@the list is back+1.0",
+              "scale": 1.2,
+              "dy": -20
+            }
+          ],
+          "tail": 2.4,
+          "text": {
+            "en": {
+              "say": "Wrong file? Undo the whole import, and the list is back to how it was.",
+              "headline": "Wrong file? **Undo the import**",
+              "line": "Works for imports run with Import in the background ticked"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {"style": "mark", "y": 330, "at": 1.45},
+            {"style": "slogan", "y": 740, "at": "@You set", "stagger": 0.12},
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            },
+            {"style": "line", "y": 1400, "at": "@follows"}
+          ],
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**",
+                "Recorded in HotCRM, a CRM built on ObjectOS"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    }
+  }
+}
