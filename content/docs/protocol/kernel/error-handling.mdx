@@ -474,7 +474,8 @@ cannot be judged on that write. As on [`DELETE_RESTRICTED`](#delete_restricted),
 the end-user half ("This record cannot be deleted because Quote records still depend on it.
 Contact your administrator.") and `developerMessage` the builder half: the rule, the
 reference and the repairs. A refused row of a bulk delete carries `error`'s sentence as its
-`message`; the builder half of a row is in the server log.
+`message`; the builder half of a row is in the server log. It is also only there when the
+refusal comes back through a metadata hook's own update of the referencing records.
 
 **How to fix:**
 - Check field constraints in the object schema (`GET /api/v1/meta/object/{object}`)
