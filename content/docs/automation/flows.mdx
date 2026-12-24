@@ -3020,16 +3020,18 @@ is a CEL envelope, everything else is a literal. The `{token}` template dialect
 it used to read is retired: `objectstack validate`, `registerFlow` and the
 executor refuse a `{…}` token in a value slot with its CEL spelling (see *The
 `{…}` template dialect is retired from value slots* above). A date macro is its
-CEL string form: `isoDate(today())` / `isoDatetime(now())` write the ISO text
-the macros wrote, where a bare `today()` / `now()` would write a timestamp.
+CEL string form: `isoDate(today())` / `isoDatetime(now())` write ISO text as
+the macros did, where a bare `today()` / `now()` would write a timestamp.
 
 **`today()` is the day in the run's organization**: the calendar day in its
 **Localization** time zone, else in the deployment's default. `daysFromNow(n)`
 and `daysAgo(n)` count from that day, and it is the day the query placeholder
-`{today}` names in the same run, so a condition and a filter agree. A run with
-no user (a schedule, a record change made by a system write) reads the
-organization's day too. The zone is read when the run starts and again each time
-it resumes after a pause. `now()` is an instant and has no zone, so
+`{today}` names in the same run, so a condition and a filter name one day. The
+value is that day at UTC midnight, so compare it with a date, not with a
+date-time. A schedule's `timezone` decides when a flow runs, never which day
+this is. A run with no user (a schedule, a record change made by a system write)
+reads the organization's day too. The zone is read when the run starts and again
+each time it resumes after a pause. `now()` is an instant and has no zone, so
 `isoDate(now())` is always the UTC day.
 
 Every CEL expression in a flow — a condition or a value envelope — sees

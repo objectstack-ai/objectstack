@@ -29,6 +29,10 @@ An expression that means the organization's own day needs no change. To keep the
 | `isoDate(daysFromNow(7))` | `isoDate(addDays(now(), 7))` |
 | `today()` compared as a timestamp | `date(isoDate(now()))` |
 
-Check first the flows that write the day into a record or send it to another system.
+Check first the flows whose `today()` replaced a `{TODAY()}` macro, which named the UTC day, and those that write the day into a record or send it to another system.
+
+A flow that runs daily in the hours where the organization's day is not the UTC day shows the change once, at its first run after the upgrade: ahead of UTC no run names one of the days, and behind UTC two runs name the same day, so check those records by hand. A later change of the organization's time zone has the same one-time effect.
+
+A flow's `schedule.timezone` decides when it runs, never which day `today()` names.
 
 New and optional: `AutomationContext.timezone`, set by the engine and never read from a request body; `RecordUpdateStartsInput.timezone`; and `AutomationEngine.setTimezoneResolver` with its type `FlowTimezoneResolver`, which the automation plugin wires.

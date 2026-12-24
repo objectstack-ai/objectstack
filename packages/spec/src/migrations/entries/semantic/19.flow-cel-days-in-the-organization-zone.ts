@@ -29,7 +29,10 @@ export const entry: SemanticMigration = {
     'Read the effective time zone first; if it is UTC, nothing to check. Otherwise search the flows for today(), '
     + 'daysFromNow( and daysAgo(. Each result changes only while the organization\'s day is not the UTC day: the first '
     + 'hours of the local day ahead of UTC, the last hours behind it. Confirm that each expression means the '
-    + 'organization\'s day, first where a flow writes the day into a record or sends it to another system that expects '
-    + 'the UTC day.',
+    + 'organization\'s day, first where a flow was rewritten from a {TODAY()} macro, which named the UTC day, and where '
+    + 'it writes the day into a record or sends it to another system that expects the UTC day. A flow that runs daily in '
+    + 'those hours shows the change once, at its first run after the upgrade: ahead of UTC no run names one of the days, '
+    + 'and behind UTC two runs name the same day, so check those records by hand. A later change of the organization\'s '
+    + 'time zone has the same one-time effect.',
   relevantWhen: { kind: 'stack-declares', keys: ['flows'] },
 };
