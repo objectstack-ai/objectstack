@@ -3469,6 +3469,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.jobPreview.pull': '拉取数据',
   'engine.jobPreview.pullMapping': '字段映射',
   'engine.jobPreview.pullNoMapping': '尚未选择字段映射，没有可拉取的数据。',
+  'engine.jobPreview.ownScript': '运行任务自带的脚本。',
   // objectui#10862 (slice 2) — the admin previews and the CEL lint advisories (see the en rows).
   'engine.appPreview.openTitle': '在新标签页中打开此应用',
   'engine.appPreview.open': '打开',

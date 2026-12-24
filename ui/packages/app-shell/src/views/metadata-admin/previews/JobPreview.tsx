@@ -8,6 +8,7 @@
  *           | { type: 'interval', intervalMs: number }
  *           | { type: 'once',     at: string (ISO) }
  *   handler: string         — function key registered in defineStack({ functions })
+ *   body?: { language, source, … } — a script of the job's own; it runs instead of a `handler` beside it
  *   pull?: { mapping: string } — the run form without code: pulls that mapping's source
  *   retryPolicy?: { maxRetries, backoffMs, backoffMultiplier }
  *   timeout?: number (ms)
@@ -320,6 +321,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
     ?? (d.target as string | undefined)
     ?? (d.function as string | undefined)
     ?? (d.functionName as string | undefined);
+  const hasBody = !!d.body && typeof d.body === 'object';
   const pull = d.pull && typeof d.pull === 'object' ? (d.pull as Record<string, unknown>) : undefined;
   const pullMapping = typeof pull?.mapping === 'string' ? pull.mapping : '';
   const active = d.active !== false && d.enabled !== false;
@@ -351,7 +353,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
 
   const scheduleInvalid = (cron && nextFires.length === 0) || (every && !intervalMs);
 
-  if (!jobName && !cron && !every && !at && !handler && !pull) {
+  if (!jobName && !cron && !every && !at && !handler && !hasBody && !pull) {
     return (
       <PreviewShell hint="job">
         <PreviewMessage>{tr('engine.jobPreview.empty', locale)}</PreviewMessage>
@@ -473,7 +475,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
             </Section>
           )}
 
-          {/* What it runs: a pull has no handler, and the two are never declared together. */}
+          {/* What it runs: a pull, or code. A `body` wins over the `handler` name beside it. */}
           {pull && (
             <Section title={tr('engine.jobPreview.pull', locale)} icon={Download}>
               {pullMapping ? (
@@ -486,9 +488,14 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
               )}
             </Section>
           )}
-          {(handler || !pull) && (
+          {(handler || hasBody || !pull) && (
             <Section title={tr('engine.jobPreview.handler', locale)} icon={Code2}>
-              {handler ? (
+              {hasBody ? (
+                <div className="rounded border bg-background px-2.5 py-1.5 text-xs flex items-center gap-2">
+                  <PlayCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span>{tr('engine.jobPreview.ownScript', locale)}</span>
+                </div>
+              ) : handler ? (
                 <div className="rounded border bg-background px-2.5 py-1.5 text-xs flex items-center gap-2">
                   <PlayCircle className="h-3.5 w-3.5 text-muted-foreground" />
                   <code className="font-mono break-all">{handler}</code>

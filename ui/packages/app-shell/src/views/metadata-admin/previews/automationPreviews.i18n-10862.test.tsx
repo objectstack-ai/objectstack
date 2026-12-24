@@ -529,6 +529,17 @@ describe('JobPreview — the designer words read engine.jobPreview.* (objectui#1
       expectNoSites(lang, [{ key: 'engine.jobPreview.noHandler' }]);
     });
 
+    it(`${lang}: a job with a body says it runs its own script, and a handler name beside it is not shown`, () => {
+      const body = { language: 'js', source: 'ctx.log.info(1)', capabilities: ['log'] };
+      for (const handler of [undefined, 'never_run']) {
+        mountJob(lang, { name: 'scripted', body, handler });
+        expectSites(lang, [{ key: 'engine.jobPreview.handler' }, { key: 'engine.jobPreview.ownScript' }]);
+        expectNoSites(lang, [{ key: 'engine.jobPreview.noHandler' }]);
+        expect(rendered('text', 'never_run')).toBe(false);
+        cleanup();
+      }
+    });
+
     it(`${lang}: a job stored \`enabled: false\` says it is switched off and lists no next runs`, () => {
       for (const schedule of [
         { type: 'interval', intervalMs: 3_600_000 },
