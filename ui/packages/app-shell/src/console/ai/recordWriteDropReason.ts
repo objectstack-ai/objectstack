@@ -7,30 +7,36 @@
  */
 
 /**
- * The stable codes the AI service gives for a field it left out of a record
- * write (`recordWrite.dropped[].reason`). Each has a
- * `console.ai.recordWriteDropReason` text in every locale.
- */
-export const RECORD_WRITE_DROP_REASONS = [
-  'unknown_field',
-  'system_field',
-  'computed_field',
-  'readonly_field',
-  'hand_locked_field',
-  'unsupported_type',
-  'not_editable',
-  'record_not_editable',
-  'empty_value',
-  'invalid_value',
-  'lookup_unresolved',
-] as const;
-
-const KNOWN: ReadonlySet<string> = new Set(RECORD_WRITE_DROP_REASONS);
-
-/**
- * Why a field was left out, in the interface language, or `undefined` for a
- * code this console does not know: the card then draws the server's own text.
+ * Why the AI service left a field out of a record write, in the interface
+ * language, from the stable code it gives (`recordWrite.dropped[].reason`).
+ * `undefined` for a code this console does not know: the card then draws the
+ * server's own text.
  */
 export function recordWriteDropReasonText(t: (key: string) => string, reason: string): string | undefined {
-  return KNOWN.has(reason) ? t(`console.ai.recordWriteDropReason.${reason}`) : undefined;
+  switch (reason) {
+    case 'unknown_field':
+      return t('console.ai.recordWriteDropReason.unknown_field');
+    case 'system_field':
+      return t('console.ai.recordWriteDropReason.system_field');
+    case 'computed_field':
+      return t('console.ai.recordWriteDropReason.computed_field');
+    case 'readonly_field':
+      return t('console.ai.recordWriteDropReason.readonly_field');
+    case 'hand_locked_field':
+      return t('console.ai.recordWriteDropReason.hand_locked_field');
+    case 'unsupported_type':
+      return t('console.ai.recordWriteDropReason.unsupported_type');
+    case 'not_editable':
+      return t('console.ai.recordWriteDropReason.not_editable');
+    case 'record_not_editable':
+      return t('console.ai.recordWriteDropReason.record_not_editable');
+    case 'empty_value':
+      return t('console.ai.recordWriteDropReason.empty_value');
+    case 'invalid_value':
+      return t('console.ai.recordWriteDropReason.invalid_value');
+    case 'lookup_unresolved':
+      return t('console.ai.recordWriteDropReason.lookup_unresolved');
+    default:
+      return undefined;
+  }
 }
