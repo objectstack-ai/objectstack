@@ -60,6 +60,12 @@ registerDefaultMetadataSchemas();
 // `webhook` (objectstack#43588): the author types the receiving URL and picks
 // at least one trigger event before the save is let through, and no default can
 // stand in for either.
+//
+// `job` (objectstack#44830): the author says how the job repeats and picks the
+// import mapping it pulls through before the save is let through. No default
+// can stand in for either: a seeded schedule would run the import at a time
+// nobody chose, and a seeded mapping would be a placeholder reference. The
+// picks are what the form writes for "every hour" and a picked mapping.
 const REQUIRED_PICKS: Record<string, Record<string, unknown>> = {
   tool: {
     parameters: { type: 'object', properties: {} },
@@ -67,6 +73,10 @@ const REQUIRED_PICKS: Record<string, Record<string, unknown>> = {
     effect: 'read',
   },
   webhook: { url: 'https://hooks.example.com/conformance', triggers: ['create'] },
+  job: {
+    schedule: { type: 'interval', intervalMs: 3_600_000 },
+    pull: { mapping: 'conf_mapping' },
+  },
 };
 
 // A key the type declares as seed stand-in text (`createSeedPlaceholders`,
