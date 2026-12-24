@@ -16,6 +16,10 @@ import type { InstalledPluginsLoad } from '@objectstack/runtime';
 
 // Paid at collection, not inside a clocked case (`check:test-source-alias`).
 import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/runtime';
+import '@objectstack/rest';
+import '@objectstack/cloud-connection';
 
 const stub = vi.hoisted(() => ({ answer: null as unknown, calls: [] as unknown[] }));
 vi.mock('./installed-plugins-boot.js', () => ({
