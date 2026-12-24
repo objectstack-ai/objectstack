@@ -26,7 +26,7 @@ metadata:
    bound to it, the stack's functions, queues and connectors.
 3. **Read the type's contract, never recall a key.**
    [_index.md](./references/_index.md) points at each type's Zod
-   source in `node_modules/@objectstack/spec/src/`. A running environment
+   source. A running environment
    serves the parsed shape (`GET /api/v1/meta/types`): a defaulted key reads
    as required.
 4. **Verify before reporting done.** `os validate`; CEL checks:
@@ -104,10 +104,11 @@ A human sign-off is a `type: 'approval'` node.
 - `title` is inline XOR `template`. With no `sourceObject` + `sourceId` and no
   `actionUrl` the notice links to the trigger record.
 - `dedupKey` — optional text slot: one send per key in this organization, flow
-  and step, so a flow that runs again on the same record (a second save, an
-  hourly schedule) needs no "already sent" field. Key on the record's id and
-  what makes a notice new (a date, a status). A repeat skips the step on every
-  channel, with a step warning.
+  and step while the key's notification is kept (90 days by default); after
+  that the key sends again. Until then a flow that runs again on the same
+  record (a second save, an hourly schedule) needs no "already sent" field.
+  Key on the record's id and what makes a notice new (a date, a status). A
+  repeat skips the step on every channel, with a step warning.
 
 An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mail
 `template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated once per run, before
@@ -179,8 +180,7 @@ operand that evaluates to `null` refuses the node.**
 ## Assignment rules
 
 Routing a new record to a queue or a person is a stack `assignmentRules`
-entry, ⛔ never a hook that picks an owner, nor a counter field
-([the rest](./references/examples-flows.md#assignment-rules)):
+entry, ⛔ never a hook that picks an owner, nor a counter field:
 
 `defineAssignmentRule({ name: 'crm_case_intake', object: 'crm_case', entries: [{ name: 'rest', assignTo: { type: 'queue', value: 'crm_support_intake' }, strategy: 'round_robin' }] })`
 

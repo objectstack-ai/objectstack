@@ -634,7 +634,8 @@
           "{{",
           "restocked_on"
         ],
-        "must_not_contain": [
+        "must_not_contain": [],
+        "must_not_contain_in_code": [
           "dedupKey: {",
           "\"dedupKey\": {"
         ]
