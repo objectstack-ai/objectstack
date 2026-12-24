@@ -23,15 +23,17 @@ export const entry: SemanticMigration = {
     'A record saved by a signed-in user already took its day from the organization\'s effective time zone. The same '
     + 'record saved by the system took the UTC day, so for some hours of every day a default, a formula, a dated number '
     + 'and the rule that judged them disagreed with what a member\'s save gave. Both now name one day: the zone is the '
-    + 'organization\'s own setting, else the deployment\'s default (for a system operation that names no organization, '
-    + 'under the single tenancy posture with exactly one organization, that organization\'s). Where the zone is UTC '
+    + 'organization\'s own setting, else the deployment\'s default. A system operation that names no organization uses the '
+    + 'deployment\'s default, or, under the single tenancy posture with exactly one organization, that organization\'s; an '
+    + 'organization named only by the row being written is not read for its zone. Where the zone is UTC '
     + 'nothing changes, and an anonymous request stays on UTC. ADR-0053 D-D1 item 16.',
   acceptanceCriteria:
-    'Read the effective time zone first; if it is UTC, nothing to check. Otherwise find the jobs, hooks and system flows '
+    'Read the effective time zone of each organization, and the deployment\'s default for work that names no organization; '
+    + 'where all of them are UTC, nothing to check. Otherwise find the jobs, hooks and system flows '
     + 'that write or read objects whose definition calls today(), daysFromNow( or daysAgo(, or whose autonumber format '
     + 'has a date, and remove any day they add or take away to make up for the UTC reading. Each result changes only '
     + 'while the organization\'s day is not the UTC day. At the first run after the upgrade in those hours, a default can '
     + 'carry the day before or after the one the UTC calendar gave, and an autonumber whose counter restarts each day can '
     + 'number into another day, so check those records by hand.',
-  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions', 'hooks', 'assignmentRules', 'jobs', 'flows'] },
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions', 'picklists', 'picklistExtensions', 'hooks', 'assignmentRules', 'jobs', 'flows', 'actions', 'data'] },
 };

@@ -1516,15 +1516,14 @@ async function memoisedDefaultOrganizationId(ql: any): Promise<string | undefine
   // joins it: a burst of requests after the memo lapsed pays one read, not one
   // per request. An outage rejects every joiner and memoises nothing.
   const inFlight = defaultOrganizationFlights.get(ql);
-  if (inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
-  const flight: DefaultOrganizationFlight = {
-    promise: readDefaultOrganizationId(ql).then((value) => {
-      defaultOrganizationMemo.set(ql, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
-      return value;
-    }),
-    writes,
-    gen,
-  };
+  const ownRead = insideOpenTransaction(ql);
+  if (!ownRead && inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
+  const promise = readDefaultOrganizationId(ql).then((value) => {
+    defaultOrganizationMemo.set(ql, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
+    return value;
+  });
+  if (ownRead) return promise;
+  const flight: DefaultOrganizationFlight = { promise, writes, gen };
   defaultOrganizationFlights.set(ql, flight);
   try {
     return await flight.promise;
@@ -4028,8 +4027,9 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   // stamps joins it, so a burst of requests after the success entry lapsed
   // pays one settings read between them. Only where a success could be
   // cached: with the TTL at `0`, or on a `ql` without the write seams, every
-  // call still resolves on its own (the byte-identical uncached path).
-  if (!cacheable || writes === undefined || ttlMs <= 0) {
+  // call still resolves on its own (the byte-identical uncached path). A caller
+  // inside a transaction does too ({@link insideOpenTransaction}).
+  if (!cacheable || writes === undefined || ttlMs <= 0 || insideOpenTransaction(ql)) {
     return resolveAndStoreLocalization(input, ql, cacheKey, ttlMs, writes, writesGen, settingsState);
   }
   const flights = localizationFlights.get(ql) ?? new Map<string, LocalizationFlight>();
@@ -4130,6 +4130,18 @@ async function resolveAndStoreLocalization(
     localizationCache.get(ql)?.delete(cacheKey);
   }
   return value;
+}
+
+/**
+ * [#44419] True when the caller runs inside a transaction open on `ql` (the
+ * engine's ambient unit, `ObjectQL`'s `txStore`). Such a caller joins no read
+ * in flight and shares none of its own: a read started outside the transaction
+ * may be waiting for the connection the transaction holds, a pool of one in
+ * SQLite, and joining it would leave each waiting for the other. A `ql`
+ * without the store answers `false`.
+ */
+function insideOpenTransaction(ql: any): boolean {
+  return typeof ql?.txStore?.getStore === 'function' && ql.txStore.getStore()?.transaction !== undefined;
 }
 
 /**

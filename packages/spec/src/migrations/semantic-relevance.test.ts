@@ -185,7 +185,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:seed-summary-value-not-stored': ['data'],
   '19:sourced-mapping-judged-at-the-door': ['mappings'],
   '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
-  '19:system-work-names-the-organization-day': ['objects', 'objectExtensions', 'hooks', 'assignmentRules', 'jobs', 'flows'],
+  '19:system-work-names-the-organization-day':
+    ['objects', 'objectExtensions', 'picklists', 'picklistExtensions', 'hooks', 'assignmentRules', 'jobs', 'flows', 'actions', 'data'],
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],

@@ -55,6 +55,21 @@ const RULED = {
 };
 /** Names no day anywhere. */
 const PLAIN = { name: 'day_plain', fields: { title: { type: 'text', name: 'title' } } };
+/** A stored text of the header is computed from the roll-up of its lines and names a day; the lines name none. */
+const HEADER = {
+  name: 'day_header',
+  fields: {
+    title: { type: 'text', name: 'title' },
+    lines: { type: 'summary', name: 'lines', summaryOperations: { object: 'day_line', function: 'count', relationshipField: 'header' } },
+    stamp: { type: 'text', name: 'stamp', expression: cel("string(record.lines) + ' on ' + isoDate(today())") },
+  },
+};
+/** Its rule refuses a line that names another text than the header holds when the line is judged. */
+const LINE = {
+  name: 'day_line',
+  fields: { header: { type: 'lookup', name: 'header', reference: 'day_header' }, saw: { type: 'text', name: 'saw' } },
+  validations: [{ name: 'reads_stamp', type: 'script', severity: 'error', message: 'Another stamp.', condition: cel("record.saw != '' && record.saw != record.header.stamp") }],
+};
 
 const dayIn = (timeZone: string): string => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
 
@@ -79,7 +94,7 @@ describe('the day a system write names', () => {
     await new ObjectQLPlugin(engine).init(pluginContext());
     engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true }), true);
     await engine.init();
-    for (const object of [DOC, RULED, PLAIN, SysOrganization, SysSetting, SysSettingAudit, SysPlatformSetting, SysPlatformSettingAudit]) {
+    for (const object of [DOC, RULED, PLAIN, HEADER, LINE, SysOrganization, SysSetting, SysSettingAudit, SysPlatformSetting, SysPlatformSettingAudit]) {
       engine.registry.registerObject(object as any, 'day');
     }
     await engine.syncSchemas();
@@ -161,6 +176,17 @@ describe('the day a system write names', () => {
     expect(fired).toEqual(['fired', 'fired']);
   }, 30_000);
 
+  it.each([['east', EAST], ['west', WEST]])('is the one a rule reads on a header the same call moves, and the one that header is stored with, %s of UTC', async (_side, zone) => {
+    await setZone(zone);
+    const stamp = (n: number) => `${n} on ${dayIn(zone)}`;
+    const header: any = await engine.insert('day_header', { title: 'h' }, { context: system() });
+    // The second line is judged against the header as the first line leaves it.
+    await engine.insert('day_line', [{ header: header.id, saw: '' }, { header: header.id, saw: stamp(1) }], { context: system() });
+    expect((await engine.findOne('day_header', { where: { id: header.id }, context: system() }) as any).stamp).toBe(stamp(2));
+    await expect(engine.insert('day_line', [{ header: header.id, saw: '' }, { header: header.id, saw: 'x' }], { context: system() }))
+      .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
   it('stays UTC for an anonymous write, and keeps a zone the context names', async () => {
     await setZone(WEST);
     expect(days(await engine.insert('day_doc', { title: 'a' }, { context: ctx({ tenantId: ORG }) }))).toEqual(all(dayIn('UTC')));
@@ -196,4 +222,19 @@ describe('the day a system write names', () => {
     const row = await engine.transaction((context: any) => engine.insert('day_doc', { title: 'tx' }, { context }), system());
     expect(days(row)).toEqual(all(dayIn(WEST)));
   });
+
+  // A SQLite file has one connection: what a transaction waits for must never
+  // wait for the transaction's own connection.
+  it('is read by a transaction on its own connection, while a caller outside it waits for that connection to read the same zone', async () => {
+    await setZone(WEST);
+    let outside: Promise<unknown> | undefined;
+    const row = await engine.transaction(async (context: any) => {
+      await engine.insert('day_plain', { title: 'open' }, { context });
+      outside = engine.runOutsideOpenUnits(() => engine.insert('day_doc', { title: 'outside' }, { context: system() }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return engine.insert('day_doc', { title: 'inside' }, { context });
+    }, system());
+    expect(days(row)).toEqual(all(dayIn(WEST)));
+    expect(days(await outside)).toEqual(all(dayIn(WEST)));
+  }, 10_000);
 });

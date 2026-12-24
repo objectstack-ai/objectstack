@@ -99,6 +99,7 @@ import { REFERENTIAL_CLEAR_OPTION } from './engine-top-level.js';
 import { judgeCallerUpdatePrecondition } from './update-precondition.js';
 import { CONCURRENT_UPDATE_CODE, ConcurrentUpdateError } from './concurrent-update-error.js';
 import { judgeClosedStateByIdWrite, judgeClosedStatePredicateWrite } from './closed-state-lock.js';
+import { objectNamesADay, withContextTimezone } from './context-timezone.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 import { attachRuleMessageRendering, rendersRuleMessageHoles } from './engine-rule-message-rendering.js';
@@ -2904,7 +2905,12 @@ export async function loadSummaryFoldDependents(
     formulaLabels: ReturnType<UpdateHost['formulaOptionLabels']>;
     calendars: Awaited<ReturnType<typeof formulaWorkCalendarsFor>>;
   }>();
-  const systemCtx = { ...(context ?? {}), isSystem: true } as typeof context;
+  // [#44419] The recompute writes a parent that names a day as a system write,
+  // on the organization's day; the values judged here name the same one.
+  const asSystem = { ...(context ?? {}), isSystem: true } as typeof context;
+  const systemCtx = [...folded.keys()].some((object) => objectNamesADay(host.getSchema(object)))
+    ? await withContextTimezone(host.facade, asSystem)
+    : asSystem;
   const systemResolution = host.permissionResolution(systemCtx);
   for (const [object, { fields, parentIds }] of folded) {
     const schema = host.getSchema(object) as any;

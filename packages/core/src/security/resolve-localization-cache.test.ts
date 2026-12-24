@@ -610,6 +610,26 @@ describe('[#42463] concurrent misses share the resolution in flight', () => {
     for (let i = 0; i < 10; i += 1) await new Promise((r) => setTimeout(r, 0));
   };
 
+  it('⭐ [#44419] a caller inside an open transaction reads for itself, and nobody joins its read', async () => {
+    let unit: { transaction?: unknown } | undefined;
+    const ql = Object.assign(makeQl([]), { txStore: { getStore: () => unit } });
+    const { settings, release } = heldSettings({ timezone: 'Asia/Tokyo' });
+    const resolve = () => resolveLocalizationContext({ ql, settings, organizationId: 'o1' });
+    unit = { transaction: {} };
+    const inside = resolve();
+    unit = undefined;
+    const outside = resolve();
+    unit = { transaction: {} };
+    const insideAgain = resolve();
+    // A settled unit's entry stays readable with no transaction on it: such a caller joins.
+    unit = { transaction: undefined };
+    const settled = resolve();
+    await settle();
+    release();
+    expect((await Promise.all([inside, outside, insideAgain, settled])).map((a) => a.timezone)).toEqual(Array(4).fill('Asia/Tokyo'));
+    expect(settings.counts.reads).toBe(3);
+  });
+
   it('⭐ three resolves that miss together pay one settings read, and each gets the answer', async () => {
     const ql = makeQl([]);
     const { settings, release } = heldSettings({ timezone: 'Asia/Tokyo' });

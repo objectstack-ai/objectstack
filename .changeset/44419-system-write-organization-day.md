@@ -1,5 +1,6 @@
 ---
 '@objectstack/objectql': minor
+'@objectstack/core': patch
 '@objectstack/spec': patch
 ---
 
@@ -22,7 +23,10 @@ A system operation now names the organization's day in:
 `ObjectQL.validate()`, the validation preview, reads the same day for a system context as the save does. This applies to `today()`, `daysFromNow(n)` and `daysAgo(n)`. `now()` is an instant and does not change.
 
 - A system operation that names no organization uses the deployment's default zone; under the `single` tenancy posture with exactly one organization, that organization's. With several organizations, an organization named only by the row being written is not read for its zone.
+- A seed written at boot stays on UTC: it runs before the settings can be read (#45050).
 - A context that already carries a zone keeps it, and an anonymous request stays on UTC.
 - The zone is read only for an object that can evaluate one of these. Any other system operation reads no setting.
+
+A caller inside an open transaction reads the zone on that transaction's connection. It used to join a read already in flight, and on SQLite, which has one connection, the two could wait for each other until the pool's timeout.
 
 What to check: a job that added or took away a day to make up for the UTC reading, and an autonumber whose counter restarts each day. At the first run after the upgrade, a dated number can carry the day before or after the one the UTC calendar gave.

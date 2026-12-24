@@ -519,6 +519,16 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     ],
   },
   {
+    site: 'picklists[] (an option condition on every field that names the list)',
+    stack: { picklists: [{ name: 'lead_source', label: 'Lead source', options: [{ label: 'Campaign', value: 'campaign', visibleWhen: 'record.created_on != daysAgo(30)' }] }] },
+    entries: ['system-work-names-the-organization-day'],
+  },
+  {
+    site: 'picklistExtensions[] (an option condition added to another package\'s list)',
+    stack: { picklistExtensions: [{ extend: 'lead_source', options: [{ label: 'Campaign', value: 'campaign', visibleWhen: 'record.created_on != daysAgo(30)' }] }] },
+    entries: ['system-work-names-the-organization-day'],
+  },
+  {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
     entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
