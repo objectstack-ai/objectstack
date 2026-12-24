@@ -151,8 +151,8 @@ describe('assignment value cell — text or CEL expression (objectui#7588)', () 
  * as a save hands the inspector a fresh copy of it.
  */
 describe('a row the map cannot store is flagged, not dropped silently (objectstack#42689)', () => {
-  const MISSING = t('engine.inspector.flowNode.kv.missingKey');
-  const DUPLICATE = t('engine.inspector.flowNode.kv.duplicateKey');
+  const MISSING = t('engine.inspector.fieldMap.missingField');
+  const DUPLICATE = t('engine.inspector.fieldMap.duplicateField');
 
   function renderStored(nodeType: string, stored: Record<string, unknown> | undefined) {
     const onCommit = vi.fn();
@@ -174,7 +174,7 @@ describe('a row the map cannot store is flagged, not dropped silently (objectsta
     return onCommit;
   }
 
-  const keyCells = () => screen.getAllByPlaceholderText(t('engine.inspector.flowNode.kv.key'));
+  const keyCells = () => screen.getAllByPlaceholderText(t('engine.inspector.fieldMap.field'));
   const valueCells = () => screen.getAllByPlaceholderText(t('engine.inspector.flowNode.kv.value'));
   const add = () => fireEvent.click(screen.getByRole('button', { name: t('engine.inspector.flowNode.kv.add') }));
   const type = (el: HTMLElement, text: string) => {

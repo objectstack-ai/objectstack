@@ -109,6 +109,7 @@ import {
   type DatasourcePackages,
 } from './DatasourcePackageField.js';
 import { CreatePackageDialog } from '../PackagesPage.js';
+import { OrganizationScopeChoice, useOrganizationScope } from '../external/OrganizationScopeChoice.js';
 // objectui#7265 — this page used to re-describe the introspection row as a
 // module-local `interface RemoteTable { name; schema?; columnCount? }`. It is
 // the SAME wire shape `GET /datasources/:name/remote-tables` returns, and the
@@ -198,7 +199,7 @@ function SyncResultNote({ result, locale }: { result: SyncResult; locale: Suppor
           ? tFormat('engine.datasource.syncedOne', locale, { name: result.datasource })
           : tFormat('engine.datasource.synced', locale, { count, name: result.datasource })}
       </p>
-      <ul className="space-y-1 pl-5">
+      <ul className="space-y-1 ps-5">
         {result.objects.map((o) => (
           <li key={o.name} className="list-disc">
             <Link
@@ -215,7 +216,7 @@ function SyncResultNote({ result, locale }: { result: SyncResult; locale: Suppor
         <p className="font-medium">
           {count === 1 ? t('engine.datasource.syncNextStepsOne', locale) : t('engine.datasource.syncNextSteps', locale)}
         </p>
-        <ol className="mt-1.5 list-decimal space-y-1 pl-5 text-muted-foreground">
+        <ol className="mt-1.5 list-decimal space-y-1 ps-5 text-muted-foreground">
           <li>{t('engine.datasource.syncNextStepApp', locale)}</li>
           <li>{t('engine.datasource.syncNextStepAccess', locale)}</li>
         </ol>
@@ -829,6 +830,8 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
   /** The ticked rows, held as the listed tables: two schemas may hold a table of one name (objectstack#43211). */
   const [selected, setSelected] = React.useState<Set<RemoteTable>>(new Set());
   const [syncing, setSyncing] = React.useState(false);
+  /** Whose rows the ticked tables hold, asked where organizations are kept apart (objectstack#44402). */
+  const syncScope = useOrganizationScope();
   /** What the last Sync run created; while set, the open dialog shows it instead of the table list. */
   const [syncResult, setSyncResult] = React.useState<SyncResult | null>(null);
   const closeSync = () => {
@@ -844,6 +847,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     setTables(null);
     setSyncError(null);
     setSelected(new Set());
+    syncScope.setValue(undefined);
     try {
       const data = await api(`/api/v1/datasources/${encodeURIComponent(name)}/remote-tables`);
       setTables(Array.isArray(data?.tables) ? data.tables : []);
@@ -865,7 +869,8 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     });
 
   const runSync = async () => {
-    if (!syncName || selected.size === 0) return;
+    if (!syncName || selected.size === 0 || !syncScope.ready) return;
+    const { organizationScope } = syncScope;
     setSyncing(true);
     const created: BoundObject[] = [];
     const failures: string[] = [];
@@ -876,7 +881,13 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
         // package: the server lands the object in the datasource's package.
         const { object } = await api(
           `/api/v1/datasources/${encodeURIComponent(syncName)}/external/tables/${encodeURIComponent(table.name)}/import`,
-          { method: 'POST', body: JSON.stringify(table.schema ? { remoteSchema: table.schema } : {}) },
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              ...(table.schema ? { remoteSchema: table.schema } : {}),
+              ...(organizationScope ? { organizationScope } : {}),
+            }),
+          },
         );
         const label = object.definition?.label;
         created.push({ name: String(object.name), label: typeof label === 'string' ? label : undefined });
@@ -970,7 +981,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       refresh={{ onRefresh: () => void load(), label: t('engine.datasource.refresh', locale), busy: loading }}
       actions={
         <Button size="sm" onClick={() => void openCreate()}>
-          <Plus className="mr-1.5 h-4 w-4" /> {t('engine.datasource.new', locale)}
+          <Plus className="me-1.5 h-4 w-4" /> {t('engine.datasource.new', locale)}
         </Button>
       }
       width={960}
@@ -1017,11 +1028,11 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
                   )}
                 </div>
                 <Button variant="ghost" size="sm" disabled={busy === `test:${ds.name}`} onClick={() => void test(ds.name)}>
-                  {busy === `test:${ds.name}` ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plug className="mr-1.5 h-4 w-4" />} {t('engine.datasource.test', locale)}
+                  {busy === `test:${ds.name}` ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Plug className="me-1.5 h-4 w-4" />} {t('engine.datasource.test', locale)}
                 </Button>
                 {offersSync(ds) && (
                   <Button variant="secondary" size="sm" onClick={() => void openSync(ds.name)}>
-                    <Boxes className="mr-1.5 h-4 w-4" /> {t('engine.datasource.sync', locale)}
+                    <Boxes className="me-1.5 h-4 w-4" /> {t('engine.datasource.sync', locale)}
                   </Button>
                 )}
                 {!isCode && (
@@ -1053,7 +1064,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
           </DialogHeader>
 
           {form && (
-            <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+            <div className="max-h-[60vh] space-y-3 overflow-y-auto pe-1">
               {!editing && (
                 <div className="space-y-1">
                   <Label className="text-xs">{t('engine.datasource.name', locale)} *</Label>
@@ -1131,12 +1142,12 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
 
           <DialogFooter className="gap-2 sm:justify-between">
             <Button variant="ghost" size="sm" disabled={!form?.driver || testingDraft} onClick={() => void testDraft()}>
-              {testingDraft ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Plug className="mr-1.5 h-4 w-4" />} {t('engine.datasource.testConnection', locale)}
+              {testingDraft ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Plug className="me-1.5 h-4 w-4" />} {t('engine.datasource.testConnection', locale)}
             </Button>
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="sm" onClick={() => setEditorOpen(false)}>{t('engine.cancel', locale)}</Button>
               <Button size="sm" disabled={!canSave} onClick={() => void saveEditor()}>
-                {savingEditor && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                {savingEditor && <Loader2 className="me-1.5 h-4 w-4 animate-spin" />}
                 {editing ? t('engine.datasource.saveChanges', locale) : t('engine.datasource.create', locale)}
               </Button>
             </div>
@@ -1161,7 +1172,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
           ) : syncError != null ? (
             <div role="alert" className="py-8 text-center text-sm text-destructive">
               {syncError.text}
-              <RefusalHint hint={syncError.hint} className="mx-auto max-w-md text-left" />
+              <RefusalHint hint={syncError.hint} className="mx-auto max-w-md text-start" />
             </div>
           ) : tables == null ? (
             <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {t('engine.datasource.introspecting', locale)}</div>
@@ -1185,14 +1196,17 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
               })}
             </div>
           )}
+          {!syncResult && syncError == null && selected.size > 0 && (
+            <OrganizationScopeChoice state={syncScope} tables={[...selected]} disabled={syncing} />
+          )}
           <div className="mt-2 flex items-center justify-end gap-2">
             {syncResult ? (
               <Button size="sm" onClick={closeSync}>{t('engine.close', locale)}</Button>
             ) : (
               <>
                 <Button variant="ghost" size="sm" onClick={closeSync}>{t('engine.cancel', locale)}</Button>
-                <Button size="sm" disabled={syncing || selected.size === 0} onClick={() => void runSync()}>
-                  {syncing ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Boxes className="mr-1.5 h-4 w-4" />}
+                <Button size="sm" disabled={syncing || selected.size === 0 || !syncScope.ready} onClick={() => void runSync()}>
+                  {syncing ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Boxes className="me-1.5 h-4 w-4" />}
                   {selected.size === 0
                     ? t('engine.datasource.createObjectsNone', locale)
                     : selected.size === 1

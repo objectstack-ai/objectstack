@@ -39,6 +39,8 @@ import { SharingRuleService } from './sharing-rule-service.js';
 import { bindRuleObjectEnforcementGuard } from './rule-hooks.js';
 import { listShareableObjects, ShareableObjectsUnavailableError, SharingRulesNotRunningError } from './shareable-objects.js';
 import { SHAREABLE_OBJECTS_ROUTE, registerShareableObjectsRoutes } from './shareable-objects-routes.js';
+import { SHARING_HTTP_DOORS_SERVICE, SharingServicePlugin, type SharingHttpDoors } from './sharing-plugin.js';
+import { SHARING_ROUTE_LEDGER } from './sharing-route-ledger.js';
 
 const ORG = 'org_30209';
 
@@ -278,13 +280,21 @@ function grantStore() {
   return store;
 }
 
-function door(list: (context: ExecutionContext) => ReturnType<SharingRuleService['listShareableObjects']>) {
-  const handlers = new Map<string, (req: unknown, res: unknown) => Promise<void>>();
+type DoorHandler = (req: unknown, res: unknown) => Promise<void>;
+
+/** An `IHttpServer` that keeps what is registered on it, by `VERB path`. */
+function routeCollector() {
+  const handlers = new Map<string, DoorHandler>();
+  const add = (verb: string) => vi.fn((path: string, handler: DoorHandler) => { handlers.set(`${verb} ${path}`, handler); });
   const http = {
-    get: vi.fn((path: string, handler: (req: unknown, res: unknown) => Promise<void>) => handlers.set(`GET ${path}`, handler)),
-    post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), use: vi.fn(),
+    get: add('GET'), post: add('POST'), put: add('PUT'), patch: add('PATCH'), delete: add('DELETE'), use: vi.fn(),
   };
-  const auth = {
+  return { http, handlers };
+}
+
+/** An auth service that signs in the bearers {@link SESSIONS} names. */
+function sessionAuth() {
+  return {
     api: {
       getSession: vi.fn(async (input: { headers: Headers }) => {
         const bearer = input.headers.get('authorization')?.replace(/^Bearer /, '');
@@ -297,6 +307,11 @@ function door(list: (context: ExecutionContext) => ReturnType<SharingRuleService
       }),
     },
   };
+}
+
+function door(list: (context: ExecutionContext) => ReturnType<SharingRuleService['listShareableObjects']>) {
+  const { http, handlers } = routeCollector();
+  const auth = sessionAuth();
   const listSpy = vi.fn(list);
   const store = grantStore();
   registerShareableObjectsRoutes(http as never, {
@@ -305,8 +320,12 @@ function door(list: (context: ExecutionContext) => ReturnType<SharingRuleService
     tenancy: undefined,
     listShareableObjects: listSpy,
   });
+  return { call: doorCaller(handlers), listSpy };
+}
 
-  async function call(opts: { bearer?: string; query?: Record<string, string> } = {}) {
+/** Calls the door registered in `handlers`, checking every answer is the platform envelope. */
+function doorCaller(handlers: ReadonlyMap<string, DoorHandler>) {
+  return async function call(opts: { bearer?: string; query?: Record<string, string> } = {}) {
     const handler = handlers.get(`GET ${SHAREABLE_OBJECTS_ROUTE}`);
     if (!handler) throw new Error('the door mounted no GET handler at its route');
     const answer: { status: number; body: any } = { status: 0, body: undefined };
@@ -328,9 +347,7 @@ function door(list: (context: ExecutionContext) => ReturnType<SharingRuleService
     );
     expect(envelopeViolations(answer.body), JSON.stringify(answer.body)).toEqual([]);
     return answer;
-  }
-
-  return { call, listSpy };
+  };
 }
 
 /** The refusal envelope's `code` and `status`, after checking the error parses as the declared `ApiError`. */
@@ -478,5 +495,76 @@ describe('[#31898] the shareable-objects door hands its client facts to the key\
     expect(handed[0].remoteAddress).toBe('10.0.0.5');
     expect(handed[0].headers?.['x-forwarded-for'], 'handed over raw: the auth service decides whether it counts').toBe('198.51.100.9');
     expect(stamps).toEqual([{ ipAddress: '203.0.113.7', userAgent: 'ci-agent/3.1' }]);
+  });
+});
+
+/**
+ * [#44727] A kernel with no HTTP server of its own (a hosted environment
+ * kernel: its host owns the socket) hands the door to that host through
+ * `SHARING_HTTP_DOORS_SERVICE`. Before, the plugin warned once and mounted
+ * nothing, so the console's object picker listed objects no rule can take
+ * effect on.
+ */
+describe('[#44727] SHARING_HTTP_DOORS_SERVICE hands the door to a host that owns the socket', () => {
+  /** A plugin context with only what `init` and the door read, and the `kernel:ready` hooks kept. */
+  function pluginContext(services: Record<string, unknown> = {}) {
+    const registry = new Map<string, unknown>(Object.entries({ manifest: { register: () => undefined }, ...services }));
+    const warnings: string[] = [];
+    const ctx = {
+      logger: { ...silent, warn: (message: string) => { warnings.push(message); } },
+      registerService: (name: string, service: unknown) => { registry.set(name, service); },
+      getService: (name: string) => {
+        if (!registry.has(name)) throw new Error(`service '${name}' not found`);
+        return registry.get(name);
+      },
+      getKernel: () => undefined,
+      hook: () => undefined,
+    };
+    return { ctx: ctx as never, registry, warnings };
+  }
+
+  it('is registered at init, and mounts exactly the ledgered routes on the server it is given', async () => {
+    const { ctx, registry } = pluginContext();
+    await new SharingServicePlugin().init(ctx);
+    const { http, handlers } = routeCollector();
+    (registry.get(SHARING_HTTP_DOORS_SERVICE) as SharingHttpDoors).mount(http as never);
+    expect([...handlers.keys()].sort()).toEqual(SHARING_ROUTE_LEDGER.map((e) => e.route).sort());
+  });
+
+  it("the mounted door answers from the registering kernel's own services", async () => {
+    const { rules } = await boot();
+    const { ctx, registry } = pluginContext({ auth: sessionAuth(), objectql: grantStore() });
+    const plugin = new SharingServicePlugin();
+    await plugin.init(ctx);
+    const { http, handlers } = routeCollector();
+    (registry.get(SHARING_HTTP_DOORS_SERVICE) as SharingHttpDoors).mount(http as never);
+    const call = doorCaller(handlers);
+
+    expect(envelope(await call())).toEqual(['UNAUTHENTICATED', 401]);
+    // The host mounts before this kernel's rule service runs: named, never an empty list.
+    expect(envelope(await call({ bearer: 'admin' }))).toEqual(['NOT_IMPLEMENTED', 501]);
+
+    // The rule service `kernel:ready` constructs is read per request.
+    (plugin as unknown as { ruleService: SharingRuleService }).ruleService = rules;
+    const answer = await call({ bearer: 'admin' });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(names(answer.body.data.objects)).toEqual([ADMITTED.account, ADMITTED.deal, ADMITTED.notice, ADMITTED.sysCase]);
+    expect(envelope(await call({ bearer: 'member' }))).toEqual(['PERMISSION_DENIED', 403]);
+  });
+
+  it('a kernel with no HTTP server says which service its host mounts the door through', () => {
+    const { ctx, warnings } = pluginContext();
+    const mount = (new SharingServicePlugin() as unknown as { mountShareableObjectsRoute(ctx: never): void });
+    mount.mountShareableObjectsRoute(ctx);
+    expect(warnings).toEqual([expect.stringContaining(SHARING_HTTP_DOORS_SERVICE)]);
+  });
+
+  it('a kernel with its own HTTP server still mounts the door on it, and says nothing about a host', () => {
+    const { http, handlers } = routeCollector();
+    const { ctx, warnings } = pluginContext({ 'http.server': http });
+    const mount = (new SharingServicePlugin() as unknown as { mountShareableObjectsRoute(ctx: never): void });
+    mount.mountShareableObjectsRoute(ctx);
+    expect([...handlers.keys()]).toEqual([`GET ${SHAREABLE_OBJECTS_ROUTE}`]);
+    expect(warnings).toEqual([]);
   });
 });

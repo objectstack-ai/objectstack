@@ -40,8 +40,8 @@
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import type { IScopedContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { appAuthoredSystemContext, appAutomationElevationOf, resolveUserAuthzGrants, withoutAppAutomationElevation } from '@objectstack/core';
-import type { EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
+import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerOf, resolveUserAuthzGrants, withAppAutomationOwner, withoutAppAutomationElevation } from '@objectstack/core';
+import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
 import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
@@ -96,13 +96,27 @@ export class ScopedContextFacet {
    * The body of `ScopedContext#[APP_AUTHORED_HOOK_API]`; the method's docblock
    * there is its contract. The new api's private `appAuthored` is written
    * through its own host, as in {@link ScopedContextFacet.derive}.
+   *
+   * An inherited system context with no `flowRunId` and no mark gets the
+   * `'hook'` mark: the hook runs with that elevation, so its writes to the four
+   * identity-assignment objects are refused as a `runAs: 'system'` hook's are.
+   * A run's context (`flowRunId`) is already judged as the run's; a marked one
+   * keeps its mark; a user's context is not elevated and needs none.
+   *
+   * The owner is replaced on every one of them: the triggering write's is the
+   * writer's, and what this hook writes is `owner`'s.
    */
-  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>): ScopedContext {
-    const ctx = this.executionContext;
+  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, owner?: AppAutomationOwner): ScopedContext {
+    const ctx = withAppAutomationOwner(this.executionContext, owner);
     const inheritsElevation = ctx.isSystem && !ctx.flowRunId && !appAutomationElevationOf(ctx);
-    const api = new ScopedContext(inheritsElevation ? appAuthoredSystemContext('hook', ctx) : ctx, this.engine);
+    const api = new ScopedContext(inheritsElevation ? appAuthoredSystemContext('hook', ctx, owner) : ctx, this.engine);
     scopedContextHost.of(api).appAuthored = true;
     return api;
+  }
+
+  /** The body of `ScopedContext#[BODY_OWNER_API]`; its contract is `body-owner-api.ts`'s module header. */
+  static bodyOwnerApi(this: Pick<ScopedContextHost, 'derive' | 'executionContext'>, owner: AppAutomationOwner | undefined): ScopedContext {
+    return this.derive(withAppAutomationOwner(this.executionContext, owner));
   }
 
   /** The body of `ScopedContext#object`; the method's docblock there is its contract. */
@@ -123,7 +137,7 @@ export class ScopedContextFacet {
     const elevated = { ...this.executionContext, isSystem: true };
     return this.derive(
       this.appAuthored && !appAutomationElevationOf(elevated)
-        ? appAuthoredSystemContext('hook', elevated)
+        ? appAuthoredSystemContext('hook', elevated, appAutomationOwnerOf(elevated))
         : elevated,
     );
   }
@@ -145,7 +159,7 @@ export class ScopedContextFacet {
   /** The body of `ScopedContext#withRunAs`; the method's docblock there is its contract. */
   static withRunAs(this: Pick<ScopedContextHost, 'derive' | 'executionContext'>, runAs: Exclude<HookRunAs, 'inherit'>, ref: HookRunAsRef): IScopedContext {
     if (runAs === 'system') {
-      return this.derive(appAuthoredSystemContext('hook', this.executionContext));
+      return this.derive(appAuthoredSystemContext('hook', this.executionContext, appAutomationOwnerOf(this.executionContext)));
     }
     if (!this.executionContext.userId) return new UnscopedHookApi(ref);
     return this.derive({ ...this.executionContext, isSystem: false });
