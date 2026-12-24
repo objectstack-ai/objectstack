@@ -4995,7 +4995,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "المعرّف",
-        help: "قيمة تجزئة للمؤسسة والمستخدم ومفتاح عملية الحفظ."
+        help: "مع مفتاح من المستدعي: قيمة تجزئة للمؤسسة والمستخدم وذلك المفتاح. وإلا فمعرّف عشوائي."
       },
       state: {
         label: "الحالة",
@@ -5015,7 +5015,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "تاريخ الإنشاء",
-        help: "وقت بدء عملية الحفظ."
+        help: "وقت كتابة هذا الصف."
       }
     }
   },

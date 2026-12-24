@@ -84,7 +84,7 @@ import { PLURAL_TO_SINGULAR, unrecognisedMetaTypeRefusal } from '@objectstack/sp
 // [#13331] The cluster fan-out transport type only — the protocol never
 // depends on `@objectstack/service-cluster`; a bridge plugin there hands the
 // live transport in through `attachMetadataMutationPubSub`.
-import type { IPubSub } from '@objectstack/spec/contracts';
+import type { IPubSub, SaveReceipt } from '@objectstack/spec/contracts';
 import type { ConversionNotice, ConversionTodoNotice } from '@objectstack/spec';
 // [commit ece4dad31] Emitted-specifier pin. This module's inferred public declarations
 // structurally mention `FormFieldInput` (FormView `sections[].fields`), and
@@ -2678,7 +2678,7 @@ export class ObjectStackProtocolImplementation implements
                 retryAfterMs?: number | undefined;
             } | undefined;
         }>;
-        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets" | "hierarchyScopes", {
+        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "idempotentBatch" | "websockets" | "hierarchyScopes", {
             enabled: boolean;
             features?: Record<string, boolean> | undefined;
             description?: string | undefined;
@@ -5718,7 +5718,7 @@ export class ObjectStackProtocolImplementation implements
     // Batch Operations
     // ==========================================
 
-    batchData(request: { object: string, request: BatchUpdateRequest, context?: any }): Promise<BatchUpdateResponse> {
+    batchData(request: { object: string, request: BatchUpdateRequest, context?: any, receipt?: SaveReceipt }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
         const readGetServicesRegistry = () => this.getServicesRegistry;
@@ -5747,6 +5747,7 @@ export class ObjectStackProtocolImplementation implements
         batchSchema: any;
         context: any;
         matchPlan?: MatchFieldsUpsertPlan;
+        receipt?: SaveReceipt;
     }): Promise<BatchUpdateResponse> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const host: ThisParameterType<typeof runAtomicBatchData> = {
@@ -5779,7 +5780,7 @@ export class ObjectStackProtocolImplementation implements
     private runAtomicBatch(args: {
         object: string;
         context: any;
-        oneSave?: boolean;
+        oneSave?: boolean | SaveReceipt;
         runLoop: (trxCtx: any) => Promise<BatchDataLoopOutcome>;
         onCommit: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;
         onRollback: (outcome: BatchDataLoopOutcome) => BatchUpdateResponse;

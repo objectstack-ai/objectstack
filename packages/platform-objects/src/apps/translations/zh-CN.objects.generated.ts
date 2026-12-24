@@ -4995,7 +4995,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "组织、用户与保存键的哈希值。"
+        help: "带调用方的键时：组织、用户与该键的哈希值；否则为随机 ID。"
       },
       state: {
         label: "状态",
@@ -5015,7 +5015,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "创建时间",
-        help: "该次保存开始的时间。"
+        help: "该行写入的时间。"
       }
     }
   },

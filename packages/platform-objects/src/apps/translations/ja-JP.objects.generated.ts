@@ -4995,7 +4995,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "組織、ユーザー、保存のキーのハッシュ値。"
+        help: "呼び出し元のキーがある場合：組織、ユーザー、そのキーのハッシュ値。ない場合はランダムな ID。"
       },
       state: {
         label: "状態",
@@ -5015,7 +5015,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "作成日時",
-        help: "保存が始まった日時。"
+        help: "この行が書き込まれた日時。"
       }
     }
   },

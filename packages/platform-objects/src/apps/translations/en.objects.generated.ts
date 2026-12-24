@@ -4995,7 +4995,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "A hash of the organization, the user and the key of the save."
+        help: "With a key of the caller: a hash of the organization, the user and that key. Otherwise a random id."
       },
       state: {
         label: "State",
@@ -5015,7 +5015,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Created At",
-        help: "When the save began."
+        help: "When this row was written."
       }
     }
   },

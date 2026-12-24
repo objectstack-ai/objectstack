@@ -862,7 +862,8 @@ export interface StandardError {
   /**
    * Seconds to wait before sending the request again. With `httpStatus` 503 and
    * `retryable: true`, the environment is still starting and the request was not
-   * executed, so a write may be sent again too.
+   * executed, so a write may be sent again too. The same holds for an atomic
+   * batch refused with 409 and `retryable: true`: nothing of it was stored.
    */
   retryAfterSeconds?: number;
   details?: Record<string, any>;
@@ -8928,6 +8929,14 @@ export class ObjectStackClient {
      * predating this route, which respond 404 — check `error.httpStatus`)
      * must isolate it in their own adapter rather than here.
      *
+     * `options.idempotencyKey` (8 to 128 visible ASCII characters) names the
+     * save, so that a repeat under the same key, after an answer that was
+     * lost, is not stored twice. It answers `results` of `{ id }`, in order;
+     * the same key with other operations is refused with `422
+     * ERR_IDEMPOTENCY_KEY_REUSED`. ⛔ Repeat a save by yourself only when
+     * `client.capabilities.idempotentBatch` is `true`: any other server
+     * ignores the key and stores the records again.
+     *
      * URL note: the server mounts this route at the PARENT of the data
      * prefix (`POST {basePath}/batch` vs `{basePath}/data/...`, see
      * rest-server `registerBatchEndpoints`), so the path is derived by
@@ -8935,12 +8944,14 @@ export class ObjectStackClient {
      */
     batchTransaction: async (
       operations: CrossObjectBatchOperation[],
+      options?: { idempotencyKey?: string },
     ): Promise<CrossObjectBatchResponse> => {
         const dataRoute = this.getRoute('data');
         const base = dataRoute.replace(/\/[^/]+\/?$/, '') || '/api/v1';
         const request: CrossObjectBatchRequest = { operations, atomic: true };
         const res = await this.fetch(`${this.baseUrl}${base}/batch`, {
             method: 'POST',
+            ...(options?.idempotencyKey ? { headers: { 'Idempotency-Key': options.idempotencyKey } } : {}),
             body: JSON.stringify(request),
         });
         return this.unwrapResponse<CrossObjectBatchResponse>(res);
@@ -9885,10 +9896,12 @@ export class ScopedEnvironmentClient {
      */
     batchTransaction: async (
       operations: CrossObjectBatchOperation[],
+      options?: { idempotencyKey?: string },
     ): Promise<CrossObjectBatchResponse> => {
       const request: CrossObjectBatchRequest = { operations, atomic: true };
       const res = await this.parent._fetch(this.url('/batch'), {
         method: 'POST',
+        ...(options?.idempotencyKey ? { headers: { 'Idempotency-Key': options.idempotencyKey } } : {}),
         body: JSON.stringify(request),
       });
       return this.parent._unwrap<CrossObjectBatchResponse>(res);
