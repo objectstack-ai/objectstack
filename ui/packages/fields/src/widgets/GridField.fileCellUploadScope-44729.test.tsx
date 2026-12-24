@@ -17,7 +17,8 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { GridFieldWidget as GridField } from './grid-field/GridFieldWidget';
-import { UploadProvider, type UploadAdapter } from './UploadProvider';
+import type { UploadAdapter } from '@object-ui/types';
+import { UploadProvider } from './UploadProvider';
 import { UploadingScopeProvider, useUploadingScope } from './uploadingScope';
 
 afterEach(cleanup);
