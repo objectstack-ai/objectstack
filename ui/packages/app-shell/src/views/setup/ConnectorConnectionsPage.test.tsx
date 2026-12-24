@@ -522,7 +522,9 @@ describe('a stored connect whose vendor has not answered yet (objectstack#44597)
   it('refused between the two reads of one ask: the registry has moved, the connection says why', async () => {
     await connectAndStore('notion');
     registry('notion', REASON);
-    refuse('notion');
+    const [moved] = answers.get(`GET ${REGISTRY}`)!;
+    // The refusal lands while the registry answers: only a connection read after it can say so.
+    answer('GET', REGISTRY, { status: 200, get body() { refuse('notion'); return moved.body; } });
     await saysReconnect('notion');
   });
 
