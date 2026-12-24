@@ -1608,7 +1608,7 @@ action with no `params` is untouched, unless it is a declarative
 - an **object-form** screen (`config.objectName`), whose flat `fields` list is
   empty by construction; the client persists the record through the normal write
   path, which enforces that object's own `required` fields;
-- a **message-only** screen (`waitForInput: true` with no fields);
+- a **message-only** screen (no fields);
 - `signal.output`, which is the node-*output* namespace of the approval-style
   resume envelope rather than the screen's collected-values channel.
 
@@ -1651,8 +1651,10 @@ loop through a screen, a parallel fan-out or a `subflow` drops both. The engine
 never guesses which branch the run will take.
 
 What counts as "another screen": a `screen` node that pauses (it declares
-fields, sets `waitForInput: true`, or names an `objectName`). A field-less
-screen that passes through does not count, and a screen the caller may already
+fields, sets `waitForInput: true`, names an `objectName`, or, on a run a person
+started, has a title or text and no fields; see
+[below](#a-screen-with-only-text-stops-for-the-user)). A field-less screen that
+passes through does not count, and a screen the caller may already
 have answered ([below](#a-screen-the-caller-already-answered-does-not-pause))
 counts as possible, never certain. A screen inside a `subflow` carries only
 `nextScreen`, and only when its own flow shows another screen after it: the
@@ -1660,6 +1662,61 @@ parent may continue with screens of its own.
 
 So a wizard that should read Next, Next, Submit and count "Step N of 3" keeps
 its screens on one straight path, and branches only after its last screen.
+
+### A screen with only text stops for the user
+
+A `screen` with no fields that has a `title` or a `description` stops and waits
+for the user, so a confirmation the author wrote is shown before the flow goes
+on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel saves nothing.
+
+```typescript
+{ id: 'confirm', type: 'screen', config: {
+  title: 'Please confirm',
+  description: '{{ hours }} hours. Save?',
+} }
+```
+
+- **Only on a run a person started.** A run started from the app, through the
+  trigger route or a `type: 'flow'` action (REST or MCP `run_action`), stops
+  there. A run with no person behind it passes through, so that it does not
+  wait for nobody: a record-change, schedule, time-relative or webhook run, a
+  call to a declared `type: 'flow'` endpoint (signed-in or guest; the run
+  carries the webhook's `api` event), and a run the system principal starts.
+  A `subflow` or `map` child answers as its parent's run does.
+- **`waitForInput: false` skips it** on every run. `waitForInput: true` stops
+  it on every run, as before. Studio's **Stop for the user to confirm** switch
+  shows what the screen does in its flow: ticked in a flow a person starts,
+  unticked in one a record change, schedule or webhook starts (an endpoint call
+  is not visible there and passes through). Turning it off
+  writes `false`; turning it back on removes the key again. Ticking it where it
+  is unticked writes `true`, and unticking that removes the key again rather
+  than writing `false`. On a screen with fields the switch keeps its old
+  meaning: ticked writes `true`, which stops even when the caller already
+  answered the screen ([below](#a-screen-the-caller-already-answered-does-not-pause)).
+- **Screens with fields are unchanged**, and so is a field-less screen with
+  neither a title nor a text: it has nothing to show and passes through.
+- **It counts as a step.** "Step 2 of 2" on the confirm screen, and the screen
+  before it says **Next**. On a run where it passes through it is not counted.
+- **A headless caller gets it back.** MCP `run_action` answers with the run
+  paused and the screen, whose `fields` is empty. `resume_run` with
+  `{ "runId": "…", "values": {} }` continues the run, under the same rules as
+  any paused screen (only the user who started it; see
+  [actions as tools](/docs/ai/actions-as-tools#completing-a-paused-screen-flow)).
+  So an MCP caller is not left with a run it cannot continue. The params of the
+  call never answer such a screen: it has no field to answer.
+- **An endpoint call passes it.** A declared `type: 'flow'` endpoint is an
+  API, so for its caller, signed-in or a guest of an `authRequired: false`
+  endpoint, a text-only screen with `waitForInput` unset passes through. A
+  screen set to stop (`waitForInput: true`, as a confirmation written before
+  this change usually is), a screen with fields the call did not answer, an
+  object form, an approval or a wait still parks the run there, and a guest
+  cannot continue a parked run (the resume door answers it `401`). Studio
+  cannot see which endpoints start a flow, so it draws the switch from the
+  flow's own start.
+
+Before this change, such a screen passed through unless its author set
+`waitForInput: true`. Existing flows now stop on it; set `waitForInput: false`
+on a screen that should keep passing through.
 
 ### A screen the caller already answered does not pause
 
@@ -3420,6 +3477,16 @@ Exactly one of `offsetDays` (discrete T-minus days) or `withinDays` (a range) is
 required. Requires the `triggers` **and** `job` capabilities. The record is on
 the flow context (`record.*`), so the start `condition` and `{record.*}`
 interpolation work as in a record-change flow.
+
+Both modes count whole days from today, and **today is the day in the acting
+organization's time zone**: its own **Localization** setting, else the
+deployment's default. A sweep that names no organization uses the deployment's
+default, or the one organization's zone under `single`. On a `datetime` field a
+day runs from its first instant in that zone to its last; a `date` field is
+compared as the day itself. The zone in `schedule` decides only when the sweep
+runs, not which day it counts from, so pick an hour that suits the
+organization: `0 8 * * *` in `UTC` is 16:00 in Shanghai and 22:00 the day before
+in Honolulu.
 
 ### Does this deployment run scheduled work at all?
 
