@@ -13,6 +13,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { describe, expect, it, vi } from 'vitest';
 
 import { dispatchAction } from './action-dispatch.js';
+import { MEMBERSHIP_START_REFUSAL } from './flow-start-admission.js';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { dispatchToolRecord, sameToolRecordBinding, type ToolRecordCallRequest } from './tool-record-door.js';
 import { issueToolRecordOpening, toolRecordOpeningOf } from './tool-record-opening.js';
@@ -484,6 +485,17 @@ describe('a flow-bound record: a write until `effect` says otherwise, started th
         expect(res.status).toBe(403);
         expect(res.body.error.code).toBe('PERMISSION_DENIED');
         expect(h.execute).not.toHaveBeenCalled();
+    });
+
+    it.each(['pair_flow_c', 'pair_flow_read_c', 'pair_followup_c'])('who starts it is a member of an organization: \'%s\' refuses anyone else before it asks to confirm', async (name) => {
+        const h = harness();
+        const res = await h.call(name, PAIR, { executionContext: { ...PERSON, accessible_org_ids: [] } as any });
+        expect(res.status).toBe(403);
+        expect(res.body.error).toMatchObject({ code: 'PERMISSION_DENIED', message: MEMBERSHIP_START_REFUSAL.message });
+        expect(h.execute).not.toHaveBeenCalled();
+        // A member of any organization goes on to what the record asks.
+        const member = await h.call(name, PAIR, { executionContext: { ...PERSON, accessible_org_ids: ['org_b'] } as any });
+        expect(member.status).not.toBe(403);
     });
 });
 
