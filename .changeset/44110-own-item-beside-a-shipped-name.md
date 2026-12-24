@@ -21,6 +21,7 @@ FROM → TO, now the same in every order and after a restart:
 - **A flow of `hr` sends `hr`'s `welcome`.** Before, it sent `crm`'s text, and the run looked fine. A flow of `crm` keeps sending `crm`'s. A flow of `crm` that you customized (in `crm.custom`) sends `crm`'s too.
 - **`POST /api/v1/email/render` with `package: "hr"` renders `hr`'s template.** Before, `409`.
 - **A send or render that names no package is refused**: `409 RESOURCE_CONFLICT`, naming both apps. Before, it sent `crm`'s template if `crm` was loaded first. The in-process layered read (`getMetaItemLayered`) of a `dashboard`, `report` or `email_template` is refused the same way, as `GET /api/v1/meta/:type/:name/layers` already was.
+- **A send, render or read that still names an app you uninstalled is refused** with the same `409`, naming the app that holds the name now. Before, if the uninstalled app had been loaded first, a send used the other app's template and a read found nothing.
 - **The lists show both items, each under its own app.** Before, `GET /api/v1/meta/dashboard` left out `hr`'s dashboard, and `?package=hr` returned it marked as `crm`'s.
 - **In the console**, a menu entry without a label of its own is named after the dashboard or report of the open app, which is the one it opens.
 

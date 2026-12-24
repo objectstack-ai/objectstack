@@ -231,7 +231,14 @@ describe.each(ORDERS)("a package's own item beside a shipped one of its name, %s
     expect({ desk: await sent(live, DESK), none: await sent(live), list: await listOf(live, 'email_template') })
       .toEqual({ desk: 'Desk', none: 'Desk', list: [`Desk of ${DESK}`] });
     // A caller still naming the package that is gone does not get the other's.
-    expect({ send: await sent(live, SALES), read: await itemOf(live, 'email_template', SALES) }).toEqual({ send: `409 RESOURCE_CONFLICT ${DESK}`, read: `409 RESOURCE_CONFLICT ${DESK}` });
+    expect(await sent(live, SALES)).toBe(`409 RESOURCE_CONFLICT ${DESK}`);
+  }, 60_000);
+
+  it.each(TYPES)('%s: the shipper uninstalled: a read still naming it is refused, naming the package that holds the item', async (type) => {
+    const { live } = await serve({ type, order });
+    await live.protocol.deletePackage({ packageId: SALES });
+    expect({ desk: await itemOf(live, type, DESK), none: await itemOf(live, type), sales: await itemOf(live, type, SALES) })
+      .toEqual({ desk: `Desk of ${DESK}`, none: `Desk of ${DESK}`, sales: `409 RESOURCE_CONFLICT ${DESK}` });
   }, 60_000);
 
   it('an edit changes the own item alone, and a delete leaves the shipped one', async () => {

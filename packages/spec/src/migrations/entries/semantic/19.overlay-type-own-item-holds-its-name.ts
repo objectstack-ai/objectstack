@@ -26,8 +26,8 @@ export const entry: SemanticMigration = {
     + 'naming no package: POST /api/v1/email/render with no package, sendTemplate and renderTemplate with no '
     + 'callerPackageId, and a notification of a flow that belongs to no package. (2) The in-process '
     + 'layered read with no packageId (GET /api/v1/meta/TYPE/NAME/layers refused already). (3) The lists, GET /api/v1/meta/TYPE with and without ?package=, '
-    + 'and the in-process list reads. (4) An email template sent or rendered naming the package that ships it, once '
-    + 'that package is uninstalled',
+    + 'and the in-process list reads. (4) An email template sent or rendered, or any of the three read by name, naming '
+    + 'the package that shipped it, once that package is uninstalled',
   replacement:
     'Name the package whose item is meant: package in the body of POST /api/v1/email/render, callerPackageId in '
     + 'process, packageId on the in-process layered read. A notify step needs no change in a flow a package holds: it names '
@@ -37,8 +37,8 @@ export const entry: SemanticMigration = {
     + 'another name. The package\'s own flows, which sent the shipped template there, and a render naming it, which answered 409, now get its own template. '
     + 'A list naming no package returns both items, each with its own _packageId, where it returned the shipped one '
     + 'alone: a reader that keys a list by name alone keys it by _packageId and name. With ?package=ID the own item '
-    + 'carries that package in _packageId, where it carried the shipper\'s. In case (4) the send was answered with '
-    + 'the other package\'s template and now answers 409. A name one package alone holds, the environment\'s overlay '
+    + 'carries that package in _packageId, where it carried the shipper\'s. In case (4), where the shipper had registered first, the send was answered with '
+    + 'the other package\'s template and the read as a miss; both now answer 409 naming that package. A name one package alone holds, the environment\'s overlay '
     + 'row with no second holder, a declared override and the built-in auth.* mails answer as before.',
   reason:
     'Two packages hold the name. The answer followed registration order: the package that wrote the item could not '
