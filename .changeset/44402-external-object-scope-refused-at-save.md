@@ -14,7 +14,7 @@ Under the `isolated` and `group` tenancy postures the boot refuses, by name, an 
 **BREAKING** Where the posture in force is `isolated` or `group`, these now refuse such an object with `external-object-organization-scope-undeclared`:
 
 - an active save, a publish (one item or a package) and a restore of a stored version: 422 `INVALID_METADATA`;
-- `POST /api/v1/datasources/:name/external/tables/:remote/import` (400 `EXTERNAL_IMPORT_ERROR`) and the MCP `import_object` tool.
+- `POST /api/v1/datasources/:name/external/tables/:remote/import` (400 `EXTERNAL_IMPORT_ERROR`) and the MCP `import_object` tool (422 `INVALID_METADATA`).
 
 Fix: declare one of three on the object: its own `organization_id` field, when the remote rows carry the organization (map a column of another name with `external.columnMap: { <remote column>: 'organization_id' }`); `tenancy: { enabled: false }`, when every organization shares it; or `systemFields: { tenant: false }`, the same opt-out. `tenancy.tenantField` naming another column is refused too, as the boot refuses it.
 

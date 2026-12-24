@@ -19,7 +19,11 @@
  * {@link externalOrganizationScopeOf} (`@objectstack/core`) is the reading the
  * boot refusal and the Layer 0 verdict use, and the remedy is their
  * {@link EXTERNAL_SCOPE_REMEDY}, so this gate refuses what the next boot would
- * refuse and prescribes the same three declarations.
+ * refuse and prescribes the same three declarations. One case is stricter: the
+ * boot reads the registered object, every package's extension folded on, while
+ * this gate reads the written package's own. An `organization_id` that only
+ * another package's extension adds does not count here, as no other field of
+ * that extension does at this door; the object states its scope itself.
  *
  * ## Why it is gate-local
  *
