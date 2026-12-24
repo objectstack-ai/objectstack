@@ -32,6 +32,7 @@ import { RESUME_AUTHORITY_SERVICE, type AgentRunDispatch, type AgentRunRefusal, 
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { RecordChangeTriggerPlugin } from './plugin.js';
 import { AgentRecordTrigger, type AgentTriggerDataEngine } from './agent-record-trigger.js';
+import { RecordChangeTrigger, type RecordChangeDataEngine } from './record-change-trigger.js';
 // [commit c28e4cfae] `@objectstack/runtime`'s shared expected-noise capture. This import
 // escapes the package on PURPOSE, so it is DECLARED rather than left for CI to
 // discover: `CROSS_PACKAGE_TEST_INPUTS` in
@@ -1717,5 +1718,94 @@ describe('[ADR-0165 D6] a chain relayed through a flow is still recognised', () 
     expect(notified.length).toBe(2);
     expect(notified.every((m) => JSON.stringify(m.chain) === JSON.stringify(chain))).toBe(true);
     agents.stopAll();
+  }, 15000);
+});
+
+/**
+ * [#44539] The platform's own after-write handlers act on the stored row,
+ * whatever an app's hook answers. Here: the record a flow is started with, the
+ * start condition read off it, and the agent trigger beside it.
+ */
+describe('[#44539] a record-change flow is started with the stored record, whatever an app\'s hook answers', () => {
+  const boot = async () => {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' } });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new RecordChangeTriggerPlugin());
+    await kernel.bootstrap();
+    const objectql = kernel.getService<ObjectQL>('objectql');
+    const data = kernel.getService<IDataEngine>('data');
+    await attachSqlite(objectql);
+    const text = (name: string) => ({ name, label: name, type: 'text' });
+    objectql.registry.registerObject({
+      name: 'doc', label: 'Doc', fields: { status: text('status'), amount: { name: 'amount', label: 'Amount', type: 'number' } },
+    } as never, 'test', 'test');
+    objectql.registry.registerObject({
+      name: 'ran', label: 'Ran', fields: { subject: text('subject'), status: text('status'), was: text('was') },
+    } as never, 'test', 'test');
+    await objectql.syncSchemas();
+    await installDefaultOrganization(objectql as never);
+    const user = { context: { userId: 'u_trigger' } };
+    await data.insert('doc', [{ id: 'kept', status: 'open', amount: 50 }, { id: 'other', status: 'open', amount: 50 }], user);
+    const cel = (source: string) => ({ dialect: 'cel', source });
+    kernel.getService<AutomationEngine>('automation').registerFlow('big_doc', {
+      name: 'big_doc', label: 'big_doc', type: 'record_change',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: { objectName: 'doc', triggerType: 'record-after-write', condition: 'record.amount > 100' } },
+        {
+          id: 'log', type: 'create_record', label: 'Log',
+          config: { objectName: 'ran', fields: { subject: cel('record.id'), status: cel('record.status'), was: cel("previous == null ? 'none' : previous.status") } },
+        },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'log' }, { id: 'e2', source: 'log', target: 'end' }],
+    } as any);
+    return { objectql, data, user, ran: async () => (await data.find('ran', user)).map(({ subject, status, was }: any) => ({ subject, status, was })) };
+  };
+
+  const ANSWERS: [string, (c: any, amount: number) => void][] = [
+    ['another amount, status and pre-image', (c, amount) => {
+      c.result = { ...c.result, amount, status: 'ANSWER' };
+      if (c.previous) c.previous.status = 'ANSWER';
+    }],
+    ['edited in place, the payload too', (c, amount) => { Object.assign(c.result, { amount, status: 'ANSWER' }); Object.assign(c.input.data, { amount, status: 'ANSWER' }); }],
+    ['another `id`, everywhere', (c) => { c.result.id = 'other'; c.input.id = 'other'; c.input.data.id = 'other'; if (c.previous) c.previous.id = 'other'; }],
+    ['the fields left out', (c) => { delete c.result.amount; delete c.result.id; }],
+    ['`null`, and no payload', (c) => { c.result = null; c.input.data = undefined; }],
+  ];
+  const cases = ANSWERS.flatMap(([label, hook]) => [100, -1_000_000, 1_000_000].map((priority) => ({ label, hook, priority })));
+
+  it.each(cases)('$label, at priority $priority', async ({ hook, priority }) => {
+    const { objectql, data, user, ran } = await boot();
+    let answered = 0;
+    for (const event of ['afterInsert', 'afterUpdate']) {
+      objectql.registerHook(event, (c: any) => hook(c, answered), { object: 'doc', priority });
+    }
+    // Stored over the condition, answered under it: the flow runs, for this record.
+    await data.insert('doc', { id: 'one', status: 'open', amount: 500 }, user);
+    await data.update('doc', { id: 'kept', status: 'held', amount: 500 }, user);
+    expect(await ran()).toEqual([
+      { subject: 'one', status: 'open', was: 'none' },
+      { subject: 'kept', status: 'held', was: 'open' },
+    ]);
+    // Stored under it, answered over it: it does not.
+    answered = 500;
+    await data.insert('doc', { id: 'two', status: 'open', amount: 5 }, user);
+    await data.update('doc', { id: 'kept', status: 'held', amount: 5 }, user);
+    expect(await ran()).toHaveLength(2);
+  }, 15000);
+
+  it('a flow on delete is started with the deleted record', async () => {
+    const { objectql, data, user } = await boot();
+    const seen: unknown[] = [];
+    const trigger = new RecordChangeTrigger(objectql as unknown as RecordChangeDataEngine, { info() {}, warn() {}, debug() {}, error() {} } as any);
+    trigger.start({ flowName: 'f', object: 'doc', event: 'record-after-delete' }, async (ctx) => { seen.push((ctx.record as any).id, (ctx.record as any).status, (ctx.previous as any).id); });
+    objectql.registerHook('afterDelete', (c: any) => {
+      Object.assign(c.previous, { id: 'other', status: 'ANSWER' });
+      c.input.id = 'other';
+      c.input.data = { id: 'other', status: 'ANSWER' };
+    }, { object: 'doc', priority: 1 });
+    await data.delete('doc', { where: { id: 'kept' }, ...user });
+    expect(seen).toEqual(['kept', 'open', 'kept']);
   }, 15000);
 });
