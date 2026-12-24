@@ -90,6 +90,8 @@ import { SchemaRenderer } from '@object-ui/react';
 // Registers the renderers at module scope, NOT inside a `beforeAll` — there the
 // cold transform is billed to `hookTimeout` (objectui#3010/#3021).
 import '../renderers';
+// A renderer loads this on demand; its first load is paid here, not in a test.
+import '@object-ui/react-runtime';
 import * as zodFaces from '@object-ui/types/zod';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui';
 import { renderChildren, renderTriggerSlot } from '../lib/utils';
