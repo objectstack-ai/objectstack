@@ -2143,10 +2143,10 @@ export interface IAutomationService {
      *  - A definition {@link registerFlow} would refuse under the definition's
      *    own `name`: throws what {@link registerFlow} throws for it. Nothing is
      *    registered.
-     *  - The named user's grants, when the call needs them and they could not
-     *    be read (Admission, below), then a `tenantId` naming an organization
-     *    the named user is not a member of, then admission:
-     *    `status: 'refused'`, `PERMISSION_DENIED` in `refusal`, and no steps.
+     *  - The named user's grants, needed but not readable (Admission, below),
+     *    then a `tenantId` naming an organization the named user is not a
+     *    member of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
+     *    `refusal`, and no steps.
      *  - Then the start condition. A start node whose `condition` does not hold
      *    for the supplied `record` / `previous` answers
      *    `status: 'condition_not_met'`, the condition and its value in

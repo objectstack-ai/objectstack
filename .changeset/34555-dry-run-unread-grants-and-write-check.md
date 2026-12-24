@@ -1,8 +1,6 @@
 ---
 '@objectstack/spec': patch
 '@objectstack/service-automation': patch
-'@objectstack/plugin-audit': patch
-'@objectstack/plugin-security': patch
 ---
 
 feat(spec): `ISecurityService` declares `canWriteObject?`, and a flow dry run that cannot read the named user's grants says so
