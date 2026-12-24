@@ -47,11 +47,15 @@
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 import { render, waitFor, cleanup, screen, act, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, BrowserRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 // The view loads these lazily: the first load is paid while the file is
 // collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
+// The enlarged related list draws its rows with `object-grid`, which registers
+// on this load. Loaded inside one block, the block's restore would take the
+// registration off for every block after it.
+import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
@@ -64,7 +68,7 @@ import { recentItemObject } from '../console/home/recentItemTypeLabel';
 import { NavigationProvider, useNavigationContext } from '../context/NavigationContext';
 import { RecentItemsProvider, useRecentItems, type RecentItem } from '../context/RecentItemsProvider';
 import { RecordDetailView } from './RecordDetailView';
-import { usePalettePageActions } from '../chrome/palettePageActions';
+import { useDrawnActions, useTopRecordScope } from '../chrome/recordScopes';
 import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 
@@ -93,7 +97,11 @@ vi.mock('sonner', () => ({
 }));
 
 vi.mock('./ActionConfirmDialog', () => ({ ActionConfirmDialog: () => null }));
-vi.mock('./ActionParamDialog', () => ({ ActionParamDialog: () => null }));
+/** The param dialog's live state, for a block that answers it (`paramDialog.state.run`). */
+const paramDialog = vi.hoisted(() => ({ state: null as any }));
+vi.mock('./ActionParamDialog', () => ({
+  ActionParamDialog: ({ state }: { state: unknown }) => { paramDialog.state = state; return null; },
+}));
 vi.mock('./ActionResultDialog', () => ({ ActionResultDialog: () => null }));
 vi.mock('./FlowRunner', () => ({ FlowRunner: () => null }));
 vi.mock('./MetadataInspector', () => ({
@@ -3460,6 +3468,30 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(ops[0]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'sent' } });
   });
 
+  it('a save the starting environment did not execute keeps every edit and says it was not submitted (#43218)', async () => {
+    const view = renderPage(objectsWith());
+    await enterEditState(view);
+    const starting = { httpStatus: 503, retryable: true, retryAfterSeconds: 15 };
+    view.dataSource.batchTransaction
+      .mockRejectedValueOnce(Object.assign(new Error('The environment is starting.'), starting))
+      .mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { httpStatus: 503 }));
+    editEverything(view.container);
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    const line = () => view.container.querySelector('[data-record-edit-error]');
+    await waitFor(() => expect(line()).not.toBeNull(), { timeout: 5000 });
+    expect(line()!.textContent).toContain('this save was not submitted');
+    expect(line()!.className).toContain('bg-warning-subtle');
+    expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+    const lines = editor(view.container, 'showcase_line.quote')!;
+    expect(cells(lines, 'Quantity')[0].value).toBe('5');
+    expect(cells(lines, 'Product').map((i) => i.value)).toContain('Crate');
+
+    // CONTROL: the same Save met by a bare 503 is a failure, in its own words.
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()?.textContent).toBe('Service Unavailable'), { timeout: 5000 });
+    expect(line()!.className).toContain('text-destructive');
+  });
+
   it('a refused batch keeps every edit and places the reason on its line; Cancel then restores', async () => {
     const view = renderPage(objectsWith());
     await enterEditState(view);
@@ -4055,9 +4087,9 @@ describe('RecordDetailView.paletteEdit-36286', () => {
   });
 
   /** What the ⌘K palette reads: the entries the page's header reports (objectstack#43809). */
-  let published: ReturnType<typeof usePalettePageActions> = [];
+  let published: ReturnType<typeof useDrawnActions> = [];
   function CommandsProbe() {
-    const actions = usePalettePageActions(true);
+    const actions = useDrawnActions(useTopRecordScope(true)?.actions);
     React.useEffect(() => {
       published = actions;
     });
@@ -4165,12 +4197,18 @@ describe('RecordDetailView.paletteEdit-36286', () => {
     expect(editCommand()?.disabled).toBe(false);
   });
 
-  it('CONTROL: a record in a drawer or pane publishes nothing (the page behind it is the list)', async () => {
-    const { ds } = renderDeal({ embedded: true });
-    await waitFor(() => expect(ds.findOne).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getAllByText('Wayne deal').length).toBeGreaterThan(0), { timeout: 5000 });
-    await act(async () => {});
-    expect(published).toEqual([]);
+  it('E on the page runs the header\'s Edit', async () => {
+    const { onEdit } = renderDeal();
+    await headerEdit();
+    await waitFor(() => expect(editCommand()).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: 'e' });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenLastCalledWith({ id: ID }, OBJECT);
+  });
+
+  it('a record in a drawer or pane publishes its own header\'s entries', async () => {
+    renderDeal({ embedded: true });
+    await waitFor(() => expect(editCommand()).toBeTruthy(), { timeout: 5000 });
   });
 });
 
@@ -4453,7 +4491,7 @@ describe('RecordDetailView.closedLock-37773', () => {
 
   const OBJECT_NAME = 'os_37773_invoice';
   const RECORD_ID = 'INV-1';
-  const CLOSED_SENTENCE = "This record is closed, so it can't be changed.";
+  const CLOSED_SENTENCE = "This record can't be changed or deleted in its current status.";
   // No `status` field: the reader may not see the state field.
   const OBJECTS = [{
     name: OBJECT_NAME,
@@ -4562,18 +4600,19 @@ describe('RecordDetailView.closedLock-37773', () => {
     __resetRecordApprovalsStore();
   });
 
-  it('a closed record: Edit greyed with the closed sentence, the Closed chip, no Delete — and no state field or value', async () => {
+  it('a closed record: Edit greyed with the closed sentence, the Locked chip, no Delete — and no state field or value', async () => {
     await mountPage({ locked: true, lockSource: 'record', lockReason: 'closed_state' });
     await waitFor(() => expect(headerEdit()).toBeDisabled());
     expect(editReason(headerEdit()!)).toContain(CLOSED_SENTENCE);
     const chip = await screen.findByTestId('record-closed-lock');
-    expect(chip).toHaveTextContent('Closed');
+    expect(chip).toHaveTextContent('Locked');
     expect(chip).toHaveAttribute('title', CLOSED_SENTENCE);
     // Not worded as an approval.
     expect(screen.queryByTestId('record-approval-tag')).toBeNull();
     expect(document.body.textContent).not.toMatch(/in approval/i);
-    // The page shows neither the state field nor its value.
-    expect(document.body.textContent).not.toMatch(/\bstatus\b|\bpaid\b/i);
+    // The page shows neither the state field nor its value. The sentence itself
+    // says "status", of any record, so it is read apart.
+    expect(document.body.textContent?.replaceAll(CLOSED_SENTENCE, '')).not.toMatch(/\bstatus\b|\bpaid\b/i);
     expect(await overflowItems()).not.toContain('Delete');
   });
 
@@ -4924,5 +4963,342 @@ describe('RecordDetailView.adminRescueTag-39801', () => {
       'In approval · Sales Manager Review',
     ));
     expect(screen.getByTestId('record-approval-tag')).not.toHaveTextContent(/administrators/);
+  });
+});
+
+// ── RecordDetailView.actionTargetWhileLoading-44417 ─────────────────────────
+
+/**
+ * A record page's link action pressed while the record's own read is in flight
+ * (objectstack#44417). The header draws its buttons before that read answers,
+ * so each case holds the read back and presses the real button.
+ *
+ *  - `${ctx.recordId}` is the page's own id, known from its address: the right
+ *    page opens at once.
+ *  - `${ctx.record.FIELD}` needs the loaded record: nothing opens and the
+ *    toast says why. Stepping to another record keeps the record left behind
+ *    in place until the new one answers, so there the hole would otherwise be
+ *    filled from the WRONG record.
+ *  - A related row's action reads its own row, so the page's read plays no
+ *    part in it.
+ *  - Once the record is loaded, both targets open; a field that is empty on
+ *    the loaded record still becomes an empty text.
+ */
+describe('RecordDetailView.actionTargetWhileLoading-44417', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'delivery_44417';
+  const CHILD = 'delivery_line_44417';
+  const STILL_LOADING = 'This record is still loading. Try again in a moment.';
+
+  const url = (name: string, label: string, target: string, extra: Record<string, unknown> = {}) => ({
+    name, label, type: 'url', target, locations: ['record_page'], ...extra,
+  });
+  const OPEN_SLIP = url('open_slip', 'Open slip', '/apps/a/slip/${ctx.recordId}');
+  const OPEN_CODE = url('open_code', 'Open by code', '/apps/a/code?c=${ctx.record.code}&n=${ctx.record.note}');
+  const SLIP_TAB = url('slip_tab', 'Slip in a tab', '/apps/a/slip/${ctx.recordId}', { openIn: 'new-tab' });
+  const CODE_TAB = url('code_tab', 'Code in a tab', '/apps/a/code?c=${ctx.record.code}', { openIn: 'new-tab' });
+  const OPEN_LINE = url('open_line', 'Open line', '/apps/a/line/${ctx.recordId}?s=${ctx.record.sku}', { locations: ['record_row'] });
+
+  const OBJECTS = (actions: unknown[]) => [
+    {
+      name: OBJECT,
+      label: 'Delivery',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        code: { type: 'text', label: 'Code' },
+        note: { type: 'text', label: 'Note' },
+      },
+      actions,
+    },
+    {
+      name: CHILD,
+      label: 'Line',
+      pluralLabel: 'Lines',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        name: { type: 'text', label: 'Name' },
+        sku: { type: 'text', label: 'SKU' },
+        delivery: { type: 'master_detail', reference: OBJECT, label: 'Delivery' },
+      },
+      actions: [OPEN_LINE],
+    },
+  ];
+
+  let open: ReturnType<typeof vi.fn>;
+  const at = { current: '' };
+  const goTo: { current: (to: string) => void } = { current: () => {} };
+  function AddressProbe() {
+    const location = useLocation();
+    const navigate = useNavigate();
+    at.current = location.pathname + location.search;
+    goTo.current = (to) => void navigate(to);
+    return null;
+  }
+
+  /** Mounts `D-1`'s page; every record read waits until `answer(ID)` lets it go. */
+  function mount(actions: unknown[]) {
+    const waiting = new Map<string, Array<() => void>>();
+    const answered = new Set<string>();
+    const row = (id: string) => ({ id, name: `Delivery ${id}`, code: `C-${id}`, note: '' });
+    const page = { name: 'delivery_help', type: 'utility', label: 'Delivery help', regions: [] };
+    const dataSource = {
+      find: vi.fn(async (object: string) =>
+        object === CHILD ? { data: [{ id: 'L-7', name: 'Line seven', sku: 'S 7', delivery: 'D-1' }], total: 1 } : { data: [], total: 0 }),
+      findOne: vi.fn((_object: string, id: string) => new Promise((resolve) => {
+        if (answered.has(id)) resolve(row(id));
+        else waiting.set(id, [...(waiting.get(id) ?? []), () => resolve(row(id))]);
+      })),
+      create: vi.fn(async (_o: string, saved: unknown) => saved),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    };
+    const objects = OBJECTS(actions);
+    const metadata = {
+      objects, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => [], getItemsByType: () => [],
+      getItem: async (type: string, name: string) => (type === 'page' && name === page.name ? page : null),
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/a/${OBJECT}/record/D-1`]}>
+          <AddressProbe />
+          <MetadataCtx.Provider value={metadata}>
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/record/:recordId"
+                element={<RecordDetailView dataSource={dataSource as never} objects={objects as never} onEdit={() => {}} />}
+              />
+              <Route path="*" element={null} />
+            </Routes>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    return {
+      dataSource,
+      async answer(id: string) {
+        answered.add(id);
+        await act(async () => { (waiting.get(id) ?? []).forEach((release) => release()); });
+        // The title is the loaded record's, so the page now holds it.
+        await waitFor(() => expect(screen.getAllByText(`Delivery ${id}`).length).toBeGreaterThan(0));
+      },
+    };
+  }
+
+  const press = async (name: string) => {
+    const button = await screen.findByRole('button', { name });
+    await act(async () => { fireEvent.click(button); });
+  };
+  const recordAddress = (id: string) => `/apps/a/${OBJECT}/record/${id}`;
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
+    RelatedCountStore._reset();
+    open = vi.fn();
+    vi.stubGlobal('open', open);
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('a `${ctx.recordId}` target opens this record before it has loaded, and the same address after', async () => {
+    const page = mount([OPEN_SLIP, SLIP_TAB]);
+    await press('Slip in a tab');
+    expect(page.dataSource.findOne).toHaveBeenCalled();
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-1', '_blank', 'noopener,noreferrer');
+    await page.answer('D-1');
+    await press('Slip in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-1', '_blank', 'noopener,noreferrer');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('the same target opens in place too', async () => {
+    mount([OPEN_SLIP]);
+    await press('Open slip');
+    expect(at.current).toBe('/apps/a/slip/D-1');
+  });
+
+  it('a `${ctx.record.FIELD}` target opens nothing and says why until the record has loaded', async () => {
+    const page = mount([OPEN_CODE, CODE_TAB]);
+    await press('Open by code');
+    await press('Code in a tab');
+    expect(at.current).toBe(recordAddress('D-1'));
+    expect(open).not.toHaveBeenCalled();
+    expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).toEqual([STILL_LOADING, STILL_LOADING]);
+
+    await page.answer('D-1');
+    await press('Code in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/code?c=C-D-1', '_blank', 'noopener,noreferrer');
+    // `note` is empty on the loaded record: an empty text, as before.
+    await press('Open by code');
+    expect(at.current).toBe('/apps/a/code?c=C-D-1&n=');
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
+
+  it('a step to another record: its own id at once, never a field of the record left behind', async () => {
+    const page = mount([SLIP_TAB, CODE_TAB]);
+    await page.answer('D-1');
+    await act(async () => { goTo.current(recordAddress('D-2')); });
+    await press('Code in a tab');
+    expect(open).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+    await press('Slip in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/slip/D-2', '_blank', 'noopener,noreferrer');
+    await page.answer('D-2');
+    await press('Code in a tab');
+    expect(open).toHaveBeenLastCalledWith('/apps/a/code?c=C-D-2', '_blank', 'noopener,noreferrer');
+  });
+
+  it("a related row's action opens the row's address while the page's record loads", async () => {
+    mount([]);
+    // Counted: the tab row has settled, so the press is on the tab that stays.
+    fireEvent.click(await screen.findByRole('tab', { name: /^Lines\s*1/ }));
+    const line = (await screen.findByText('Line seven')).closest('tr')!;
+    fireEvent.pointerDown(within(line).getByRole('button', { name: 'Open menu' }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: 'Open line' })); });
+    expect(at.current).toBe('/apps/a/line/L-7?s=S%207');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  // objectstack#44494 — the same rule for every other kind of header action: it
+  // reaches the record in the address, or nothing with that sentence.
+  describe('every other kind of action (objectstack#44494)', () => {
+    const HEADER = { locations: ['record_page'] };
+    const APPROVE = { name: 'approve', label: 'Approve', type: 'api', target: '/api/v1/approve', ...HEADER };
+    const SEND_OUT = { name: 'send_out', label: 'Send out', type: 'api', target: 'https://out.example/d/{id}', recordIdParam: 'ref', ...HEADER };
+    const SET_NOTE = { name: 'set_note', label: 'Set note', type: 'api', target: 'set_note', bodyExtra: { note: 'x' }, ...HEADER };
+    const EDIT_FORM = { name: 'edit_form', label: 'Edit form', type: 'form', target: `${OBJECT}.edit`, ...HEADER };
+    const START = { name: 'start', label: 'Start', type: 'flow', target: 'start_flow', ...HEADER };
+    const RUN = { name: 'run', label: 'Run', type: 'script', ...HEADER };
+    const HELP = { name: 'help', label: 'Help', type: 'modal', target: 'delivery_help', ...HEADER };
+    const CLOSE = { name: 'close_it', label: 'Close it', type: 'script', operation: 'update', patch: { note: 'closed' }, ...HEADER };
+    const RENAME = { name: 'rename', label: 'Rename', type: 'script', params: [{ field: 'code', defaultFromRow: true }], ...HEADER };
+    const ASK = { name: 'ask', label: 'Ask', type: 'script', confirmText: 'Release {{ record.code }}?', ...HEADER };
+    const SEND_CODE = { name: 'send_code', label: 'Send code', type: 'api', target: 'https://out.example/c/{code}', ...HEADER };
+    const IF_CODE = { name: 'if_code', label: 'If code', type: 'script', visible: "record.code == 'C-D-1'", ...HEADER };
+
+    /** What the presses sent, each as `ADDRESS -> RECORD`. */
+    const sent = (page: ReturnType<typeof mount>) => [
+      ...vi.mocked(fetch).mock.calls
+        .filter(([url, init]) => init?.method === 'POST' && /\/actions\/|\/automation\/|out\.example/.test(String(url)))
+        .map(([url, init]) => {
+          const body = JSON.parse(String(init!.body));
+          return `${String(url).replace(/^.*\/api\/v1/, '')} -> ${body.recordId ?? body.ref ?? '-'}`;
+        }),
+      ...page.dataSource.update.mock.calls.map((call: unknown[]) => `update ${String(call[0])} -> ${String(call[1])}`),
+    ];
+    const door = (action: string, id: string) => `/actions/${OBJECT}/${action} -> ${id}`;
+
+    /** `loading` = the first load of D-1; `step` = D-1 loaded, D-2 on its way; `loaded` = D-1 there. */
+    async function open_(state: 'loading' | 'step' | 'loaded', actions: unknown[]) {
+      const page = mount(actions);
+      if (state !== 'loading') await page.answer('D-1');
+      if (state === 'step') await act(async () => { goTo.current(recordAddress('D-2')); });
+      return { page, id: state === 'step' ? 'D-2' : 'D-1' };
+    }
+
+    describe.each(['loading', 'step', 'loaded'] as const)('%s', (state) => {
+      it.each([
+        ['api', 'Approve', APPROVE, (id: string) => door('approve', id)],
+        ['api, a request the browser sends', 'Send out', SEND_OUT, (id: string) => `https://out.example/d/${id} -> ${id}`],
+        ['api, a plain update', 'Set note', SET_NOTE, (id: string) => `update ${OBJECT} -> ${id}`],
+        ['flow', 'Start', START, (id: string) => door('start', id)],
+        ['script', 'Run', RUN, (id: string) => door('run', id)],
+      ] as const)('%s reaches the record in the address', async (_kind, label, action, expected) => {
+        const { page, id } = await open_(state, [action]);
+        await press(label);
+        await waitFor(() => expect(sent(page)).toEqual([expected(id)]));
+        expect(vi.mocked(toast.error).mock.calls.flat()).not.toContain(STILL_LOADING);
+      });
+
+      it('form opens the form of the record in the address', async () => {
+        const { id } = await open_(state, [EDIT_FORM]);
+        await press('Edit form');
+        const [path, query] = at.current.split('?');
+        expect(path).toBe(`/apps/a/forms/${OBJECT}.edit`);
+        expect(new URLSearchParams(query).get('recordId')).toBe(id);
+      });
+    });
+
+    it.each(['loading', 'step'] as const)('%s: an action that needs a value of the record sends nothing and says why', async (state) => {
+      const actions = [HELP, CLOSE, RENAME, ASK, SEND_CODE];
+      const { page } = await open_(state, actions);
+      paramDialog.state = null;
+      await screen.findByRole('button', { name: actions[0].label });
+      for (const { label } of actions) {
+        if (!screen.queryByRole('button', { name: label })) await openMore();
+        await pressAny(label);
+      }
+      expect(sent(page)).toEqual([]);
+      expect(paramDialog.state?.open ?? false).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(vi.mocked(toast.error).mock.calls.map(([message]) => message)).toEqual(actions.map(() => STILL_LOADING));
+    });
+
+    it('step: an action offered on a condition of the record left behind does nothing and says why', async () => {
+      const { page } = await open_('step', [IF_CODE]);
+      await press('If code');
+      expect(sent(page)).toEqual([]);
+      expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+    });
+
+    it('loaded: each of them runs as before', async () => {
+      const { page } = await open_('loaded', [CLOSE, SEND_CODE, IF_CODE]);
+      for (const label of ['Close it', 'Send code', 'If code']) await press(label);
+      await waitFor(() => expect(sent(page)).toEqual([
+        door('close_it', 'D-1'), 'https://out.example/c/C-D-1 -> -', door('if_code', 'D-1'),
+      ]));
+      cleanup();
+      await open_('loaded', [HELP, RENAME]);
+      await press('Rename');
+      await waitFor(() => expect(paramDialog.state?.params?.[0]?.defaultValue).toBe('C-D-1'));
+      await press('Help');
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('a dialog opened during a step submits to the record in the address, before that record lands and after', async () => {
+      for (const landed of [false, true]) {
+        const { page } = await open_('step', [{ ...APPROVE, params: [{ name: 'reason', label: 'Reason', type: 'text' }] }]);
+        await press('Approve');
+        await waitFor(() => expect(paramDialog.state?.open).toBe(true));
+        if (landed) await page.answer('D-2');
+        let result: any;
+        await act(async () => { result = await paramDialog.state.run({ reason: 'ok' }); });
+        expect(result).toMatchObject({ success: true });
+        expect(sent(page)).toEqual([door('approve', 'D-2')]);
+        cleanup();
+        vi.mocked(fetch).mockClear();
+      }
+    });
+
+    it('step: the built-in Delete asks nothing about the record left behind', async () => {
+      const { page } = await open_('step', []);
+      await openMore();
+      const item = await screen.findByRole('menuitem', { name: 'Delete' });
+      await waitFor(() => expect(item).not.toHaveAttribute('aria-disabled', 'true'));
+      await act(async () => { fireEvent.click(item); });
+      expect(toast.error).toHaveBeenLastCalledWith(STILL_LOADING);
+      expect(page.dataSource.delete).not.toHaveBeenCalled();
+    });
+
+    async function openMore() {
+      fireEvent.pointerDown(await screen.findByRole('button', { name: /more actions/i }), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      await screen.findByRole('menu');
+    }
+    /** Presses a header action wherever it is drawn: an inline button or the ⋯ menu. */
+    async function pressAny(name: string) {
+      const target = screen.queryByRole('button', { name }) ?? await screen.findByRole('menuitem', { name });
+      await act(async () => { fireEvent.click(target); });
+    }
   });
 });

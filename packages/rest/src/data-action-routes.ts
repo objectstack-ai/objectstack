@@ -68,6 +68,7 @@ import {
     withReferenceTitleFields,
     type ExportCellMeta,
 } from './export-format.js';
+import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
 import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
@@ -1199,9 +1200,15 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
         metadata: { summary: 'List import jobs (history)', tags: ['data', 'import'] },
     });
 
-    // GET /data/:object/export  — streaming export (M10.21 / C.21)
+    // GET  /data/:object/export  — streaming export (M10.21 / C.21)
+    // POST /data/:object/export  — the same export, its parameters in a JSON body
     //
-    // Query params:
+    // One handler, two transports: the POST exists because a long `filter` does
+    // not fit in an address. `readExportRequestBody` (`./export-request-body.ts`)
+    // puts its body where the GET has its query string, and everything below
+    // runs alike for both.
+    //
+    // Parameters:
     //   format=csv|json|xlsx (default: csv. json emits a JSON array, xlsx a workbook.
     //                        Any other value, empty included, is a 400.)
     //   fields=a,b,c        (every format. csv / xlsx write exactly these columns and
@@ -1264,10 +1271,15 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     // `color` as the font colour (white cell background) when the effective
     // limit is <= 10000. Larger exports drop styling for performance and set
     // `X-Export-Styles: dropped` (else `applied`); csv / json are unaffected.
-    this.routeManager.register({
-        method: 'GET',
+    const registerExport = (
+        verb: 'GET' | 'POST',
+        summary: string,
+        readRequest: (caller: any) => ExportRequestRead,
+    ) => this.routeManager.register({
+        method: verb,
         path: `${dataPath}/:object/export`,
-        handler: async (req: any, res: any) => {
+        handler: async (caller: any, res: any) => {
+            let req = caller;
             // [#30955] The export this request is running, once it began
             // reading: the ledger's `export` row is recorded from it after the
             // stream ends, completed or failed. Unset for every request the
@@ -1278,8 +1290,18 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
             const environmentId = isScoped ? req.params?.environmentId : undefined;
             try {
                 const p = await this.resolveProtocol(environmentId, req);
-                const context = await this.resolveExecCtx(environmentId, req);
+                // [#44103] Who is asking is settled on the request as it
+                // arrived, before a body is read. A body the transport refuses
+                // (malformed JSON, a size over its limit) answers for itself as
+                // soon as it is touched, so reading it first would tell an
+                // anonymous caller about the body instead of `401`.
+                let context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
+                const asked = readRequest(caller);
+                req = asked.req;
+                // A GET's request is still the caller's own. A POST's body may
+                // name the `locale`, which the context above could not see.
+                if (req !== caller) context = { ...context, locale: this.extractLocale(req) ?? context.locale };
                 const objectName = String(req.params.object || '');
                 if (!objectName) {
                     res.status(400).json({ code: 'INVALID_REQUEST', error: 'object is required' });
@@ -1324,6 +1346,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // repeated `?filter=` still reaches the multiplicity gate
                 // and still answers what it answered before.
                 if (refuseUnknownQueryParams(req, res, DATA_EXPORT_PARAMS)) return;
+                if (asked.refusal !== undefined) {
+                    sendEnvelopeError(res, 400, 'VALIDATION_ERROR', asked.refusal);
+                    return;
+                }
                 if (refuseRepeatedQueryParams(req, res,
                     ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template'])) return;
                 const q = req.query ?? {};
@@ -1847,9 +1873,12 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 });
             }
         },
-        metadata: {
-            summary: 'Streaming export of object rows (CSV, JSON, or XLSX)',
-            tags: ['data', 'export'],
-        },
+        metadata: { summary, tags: ['data', 'export'] },
     });
+    registerExport('GET', 'Streaming export of object rows (CSV, JSON, or XLSX)', (caller) => ({ req: caller }));
+    registerExport(
+        'POST',
+        'Streaming export of object rows (CSV, JSON, or XLSX), its parameters in a JSON body',
+        readExportRequestBody,
+    );
 }

@@ -495,6 +495,7 @@ export {
   validateSecurityRoleWord,
   SECURITY_OWD_UNSET,
   SECURITY_OWD_ALIAS,
+  SECURITY_PRIVATE_NO_READABLE_OWNER,
   SECURITY_WILDCARD_VAMA,
   SECURITY_MODIFY_ALL_DELETE_WITHHELD,
   SECURITY_ANCHOR_HIGH_PRIVILEGE,
@@ -857,6 +858,14 @@ export {
   type UnregisteredNotifyChannel,
   type NotifyChannelEntry,
 } from './validate-flow-notify-channels.js';
+export {
+  validateFlowVariableNames,
+  flowVariableNameSites,
+  unreadableFlowVariableNameSites,
+  FLOW_VARIABLE_NAME_UNREADABLE,
+  type FlowVariableNameFinding,
+  type FlowVariableNameSite,
+} from './validate-flow-variable-names.js';
 export type { FlowNodeExecutorFinding } from './validate-flow-node-executors.js';
 export {
   validateInertObjectDeclarations,
@@ -1013,6 +1022,18 @@ export {
   MAPPING_TARGET_FIELD_UNKNOWN,
 } from './validate-mapping-target-fields.js';
 export type { MappingTargetFieldFinding } from './validate-mapping-target-fields.js';
+
+// [#32062] A mapping that names a source, judged at save as `defineStack` judges
+// it at build: one function of the spec behind both.
+export {
+  validateSourcedMapping,
+  SOURCED_MAPPING_REFUSED,
+  SOURCED_MAPPING_NOT_EXACT,
+  SOURCED_MAPPING_RUN_REFUSED,
+  SOURCED_MAPPING_DELETIONS_UNMARKED,
+  SOURCED_MAPPING_OVERRIDE_NOT_PULLED,
+} from './validate-sourced-mapping.js';
+export type { SourcedMappingFindingReport } from './validate-sourced-mapping.js';
 
 // A mapping's `connectorSource.connector` must name a declared `connectors[]`
 // entry whose provider a pull reads through (rest or openapi).
@@ -1271,6 +1292,7 @@ export {
 } from './validate-action-body-capabilities.js';
 export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js';
 export { BODY_DELETE_OPTIONS_INVALID } from './validate-body-delete-options.js';
+export { BODY_UNRUNNABLE_WRITE } from './validate-body-unrunnable-writes.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads
@@ -1400,6 +1422,8 @@ export {
   FLOW_APPROVAL_RESTORE_CANNOT_ACT,
   FLOW_APPROVAL_RESTORE_REJECT_REAPPROVES,
 } from './lint-flow-approval-restore.js';
+// A screen field whose option values its `type` refuses on resume, reported by `lintFlowPatterns`.
+export { FLOW_SCREEN_OPTION_TYPE_MISMATCH } from './lint-flow-screen-options.js';
 
 // A credential typed as a literal into a served flow position — the advisory,
 // its rule id, and the ONE predicate it asks (the name lists live in that
@@ -1556,11 +1580,18 @@ export type {
   AuthoringRule,
   AuthoringRuleContext,
   AuthoringRuleInputTier,
+  AuthoringRulePart,
   AuthoringRuleRun,
   AuthoringRuleTier,
   AuthoringSeverity,
   AuthoringSurface,
 } from './authoring-rules.js';
+
+// Which stack keys a rule reads, and whether it judges their entries or
+// resolves against them: how `os lint --item` tells the rules that can judge
+// one item alone. See `subject-reads.ts`.
+export { EVERY_STACK_KEY, recordStackReads } from './subject-reads.js';
+export type { RecordingStack } from './subject-reads.js';
 
 // A finding's USER-FACING sentence in the request's language (ruling record
 // 6819749037), rendered from the producers' own catalogs under the locale

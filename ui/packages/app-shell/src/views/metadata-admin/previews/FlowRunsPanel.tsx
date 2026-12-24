@@ -16,24 +16,25 @@
  *
  * Degrades like the palette fetch: offline / plugin-absent / older backend →
  * a quiet "history unavailable" note, never an error state that blocks the
- * designer.
+ * designer. A server that answers with a refusal is not one of those: its
+ * sentence is shown as sent ({@link FlowRunsRefusal}).
  */
 
 import * as React from 'react';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { formatDateTimeStamp } from '@object-ui/core';
+import { actionErrorDetail, formatDateTimeStamp } from '@object-ui/core';
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, Loader2, PauseCircle, RefreshCw, SkipForward } from 'lucide-react';
 import { EmptyDescription, cn } from '@object-ui/components';
 import { collectFlowGraphs } from '@objectstack/spec/automation';
 import { apiBase } from './useFlowNodePalette.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { flowNodeDisplayName } from './flow-canvas-parts.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 import { flowDoorPath } from '../../studio-design/packages-io.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 /** An error on a run/step. The engine sends the run-level `error` as a plain
@@ -240,16 +241,31 @@ export function groupChildren(children: StepTreeNode[], locale?: string): { labe
   return groups;
 }
 
-type LoadState = 'loading' | 'ready' | 'unavailable';
+type LoadState = 'loading' | 'ready' | 'unavailable' | 'refused';
 
-/** Fetch the run history of a flow, of package `packageId` where known. Exposed for tests. */
-export async function fetchFlowRuns(flowName: string, signal?: AbortSignal, packageId?: string): Promise<FlowRun[] | null> {
+/** The server answered the runs read, and refused it: its sentence, verbatim. */
+export interface FlowRunsRefusal {
+  refused: string;
+}
+
+/**
+ * Fetch the run history of a flow, of package `packageId` where known. `null`
+ * where there is no answer to show: offline or aborted, 404 / 501 (plugin
+ * absent, older backend), and a failure that carries no sentence. Any other
+ * failure is the server's own words (a 409 naming the packages that hold the
+ * name, a 403), and calling that engine silent would be wrong. Exposed for tests.
+ */
+export async function fetchFlowRuns(flowName: string, signal?: AbortSignal, packageId?: string): Promise<FlowRun[] | FlowRunsRefusal | null> {
   try {
     const res = await authFetch(
       `${apiBase()}/automation/${await flowDoorPath(flowName, packageId)}/runs?limit=25`,
       { credentials: 'include', headers: { 'Content-Type': 'application/json' }, signal },
     );
-    if (!res.ok) return null; // 404/501 — plugin absent or older backend
+    if (res.status === 404 || res.status === 501) return null; // plugin absent or older backend
+    if (!res.ok) {
+      const refused = actionErrorDetail(await res.json().catch(() => null), '');
+      return refused ? { refused } : null;
+    }
     const payload = (await res.json()) as { data?: { runs?: FlowRun[] }; runs?: FlowRun[] };
     const runs = payload?.data?.runs ?? payload?.runs;
     return Array.isArray(runs) ? runs : null;
@@ -485,6 +501,7 @@ export function FlowRunsPanel({
   const names = React.useMemo(() => flowNodeNames(nodes, locale), [nodes, locale]);
   const [runs, setRuns] = React.useState<FlowRun[]>([]);
   const [state, setState] = React.useState<LoadState>('loading');
+  const [refusal, setRefusal] = React.useState('');
   const [reloadKey, setReloadKey] = React.useState(0);
 
   React.useEffect(() => {
@@ -496,7 +513,10 @@ export function FlowRunsPanel({
       const result = await fetchFlowRuns(flowName, controller.signal, packageId);
       if (!alive) return;
       if (result === null) setState('unavailable');
-      else {
+      else if (!Array.isArray(result)) {
+        setRefusal(result.refused);
+        setState('refused');
+      } else {
         setRuns(result);
         setState('ready');
       }
@@ -537,6 +557,10 @@ export function FlowRunsPanel({
       {state === 'unavailable' ? (
         <div className="italic text-muted-foreground" data-testid="flow-runs-unavailable">
           {tr(published ? 'engine.flowRuns.engineOffline' : 'engine.flowRuns.unavailable', locale)}
+        </div>
+      ) : state === 'refused' ? (
+        <div className="break-words italic text-muted-foreground" data-testid="flow-runs-refused">
+          {refusal}
         </div>
       ) : state === 'ready' && runs.length === 0 ? (
         <EmptyDescription className="text-xs italic">{tr('engine.flowRuns.empty', locale)}</EmptyDescription>

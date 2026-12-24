@@ -48,7 +48,7 @@ import { RecordMetaFooter } from './RecordMetaFooter';
 import { useRecordFieldList } from './recordFieldList';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope } from '@object-ui/react';
-import { buildExpandFields, declaredNameField, getRecordDisplayName, formatTitleTemplate, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withoutDeniedFields } from '@object-ui/core';
+import { buildExpandFields, declaredNameField, getRecordDisplayName, formatTitleTemplate, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyPath } from '@object-ui/i18n';
 import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@object-ui/types';
@@ -1021,10 +1021,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
       // Skip when focus is inside an input, textarea, or contenteditable
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return;
-      if (e.key === 'ArrowLeft' && nav.currentIndex > 0) {
+      // The next record is on the left in a right-to-left page, as its button is.
+      const rightToLeft = getComputedStyle(document.documentElement).direction === 'rtl';
+      const [previousKey, nextKey] = rightToLeft ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
+      if (e.key === previousKey && nav.currentIndex > 0) {
         e.preventDefault();
         nav.onNavigate(nav.recordIds[nav.currentIndex - 1]);
-      } else if (e.key === 'ArrowRight' && nav.currentIndex < nav.recordIds.length - 1) {
+      } else if (e.key === nextKey && nav.currentIndex < nav.recordIds.length - 1) {
         e.preventDefault();
         nav.onNavigate(nav.recordIds[nav.currentIndex + 1]);
       }
@@ -1368,11 +1371,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
                         // A `record`-mode amount (ADR-0144 D2) reads this record's code field.
                         const cur = resolveFieldCurrency({ ...(objField as any), ...(sectionField as any) }, tenantCurrency, data);
                         display = cur
-                          ? new Intl.NumberFormat(displayLocale, {
-                              style: 'currency',
-                              currency: cur,
-                              maximumFractionDigits: 0,
-                            }).format(num)
+                          ? keepCurrencySymbolOrder(
+                              new Intl.NumberFormat(displayLocale, {
+                                style: 'currency',
+                                currency: cur,
+                                maximumFractionDigits: 0,
+                              }).format(num),
+                            )
                           : new Intl.NumberFormat(displayLocale, {
                               maximumFractionDigits: 0,
                             }).format(num);

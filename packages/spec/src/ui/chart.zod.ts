@@ -217,7 +217,7 @@ export const ChartAxisSchema = lazySchema(() => strictObject(
     title: I18nLabelSchema.optional().describe('Axis display title'),
 
     /** Value formatting (d3-format or similar) */
-    format: z.string().optional().describe('Value format string (e.g., "$0,0.00")'),
+    format: z.string().optional().describe('Value format string (e.g., "$0,0.00"). Decimals in brackets show only when the value has them: "0,0.[00]" draws none to two.'),
 
     /** Axis scale settings */
     min: z.number().optional().describe('Minimum value'),

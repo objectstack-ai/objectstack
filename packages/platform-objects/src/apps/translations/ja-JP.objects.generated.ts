@@ -287,7 +287,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "上司のメールアドレス",
-            helpText: "任意。この人の上司のメールアドレス（この環境のユーザー）。"
+            helpText: "任意。この人の上司のメールアドレス（このシステムのユーザー）。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "組織から退出",
-        confirmText: "この組織から退出しますか？この組織の環境とメンバーへのアクセスを失います。",
+        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。",
         successMessage: "組織から退出しました"
       }
     },
@@ -1323,7 +1323,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "有効",
-        help: "false の場合、メンバーはグラフクエリで展開されません。"
+        help: "ユニットを廃止するにはオフにします。このユニットまたは上位のユニットに与えられた共有などのアクセスは、そのメンバーと下位のユニットに及ばなくなります。上位のユニットでユニット単位のレコードアクセスを持つ人は、引き続きそのメンバーのレコードを参照できます。"
       },
       effective_from: {
         label: "有効開始日",
@@ -1401,10 +1401,12 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "ユーザーが複数のビジネスユニットに所属する場合、レポーティングの正規ビジネスユニットをマークします。"
       },
       effective_from: {
-        label: "有効開始日"
+        label: "有効開始日",
+        help: "このメンバーシップが有効になる日時です。それより前は何も与えません。ユニット単位のレコードアクセスも、ユニットに共有されたレコードも、ユニットのキューや承認ステップへの参加もありません。すでに有効な場合は空のままにします。"
       },
       effective_to: {
-        label: "有効終了日"
+        label: "有効終了日",
+        help: "このメンバーシップが無効になる日時です。それ以降は何も与えません。ユニット単位のレコードアクセスも、ユニットに共有されたレコードも、ユニットのキューや新しい承認依頼への参加もなくなります。ルールで共有されたレコードには数分以内に反映され、すでに開始された承認依頼は元の承認者に残ります。先に本人のレコードを引き継いでください。それらはユニットのものとして扱われなくなります。"
       },
       created_at: {
         label: "作成日時"
@@ -1767,7 +1769,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_calendar_feed: {
     label: "カレンダー購読",
     pluralLabel: "カレンダー購読",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    description: "個人用のカレンダー購読リンク。各リンクは、所有者のアクセス権で、1 つのカレンダービューをカレンダーアプリに表示します。",
     fields: {
       id: {
         label: "カレンダー購読 ID"
@@ -1780,19 +1782,19 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       user_id: {
         label: "所有者",
-        help: "The person this link belongs to. The link reads with this person's access."
+        help: "このリンクの持ち主。リンクはこのユーザーのアクセス権でデータを読み取ります。"
       },
       label: {
         label: "名前",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "このリンクの持ち主の言語で表示されるカレンダービューの名前。カレンダーアプリではカレンダー名として表示されます。"
       },
       object_name: {
         label: "オブジェクト",
-        help: "The object the calendar view lists (its machine name)."
+        help: "カレンダービューに表示されるオブジェクト（マシン名）。"
       },
       view_source: {
         label: "ビューの種類",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        help: "リンクが提供するのがオブジェクトのカレンダービューか、所有者自身のビューかを示します。",
         options: {
           package: "カレンダービュー",
           personal: "マイビュー"
@@ -1800,23 +1802,23 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       view_name: {
         label: "ビュー",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        help: "リンクが提供するカレンダービュー。カレンダービューの場合はビュー名、マイビューの場合はビュー ID です。"
       },
       record_url_base: {
         label: "レコードのアドレス",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        help: "各予定の「プラットフォームで開く」リンクの先頭になるコンソールのアドレス。リンク作成時に記録されます。"
       },
       token_prefix: {
         label: "リンクのプレフィックス",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        help: "リンクのシークレットの先頭部分。リンクを見分けるためのものです。シークレットの残りの部分は保存されません。"
       },
       token_hash: {
         label: "ハッシュ済みリンクシークレット",
-        help: "Hash of the link's secret — never exposed to clients."
+        help: "リンクのシークレットのハッシュ — クライアントには公開されません。"
       },
       last_used_at: {
         label: "最終使用日時",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        help: "カレンダーアプリがこのリンクを最後に読み取った日時。記録は最大で 1 時間に 1 回です。"
       }
     },
     _views: {
@@ -2449,7 +2451,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       sign_out_of_idp: {
         label: "会社のサインインからもサインアウト",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        help: "サインアウト時に ID プロバイダーからもサインアウトし、次回そのプロバイダー経由でサインインするときに資格情報の入力をもう一度求めます（共有コンピューター向け）。SAML: シングルログアウトを使い、IdP ログアウト URL が必要です。ID プロバイダーからのログアウトメッセージは署名付きの場合のみ受け入れます。OIDC: ディスカバリドキュメントから読み取った、ID プロバイダーのセッション終了エンドポイントを使います。既定ではオフで、サインアウトしても終了するのは本システムのセッションだけです。「サインインオプションを編集」で変更します。"
       },
       user_id: {
         label: "登録者",
@@ -2505,15 +2507,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           authorizationEndpoint: {
             label: "認可エンドポイント URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            helpText: "任意。OIDC 認可エンドポイントの URL（https）。ディスカバリドキュメントが示すものの代わりに使われます。ここで指定したエンドポイントはこのプロバイダーで信頼されます。ディスカバリドキュメントが示す認可ホストをサーバーが信頼せず登録が拒否された場合に指定してください。"
           },
           tokenEndpoint: {
             label: "トークンエンドポイント URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            helpText: "任意。OIDC トークンエンドポイントの URL（https）。ディスカバリドキュメントが示すものの代わりに使われます。ここで指定したエンドポイントはこのプロバイダーで信頼されます。ディスカバリドキュメントが示すトークンホストをサーバーが信頼せず登録が拒否された場合に指定してください。Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
             label: "JWKS エンドポイント URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            helpText: "任意。IdP の署名鍵セットの URL（JWKS、https）。ディスカバリドキュメントが示すものの代わりに使われます。ここで指定したエンドポイントはこのプロバイダーで信頼されます。ディスカバリドキュメントが示す鍵セットのホストをサーバーが信頼せず登録が拒否された場合に指定してください。Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "Userinfo エンドポイント URL",
@@ -2575,7 +2577,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "IdP ログアウト URL",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            helpText: "任意。IdP の SAML シングルログアウト（リダイレクト）エンドポイント。「サインインオプションを編集」で「会社のサインインからもサインアウト」をオンにする場合にのみ必要です。"
           },
           mapEmail: {
             label: "マッピング: メール属性",
@@ -2604,7 +2606,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           mapAccountKey: {
             label: "マッピング: アカウントキー属性",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            helpText: "任意。ユーザーごとに変わらない値を持つアサーション属性です。IdP が設定し、ユーザーが編集できないものを指定します（Entra ID のオブジェクト ID、Okta のユーザー ID など。メールアドレスや名前など、ユーザーが変更できる属性は指定しないでください）。NameID の代わりにアカウントキーとして使われるため、自社のサインインページからのサインインと IdP のアプリポータルからのサインインが同じアカウントにつながり、メールアドレスが変わってもアカウントは維持されます。空欄のままにすると既定値になります。Microsoft Entra ID（IdP エンティティ ID が sts.windows.net または login.microsoftonline.com）では http://schemas.microsoft.com/identity/claims/objectidentifier、その他の IdP では NameID を使います。プロバイダーの登録時に設定してください。作成済みのアカウントは、作成時のキーのままです。",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2672,7 +2674,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           logoutUrl: {
             label: "IdP ログアウト URL",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            helpText: "IdP の SAML シングルログアウト（リダイレクト）エンドポイント。「会社のサインインからもサインアウト」がオンのときに使われます。空欄のままにすると保存済みの値を維持します。"
           }
         },
         resultDialog: {
@@ -3617,6 +3619,92 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "アカウントメール",
+    pluralLabel: "アカウントメール",
+    description: "送信アカウントメールのログ。組織ではなく個人に関する、確認、パスワードリセット、サインインのメール",
+    fields: {
+      id: {
+        label: "メール ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "トランスポートが割り当てる RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "送信元"
+      },
+      to_addresses: {
+        label: "宛先",
+        help: "カンマ区切りの受信者アドレス"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Bcc"
+      },
+      reply_to: {
+        label: "返信先"
+      },
+      subject: {
+        label: "件名"
+      },
+      body_text: {
+        label: "本文（テキスト）"
+      },
+      body_html: {
+        label: "本文（HTML）"
+      },
+      headers_json: {
+        label: "ヘッダー（JSON）",
+        help: "メッセージの送信時に指定されたカスタムヘッダーを、name → value の JSON オブジェクトとして保持します。両方の配信モードで書き込まれます（配信の入力であると同時に監査証跡でもあるため）。この列が存在する前に書き込まれた行には値がなく、「カスタムヘッダーなし」として読み戻されます。"
+      },
+      attachments_json: {
+        label: "添付ファイル（JSON）",
+        help: "添付ファイルの JSON 配列で、要素は { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? } の形をとります。plugin-email の予算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES、合計生サイズ 256 KiB —— 最悪でも base64 で約 350 KB）以内の内容は base64 で `inline` に格納され、それを超える内容は file-storage ケイパビリティに置かれて要素は代わりに `storageKey` を持つため、いずれの場合も行のサイズは有界に保たれます。filename/contentType/size/hash は**恒久的な**監査証跡です。行外の内容は配信用の成果物であり、行が終端状態に達してから猶予期間を過ぎると削除され、その時点で `storageKey` は `contentReclaimedAt` に置き換わります。"
+      },
+      status: {
+        label: "ステータス",
+        help: "ライフサイクル状態 — 送信が要求された時点で、最初の配信試行の前にキューに入ります",
+        options: {
+          queued: "キュー済み",
+          sent: "送信済み",
+          logged: "ログのみ（未配信）",
+          failed: "失敗"
+        }
+      },
+      error: {
+        label: "エラー",
+        help: "status=failed 時のトランスポートエラーメッセージ"
+      },
+      attempt_count: {
+        label: "試行回数",
+        help: "サービスが実行した配信試行回数"
+      },
+      sent_at: {
+        label: "送信日時",
+        help: "ステータスが \"sent\" に遷移したときに設定されます"
+      },
+      related_object: {
+        label: "関連オブジェクト",
+        help: "関連レコードのオブジェクト名（例: lead、opportunity）"
+      },
+      related_id: {
+        label: "関連レコード",
+        help: "related_object 内のレコード ID"
+      },
+      sent_by: {
+        label: "送信者"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    }
+  },
   sys_email_template: {
     label: "メールテンプレート",
     pluralLabel: "メールテンプレート",
@@ -3631,7 +3719,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "パッケージ",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        help: "テンプレートの提供元のアプリ。プラットフォームが自動で入力します。ここで作成したテンプレートでは空です。"
       },
       label: {
         label: "表示名",
@@ -4031,7 +4119,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       bundle_member: {
         label: "バンドルメンバー",
-        help: "Bundle member (e.g. the locale of an email template) this overlay row customizes. Null = the canonical member."
+        help: "このオーバーレイ行がカスタマイズするバンドルメンバー（例: メールテンプレートのロケール）。null は正規のメンバーを示します。"
       },
       metadata: {
         label: "メタデータ",
@@ -4356,7 +4444,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_platform_setting: {
     label: "プラットフォーム設定",
     pluralLabel: "プラットフォーム設定",
-    description: "Deployment-wide settings values: the global rung of the settings cascade.",
+    description: "デプロイ全体の設定値。設定カスケードのグローバル階層です。",
     fields: {
       id: {
         label: "設定 ID"
@@ -4369,35 +4457,35 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       namespace: {
         label: "名前空間",
-        help: "Manifest namespace (e.g. mail, storage, ai)."
+        help: "マニフェスト名前空間（例: mail、storage、ai）。"
       },
       key: {
         label: "キー",
-        help: "Specifier key inside the namespace (snake_case)."
+        help: "名前空間内の識別キー（snake_case）。"
       },
       value: {
         label: "値",
-        help: "JSON-encoded value. Null when encrypted=true (see value_enc)."
+        help: "JSON エンコードされた値。encrypted=true の場合は null（value_enc 参照）。"
       },
       encrypted: {
         label: "暗号化",
-        help: "When true, the value is stored encrypted-at-rest in value_enc; value column is null."
+        help: "true の場合、値は value_enc に保存時暗号化されており、value カラムは null。"
       },
       locked: {
         label: "ロック済み",
-        help: "When true, tenant and user rows cannot override this value; writes against those scopes return 409."
+        help: "true の場合、テナントとユーザーの行はこの値を上書きできず、それらのスコープへの書き込みは 409 を返します。"
       },
       locked_reason: {
         label: "ロック理由",
-        help: "Human-readable explanation surfaced in the UI tooltip when locked=true."
+        help: "locked=true の場合に UI ツールチップに表示される人間向けの説明。"
       },
       value_enc: {
         label: "暗号化済み値",
-        help: "Handle of the sys_secret row holding the ciphertext. Set only when encrypted=true."
+        help: "暗号文を保持する sys_secret 行のハンドル。encrypted=true の場合のみ設定。"
       },
       updated_by: {
         label: "更新者",
-        help: "Last actor who wrote this row through the settings service."
+        help: "設定サービス経由でこの行を最後に書き込んだ操作者。"
       }
     }
   },
@@ -4531,14 +4619,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_platform_setting_audit: {
     label: "プラットフォーム設定監査エントリ",
     pluralLabel: "プラットフォーム設定監査",
-    description: "Append-only audit trail for SettingsService mutations of global-scope keys.",
+    description: "グローバルスコープのキーに対する SettingsService の変更に関する追記専用監査証跡。",
     fields: {
       id: {
         label: "ID"
       },
       created_at: {
         label: "作成日時",
-        help: "When the mutation was recorded."
+        help: "変更が記録された日時。"
       },
       namespace: {
         label: "名前空間"
@@ -4548,14 +4636,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       scope: {
         label: "スコープ",
-        help: "Cascade layer the row was written to — always the global rung here.",
+        help: "行が書き込まれたカスケードレイヤー。ここでは常にグローバル階層です。",
         options: {
           global: "グローバル"
         }
       },
       action: {
         label: "アクション",
-        help: "Mutation kind.",
+        help: "変更の種別。",
         options: {
           set: "設定",
           reset: "リセット",
@@ -4566,11 +4654,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       actor_id: {
         label: "操作者",
-        help: "User who performed the mutation; null for system jobs."
+        help: "変更を行ったユーザー。システムジョブの場合は null。"
       },
       source: {
         label: "ソース",
-        help: "Mutation entry-point.",
+        help: "変更のエントリポイント。",
         options: {
           ui: "UI",
           api: "API",
@@ -4581,23 +4669,23 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       reason: {
         label: "理由",
-        help: "Free-text justification provided by the actor (optional)."
+        help: "操作者が提供した自由記述の理由（任意）。"
       },
       old_hash: {
         label: "変更前ハッシュ",
-        help: "Digest of the previous value, never the plaintext: sha256: hex for a plain value, the keyed hmac-sha256: digest for a secret. Null when previously unset, or for a secret with no keyed digest."
+        help: "変更前の値のダイジェスト（平文ではない）：通常の値は sha256: の16進ダイジェスト、機密値は鍵付きの hmac-sha256: ダイジェスト。未設定の場合、または鍵付きダイジェストを得られない機密値の場合は null。"
       },
       new_hash: {
         label: "変更後ハッシュ",
-        help: "Digest of the new value, never the plaintext: sha256: hex for a plain value, the keyed hmac-sha256: digest for a secret. Null on reset, or for a secret with no keyed digest."
+        help: "新しい値のダイジェスト（平文ではない）：通常の値は sha256: の16進ダイジェスト、機密値は鍵付きの hmac-sha256: ダイジェスト。リセット時、または鍵付きダイジェストを得られない機密値の場合は null。"
       },
       encrypted: {
         label: "暗号化",
-        help: "True when the field carries secret material (rotation is interesting)."
+        help: "フィールドが機密情報を含む場合は true（ローテーションが重要）。"
       },
       request_id: {
         label: "リクエスト ID",
-        help: "Correlates with sys_audit_log / tracing."
+        help: "sys_audit_log / トレーシングとの相関用。"
       }
     },
     _views: {
@@ -4659,6 +4747,243 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_migration_journal: {
+    label: "マイグレーションジャーナルのエントリ",
+    pluralLabel: "マイグレーションジャーナル",
+    description: "マイグレーション実行の追記専用の記録。どのチャンクがコミットされ、どれが補償され、中断された実行がどこで止まったかを示します。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "実行 ID",
+        help: "1 つの計画の 1 回の実行を識別します。各行は (run_id, seq) で一意です。"
+      },
+      seq: {
+        label: "連番",
+        help: "実行ごとに 0 から増える連番。順序はこの値で決まります。created_at は時計の精度が粗いと同じ値になることがあり、ずれることもあるため、復旧時の並べ替えには使いません。"
+      },
+      kind: {
+        label: "種類",
+        help: "イベントの種類。@objectstack/spec/system の MIGRATION_JOURNAL_KINDS を参照してください。",
+        options: {
+          run_started: "実行開始",
+          chunk_started: "チャンク開始",
+          chunk_done: "チャンク完了",
+          compensated: "補償済み",
+          run_done: "実行完了",
+          run_failed: "実行失敗"
+        }
+      },
+      migration_id: {
+        label: "マイグレーション ID",
+        help: "この実行が属する名前付きマイグレーション（ある場合）。sys_migration.id に対応します。"
+      },
+      plan_hash: {
+        label: "計画ハッシュ",
+        help: "「実行開始」の場合: 計画の構造のハッシュ。計画ハッシュが異なる再開は拒否されます。変更した計画を古いジャーナルで再開すると、ジャーナルに記録のないチャンク境界が適用されてしまうためです。"
+      },
+      chunk_index: {
+        label: "チャンク番号",
+        help: "「チャンク開始」「チャンク完了」「補償済み」の場合: 実行全体を通したチャンクの番号。"
+      },
+      attempt: {
+        label: "試行回数",
+        help: "このイベントを発生させた試行の回数。1 より大きい場合は、前回の結果が不明で、書き込み直す前に自然キーで再確認するようコールバックに求めたことを示します。"
+      },
+      detail: {
+        label: "詳細（JSON）",
+        help: "JSON の内容。「実行開始」ではチャンク計画、「実行失敗」または補償の失敗ではエラーです。"
+      },
+      created_at: {
+        label: "作成日時",
+        help: "記録を人が読むための実時刻。順序はこの値ではなく seq で決まります。"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "メタデータの有効化状態",
+    pluralLabel: "メタデータの有効化状態",
+    description: "メタデータ項目の有効化台帳。有効状態を既定から変更した項目ごとに 1 行あります。行がない場合は既定、つまり有効です。パッケージに含まれる項目と、このシステムで作成した役職や権限セットの両方をここに記録します。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "メタデータタイプ",
+        help: "項目の登録タイプ（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+      },
+      name: {
+        label: "名前",
+        help: "項目のマシン名。"
+      },
+      package_id: {
+        label: "パッケージ",
+        help: "項目を提供するパッケージ。空の場合は提供するパッケージがなく、このシステムで作成した項目です。"
+      },
+      active: {
+        label: "有効",
+        help: "このスコープで項目が有効かどうか。"
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "信頼済みキー",
+    pluralLabel: "信頼済みキー",
+    description: "この環境がプラグイン成果物の署名を受け入れる発行者の公開鍵。公開鍵だけを保存し、`os plugin trust` が書き込みます。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "キー ID",
+        help: "署名が示すキー ID（`ed25519:KEYID:SIG`、`os plugin sign --key-id` で設定）。環境内で一意で、失効した行も含めて再利用されません。"
+      },
+      public_key: {
+        label: "公開鍵",
+        help: "Ed25519 公開鍵（SPKI PEM 形式）。秘密鍵が入ることはありません。"
+      },
+      fingerprint: {
+        label: "フィンガープリント",
+        help: "キーの SPKI DER バイト列の sha256。`sha256:` に続く 64 桁の小文字の 16 進数です。"
+      },
+      source: {
+        label: "ソース",
+        help: "キーの取得元。`local` はこのホストで `os plugin trust add` により追加したキーです。`platform` と `cloud` はマーケットプレイスの署名チェーンからキャッシュするキー用の予約値で、まだどこからも書き込まれません。",
+        options: {
+          local: "ローカル",
+          platform: "プラットフォーム",
+          cloud: "クラウド"
+        }
+      },
+      status: {
+        label: "ステータス",
+        help: "有効（`active`）なキーはプラグインの署名を検証します。失効済み（`revoked`）のキーは名指しで拒否され、再び有効になることはありません。",
+        options: {
+          active: "有効",
+          revoked: "失効済み"
+        }
+      },
+      added_by: {
+        label: "追加者",
+        help: "キーを追加した人。`local` キーの場合は、`os plugin trust add` を実行した OS アカウントです。"
+      },
+      added_at: {
+        label: "追加日時",
+        help: "この環境にキーを追加した日時。"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    },
+    _views: {
+      all: {
+        label: "すべての信頼済みキー"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "ライフサイクル状態",
+    pluralLabel: "ライフサイクル状態",
+    description: "定期処理の時計の状態。各処理がこのデータストアでどの日時まで完了しているかを示します。時計ごとに 1 行です。",
+    fields: {
+      id: {
+        label: "時計 ID",
+        help: "決められた時計 ID。`lifecycle` は ObjectQL のライフサイクル清掃、`sharing_passed_dates` はビジネスユニットのメンバーシップと職位の割り当ての日付が過ぎたときにそれを適用する処理です。時計ごとに 1 行です。"
+      },
+      last_swept_at: {
+        label: "最終清掃日時",
+        help: "`lifecycle`：このデータストアで清掃がポリシーエラーなしに最後に完了した日時。このプロセスが空の状態から作成したデータストアでは、空であることを確認した日時です。それより古い行は存在しないためです。`sharing_passed_dates`：この日時までに過ぎた日付はすべて適用済みです。"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "ごみ箱のエントリ",
+    pluralLabel: "ごみ箱",
+    description: "削除操作ごとに 1 エントリ。削除された行を消去期限まで保持し、元の ID のまま復元できるようにします。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "エントリ ID。削除操作ごとに 1 エントリです。"
+      },
+      object_name: {
+        label: "オブジェクト",
+        help: "削除操作の対象オブジェクト。カスケード対象の主レコードのオブジェクトです。"
+      },
+      record_id: {
+        label: "レコード ID",
+        help: "削除操作の対象レコードの ID。復元後も変わりません。"
+      },
+      record_count: {
+        label: "行数",
+        help: "スナップショットに含まれる行数。主レコードと、カスケードで削除された明細の合計です。"
+      },
+      snapshot: {
+        label: "スナップショット",
+        help: "削除時点のカスケード対象。最初に主レコード、続いてカスケード順の明細、さらに削除によって空になった set_null 参照が入ります。シークレットチャネルの参照は含みません。"
+      },
+      deleted_by: {
+        label: "削除者",
+        help: "行を削除した主体。自分が削除したエントリは自分で復元できます。"
+      },
+      deleted_at: {
+        label: "削除日時",
+        help: "カスケードをたどる前に、削除操作が始まった日時。取得を始めた時点であり、エントリを書き込んだ時点ではありません。"
+      },
+      retention_days: {
+        label: "保持期間（日）",
+        help: "削除時に保持期間の設定から求めた日数。求められない場合は構成の既定値です。正の整数です。"
+      },
+      purge_after: {
+        label: "消去期限",
+        help: "消去の期限。削除時に deleted_at に retention_days を加えて記録します。期限より前にエントリが消去されることはありません。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "エントリが保持するレコードの組織。組織を削除すると、そのエントリも削除されます。"
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "投入済みシードキー",
+    pluralLabel: "投入済みシードキー",
+    description: "宣言されたシード行のうち、この組織に投入済みのもの。シードキーごとに 1 行です。行がなくなっても、シードの再実行で記録済みのキーが再び挿入されることはありません。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "オブジェクト",
+        help: "キーが属するシード対象のオブジェクト。"
+      },
+      seed_key: {
+        label: "シードキー",
+        help: "シード行の自然キー。データセットの externalId 項目名と、行の照合に使った値を JSON で表します（`[[\"name\",\"Acme\"]]`）。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "シード行を投入した組織。組織を削除すると、その行も削除されます。"
+      },
+      created_at: {
+        label: "投入日時",
+        help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "為替レート",
     pluralLabel: "為替レート",
@@ -4703,22 +5028,22 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_unit: {
     label: "計量単位",
     pluralLabel: "計量単位",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    description: "すべての組織が使える標準単位とは別に、組織が独自に定義する計量単位。単位ごとに 1 行で、組織の名前空間内のコードで識別します。",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "コード",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        help: "数量に保存されるコード。必ず大文字で、英字・数字・アンダースコアを使い、4 文字以上にするかアンダースコアを含めます（BOX_12、JIN1）。KGM や H87 などの標準コードはすべての組織で使えるため、ここには追加しません。単位の作成後はコードを変更できません。"
       },
       label: {
         label: "表示名",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        help: "この単位の数量の横に表示される名前。組織で使う言語で入力します。"
       },
       dimension: {
         label: "計量の種類",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        help: "この単位が何を測るか。包装単位（箱、袋）には固定の換算比率がありません。単位の作成後は計量の種類を変更できません。",
         options: {
           mass: "質量",
           length: "長さ",
@@ -4731,21 +5056,21 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "換算比率",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        help: "この単位 1 = 換算比率 × その計量の種類の基本単位（質量 KGM、長さ MTR、面積 MTK、体積 MTQ、時間 SEC、個数 H87）。例：計量の種類が質量で 0.5 キログラムの単位なら、換算比率は 0.5 です。包装単位に換算比率はありません。換算比率を変更しても、影響するのはその後に保存したレコードだけです。保存済みのレコードは、保存時の数量と換算を維持します。規格が変わった場合は、比率を編集せず新しい単位を作成してください。"
       },
       decimal_places: {
         label: "小数桁数",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        help: "この単位の数量を既定で小数点以下何桁まで表示するか。保存済みの値が丸められることはなく、保存される桁数は引き続き項目自体の小数点以下の桁数で制限されます。"
       },
       retired: {
         label: "廃止済み",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        help: "廃止した単位は、コードが再利用されないように記録として残り、すでに使用しているレコードでは引き続き表示されます。新しいレコードでは廃止した単位を使えません。廃止は取り消せません。"
       }
     },
     _views: {
       all_units: {
         label: "すべて",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        description: "この単位 1 = 換算比率 × その計量の種類の基本単位（質量 KGM、長さ MTR、面積 MTK、体積 MTQ、時間 SEC、個数 H87）。例：計量の種類が質量で 0.5 キログラムの単位なら、換算比率は 0.5 です。包装単位に換算比率はありません。",
         emptyState: {
           title: "計量単位はまだありません",
           message: "キログラム（KGM）や個（H87）などの標準単位はすでに使えます。標準単位にない単位が組織で必要な場合にのみ、ここに追加してください。"
@@ -4776,24 +5101,24 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_standard_unit_setting: {
     label: "標準単位の設定",
     pluralLabel: "標準単位の設定",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    description: "標準の計量単位（KGM、H87 など）の数量を、この組織で小数点以下何桁まで表示するか。組織が設定した標準単位ごとに 1 行です。",
     fields: {
       id: {
         label: "ID"
       },
       code: {
         label: "標準単位",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        help: "標準単位のコード（UN/ECE 勧告第 20 号）。必ず大文字で入力します。例：キログラムは KGM、グラムは GRM、個は H87。組織独自の単位の小数点以下の桁数は、「計量単位」で単位ごとに設定します。設定の作成後はコードを変更できません。"
       },
       decimal_places: {
         label: "小数桁数",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        help: "この単位の数量を既定で小数点以下何桁まで表示するか。保存済みの値が丸められることはなく、保存および表示される桁数は引き続き項目自体の小数点以下の桁数で制限されます。解除するには、この設定を削除します。"
       }
     },
     _views: {
       all_settings: {
         label: "すべて",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        description: "標準単位の数量をこの組織で表示するときの小数点以下の桁数。保存および表示される桁数は、引き続き項目自体の小数点以下の桁数で制限されます。",
         emptyState: {
           title: "標準単位の設定はまだありません",
           message: "標準単位は、数量を保持する項目の小数点以下の桁数で表示されます。グラムやキログラムなどの標準単位に独自の桁数を指定するには、設定を追加してください。"

@@ -39,9 +39,11 @@ import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
 import { permissionSetsCopy } from './permissionSetsCopy.js';
+import { ACCESS_WORD_FALLBACK, scopeWordValues } from '../accessVocabularyWords.js';
 import {
   i18nWithServedMessages,
   loadServedVocabulary,
+  SCOPES_REWORDED,
   servedMessagesFor,
   type ServedVocabulary,
 } from '../__tests__/accessVocabularyServed.js';
@@ -587,6 +589,8 @@ describe('[#41608] the system-functions tab names a platform capability from the
 
 describe('[#42658] a refusal for a hierarchy record scope the deployment does not enforce', () => {
   const RULE = 'hierarchy-scope-capability-required';
+  /** No bundle is loaded in these cases, so a scope reads as its English entry. */
+  const SCOPES = scopeWordValues(ACCESS_WORD_FALLBACK);
   const SENTENCE = "[invalid_metadata] permission/south_export failed author-time validation: No hierarchy resolver is mounted on this runtime";
   const refusal = (...rules: string[]) => Object.assign(new Error(SENTENCE), { issues: rules.map((rule) => ({ rule, message: SENTENCE })) });
 
@@ -614,13 +618,13 @@ describe('[#42658] a refusal for a hierarchy record scope the deployment does no
   it.each(['zh-CN', 'en-US'])('editing the name says it in the reader\'s words, and names the set (%s)', async (locale) => {
     held.locale = locale;
     const alert = await editName(refusal(RULE, RULE));
-    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['edit.scopeNotEnforced'], { set: '华南导出' }));
+    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['edit.scopeNotEnforced'], { ...SCOPES, set: '华南导出' }));
   });
 
   it.each(['zh-CN', 'en-US'])('a copy of the set says it in the reader\'s words, and names the source (%s)', async (locale) => {
     held.locale = locale;
     const alert = await copyOf(refusal(RULE));
-    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['new.scopeNotEnforced'], { set: 'CRM 销售用户' }));
+    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['new.scopeNotEnforced'], { ...SCOPES, set: 'CRM 销售用户' }));
   });
 
   async function saveGrants(error: Error) {
@@ -634,7 +638,19 @@ describe('[#42658] a refusal for a hierarchy record scope the deployment does no
 
   it.each(['zh-CN', 'en-US'])('saving the grants says it in the reader\'s words (%s)', async (locale) => {
     held.locale = locale;
-    expect((await saveGrants(refusal(RULE))).textContent).toBe(permissionSetsCopy(locale)['save.scopeNotEnforced']);
+    expect((await saveGrants(refusal(RULE))).textContent).toBe(fill(permissionSetsCopy(locale)['save.scopeNotEnforced'], SCOPES));
+  });
+
+  it.each(['zh-CN', 'en-US'])('[#43150] every sentence says a scope in the served word, whatever it is (%s)', async (locale) => {
+    held.locale = locale;
+    i18nWithServedMessages(locale, SCOPES_REWORDED);
+    for (const act of [saveGrants, editName, copyOf]) {
+      const text = (await act(refusal(RULE))).textContent ?? '';
+      for (const word of ['S2', 'S3', 'S4']) expect(text).toContain(word);
+      expect(text).not.toMatch(/\{|Own|epartment|organization”|本人|本部门|全组织/);
+      if (act !== copyOf) expect(text).toMatch(/S1.*S5/);
+      cleanup();
+    }
   });
 
   it.each([

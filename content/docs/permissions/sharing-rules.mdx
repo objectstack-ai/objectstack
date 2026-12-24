@@ -42,6 +42,18 @@ export const LeaveRequest = ObjectSchema.create({
 > additionally makes an unset OWD a *build error* (`security-owd-unset` in
 > `os compile`), so the baseline is always an authored decision.
 
+> **A private object needs an owner the platform can read.** `private` is
+> refused on an object whose records have none: `ownership: 'org'`, `'none'` or
+> `'business_unit'` (until the platform can read the owning unit of a record),
+> and an object that gets no `owner_id` from the platform (`managedBy:
+> 'synced'`, `systemFields: false`) and declares none itself. It is refused
+> where the object is saved live or published (Studio, the metadata API, MCP)
+> and by `os validate`, `os build` and `os lint`
+> (`security-private-no-readable-owner`). Declare `ownership: 'user'` to keep the
+> object private to each record's owner, or one of the other three models. An
+> object already stored or installed that way still loads, and the server names
+> it in a warning at start.
+
 ### How `viewAllRecords` / `modifyAllRecords` interact with the OWD
 
 The View All / Modify All super-user bits widen the **sharing axis** to
@@ -189,6 +201,63 @@ the rows it owns and the rows granted to it:
   the object (for example `supplier in current_user.<key>`). Such a policy
   lifts the owner-only floor for that object, and the policy bounds the rows.
 
+### Records without an owner: open a catalogue to a portal
+
+Some objects keep records that belong to no person: a product catalogue, a
+price list, a synced copy (`ownership: 'org'`, `'none'` or `'business_unit'`, or
+an object that gets no `owner_id`). **An external member reads and writes a
+record without an owner only by a row rule**, on every sharing model. Read on the
+object alone shows them an empty list, and shares do not apply there. Members of the
+organization keep what the sharing model gives them.
+
+The rule is about business objects. A platform object, one whose name starts
+with `sys_` or that declares `isSystem: true`, is outside it: its
+access is what the object itself and the permission sets that grant it say. So
+do not declare `isSystem: true` on a business object you show in a portal.
+
+To open a business object without an owner to a portal, declare it `public_read`
+and add a row rule to the permission set the portal users hold:
+
+```typescript
+import { definePermissionSet } from '@objectstack/spec';
+
+// crm_product: sharingModel 'public_read', ownership 'none'
+export const PortalCatalogue = definePermissionSet({
+  name: 'crm_portal_catalogue',
+  label: 'Portal catalogue',
+  objects: { crm_product: { allowRead: true } },
+  rowLevelSecurity: [
+    // Every product. For some of them, write a condition: "status == 'published'".
+    { name: 'portal_products', object: 'crm_product', operation: 'select', using: '1 == 1' },
+  ],
+});
+```
+
+- **Name the object.** A rule on `object: '*'` opens every object the external
+  member's sets grant, those whose records have an owner included.
+- **Leave `allowEdit` out of a read-only portal.** On a `public_read_write`
+  object a row rule beside `allowEdit` also lets the external member edit the
+  rows it opens.
+- A `controlled_by_parent` detail follows its master: the rule goes on the
+  master and opens the details with it.
+- **A portal form needs a rule too.** An external member who may create a
+  record of such an object cannot read, edit or delete it afterwards without a
+  row rule, and `created_by` naming them opens nothing by itself. To give them
+  their own entries back, write the rule on that object:
+  `using: 'created_by == current_user.id'`.
+- View All, Modify All and the access depth `org` open every record of the
+  object to an external member too, when a permission set they hold declares it
+  for the object or for `'*'`. View All opens reading only; editing and deleting
+  every record takes Modify All or a declared `writeScope: 'org'`, beside
+  `allowEdit` or `allowDelete`. No set the platform gives an external member by
+  default declares any of them.
+- An object the deployment lists in the sharing plugin's `bypassObjects` is open
+  to external members as well: record sharing does not scope it for anyone.
+- An external member who is the pending approver of a record reads that record
+  while the step waits on them.
+- The server names, in one warning at start, each object without an owner that
+  an external member holds read on with no row rule.
+
 On a `public_read_write` object, or a system object with no `sharingModel`,
 whose `owner_id` is real, a share or sharing rule takes effect for external
 recipients only: the grant is accepted for a recipient who is an `external` member of the record's
@@ -221,6 +290,31 @@ organization where its user is not one the rule could share with, whether the
 edit names that user again or not. An edit that keeps both the rule's user and
 its organization is not judged, so a rule saved before this check keeps its row
 and can still be switched off.
+
+A rule that names something else the deployment does not have is refused the
+same way, `VALIDATION_FAILED` (400), because it would share nothing:
+
+| What the rule names | Accepted |
+| :--- | :--- |
+| The object | A registered object |
+| A position | One a package or the environment defines, a membership level such as `owner` or `member`, or a name somebody in the rule's organization holds |
+| A team | A team of the rule's organization, or one with a member who belongs to it |
+| A business unit, with or without its subordinates | One of the rule's organization |
+| A queue | A queue a package declares, or one of the rule's organization |
+| A recipient field | A field of the object that holds users |
+| The criteria | Fields of the object, at any depth under `$and`, `$or` and `$not`; a dotted path by its first name |
+
+Being switched off or having no members is not a reason to refuse. A recipient
+of another organization gets the same answer as one that does not exist.
+Setup's form and the `/data` door put the `fields` entry under `object_name`,
+`recipient_id` or `criteria_json`; `POST /api/v1/sharing/rules` answers the
+same code and sentence, without `fields`.
+
+An edit is judged on what it changes, so a rule whose team or field has since
+gone can still be renamed or switched off. An edit that moves the rule to
+another object judges its criteria and recipient field there, and one that
+moves it to another organization judges its recipient there. Rules a package
+declares are not judged by this check.
 
 `externalSharingModel`, the external dial ADR-0090 D11 declared, was removed
 in `@objectstack/spec` 18 (ADR-0049 enforce-or-remove): while it existed no
@@ -264,7 +358,7 @@ for the first six, once per **matched record** for `field`:
 | `team` | All members of a `sys_team` (flat collaboration grouping) |
 | `position` | Everyone assigned that position (flat expansion — positions have no tree) |
 | `unit_and_subordinates` | Everyone in that **business unit and every unit beneath it** (the BU tree is the one hierarchy — ADR-0090 D3) |
-| `business_unit` | Everyone in exactly that business unit (no subtree) |
+| `business_unit` | Everyone in exactly that business unit (no subtree). For both, a membership counts [within its dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates) |
 | `queue` | The members of an ownership queue, named by its machine name — one an installed app declares, or one of the organization's own `sys_queue` records — re-materialised when the queue's membership moves. It shares the rule's matching records with the queue's people; it does **not** park records in the queue, which only the record's `queue` column does ([Queues and assignment rules](/docs/automation/queues-and-assignment-rules)) |
 | `field` | The user or users named by a **user-typed field on each matched record** — `value` is that field's name (`assignees`). A `multiple: true` field shares with every user it holds; an empty column shares with nobody. There is deliberately no `manager` recipient: "the owner's manager" is a user field the application stores on the record, named here (maintainer ruling 2026-09-02, objectstack#14103). Expanded once per matched record by the sharing-rule executor (objectstack#15072), and re-materialised when the record's own write changes that field |
 
@@ -341,7 +435,7 @@ and recipient, however many passes run at once. A share a person gave to the
 same recipient is a row of its own, and neither withdraws the other.
 
 Because a rule's rows outlive the evaluation that produced them, withdrawal has to
-be an explicit act, and it happens at **six** moments:
+be an explicit act, and it happens at **seven** moments:
 
 | When | What is reconciled |
 |:--|:--|
@@ -350,6 +444,7 @@ be an explicit act, and it happens at **six** moments:
 | **A `sys_business_unit` or `sys_business_unit_member` write** | The grants of rules whose recipients read the BU graph — `unit_and_subordinates` and `business_unit`, and only those two. Recipients the rule no longer reaches are revoked **before the write returns**; the grant direction (a unit moved *into* a shared subtree) is queued and coalesced per rule (objectstack#7729) |
 | **A `sys_user_position`, `sys_member` or `sys_team_member` write** | The grants of rules whose recipient is the position or team the row names (a `sys_member` row names a position by each membership tier it holds, one or a comma-separated list, matched as stored: a rule naming `admin` reaches a member stored as `admin` or `admin,member`, and a rule naming `org_admin` or `delegated_admin` does not), re-evaluated for the user the row names — inserts, deletes, and updates to the user, the recipient, the organization or the validity window. A user who still holds the position through another row keeps the grants. A new holder gains the rule's grants and a former holder loses them **before the write returns**; other users' grants and rules naming other recipients are not touched |
 | **A position switched off or on** in the activation ledger | The grants of rules whose recipient is the position, or a queue with the position among its members, in every organization. Switching it off revokes them **before the write returns**, and a revocation that fails fails the switch. Outside a transaction the switch itself stays recorded; repeat it, and it revokes what is left. Switching it on queues the re-grant |
+| **A date passes** on a business unit membership (`effective_from`, `effective_to`) or a position assignment (`valid_from`, `valid_until`) | The grants of that one person, in the rules and queues that name the unit, a unit above it or the position. No write happens at that moment, so a background pass follows it within about five minutes, on one node of a cluster, for beginnings and ends alike. It recomputes the people whose date passed since the last pass and nobody else. A pass that fails, or that did not run, is caught up by the next one |
 | **Every boot** | Every stored rule in full. For a rule a package declares, the grants of recipients the rule does not reach now; the rule in full when its declaration changed. Plus a sweep of `source: 'rule'` rows whose `source_id` no longer resolves to any rule |
 
 Deleting a rule withdraws its grants too, whether you delete it through

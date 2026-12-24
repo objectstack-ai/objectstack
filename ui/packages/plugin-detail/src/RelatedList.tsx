@@ -76,6 +76,7 @@ import {
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
   declaresQuantityUnit,
+  withObjectUnitCode,
   recordDisplayValueAt,
   resolveNameField,
   composeParentScopeFilter,
@@ -95,6 +96,7 @@ import {
   type FilterNode,
   withHeaderSortPick,
   bulkDeleteRefusalLines,
+  recordDelete,
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
@@ -1084,6 +1086,7 @@ interface RelationFieldDef {
   type?: unknown;
   reference?: unknown;
   required?: unknown;
+  visibleWhen?: unknown;
   multiple?: unknown;
   hidden?: unknown;
   readonly?: unknown;
@@ -1111,6 +1114,9 @@ function relationFieldEntries(fields: unknown): Array<[string, RelationFieldDef]
  *    here would be a no-op pick, and a row under another parent would move
  *    silently. Moving a child between parents stays on the child's own
  *    form, where the change is visible (seat ruling on L1-a S1, #35725).
+ *    When every saved child must name a parent (`alwaysLinked`), there is no
+ *    unlinked child to list and no picker (objectstack#42846 — an account's
+ *    Projects tab offered an Add that could only open an empty list).
  *    When the relationship lookup is scoped by the child's own fields
  *    (`dependsOn`: a contract's opportunity `dependsOn` the contract's
  *    account), the picker lists only children that lookup could name this
@@ -1156,6 +1162,7 @@ export function derivedAddOf(
   const rel = entries.find(([name]) => name === referenceField)?.[1];
   if (!rel || rel.multiple === true) return undefined;
   if (rel.type === 'lookup') {
+    if (alwaysLinked(rel)) return undefined;
     const scope = parentScopeOf(rel, parentRecord);
     if (!scope) return undefined;
     return { picker: { object: childObject, filter: [{ field: referenceField, operator: 'is_empty' }, ...scope] } };
@@ -1182,6 +1189,21 @@ export function derivedAddOf(
     && !isComputedFieldType(undefined, def.type));
   if (leftToWrite) return undefined;
   return { picker: { object: catalogDef.reference as string }, linkField: catalogField };
+}
+
+/**
+ * Does the metadata say that every saved child names a parent here: is the
+ * relationship field `required` on every record?
+ *
+ * Not when it also has a `visibleWhen`: such a field is required only on the
+ * records that show it (`requiredWhenShown` in the engine), so a record that
+ * hides it is saved without a parent. A `requiredWhen` alone binds some records
+ * only, and leaves the picker too. A row saved before the field became required
+ * may still be empty; it is given its parent on its own form, which asks for
+ * the field.
+ */
+function alwaysLinked(rel: RelationFieldDef): boolean {
+  return rel.required === true && rel.visibleWhen == null;
 }
 
 /**
@@ -1991,7 +2013,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       // field and the row's organization, which the number cell reads off the
       // row. The code field passes the same declared and FLS gates;
       // `organization_id` is a platform column every object carries.
-      const drawnDefs = Object.fromEntries(drawnKeys.map((key) => [key, parentRelationshipFieldDef(fields, key)]));
+      // Each column as its object makes it: a unit code field may be one only by
+      // a quantity's pointer, and that quantity need not be a drawn column.
+      const drawnDefs = Object.fromEntries(
+        drawnKeys.map((key) => [key, withObjectUnitCode(parentRelationshipFieldDef(fields, key), key, fields)]),
+      );
       for (const field of shownQuantityUnitReads(drawnKeys, drawnDefs)) {
         const declared = parentRelationshipFieldDef(fields, field) !== undefined;
         if (!declared && !PLATFORM_RECORD_COLUMNS.has(field)) continue;
@@ -2160,6 +2186,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     }
     return Array.from(projection);
   }, [compact, objectSchema, objectName, api, perms, redactedFields, compactChipField, compactNameField]);
+  /** The field that names a row of this list: the compact card's stand-in, else the child's own name field, unless redacted. */
+  const childNameField = compactNameField ?? resolveNameField(objectSchema);
+  const rowNameField = childNameField && !redactedFields.has(childNameField) ? childNameField : undefined;
   // What goes on the wire: the card's projection, and the reference roots it
   // names, when it has one; the list's own otherwise.
   const wireSelect = compactSelect ?? selectFields;
@@ -2678,6 +2707,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // this is. It was the one lookup a seeded or self-read row always left bare
   // (the expansion above leaves it out for that reason), so each card paid a
   // `?$top=1` read of the page's own record after its rows arrived.
+  //
+  // objectstack#43151 — nor a lookup nothing here draws. The rows of the record
+  // page's one request are whole records with only the drawn lookups expanded,
+  // so without this every other lookup on them would cost a read of its own.
+  // Drawn: the roots this list expands, and the field a row is named by.
   React.useEffect(() => {
     if (!dataSource?.find || !objectSchema?.fields || !relatedData.length) return;
     const fields = objectSchema.fields as Record<string, any>;
@@ -2685,6 +2719,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     for (const [fieldName, def] of Object.entries(fields)) {
       if (!isExpandableFieldType(def)) continue;
       if (fieldName === referenceField) continue;
+      if (!expandFields.includes(fieldName) && fieldName !== rowNameField) continue;
       // objectui#6837 half 2 — maintainer 2026-08-31: protocol normalization
       // belongs on the SERVER, the front end just executes the protocol.
       // `reference` is the only target spelling `@objectstack/spec`'s
@@ -2750,8 +2785,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     };
     // Intentionally exclude `lookupLabels` from deps: we add to the cache and
     // would otherwise loop. We dedupe via the `missing` check.
+    // `expandKey` is the content of `expandFields`, as for the fetch above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataSource, objectSchema, relatedData, referenceField]);
+  }, [dataSource, objectSchema, relatedData, referenceField, expandKey, rowNameField]);
 
   // Confirm-delete dialog state. Replaces window.confirm() so the related
   // list matches the rest of the app's Shadcn AlertDialog UX.
@@ -3106,7 +3142,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     // values, etc. Shared by BOTH the explicit-columns path and the
     // auto-derived path so a `status` column reads "Planned" (badge), never the
     // raw `planned`, regardless of how the columns were supplied.
-    const makeCell = (key: string, def: any): ((value: any, row?: Record<string, unknown>) => any) | undefined => {
+    const makeCell = (key: string, declaredDef: any): ((value: any, row?: Record<string, unknown>) => any) | undefined => {
+      // A field a quantity points at is a unit code field (ADR-0158).
+      const def = withObjectUnitCode(declaredDef, key, objectSchema?.fields);
       // ⛔ A column whose field carries no `type` gets NO cell — and therefore
       // none of the objectui#8459 placeholder below. That boundary is
       // DELIBERATE, and objectui#8477 is the card that measured it and chose to
@@ -4467,7 +4505,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 {t('detail.deleteRowsTitle', { count: bulkDeleteTargets?.length ?? 0 })}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {t('detail.deleteRowsConfirmation', { count: bulkDeleteTargets?.length ?? 0 })}
+                {/* The object list's rule and its question (`recordDelete` in
+                    `@object-ui/core`): rows that can go to the recycle bin are
+                    not said to be gone for good. */}
+                {recordDelete.entersRecycleBin(api)
+                  ? t('console.objectView.bulkDeleteQuestion', {
+                      count: bulkDeleteTargets?.length ?? 0,
+                      defaultValue: 'Delete {{count}} selected records?',
+                    })
+                  : t('detail.deleteRowsConfirmation', { count: bulkDeleteTargets?.length ?? 0 })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -4683,7 +4729,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t('detail.noRelatedRecords')}</div>
         ) : (
           rows.map((row: any, index: number) => {
+            // A row named by a lookup its columns leave out holds a bare id there.
+            const resolvedName = rowNameField ? lookupLabels[rowNameField]?.[String(row?.[rowNameField])] : undefined;
             const name =
+              resolvedName ||
               (compactNameField ? recordDisplayValueAt(row, compactNameField) : getRecordDisplayName(objectSchema, row)) ||
               String(row?.id ?? '');
             return (

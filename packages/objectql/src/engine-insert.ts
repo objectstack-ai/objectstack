@@ -52,6 +52,8 @@ import { NotNullRefusalError, envelopeDriverWriteRefusal } from './not-null-refu
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
 import { ASSIGNMENT_RULE_TYPE, AssignmentRuleEvaluator, OWNERSHIP_QUEUE_SOURCE_SLOT } from './assignment-rules.js';
 import type { AssignmentQueueService } from './assignment-rules.js';
+import { fillSeedOwner, markSeedOwnerRefusal, seedOwnerFillOf } from './seed-owner-fill.js';
+import { tellStoredRows } from './stored-rows.js';
 import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
@@ -67,6 +69,7 @@ import type { staticReadonlyInsertSubject } from './validation/rule-validator.js
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
+import { linkBatchRows } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
@@ -1074,6 +1077,9 @@ export class InsertFacet {
       //    row whose owner and queue are both still EMPTY — routing chosen by a
       //    declared rule, never a value the caller supplied (a supplied one
       //    means the row is not evaluated at all).
+      //  - [#44126] right after it, the seed-owner fill writes `owner_id` and
+      //    `created_by` where they are still empty, for the seed
+      //    loader's own system writes alone (`seed-owner-fill.ts`).
       //
       // So the invariant this seam buys is stated to its real edge: a stored row
       // satisfies the insert `check` on every field the CALLER can steer. ⛔ It
@@ -1149,9 +1155,16 @@ export class InsertFacet {
             const organizationId = own != null && own !== '' ? String(own) : activeOrg ?? derivedOrganizationId ?? null;
             candidates.push({ row: row as Record<string, unknown>, organizationId });
           }
-          await evaluator.apply(object, candidates);
+          await evaluator.apply(object, candidates, opCtx.context?.timezone);
         }
       }
+      // [#44126] The owner of a package's sample rows, on the rows no producer
+      // above gave one: see `seed-owner-fill.ts`. A no-op for every other write.
+      const seedOwner = seedOwnerFillOf(options, opCtx.context);
+      if (seedOwner) fillSeedOwner(object, schemaForValidation, rows.filter((_, i) => rowErrors[i] === undefined), seedOwner);
+      // A refusal from here on may be the owner's, and one raised before the
+      // driver has answered left no row: `markSeedOwnerRefusal` says so on it.
+      let answered = false;
       const optionsBase = rowHookContexts[0]?.input.options as any;
       const driverOptions = this.buildDriverOptions(
         object,
@@ -1463,13 +1476,14 @@ export class InsertFacet {
               schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
             );
             if (referencesFirst) await checkReferences();
-            emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])) }), this.logger, object);
+            emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone }), this.logger, object);
             if (!referencesFirst) await checkReferences();
             // [#25579] Admitted: a later row of this batch reads it in the summary.
             batchSummaries?.accept(rows[i]);
           } catch (e) {
             if (!partialMode) throw e;
             rowErrors[i] = e;
+            if (seedOwner) markSeedOwnerRefusal(e);
           }
         }
         // Autonumbers are assigned AFTER validation (framework#3152): in the
@@ -1612,6 +1626,8 @@ export class InsertFacet {
           );
         }
 
+        answered = true;
+
         // Driver-result contract guard (framework#3151): a batch write must
         // return one record per input row. A short / non-array return would
         // otherwise be padded with `undefined` below and fed to afterInsert
@@ -1630,6 +1646,10 @@ export class InsertFacet {
             { code: 'ERR_BULK_RESULT_MISMATCH' },
           );
         }
+
+        // [#44337] Without a unit of its own to roll back, an error from here on leaves
+        // these rows where the caller finds them: say so to a caller that asked.
+        if (!ownUnit) tellStoredRows(options, rowErrors);
 
         // [#21613] A write's returned row is a served row, so it carries the
         // read verbs' default projection: the DECLARED field set
@@ -1699,10 +1719,13 @@ export class InsertFacet {
           (plan) => this.formulaOptionLabels(schemaForValidation, plan, opCtx.context),
           (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
         );
-        for (let k = 0; k < liveIndexes.length; k++) {
-          const rowCtx = rowHookContexts[liveIndexes[k]];
+        const afterContexts = liveIndexes.map((i) => rowHookContexts[i]);
+        afterContexts.forEach((rowCtx, k) => {
           rowCtx.event = 'afterInsert';
           rowCtx.result = coerceBooleanFields(schemaForValidation as any, resultRows[k] as any);
+        });
+        linkBatchRows(afterContexts); // [#44439] every row is kept before the first one's handlers
+        for (const rowCtx of afterContexts) {
           await this.triggerHooks('afterInsert', rowCtx);
           // [#7642] The 201 create body is the surface most likely to be missed
           // on this card, and the one no read-path fix reaches: `createData`
@@ -1786,6 +1809,7 @@ export class InsertFacet {
         if (summaryFailures.length > 0) throw new SummaryRecomputeError(summaryFailures, written);
         return written;
       } catch (e) {
+        if (seedOwner && !answered) markSeedOwnerRefusal(e);
         // [#8682] Same message, same ERROR level, same `object` — only the
         // driver's inlined statement and its bound values are cut, from BOTH
         // `message` and `stack` (the logger serializes exactly those two, and

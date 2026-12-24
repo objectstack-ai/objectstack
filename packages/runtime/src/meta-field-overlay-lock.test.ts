@@ -156,10 +156,13 @@ const DASHBOARD = {
     _packageId: 'com.example.showcase',
 };
 
-const JOB = {
-    name: 'showcase_health_sweep',
-    label: 'Nightly Health Sweep',
-    handler: 'showcase.healthSweep',
+const API = {
+    name: 'showcase_health',
+    summary: 'Health feed',
+    path: '/api/v1/showcase/health',
+    method: 'GET',
+    type: 'flow',
+    target: 'showcase_health_flow',
     _packageId: 'com.example.showcase',
 };
 
@@ -233,7 +236,7 @@ function makeEngine() {
         ['object', new Map<string, unknown>([[PACKAGED_OBJECT.name, PACKAGED_OBJECT]])],
         ['view', new Map<string, unknown>([[VIEW.name, VIEW]])],
         ['dashboard', new Map<string, unknown>([[DASHBOARD.name, DASHBOARD]])],
-        ['job', new Map<string, unknown>([[JOB.name, JOB]])],
+        ['api', new Map<string, unknown>([[API.name, API]])],
     ]);
     /** Runtime-registered (unstamped) items — never artifact-backed. */
     const runtimeItems = new Map<string, Map<string, unknown>>([
@@ -578,20 +581,22 @@ describe('#7743 — PUT /meta/field/<object>.<field> honours the registry overla
         expect(metaRow(engine, 'dashboard', DASHBOARD.name)).toBeDefined();
     });
 
-    it('CONTROL — `job` is still refused as code-only, with its own sentence', async () => {
-        // `job` is the OTHER tier (`allowRuntimeCreate: false` AND
+    it('CONTROL — `api` is still refused as code-only, with its own sentence', async () => {
+        // `job` was measured here until ADR-0153 D11 opened its `pull` form to
+        // runtime creation, which moved it out of the tier this case pins.
+        // `api` is the OTHER tier (`allowRuntimeCreate: false` AND
         // `allowEnvironmentOverlay: false`), refused by #5086's block before this
         // card's predicate is consulted at all. Same code, different reason —
         // pinned so a change to one tier cannot quietly move the other.
         const { engine, dispatcher } = makeStack();
 
         const res = responseOf(await dispatcher.handleMetadata(
-            `/job/${JOB.name}`, ctx(), 'PUT', { ...JOB, label: 'Tampered' },
+            `/api/${API.name}`, ctx(), 'PUT', { ...API, summary: 'Tampered' },
         ));
 
         expectNotOverridable(res);
         expect(res.body?.error?.message).toMatch(/code-only/);
-        expect(metaRow(engine, 'job', JOB.name)).toBeUndefined();
+        expect(metaRow(engine, 'api', API.name)).toBeUndefined();
     });
 
     // ── #7894 — THE HOLE ABOVE, NOW CLOSED ────────────────────────────────

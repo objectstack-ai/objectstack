@@ -20,7 +20,9 @@
 // `objectstack dev`). This is a verification harness: its own database is the
 // in-memory one it creates here, and it never touches the host's key custody
 // either: it seals under a data key held in this process's memory only (see
-// `harnessCryptoProvider`).
+// `harnessCryptoProvider`). With `databaseDriver: 'postgres'` that database is
+// a schema it creates on the PostgreSQL server the caller names, and drops at
+// `stop()` (`./postgres-store.ts`).
 //
 // Datasources the app DECLARES are connected the way `objectstack dev`
 // connects them (ADR-0062 D1/D2, the datasource-connection service below), so
@@ -65,6 +67,7 @@ import {
   createDispatcherPlugin,
   isHttpUrl,
   loadArtifactBundle,
+  StoredPullJobsPlugin,
 } from '@objectstack/runtime';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
@@ -90,6 +93,7 @@ import {
   unstandableManagedDatasourceRefusal,
   unstandableManagedDatasources,
 } from './managed-datasource-stand-in.js';
+import { resolvePostgresStore, type PostgresStore } from './postgres-store.js';
 import { constructServedProviders } from './required-providers.js';
 import { registryLevelFor, resolveBootLogLevel, scopeRegistryLogLevel } from './boot-log-level.js';
 
@@ -129,16 +133,15 @@ interface InjectableApp {
  * `postureEnforcesWall` holds. See `BootOptions.multiTenant` for what that
  * walls and what the stand-in still does not give a fixture.
  *
- * `supportedPostures` is declared (ADR-0105 D12) so the stand-in entitles the
- * same set a runtime predating that seam does, rather than accidentally
- * exercising the narrowed-entitlement path.
+ * `supportedPostures` is declared (ADR-0105 D12) so the stand-in entitles what
+ * the real runtime entitles.
  */
 class SimulatedOrgScopingPlugin {
   readonly name = 'com.objectstack.verify.simulated-org-scoping';
   readonly version = '1.0.0';
   readonly type = 'standard';
   readonly providesServices = ['org-scoping'];
-  readonly supportedPostures = ['group', 'isolated'] as const;
+  readonly supportedPostures = ['isolated'] as const;
   async init(ctx: any): Promise<void> {
     ctx.registerService('org-scoping', this);
   }
@@ -332,8 +335,7 @@ export interface BootOptions {
    * stand-in for the `org-scoping` service instead of requiring the enterprise
    * package that no framework package may declare (ADR-0132's entitlement
    * boundary). The `tenancy` service then resolves a real, NON-DEGRADED
-   * `isolated` posture (`group` when the caller sets `OS_TENANCY_POSTURE` to
-   * it), which is what posture-gated seams key on — above all
+   * `isolated` posture, which is what posture-gated seams key on — above all
    * `POST /auth/organization/create`, which since #5261 refuses whenever the
    * EFFECTIVE posture has no organization wall.
    *
@@ -353,7 +355,7 @@ export interface BootOptions {
    *    verdict, `computeTenantLayer0Verdict`
    *    (`packages/core/src/security/tenant-layer0-verdict.ts`), which walls
    *    whenever `postureEnforcesWall` holds: `organization_id = active org`
-   *    under `isolated`, `IN accessible_org_ids` under `group`. SecurityPlugin
+   *    under `isolated`. SecurityPlugin
    *    keeps the shipped tenant RLS policies instead of stripping them.
    *
    * So a fixture that asserts one organization cannot read another's rows CAN
@@ -622,8 +624,31 @@ export interface BootOptions {
    * ⛔ It is NOT a general "run any fixture on memory" switch. The memory driver
    * does not implement every SQL behaviour this harness's other gates depend
    * on; use it where the DRIVER is the variable under test.
+   *
+   * `'postgres'` boots on the PostgreSQL server {@link BootOptions.databaseUrl}
+   * names, which is then required. It is the engine for a test about
+   * several users acting at the same moment: the other two run writers one
+   * after another, so a test for overselling is green on them whether the app
+   * is right or wrong. The tables live in a schema of this boot's own, which
+   * `stop()` drops, as a failed boot does; a process that ends without `stop()`
+   * leaves its `os_verify_…` schema behind. Everything else is as on the
+   * default engine: the in-process handle, the in-memory stand-ins for the
+   * managed datasources the app declares, and the in-memory knowledge store.
    */
-  databaseDriver?: 'sqlite-wasm' | 'memory';
+  databaseDriver?: 'sqlite-wasm' | 'memory' | 'postgres';
+  /**
+   * The PostgreSQL database of `databaseDriver: 'postgres'`, as
+   * `postgres://user:password@host:5432/database`. Refused with any other
+   * driver. The URL names the host and the database itself: no environment
+   * variable is read in its place.
+   *
+   * The database must be empty, and the role must be allowed to create a schema
+   * in it. One that holds a table, view or sequence is refused
+   * (`RESOURCE_CONFLICT`, `status: 409`), so a URL that names a real database
+   * by mistake is never written to. The `os_verify_…` schemas of other boots
+   * do not count, so many test files can share one database.
+   */
+  databaseUrl?: string;
   /**
    * Extra plugins to register between the app/service pairs and the
    * SecurityPlugin — the slot where `objectstack dev` auto-loads optional
@@ -1029,10 +1054,17 @@ export async function bootStack(
   config: any,
   opts: BootOptions = {},
 ): Promise<VerifyStack> {
+  const postgres = resolvePostgresStore(opts);
   const claim = claimConfiguration(config);
   try {
-    return await bootClaimed(config, opts, claim);
+    return await bootClaimed(config, opts, claim, postgres);
   } catch (e) {
+    try {
+      await postgres?.drop();
+    } catch (dropError) {
+      // The boot's own error is the answer; the schema left behind is named beside it.
+      console.error((dropError as Error).message);
+    }
     claim.release();
     throw e;
   }
@@ -1043,6 +1075,7 @@ async function bootClaimed(
   config: any,
   opts: BootOptions,
   claim: ConfigurationClaim,
+  postgres: PostgresStore | undefined,
 ): Promise<VerifyStack> {
   // A declared managed datasource on a driver id the platform does not ship
   // (a plugin's) cannot be stood in, so the boot is refused before anything is
@@ -1081,6 +1114,9 @@ async function bootClaimed(
   const compiled =
     opts.artifact === undefined ? undefined : await loadCompiledArtifact(opts.artifact, config, hostRoot);
   const appBundle: unknown = compiled === undefined ? config : compiled.bundle;
+  // Here for the same reason: a database that is not empty is refused with
+  // nothing to undo.
+  await postgres?.open();
 
   // [ADR-0105 D1] `multiTenant: true` REQUESTS the hard organization wall —
   // posture `isolated`, what `OS_MULTI_ORG_ENABLED=true` historically meant.
@@ -1105,7 +1141,7 @@ async function bootClaimed(
   // caller-provided value wins, mirroring the posture knob above; restored on
   // stop() alongside it.
   const bootRunsWalled =
-    requestIsolatedPosture || prevTenancyPosture === 'isolated' || prevTenancyPosture === 'group';
+    requestIsolatedPosture || prevTenancyPosture === 'isolated';
   const prevPlatformOwnerEmail = process.env.OS_PLATFORM_OWNER_EMAIL;
   const declareHarnessOwnerEmail = bootRunsWalled && !prevPlatformOwnerEmail;
   if (declareHarnessOwnerEmail) {
@@ -1151,7 +1187,8 @@ async function bootClaimed(
     // boot over the same path is a real cold start (see BootOptions.databaseFile).
     // The memory driver holds no file — it takes no `filename` and a stray one
     // would be config the driver silently ignores.
-    config: databaseDriver === 'memory' ? {} : { filename: opts.databaseFile ?? ':memory:' },
+    config:
+      postgres?.config ?? (databaseDriver === 'memory' ? {} : { filename: opts.databaseFile ?? ':memory:' }),
   }));
 
   // HTTP server (registers the `http-server` IHttpServer service the REST +
@@ -1230,6 +1267,11 @@ async function bootClaimed(
   // into, and the engine fails CLOSED on secret-field writes without it.
   await kernel.use(new PlatformObjectsPlugin());
 
+  // [ADR-0153 D11] What runs a pull job saved through the metadata API; `os
+  // serve` composes it on every served kernel, and without it the save door
+  // refuses every `job`.
+  await kernel.use(new StoredPullJobsPlugin());
+
   // Service plugins `objectstack dev` auto-loads for an app of this shape.
   // [#21499] The settings service seals under the harness's in-process key,
   // never under a provider of its own (see `harnessCryptoProvider`).
@@ -1291,7 +1333,9 @@ async function bootClaimed(
       await kernel.use(new DatasourceAdminServicePlugin({
         driverFactory: createVerifyDatasourceDriverFactory({
           real: createDefaultDatasourceDriverFactory(),
-          defaultStore: databaseDriver,
+          // ⛔ Never 'postgres': a stand-in is built with no connection of its
+          // own, so `pg` would connect it to whatever PGHOST names.
+          defaultStore: databaseDriver === 'memory' ? 'memory' : 'sqlite-wasm',
           standIns: managedStandIns,
         }),
       }));
@@ -1450,6 +1494,8 @@ async function bootClaimed(
   // is constructed here so the slate's `sharing` sees it held.
   const sharingPlugin = new SharingServicePlugin();
   try {
+    // No `database` on a PostgreSQL boot either: handed that URL, the knowledge
+    // store would create a schema `stop()` does not drop.
     const servedProviders = await constructServedProviders({
       config,
       held: [
@@ -1807,6 +1853,8 @@ async function bootClaimed(
     restoreTenancyPosture();
     // [#22301] The kernel is gone, so the configuration may boot again.
     claim.release();
+    // Last, and not best-effort: a schema left behind on the caller's server is said.
+    await postgres?.drop();
   };
 
   // The in-process handle over the SAME kernel (hotcrm#1579 step 5a). Built

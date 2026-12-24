@@ -146,12 +146,12 @@ export function PositionWhatTab({ position, source }: PositionTabProps): React.R
         </label>
       ) : null}
       {adjust.adjustable ? (
-        <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => setAdding(true)} data-testid="position-single-add">
-          <Plus className="mr-1.5 h-4 w-4" />
+        <Button size="sm" variant="outline" className="sm:ms-auto" onClick={() => setAdding(true)} data-testid="position-single-add">
+          <Plus className="me-1.5 h-4 w-4" />
           {c('single.add')}
         </Button>
       ) : (
-        <span className="text-xs text-muted-foreground sm:ml-auto">{c('what.readOnlyHint')}</span>
+        <span className="text-xs text-muted-foreground sm:ms-auto">{c('what.readOnlyHint')}</span>
       )}
     </div>
   );
@@ -368,16 +368,16 @@ export function WhatTable({
         <table className={cn('w-full text-sm', fieldColumn ? 'min-w-[840px]' : 'min-w-[760px]')} data-testid="position-what-table">
           <thead className="bg-muted/50 text-xs text-muted-foreground">
             <tr>
-              <th className="px-3 py-2 text-left font-medium">{c('what.colObject')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colObject')}</th>
               {VERB_COLUMNS.map((col) => (
                 <th key={col.key} className="px-2 py-2 text-center font-medium">
                   {c(col.label)}
                 </th>
               ))}
-              <th className="px-3 py-2 text-left font-medium">{c('what.colReadScope')}</th>
-              <th className="px-3 py-2 text-left font-medium">{c('what.colWriteScope')}</th>
-              {fieldColumn ? <th className="px-3 py-2 text-left font-medium">{c('what.colFields')}</th> : null}
-              <th className="px-3 py-2 text-left font-medium">{c('what.colFrom')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colReadScope')}</th>
+              <th className="px-3 py-2 text-start font-medium">{c('what.colWriteScope')}</th>
+              {fieldColumn ? <th className="px-3 py-2 text-start font-medium">{c('what.colFields')}</th> : null}
+              <th className="px-3 py-2 text-start font-medium">{c('what.colFrom')}</th>
             </tr>
           </thead>
           <tbody>

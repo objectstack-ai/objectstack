@@ -70,6 +70,13 @@
  * the source language names it when someone sets it there. The translation
  * is written before the menu, and alone when it is all the save holds.
  *
+ * Published before the menu, the translation of an added entry names an entry
+ * no menu holds yet, and the server answers with an advisory saying so. The
+ * menu this save publishes next makes it untrue, so the translation's
+ * advisories are held until the menu answers (objectstack#43966): once it
+ * landed, those about the entries it carries are dropped and the rest are
+ * told; when it is refused, the refusal alone is told.
+ *
  * @module
  */
 
@@ -85,6 +92,7 @@ import {
   type ListedPackageSummary,
 } from '../views/studio-design/packages-io.js';
 import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
+import { withHeldSaveAdvisories } from '../providers/saveAdvisoryToast.js';
 import { navPayloadOf } from '../views/metadata-admin/previews/AppNavCanvas.js';
 import {
   inShownOrder,
@@ -317,8 +325,38 @@ export async function prepareAppMenuSave(
   return { appName, target, body, publishPin, writesMenu, translation };
 }
 
+/** The rule id of the advisory on a translation key that names nothing (`@objectstack/lint`'s constant of the same name). */
+export const TRANSLATION_TARGET_UNKNOWN = 'translation-target-unknown';
+
+/** The id of every entry of a menu, at every depth. */
+function entryIdsOf(menu: unknown): string[] {
+  if (!Array.isArray(menu)) return [];
+  return (menu as Menu).flatMap((entry) => [
+    ...(typeof entry?.id === 'string' ? [entry.id] : []),
+    ...entryIdsOf(entry?.children),
+  ]);
+}
+
 /** Write and publish a prepared menu save ({@link prepareAppMenuSave}). */
 export async function writeAppMenu(
+  prepared: PreparedAppMenuSave,
+  texts: Pick<AppMenuSaveTexts, 'pendingDraft' | 'publishedMoved' | 'translationPendingDraft'>,
+  doors: Pick<AppMenuSaveDoors, 'client'>,
+): Promise<void> {
+  const { appName, body, translation } = prepared;
+  const write = () => writeTranslationThenMenu(prepared, texts, doors);
+  if (!translation || prepared.writesMenu === false) return write();
+  // objectstack#43966: matched by the document pointer the finding carries
+  // (`translations[0].apps.APP.navigation.ID`), one for each entry this menu declares.
+  const declared = entryIdsOf(body.navigation).map((id) => `.apps.${appName}.navigation.${id}`);
+  return withHeldSaveAdvisories({ type: 'translation', name: translation.name }, write, () => true, {
+    resolves: (finding) =>
+      finding.rule === TRANSLATION_TARGET_UNKNOWN && declared.some((key) => finding.path.endsWith(key)),
+  });
+}
+
+/** The two writes of a prepared menu save, in their order: its translation, then the menu. */
+async function writeTranslationThenMenu(
   prepared: PreparedAppMenuSave,
   texts: Pick<AppMenuSaveTexts, 'pendingDraft' | 'publishedMoved' | 'translationPendingDraft'>,
   doors: Pick<AppMenuSaveDoors, 'client'>,

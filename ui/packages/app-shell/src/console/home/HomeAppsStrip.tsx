@@ -204,7 +204,7 @@ export function HomeAppsStrip({
         >
           {apps.length}
         </span>
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ms-auto flex items-center gap-4">
           {canInstallApps && (
             <button
               type="button"
@@ -229,8 +229,8 @@ export function HomeAppsStrip({
         </div>
       </div>
 
-      {/* `-ml-2` puts the first icon under the heading: a tile pads its icon 8 px. */}
-      <div className="-ml-2 flex flex-wrap gap-1">
+      {/* `-ms-2` puts the first icon under the heading: a tile pads its icon 8 px. */}
+      <div className="-ms-2 flex flex-wrap gap-1">
         {visible.map((app) => {
           const label = appLabel(app);
           const appKey = appIdentityKey(routeApps, app) ?? app.name;

@@ -205,7 +205,7 @@ function ChecklistRow({
           {title}
           {optional ? (
             <span
-              className="ml-2 rounded-full border border-border px-1.5 py-px align-middle text-xs font-normal text-muted-foreground"
+              className="ms-2 rounded-full border border-border px-1.5 py-px align-middle text-xs font-normal text-muted-foreground [unicode-bidi:isolate]"
               data-testid={`first-run-checklist-optional-${id}`}
             >
               {t('console.firstRunChecklist.optional')}
@@ -424,7 +424,7 @@ function OrganizationBasicsEditor({
       <p className="text-xs text-muted-foreground">{t('console.firstRunChecklist.organizationBasics.prefilled')}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={onSave} disabled={saving} data-testid="first-run-checklist-save-organization_basics">
-          {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+          {saving ? <Loader2 className="me-1 h-4 w-4 animate-spin" /> : null}
           {t('console.firstRunChecklist.organizationBasics.save')}
         </Button>
         <Button
@@ -716,17 +716,22 @@ export function FirstRunChecklist({
   // the done rows too, so the line also offers them (objectstack#39869 item 4):
   // 「Show completed (n)」 opens the whole card with them drawn, and hiding
   // them there folds it back to the line.
+  // One line only where the bar has the room for it (`@5xl` of its own width):
+  // on a narrower bar the title and the X share the first line, each step has
+  // a line of its own with its button at the end, and 「Show completed」 comes
+  // last. The X stays last in the DOM, as a dialog's does, so reading and Tab
+  // order are the same at every width.
   if (placement === 'top' && !editing && !unfolded && drawsOneLine(rows)) {
     return (
-      <div className="px-4 pt-4 sm:px-6 lg:px-8">
+      <div className="@container px-4 pt-4 sm:px-6 lg:px-8">
         <section
-          className="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-border bg-card py-2 pl-4 pr-1.5"
+          className="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 rounded-xl border border-border bg-card py-2 pe-1.5 ps-4 @5xl:flex @5xl:flex-wrap"
           data-testid="first-run-checklist"
           data-one-line="true"
           aria-labelledby="first-run-checklist-title"
         >
           {titleLine}
-          <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5">
+          <ul className="col-span-2 flex min-w-0 flex-1 flex-col gap-x-4 gap-y-1.5 pe-2.5 @5xl:flex-row @5xl:flex-wrap @5xl:items-center @5xl:pe-0">
             {rows
               .filter((row) => !row.done)
               .map(({ id, title, set, optional }) => (
@@ -751,14 +756,14 @@ export function FirstRunChecklist({
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-7 shrink-0"
+                      className="ms-auto h-11 shrink-0 sm:h-7 @5xl:ms-0"
                       onClick={openForm}
                       data-testid={`first-run-checklist-set-${id}`}
                     >
                       {t('console.firstRunChecklist.set')}
                     </Button>
                   ) : set ? (
-                    <Button asChild size="sm" variant="outline" className="h-7 shrink-0">
+                    <Button asChild size="sm" variant="outline" className="ms-auto h-11 shrink-0 sm:h-7 @5xl:ms-0">
                       <Link to={set.to} data-testid={`first-run-checklist-link-${id}`}>
                         {t('console.firstRunChecklist.set')}
                       </Link>
@@ -776,14 +781,16 @@ export function FirstRunChecklist({
                 setUnfolded(true);
               }}
               aria-expanded={false}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="col-span-2 -ms-1 inline-flex shrink-0 items-center gap-1 justify-self-start rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11 @5xl:ms-0"
               data-testid="first-run-checklist-toggle-done"
             >
               <ChevronDown className="h-3.5 w-3.5" aria-hidden />
               {t('console.firstRunChecklist.showDone', { done: doneCount })}
             </button>
           ) : null}
-          {dismissButton}
+          <div className="col-start-2 row-start-1 flex max-sm:[&_button]:flex max-sm:[&_button]:size-11 max-sm:[&_button]:items-center max-sm:[&_button]:justify-center">
+            {dismissButton}
+          </div>
         </section>
       </div>
     );
@@ -836,11 +843,11 @@ export function FirstRunChecklist({
       data-folded={foldable ? 'false' : undefined}
       aria-labelledby="first-run-checklist-title"
     >
-      {/* The dialog's own X sits in this row's top-right corner. Below `sm`
+      {/* The dialog's own X sits in this row's top corner, at the end of the line. Below `sm`
           it is a 44px target 4px off the edge, and its focus ring reaches
           52px in from the dialog's edge, so the row keeps 56px clear
-          (`px-4` plus `max-sm:pr-10`) and the progress is never under it. */}
-      <div className={cn('flex shrink-0 items-start justify-between gap-4', dialog && 'pr-8 max-sm:pr-10')}>
+          (`px-4` plus `max-sm:pe-10`) and the progress is never under it. */}
+      <div className={cn('flex shrink-0 items-start justify-between gap-4', dialog && 'pe-8 max-sm:pe-10')}>
         <div className="min-w-0">
           <h2 id="first-run-checklist-title" className="text-base font-medium tracking-tight">
             {t('console.firstRunChecklist.title')}

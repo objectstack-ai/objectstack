@@ -182,6 +182,11 @@ const READERS: Record<string, Row> = {
     via: 'cascadeRelationBehavior',
     why: "counts a tenant column only once the cascade's own relation reading admits it, so a federated object's unprovisioned injected column is never counted",
   },
+  // [ADR-0153 D4] The kinds of synced row the refusal names a purge for.
+  'engine-cascade-planning.ts#syncedRowKinds :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a purge refuses a federated object, so none is named for it, and its rows are never counted by the provenance columns its remote table does not have',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
@@ -416,6 +421,12 @@ const READERS: Record<string, Row> = {
     disposition: 'caller-predicate',
     why: "names the object a computed field's own one-hop expression reaches, to judge whether a rule reads a summary through it; it reads no row",
   },
+  // [#44309] Which roll-ups an update can move, judged on the payload's names.
+  'summary-batch-accumulation.ts#summaryKeysMoved :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'an update of a federated object recomputes every roll-up over it: its database may compute a column no payload names',
+  },
+  'summary-batch-accumulation.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
     disposition: 'author-declared',
     why:
@@ -448,6 +459,18 @@ const READERS: Record<string, Row> = {
   'plugin.ts#registerAuditHooks :: updated_at': {
     disposition: 'writer',
     why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: owner_id': {
+    disposition: 'writer',
+    why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: created_by': {
+    disposition: 'writer',
+    why: "stamps a sample row a package's own seed load inserts, after returning on a federated (`external`) object; it reads nothing",
+  },
+  'seed-owner-fill.ts#fillSeedOwner :: organization_id': {
+    disposition: 'row-value',
+    why: 'the wall: the organization of the row in hand, not a storage read',
   },
   'plugin.ts#registerAuditHooks :: isFederatedObject()': {
     disposition: 'not-a-read',
@@ -522,6 +545,10 @@ const READERS: Record<string, Row> = {
   'exact-key-comparand.ts#mayBeKeyedByNumber :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
+  },
+  'predicate-write-rows.ts#writeMatchedRows :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
   },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',

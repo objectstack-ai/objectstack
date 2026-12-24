@@ -3,7 +3,8 @@
 /**
  * [#25251, ruling 6354966423, letter B] A flow's system elevation does not
  * reach identity assignment. [#25653, the same principle for the whole
- * family] Nor does a hook's `runAs: 'system'`, nor an action body's elevation.
+ * family] Nor does a hook's `runAs: 'system'`, nor an action body's elevation,
+ * nor a scheduled job's: what an app's job writes is judged as app automation.
  *
  * A `runAs: 'system'` run hands its data nodes the context
  * `{ isSystem: true, actor: 'svc:flow:NAME', flowRunId, … }`
@@ -47,13 +48,15 @@
  * here: it reaches the D12 gate as the user it acts for, which admits it and
  * stamps `granted_by`, or refuses it — the path the prescription names.
  *
- * ## The family: a hook that runs as system, and an action body
+ * ## The family: a hook that runs as system, an action body, and a job
  *
- * Two other app-authored elevations carry `isSystem` and no run: a hook's
- * `runAs: 'system'` api (`ScopedContext.withRunAs`, objectql) and an action
- * body's `ctx.api` / `ctx.engine` (`buildActionExecutionContext`, runtime).
- * Each is derived with the app-automation elevation mark
- * (`appAutomationElevationOf`, `@objectstack/core`), and this predicate reads
+ * Three other app-authored elevations carry `isSystem` and no run: a hook's
+ * `runAs: 'system'` api (`ScopedContext.withRunAs`, objectql), an action
+ * body's `ctx.api` / `ctx.engine` (`buildActionExecutionContext`, runtime), and
+ * the context a declared job runs as (`jobExecutionContext`, runtime: a `body`'s
+ * `ctx.api`, a `handler`'s `executionContext` and a `pull`'s writes alike).
+ * Each is derived with the app-automation elevation mark, by the one
+ * constructor `appAuthoredSystemContext` (`@objectstack/core`), and this predicate reads
  * it beside `flowRunId`: `isSystem` AND (`flowRunId` OR the mark).
  *
  * The same mark covers an app-authored hook's other elevations: a system
@@ -80,7 +83,8 @@
  * was added. Each source has its own prescription for the two assignment
  * tables: a flow and a hook set `runAs: 'user'`; an action body has no `runAs`,
  * so its grant moves to a `runAs: 'user'` flow, which an action of type `flow`
- * runs as the invoking user.
+ * runs as the invoking user; a job has no `runAs` and acts for no user, so a
+ * person makes the grant, for example through that same flow.
  *
  * The answer is the standard catalog's `PERMISSION_DENIED` (403), the code the
  * D12 gate and the identity write guard answer the same writes with; no code is
@@ -116,6 +120,7 @@ export const SUBJECT: Readonly<Record<ElevationSource, string>> = {
   flow: "a flow that runs as system (runAs: 'system')",
   hook: "a hook that runs as system (runAs: 'system', a system context it inherits, or ctx.api.sudo())",
   action: 'an action body (an action body runs as system)',
+  job: 'a job (a job runs as system)',
 };
 
 /** Whose elevation the refusal says does not lift the door. */
@@ -123,6 +128,7 @@ export const ELEVATION: Readonly<Record<ElevationSource, string>> = {
   flow: "a flow's system elevation",
   hook: "a hook's system elevation",
   action: "an action body's system elevation",
+  job: "a job's system elevation",
 };
 
 const ASSIGNMENT_PRESCRIPTION: Readonly<Record<ElevationSource, string>> = {
@@ -135,6 +141,10 @@ const ASSIGNMENT_PRESCRIPTION: Readonly<Record<ElevationSource, string>> = {
   action:
     "Make the grant from a flow whose runAs is 'user', which an action of type 'flow' runs as the invoking user: "
     + 'the delegated-administration gate then judges that user, and records them as the grant\'s granted_by.',
+  job:
+    "A job acts for no user, so have a person make the grant, for example from a flow whose runAs is 'user', "
+    + "which an action of type 'flow' runs as the invoking user: the delegated-administration gate then judges that user, "
+    + 'and records them as the grant\'s granted_by.',
 };
 
 const MEMBERSHIP_PRESCRIPTION =
@@ -144,7 +154,7 @@ const MEMBERSHIP_PRESCRIPTION =
 
 /**
  * The elevation a system context's write comes from — a flow run, a hook's
- * `runAs: 'system'`, an action body — or `undefined` for every other context
+ * `runAs: 'system'`, an action body, a job — or `undefined` for every other context
  * (a platform writer's, a user's). The one predicate every refusal of
  * app-authored automation's elevation reads, the organization wall's
  * (`app-automation-organization-wall.ts`) included.
@@ -158,7 +168,7 @@ export function elevationSource(context: { isSystem?: unknown; flowRunId?: unkno
 /**
  * Refuse a governed write to {@link FLOW_SYSTEM_IDENTITY_WRITE_OBJECTS} from a
  * system context a flow run opened, an app-authored hook elevated, or an action
- * body runs under; return for every other operation.
+ * body or a job runs under; return for every other operation.
  *
  * Called by the data middleware immediately before its `isSystem` bypass, so
  * the refused write never reaches the engine's write path.
@@ -190,8 +200,8 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  * An object declared `managedBy: 'append-only'` is a ledger: its rows record
  * what happened, and the platform service that owns the object writes them
  * (the audit and activity writers, the mail log, the job runner, the approval
- * engine). A flow that runs as system, a hook that runs as system and an
- * action body are app-authored, and their elevation is the one the identity
+ * engine). A flow that runs as system, a hook that runs as system, an action
+ * body and a job are app-authored, and their elevation is the one the identity
  * refusal above judges, read by the same predicate ({@link elevationSource}):
  * `isSystem` AND (`flowRunId` OR the app-automation mark). The set is the live
  * registry's `managedBy`, never a list of names, so an append-only object a
@@ -219,7 +229,7 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  * ## What is not
  *
  * The platform's own writers — the retention sweeper, the migrations and
- * backfills, the audit seal, every service writing under a system context of
+ * backfills, the audit seal, the job runner's history, every service writing under a system context of
  * its own — carry neither a run nor the mark, and pass as before. So does the
  * audit writer's ledger and activity row for an automation's write: it is
  * written through the platform's own system api (`platformSystemApi`,
@@ -245,7 +255,7 @@ const APPEND_ONLY_BUCKET = 'append-only';
 /**
  * Refuse a change or a delete of an append-only object's rows from a system
  * context a flow run opened, an app-authored hook elevated, or an action body
- * runs under; return for every other operation.
+ * or a job runs under; return for every other operation.
  *
  * `schemaOf` is asked only once the context is such an elevation and the verb
  * is judged, so the platform's own writes and every user's write cost no

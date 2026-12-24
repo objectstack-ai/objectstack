@@ -37,14 +37,29 @@
  * there was no record. #3031 began promoting object actions into the bar, and
  * their `visible` is typically written for a row/record surface, which is what
  * made row-scoped predicates land in a record-free evaluation.
+ *
+ * ## `disabled` (objectstack#44500)
+ *
+ * The source action's `disabled` is asked the same way, by the row menu's own
+ * rule (`isRowActionDisabled`): a record it holds for is left out and counted
+ * as skipped. Where it holds for every record the button is drawn grey, not
+ * hidden. The run then leaves the key off its dispatches, because the action
+ * runner would judge it again with no selected record in scope. A `disabled`
+ * that reads no record is not a per-record question and stays the runner's.
  */
 
-import { partitionRowsByPredicate, type FieldContainerLike } from '@object-ui/core';
+import {
+  evalRowPredicate,
+  hasDeclaredPredicate,
+  partitionRowsByPredicate,
+  type FieldContainerLike,
+} from '@object-ui/core';
 import { hasDeclaredVisibilityGate } from '@object-ui/components';
 import type { BulkActionDef } from '@object-ui/types';
+import { isRowActionDisabled } from './components/RowActionMenu';
 
 export interface BulkEligibility<TRow> {
-  /** Records whose `visible` passed — the ones the action actually runs on. */
+  /** Records whose `visible` and `disabled` passed — the ones the action actually runs on. */
   eligible: TRow[];
   /**
    * How many selected records were filtered out. Surfaced to the user in the
@@ -61,7 +76,20 @@ export interface BulkEligibility<TRow> {
  */
 export type BulkEligibilityDef = Pick<BulkActionDef, 'name'> & {
   visible?: BulkActionDef['visible'] | boolean;
+  /** The source action: a bulk def declares no `disabled` of its own. */
+  actionDef?: BulkActionDef['actionDef'];
 };
+
+interface BulkPredicateOptions {
+  scope?: Record<string, unknown>;
+  /**
+   * The object's field definitions, so a predicate comparing a relation field
+   * sees the stored foreign key rather than the record `$expand` substituted
+   * for it — the selection bar's rows come straight off the grid's expanded
+   * fetch. See `toPredicateRecord`.
+   */
+  fields?: FieldContainerLike;
+}
 
 /**
  * Whether the def declares a visibility gate at all. The `def`-shaped door onto
@@ -114,16 +142,19 @@ export function hasVisibilityGate(def: BulkEligibilityDef | null | undefined): b
 export function partitionBulkRows<TRow extends Record<string, unknown>>(
   def: BulkEligibilityDef | null | undefined,
   rows: readonly TRow[],
-  opts: {
-    scope?: Record<string, unknown>;
-    /**
-     * The object's field definitions, so a `visible` comparing a relation field
-     * sees the stored foreign key rather than the record `$expand` substituted
-     * for it — the selection bar's rows come straight off the grid's expanded
-     * fetch. See `toPredicateRecord`.
-     */
-    fields?: FieldContainerLike;
-  } = {},
+  opts: BulkPredicateOptions = {},
+): BulkEligibility<TRow> {
+  const offered = partitionVisibleRows(def, rows, opts);
+  if (!disabledReadsRecord(def?.actionDef)) return offered;
+  const eligible = offered.eligible.filter((row) => !isDisabledFor(def!, row, opts));
+  return { eligible, skipped: rows.length - eligible.length };
+}
+
+/** The `visible` half of {@link partitionBulkRows}: what decides whether the button is there. */
+export function partitionVisibleRows<TRow extends Record<string, unknown>>(
+  def: BulkEligibilityDef | null | undefined,
+  rows: readonly TRow[],
+  opts: BulkPredicateOptions = {},
 ): BulkEligibility<TRow> {
   return partitionRowsByPredicate(hasVisibilityGate(def) ? (def?.visible as never) : undefined, rows, {
     scope: opts.scope,
@@ -131,4 +162,46 @@ export function partitionBulkRows<TRow extends Record<string, unknown>>(
     warnOnError: true,
     label: def?.name,
   });
+}
+
+/** `record` (or its older spelling `data`) as a root, never as a member such as `ctx.record`. */
+const RECORD_ROOT = /(?:^|[^\w.])(?:record|data)\b/;
+const STRING_LITERAL = /'[^']*'|"[^"]*"/g;
+
+/**
+ * Does this action's `disabled` read the record it is asked about? Only then is
+ * it a question per selected record, and only then may a dispatch drop the key.
+ */
+export function disabledReadsRecord(action: Record<string, unknown> | null | undefined): boolean {
+  const gate = action?.disabled;
+  if (!hasDeclaredPredicate(gate)) return false;
+  const source = typeof gate === 'string' ? gate : (gate as { source?: unknown } | null)?.source;
+  return typeof source === 'string' && RECORD_ROOT.test(source.replace(STRING_LITERAL, "''"));
+}
+
+function isDisabledFor(def: BulkEligibilityDef, row: unknown, opts: BulkPredicateOptions): boolean {
+  return isRowActionDisabled({ name: def.name, disabled: def.actionDef?.disabled }, row, opts.scope ?? {}, opts.fields);
+}
+
+/**
+ * Is the action off for this selection as a whole, so its button is grey?
+ *
+ * A `disabled` that reads the record: when it holds for every record `visible`
+ * left in. One that reads no record: when it is TRUE here. A fault there is not
+ * a verdict, because the runner binds more than this scope does (the page's
+ * `ctx`), so the button stays live and the runner answers.
+ */
+export function isBulkActionDisabled(
+  def: BulkEligibilityDef,
+  rows: readonly Record<string, unknown>[],
+  opts: BulkPredicateOptions = {},
+): boolean {
+  const gate = def.actionDef?.disabled;
+  if (!hasDeclaredPredicate(gate)) return false;
+  if (disabledReadsRecord(def.actionDef)) {
+    const { eligible } = partitionVisibleRows(def, rows, opts);
+    return eligible.length > 0 && eligible.every((row) => isDisabledFor(def, row, opts));
+  }
+  if (typeof gate === 'boolean') return gate;
+  return evalRowPredicate(gate as never, {}, { fallback: false, scope: opts.scope });
 }

@@ -76,6 +76,32 @@ const THEME_CHART_PALETTE: string[] = [
   'hsl(var(--chart-10))',
 ];
 
+/**
+ * recharts sorts a legend by its text unless told not to, so a priority donut
+ * drew Low, Medium, High, Urgent and listed High, Low, Medium, Urgent
+ * (objectstack#42846). `null` keeps the order the slices and series are drawn
+ * in, which is the declared option order wherever the field declares one.
+ */
+const LEGEND_IN_DRAWN_ORDER = null;
+
+/**
+ * The legend of a chart whose entries are its categories. The legend keys an
+ * entry by its name, and two slices can share one (two customers of one name):
+ * redrawn in another order, an entry with a repeated key is kept as a ghost or
+ * lost. Each repeat gets a key of its own through zero-width spaces, which draw
+ * nothing and are not read out.
+ */
+function PieLegendContent({ payload, ...props }: React.ComponentProps<typeof ChartLegendContent>) {
+  const repeats = new Map<string, number>();
+  const entries = payload?.map((item: { value?: unknown }) => {
+    const name = String(item.value ?? '');
+    const repeat = repeats.get(name) ?? 0;
+    repeats.set(name, repeat + 1);
+    return repeat === 0 ? item : { ...item, value: name + '\u200b'.repeat(repeat) };
+  });
+  return <ChartLegendContent {...props} payload={entries} />;
+}
+
 // Simple color map for Tailwind names (Mock - ideal would be computed styles)
 const TW_COLORS: Record<string, string> = {
   slate: '#64748b',
@@ -3127,7 +3153,8 @@ function AdvancedChartImplInner({
             <ChartLegend
               verticalAlign="bottom"
               wrapperStyle={{ fontSize: isMobile ? '11px' : '12px', paddingTop: '8px' }}
-              content={<ChartLegendContent nameKey={xAxisKey} className="flex-wrap" />}
+              itemSorter={LEGEND_IN_DRAWN_ORDER}
+              content={<PieLegendContent nameKey={xAxisKey} className="flex-wrap" />}
             />
           ) : null}
         </PieChart>
@@ -3256,8 +3283,8 @@ function AdvancedChartImplInner({
           note={
             cells.omitted.length > 0 ? (
               <>
-                {cells.omitted.map((c) => (
-                  <React.Fragment key={c.label}>{unsizedRowsNote(c.shown, c.total, c.label)}</React.Fragment>
+                {cells.omitted.map((c, index) => (
+                  <React.Fragment key={index}>{unsizedRowsNote(c.shown, c.total, c.label)}</React.Fragment>
                 ))}
               </>
             ) : null
@@ -3341,8 +3368,8 @@ function AdvancedChartImplInner({
           note={
             flows.omitted.length > 0 ? (
               <>
-                {flows.omitted.map((c) => (
-                  <SankeyOmittedRowsNote key={c.label} shown={c.shown} total={c.total} dataKey={c.label} />
+                {flows.omitted.map((c, index) => (
+                  <SankeyOmittedRowsNote key={index} shown={c.shown} total={c.total} dataKey={c.label} />
                 ))}
               </>
             ) : null
@@ -3495,16 +3522,25 @@ function AdvancedChartImplInner({
     );
   }
 
+  // Recharts keeps its marks in the order they were first added, so a chart
+  // that stays mounted while a refresh brings a new series draws that series
+  // last, in its bars and in its legend, whatever the declared order says
+  // (objectstack#42846). Keyed by the ordered series, the chart is rebuilt when
+  // a series joins, leaves or moves, and only then: new values for the same
+  // series keep the mounted chart.
+  const seriesOrderKey = JSON.stringify(series.map((s: any) => String(s.dataKey)));
+
   // Radar chart
   if (chartType === 'radar') {
     return (
       <ChartContainer config={config} className={className} {...containerProps}>
-        <RadarChart data={data}>
+        <RadarChart key={seriesOrderKey} data={data}>
           <PolarGrid />
           <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
           <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
           <ChartLegend
+            itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
           />
@@ -3729,7 +3765,7 @@ function AdvancedChartImplInner({
             happens at chart level because that is the only place the CATEGORY
             is known — a line/area item handler is handed the curve's props and
             no datum. */}
-        <ComposedChart ref={setChartSurface} data={data} {...(showDataLabels ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...comboClickProps}>
+        <ComposedChart key={seriesOrderKey} ref={setChartSurface} data={data} {...(showDataLabels ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...comboClickProps}>
           <CartesianGrid {...gridProps} {...valueAxisIdFor(valueAxesHaveIds, categoriesRunDown)} />
           <XAxis dataKey={categoryAxisKey} {...xAxisCommonProps} />
           {/* A combo always draws both value axes (an authored combo binds an
@@ -3742,6 +3778,7 @@ function AdvancedChartImplInner({
           {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
           {legendVisible ? (
             <ChartLegend
+              itemSorter={LEGEND_IN_DRAWN_ORDER}
               content={<ChartLegendContent />}
               {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
             />
@@ -3853,7 +3890,7 @@ function AdvancedChartImplInner({
     <ChartFrame title={title} subtitle={subtitle}>
     <ChartFootnote note={joinNotes(xPositionNote, yPositionNote)}>
     <ChartContainer config={config} className={className} {...containerProps}>
-      <ChartComponent ref={setChartSurface} data={data} layout={isHorizontal ? 'vertical' : 'horizontal'} {...(showDataLabels && !isHorizontal ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...cartesianClickProps}>
+      <ChartComponent key={seriesOrderKey} ref={setChartSurface} data={data} layout={isHorizontal ? 'vertical' : 'horizontal'} {...(showDataLabels && !isHorizontal ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...cartesianClickProps}>
         <defs>
           {gradColors.map((c) => (
             <React.Fragment key={gslug(c)}>
@@ -3969,6 +4006,7 @@ function AdvancedChartImplInner({
         {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
         {legendVisible ? (
           <ChartLegend
+            itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent swatches={legendSwatches} />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
           />

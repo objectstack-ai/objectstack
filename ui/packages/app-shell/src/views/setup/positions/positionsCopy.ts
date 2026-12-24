@@ -17,6 +17,7 @@
 
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../metadata-admin/i18n.js';
+import { fillAccessWord, isAccessWordKey, scopeWordValues, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 
 const EN = {
   'list.title': 'Positions',
@@ -90,12 +91,7 @@ const EN = {
   'what.colWriteScope': 'Record scope (edit)',
   'what.colFrom': 'From',
   'what.scope.default': 'Object default',
-  'what.scope.own': 'Own',
-  'what.scope.own_and_reports': 'Own and reports',
-  'what.scope.unit': 'Own department',
-  'what.scope.unit_and_below': 'Own department and below',
-  'what.scope.org': 'Whole organization',
-  'what.scope.levelHint': 'Department levels need the enterprise edition’s hierarchy; the open-source edition falls back to Own.',
+  'what.scope.levelHint': 'Department levels need the enterprise edition’s hierarchy; the open-source edition falls back to {scopeOwn}.',
   'what.viaEveryone': '{set} (everyone)',
   'what.rulesNote': 'Record scope is further widened by each permission set’s record scope rules; rules are combined with OR.',
   'what.personNote': 'What a particular person can do also includes their other positions and personal exceptions: see their user page.',
@@ -277,11 +273,14 @@ const EN = {
   'single.partial':
     'The supplemental permission set “{set}” was saved but not yet added to this position: {reason} It grants nothing to anyone until it is.',
   'single.retry': 'Retry',
+  'single.conflict': 'Someone else changed this position’s permissions just now. They have been read again and your choice is kept; please add once more.',
+  'single.whereReadOnly': 'Not added: “Organization customization” is read-only in this deployment, so no permission can be added in it.',
+  'single.whereRefused': 'Not added: “Organization customization” could not be set up. {reason}',
   'single.required': 'Choose an object and at least one operation.',
   'single.pendingDraft':
     'The supplemental permission set has a change that is not published yet (from Studio or the AI assistant, say). Publish or discard it first; nothing was changed here.',
   'single.scopeNotEnforced':
-    'Not saved: this environment does not enforce the record scopes “Own and reports”, “Own department” and “Own department and below”. Set the record scope to “Own” or “Whole organization”, here and on any object where the permission set “{set}” already uses one of them.',
+    'Not saved: this environment does not enforce the record scopes “{scopeOwnAndReports}”, “{scopeUnit}” and “{scopeUnitAndBelow}”. Set the record scope to “{scopeOwn}” or “{scopeOrg}”, here and on any object where the permission set “{set}” already uses one of them.',
   'single.section': 'Single permissions your organization added',
   'single.remove': 'Remove',
   'single.removed': 'Removed {object}',
@@ -289,9 +288,17 @@ const EN = {
   'single.pickLink': 'Or add a single permission',
 } as const;
 
-export type PositionsCopyKey = keyof typeof EN;
+/** A key the tables above spell. */
+export type PositionsTableKey = keyof typeof EN;
 
-const ZH: Record<PositionsCopyKey, string> = {
+/**
+ * Everything {@link usePositionsCopy}'s formatter answers: the tables above,
+ * and the access words, which no table here holds. They come from the served
+ * catalog, the one the permission-set pages read (objectstack#43150).
+ */
+export type PositionsCopyKey = PositionsTableKey | AccessWordKey;
+
+const ZH: Record<PositionsTableKey, string> = {
   'list.title': '岗位',
   'list.subtitle': '岗位决定谁拿到哪些权限。一个人可以有多个岗位，拿到的是所有岗位权限之和。',
   'list.search': '搜索岗位或权限集',
@@ -357,12 +364,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'what.colWriteScope': '记录范围（改）',
   'what.colFrom': '来自',
   'what.scope.default': '按对象默认',
-  'what.scope.own': '本人',
-  'what.scope.own_and_reports': '本人及下属',
-  'what.scope.unit': '本部门',
-  'what.scope.unit_and_below': '本部门及下级',
-  'what.scope.org': '全组织',
-  'what.scope.levelHint': '「本部门 / 本部门及下级」需要企业版的层级解析，开源版退回「本人」。',
+  'what.scope.levelHint': '「{scopeUnit} / {scopeUnitAndBelow}」需要企业版的层级解析，开源版退回「{scopeOwn}」。',
   'what.viaEveryone': '{set}（全体成员）',
   'what.rulesNote': '记录范围再叠加各权限集的「记录范围规则」，规则之间取并集。',
   'what.personNote': '某个人实际能做什么，还要加上这个人的其他岗位和个人例外：在用户页查看。',
@@ -534,10 +536,13 @@ const ZH: Record<PositionsCopyKey, string> = {
   'single.done': '已给「{position}」加上 {object} · {ops}',
   'single.partial': '补充权限集「{set}」已保存，但还没有加到这个岗位上：{reason} 在加上之前，它不给任何人权限。',
   'single.retry': '重试',
+  'single.conflict': '这个岗位的权限刚被别人改过，已重新读取，你选的内容还在。请再添加一次。',
+  'single.whereReadOnly': '没有添加：「组织定制」在这个部署里是只读的，不能在其中添加权限。',
+  'single.whereRefused': '没有添加：「组织定制」没能准备好。{reason}',
   'single.required': '请选择对象，并至少选一项操作。',
   'single.pendingDraft': '补充权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先发布或放弃它；这里没有做任何改动。',
   'single.scopeNotEnforced':
-    '保存没有成功：当前环境不支持「本人及下属」「本部门」「本部门及下级」这几档记录范围。请把记录范围改为「本人」或「全组织」；如果权限集「{set}」里已有对象用了这几档，也要一并改掉。',
+    '保存没有成功：当前环境不支持「{scopeOwnAndReports}」「{scopeUnit}」「{scopeUnitAndBelow}」这几档记录范围。请把记录范围改为「{scopeOwn}」或「{scopeOrg}」；如果权限集「{set}」里已有对象用了这几档，也要一并改掉。',
   'single.section': '本组织添加的单项权限',
   'single.remove': '移除',
   'single.removed': '已移除 {object}',
@@ -546,7 +551,7 @@ const ZH: Record<PositionsCopyKey, string> = {
 };
 
 /** The copy for one locale: `zh` for a Chinese locale, `en` otherwise. */
-export function positionsCopy(locale: string): Record<PositionsCopyKey, string> {
+export function positionsCopy(locale: string): Record<PositionsTableKey, string> {
   return isZhLocale(locale) ? ZH : EN;
 }
 
@@ -571,15 +576,17 @@ export function sentenceGap(locale: string): string {
   return isZhLocale(locale) ? '' : ' ';
 }
 
-/** The copy in the designer locale, and a formatter over it. */
+/** The copy in the designer locale, the access words in the console's, and a formatter over both. */
 export function usePositionsCopy(): {
   locale: string;
   c: (key: PositionsCopyKey, values?: Record<string, string | number>) => string;
 } {
   const locale = useMetadataLocale();
   const table = positionsCopy(locale);
+  const words = useAccessWords();
   return {
     locale,
-    c: (key, values) => (values ? fill(table[key], values) : table[key]),
+    c: (key, values) =>
+      isAccessWordKey(key) ? fillAccessWord(words[key], values) : fill(table[key], { ...scopeWordValues(words), ...values }),
   };
 }

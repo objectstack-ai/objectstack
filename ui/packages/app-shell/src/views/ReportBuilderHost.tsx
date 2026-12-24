@@ -57,6 +57,8 @@ export interface ReportBuilderHostProps {
   onSave?: (report: ReportDraft) => Promise<boolean>;
   /** Leave the builder without saving. `dirty`: the builder holds edits that leaving drops. Not used with `staged`. */
   onClose?: (left: { dirty: boolean }) => void;
+  /** objectstack#43802 — in which language a name or description typed here shows, said once, under the two boxes. */
+  languageNote?: string | null;
   /**
    * The report as staged with the design mode, and the way to change it
    * (objectstack#39374): the builder edits it in place of a buffer of its own,
@@ -80,8 +82,26 @@ export interface ReportBuilderHostProps {
   newDataset?: ReportNewDatasetDoor;
 }
 
-function Note({ note, locale, testId }: { note: ReturnType<typeof servedLabelNote>; locale: string; testId: string }) {
-  if (!note) return null;
+function Note({
+  note,
+  languageNote,
+  locale,
+  testId,
+}: {
+  note: ReturnType<typeof servedLabelNote>;
+  /** Said where there is no `note`: in which language the box's text shows. */
+  languageNote?: string | null;
+  locale: string;
+  testId: string;
+}) {
+  if (!note) {
+    if (!languageNote) return null;
+    return (
+      <p role="note" data-testid={testId} data-note-kind="language" className="px-1 text-2xs leading-snug text-muted-foreground">
+        {languageNote}
+      </p>
+    );
+  }
   return (
     <p role="note" data-testid={testId} data-note-kind={note.kind} className="px-1 text-[11px] leading-snug text-muted-foreground">
       {tFormat(
@@ -96,6 +116,7 @@ function Note({ note, locale, testId }: { note: ReturnType<typeof servedLabelNot
 export function ReportBuilderHost({
   initial,
   servedText,
+  languageNote,
   onSave,
   onClose,
   staged,
@@ -182,7 +203,13 @@ export function ReportBuilderHost({
       name={{
         value: shownLabel(draft.label, servedText?.label, language),
         onChange: (v) => setDraft((d) => ({ ...d, label: writtenLabel(d.label, servedText?.label, language, v, '') })),
-        note: <Note note={servedLabelNote(draft.label, servedText?.label, language)} locale={locale} testId="report-builder-name-note" />,
+        note: (
+          <Note
+            note={servedLabelNote(draft.label, servedText?.label, language)}
+            locale={locale}
+            testId="report-builder-name-note"
+          />
+        ),
       }}
       description={{
         value: shownLabel(draft.description, servedText?.description, language),
@@ -192,7 +219,14 @@ export function ReportBuilderHost({
             if (next.description === undefined) delete next.description;
             return next;
           }),
-        note: <Note note={servedLabelNote(draft.description, servedText?.description, language)} locale={locale} testId="report-builder-description-note" />,
+        note: (
+          <Note
+            note={servedLabelNote(draft.description, servedText?.description, language)}
+            languageNote={languageNote}
+            locale={locale}
+            testId="report-builder-description-note"
+          />
+        ),
       }}
       datasets={source.datasets}
       datasetsLoading={catalog.loading || source.loading}

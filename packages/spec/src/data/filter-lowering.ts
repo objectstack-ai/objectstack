@@ -15,7 +15,7 @@
  * keeps its own copy of the same rules; each copy is idempotent on lowered
  * input (item 9), so a rule is applied at most once in effect.
  *
- * It holds three rules, all of them compositions of leaves every face already
+ * It holds four rules, all of them compositions of leaves every face already
  * compiles (`$and`, `$or`, `$lt`, `$gte`, `$lte`, `$null`):
  *
  * 1. **`$between`** becomes two conjuncts — `$gte` its minimum and `$lte` its
@@ -30,7 +30,7 @@
  *    face. On the last supported day ({@link UNBOUNDED_ABOVE}) the upper bound
  *    is dropped: a lone `$lte` keeps only `{ $null: false }`, and a `$between`
  *    keeps its minimum. An instant or a `Date` comparand is never widened, and
- *    `$gte` / `$gt` / `$lt` keep their midnight anchor.
+ *    this rule rewrites no `$gte` / `$gt` / `$lt` (rule 4 anchors them).
  * 3. **NULL polarity** — the rulings recorded in code by the four hand copies
  *    (`driver-sql`, `driver-turso`'s transport, the analytics read scope and its
  *    `where` normalizer), lowered leaf by leaf exactly as they compile them:
@@ -44,6 +44,16 @@
  *      already total (`$null`, `$exists`, `$empty`, a null `$eq` / `$ne`, a
  *      `{ $field }` comparison) is left alone. A nested `$not` totalises its own
  *      operand.
+ * 4. **The day's zone** (ADR-0053 D-D1, amended 2026-12-23, items 11-20). Where
+ *    the seam passes {@link FilterLoweringOptions.dayZone}, a bare day still
+ *    standing after rules 1 and 2 as a `$gte` / `$gt` / `$lt` / `$lte` bound of
+ *    a declared `datetime` becomes the instant that day starts at in the zone
+ *    ({@link zonedDateStartToUtcMs}), in the canonical `…Z` text. The order is
+ *    widen, then anchor, then (in the driver) convert: anchored first, a `$lte`
+ *    would reach rule 2 as an instant and lose its whole day. Equality (`$eq`,
+ *    `$ne`, `$in`, `$nin`, a bare value) keeps the storage rule's midnight UTC.
+ *    No zone, `UTC`, or a zone the runtime cannot resolve lowers byte-identical
+ *    to a seam that passes none.
  *
  * ## Column-type scope (item 7)
  *
@@ -53,7 +63,10 @@
  * two rules — the scope `SqlDriver` holds. A seam that cannot omits it and the
  * rules apply type-blind, as the type-blind emitters do (sound on `Field.date`
  * text, where `< next-day` orders exactly as `<= day`). Rule 3 is not about the
- * column's type and applies on every column.
+ * column's type and applies on every column. Rule 4 is NEVER type-blind: the
+ * storage rule cuts an instant on a `date` column back to its UTC day, which
+ * east of UTC is the day before, so the zone and the reader that names the
+ * declared `datetime` columns arrive together, in one option.
  *
  * ## Contract
  *
@@ -62,7 +75,8 @@
  *   SAME object (the engine seam's allocation contract).
  * - **Idempotent.** `lowerFilterCondition(lowerFilterCondition(x))` deep-equals
  *   `lowerFilterCondition(x)`: rule 2 emits `$lt`, which nothing rewrites
- *   again; rule 1 leaves no `$between`; and rule 3 recognises the two guards it
+ *   again; rule 1 leaves no `$between`; rule 4 emits an instant, which is no
+ *   longer a bare day, so a second seam never anchors it again; and rule 3 recognises the two guards it
  *   emits (and the same shapes an author wrote) as already total, so it does
  *   not stack a second guard.
  * - **Never refuses.** It is not a door: a shape it does not understand (a
@@ -83,7 +97,29 @@
  */
 
 import { isUnboundedAbove, nextUtcCalendarDay } from './calendar-day';
+import { calendarPartsInTz, zonedDateStartToUtcMs } from './day-start';
 import { filterSubtreeProvenanceOf, markFilterSubtreeProvenance } from './filter-subtree-provenance';
+
+/**
+ * [ADR-0053 D-D1 items 13-14] The zone a bare day is read in, and the columns
+ * it is read in that zone on. One value, so that no seam can pass the zone
+ * without saying which columns are declared `datetime`.
+ */
+export interface FilterDayZone {
+  /**
+   * The reference timezone (IANA name): the organization's, which the
+   * execution context carries, or the one a query names for itself. `UTC`, the
+   * empty string and a zone the runtime cannot resolve anchor nothing.
+   */
+  readonly timezone: string;
+  /**
+   * Does the seam read `column` as a DECLARED `datetime`? Answer `false` for a
+   * column the seam cannot name. {@link FilterLoweringOptions.isDatetimeColumn}
+   * may answer `true` for such a column, to widen it type-blind, so the two
+   * readers are separate questions.
+   */
+  readonly isDeclaredDatetimeColumn: (column: string) => boolean;
+}
 
 /** How one seam reads the columns it lowers. */
 export interface FilterLoweringOptions {
@@ -96,6 +132,12 @@ export interface FilterLoweringOptions {
    * type-blind (ADR-0053 D-D1, amended, item 7).
    */
   readonly isDatetimeColumn?: (column: string) => boolean;
+  /**
+   * The zone rule 4 reads a bare day in, with its own column reader (ADR-0053
+   * D-D1, amended 2026-12-23). Omitted, a bare day stays a bare day and the
+   * storage rule reads it as midnight UTC.
+   */
+  readonly dayZone?: FilterDayZone;
 }
 
 /**
@@ -226,7 +268,7 @@ function lowerNode(
     if (key === '$and' || key === '$or') {
       if (!Array.isArray(value)) continue;
       // A NULL escape this lowering (or an author) already wrote: its second
-      // arm is total, so it is lowered for rules 1-2 only.
+      // arm is total, so it is lowered for rules 1, 2 and 4 only.
       const escaped = key === '$or' ? nullEscapeField(value) : null;
       let copy: unknown[] | undefined;
       value.forEach((child, index) => {
@@ -266,7 +308,7 @@ function lowerNode(
 }
 
 /**
- * The second arm of a NULL escape, `{ f: <spec> }`: rules 1-2 only (its NULL
+ * The second arm of a NULL escape, `{ f: <spec> }`: rules 1, 2 and 4 only (its NULL
  * polarity is already the escape's).
  */
 function lowerLeafNode(
@@ -284,7 +326,7 @@ function lowerLeafNode(
 }
 
 /**
- * Rules 1 and 2 on one column's spec. Returns the rewritten spec (the SAME
+ * Rules 1, 2 and 4 on one column's spec. Returns the rewritten spec (the SAME
  * reference when nothing applied; `undefined` never — a spec always keeps at
  * least one operator) and any operator that could not join the map because an
  * operator of that name is already in it (the one-operator-per-conjunct rule:
@@ -297,10 +339,12 @@ function lowerBounds(
 ): { spec: unknown; conjuncts: Record<string, unknown>[] } {
   const none = { spec, conjuncts: [] as Record<string, unknown>[] };
   if (!isOperatorMap(spec)) return none;
-  if (!('$lte' in spec) && !('$between' in spec)) return none;
+  const dayZone = options.dayZone?.isDeclaredDatetimeColumn(field) ? options.dayZone : undefined;
+  const widens = '$lte' in spec || '$between' in spec;
+  if (!widens && dayZone === undefined) return none;
   if (options.isDatetimeColumn && !options.isDatetimeColumn(field)) return none;
 
-  const emitted: [string, unknown][] = [];
+  let emitted: [string, unknown][] = [];
   let changed = false;
   for (const [op, comparand] of Object.entries(spec)) {
     if (op === '$lte') {
@@ -320,6 +364,15 @@ function lowerBounds(
       continue;
     }
     emitted.push([op, comparand]);
+  }
+  // Rule 4, after the whole-day rule has run on every operator of the map.
+  if (dayZone !== undefined) {
+    emitted = emitted.map(([op, comparand]) => {
+      const start = ANCHORED_OPERATORS.has(op) ? dayStartInstant(comparand, dayZone.timezone) : null;
+      if (start === null) return [op, comparand];
+      changed = true;
+      return [op, start];
+    });
   }
   if (!changed) return none;
 
@@ -342,6 +395,30 @@ function upperBound(comparand: unknown): [string, unknown][] | null {
   const next = nextUtcCalendarDay(comparand);
   if (next === null) return null;
   return isUnboundedAbove(next) ? [['$null', false]] : [['$lt', next]];
+}
+
+/** The operators whose bare-day bound rule 4 anchors (`$between` is already split into two of them). */
+const ANCHORED_OPERATORS: ReadonlySet<string> = new Set(['$gte', '$gt', '$lt', '$lte']);
+
+/**
+ * Rule 4 on one bound: the instant the bare day `comparand` starts at in
+ * `timezone`, as canonical `…Z` text. `null` keeps the bound as written: a
+ * comparand that is not a real calendar day, or a zone that anchors nothing
+ * (`UTC`, empty, or one the runtime cannot resolve, which every reader of the
+ * context's zone degrades to UTC).
+ */
+function dayStartInstant(comparand: unknown, timezone: string): string | null {
+  if (!timezone || timezone === 'UTC') return null;
+  // `nextUtcCalendarDay` is the one test of "a real bare day". It judges the
+  // trimmed text, as the comparand door and the storage form do, so the day
+  // that is anchored is the trimmed one too.
+  if (typeof comparand !== 'string' || nextUtcCalendarDay(comparand) === null) return null;
+  try {
+    calendarPartsInTz(new Date(0), timezone);
+  } catch {
+    return null;
+  }
+  return new Date(zonedDateStartToUtcMs(comparand.trim(), timezone)).toISOString();
 }
 
 /**

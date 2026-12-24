@@ -21,6 +21,9 @@
 import type {
     ConnectorSourcePullRequest,
     ConnectorSourcePullResult,
+    SyncPurgeRequest,
+    SyncPurgeStarted,
+    SyncRunStarted,
     ConnectorCredentialRef,
     ConnectorCredentialSetRequest,
     ConnectorCredentialClearRequest,
@@ -35,6 +38,8 @@ import { API_TRIGGER_SECRET_REF_KEY, apiTriggerSecretRefOf } from '@objectstack/
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { FlowCredentialUnresolvableError } from './flow-credential-channel.js';
 import { FLOW_HOOK_SECRET_KEY, flowCredentialClassLabel, flowCredentialPositions } from './flow-credential-projection.js';
+import type { SyncPullStartRequest } from './sync-pull-start.js';
+export type { SyncPullStartRequest };
 import type { FlowSlotsModule } from './engine-flow-slots.js';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import type { AutomationEngineOptions } from './engine-run-log.js';
@@ -46,16 +51,26 @@ import type {
 } from './engine-registration.js';
 
 /** The connector sync executor {@link ConnectorDoorsModule.pullConnectorSource} serves. */
-type ConnectorPullSource = (request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>;
+export type ConnectorPullSource = (request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>;
+
+/** The start {@link ConnectorDoorsModule.startConnectorSourcePull} serves. */
+export type ConnectorPullStartSource = (request: SyncPullStartRequest) => Promise<SyncRunStarted>;
+
+/** The purge {@link ConnectorDoorsModule.purgeSyncedRows} serves. */
+export type SyncPurgeSource = (request: SyncPurgeRequest) => Promise<SyncPurgeStarted>;
 
 /** The credential and connection doors of one `AutomationEngine`, and the state they read. */
 export class ConnectorDoorsModule {
     /** [#20790] The write-only flow credential channel — see `AutomationEngine#setFlowCredentialSource`. */
     private flowCredentialSource?: FlowCredentialSource;
-    /** Does any package's flow of this name hold the position? Asked only while a registration's slot is not known. */
+    /** Does any package's flow of this name hold the position? Asked only of a registration, whose slot is not known. */
     private heldForAnyPackage?: FlowCredentialSource['holds'];
     /** [#20281 stage ③] The connector sync executor — see `AutomationEngine#setConnectorPullSource`. */
     private connectorPullSource?: ConnectorPullSource;
+    /** [ADR-0153 D7] The start of a pull — see `AutomationEngine#setConnectorPullSource`. */
+    private connectorPullStartSource?: ConnectorPullStartSource;
+    /** [ADR-0153 D4] The purge — see `AutomationEngine#setSyncPurgeSource`. */
+    private syncPurgeSource?: SyncPurgeSource;
     /** [#27237] The connector credential door — see `AutomationEngine#setConnectorCredentialDoor`. */
     private connectorCredentialDoor?: ConnectorCredentialDoor;
     /** ADR-0143 D5 — the connector connection door — see `AutomationEngine#setConnectorConnectionDoor`. */
@@ -136,8 +151,9 @@ export class ConnectorDoorsModule {
     }
 
     /** `AutomationEngine#setConnectorPullSource`; the method's docblock there is its contract. */
-    setConnectorPullSource(source: ConnectorPullSource | undefined): void {
+    setConnectorPullSource(source: ConnectorPullSource | undefined, start?: ConnectorPullStartSource): void {
         this.connectorPullSource = source;
+        this.connectorPullStartSource = start;
     }
 
     /** `AutomationEngine#pullConnectorSource`; the method's docblock there is its contract. */
@@ -154,6 +170,39 @@ export class ConnectorDoorsModule {
             );
         }
         return this.connectorPullSource(request);
+    }
+
+    /** `AutomationEngine#startConnectorSourcePull`; the method's docblock there is its contract. */
+    async startConnectorSourcePull(request: SyncPullStartRequest): Promise<SyncRunStarted> {
+        if (!this.connectorPullStartSource) {
+            throw Object.assign(
+                new Error(
+                    `[Automation] startConnectorSourcePull('${request.mapping}'): this automation engine has no connector sync `
+                    + 'executor attached — it is attached by AutomationServicePlugin at init(). Nothing was pulled.',
+                ),
+                { code: 'SERVICE_UNAVAILABLE', status: 503 },
+            );
+        }
+        return this.connectorPullStartSource(request);
+    }
+
+    /** `AutomationEngine#setSyncPurgeSource`; the method's docblock there is its contract. */
+    setSyncPurgeSource(source: SyncPurgeSource | undefined): void {
+        this.syncPurgeSource = source;
+    }
+
+    /** `AutomationEngine#purgeSyncedRows`; the method's docblock there is its contract. */
+    async purgeSyncedRows(request: SyncPurgeRequest): Promise<SyncPurgeStarted> {
+        if (!this.syncPurgeSource) {
+            throw Object.assign(
+                new Error(
+                    `[Automation] purgeSyncedRows('${request.object}'): this automation engine has no purge attached — `
+                    + 'it is attached by AutomationServicePlugin at init(). Nothing was removed.',
+                ),
+                { code: 'SERVICE_UNAVAILABLE', status: 503 },
+            );
+        }
+        return this.syncPurgeSource(request);
     }
 
     /** `AutomationEngine#setConnectorCredentialDoor`; the method's docblock there is its contract. */
@@ -336,9 +385,12 @@ export class ConnectorDoorsModule {
         }
         // A registration is judged by the bare name, before its slot is known.
         // Under a name two packages hold, that some package holds a secret lets
-        // it through; the slot's own arming asks again, for its package.
-        const slots = this.slots().readFlowSlots();
-        const holds = slots.slot(flowName) === undefined && slots.isShared(flowName) ? this.heldForAnyPackage! : source.holds;
+        // it through; the slot's own arming asks again, for its package. Also
+        // while only the first of the two has its slot, under the bare name:
+        // that slot is another flow's, so only the flow registered in it
+        // (known by its own `config`) is judged by what its package holds.
+        const registered = this.flows().get(flowName)?.nodes.some((node) => node.config === config) === true;
+        const holds = !registered && this.slots().readFlowSlots().isShared(flowName) ? this.heldForAnyPackage! : source.holds;
         if (literal === undefined && !holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return undefined;
         return async () => {
             if (literal !== undefined && !source.holds(flowName, startNodeId, FLOW_HOOK_SECRET_KEY)) return literal;

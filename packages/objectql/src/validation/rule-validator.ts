@@ -346,6 +346,8 @@ interface RuleContext {
    *  when it resolved none. Applied per rule — see
    *  {@link resolveTraversalScope}. */
   related: RelatedRecordBinding | undefined;
+  /** [ADR-0053 item 6] The zone `today()` names the day of, or undefined (UTC). See {@link ruleScope}. */
+  timezone: string | undefined;
   /** [#24782] The TOP-LEVEL rule being evaluated is advisory (`warning` /
    *  `info`) — set per rule by `evaluateValidationRules`, and inherited by a
    *  `conditional`'s branch, whose outer rule's severity governs. See
@@ -411,6 +413,13 @@ const jsonSchemaCache = new WeakMap<object, ValidateFunction>();
 export interface EvaluateRulesOptions {
   /** Prior persisted record (update only). Absent on insert. */
   previous?: Record<string, unknown> | null;
+  /**
+   * [ADR-0053 item 6] The reference time zone (IANA) of the write:
+   * `ExecutionContext.timezone`, the one its formula fields and defaults are
+   * computed in, so a rule and a formula on one record name the same
+   * `today()`. Absent, the day is the UTC day; every engine call site passes it.
+   */
+  timezone?: string;
   /** Optional logger for non-blocking diagnostics (broken rules, warnings). */
   logger?: { warn?: (msg: string, meta?: any) => void };
   /**
@@ -974,6 +983,12 @@ interface ReadonlyWhenStripOptions {
    */
   supplied?: Readonly<Record<string, unknown>>;
   /**
+   * [ADR-0053 item 6] The write's reference time zone, as
+   * {@link EvaluateRulesOptions.timezone}: a lock and a rule on one record
+   * name the same `today()`. Absent, the UTC day.
+   */
+  timezone?: string;
+  /**
    * [#19887] The payload the write STORES once the static `readonly` strip,
    * which runs after this one, has taken its keys back out. The `record`
    * binding is built from this view over the prior row; the keys judged, the
@@ -1187,7 +1202,7 @@ export function stripReadonlyWhenFields(
   const settled = settleOrRefuse(logger, () => settleReadonlyWhenDrops(
     readonlyWhenLockGroups(fields, judged),
     (dropped) => readonlyWhenBindings(withoutKeys(stored, dropped), previous, fields),
-    (name, view, warn) => isReadonlyWhenLocked(fields[name]!, view.merged, view.previous, name, { warn }, parent, fields, options?.leftParent),
+    (name, view, warn) => isReadonlyWhenLocked(fields[name]!, view.merged, view.previous, name, options?.timezone, { warn }, parent, fields, options?.leftParent),
   ));
   return applyReadonlyWhenDrops(data, judged, settled, options?.only, logger, (name) =>
     `Field '${name}' is read-only (readonlyWhen) — ignoring incoming change`,
@@ -1660,13 +1675,14 @@ function isReadonlyWhenLocked(
   merged: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
   name: string,
+  timezone: string | undefined,
   logger?: EvaluateRulesOptions['logger'],
   parent?: ParentBinding,
   fields?: Record<string, ConditionalFieldDef>,
   leftParent?: ParentBinding,
 ): boolean {
-  if (isReadonlyWhenLockedUnder(def, merged, previous, name, logger, parent, fields)) return true;
-  return leftParent !== undefined && isReadonlyWhenLockedUnder(def, merged, previous, name, logger, leftParent, fields);
+  if (isReadonlyWhenLockedUnder(def, merged, previous, name, timezone, logger, parent, fields)) return true;
+  return leftParent !== undefined && isReadonlyWhenLockedUnder(def, merged, previous, name, timezone, logger, leftParent, fields);
 }
 
 /** One header's verdict for {@link isReadonlyWhenLocked}: before OR after the write. */
@@ -1675,12 +1691,13 @@ function isReadonlyWhenLockedUnder(
   merged: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
   name: string,
+  timezone: string | undefined,
   logger?: EvaluateRulesOptions['logger'],
   parent?: ParentBinding,
   fields?: Record<string, ConditionalFieldDef>,
 ): boolean {
-  if (readonlyWhenHolds(def, merged, previous, name, logger, parent, fields)) return true;
-  return previous !== undefined && readonlyWhenHolds(def, previous, previous, name, logger, parent, fields);
+  if (readonlyWhenHolds(def, merged, previous, name, timezone, logger, parent, fields)) return true;
+  return previous !== undefined && readonlyWhenHolds(def, previous, previous, name, timezone, logger, parent, fields);
 }
 
 /** One view's verdict for {@link isReadonlyWhenLocked}: `record` is the row judged. */
@@ -1689,6 +1706,7 @@ function readonlyWhenHolds(
   record: Record<string, unknown>,
   previous: Record<string, unknown> | undefined,
   name: string,
+  timezone: string | undefined,
   logger?: EvaluateRulesOptions['logger'],
   parent?: ParentBinding,
   fields?: Record<string, ConditionalFieldDef>,
@@ -1696,6 +1714,7 @@ function readonlyWhenHolds(
   const res = ExpressionEngine.evaluate<boolean>(toExpression(def.readonlyWhen!), ruleScope(
     record,
     previous,
+    timezone,
     // Bound ONLY when resolved. An absent binding is what makes the unbound-root
     // fault below reachable, and that fault is the signal — binding `null` here
     // would turn it into a `No such key`, which the arm after it REFUSES
@@ -1976,6 +1995,7 @@ export function stripReadonlyWhenFieldsMulti(
               view.merged,
               view.previous,
               name,
+              options?.timezone,
               { warn: once },
               // Resolved per (field, row) exactly as before — the header lookup is
               // the caller's, and its call pattern is not this change's business.
@@ -3290,6 +3310,7 @@ function evaluateOptionVisibility(
   data: Record<string, unknown>,
   merged: Record<string, unknown>,
   previous: PreviousBinding,
+  timezone: string | undefined,
   currentUser: EvaluateRulesOptions['currentUser'],
   permissions: EvaluateRulesOptions['permissions'],
   errors: FieldValidationError[],
@@ -3300,7 +3321,7 @@ function evaluateOptionVisibility(
   const user = (currentUser ?? undefined) as any;
   for (const { name, def, value, opt } of pickedGatedOptions(fields, data)) {
     const res = ExpressionEngine.evaluate<boolean>(toExpression(opt.visibleWhen!), {
-      ...ruleScope(merged, previous),
+      ...ruleScope(merged, previous, timezone),
       user,
       // [#18783] What `current_user.can(object, verb)` is answered from. Passed
       // through as the engine resolved it: `undefined` leaves `can` loudly
@@ -3595,17 +3616,26 @@ function previousBinding(
  * because `EvalContext.previous` is typed for a row. `undefined` is simply
  * omitted, which is what leaves the root unbound.
  *
+ * `timezone` is the reference zone `today()`, `daysFromNow()` and `daysAgo()`
+ * name the calendar day of (ADR-0053 item 6): the write's
+ * `ExecutionContext.timezone`, handed over as it is, which is how a formula
+ * field and a default read it. A required argument, so a caller says
+ * `undefined` rather than leave it out: with no zone the engine names the UTC
+ * day, and so it does for a name it does not know.
+ *
  * Package-internal export: a declarative hook condition is evaluated in this
  * same scope (`hook-wrappers.ts`), so the two surfaces cannot drift apart on
- * what `previous` is.
+ * what `previous` is or on which day it is.
  */
 export function ruleScope(
   record: Record<string, unknown>,
   previous: PreviousBinding,
+  timezone: string | undefined,
   extra?: Record<string, unknown>,
 ): EvalContext {
-  if (previous === null) return { record, extra: { ...extra, previous: null } };
-  return { record, ...(previous ? { previous } : {}), ...(extra ? { extra } : {}) };
+  const zone = timezone === undefined ? {} : { timezone };
+  if (previous === null) return { record, ...zone, extra: { ...extra, previous: null } };
+  return { record, ...zone, ...(previous ? { previous } : {}), ...(extra ? { extra } : {}) };
 }
 
 /**
@@ -3771,7 +3801,7 @@ function evaluateRequiredWhenShown(
       prior = prior ? opts.formulaValues(prior).record as PreviousBinding : prior;
     }
     const res = ExpressionEngine.evaluate<boolean>(toExpression(pred), {
-      ...ruleScope(record, prior, extra),
+      ...ruleScope(record, prior, opts.timezone, extra),
       user,
       permissions: opts.permissions,
     });
@@ -3887,7 +3917,7 @@ export function evaluateValidationRules(
   // and update: what a predicate can read is the object's DECLARED shape, not
   // whatever subset of columns this driver happened to return.
   if (groundTruth) materializeDeclaredFields(merged, fields);
-  const ctx: RuleContext = { data, merged, previous, mode, logger: opts.logger, fields, messages: opts.messages, related: opts.related, advisory: false };
+  const ctx: RuleContext = { data, merged, previous, mode, logger: opts.logger, fields, messages: opts.messages, related: opts.related, timezone: opts.timezone, advisory: false };
 
   const errors: FieldValidationError[] = [];
   // [#22726] The advisory hits this evaluation returns — see the doc above.
@@ -3922,7 +3952,7 @@ export function evaluateValidationRules(
     for (const [name, def] of Object.entries(fields)) {
       const pred = def?.requiredWhen;
       if (!pred) continue;
-      const res = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(merged, previous, parentExtra));
+      const res = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(merged, previous, opts.timezone, parentExtra));
       if (!res.ok) {
         // [ADR-0137 D2] A `requiredWhen` that cannot be evaluated REFUSES the
         // write and names the field and the rule; nothing is persisted (the
@@ -3953,7 +3983,7 @@ export function evaluateValidationRules(
         // record, treat the pre state as COMPLIANT — enforcement stays on
         // unless a legacy violation is proven.
         if (mode === 'update' && previous) {
-          const pre = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(previous, previous, prevParentExtra));
+          const pre = ExpressionEngine.evaluate<boolean>(toExpression(pred), ruleScope(previous, previous, opts.timezone, prevParentExtra));
           const preViolated = pre.ok && pre.value === true && isMissing(previous[name]);
           if (preViolated) continue; // legacy rows rest
         }
@@ -3972,7 +4002,7 @@ export function evaluateValidationRules(
   // choice value whose option `visibleWhen` resolves cleanly to FALSE against the
   // merged record + `current_user`. Complements the client-side hiding, which is
   // not a security boundary.
-  evaluateOptionVisibility(fields, data, merged, previous, opts.currentUser, opts.permissions, errors, opts.logger, opts.messages);
+  evaluateOptionVisibility(fields, data, merged, previous, opts.timezone, opts.currentUser, opts.permissions, errors, opts.logger, opts.messages);
 
   // [#13889] Does this write move any BUSINESS field? A system write-back that
   // touches only platform-injected columns does not, so re-running the object's
@@ -4251,7 +4281,7 @@ function evaluateRule(rule: BaseRule, ctx: RuleContext): FieldValidationError | 
       return checkStateMachine(rule as StateMachineRule, ctx.mode, ctx.data, ctx.previous, ctx);
     case 'script':
     case 'cross_field':
-      return checkPredicate(rule as PredicateRule, ctx.merged, ctx.previous, failClosedLogger(ctx), ctx.messages, ctx.related, ctx.fields, ruleMessageValues(ctx));
+      return checkPredicate(rule as PredicateRule, ctx.merged, ctx.previous, ctx.timezone, failClosedLogger(ctx), ctx.messages, ctx.related, ctx.fields, ruleMessageValues(ctx));
     case 'format':
       return checkFormat(rule as FormatRule, ctx.data, ctx.logger, ctx.messages, ruleMessageValues(ctx));
     case 'json_schema':
@@ -5092,6 +5122,7 @@ function checkPredicate(
   rule: PredicateRule,
   record: Record<string, unknown>,
   previous: PreviousBinding,
+  timezone: string | undefined,
   logger: EvaluateRulesOptions['logger'],
   messages?: ValidationMessageContext,
   related?: RelatedRecordBinding,
@@ -5114,7 +5145,7 @@ function checkPredicate(
     record = scope.record;
   }
 
-  const result = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record, previous));
+  const result = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record, previous, timezone));
 
   if (!result.ok) {
     // Still logged — the operator needs the fault in the log even though the
@@ -5301,7 +5332,7 @@ function checkConditional(
     if (!scope.ok) return traversalScopeRefusal(rule.name, '_record', scope, 'when-predicate', failClosedLogger(ctx));
     record = scope.record;
   }
-  const result = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record, ctx.previous));
+  const result = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record, ctx.previous, ctx.timezone));
 
   if (!result.ok) {
     failClosedLogger(ctx)?.warn?.(

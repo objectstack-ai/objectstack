@@ -1541,7 +1541,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Feld"
       },
       "sort.order": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
       },
       searchableFields: {
         label: "Durchsuchbare Felder",
@@ -1870,7 +1874,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Feld"
       },
       "interfaceConfig.sort.order": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
       },
       "interfaceConfig.levels": {
         label: "Ebenen",
@@ -2955,7 +2963,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Sortieren nach"
       },
       "order.direction": {
-        label: "Richtung"
+        label: "Richtung",
+        options: {
+          asc: "Aufsteigend",
+          desc: "Absteigend"
+        }
+      },
+      hideZeroRows: {
+        label: "Nullzeilen ausblenden",
+        helpText: "Zeilen auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
       },
       drilldown: {
         label: "Drilldown",
@@ -2995,6 +3011,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Reihenfolge"
+      },
+      "blocks.hideZeroRows": {
+        label: "Nullzeilen ausblenden",
+        helpText: "Zeilen dieses Blocks auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
       },
       runtimeFilter: {
         label: "Laufzeitfilter",

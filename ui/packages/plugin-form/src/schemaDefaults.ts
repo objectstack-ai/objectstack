@@ -68,6 +68,14 @@
  * the engine resolves. `ObjectForm` had been seeding them verbatim — that is
  * fixed here along with the missing-seeding half.
  *
+ * A CEL default is still SHOWN on a create form: `expressionDefaults.ts` works
+ * it out from the values in the form, and the form renderer writes the answer
+ * into the control and keeps it up to date (objectstack#44589). It is not
+ * seeded here because an opening value is computed once and then belongs to
+ * nobody, while a computed one follows the fields it reads. What this module
+ * says about a runtime default is what holds until it is shown, and for one the
+ * form cannot work out.
+ *
  * Left empty is not left unexplained: the form renderer in
  * `@object-ui/components` draws "Set automatically when saved." under such a
  * control while it stays empty (objectui#12108). It is drawn there, not seeded
@@ -309,8 +317,9 @@ export function isCreateFormMode(
  * driven by this one boolean — which is the honest reading: in create mode the
  * user really is not required to provide the value. The form renderer says
  * THAT the server supplies it — "Set automatically when saved." under the
- * empty control (objectui#12108), keyed on the same classifier. Previewing
- * WHAT it will supply is issue #4069's option B, still a separate card.
+ * empty control (objectui#12108), keyed on the same classifier. WHAT it will
+ * supply is shown for a CEL default the form can work out (objectstack#44589);
+ * the rule stays lowered there too, since a cleared one is filled again on save.
  *
  * The CONDITIONAL spelling (`requiredWhen`) reaches the same verdict, ruled
  * identically in #4085 — but it cannot be decided here, because it is resolved
@@ -359,10 +368,10 @@ export function schemaDefaultValues(
       // (`ObjectQL.applyFieldDefaults` → `execCtx.userId`), and this session
       // IS that actor, so seeding `usePermissions().userId` pre-fills the very
       // value the server would have stamped — no second default contract, a
-      // preview of the same one. `NOW()` and CEL envelopes stay server-owned:
-      // form-open time is NOT insert time, and the client cannot evaluate CEL,
-      // so seeding either would submit a DIFFERENT value than the declaration
-      // resolves to. With no known user (`ctx` absent, provider-less, or
+      // preview of the same one. `NOW()` stays server-owned: form-open
+      // time is NOT insert time, so seeding it would submit a DIFFERENT value
+      // than the declaration resolves to. A CEL envelope is not an opening
+      // value either: `expressionDefaults.ts` shows it and keeps it current. With no known user (`ctx` absent, provider-less, or
       // anonymous) the field seeds nothing and the pre-#5683 contract holds:
       // empty control, key omitted, server resolves.
       defaults[name] = ctx.currentUserId;

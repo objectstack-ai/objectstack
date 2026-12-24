@@ -2060,6 +2060,10 @@ export interface ObjectFormSchema extends BaseSchema {
   /**
    * Reset the form after a successful create so the user can enter another.
    * Ignored when `navigateOnSuccess` or `submitBehavior` is set.
+   *
+   * Left out, a create form that sits in a page (no `onSuccess` or
+   * `submitHandler` from its host) resets as well, and shows a line that names
+   * the new record and links to it. `false` keeps the saved values.
    */
   resetOnSuccess?: boolean;
 

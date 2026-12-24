@@ -136,7 +136,9 @@
  * `{ isSystem: true, tenantId: <organization> }`, or `{ isSystem: true }` for a
  * job that declares none ({@link jobExecutionContext}) — except a `pull`, which
  * runs as the organization its writes would be stamped with where the engine
- * can derive one ({@link resolveJobPullOrganization}).
+ * can derive one ({@link resolveJobPullOrganization}). In every form it carries
+ * the app-automation provenance mark (`'job'`, `@objectstack/core`): what an
+ * app's job writes is judged as app automation.
  *
  * A job's identity is its package coordinate — the package's id and the job's
  * name together, as the metadata registry keys it (`<packageId>:<name>`;
@@ -219,9 +221,13 @@ import { resolveArtifactCollections } from './artifact-collections.js';
 import { namespacedHoldersMeet } from '@objectstack/spec/kernel';
 import { namespaceNameConflicts, type NamespacePackage } from '@objectstack/objectql';
 import { toBoundaryJobSchedule } from './job-schedule.js';
+import { jobExecutionContext } from './job-execution-context.js';
 import type { JobHandlerContext } from './job-handler-context.js';
 import { resolveMetrics } from './observability/observability-service-plugin.js';
 import { collectPullJobsWithoutOrganization, judgePullJobOrganization, PullJobOrganizationMissingError } from './pull-job-organization.js';
+
+/** The execution context a job runs as, in all three run forms: one builder, `job-execution-context.ts`. */
+export { jobExecutionContext };
 
 /**
  * The engine owner key the handlers bound for the package `appId` are
@@ -1537,17 +1543,6 @@ export function resolveJobOrganization(job: { organization?: unknown }): string 
 }
 
 /**
- * The execution context a job RUNS AS — its `body`'s `ctx.api`, its
- * `handler`'s `JobHandlerContext.executionContext` and its `pull`'s target read
- * and writes alike: system, carrying the job's organization as `tenantId` (the
- * field the tenancy guard reads) where it declares one. Fresh per run, never a
- * shared constant — an execution envelope is a value the engine may extend.
- */
-export function jobExecutionContext(organization: string | undefined): { isSystem: true; tenantId?: string } {
-    return organization !== undefined ? { isSystem: true, tenantId: organization } : { isSystem: true };
-}
-
-/**
  * The engine face {@link resolveJobPullOrganization} asks:
  * `ObjectQL#systemWriteOrganization`, the decision the engine's own
  * system-context insert makes (ADR-0131 D9).
@@ -1581,7 +1576,7 @@ interface SystemWriteOrganizationSource {
  * naming the job, and the run goes on with today's context — the writes then
  * meet the same probe and answer for it.
  */
-async function resolveJobPullOrganization(
+export async function resolveJobPullOrganization(
     ql: unknown,
     declared: string | undefined,
     onProbeFailure: (err: unknown) => void,
@@ -1599,8 +1594,72 @@ async function resolveJobPullOrganization(
     return decision?.kind === 'derived' ? decision.organizationId : undefined;
 }
 
+/** What one scheduled pull runs with ({@link pullJobRun}). */
+export interface PullJobRunOptions {
+    /** The `automation` service, asked on every run; may throw when none is registered. */
+    getAutomation: () => IAutomationService | undefined;
+    ql: unknown;
+    logger: Logger;
+    tag: string;
+    /** Who scheduled the job, for the log lines. */
+    appId: string;
+    jobName: string;
+    mapping: string;
+    /** The organization the job declares, if any. */
+    organization: string | undefined;
+    /** The package the pull reads its mapping from; absent for a job no package holds. */
+    callerPackageId?: string;
+    /** Set when no one package declares the job: every run is refused with it. */
+    declarerRefusal?: PackageScopedRefusal;
+}
+
+/**
+ * The run of a scheduled `pull`: the ONE handler both schedulers hand the job
+ * service, the package binder ({@link scheduleAppArtifactJobs}) and the bridge
+ * for jobs stored through the metadata API (`./stored-pull-jobs.ts`).
+ */
+export function pullJobRun(options: PullJobRunOptions): JobHandler {
+    const { ql, logger, tag, appId, jobName, mapping, organization, callerPackageId, declarerRefusal } = options;
+    // Resolved again on every run, through the registry — never an instance
+    // read earlier, so a re-registered service is the one called.
+    return async (jobCtx) => {
+        let service: IAutomationService | undefined;
+        try { service = options.getAutomation(); } catch { /* reported below */ }
+        if (typeof service?.pullConnectorSource !== 'function') {
+            throw new Error(
+                `job '${jobName}' pulls mapping '${mapping}', but the \`automation\` service no longer serves `
+                + '`pullConnectorSource` — nothing was pulled',
+            );
+        }
+        // [#32071] A job name two bodies declare is attributed to neither:
+        // refused before any call or write, naming every declaring body.
+        // [#32355] So is one a body declares and the residual carries.
+        if (declarerRefusal !== undefined) throw new PackageScopedNameRefusedError(declarerRefusal);
+        // [#31823] Resolved once per run, before the pull reads or writes:
+        // a job with no organization pulls as the one its writes are
+        // stamped with, where the engine derives one.
+        const runAs = await resolveJobPullOrganization(ql, organization, (err) => logger.warn(
+            `${tag} job '${jobName}' declares no organization, and the organization its pull's writes would be `
+            + 'stamped with could not be resolved — the pull runs with none, and its match lookup reads by the key alone',
+            { appId, job: jobName, mapping, error: err instanceof Error ? err.message : String(err) },
+        ));
+        const pulled = service.pullConnectorSource({
+            mapping,
+            context: jobExecutionContext(runAs),
+            // A job no package holds names none: the no-package read.
+            ...(callerPackageId !== undefined ? { callerPackageId } : {}),
+            // [ADR-0153 D7] The job run that drove the pull, for its run
+            // record: the run id and the trigger the job service handed
+            // this handler, each only as the contract spells it.
+            ...(typeof jobCtx?.runId === 'string' && jobCtx.runId !== '' ? { jobRunId: jobCtx.runId } : {}),
+            ...(jobCtx?.trigger === 'schedule' || jobCtx?.trigger === 'manual' ? { trigger: jobCtx.trigger } : {}),
+        });
+        return pulled.then(pullRunOutcomeOf, skippedPullOutcomeOf);
+    };
+}
+
 /** Does this composition's `automation` service serve the pull a `pull` job runs through? */
-function servesPulls(ctx: PluginContext): boolean {
+export function servesPulls(ctx: PluginContext): boolean {
     try {
         return typeof ctx.getService<IAutomationService>('automation')?.pullConnectorSource === 'function';
     } catch {
@@ -1636,9 +1695,21 @@ export function pullRunOutcomeOf(result: ConnectorSourcePullResult): JobRunOutco
         reasons.push((left.rows === 0
             ? 'rows that an earlier pull refused may still not be written (there were more than the run record lists)'
             : `${left.atLeast ? 'at least ' : ''}${left.rows} row(s) an earlier pull refused are still not written`)
-            + '. Fix the cause, then change the row at the source or run a full pull');
+            + '. Fix the cause, then change the row at the source or run a full pull (of a connectorSource, one that declares paging)');
     }
     return { outcome: 'degraded', reason: `mapping '${result.mapping}'${from}: ${reasons.join('; ')}` };
+}
+
+/**
+ * [ADR-0153 D2] The outcome of a pull that did not start because another run of
+ * the mapping, a pull or a purge of its rows, is still going on. The job is
+ * skipped: that run does the work or the next one will, so a retry would only
+ * meet it again. Any other rejection is the job's failure, thrown on.
+ */
+export function skippedPullOutcomeOf(err: unknown): JobRunOutcome {
+    const refusal = err as { reason?: unknown; message?: unknown } | null | undefined;
+    if (refusal?.reason !== 'pull_running' && refusal?.reason !== 'sync_purge_running') throw err;
+    return { outcome: 'degraded', reason: `skipped: ${String(refusal.message)}` };
 }
 
 /**
@@ -2097,42 +2168,10 @@ export async function scheduleAppArtifactJobs(
                 out.notScheduled.push(jobName);
                 continue;
             }
-            // Resolved again on every run, through the registry — never the
-            // instance read above, so a re-registered service is the one called.
-            run = async (jobCtx) => {
-                let service: IAutomationService | undefined;
-                try { service = ctx.getService<IAutomationService>('automation'); } catch { /* reported below */ }
-                if (typeof service?.pullConnectorSource !== 'function') {
-                    throw new Error(
-                        `job '${jobName}' pulls mapping '${mapping}', but the \`automation\` service no longer serves `
-                        + '`pullConnectorSource` — nothing was pulled',
-                    );
-                }
-                // [#32071] A job name two bodies declare is attributed to neither:
-                // refused before any call or write, naming every declaring body.
-                // [#32355] So is one a body declares and the residual carries.
-                if (declarerRefusal !== undefined) throw new PackageScopedNameRefusedError(declarerRefusal);
-                // [#31823] Resolved once per run, before the pull reads or writes:
-                // a job with no organization pulls as the one its writes are
-                // stamped with, where the engine derives one.
-                const runAs = await resolveJobPullOrganization(ql, organization, (err) => logger.warn(
-                    `${tag} job '${jobName}' declares no organization, and the organization its pull's writes would be `
-                    + 'stamped with could not be resolved — the pull runs with none, and its match lookup reads by the key alone',
-                    { appId, job: jobName, mapping, error: err instanceof Error ? err.message : String(err) },
-                ));
-                const result = await service.pullConnectorSource({
-                    mapping,
-                    context: jobExecutionContext(runAs),
-                    // A residual job names no package (above): the no-package read.
-                    ...(callerPackageId !== undefined ? { callerPackageId } : {}),
-                    // [ADR-0153 D7] The job run that drove the pull, for its run
-                    // record: the run id and the trigger the job service handed
-                    // this handler, each only as the contract spells it.
-                    ...(typeof jobCtx?.runId === 'string' && jobCtx.runId !== '' ? { jobRunId: jobCtx.runId } : {}),
-                    ...(jobCtx?.trigger === 'schedule' || jobCtx?.trigger === 'manual' ? { trigger: jobCtx.trigger } : {}),
-                });
-                return pullRunOutcomeOf(result);
-            };
+            run = pullJobRun({
+                getAutomation: () => ctx.getService<IAutomationService>('automation'),
+                ql, logger, tag, appId, jobName, mapping, organization, callerPackageId, declarerRefusal,
+            });
             form = 'pull';
         } else if (job.body) {
             // The body wins over a `handler` beside it, as for hooks. When it

@@ -122,6 +122,27 @@ or named by an `external.columnMap` entry, counts as one. Without it a member re
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
 table everyone may read, choose `sharingModel: 'public_read'`.
 
+**An import never changes what an existing object reads.** Importing a remote table (the
+Tables tab, "Sync objects", `import_object`) names the object after the table, without
+its schema. When an object of that name exists and reads another table, sits on another datasource, or
+is not an external object, the import is refused with `400 EXTERNAL_IMPORT_ERROR` and the
+reason `object_name_taken`, and the message names what the object reads. Import the table
+under another object name with `name`, over the API or with `import_object`. To point the existing
+object at the other table on purpose, save its definition with
+`PUT /api/v1/meta/object/<name>`. Importing the same table again still replaces the object's
+definition. That import is refused too when the object's binding does not tell which table it
+reads: it names no schema while several schemas have the table, or it states a schema in both
+`remoteName` and `remoteSchema`. Save the binding once with one `remoteSchema` and a bare
+`remoteName`, then import again.
+
+**A table whose own name contains a dot cannot be bound yet.** `external.remoteName` reads a
+dot as the separator between schema and table, on every dialect, so an object bound to such a
+table would read another table, or none. The Tables tab and `list_remote_tables` still list it
+under its real name, but drafting an object from it is refused with
+`400 EXTERNAL_DATASOURCE_ERROR`, and importing it with `400 EXTERNAL_IMPORT_ERROR`, both with the
+reason `table_name_dotted`. To bind it, rename the table in the remote database to a name
+without a dot.
+
 The object's **own** `datasource` must name a datasource declared
 `schemaMode: 'external'` or `'validate-only'` (ADR-0015 §4.2). An `external` binding on
 `'default'` (also the value when `datasource` is omitted) is refused by `ObjectSchema.create()`,

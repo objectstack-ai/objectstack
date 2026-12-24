@@ -31,6 +31,7 @@
  * (objectstack#39930): a page that names no flow never asks for them.
  */
 
+import { platformLocaleTagOf } from '@objectstack/spec/browser-safe';
 import type { ResolveOptions, TranslationBundle, TranslationData } from '@objectstack/spec/system';
 
 /** The `flows` group of a spec `TranslationData` — typed by the spec, so the address below is checked against it. */
@@ -76,6 +77,13 @@ export interface DeclaredFlowsFallback {
   fallbackChain: string[];
   /** `GET /i18n/locales` `sourceLocale`: the authored language, the resolvers' `defaultLocale`. */
   defaultLocale?: string;
+  /**
+   * `GET /i18n/locales` `fallbackFlows`: the flows that read the chain, those
+   * whose package declares a source language (objectstack#43800). A flow not
+   * named here reads the active language, then its authored copy. Absent: the
+   * server did not say, and every flow reads the chain.
+   */
+  flowNames?: string[];
   /** Each fallback locale's `flows` group, keyed by the locale as the chain names it. */
   bundles: Record<string, { flows?: FlowsTranslation }>;
   /**
@@ -138,6 +146,9 @@ function readDeclared(tree: Record<string, unknown> | undefined): DeclaredFlowsF
     locale: typeof entry.locale === 'string' && entry.locale ? entry.locale : undefined,
     fallbackChain,
     defaultLocale: typeof entry.defaultLocale === 'string' && entry.defaultLocale ? entry.defaultLocale : undefined,
+    flowNames: Array.isArray(entry.flowNames)
+      ? entry.flowNames.filter((name): name is string => typeof name === 'string' && name.length > 0)
+      : undefined,
     bundles: entry.bundles && typeof entry.bundles === 'object' ? entry.bundles : {},
     deferred: Array.isArray(entry.deferred)
       ? entry.deferred.filter((code): code is string => typeof code === 'string' && code.length > 0)
@@ -180,7 +191,12 @@ function fetchDeferredFlows(i18n: TranslationResourceReader, language: string, d
   });
 }
 
-const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** One locale, case-insensitively, or two spellings of one platform table language (objectstack#39867). */
+const sameTag = (a: string, b: string) => {
+  const tag = platformLocaleTagOf(a);
+  return a.toLowerCase() === b.toLowerCase() || (tag !== undefined && tag === platformLocaleTagOf(b));
+};
+const baseLanguage = (code: string) => code.split('-')[0].toLowerCase();
 
 /**
  * The spec `ResolveOptions` the flow-label readers hand the resolvers in
@@ -206,22 +222,26 @@ export function flowsResolveOptions(i18n: TranslationResourceReader | undefined,
 
 /**
  * The locales a lookup with `options` consults, in order — the walk the spec
- * resolvers run (`localeChain`, `@objectstack/spec/system` i18n-resolver,
+ * resolvers run (`localeChain`, `packages/spec/src/system/locale-chain.ts`,
  * not exported): the requested locale, then the declared `fallbackChain`,
- * unless the requested locale is the authored one (`defaultLocale`, tags
- * compared case-insensitively), duplicates dropped. For the keys no spec
- * resolver reads (a step's `nodes` / `screens` label, a screen field's copy);
- * `flowLabels-fallback-chain-36809.test.ts` pins it equal to the resolvers'.
+ * duplicates dropped. A reader of the authored language (`defaultLocale`) walks
+ * no chain, and a reader of the same base
+ * language in another script or region (`zh-TW` for `zh-CN`) walks only its
+ * entries of that language: the authored text comes before another language's
+ * (objectstack#43803). For the keys no spec resolver reads (a step's `nodes` /
+ * `screens` label, a screen field's copy) and for the loader, which fetches no
+ * bundle the walk leaves out; `flowLabels-fallback-chain-36809.test.ts` pins it
+ * equal to the resolvers'.
  */
 export function flowsLocaleChain(options: ResolveOptions): string[] {
   const locale = options.locale ?? 'en';
-  const authored = typeof options.defaultLocale === 'string' && options.defaultLocale.length > 0
-    && sameTag(locale, options.defaultLocale);
-  const chain: string[] = [];
-  for (const code of [locale, ...(authored ? [] : (options.fallbackChain ?? []))]) {
-    if (!chain.includes(code)) chain.push(code);
+  const authored = options.defaultLocale || undefined;
+  let fallbacks = options.fallbackChain ?? [];
+  if (authored && sameTag(locale, authored)) fallbacks = [];
+  else if (authored && baseLanguage(locale) === baseLanguage(authored)) {
+    fallbacks = fallbacks.filter((code) => baseLanguage(code) === baseLanguage(locale));
   }
-  return chain;
+  return [...new Set([locale, ...fallbacks])];
 }
 
 /**
@@ -240,7 +260,9 @@ export function flowsLocaleChain(options: ResolveOptions): string[] {
  * ({@link DECLARED_FLOWS_FALLBACK_KEY}). A fallback locale the loader
  * deferred ({@link DeclaredFlowsFallback.deferred}) is fetched on the first
  * read in `language` and adds its row once its group lands; until then the
- * answer holds the rows the tree already carries.
+ * answer holds the rows the tree already carries. A flow the server left out of
+ * `fallbackFlows` ({@link DeclaredFlowsFallback.flowNames}) adds no fallback
+ * row: nobody said which language its authored copy is in (objectstack#43800).
  *
  * Ask the resolvers with {@link flowsResolveOptions}: a string the active
  * language does not carry then reads the declared fallback locale's text,
@@ -258,9 +280,10 @@ export function activeFlowsBundle(
   if (!tree) return undefined;
   const bundle: TranslationBundle = {};
   const declared = readDeclared(tree);
+  const readsChain = !declared?.flowNames || declared.flowNames.includes(flowName);
   // The deferred fallback groups arrive by a later store write; this read
   // answers from what the tree holds now (objectstack#39930).
-  if (declared?.deferred?.length && i18n) fetchDeferredFlows(i18n, language, declared);
+  if (readsChain && declared?.deferred?.length && i18n) fetchDeferredFlows(i18n, language, declared);
   // The active row is keyed by the tag the resolvers are asked for
   // (`flowsResolveOptions`): the negotiated one when the server declared a chain.
   const active = declared?.locale ?? language;
@@ -272,7 +295,7 @@ export function activeFlowsBundle(
       break;
     }
   }
-  for (const code of declared?.fallbackChain ?? []) {
+  for (const code of readsChain ? (declared?.fallbackChain ?? []) : []) {
     if (sameTag(code, active) || bundle[code]) continue;
     const flows = declared?.bundles[code]?.flows;
     if (flows && typeof flows === 'object' && flows[flowName]) bundle[code] = { flows };

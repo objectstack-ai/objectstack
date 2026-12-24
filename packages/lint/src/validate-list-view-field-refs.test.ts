@@ -610,14 +610,23 @@ describe('#14107 — dotted paths, HEAD-segment resolution', () => {
     expect(findings[0].message).toContain('"ownr"');
     // The author reads back what they typed, not only the segment judged.
     expect(findings[0].message).toContain('ownr.name');
-    expect(findings[0].message).toContain('compiles');
+    // Outside `columns` the verdict says why only the head is judged.
+    const key = validateListViewFieldRefs(
+      stackWith(mutate({ filter: [{ field: 'ownr.name', operator: 'equals', value: 'x' }] })),
+    );
+    expect(key.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_UNKNOWN]);
+    expect(key[0].message).toContain('compiles no joins');
   });
 
-  it('hops are still NOT walked — a bad LEAF under a good head is not judged as a leaf', () => {
+  it('outside `columns` hops are still NOT walked — a bad LEAF under a good head is not judged as a leaf', () => {
     // `owner` resolves, `duly_person` has no `nope`. Were hops walked, this
     // would be a `field-unknown` on `duly_person`. It is not: the finding is
-    // the #14282 dotted class, which never mentions the leaf at all.
-    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'owner.nope' }] })));
+    // the #14282 dotted class, which never mentions the leaf at all. A column
+    // is the one exception (#43828): its leaf is judged, in
+    // `validate-list-view-field-refs.related-column-43828.test.ts`.
+    const findings = validateListViewFieldRefs(
+      stackWith(mutate({ filter: [{ field: 'owner.nope', operator: 'equals', value: 'x' }] })),
+    );
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
     expect(findings[0].message).not.toContain('duly_person');
@@ -635,37 +644,31 @@ describe('#14107 — dotted paths, HEAD-segment resolution', () => {
  * `classifyDottedFilterHead` the runtime door asks, rather than refusing what
  * the door serves.
  */
-describe('#14282 — a dotted reference the PROJECTION door refuses', () => {
-  it('a dotted `columns[].field` whose head resolves is now reported', () => {
-    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'owner.name' }] })));
+describe('#14282 — a dotted COLUMN that is no related column', () => {
+  // [#43828] `<lookup>.<field>` is a column the console can request, so it is
+  // no longer refused here; its own cases are in
+  // `validate-list-view-field-refs.related-column-43828.test.ts`. Every other
+  // dotted column still is, under the same id.
+  it('a scalar head is refused: there is no related record to read', () => {
+    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'title.x' }] })));
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
     expect(findings[0].severity).toBe('error');
     expect(findings[0].path).toBe('views[0].list.columns[0].field');
-    expect(findings[0].message).toContain('owner.name');
-    expect(findings[0].message).toContain('assertProjectionHasNoDottedPaths');
-    expect(findings[0].hint).toContain('"owner"');
+    expect(findings[0].message).toContain('title.x');
+    expect(findings[0].hint).toContain('"title"');
   });
 
   it('the bare-string `columns[]` spelling is judged too', () => {
-    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: ['owner.name'] })));
+    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: ['title.x'] })));
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
     expect(findings[0].path).toBe('views[0].list.columns[0]');
   });
 
-  it('the projection door has NO head carve-out, so a scalar head reports too', () => {
-    // `title` is a text field. `assertProjectionHasNoDottedPaths` filters on
-    // `f.includes('.')` alone — the head's type never enters that door.
-    const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'title.x' }] })));
-    expect(findings).toHaveLength(1);
-    expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
-  });
-
   it('a structured/JSON head is reported at a COLUMN even though the filter door serves it', () => {
-    // The #8371 carve-out is the FILTER door's, not the projection door's.
-    // Getting this wrong in either direction is the whole point of scoping the
-    // class by door rather than by "a list view compiles no joins".
+    // The #8371 carve-out is the FILTER door's: nothing requests a part of a
+    // JSON value as a column.
     const findings = validateListViewFieldRefs(stackWith(mutate({ columns: [{ field: 'payload.theme' }] })));
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(LIST_VIEW_FIELD_DOTTED);
@@ -808,17 +811,16 @@ describe('#14282 — the measured exclusions: positions read CLIENT-SIDE', () =>
     expect(findings).toEqual([]);
   });
 
-  it('⛔ renderer bindings reach no door this card measured, so they stay unjudged', () => {
+  it('⛔ a binding that places, colours or groups a record stays unjudged', () => {
     // Very likely still wrong (the gantt scalars read `record[field]` flat),
-    // but "likely wrong" is not a verdict a gate may invent — and the failure
-    // would be the SILENT class, not this loud one. Recorded as a follow-up.
+    // but "likely wrong" is not a verdict a gate may invent. The bindings that
+    // SHOW a field (card lists, titles, the cover) were measured since and warn:
+    // `validate-list-view-field-refs.related-column-43828.test.ts`.
     const findings = validateListViewFieldRefs(
       stackWith(
         mutate({
-          rowColor: { field: 'owner.name' },
           kanban: { groupByField: 'owner.name' },
-          calendar: { titleField: 'owner.name', allDayField: 'owner.name' },
-          gallery: { coverField: 'owner.name' },
+          calendar: { allDayField: 'owner.name' },
           // [#18835] The four positions this card adds are in POSITIONS and
           // deliberately NOT in DOTTED_AXIS, which is what "a position added to
           // the surface map does not silently acquire a dotted verdict nobody
@@ -862,22 +864,23 @@ describe('#14282 — the class does not disturb its neighbours', () => {
     expect(validateListViewFieldRefs(stack)).toEqual([]);
   });
 
-  it('`sort[]` keeps its owner — no dotted finding is minted for it here', () => {
-    const findings = validateListViewFieldRefs(
-      stackWith(mutate({ sort: [{ field: 'owner.name', order: 'asc' }] })),
-    );
-    expect(findings.filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED)).toEqual([]);
+  it('`sort[]` keeps its owner — an unknown name there is not judged here', () => {
+    // A dotted name whose head resolves is this rule's warning (#43828), in
+    // `validate-list-view-field-refs.related-column-43828.test.ts`.
+    for (const field of ['nope', 'ownr.name']) {
+      expect(validateListViewFieldRefs(stackWith(mutate({ sort: [{ field, order: 'asc' }] })))).toEqual([]);
+    }
   });
 
   it('the two classes carry DIFFERENT rule ids, so one can be suppressed alone', () => {
     const findings = validateListViewFieldRefs(
-      stackWith(mutate({ columns: [{ field: 'ownr.name' }, { field: 'owner.name' }] })),
+      stackWith(mutate({ columns: [{ field: 'ownr.name' }, { field: 'title.x' }] })),
     );
     expect(findings.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_UNKNOWN, LIST_VIEW_FIELD_DOTTED]);
   });
 
   it('the dotted class gates `validate` and `build`, like the rest of the error tier', () => {
-    const stack = stackWith(mutate({ columns: [{ field: 'owner.name' }] }));
+    const stack = stackWith(mutate({ columns: [{ field: 'title.x' }] }));
     for (const command of ['validate', 'build'] as const) {
       const { errors } = splitBySeverity(runAuthoringRules(command, { normalized: stack }));
       expect(errors.map((e) => e.rule)).toContain(LIST_VIEW_FIELD_DOTTED);
@@ -885,7 +888,7 @@ describe('#14282 — the class does not disturb its neighbours', () => {
   });
 
   it('the reference-integrity suite carries the new class too', () => {
-    const stack = stackWith(mutate({ columns: [{ field: 'owner.name' }] }));
+    const stack = stackWith(mutate({ columns: [{ field: 'title.x' }] }));
     const findings = validateReferenceIntegrity(stack);
     expect(findings.some((f) => f.rule === LIST_VIEW_FIELD_DOTTED)).toBe(true);
   });
@@ -1055,14 +1058,14 @@ describe('[#22161] one-line verdicts — list-view-field-unknown, list-view-fiel
   it('every verdict the cases above fired is one line of at most 200 characters', () => {
     const converted = fired.filter((f) => CONVERTED.includes(f.rule));
     // The coverage control first: both ids fired; the unknown id plain and on
-    // a dotted head; the dotted id at the projection and at the filter door,
+    // a dotted head; the dotted id at a column and at the filter door,
     // for each head class the filter door refuses.
     expect([...new Set(converted.map((f) => f.rule))].sort()).toEqual([...CONVERTED].sort());
     const unknown = converted.filter((f) => f.rule === LIST_VIEW_FIELD_UNKNOWN);
     expect(unknown.some((f) => f.message.includes('(the head of "'))).toBe(true);
     expect(unknown.some((f) => !f.message.includes('(the head of "'))).toBe(true);
     const dotted = converted.filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED);
-    for (const arm of ['the query projection refuses it', "it stores the related record's id", 'computed on read', '(a single scalar value)']) {
+    for (const arm of ['a dotted column starts at a', "it stores the related record's id", 'computed on read', '(a single scalar value)']) {
       expect(dotted.some((f) => f.message.includes(arm)), arm).toBe(true);
     }
     for (const f of converted) {
@@ -1077,11 +1080,15 @@ describe('[#22161] one-line verdicts — list-view-field-unknown, list-view-fiel
     );
     expect(only({ columns: [{ field: 'ownr.name' }] })).toBe(
       'columns[0].field "ownr" is not a field on object "duly_task". Did you mean "owner"? (the head of ' +
+        '"ownr.name")',
+    );
+    expect(only(filterOn('ownr.name'))).toBe(
+      'filter key "ownr" is not a field on object "duly_task". Did you mean "owner"? (the head of ' +
         '"ownr.name": a list view compiles no joins)',
     );
-    expect(only({ columns: [{ field: 'owner.name' }] })).toBe(
-      'columns[0].field "owner.name" is a dotted path, so the query projection refuses it ' +
-        "(`assertProjectionHasNoDottedPaths`) and the view's first fetch answers 400 INVALID_FIELD",
+    expect(only({ columns: [{ field: 'title.x' }] })).toBe(
+      'columns[0].field "title.x" starts at "title", of type `text`: a dotted column starts at a ' +
+        '`lookup` or `master_detail`',
     );
     expect(only(filterOn('owner.name'))).toBe(
       'filter key "owner.name" is a dotted path whose head "owner" is a `lookup` field on "duly_task" ' +
@@ -1111,7 +1118,8 @@ describe('[#22161] one-line verdicts — list-view-field-unknown, list-view-fiel
       [LIST_VIEW_FIELD_DOTTED]: [
         'ADR-0021 `include`',
         '`assertProjectionFieldsExist`',
-        'FIRST fetch is refused',
+        '`<lookup>.<field>`',
+        '`rowColor.field`',
         '`classifyDottedFilterHead`',
         '`assertFilterIsMaterializable`',
         'could only match zero records',
@@ -1284,12 +1292,12 @@ describe('[#22161] one-line fixes — list-view-field-unknown, list-view-field-d
   it('every `fix:` line the cases above fired is one line of at most 200 characters', () => {
     const converted = fired.filter((f) => CONVERTED.includes(f.rule));
     // Coverage control: the unknown id plain and on a dotted head; the dotted
-    // id at the projection door and at the filter door.
+    // id at a column and at the filter door.
     const unknown = converted.filter((f) => f.rule === LIST_VIEW_FIELD_UNKNOWN);
     expect(unknown.some((f) => f.message.includes('(the head of "'))).toBe(true);
     expect(unknown.some((f) => !f.message.includes('(the head of "'))).toBe(true);
     const dotted = converted.filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED);
-    expect(dotted.some((f) => f.message.includes('the query projection refuses it'))).toBe(true);
+    expect(dotted.some((f) => f.message.includes('a dotted column starts at a'))).toBe(true);
     expect(dotted.some((f) => f.message.includes('so no backend serves the path'))).toBe(true);
     for (const f of converted) {
       expect(f.hint, f.rule).not.toContain('\n');
@@ -1302,9 +1310,8 @@ describe('[#22161] one-line fixes — list-view-field-unknown, list-view-field-d
     expect(onlyHint({ kanban: { groupByField: 'statuss' } })).toBe(
       'Name a field that exists on "duly_task", or drop the entry',
     );
-    expect(onlyHint({ columns: [{ field: 'owner.name' }] })).toBe(
-      'Name the whole column "owner" and read into it in the client, read the related record with ' +
-        '`expand`, or denormalise the value onto "duly_task" and name that',
+    expect(onlyHint({ columns: [{ field: 'title.x' }] })).toBe(
+      'Show the whole column "title", or denormalise the value onto "duly_task" and name that',
     );
     expect(onlyHint(filterOn('owner.name'))).toBe(
       'Filter on a column of "duly_task" itself, or denormalise the value onto "duly_task" and name that',
@@ -1314,7 +1321,7 @@ describe('[#22161] one-line fixes — list-view-field-unknown, list-view-field-d
   it('`os explain` carries what the `fix:` lines no longer say', () => {
     expect(explainRule(LIST_VIEW_FIELD_UNKNOWN)!.paragraphs.join('\n')).toContain('"Did you mean"');
     const dotted = explainRule(LIST_VIEW_FIELD_DOTTED)!.paragraphs.join('\n');
-    for (const fact of ['a stored field, written when the source changes', 'read the related record with `expand`', 'filter on a column of the bound object itself']) {
+    for (const fact of ['a stored field, written when the source changes', 'show the whole lookup column instead', 'filter on a column of the bound object itself']) {
       expect(dotted, fact).toContain(fact);
     }
   });

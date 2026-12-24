@@ -132,6 +132,7 @@ describe('defaultUserFilterConditions — what each bar applies untouched', () =
   it.each([
     ['no bar', undefined, []],
     ['a dropdown bar', STATUS_ON, [['status', 'in', ['open']]]],
+    ['a bar that names no style', { fields: STATUS_ON.fields }, [['status', 'in', ['open']]]],
     ['a range with one bound', { element: 'dropdown', fields: [{ field: 'due', type: 'date-range', defaultValues: ['{today}', ''] }] }, [['due', '>=', '{today}']]],
     ['a toggle bar', { element: 'toggle', fields: [{ field: 'status', defaultValues: ['open'] }, { field: 'due' }] }, [['status', 'in', ['open']]]],
     ['the default tab', { element: 'tabs', tabs: [{ name: 'a', label: 'A', filter: [] }, { name: 'b', label: 'B', isDefault: true, filter: [{ field: 'status', operator: 'equals', value: 'done' }] }] }, [['status', 'equals', 'done']]],

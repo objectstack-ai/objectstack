@@ -20,14 +20,13 @@ const homePage = {
       width: 'full',
       components: [
         {
-          type: 'metric_card',
+          type: 'object-metric',
           id: 'total_revenue',
           label: 'Total Revenue',
           properties: {
-            object: 'opportunity',
-            field: 'amount',
-            aggregate: 'sum',
-            format: 'currency',
+            objectName: 'opportunity',
+            aggregate: { field: 'amount', function: 'sum' },
+            currency: 'USD',
           },
         },
       ],
@@ -36,10 +35,10 @@ const homePage = {
       name: 'main',
       components: [
         {
-          type: 'list_view',
+          type: 'list-view',
           id: 'recent_deals',
           label: 'Recent Deals',
-          properties: {
+          dataSource: {
             object: 'opportunity',
             view: 'recent_open',
             limit: 10,
@@ -50,6 +49,9 @@ const homePage = {
   ],
 };
 ```
+
+The `opportunity` object, its `amount` field and its saved view `recent_open` must already exist:
+the list takes its columns, filter and sort from that view.
 
 ## Page Properties
 
@@ -62,7 +64,7 @@ const homePage = {
 | `object` | `string` | optional | Associated object (for `record` type) |
 | `record` | `{ object, view?, filter?, sort? }` | optional | The row an `app` page is about. The console reads it once per page open: the FIRST row of this query under `sort`, under the caller's identity. Every component's `visibleWhen` sees that row as `record`; a record block that binds its own row still provides that row to its own subtree. A page drawn through `interfaceConfig.source` reads no binding. A count or a plan is a field on that row — a `summary` roll-up (`record.environment_count > 1`) or the object's own field (`record.plan != 'free'`). Three states: while the read is pending, the page body is not drawn; no row, or a read the server refuses as forbidden (403), binds `record` as null; any other failure draws no page body. **Refused on any page that is not `type: 'app'`** (a record page's row is the record it opens) |
 | `template` | `enum` | optional | Layout template: `'default'` (the default), `'header-sidebar-main'`, `'three-column'` or `'dashboard'` — see [Templates](#templates). Any other name is refused |
-| `kind` | `enum` | optional | Page override mode (default `'full'`). `full` \| `slotted` = structured authoring; `html` = author-written constrained JSX/HTML compiled (parsed, never executed) to the tree (ADR-0080; ADR-0081 named it `html`); `react` = real-React source executed at render by the runtime (ADR-0081) — it runs author JS, so it is gated by a host capability that defaults ON and is disabled server-side via `OS_PAGE_REACT=off`. See [Authoring modes](#authoring-modes) |
+| `kind` | `enum` | optional | Page override mode (default `'full'`). `full` \| `slotted` = structured authoring; `html` = author-written constrained JSX/HTML compiled (parsed, never executed) to the tree (ADR-0080; ADR-0081 named it `html`); `react` = real-React source executed at render by the runtime (ADR-0081) — it runs author JS, so it is gated by a host capability that defaults **OFF** and is turned on server-side per deployment with `OS_PAGE_REACT_ENABLED=true`. See [Authoring modes](#authoring-modes) |
 | `regions` | `PageRegion[]` | optional | Layout regions with components (default `[]` — `list` pages render via `interfaceConfig`, `slotted` pages via `slots`, `html`/`react` pages via `source`; a `kind: 'full'` `record` page draws only these components, so one that places none is refused — delete it instead to keep the object's default record page, and give a page meant as a home, app or list page its `type`, which defaults to `record` (a record page with no `object` and an `interfaceConfig.source` draws as a list and is not judged)) |
 | `slots` | `object` | optional | Slot overrides for a `kind: 'slotted'` record page — see [Slotted pages](#slotted-pages) |
 | `source` | `string` | optional | Page source text — required (and authoritative over `regions`) when `kind` is `'html'` or `'react'`. For `kind: 'html'` it is constrained JSX/HTML compiled to the tree by `@objectstack/sdui-parser` at save time (parse, never execute). For `kind: 'react'` it is real React/JSX executed at render by `@object-ui/react-runtime` (trusted tier). See [React Pages](/docs/ui/react-pages) |
@@ -218,17 +220,18 @@ The parent object declares its record page's tabs and sections in one place. Wit
 keys nothing changes.
 
 - **`relatedLists` is the tab list.** Declared, only the related lists it names show, in its
-  order; leaving one out hides its tab. Undeclared, the related lists follow registration order
-  (stack package order, then each package's `objects` order; an object created at runtime comes
-  after the packaged ones). The three built-in tabs are named by object:
+  order; leaving one out hides its tab. Undeclared, the related lists a field group places come
+  first, then the rest, each part in registration order (stack package order, then each package's
+  `objects` order; an object created at runtime comes after the packaged ones). The three
+  built-in tabs are named by object:
   `sys_attachment` (attachments: shown only when listed, and only with files enabled),
   `sys_approval_request` (approvals: when unlisted, after the listed tabs) and `sys_activity`
   (the activity stream: when unlisted, last). An entry `{ list, label, columns }` gives one list
   its own title and child-field columns (both are the parent's: the child field keys that
   carried them retired in 19.1); a built-in is written only as its bare name.
 - **`'*'` is "the remaining lists".** The bare entry `'*'`, written once, draws every list the
-  undeclared page would show that no other entry names at its place, in registration order and
-  as the undeclared page draws it (a table a field group places keeps its tab). A built-in tab
+  undeclared page would show that no other entry names at its place, in the order and
+  the way the undeclared page draws it (a table a field group places keeps its tab). A built-in tab
   no entry names keeps its undeclared place, attachments included when files are on. So
   `['*']` is the undeclared page (except that a list another package places is placed, right
   before `'*'` when it has no anchor), and `[{ list: 'opportunity', label: 'Deals' }, '*']` puts one
@@ -423,7 +426,8 @@ order, list them in the object's `relatedLists` (the built-ins by object name: `
 still hides a list. A page that needs its own strip is `kind: 'full'`, drawn as authored on
 the desktop full record page (a phone and the side preview draw the standard record page, with
 the composed strip). `slots.tabs`, `slots.related` and `slots.relatedLists` are refused by name,
-and `os migrate meta --from 17` drops a stored `slots.tabs`.
+and `os migrate meta --from 18.2` lists the edit that drops a `slots.tabs` from your sources
+(from 17 for an app still on 17.x).
 
 {/* os:check */}
 ```typescript
@@ -545,20 +549,18 @@ Components are the building blocks placed inside regions.
 
 ```typescript
 {
-  type: 'chart',
+  type: 'object-chart',
   id: 'revenue_chart',
   label: 'Revenue Trend',
   properties: {
     chartType: 'line',
-    object: 'opportunity',
-    categoryField: 'close_date',
-    valueField: 'amount',
-  },
-  events: {
-    onClick: "navigate_to('opportunity_detail', { id: $event.id })",
+    objectName: 'opportunity',
+    aggregate: { field: 'amount', function: 'sum', groupBy: 'close_date' },
+    series: [{ name: 'amount' }],
+    height: 400,
+    drillDown: {}, // clicking a point opens its records
   },
   visibleWhen: "'sales_manager' in current_user.positions",
-  style: { height: '400px' },
 }
 ```
 
@@ -1072,10 +1074,11 @@ const accountRecordPage = {
         },
         // Record actions are their own component — `record:highlights` renders
         // field chips and nothing else.
+        // Each name is an action the `account` object declares. Edit and Delete are not actions.
         {
           type: 'record:quick_actions',
           properties: {
-            actionNames: ['edit', 'delete', 'clone'],
+            actionNames: ['send_statement', 'request_review'],
           },
         },
       ],

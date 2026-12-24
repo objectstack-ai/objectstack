@@ -229,7 +229,7 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
       async (scope) => {
         const filter = await svc.buildReadFilter('measure_ext_nostamp', {
           userId: MEMBER,
-          __readScope: scope,
+          __readScope: { scope },
         } as never);
         expect(filter).toEqual({ id: '__deny_all__' });
       },
@@ -238,7 +238,7 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
     it('read: `org` scope stays null — it never reads the owner column', async () => {
       const filter = await svc.buildReadFilter('measure_ext_nostamp', {
         userId: MEMBER,
-        __readScope: 'org',
+        __readScope: { scope: 'org' },
       } as never);
       expect(filter).toBeNull();
     });
@@ -247,10 +247,10 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
       'write: a bulk %s admits no row below `org`, and `org` stays null',
       async (verb) => {
         expect(
-          await svc.buildWriteFilter('measure_ext_nostamp', { userId: MEMBER, __writeScope: 'own' } as never, verb),
+          await svc.buildWriteFilter('measure_ext_nostamp', { userId: MEMBER, __writeScope: { scope: 'own' } } as never, verb),
         ).toEqual({ id: '__deny_all__' });
         expect(
-          await svc.buildWriteFilter('measure_ext_nostamp', { userId: MEMBER, __writeScope: 'org' } as never, verb),
+          await svc.buildWriteFilter('measure_ext_nostamp', { userId: MEMBER, __writeScope: { scope: 'org' } } as never, verb),
         ).toBeNull();
       },
     );
@@ -268,7 +268,7 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
         }),
       });
       const filter = await svcPublicRead.buildReadFilter('measure_ext_nostamp', {
-        userId: 'u_ext', tenantId: 'org_a', audience: 'external', posture: 'EXTERNAL', __readScope: 'own',
+        userId: 'u_ext', tenantId: 'org_a', audience: 'external', posture: 'EXTERNAL', __readScope: { scope: 'own' },
       } as never);
       expect(filter).toEqual({ id: '__deny_all__' });
     });
@@ -285,7 +285,7 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
       });
       const filter = await withApproval.buildReadFilter('measure_ext_nostamp', {
         userId: MEMBER,
-        __readScope: 'own',
+        __readScope: { scope: 'own' },
       } as never);
       expect(filter).toEqual({ id: { $in: ['c1'] } });
     });
@@ -312,7 +312,7 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
       );
       const filter = await new SharingService({ engine }).buildReadFilter(object, {
         userId: MEMBER,
-        __readScope: 'own',
+        __readScope: { scope: 'own' },
       } as never);
       const seen = await engine.find(object, filter == null ? {} : { where: filter as Record<string, unknown> });
       return seen.map((r) => r.id);
@@ -352,7 +352,7 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
     it('federated object with a DECLARED real remote owner column keeps its scoping', async () => {
       const read = await svc.buildReadFilter('ext_with_real_owner', {
         userId: MEMBER,
-        __readScope: 'own',
+        __readScope: { scope: 'own' },
       } as never);
       // A fake engine cannot say where the object is stored, so the share arm
       // is written (ADR-0155 R2 reads the engine's answer; none is no R2).
@@ -360,7 +360,7 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
 
       const write = await svc.buildWriteFilter(
         'ext_with_real_owner',
-        { userId: MEMBER, __writeScope: 'own' } as never,
+        { userId: MEMBER, __writeScope: { scope: 'own' } } as never,
         'delete',
       );
       expect(write).toEqual({ owner_id: MEMBER });
@@ -369,13 +369,13 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
     it('LOCAL private object with the injected anchor is untouched', async () => {
       const read = await svc.buildReadFilter('local_task', {
         userId: MEMBER,
-        __readScope: 'own',
+        __readScope: { scope: 'own' },
       } as never);
       expect(read).toEqual({ $or: [{ owner_id: MEMBER }, { id: { $in: SharedRecordIds.read('local_task', MEMBER) } }] });
 
       const write = await svc.buildWriteFilter(
         'local_task',
-        { userId: MEMBER, __writeScope: 'own' } as never,
+        { userId: MEMBER, __writeScope: { scope: 'own' } } as never,
         'delete',
       );
       expect(write).toEqual({ owner_id: MEMBER });
@@ -388,13 +388,13 @@ describe('[#7858] ownership scoping vs federated (external) objects', () => {
       expect(
         await svc.buildReadFilter('showcase_ext_customer', {
           userId: MEMBER,
-          __readScope: 'own',
+          __readScope: { scope: 'own' },
         } as never),
       ).toBeNull();
       expect(
         await svc.buildWriteFilter(
           'showcase_ext_customer',
-          { userId: MEMBER, __writeScope: 'own' } as never,
+          { userId: MEMBER, __writeScope: { scope: 'own' } } as never,
           'update',
         ),
       ).toBeNull();
@@ -488,7 +488,7 @@ describe('[#8119] federated phantom anchor and the SINGLE-record gates', () => {
         expect(
           await svc.checkEdit('measure_ext_nostamp', 'c1', {
             userId: MEMBER,
-            __writeScope: scope,
+            __writeScope: { scope },
           } as never),
         ).toBe('deny');
       },
@@ -498,13 +498,13 @@ describe('[#8119] federated phantom anchor and the SINGLE-record gates', () => {
       expect(
         await svc.checkDelete('measure_ext_nostamp', 'c1', {
           userId: MEMBER,
-          __writeScope: scope,
+          __writeScope: { scope },
         } as never),
       ).toBe('deny');
     });
 
     it('the two-state projections agree with the verdicts', async () => {
-      const ctx = { userId: MEMBER, __writeScope: 'own' } as never;
+      const ctx = { userId: MEMBER, __writeScope: { scope: 'own' } } as never;
       expect(await svc.canEdit('measure_ext_nostamp', 'c1', ctx)).toBe(false);
       expect(await svc.canDelete('measure_ext_nostamp', 'c1', ctx)).toBe(false);
     });
@@ -512,17 +512,17 @@ describe('[#8119] federated phantom anchor and the SINGLE-record gates', () => {
     it('ANTI-VACUITY: the same gate ALLOWS on a local object the caller owns', async () => {
       // Without this the block above would read identically if the gates denied
       // everything — which is exactly the fixture-that-cannot-fail shape.
-      const ctx = { userId: MEMBER, __writeScope: 'own' } as never;
+      const ctx = { userId: MEMBER, __writeScope: { scope: 'own' } } as never;
       expect(await svc.checkEdit('local_task', 't1', ctx)).toBe('allow');
       expect(await svc.checkDelete('local_task', 't1', ctx)).toBe('allow');
       // …and DENIES the same row to a different principal.
-      const other = { userId: 'usr_someone_else', __writeScope: 'own' } as never;
+      const other = { userId: 'usr_someone_else', __writeScope: { scope: 'own' } } as never;
       expect(await svc.checkEdit('local_task', 't1', other)).toBe('deny');
     });
 
     it('ANTI-VACUITY: a federated object with a DECLARED remote owner column allows', async () => {
       // The provenance test's whole point: `external` is not the predicate.
-      const ctx = { userId: MEMBER, __writeScope: 'own' } as never;
+      const ctx = { userId: MEMBER, __writeScope: { scope: 'own' } } as never;
       expect(await svc.checkEdit('ext_with_real_owner', 'a1', ctx)).toBe('allow');
       expect(await svc.checkDelete('ext_with_real_owner', 'a1', ctx)).toBe('allow');
     });
@@ -596,11 +596,11 @@ describe('[#8119] federated phantom anchor and the SINGLE-record gates', () => {
       // refusal its meaning. `usr_grantee` owns nothing and holds no bypass, so
       // the only thing that can lift this verdict is the share row just minted.
       expect(
-        await svc.checkEdit('local_task', 't1', { userId: 'usr_grantee', __writeScope: 'own' } as never),
+        await svc.checkEdit('local_task', 't1', { userId: 'usr_grantee', __writeScope: { scope: 'own' } } as never),
       ).toBe('allow');
       // …and the grant does NOT leak to a different record of the same object.
       expect(
-        await svc.checkEdit('local_task', 't2', { userId: 'usr_grantee', __writeScope: 'own' } as never),
+        await svc.checkEdit('local_task', 't2', { userId: 'usr_grantee', __writeScope: { scope: 'own' } } as never),
       ).toBe('deny');
     });
 
@@ -692,7 +692,7 @@ describe('[#8418] the phantom-anchor write refusal is diagnosed, not changed', (
       ...(log === undefined ? {} : { logger: log as never }),
     });
 
-  const ctx = (scope = 'own') => ({ userId: MEMBER, __writeScope: scope }) as never;
+  const ctx = (scope = 'own') => ({ userId: MEMBER, __writeScope: { scope } }) as never;
   /** Every phantom-anchor WARN this logger saw. */
   const notices = () => warn.mock.calls.filter((c) => c[0] === PHANTOM_ANCHOR_WRITE_DENY_NOTICE);
 
@@ -751,7 +751,7 @@ describe('[#8418] the phantom-anchor write refusal is diagnosed, not changed', (
       // The condition is a fact about the schema, identical for everyone. Keying
       // by caller would multiply one misconfiguration by the principal count.
       await svc.checkEdit('measure_ext_nostamp', 'c1', ctx());
-      await svc.checkEdit('measure_ext_nostamp', 'c1', { userId: 'usr_other', __writeScope: 'own' } as never);
+      await svc.checkEdit('measure_ext_nostamp', 'c1', { userId: 'usr_other', __writeScope: { scope: 'own' } } as never);
       expect(notices()).toHaveLength(1);
     });
 
@@ -889,7 +889,7 @@ describe('[#27662] a mapped owner column the driver did not serve is diagnosed, 
     });
   });
 
-  const ctx = (scope = 'own') => ({ userId: MEMBER, __writeScope: scope }) as never;
+  const ctx = (scope = 'own') => ({ userId: MEMBER, __writeScope: { scope } }) as never;
   const notices = () => warn.mock.calls.filter((c) => c[0] === UNSERVED_OWNER_WRITE_DENY_NOTICE);
   const phantomNotices = () => warn.mock.calls.filter((c) => c[0] === PHANTOM_ANCHOR_WRITE_DENY_NOTICE);
 
@@ -915,7 +915,7 @@ describe('[#27662] a mapped owner column the driver did not serve is diagnosed, 
 
   it('a SECOND map-ignoring object gets its own line; a different caller does not re-arm one', async () => {
     await svc.checkEdit('ext_plugin_mapped', 'p1', ctx());
-    await svc.checkEdit('ext_plugin_mapped', 'p1', { userId: OTHER, __writeScope: 'own' } as never);
+    await svc.checkEdit('ext_plugin_mapped', 'p1', { userId: OTHER, __writeScope: { scope: 'own' } } as never);
     await svc.checkEdit('ext_plugin_mapped_2', 'q1', ctx());
     expect(notices().map((c) => (c[1] as { object: string }).object)).toEqual([
       'ext_plugin_mapped',
@@ -957,7 +957,7 @@ describe('[ruling 7288570890] delete on a public_read_write object over a phanto
   const FEDERATED_ROW = { id: 'c1', name: 'Aurora Labs', email: 'ap@aurora.example', region: 'NA' };
   const LOCAL_OPEN = { name: 'local_open_deal', sharingModel: 'public_read_write', fields: { owner_id: { ...OWNER_FIELD_DEF }, ...REMOTE_COLUMNS } };
   let svc: SharingService;
-  const ctx = { userId: MEMBER, __writeScope: 'own' } as never;
+  const ctx = { userId: MEMBER, __writeScope: { scope: 'own' } } as never;
 
   beforeEach(() => {
     svc = new SharingService({

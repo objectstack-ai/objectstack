@@ -243,7 +243,7 @@ export function SearchResultsPage() {
           to={baseUrl}
           className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           {t('search.back')}
         </Link>
         <h1 className="text-xl font-semibold">{t('search.title')}</h1>
@@ -252,13 +252,13 @@ export function SearchResultsPage() {
       {/* Search input */}
       <div className="relative">
         <label htmlFor="search-results-input" className="sr-only">{t('search.placeholder')}</label>
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
         <Input
           id="search-results-input"
           value={query}
           onChange={(e: any) => handleSearch(e.target.value)}
           placeholder={t('search.placeholder')}
-          className="pl-10 h-11 text-base"
+          className="ps-10 h-11 text-base"
           autoFocus
         />
       </div>
@@ -305,11 +305,11 @@ export function SearchResultsPage() {
                 <h2 className="text-sm font-medium text-muted-foreground mb-2 flex items-center gap-1.5">
                   <ObjectIconTile glyph={GroupIcon} color={group.color} />
                   {group.label}
-                  <Badge variant="secondary" className="ml-1 text-xs">
+                  <Badge variant="secondary" className="ms-1 text-xs">
                     {group.hits.length}
                   </Badge>
                 </h2>
-                <div className="grid gap-2">
+                <div className="grid grid-cols-1 gap-2">
                   {group.hits.map((hit) => {
                     const HitIcon = getIcon(hit.icon);
                     return (
@@ -346,11 +346,11 @@ export function SearchResultsPage() {
                 <h2 className="text-sm font-medium text-muted-foreground mb-2 flex items-center gap-1.5">
                   <TypeIcon className="h-4 w-4" />
                   {t(typeLabelKey)}
-                  <Badge variant="secondary" className="ml-1 text-xs">
+                  <Badge variant="secondary" className="ms-1 text-xs">
                     {items.length}
                   </Badge>
                 </h2>
-                <div className="grid gap-2">
+                <div className="grid grid-cols-1 gap-2">
                   {items.map(item => {
                     const ItemIcon = TYPE_ICONS[item.type] || Database;
                     const itemBadgeKey = `search.badge${item.type.charAt(0).toUpperCase()}${item.type.slice(1)}`;

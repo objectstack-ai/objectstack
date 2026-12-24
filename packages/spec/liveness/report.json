@@ -44,6 +44,13 @@
       "evidence": "packages/spec/src/ui/report.zod.ts (reportSelectionOrder), packages/services/service-analytics/src/dataset-executor.ts (resolveOrdering/applyOrdering)",
       "note": "framework#3916. Authored ordering, most significant key first; each `by` names a `rows`/`columns` dimension or a `values` measure the report selects (validated by the schema's superRefine; a `joined` report orders per block). `reportSelectionOrder` lowers the list to `DatasetSelection.order` and the executor applies it over the ASSEMBLED grid — after measure-scoped filters merge, `__compare` columns attach and derived measures evaluate — so a derived measure is a valid sort key. objectui: `DatasetReportRenderer`'s `useDatasetRows` (the single fetch choke point) carries it onto the posted selection across all four paths — grouped table, embedded chart, matrix cross-tab, per joined block — with `readOrder` lowering and `scopeOrder` narrowing it to each sub-selection, plus the ordering in the refetch signature (objectui#2964). Flipped from `planned` + authorWarn once that landed. Separate and independently live: a selected TIME dimension defaults to ascending server-side, so month/quarter matrix columns are chronological with no `order` declared at all."
     },
+    "hideZeroRows": {
+      "status": "live",
+      "verifiedAt": "2026-12-24",
+      "evidenceScope": "in-repo",
+      "evidence": "ui/packages/plugin-report/src/DatasetReportRenderer.tsx#useDatasetRows (posts it as `DatasetSelection.hideZeroRowsBy`); packages/services/service-analytics/src/zero-rows.ts#withoutZeroRows (leaves the rows out; `DatasetExecutor` calls it before the order and the page); packages/services/service-analytics/src/__tests__/hide-zero-rows.test.ts; ui/packages/plugin-report/src/__tests__/DatasetReportRenderer.test.tsx (describe `hideZeroRows`)",
+      "note": "#44467. LIVE: the report renderer sends the dimensions that make one drawn row (every `rows` dimension of a flat table, the down axis of a cross-tab, the `xAxis` of the embedded chart) and the executor leaves out the groups whose every number is 0. Zero is judged in one place, `zero-rows.ts`: a sum at the decimal places its field declares, else its currency's; totals groupings run without it. The export writes the drawn table, so it follows. A line, area, radar or combo chart keeps every category. `true` is refused beside `chart.showEmptyGroups` and on a `joined` container; a block carries its own (`blocks[].hideZeroRows`, sent by the joined branch the same way). The report builder and the Studio form both offer it."
+    },
     "drilldown": {
       "status": "live",
       "note": "objectui: DatasetReportRenderer.tsx:697 — click-through to underlying records (default on; set false to disable)."

@@ -17,7 +17,22 @@
  *
  * So a type's count is the base's plus the pair's less the pair's overrides
  * of it. Pure, so the sum is pinned without a render.
+ *
+ * objectstack#42846 — the same facts on the pair's own menu (`/studio/<base>.custom`):
+ * its lists show what is served under the pair's id, so an override, served as
+ * the base's item, is in the pair's sweep and on none of its lists
+ * ({@link countsWithoutOverrides}).
  */
+
+/** Per type, a pair's count less the overrides of it: the items the pair's own lists show. */
+export function countsWithoutOverrides(
+  pair: Readonly<Record<string, number>>,
+  overrides: ReadonlyArray<{ type: string }>,
+): Record<string, number> {
+  const out: Record<string, number> = { ...pair };
+  for (const { type } of overrides) if ((out[type] ?? 0) > 0) out[type] -= 1;
+  return out;
+}
 
 export function countsWithPairAdditions(
   base: Readonly<Record<string, number>>,
@@ -25,11 +40,8 @@ export function countsWithPairAdditions(
   overrides: ReadonlyArray<{ type: string }> | null,
 ): Record<string, number> {
   if (!pair) return { ...base };
-  const overridden: Record<string, number> = {};
-  for (const o of overrides ?? []) overridden[o.type] = (overridden[o.type] ?? 0) + 1;
   const out: Record<string, number> = { ...base };
-  for (const [type, n] of Object.entries(pair)) {
-    const added = Math.max(0, n - (overridden[type] ?? 0));
+  for (const [type, added] of Object.entries(countsWithoutOverrides(pair, overrides ?? []))) {
     if (added > 0) out[type] = (out[type] ?? 0) + added;
   }
   return out;

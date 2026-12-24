@@ -78,7 +78,8 @@ export const ORGANIZATION_CUSTOMIZATION_ENSURED_VERSION = '0.1.0';
  *   primitive: exactly the keys the ensure door writes, no other.
  * - `export` — the manifest of an export body (`GET /packages/:id/export`,
  *   `PackageExportManifestSchema`) arriving at the local install door. An
- *   export writes no `type` and no `scope`, and carries its items beside the
+ *   export writes `type` and `scope` as the package's record declares them (one
+ *   from an older server writes neither), and carries its items beside the
  *   manifest keys, so only the keys that describe the package
  *   (`UNMANAGED_INSTALL_KEY_DISPOSITIONS` `identity` and `base`) are judged:
  *   `type` and `scope` may be absent, `dependencies` absent or empty, and the

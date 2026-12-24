@@ -21,12 +21,12 @@
  * the `external-datasource` service — callers surface that as a "federation
  * not enabled on this server" hint rather than a hard error.
  *
- * All calls go through `createAuthenticatedFetch()` so the Bearer token,
+ * All calls go through `consoleApiFetch()` so the Bearer token,
  * `X-Tenant-ID`, and `Accept-Language` are injected exactly like every other
  * app-shell REST call (RecordDetailView, ObjectView, …).
  */
 
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 import { readEnvelopeFailureText } from '../../../utils/apiErrorEnvelope.js';
 import type {
   GenerateDraftOpts,
@@ -98,7 +98,10 @@ export class ExternalServiceUnavailableError extends Error {
 // Client
 // ---------------------------------------------------------------------------
 
-const authFetch = createAuthenticatedFetch();
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
+function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return consoleApiFetch()(input, init);
+}
 
 function serverBase(): string {
   const raw = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SERVER_URL ?? '';

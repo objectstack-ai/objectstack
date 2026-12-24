@@ -30,10 +30,6 @@
  *     the body's `ctx.api` envelope (against the REAL QuickJS sandbox), the
  *     handler's `executionContext` — and as `{ isSystem: true }` with none;
  *   - `isolated` (switch on): a job declaring none is NOT scheduled, at `error`;
- *   - `group`: an undeclared `body` or `handler` job is scheduled and named once
- *     at `warn`; an undeclared `pull` job is NOT scheduled, at `error` (ADR-0153
- *     D8, whose judge and boot refusal are pinned in
- *     `pull-job-organization.test.ts`);
  *   - `single`: an undeclared job is scheduled, silently;
  *   - an unreadable posture fails closed; with the switch OFF it is never read.
  */
@@ -42,7 +38,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
 import type { ConnectorSourcePullResult } from '@objectstack/spec/contracts';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
-import { runImport, type ExportFieldMeta, type ImportProtocolLike, type ImportRunSummary } from '@objectstack/core';
+import { runImport, type ExportFieldMeta, type ImportProtocolLike, type ImportRunSummary, APP_AUTOMATION_ELEVATION } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { composeStacks, defineStack } from '@objectstack/spec';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -54,6 +50,9 @@ import { collectJobNameCollisions, collectJobsWithoutBody, jobDeclaringPackages,
 // (`app-plugin.ts`); paid here, at collection, not inside a case's clock.
 import '@objectstack/metadata';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
+
+/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
+const JOB_CONTEXT = { isSystem: true, [APP_AUTOMATION_ELEVATION]: 'job' };
 
 withScheduledWorkOn();
 
@@ -151,7 +150,7 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         expect([...h.scheduled.keys()]).toEqual(['orders_pull_hourly']);
 
         const outcome = await h.run('orders_pull_hourly');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true }, callerPackageId: APP_ID }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: APP_ID }]);
         expect(outcome).toEqual({ outcome: 'completed' });
     });
 
@@ -174,7 +173,7 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
             summary: { total: 0, processed: 0, created: 0, updated: 0, skipped: 0, errors: 0, ok: 0, cancelled: false } };
         expect(pullRunOutcomeOf(result)).toEqual({
             outcome: 'degraded',
-            reason: `mapping 'crm': ${says}. Fix the cause, then change the row at the source or run a full pull`,
+            reason: `mapping 'crm': ${says}. Fix the cause, then change the row at the source or run a full pull (of a connectorSource, one that declares paging)`,
         });
     });
 
@@ -195,6 +194,17 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         await h.schedule([PULL_JOB]);
 
         await expect(h.run('orders_pull_hourly')).rejects.toMatchObject({ code: 'EXTERNAL_SERVICE_ERROR', status: 502 });
+    });
+
+    it.each(['pull_running', 'sync_purge_running'])('[ADR-0153 D2] a pull another run of the mapping keeps out (%s) skips the job run: degraded, saying which, and not retried', async (reason) => {
+        const h = harness();
+        h.defaultAutomation.pullConnectorSource.mockRejectedValueOnce(Object.assign(
+            new Error('Mapping "orders_pull": another run of it is running (sys_sync_run sync_1), so this pull was skipped. Nothing was read.'),
+            { code: 'RESOURCE_CONFLICT', status: 409, reason, runId: 'sync_1' },
+        ));
+        await h.schedule([PULL_JOB]);
+
+        expect(await h.run('orders_pull_hourly')).toEqual({ outcome: 'degraded', reason: expect.stringMatching(/^skipped: .*sync_1/) });
     });
 
     it('a pull naming a mapping the artifact does not declare is NOT scheduled, and the warn names `pull.mapping`', async () => {
@@ -233,7 +243,7 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         expect(out.pulls).toEqual(['orders_pull_hourly']);
         expect(out.notScheduled).toEqual([]);
         const outcome = (await h.run('orders_pull_hourly')) as { outcome: string; reason?: string };
-        expect(h.defaultAutomation.pullConnectorSource).toHaveBeenCalledWith({ mapping: 'orders_pull', context: { isSystem: true }, callerPackageId: APP_ID });
+        expect(h.defaultAutomation.pullConnectorSource).toHaveBeenCalledWith({ mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: APP_ID });
         expect(outcome.outcome).toBe('degraded');
         expect(outcome.reason).toContain("from 'erp_order'");
         expect(outcome.reason).toContain('1 of 4');
@@ -266,7 +276,7 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         // [#32071] …and the pull is asked as the body that declares the job,
         // not the top-level id the job service keys it under.
         await h.run('orders_pull_hourly');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true }, callerPackageId: 'com.example.jobs' }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: 'com.example.jobs' }]);
     });
 
     it('with no automation service serving pullConnectorSource the pull job is NOT scheduled, and the composition remedy is said', async () => {
@@ -356,7 +366,7 @@ describe('#20281 stage ③ (Q2-O1): every run form runs as the job\'s declared o
         await h.schedule([{ ...PULL_JOB, organization: 'org_a' }]);
 
         await h.run('orders_pull_hourly');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true, tenantId: 'org_a' }, callerPackageId: APP_ID }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { ...JOB_CONTEXT, tenantId: 'org_a' }, callerPackageId: APP_ID }]);
     });
 
     it('a body job\'s ctx.api write runs under { isSystem: true, tenantId } — the real QuickJS sandbox', async () => {
@@ -369,7 +379,7 @@ describe('#20281 stage ③ (Q2-O1): every run form runs as the job\'s declared o
 
         await h.run('scoped_body');
         await h.run('plain_body');
-        expect(h.writes.map((w) => w.context)).toEqual([{ isSystem: true, tenantId: 'org_a' }, { isSystem: true }]);
+        expect(h.writes.map((w) => w.context)).toEqual([{ ...JOB_CONTEXT, tenantId: 'org_a' }, JOB_CONTEXT]);
     });
 
     it('a handler job is handed the same envelope as executionContext; ql stays the raw engine', async () => {
@@ -383,7 +393,7 @@ describe('#20281 stage ③ (Q2-O1): every run form runs as the job\'s declared o
 
         await h.run('scoped_fn');
         await h.run('plain_fn');
-        expect(seen).toEqual([[{ isSystem: true, tenantId: 'org_a' }, 'object'], [{ isSystem: true }, 'object']]);
+        expect(seen).toEqual([[{ ...JOB_CONTEXT, tenantId: 'org_a' }, 'object'], [JOB_CONTEXT, 'object']]);
     });
 
     it('under single an undeclared job is scheduled and nothing is said about its organization', async () => {
@@ -425,46 +435,6 @@ describe('#20281 stage ③ (Q2-O1): under isolated, a job that declares no organ
         const h = harness();
         const out = await h.schedule([{ ...PULL_JOB, organization: '' }]);
         expect(out.missingOrganization).toEqual(['orders_pull_hourly']);
-    });
-});
-
-describe('#20281 stage ③ (Q2-O1): under group, an undeclared job is scheduled and named once', () => {
-    withPosture('group');
-
-    const body = { language: 'js', capabilities: ['api.read'], source: "await ctx.api.object('tick').find({});" };
-
-    it('schedules every body and handler job; one warn names only the undeclared ones', async () => {
-        const h = harness();
-        const out = await h.schedule(
-            [
-                { name: 'bare_body', schedule: INTERVAL, body },
-                { name: 'bare_fn', schedule: INTERVAL, handler: 'sweep' },
-                { name: 'scoped_body', schedule: INTERVAL, body, organization: 'org_a' },
-            ],
-            { functions: { sweep: async () => undefined } },
-        );
-
-        expect(out.bodies).toEqual(['bare_body', 'scoped_body']);
-        expect(out.handlers).toEqual(['bare_fn']);
-        expect(out.missingOrganization).toEqual([]);
-        expect(h.said('error')).toEqual([]);
-        const warns = h.said('warn').filter((m) => m.includes('NO acting organization'));
-        expect(warns).toHaveLength(1);
-        expect(warns[0]).toContain('bare_body, bare_fn');
-        expect(warns[0]).not.toContain('scoped_body');
-    });
-
-    it('[ADR-0153 D8] an undeclared pull job is NOT scheduled and is said once at error; the declared one is scheduled', async () => {
-        const h = harness();
-        const out = await h.schedule([PULL_JOB, { ...PULL_JOB, name: 'scoped_pull', organization: 'org_a' }]);
-
-        expect(out.pulls).toEqual(['scoped_pull']);
-        expect(out.missingOrganization).toEqual(['orders_pull_hourly']);
-        expect([...h.scheduled.keys()]).toEqual(['scoped_pull']);
-        const errors = h.said('error');
-        expect(errors).toHaveLength(1);
-        expect(errors[0]).toContain("'orders_pull_hourly'");
-        expect(h.said('warn')).toEqual([]);
     });
 });
 
@@ -517,8 +487,8 @@ describe('a pull of a job with no organization runs as the organization its writ
         await h.run('orders_pull_hourly');
         await h.run('orders_pull_hourly');
         expect(h.pulls).toEqual([
-            { mapping: 'orders_pull', context: { isSystem: true, tenantId: 'org_one' }, callerPackageId: APP_ID },
-            { mapping: 'orders_pull', context: { isSystem: true, tenantId: 'org_one' }, callerPackageId: APP_ID },
+            { mapping: 'orders_pull', context: { ...JOB_CONTEXT, tenantId: 'org_one' }, callerPackageId: APP_ID },
+            { mapping: 'orders_pull', context: { ...JOB_CONTEXT, tenantId: 'org_one' }, callerPackageId: APP_ID },
         ]);
         expect(systemWriteOrganization).toHaveBeenCalledTimes(2);
     });
@@ -529,7 +499,7 @@ describe('a pull of a job with no organization runs as the organization its writ
         await h.schedule([{ ...PULL_JOB, organization: 'org_a' }]);
 
         await h.run('orders_pull_hourly');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true, tenantId: 'org_a' }, callerPackageId: APP_ID }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { ...JOB_CONTEXT, tenantId: 'org_a' }, callerPackageId: APP_ID }]);
         expect(systemWriteOrganization).not.toHaveBeenCalled();
     });
 
@@ -544,7 +514,7 @@ describe('a pull of a job with no organization runs as the organization its writ
             await h.schedule([PULL_JOB]);
 
             expect(await h.run('orders_pull_hourly')).toEqual({ outcome: 'completed' });
-            expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true }, callerPackageId: APP_ID }]);
+            expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: APP_ID }]);
             expect(h.said('warn')).toEqual([]);
         });
     }
@@ -554,7 +524,7 @@ describe('a pull of a job with no organization runs as the organization its writ
         await h.schedule([PULL_JOB]);
 
         await h.run('orders_pull_hourly');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true }, callerPackageId: APP_ID }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: APP_ID }]);
     });
 
     it('a probe that throws is said once at warn, naming the job, and the run goes on with today\'s context', async () => {
@@ -563,7 +533,7 @@ describe('a pull of a job with no organization runs as the organization its writ
         await h.schedule([PULL_JOB]);
 
         expect(await h.run('orders_pull_hourly')).toEqual({ outcome: 'completed' });
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true }, callerPackageId: APP_ID }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: APP_ID }]);
         const warns = h.logger.warn.mock.calls.filter((c) => String(c[0]).includes("'orders_pull_hourly'"));
         expect(warns).toHaveLength(1);
         expect(warns[0][1]).toMatchObject({ job: 'orders_pull_hourly', mapping: 'orders_pull', error: 'connection reset' });
@@ -581,8 +551,8 @@ describe('a pull of a job with no organization runs as the organization its writ
 
         await h.run('plain_body');
         await h.run('plain_fn');
-        expect(h.writes.map((w) => w.context)).toEqual([{ isSystem: true }]);
-        expect(seen).toEqual([{ isSystem: true }]);
+        expect(h.writes.map((w) => w.context)).toEqual([JOB_CONTEXT]);
+        expect(seen).toEqual([JOB_CONTEXT]);
         expect(systemWriteOrganization).not.toHaveBeenCalled();
     });
 });
@@ -676,7 +646,7 @@ describe('a no-organization job pull on a real engine: the match lookup carries 
         await b.schedule([PULL_JOB]);
 
         await b.h.run('orders_pull_hourly');
-        expect(b.contexts).toEqual([{ isSystem: true, tenantId: 'org_one' }]);
+        expect(b.contexts).toEqual([{ ...JOB_CONTEXT, tenantId: 'org_one' }]);
         expect(b.lookups).toHaveLength(2);
         for (const [i, key] of (['E1', 'E2'] as const).entries()) {
             expect(b.lookups[i].sql).toMatch(/where `organization_id` = \? and `external_id` = \?/);
@@ -699,7 +669,7 @@ describe('a no-organization job pull on a real engine: the match lookup carries 
         await b.schedule([{ ...PULL_JOB, organization: 'org_one' }]);
 
         await b.h.run('orders_pull_hourly');
-        expect(b.contexts).toEqual([{ isSystem: true, tenantId: 'org_one' }]);
+        expect(b.contexts).toEqual([{ ...JOB_CONTEXT, tenantId: 'org_one' }]);
         expect(b.lookups[0].bindings.slice(0, 2)).toEqual(['org_one', 'E1']);
         expect(asked).not.toHaveBeenCalled();
     });
@@ -709,7 +679,7 @@ describe('a no-organization job pull on a real engine: the match lookup carries 
         await b.schedule([PULL_JOB]);
 
         await b.h.run('orders_pull_hourly');
-        expect(b.contexts).toEqual([{ isSystem: true }]);
+        expect(b.contexts).toEqual([JOB_CONTEXT]);
         expect(b.lookups[0].sql).not.toContain('organization_id');
         expect(b.summaries[0]).toMatchObject({ errors: 2, created: 0 });
         expect(JSON.stringify(b.summaries[0].results)).toContain('ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED');
@@ -733,7 +703,7 @@ describe('[#32071] a pull job names the package that declares it', () => {
         const h = harness();
         await h.schedule([PULL_JOB]);
         await h.run('orders_pull_hourly');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true }, callerPackageId: APP_ID }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT, callerPackageId: APP_ID }]);
     });
 
     it('several packages: each body\'s job its own body; a residual top-level job no package', async () => {
@@ -806,7 +776,7 @@ describe('[#32071] a pull job names the package that declares it', () => {
         );
         expect(out.pulls).toEqual(['residual_pull']);
         await h.run('residual_pull');
-        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: { isSystem: true } }]);
+        expect(h.pulls).toEqual([{ mapping: 'orders_pull', context: JOB_CONTEXT }]);
         expect(Object.keys(h.pulls[0] as object)).not.toContain('callerPackageId');
     });
 });
@@ -1001,8 +971,8 @@ describe('[#32355] a job name a package body declares and the residual carries i
         // `CronJobAdapter.trigger()` hands `trigger: 'manual'` and the binder forwards it; that adapter writes
         // no run row, so no `jobRunId` rides along.
         expect(pulls).toEqual([
-            { mapping: 'alpha_map', context: { isSystem: true }, callerPackageId: 'com.example.alpha', trigger: 'manual' },
-            { mapping: 'host_map', context: { isSystem: true }, callerPackageId: 'com.example.beta', trigger: 'manual' },
+            { mapping: 'alpha_map', context: JOB_CONTEXT, callerPackageId: 'com.example.alpha', trigger: 'manual' },
+            { mapping: 'host_map', context: JOB_CONTEXT, callerPackageId: 'com.example.beta', trigger: 'manual' },
         ]);
     });
 

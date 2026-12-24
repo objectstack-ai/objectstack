@@ -111,7 +111,9 @@
  * them). Nothing is computed here ({@link objectAccessReply}); a part that is
  * refused, not served or fails is named in `notRead`, never answered as no
  * access. The `object` type's read admission applies first, as on the item
- * read.
+ * read. The rows are named in the request's locale (`label`, the name Setup
+ * shows), and an object name no object carries is answered with the next step
+ * ({@link unregisteredObjectHint}).
  *
  * The rows are metadata, inside `metadata:write`. People and record facts are
  * not: `metadata:write` is a tool-surface grant, not a data grant, so on the
@@ -405,7 +407,11 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
             + 'permission set and per position, whether it allows read, create, edit, delete, export and transfer, '
             + 'and the record depth it declares (`readScope` / `writeScope`; `null` = the object\'s own default record '
             + 'visibility). A set row is what that set grants on its own, with the positions that grant it and how many '
-            + 'people it reaches; a position row is what a holder of that position alone gets. A set row with `baseline` '
+            + 'people it reaches; a position row is what a holder of that position alone gets. Each row\'s `label` is the '
+            + 'name Setup shows for it: name every set and position in your answer by its `label`, never by a name you '
+            + 'word yourself; `permissionSet`, `position`, `positions` and `grantedBy` are machine names, so look their '
+            + 'labels up in the rows. `registered: false` means no object is available under the name you passed, '
+            + 'and `hint` says how to find the right one. A set row with `baseline` '
             + '`member` is held by every member who is not external, and one with `external` by every external member, '
             + 'beside its positions and counts, '
             + 'which do not include that baseline. `platform_admin` may always '
@@ -1230,6 +1236,7 @@ export function createOpenAuthoringRegistry(opts: {
                             object,
                             ...(personId ? { userId: personId } : {}),
                             ...(recordId ? { recordId } : {}),
+                            ...(writer?.userTextLocales[0] ? { locale: writer.userTextLocales[0] } : {}),
                             peopleReads: surface !== 'mcp' || (opts.grantedScopes ?? []).includes(MCP_OAUTH_SCOPE_DATA_READ),
                         }, (message, meta) => (opts.logger ?? console).warn?.(`${logPrefix} describe_object_access: ${message}`, meta));
                         if (reply.whollyRefused) {
@@ -1433,6 +1440,8 @@ export async function objectAccessReply(
         object: string;
         userId?: string;
         recordId?: string;
+        /** The request's locale, which the rows' labels are served in; omitted, the labels as authored. */
+        locale?: string;
         /**
          * May people and record facts be told (a person's verdict, a record's,
          * holder counts)? `false` on an MCP token whose grant names no
@@ -1443,7 +1452,7 @@ export async function objectAccessReply(
     },
     warn: (message: string, meta: Record<string, unknown>) => void,
 ): Promise<{ whollyRefused: boolean; body: Record<string, unknown> & { notRead: ObjectAccessNotRead[] } }> {
-    const { object, userId, recordId } = args;
+    const { object, userId, recordId, locale } = args;
     const peopleReads = args.peopleReads !== false;
     const scopeWithheld = (part: string, what: string): ObjectAccessNotRead => ({
         part,
@@ -1485,7 +1494,7 @@ export async function objectAccessReply(
         });
     } else {
         try {
-            access = await security.describeObjectAccess(object, caller as never);
+            access = await security.describeObjectAccess(object, (locale ? { ...caller, locale } : caller) as never);
         } catch (error) {
             failed('access', error);
         }
@@ -1547,6 +1556,7 @@ export async function objectAccessReply(
         ...(access
             ? {
                 registered: access.registered,
+                ...(access.registered ? {} : { hint: unregisteredObjectHint(object) }),
                 organizationId: access.organizationId,
                 permissionSets: access.permissionSets,
                 positions: access.positions,
@@ -1556,6 +1566,20 @@ export async function objectAccessReply(
         notRead,
     };
     return { whollyRefused: !access && !person, body };
+}
+
+/**
+ * The next step beside `registered: false`. It names no object: a near match
+ * could be one the caller may not read, and the two lists it points at each
+ * apply their own read rules to the caller. Both are named because a host may offer
+ * this read without `list_metadata_items` (an in-app assistant's first turn),
+ * and a `metadata:write` token has no `list_objects`.
+ */
+function unregisteredObjectHint(object: string): string {
+    return `No object is available in this environment under the machine name \`${object}\`, so this answer does not say who may `
+        + 'access the object that was asked about. Look its machine name up in the object list (`list_objects`, or '
+        + '`list_metadata_items` with type `object`), matching the words the person used against the labels, then call '
+        + '`describe_object_access` again with that name. Do not say that the object does not exist before that list was read.';
 }
 
 /** One `explain` decision, as `describe_object_access` reports a person's verb. */

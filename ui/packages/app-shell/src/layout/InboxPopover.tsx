@@ -149,7 +149,7 @@ const TAB_PANEL_CLASS = 'm-0 flex min-h-0 flex-1 flex-col';
  * shown below `md`.
  */
 const MARK_READ_ICON_CLASS =
-  'shrink-0 self-center mr-2 inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-accent transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 max-md:h-11 max-md:w-11';
+  'shrink-0 self-center me-2 inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-accent transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 max-md:h-11 max-md:w-11';
 
 export interface InboxPopoverProps {
   notifications: InboxNotification[];
@@ -354,11 +354,10 @@ export function InboxPopover({
    * Which app hosts the three full-page drills below (objectui#4074,
    * objectui#11818).
    *
-   * `system/approvals` is mounted for every app, `sys_inbox_message` is the
-   * canonical full-page inbox (ADR-0030 L5) and `sys_activity` the full
-   * activity stream; the two objects are framework-owned. All three are
+   * `system/approvals` and the full-page inbox (`inbox`) are mounted for every
+   * app and `sys_activity`, the full activity stream, is framework-owned. All three are
    * app-INDEPENDENT — which is precisely why they render under whatever app the
-   * user can open. The two objects used to hardcode `/apps/setup/...`, and
+   * user can open. The inbox and activity drills used to hardcode `/apps/setup/...`, and
    * being app-independent argued for neither half of that: it sent every
    * business user without setup access to a page they cannot read, and
    * switched everyone else out of the app they were in without saying so.
@@ -418,9 +417,16 @@ export function InboxPopover({
 
   const goToAllNotifications = () => {
     setOpen(false);
-    // `?view=mine` selects the user-scoped "Notifications" view, matching the
-    // popover's own scope.
-    leaveTo(`/apps/${hostAppSegment}/sys_inbox_message?view=mine`);
+    // The full-page inbox, where the phone's Notifications tab leads too: the
+    // same topics as here, with the older ones beneath (objectstack#42846).
+    leaveTo(inboxPagePath(hostAppSegment));
+  };
+
+  // One message in the full-page inbox: named in the address, so it is shown
+  // there although opening it has just marked it read.
+  const openInInbox = (id: string) => {
+    setOpen(false);
+    leaveTo(inboxPagePath(hostAppSegment, 'notifications', id));
   };
 
   const goToAllActivity = () => {
@@ -456,11 +462,9 @@ export function InboxPopover({
   // `source`. The row is already spent by then, and stopping there left the
   // popover sitting open on it, having navigated nowhere (objectui#5190).
   // Home's action centre answers this by opening the full inbox
-  // (objectui#4074), and that is the ruled behaviour — so the bell reuses the
-  // drill it already has one screen up rather than writing a second answer to
-  // the same question. `goToAllNotifications` closes the popover and lands on
-  // the same `?view=mine` page the row came from, which is where a linkless
-  // notification can still be read in full.
+  // (objectui#4074), and that is the ruled behaviour — so the bell opens the
+  // page its 「View all」 opens, on this message (`openInInbox`), which is where
+  // a linkless notification can still be read in full.
   //
   // A followed link leaves the panel OPEN (objectstack#34589): the record
   // lands in the page beside it and the next notification is one click away.
@@ -472,7 +476,7 @@ export function InboxPopover({
       {
         markRead: onMarkRead,
         goTo: leaveTo,
-        openInbox: goToAllNotifications,
+        openInbox: () => openInInbox(n.id),
         beforeFollow: () => {
           if (isMobile) setOpen(false);
         },
@@ -504,7 +508,7 @@ export function InboxPopover({
     <button
       type="button"
       onClick={() => handleNotificationClick(n)}
-      className={`min-w-0 flex-1 text-left ${nested ? 'pl-9 pr-3 py-2' : 'px-3 py-2.5'} hover:bg-accent transition-colors duration-150`}
+      className={`min-w-0 flex-1 text-start ${nested ? 'ps-9 pe-3 py-2' : 'px-3 py-2.5'} hover:bg-accent transition-colors duration-150`}
     >
       <div className="flex items-start gap-2">
         <span
@@ -620,8 +624,8 @@ export function InboxPopover({
         data-testid="inbox-panel"
         className={PANEL_CLASS}
       >
-        {/* pr-12 keeps "Mark all read" clear of the panel's close button. */}
-        <div className="flex items-center justify-between gap-2 pl-3 pr-12 pt-3 pb-1 max-sm:pr-14">
+        {/* pe-12 keeps "Mark all read" clear of the panel's close button. */}
+        <div className="flex items-center justify-between gap-2 ps-3 pe-12 pt-3 pb-1 max-sm:pe-14">
           <SheetTitle className="text-sm font-medium">
             {t('sidebar.inbox', { defaultValue: 'Inbox' })}
           </SheetTitle>
@@ -681,7 +685,7 @@ export function InboxPopover({
               {unreadTopics > 0 && (
                 <span
                   key={`notif-${unreadTopics}`}
-                  className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
+                  className="ms-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
                 >
                   {unreadTopics > 9 ? '9+' : unreadTopics}
                 </span>
@@ -693,7 +697,7 @@ export function InboxPopover({
               {pendingApprovalsCount > 0 && (
                 <span
                   key={`appr-${pendingApprovalsCount}`}
-                  className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
+                  className="ms-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
                 >
                   {pendingApprovalsCount > 9 ? '9+' : pendingApprovalsCount}
                 </span>
@@ -723,7 +727,7 @@ export function InboxPopover({
               >
                 {t('notifications.filterUnread', { defaultValue: 'Unread' })}
                 {unreadTopics > 0 && (
-                  <span className="ml-1 text-xs opacity-70">{unreadTopics}</span>
+                  <span className="ms-1 text-xs opacity-70">{unreadTopics}</span>
                 )}
               </button>
               <button
@@ -786,7 +790,7 @@ export function InboxPopover({
                             type="button"
                             onClick={() => toggleGroup(group.key)}
                             aria-expanded={isExpanded}
-                            className="flex-1 min-w-0 text-left px-3 py-2.5 hover:bg-accent transition-colors duration-150"
+                            className="flex-1 min-w-0 text-start px-3 py-2.5 hover:bg-accent transition-colors duration-150"
                           >
                             <div className="flex items-start gap-2">
                               <span
@@ -818,7 +822,7 @@ export function InboxPopover({
                                 <div className="text-xs text-muted-foreground mt-1">
                                   {timeAgo(group.latestCreatedAt, displayLocale)}
                                   {group.unreadCount > 0 && (
-                                    <span className="ml-1">
+                                    <span className="ms-1 [unicode-bidi:isolate]">
                                       ·{' '}
                                       {t('notifications.groupUnread', {
                                         defaultValue: '{{count}} unread',
@@ -829,7 +833,7 @@ export function InboxPopover({
                                 </div>
                               </div>
                               <ChevronRight
-                                className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}
+                                className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${isExpanded ? 'rotate-90' : 'rtl:rotate-180'}`}
                                 aria-hidden
                               />
                             </div>
@@ -868,7 +872,7 @@ export function InboxPopover({
               );
             })()}
             </div>
-            {/* Footer link to the dedicated /sys_inbox_message list, pinned
+            {/* Footer link to the full-page inbox (`InboxPage`), pinned
                 under the scrolling rows. The panel only shows the 20
                 most-recent rows; users need a path to the full inbox for bulk
                 operations and older history. */}

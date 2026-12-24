@@ -149,14 +149,20 @@ function useAiQuotaCopy(
 }
 
 /**
- * objectstack#41633 — the notice under an answer whose turn the server ended
- * because the AI credit balance ran out (turn end reason `credit_exhausted`,
- * cloud#5048): the answer is the wrap-up the server wrote with what was left,
- * and the next message will be refused until credits are added. A fixed
- * sentence (the turn end carries none), and the one button the host's reading
- * of the balance calls for: `topUp` on a paid plan, `upgrade` on Free, none
- * when the host knows neither (a Developer Edition, a runtime with no control
- * plane, a balance not read yet) — never a guessed verb.
+ * objectstack#41633 — the next step under an answer whose turn the server ended
+ * on the AI allowance (turn end reason `credit_exhausted`, cloud#5048): one
+ * button, `topUp` on a paid plan, `upgrade` on Free, as the host reads the
+ * balance. With no next step known (a Developer Edition, a runtime with no
+ * control plane, a balance not read yet) it draws nothing — never a guessed verb.
+ *
+ * It says nothing itself (objectstack#44160). The server writes what happened
+ * into the answer right above, in the person's language: whether something is
+ * left, and the date it resets. The turn end carries none of that, so a fixed
+ * sentence here contradicts the answer whenever some allowance is left, or the
+ * environment counts a weekly allowance and not credits.
+ *
+ * So it is a plain row and not a warning box, and it has no `role="status"`:
+ * the answer's log announces the text, and a button needs only its own name.
  */
 export function CreditExhaustedTurnNotice({
   action,
@@ -169,41 +175,25 @@ export function CreditExhaustedTurnNotice({
   onUpgrade?: () => void;
 }) {
   const tt = useSafeTranslate();
-  const cta =
-    action && onUpgrade
-      ? (actionLabel ??
-        (action === 'topUp'
-          ? tt('chatbotQuota.buyCredits', 'Top up credits')
-          : tt('chatbotQuota.upgradePlan', 'Upgrade plan')))
-      : null;
+  if (!action || !onUpgrade) return null;
+  const label =
+    actionLabel ??
+    (action === 'topUp'
+      ? tt('chatbotQuota.buyCredits', 'Top up credits')
+      : tt('chatbotQuota.upgradePlan', 'Upgrade plan'));
   return (
-    <div className="border-t bg-background px-3 py-2 text-sm" role="status" data-testid="chat-credit-exhausted-turn">
-      <div className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground">
-        <div className="flex items-start gap-2">
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-          <div className="min-w-0 flex-1">
-            <div className="font-medium leading-snug">
-              {tt('chatbotQuota.limitTitle', 'AI credits used up')}
-            </div>
-            <div className="mt-0.5 break-words leading-snug">
-              {tt(
-                'chatbotQuota.turnCreditExhausted',
-                'The AI credits ran out during this answer, so it was cut short.',
-              )}
-            </div>
-          </div>
-          {cta ? (
-            <button
-              type="button"
-              onClick={onUpgrade}
-              data-testid="chat-credit-exhausted-cta"
-              className="inline-flex h-7 shrink-0 items-center rounded-md border border-warning/40 bg-background px-2 text-xs font-medium text-warning hover:bg-warning-subtle"
-            >
-              {cta}
-            </button>
-          ) : null}
-        </div>
-      </div>
+    <div
+      className="flex justify-end border-t bg-background px-3 py-2 text-sm"
+      data-testid="chat-credit-exhausted-turn"
+    >
+      <button
+        type="button"
+        onClick={onUpgrade}
+        data-testid="chat-credit-exhausted-cta"
+        className="inline-flex h-7 shrink-0 items-center rounded-md border border-warning/40 bg-background px-2 text-xs font-medium text-warning hover:bg-warning-subtle"
+      >
+        {label}
+      </button>
     </div>
   );
 }
@@ -290,7 +280,7 @@ export function ErrorBanner({
                 onClick={onReload}
                 className="inline-flex h-7 items-center rounded-md border border-destructive/30 bg-background px-2 text-xs font-medium text-destructive hover:bg-destructive/10"
               >
-                <RefreshCw className="mr-1 h-3 w-3" />
+                <RefreshCw className="me-1 h-3 w-3" />
                 {tt('chatbotError.retry', 'Retry')}
               </button>
             ) : null}

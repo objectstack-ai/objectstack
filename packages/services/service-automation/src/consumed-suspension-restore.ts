@@ -20,6 +20,7 @@
  */
 
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
+import type { SuspensionParkOutcome } from './suspension-park-if-absent.js';
 // The values below (`MAX_CONSUMED_SUSPENSIONS`, `MAX_RESTORE_CHAIN_HOPS`,
 // `buildRunTrigger`, `chainEntryOf`, `nestedChildRunId` and `waitOfPausedRun`) are read only
 // inside the function bodies, at call time, never while a module is
@@ -53,8 +54,8 @@ import type { EngineCollaborators } from './engine-collaborators.js';
  * suspension member (the journal, the guards, the store and the suspension
  * bodies) off `SuspensionModule` (#38905 item 5) or the module it hosts that
  * owns the member (#40550), the run log writer off
- * `RunModule` (#38905 item 4), and `getRun` and `logger` off
- * `AutomationEngine`. Each function takes the `Pick` of the members its own
+ * `RunModule` (#38905 item 4), `getRun` off `AutomationEngine`, and `logger` and
+ * `advancingRuns` off `EngineCollaborators`. Each function takes the `Pick` of the members its own
  * body reads, and its caller passes exactly those. Methods go as late-bound
  * closures, so a spy or test double set on the instance is still the one
  * called. A field its owner assigns only at its declaration or in its
@@ -76,8 +77,10 @@ export interface ConsumedSuspensionRestoreHost {
     readonly restoring: ConsumedSuspensionModule['restoring'];
     readonly refuseRestore: ConsumedSuspensionModule['refuseRestore'];
     readonly resuming: SuspensionModule['resuming'];
+    readonly advancingRuns: EngineCollaborators['advancingRuns'];
     readonly getRun: AutomationEngine['getRun'];
     readonly persistSuspendedRun: SuspendedRunsModule['persistSuspendedRun'];
+    readonly parkSuspendedRunIfAbsent: SuspendedRunsModule['parkSuspendedRunIfAbsent'];
     readonly recordLog: RunModule['recordLog'];
 }
 
@@ -295,9 +298,14 @@ export function journalConsumedSuspension(
     return consumed;
 }
 
-/** The body of `ConsumedSuspensionModule#restoreOneConsumedSuspension`, moved unedited; that method's docblock is its contract. */
+/**
+ * The body of `ConsumedSuspensionModule#restoreOneConsumedSuspension`; that method's docblock is its contract. The
+ * re-arm is parked only-if-absent where the store can say so (./suspension-park-if-absent.ts), which is what makes
+ * one restore of a run win across processes. A resume in ANOTHER process is seen by its mark in the cluster KV
+ * (./advancing-run-registry.ts), where the host shares one.
+ */
 export async function restoreOneConsumedSuspension(
-    this: Pick<ConsumedSuspensionRestoreHost, 'restoring' | 'refuseRestore' | 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'consumedSuspensions' | 'getRun' | 'persistSuspendedRun' | 'recordLog'>,
+    this: Pick<ConsumedSuspensionRestoreHost, 'restoring' | 'refuseRestore' | 'resuming' | 'advancingRuns' | 'loadSuspendedRunStrict' | 'logger' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'consumedSuspensions' | 'getRun' | 'persistSuspendedRun' | 'parkSuspendedRunIfAbsent' | 'recordLog'>,
     runId: string,
     options?: { requestedBy?: string; reason?: string },
     chainRestoreOf?: string,
@@ -355,6 +363,42 @@ export async function restoreOneConsumedSuspension(
                 runId,
                 'RUN_SUSPENDED',
                 `Run '${runId}' is suspended at node '${live.nodeId}' and already resumable — nothing to restore`,
+            );
+        }
+
+        // The `resuming` guard above, for a resume in ANOTHER process: it
+        // keeps a mark for the run in the cluster KV while it runs. Without
+        // this read, a run that stranded once and is being resumed again reads
+        // exactly like a stranded one: no pause, and the earlier strand's
+        // failed row still holding a consumed one.
+        //
+        // Between the two store reads, and the order carries it. After "no
+        // pause", because a resume writes its mark once it has taken the pause.
+        // Before the history row, because a mark already withdrawn means that
+        // resume is over, and the row read next is what says how it ended.
+        //
+        // ⚠️ Two things it cannot see. For the length of the resume's one KV
+        // write the pause is gone and the mark is not there yet, and a restore
+        // landing in it still re-arms the run. And where no KV is shared there
+        // is no mark, so this answers nothing and the verb is as it was.
+        let resumedElsewhere: boolean;
+        try {
+            resumedElsewhere = (await this.advancingRuns.readShared(runId, true)) !== undefined;
+        } catch {
+            // `readShared` logged the failure with its cause.
+            return this.refuseRestore(
+                runId,
+                'STORE_UNAVAILABLE',
+                `The shared mark of runs being resumed is unreachable for run '${runId}' — whether another process ` +
+                    `is resuming it right now is unknown. Nothing was written; re-issue the restore once the cluster ` +
+                    `KV is available`,
+            );
+        }
+        if (resumedElsewhere) {
+            return this.refuseRestore(
+                runId,
+                'RESUME_IN_PROGRESS',
+                `Run '${runId}' is being resumed right now by another process — its outcome is not decided yet`,
             );
         }
 
@@ -445,8 +489,42 @@ export async function restoreOneConsumedSuspension(
         }
 
         // Claim, then re-arm. No await between the claim and the write.
+        const journalled = this.consumedSuspensions.get(runId);
         this.consumedSuspensions.delete(runId);
-        await this.persistSuspendedRun(consumed.run);
+        // The claims above are this engine's. A restore of the same run in
+        // ANOTHER process passed its own `restoring` and read the same "not
+        // parked", so the store decides at the write: the pause is parked only
+        // if no pause is stored for the run yet. The loser writes nothing and
+        // says so. A store that cannot ask that question re-arms through the
+        // plain upsert, as before. A park that lands seats the run in this
+        // engine as the plain write does (`parkSuspendedRunIfAbsent`).
+        let outcome: SuspensionParkOutcome | undefined;
+        try {
+            outcome = await this.parkSuspendedRunIfAbsent(consumed.run);
+        } catch (err) {
+            // The write below is the one a restore always made; it reports
+            // its own failure (a pause kept in memory only, at `error`).
+            // What this call loses is only the exclusion, so it says that.
+            this.logger.warn(
+                `[automation] restoreConsumedSuspension('${runId}') could not park the suspension only-if-absent, ` +
+                    `so it re-arms through the plain write instead — a restore of this run racing this one in ` +
+                    `another process is not excluded by this call. The store failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+        }
+        if (outcome === 'present') {
+            // Changes nothing: the journal entry taken above goes back.
+            if (journalled !== undefined && !this.consumedSuspensions.has(runId)) {
+                this.consumedSuspensions.set(runId, journalled);
+            }
+            return this.refuseRestore(
+                runId,
+                'RUN_SUSPENDED',
+                `Run '${runId}' was put back on its suspension by another restore while this one ran — it is ` +
+                    `already resumable, and this restore wrote nothing`,
+            );
+        }
+        if (outcome !== 'parked') await this.persistSuspendedRun(consumed.run);
 
         // The run IS paused again, so the run log has to say so — otherwise
         // the repair is invisible on every surface that reads it and the

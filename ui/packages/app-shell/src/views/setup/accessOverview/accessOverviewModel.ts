@@ -20,6 +20,7 @@ import {
   type ObjectDefaultVisibilityUnavailability,
 } from '@objectstack/spec/data';
 import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import type { AccessWordKey } from '../accessVocabularyWords.js';
 import type { AccessOverviewCopyKey } from './accessOverviewCopy.js';
 
 /** The server's answer, as the client types it. */
@@ -67,17 +68,17 @@ export function isSystemObject(name: string): boolean {
   return name.startsWith('sys_');
 }
 
-/** The copy key that says an object's declared record-sharing default. */
-export function sharingCopyKey(sharingModel: string): AccessOverviewCopyKey {
+/** The key that says an object's record-sharing default: the served access word, or the page's own for a detail. */
+export function sharingCopyKey(sharingModel: string): AccessOverviewCopyKey | AccessWordKey {
   switch (sharingModel) {
     case 'public_read':
-      return 'owd.public_read';
+      return 'value.public_read';
     case 'public_read_write':
-      return 'owd.public_read_write';
+      return 'value.public_read_write';
     case 'controlled_by_parent':
       return 'owd.controlled_by_parent';
     default:
-      return 'owd.private';
+      return 'value.private';
   }
 }
 
@@ -152,6 +153,29 @@ export function visibleRows(
     shown: kept.filter((r) => !r.system || isShownSystemRow(r)),
     folded: kept.filter((r) => r.system && !isShownSystemRow(r)),
   };
+}
+
+/**
+ * What tells an object apart from the others under its label (objectstack#44018):
+ * its app's name, or its API name when the app has two objects under one label
+ * or has no name. An object whose label is its own is not in the map.
+ */
+export function sharedLabelSources(
+  rows: readonly AccessOverviewRow[],
+  appName: (row: AccessOverviewRow) => string,
+): Map<string, string> {
+  const byLabel = new Map<string, AccessOverviewRow[]>();
+  for (const row of rows) byLabel.set(row.label, [...(byLabel.get(row.label) ?? []), row]);
+  const out = new Map<string, string>();
+  for (const same of byLabel.values()) {
+    if (same.length < 2) continue;
+    for (const row of same) {
+      const app = appName(row);
+      const alone = app !== '' && same.every((other) => other === row || appName(other) !== app);
+      out.set(row.object, alone ? app : row.object);
+    }
+  }
+  return out;
 }
 
 /** The explain picker's groups, in the order it draws them. */

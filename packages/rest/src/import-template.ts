@@ -66,10 +66,16 @@ import {
   IMPORT_BOOLEAN_FALSE_TOKENS,
   IMPORT_BOOLEAN_TRUE_TOKENS,
   IMPORT_REFERENCE_TYPES,
+  IMPORT_REQUIRED_HEADER_MARK,
   MULTI_OPTION_TYPES,
   NUMERIC_VALUE_TYPES,
   SINGLE_OPTION_TYPES,
+  STANDARD_UNITS,
+  UNIT_DIMENSIONS,
+  UNIT_DIMENSION_BASE_CODES,
   isMultiValueField,
+  standardUnitName,
+  type UnitDimension,
 } from '@objectstack/spec/data';
 import type { ISecurityService, SecurityContext } from '@objectstack/spec/contracts';
 // From core, where they live, not through `./export-format.js`'s re-export:
@@ -92,6 +98,11 @@ export interface TemplateFieldDef {
   multiple?: unknown;
   min?: unknown;
   max?: unknown;
+  /** `iso_4217_currency` marks a currency code column. */
+  valueDomain?: unknown;
+  /** Read for the code field an amount or a quantity points at. See {@link templateCodeColumns}. */
+  currencyConfig?: unknown;
+  unitConfig?: unknown;
 }
 
 /** One exclusion of the template's column rule. */
@@ -284,6 +295,71 @@ export function isTemplateRequired(def: TemplateFieldDef | undefined): boolean {
   return isEmptyForRequired(def, templateInsertDefault(def));
 }
 
+// ── the code columns: units and currencies ──────────────────────────
+
+/** What a text column holding a unit code or a currency code accepts. */
+export interface TemplateCodeColumn {
+  readonly kind: 'unit' | 'currency';
+  /** The one dimension a unit code must be of, when the object declares one. */
+  readonly dimension?: UnitDimension;
+  /** The quantity or amount fields whose code this column holds. */
+  readonly valueFields: readonly string[];
+}
+
+const isUnitDimension = (value: unknown): value is UnitDimension =>
+  (UNIT_DIMENSIONS as readonly unknown[]).includes(value);
+
+/**
+ * The columns that hold a code, by field name: a unit code (a `text` field
+ * declaring `unitMode: 'code'`, or the one a `record`-mode quantity's
+ * `unitField` names) and a currency code (a `text` field declaring
+ * `valueDomain: 'iso_4217_currency'`).
+ *
+ * The unit half mirrors `unitCodeSources` of `@objectstack/objectql`, which is
+ * only a devDependency here, so `import-template-route.test.ts` holds it to
+ * the engine: it imports a filled template through the real import door.
+ */
+export function templateCodeColumns(schema: unknown): Map<string, TemplateCodeColumn> {
+  const defs = templateFieldDefs(schema);
+  const units = new Map<string, { dimension?: UnitDimension; valueFields: string[] }>();
+  const amounts = new Map<string, string[]>();
+  for (const [name, def] of defs) {
+    const unit = (def.unitConfig ?? {}) as { unitMode?: unknown; unitField?: unknown; unitDimension?: unknown };
+    const quantity = def.type === 'number' && unit.unitMode === 'record' && typeof unit.unitField === 'string';
+    if (quantity || (def.type === 'text' && unit.unitMode === 'code')) {
+      const codeField = quantity ? String(unit.unitField) : name;
+      const held = units.get(codeField) ?? { valueFields: [] };
+      if (quantity) held.valueFields.push(name);
+      // The first declared dimension wins, as in the engine.
+      if (held.dimension === undefined && isUnitDimension(unit.unitDimension)) held.dimension = unit.unitDimension;
+      units.set(codeField, held);
+    }
+    const currency = (def.currencyConfig ?? {}) as { currencyMode?: unknown; currencyField?: unknown };
+    if (def.type === 'currency' && currency.currencyMode === 'record' && typeof currency.currencyField === 'string') {
+      amounts.set(currency.currencyField, [...(amounts.get(currency.currencyField) ?? []), name]);
+    }
+  }
+  const out = new Map<string, TemplateCodeColumn>();
+  for (const [name, def] of defs) {
+    if (def.type !== 'text') continue;
+    const unit = units.get(name);
+    if (unit) out.set(name, { kind: 'unit', ...unit });
+    else if (def.valueDomain === 'iso_4217_currency') out.set(name, { kind: 'currency', valueFields: amounts.get(name) ?? [] });
+  }
+  return out;
+}
+
+/** The unit code the template shows for a dimension: its base unit, a box for `package`, a piece when none is declared. */
+export function templateUnitExample(dimension: UnitDimension | undefined): string {
+  if (dimension === undefined) return UNIT_DIMENSION_BASE_CODES.count;
+  return dimension === 'package' ? 'XBX' : UNIT_DIMENSION_BASE_CODES[dimension];
+}
+
+/** Every standard unit code of one dimension, in the standard table's order. */
+export function templateUnitCodes(dimension: UnitDimension): string[] {
+  return Object.keys(STANDARD_UNITS).filter((code) => STANDARD_UNITS[code].dimension === dimension);
+}
+
 // ── request reading ─────────────────────────────────────────────────
 
 /**
@@ -372,6 +448,22 @@ export const TEMPLATE_READER_CLAIMS = Object.freeze({
   time: {
     accepted: [['09:30', '09:30:00'], ['09:30:00', '09:30:00']] as ReadonlyArray<readonly [string, string]>,
   },
+  /** Currency codes the write door takes, and spellings it refuses. The first is the example value. */
+  currency: {
+    accepted: ['USD', 'EUR', 'CNY'] as readonly string[],
+    refused: ['usd', '$', 'US dollar'] as readonly string[],
+  },
+  /**
+   * An address has no one-cell form: its value is an object. Each entry is a
+   * part a saved import mapping can write (`mailing_address.street`), with an
+   * example cell.
+   */
+  address: {
+    parts: [
+      ['street', '1 Main Street'], ['city', 'Springfield'], ['state', 'IL'],
+      ['postalCode', '62701'], ['country', 'United States'],
+    ] as ReadonlyArray<readonly [string, string]>,
+  },
   /** The separators a multi-value cell is split on, as the sheet names them. */
   multiSeparators: ['、', ',', ';'] as readonly string[],
 });
@@ -406,6 +498,16 @@ export interface TemplateText {
   time: string;
   reference: (target: string) => string;
   multiReference: (target: string) => string;
+  /**
+   * `example` is a unit code and `name` its unit's, absent for a reader whose
+   * import takes codes only; `dimension` and its `codes` are given for a column
+   * bound to one dimension.
+   */
+  unit: (example: string, name: string | undefined, bound?: { dimension: UnitDimension; codes: readonly string[] }) => string;
+  currencyCode: string;
+  /** Follows `unit` / `currencyCode` when a value column needs the code beside it. */
+  codeNeededBy: (labels: readonly string[]) => string;
+  address: (field: string) => string;
   file: string;
   multiFile: string;
   unknownField: string;
@@ -415,6 +517,13 @@ const C = TEMPLATE_READER_CLAIMS;
 const SEPARATORS_EN = `${C.multiSeparators.join(' ')} or a line break`;
 const SEPARATORS_ZH = `${C.multiSeparators.join(' ')} 或换行`;
 const THOUSANDS = C.number.thousands.map(([s]) => s);
+
+const addressTargets = (field: string, open: string, close: string, joiner: string): string =>
+  C.address.parts.map(([part, cell]) => `${field}.${part}${open}${cell}${close}`).join(joiner);
+
+const UNIT_DIMENSION_WORDS_ZH: Readonly<Record<UnitDimension, string>> = Object.freeze({
+  mass: '质量', length: '长度', area: '面积', volume: '体积', time: '时间', count: '计数', package: '包装',
+});
 
 const EN: TemplateText = {
   templateSheet: 'Template',
@@ -460,6 +569,18 @@ const EN: TemplateText = {
     + 'as ambiguous (reference_ambiguous).',
   multiReference: (target) => `One or more ${target} record names or ids, separated by ${SEPARATORS_EN}. A value that `
     + 'matches more than one record is refused as ambiguous (reference_ambiguous).',
+  unit: (example, name, bound) => (name === undefined
+    ? `A unit code in capital letters, not the unit's name: ${example} (${standardUnitName(example)}), for example.`
+    : `A unit: its code in capital letters, or its name or symbol. For example, ${example} or ${name}. `
+      + 'A name that fits more than one unit is refused: write the code.')
+    + (bound ? ` Only units of ${bound.dimension} are accepted; the standard codes are ${bound.codes.join(', ')}.` : '')
+    + ` The codes ${name === undefined ? '' : 'and names '}of your organization's own units are in Setup, under Units of Measure.`,
+  currencyCode: `An ISO 4217 currency code, three capital letters: ${C.currency.accepted.join(', ')}, for example. `
+    + `Any other spelling is refused (${C.currency.refused.join(', ')}).`,
+  codeNeededBy: (labels) => ` Fill it on every row that fills ${labels.join(' or ')}: without it the row is refused.`,
+  address: (field) => 'One cell cannot hold an address, so leave this column blank. An address is imported in parts, one '
+    + 'column for each part, through a saved import mapping whose targets are the parts: '
+    + `${addressTargets(field, ' (for example ', ')', ', ')}.`,
   file: 'A file id or URL.',
   multiFile: `One or more file ids or URLs, separated by ${SEPARATORS_EN}.`,
   unknownField: 'Not a field of this object.',
@@ -505,6 +626,17 @@ const ZH: TemplateText = {
   reference: (target) => `填「${target}」记录的名称,或其 ID。匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。`,
   multiReference: (target) => `填一个或多个「${target}」记录的名称或 ID,用 ${SEPARATORS_ZH} 分隔。`
     + '匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。',
+  unit: (example, name, bound) => (name === undefined
+    ? `计量单位代码,用大写字母填写,不要填单位名称。例如 ${example}。`
+    : `计量单位:填写大写的单位代码,也可以填单位名称或符号。例如 ${example} 或 ${name}。`
+      + '名称对应多个单位时该行会被拒绝,请改填代码。')
+    + (bound ? `只接受「${UNIT_DIMENSION_WORDS_ZH[bound.dimension]}」类的单位,标准代码有 ${bound.codes.join('、')}。` : '')
+    + `本组织自定义单位的代码${name === undefined ? '' : '和名称'},请在「系统设置」的「计量单位」中查看。`,
+  currencyCode: `ISO 4217 货币代码,三个大写字母,例如 ${C.currency.accepted.join('、')}。`
+    + `其他写法都会被拒绝(${C.currency.refused.join('、')})。`,
+  codeNeededBy: (labels) => `填写了${labels.map((l) => `「${l}」`).join('或')}的行必须同时填写此列,否则该行会被拒绝。`,
+  address: (field) => '一个单元格放不下地址,此列请留空。地址按组成部分导入,每个部分一列,通过已保存的导入映射写入,'
+    + `映射的目标为:${addressTargets(field, '(例如 ', ')', '、')}。`,
   file: '文件 ID 或 URL。',
   multiFile: `一个或多个文件 ID 或 URL,用 ${SEPARATORS_ZH} 分隔。`,
   unknownField: '不是该对象的字段。',
@@ -538,6 +670,11 @@ export interface DescribeTemplateOptions {
   locale?: string;
   /** The display label of each referenced object, by object name. */
   referenceLabels?: ReadonlyMap<string, string>;
+  /**
+   * A standard unit's name in the language the caller's import reads names in.
+   * Absent when that import reads no names: the column then asks for a code.
+   */
+  unitName?: (code: string) => string | undefined;
 }
 
 function optionLabels(meta: ExportFieldMeta | undefined): string[] {
@@ -584,6 +721,12 @@ export function describeTemplateColumns(
   const text = templateText(opts.locale);
   const defs = templateFieldDefs(schema);
   const metaMap = buildFieldMetaMap(schema);
+  const codeColumns = templateCodeColumns(schema);
+  // Only a column of this template is named: a value field the caller may not write stays unnamed.
+  const neededBy = (def: TemplateFieldDef, code: TemplateCodeColumn): string => {
+    const labels = code.valueFields.filter((f) => fields.includes(f)).map((f) => metaMap.get(f)?.label?.trim() || f);
+    return labels.length > 0 && isEmptyForRequired(def, templateInsertDefault(def)) ? text.codeNeededBy(labels) : '';
+  };
   const trueTokens = [...IMPORT_BOOLEAN_TRUE_TOKENS].join(' ');
   const falseTokens = [...IMPORT_BOOLEAN_FALSE_TOKENS].join(' ');
 
@@ -595,7 +738,7 @@ export function describeTemplateColumns(
     const label = meta?.label?.trim() || field;
     const column: TemplateColumn = {
       field,
-      header: required ? `${label} *` : label,
+      header: required ? `${label}${IMPORT_REQUIRED_HEADER_MARK}` : label,
       type,
       required,
       howToFill: text.text,
@@ -607,8 +750,21 @@ export function describeTemplateColumns(
       return column;
     }
     const multi = isMultiValueField({ type, multiple: meta.multiple });
+    const code = codeColumns.get(field);
 
-    if (NUMERIC_VALUE_TYPES.has(type)) {
+    if (code?.kind === 'unit') {
+      column.example = templateUnitExample(code.dimension);
+      column.howToFill = text.unit(
+        column.example,
+        opts.unitName?.(column.example),
+        code.dimension && { dimension: code.dimension, codes: templateUnitCodes(code.dimension) },
+      ) + neededBy(def, code);
+    } else if (code?.kind === 'currency') {
+      column.example = C.currency.accepted[0];
+      column.howToFill = text.currencyCode + neededBy(def, code);
+    } else if (type === 'address') {
+      column.howToFill = text.address(field);
+    } else if (NUMERIC_VALUE_TYPES.has(type)) {
       const hasRange = typeof def.min === 'number' || typeof def.max === 'number';
       column.howToFill = text.number + (hasRange
         ? text.range(typeof def.min === 'number' ? def.min : undefined, typeof def.max === 'number' ? def.max : undefined)

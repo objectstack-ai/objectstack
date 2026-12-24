@@ -56,7 +56,7 @@ import {
 } from 'lucide-react';
 import { TOOLBAR_TEXT_TRIGGER } from '../listToolbarRow';
 import { ViewSwitcherFaceContext } from '../ViewSwitcher';
-import { FieldList, type FieldListItem } from '../conditions/FieldList';
+import { FieldList, type FieldListItem, type RelatedFieldGroup } from '../conditions/FieldList';
 
 /**
  * A bar or panel control's touch size below `sm`: 44 px on both sides (WCAG
@@ -106,6 +106,11 @@ export interface ViewSettingsField {
    */
   type?: string;
   multiple?: boolean;
+  /**
+   * `false` when a row cannot be coloured by the field: a column of the related
+   * record, whose value does not stand on the row. Absent means it can.
+   */
+  colorable?: boolean;
 }
 
 /**
@@ -317,6 +322,14 @@ export interface ViewSettingsPopoverProps {
    */
   addableFields?: ViewSettingsField[];
   onAddField?: (name: string) => void;
+  /**
+   * The fields of related records the reader may add, by lookup: the lookup's
+   * row on the Fields level opens to them, and `onAddField` gets the column
+   * (`account.industry`). The host reads them once `onFieldsOpen` says the level
+   * is open, so a list whose menu stays closed asks for no other object.
+   */
+  relatedFields?: readonly RelatedFieldGroup[];
+  onFieldsOpen?: () => void;
 
   /**
    * How many of the settings above differ from the view's own. Drawn as the
@@ -378,7 +391,7 @@ function MenuRow({
       )}
     >
       <span className="shrink-0 text-foreground">{label}</span>
-      <span className="ml-auto flex min-w-0 items-center gap-1 text-muted-foreground" data-testid={`${testId}-value`}>
+      <span className="ms-auto flex min-w-0 items-center gap-1 text-muted-foreground" data-testid={`${testId}-value`}>
         {value != null && <span className="min-w-0 truncate">{value}</span>}
         <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       </span>
@@ -418,7 +431,7 @@ function SubPage({
           <ChevronLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">{title}</span>
         </button>
-        {action && <div className="ml-auto pr-1">{action}</div>}
+        {action && <div className="ms-auto pe-1">{action}</div>}
       </div>
       {children}
     </div>
@@ -580,6 +593,8 @@ function FieldsPage({
   fieldOrder,
   onFieldOrderChange,
   fieldType,
+  relatedFields,
+  onOpen,
 }: {
   allFields: readonly ViewSettingsField[];
   hiddenFields: Set<string>;
@@ -589,7 +604,12 @@ function FieldsPage({
   fieldOrder?: readonly string[];
   onFieldOrderChange?: (order: string[]) => void;
   fieldType?: (name: string) => string | undefined;
+  relatedFields?: readonly RelatedFieldGroup[];
+  onOpen?: () => void;
 }) {
+  // Once per opening of the level: what the host does with it is its own.
+  const announceOpen = React.useRef(onOpen);
+  React.useEffect(() => announceOpen.current?.(), []);
   const addable = onAddField ? addableFields ?? [] : [];
   const columns = new Set(allFields.map((f) => f.name));
   const items: FieldListItem[] = [
@@ -607,6 +627,7 @@ function FieldsPage({
       onShow={(name) => updateHiddenFields(new Set([...hiddenFields].filter((n) => n !== name)))}
       addable={addable.map((f) => f.name)}
       onAdd={onAddField}
+      relatedFields={relatedFields}
       testId="options-fields"
       className="w-full"
     />
@@ -645,6 +666,8 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     updateHiddenFields,
     addableFields,
     onAddField,
+    relatedFields,
+    onFieldsOpen,
     changedCount = 0,
     onReset,
     resetDisabled,
@@ -740,7 +763,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     >
       <span className="shrink-0 text-foreground">{label}</span>
       <Switch
-        className="ml-auto h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4"
+        className="ms-auto h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4 rtl:[&>span[data-state=checked]]:-translate-x-4"
         checked={toggle.value}
         onCheckedChange={(next) => toggle.onChange(next === true)}
         aria-label={label}
@@ -931,7 +954,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
             )}
           >
             <span className="shrink-0">{titles.rowHeight}</span>
-            <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
+            <span className="ms-auto flex items-center gap-1.5 text-muted-foreground">
               <DensityIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {rowHeightLabel(t, density.mode)}
             </span>
@@ -1091,6 +1114,8 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
           fieldOrder={fieldOrder}
           fieldType={fieldType}
           onFieldOrderChange={onFieldOrderChange}
+          relatedFields={relatedFields}
+          onOpen={onFieldsOpen}
         />
       </SubPage>
     );
@@ -1139,7 +1164,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
             value={rowColorConfig?.field || ''}
             options={[
               { value: '', label: none },
-              ...allFields.map((field) => ({ value: field.name, label: field.label || field.name })),
+              ...allFields.filter((field) => field.colorable !== false).map((field) => ({ value: field.name, label: field.label || field.name })),
             ]}
             onPick={(field) => {
               if (!field) {
@@ -1200,7 +1225,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
               }}
               data-testid="display-save-button"
             >
-              <Save className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              <Save className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
               {t('common.save', { defaultValue: 'Save' })}
             </Button>
           )}
@@ -1213,7 +1238,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
               onClick={onReset}
               data-testid="display-reset-button"
             >
-              <Undo2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              <Undo2 className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />
               {t('list.optionsMenu.restoreDefaults', { defaultValue: 'Restore defaults' })}
             </Button>
           )}
@@ -1235,8 +1260,8 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
                   data-testid={`display-export-${format}`}
                 >
                   {exportBusy
-                    ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    : <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />}
+                    ? <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    : <Download className="me-1.5 h-3.5 w-3.5" aria-hidden="true" />}
                   {t('list.exportAs', { format: format.toUpperCase(), defaultValue: `Export as ${format.toUpperCase()}` })}
                 </Button>
               ))}

@@ -397,7 +397,10 @@
  * this script only surfaces the list, it judges nothing.
  *
  * The pre-merge line of defense is DISCIPLINE, not machinery: agent seats
- * never flip ready, never enqueue, never arm auto-merge on a governed PR
+ * never enqueue and never arm auto-merge on a governed PR before its tier's
+ * record, and a seat flips a Tier H one ready only once ACCEPT and a same-head
+ * contract review PASS are on record, so that the two suites a draft does not
+ * run (`Test Core`, `Test UI`) run on it
  * (AGENTS.md Prime Directive #14; pm-dispatch SKILL.md ACCEPT fork). The
  * per-PR check that used to sit beside that discipline — `ADR maintainer
  * approval`, `.github/workflows/adr-merge-approval.yml` +
@@ -546,10 +549,11 @@
  * are Tier H as before.
  *
  * The two readers that decide no landing chain the split too, on the same
- * reading: the relay's review-request plan (`governedReviewPlan`,
- * `fleet-write/execute.mjs`) requests the approvers for a `.claude/**` pull
+ * reading: the hand-off door (`label-write.mjs --handoff`, which takes this
+ * tool's `--pr` reading) requests the approvers for a `.claude/**` pull
  * the split reads Tier H, and the half-states patrol's landing row H43 lists
- * it. The record conjunct holds only where the queue's record leg would
+ * it. (The relay's own review-request plan chained it too, until `pr_ready`
+ * stopped requesting anybody.) The record conjunct holds only where the queue's record leg would
  * clear the same comment — it stands at its face's tier and reads a clean
  * PASS (`recordLeg`, `ruleChangeRecordReasons`) — so no reader prints Tier S
  * over a record the queue refuses.
@@ -586,9 +590,10 @@
  * `ui-skills-catalog` rows KEEP `tier: H` — every path-only reader (`--test`,
  * `--branch`, the prose gate) answers exactly as before, while the CODEOWNERS
  * mirror reads the arm and keeps both rows out of the file (ruling record
- * 6891850019) — and carry `lowRisk`, scoped to objectstack. The relay's review plan is not
- * path-only from #33540: `governedReviewPlan` (`scripts/pm/fleet-write/execute.mjs`)
- * reads the arm with its readers. A READING of the pull request
+ * 6891850019) — and carry `lowRisk`, scoped to objectstack. No reader that asks a person is
+ * path-only: the hand-off door (`label-write.mjs --handoff`) takes this tool's `--pr` reading, arm
+ * included (the relay's own review plan read the arm from #33540 until `pr_ready` stopped requesting
+ * anybody). A READING of the pull request
  * (`lowRiskArmVerdict`: every changed path, the body, the label names, the
  * timeline, the fork predicate and the changesets read at the head) moves them
  * to Tier S only when ALL hold:
@@ -1916,6 +1921,7 @@ export const WORKFLOW_TIER_H_FILES = Object.freeze([
   Object.freeze({ path: '.github/workflows/governed-surface-guard.yml', why: 'runs the merge-queue guard that enforces this register (an edit can stop the guard reading anything)' }),
   Object.freeze({ path: '.github/workflows/publish-starter-staging.yml', why: 'publishes the first-party starter to the staging cloud marketplace (a platform-admin key, `auto_approve`)' }),
   Object.freeze({ path: '.github/workflows/publish-starter-production.yml', why: 'publishes the first-party starter to the production cloud marketplace (a platform-admin key, `auto_approve`)' }),
+  Object.freeze({ path: '.github/workflows/fleet-write-service-deploy.yml', why: 'deploys the service that records the fleet write requests (`wrangler deploy`, the Cloudflare token)' }),
 ]);
 
 /** The patterns an ADDED line may not carry without Tier H (biased cases: each can turn a check off or skip a gate). */
@@ -3895,7 +3901,11 @@ export function renderTestVerdict(verdict) {
   return (
     `${head}\n` +
     `  ⛔  GOVERNED — a human merge is the review record for this PR (#9495 regime).\n` +
-    `      No seat flips it ready, enqueues it, or arms auto-merge (AGENTS.md Prime Directive #14).\n` +
+    `      No seat enqueues it or arms auto-merge. Where \`Test Core\` and \`Test UI\` are carried (\`HANDOFF_SUITES_REPOS\`\n` +
+    `      in \`handoff-suites.mjs\`; today objectstack-ai/objectstack alone) its seat flips it ready only once ACCEPT and a\n` +
+    `      same-head contract review PASS are on record, so that both run — a draft runs neither. In any other\n` +
+    `      repository no seat flips it before the authorized approval: the pull waits as a draft (AGENTS.md Prime\n` +
+    `      Directive #14).\n` +
     `      One hit governs the whole PR — 「混合 diff 一条命中即整 PR 分叉」; proportion is not a question.\n` +
     `      ⚖️ landing tier: H(人合) — ${GOVERNED_TIERS[GOVERNED_TIER_H].landing}.\n` +
     `${lines.join('\n')}${clear}\n` +
@@ -3938,9 +3948,12 @@ export function renderSizeLines(size) {
   return (
     `  ⛔  HUMAN MERGE OR AUTHORIZED APPROVAL — ${reading} > ${t}: over the human-merge line (maintainer ruling 2026-09-18;\n` +
     `      generated files INCLUDED — no exemption for regen artefacts, docs builds or reverts). The same terminal\n` +
-    `      as a Tier H governed diff: no seat flips it ready, enqueues it, or arms auto-merge until an account in\n` +
+    `      as a Tier H governed diff: no seat enqueues it or arms auto-merge until an account in\n` +
     `      GOVERNED_APPROVERS has APPROVED it, on ANY commit (${SIZE_LIFT_RULING}) — then the OWNING seat lands it\n` +
-    `      through the queue; the maintainer's own merge is the other landing. ACCEPT on the card,\n` +
+    `      through the queue; the maintainer's own merge is the other landing. Its seat flips it ready earlier only as a\n` +
+    `      Tier H diff's does: where \`Test Core\` and \`Test UI\` are carried (\`HANDOFF_SUITES_REPOS\` in\n` +
+    `      \`handoff-suites.mjs\`; today objectstack-ai/objectstack alone), with ACCEPT and a same-head contract review PASS\n` +
+    `      on record, so that both run; in any other repository the pull waits as a draft. ACCEPT on the card,\n` +
     `      \`pm:awaiting-merge\` on the PR, the final 维护者速读, review requested from GOVERNED_APPROVERS.`
   );
 }
@@ -8226,9 +8239,9 @@ async function selfTest() {
     assert('the-split-repositories-are-a-subset-of-the-rows-own', row.split.repos.every((r) => surfaceRepos(row).includes(r)));
     assert('the-reader-parses-the-fixture-and-the-baseline-is-S-against-itself', workflowFacts(BASE_WF).ok === true && isS(tierOf(BASE_WF)) && isS(tierOf(`${BASE_WF}\n`)), show(tierOf(BASE_WF)));
 
-    // Tier H by PATH: the six release, publish and deploy files, the workflow that runs the queue guard and the two starter marketplace publishes, each on disk under its own name.
+    // Tier H by PATH: the six release, publish and deploy files, the workflow that runs the queue guard, the two starter marketplace publishes and the recording service's deploy, each on disk under its own name.
     const PINNED = WORKFLOW_TIER_H_FILES.map((f) => f.path);
-    assert('nine-files-are-Tier-H-by-path-release-docker-base-image-docs-wiki-the-write-relay-the-guards-own-workflow-and-both-starter-publishes', PINNED.join() === ['release', 'docker-publish', 'framework-build-base', 'docs-deploy', 'checklist-status', 'fleet-write', 'governed-surface-guard', 'publish-starter-staging', 'publish-starter-production'].map((n) => `${WORKFLOWS_PREFIX}${n}.yml`).join(), PINNED.join());
+    assert('ten-files-are-Tier-H-by-path-release-docker-base-image-docs-wiki-the-write-relay-the-guards-own-workflow-both-starter-publishes-and-the-recording-service', PINNED.join() === ['release', 'docker-publish', 'framework-build-base', 'docs-deploy', 'checklist-status', 'fleet-write', 'governed-surface-guard', 'publish-starter-staging', 'publish-starter-production', 'fleet-write-service-deploy'].map((n) => `${WORKFLOWS_PREFIX}${n}.yml`).join(), PINNED.join());
     assert('every-pinned-path-is-a-real-workflow-file-of-this-repository', PINNED.every((p) => existsSync(resolve(scriptDir, '..', '..', p))), PINNED.filter((p) => !existsSync(resolve(scriptDir, '..', '..', p))).join());
     assert('⛔ the-guards-own-workflow-is-H-by-path-on-an-edit-the-content-classifier-reads-S-anywhere-else', isH(tierOf(`# a comment\n${BASE_WF}`, { path: `${WORKFLOWS_PREFIX}governed-surface-guard.yml` }), /Tier H by path/) && isS(tierOf(`# a comment\n${BASE_WF}`)), show(tierOf(`# a comment\n${BASE_WF}`, { path: `${WORKFLOWS_PREFIX}governed-surface-guard.yml` })));
     assert('a-pinned-file-is-H-even-on-a-comment-only-edit', PINNED.every((p) => isH(classifyWorkflowChange({ path: p, base: BASE_WF, head: `# a comment\n${BASE_WF}`, inventory: INVENTORY }), /Tier H by path/)));

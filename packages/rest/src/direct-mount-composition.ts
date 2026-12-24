@@ -78,6 +78,8 @@ export interface DirectMountComposition {
      * mounted here, and a registrar added later inherits the same wiring.
      */
     resolveExecutionContext?: PackageRoutesOptions['resolveExecutionContext'];
+    /** What a package route's caller is served of a package ({@link PackageRoutesOptions.resolvePackageAnswer}). */
+    resolvePackageAnswer?: PackageRoutesOptions['resolvePackageAnswer'];
     /** ADR-0006 project scoping — mirrors the package routes under the scoped base. */
     enableProjectScoping?: boolean;
     /** `'auto'` (both bases) or `'required'` (scoped only). */
@@ -128,6 +130,7 @@ export function mountAndRecordDirectRoutes(composition: DirectMountComposition):
             recorder.recordDirectMountedRoutes(
                 registerPackageRoutes(server, resolvePackageService, base, {
                     resolveExecutionContext,
+                    resolvePackageAnswer: composition.resolvePackageAnswer,
                     // The posture of the kernel `resolvePackageService` reads,
                     // through the reader the federation registrar below uses.
                     resolveTenancyPosture: () => tenancyPostureInForce(ctx),

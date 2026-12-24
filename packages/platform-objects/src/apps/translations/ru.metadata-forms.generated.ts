@@ -1541,7 +1541,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Поле"
       },
       "sort.order": {
-        label: "Направление"
+        label: "Направление",
+        options: {
+          asc: "По возрастанию",
+          desc: "По убыванию"
+        }
       },
       searchableFields: {
         label: "Поля поиска",
@@ -1870,7 +1874,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Поле"
       },
       "interfaceConfig.sort.order": {
-        label: "Направление"
+        label: "Направление",
+        options: {
+          asc: "По возрастанию",
+          desc: "По убыванию"
+        }
       },
       "interfaceConfig.levels": {
         label: "Уровни",
@@ -2955,7 +2963,15 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Упорядочить по"
       },
       "order.direction": {
-        label: "Направление"
+        label: "Направление",
+        options: {
+          asc: "По возрастанию",
+          desc: "По убыванию"
+        }
+      },
+      hideZeroRows: {
+        label: "Скрывать нулевые строки",
+        helpText: "Не показывать строки, в которых все числа равны 0. Итоги не меняются."
       },
       drilldown: {
         label: "Детализация",
@@ -2995,6 +3011,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Порядок"
+      },
+      "blocks.hideZeroRows": {
+        label: "Скрывать нулевые строки",
+        helpText: "Не показывать строки этого блока, в которых все числа равны 0. Итоги не меняются."
       },
       runtimeFilter: {
         label: "Фильтр при выполнении",

@@ -19,12 +19,20 @@
  * object (「能编辑任务。」, 「不能导出客户。」). The record-level answer
  * (「这条记录」) and every other 「修改」 here stay as drawn.
  *
+ * (objectstack#44018) The three default-visibility values are not in this
+ * table: they are the served access vocabulary (`../accessVocabularyWords.ts`),
+ * the words the upgrade notices and the server's access notice say too. The
+ * formatter answers those keys (`value.*`) from it, and a sentence that quotes
+ * one takes it as `{owd}`.
+ *
  * An English noun that follows a count is `{token|singular|plural}` (`fill`).
  */
 
+import * as React from 'react';
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { fill } from '../positions/positionsCopy.js';
+import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey, type AccessWords } from '../accessVocabularyWords.js';
 
 const EN = {
   'title': 'Access Overview',
@@ -74,6 +82,8 @@ const EN = {
   'explain.reach.scope': 'the ones {scope} own, plus the ones visible by default',
   'explain.reach.default': 'as the default says ("{owd}")',
   'explain.reach.rowRule': 'only the ones the row rules of permission set {sets} let them see',
+  'explain.reach.anyRowRule': 'only the ones the row rules let them see',
+  'explain.reach.besideViewAll': ' (they have View All, but the row rules still apply)',
   'explain.setName': '"{set}"',
   'explain.scope.own': 'they',
   'explain.scope.own_and_reports': 'they and their reports',
@@ -81,6 +91,8 @@ const EN = {
   'explain.scope.unit_and_below': 'their department and the ones below it',
   'explain.scope.org': 'anyone in the organization',
   'explain.sharing': ' Sharing rules may open more; choose a specific record to check it all the way down.',
+  'explain.rules': ' Row rules may leave fewer; choose a specific record to check it all the way down.',
+  'explain.sharingAndRules': ' Sharing rules may open more and row rules may leave fewer; choose a specific record to check it all the way down.',
   'explain.why.crud': 'None of the permission sets on {person}\'s positions ({positions}) or personal exceptions lets them {op} "{object}". To allow it, add a permission set that does to one of their positions.',
   'explain.why.crudNoPosition': '{person} holds no position, and no personal exception lets them {op} "{object}". To allow it, give them a position with a permission set that does.',
   'explain.why.capability': 'To {op} "{object}" also takes a system permission that none of {person}\'s permission sets gives.',
@@ -99,13 +111,9 @@ const EN = {
   'explain.adj.rowAdded': ' ("{object}" was added to this permission set by this organization)',
   'explain.adj.setAdded': ' (added to this position by this organization)',
   'explain.adj.setRemoved': 'Position "{position}" comes with permission set "{set}" in the app; this organization has removed it from this position.',
-  'explain.adj.owd': 'Object "{object}" defaults to {owd}{mark}.',
+  'explain.adj.owd': 'The default visibility of "{object}" is "{owd}"{mark}.',
   'explain.adj.owdMark': ' (adjusted by this organization; app default: {app})',
   'explain.adj.owdWidenedMark': ' (widened by this organization; app default: {app})',
-  'explain.owd.private': 'only the owner can see',
-  'explain.owd.public_read': 'everyone can see, only the owner can edit',
-  'explain.owd.public_read_write': 'everyone can see and edit',
-  'explain.owd.controlled_by_parent': 'follows its parent record',
   'chip.adjusted': 'Adjusted',
   'impact.title': 'Who this really affects',
   'impact.loading': 'Working out who this affects…',
@@ -184,9 +192,6 @@ const EN = {
   'exceptions': '{n} more (personal exceptions)',
   'exceptions.unknown': 'Personal exceptions are not counted here: you cannot read grant records, or there are too many to count.',
   'noPosition.unknown': 'No position (personal exceptions not counted)',
-  'owd.private': 'Only the owner',
-  'owd.public_read': 'Everyone can see',
-  'owd.public_read_write': 'Everyone can see and edit',
   'owd.controlled_by_parent': 'Follows its parent record',
   'owd.platform': 'Platform object, cannot be changed',
   'owd.edit': 'Change',
@@ -196,7 +201,7 @@ const EN = {
   'owd.restoreWidens': 'Restore app default (members will see more records)',
   'owd.restoreWidensEdit': 'Restore app default (more members can edit these records)',
   'owd.restored': 'Restored "{object}" to the app default: {owd}',
-  'owd.saved': 'Saved: "{object}" now defaults to {owd}',
+  'owd.saved': 'Saved: the default visibility of "{object}" is "{owd}"',
   'owd.reason.controlled_by_parent': 'Follows "{master}"',
   'owd.reason.no_owner_field': 'Records of this object have no owner; control who can use it with permission sets',
   'owd.walled': 'In this deployment every organization shares the apps\' settings, so only the platform operator can change who sees records by default.',
@@ -209,8 +214,8 @@ const EN = {
   'owd.current': 'Current',
   'owd.appDefaultTag': 'App default',
   'owd.widening': 'This is a widening.',
-  'owd.change.toPrivate': 'After the change to "Only the owner", members see only the {object} records they own and the ones shared with them.',
-  'owd.change.toPublicRead': 'After the change to "Everyone can see", members still see all {object} records, but edit only the ones they own and the ones shared with them for editing.',
+  'owd.change.toPrivate': 'After the change to "{owd}", members see only the {object} records they own and the ones shared with them.',
+  'owd.change.toPublicRead': 'After the change to "{owd}", members still see all {object} records, but edit only the ones they own and the ones shared with them for editing.',
   'owd.change.widenRead': 'After the widening, every member who can view "{object}" sees all of its records; today only their owners and the people they are shared with do.',
   'owd.change.widenEdit': 'After the widening, every member who can view "{object}" sees all of its records, and those who can edit it edit all of them; today only their owners and the people they are shared with see them.',
   'owd.change.widenEditFromRead': 'After the widening, every member who can edit "{object}" edits all of its records; today only their owners and the people they are shared with for editing do.',
@@ -237,6 +242,7 @@ const EN = {
   'app.platform': 'Platform',
   'app.otherSystem': 'Other system objects ({n})',
   'app.none': 'Other objects',
+  'object.source': '{object} ({source})',
   'crumb': 'Access Overview',
   'notAllowed': 'Opening the access overview needs the {capability} capability.',
 };
@@ -291,6 +297,8 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'explain.reach.scope': '{scope}负责的，加上默认可见的',
   'explain.reach.default': '按默认：{owd}',
   'explain.reach.rowRule': '只有权限集{sets}的行级规则放行的记录',
+  'explain.reach.anyRowRule': '只有行级规则放行的记录',
+  'explain.reach.besideViewAll': '（虽然有「查看全部」，行级规则仍然生效）',
   'explain.setName': '「{set}」',
   'explain.scope.own': '本人',
   'explain.scope.own_and_reports': '本人及下属',
@@ -298,6 +306,8 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'explain.scope.unit_and_below': '本部门及下级',
   'explain.scope.org': '全组织',
   'explain.sharing': '共享规则可能再放宽，选一条具体记录可以查到底。',
+  'explain.rules': '行级规则可能再收窄，选一条具体记录可以查到底。',
+  'explain.sharingAndRules': '共享规则可能再放宽，行级规则可能再收窄，选一条具体记录可以查到底。',
   'explain.why.crud': '{person} 的岗位（{positions}）和个人例外里，没有任何权限集给了「{object}」的{op}。要放开，把含这项权限的权限集加到这个人的岗位上。',
   'explain.why.crudNoPosition': '{person} 没有岗位，个人例外里也没有任何权限集给了「{object}」的{op}。要放开，给这个人一个含这项权限的岗位。',
   'explain.why.capability': '「{object}」的{op}还需要一项系统权限，{person} 的权限集里都没有。',
@@ -316,13 +326,9 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'explain.adj.rowAdded': '（「{object}」是本组织添加到这份权限集的）',
   'explain.adj.setAdded': '（本组织添加到这个岗位）',
   'explain.adj.setRemoved': '岗位「{position}」原本带权限集「{set}」，本组织已从这个岗位移除。',
-  'explain.adj.owd': '对象「{object}」默认{owd}{mark}。',
+  'explain.adj.owd': '对象「{object}」的默认可见范围是「{owd}」{mark}。',
   'explain.adj.owdMark': '（本组织已调整；应用默认：{app}）',
   'explain.adj.owdWidenedMark': '（本组织已放宽；应用默认：{app}）',
-  'explain.owd.private': '仅负责人可见',
-  'explain.owd.public_read': '所有人可查看、仅负责人可编辑',
-  'explain.owd.public_read_write': '所有人可读写',
-  'explain.owd.controlled_by_parent': '跟随主记录',
   'chip.adjusted': '已调整',
   'impact.title': '实际影响',
   'impact.loading': '正在计算会影响到谁…',
@@ -401,9 +407,6 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'exceptions': '另有 {n} 人（个人例外）',
   'exceptions.unknown': '这里没有统计个人例外：你无权查看授权记录，或人数太多无法统计。',
   'noPosition.unknown': '没有岗位可用（个人例外未统计）',
-  'owd.private': '只有负责人能看',
-  'owd.public_read': '所有人能看',
-  'owd.public_read_write': '所有人都能看和改',
   'owd.controlled_by_parent': '跟随所属的主记录',
   'owd.platform': '平台对象，不能修改',
   'owd.edit': '修改',
@@ -413,7 +416,7 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'owd.restoreWidens': '恢复应用默认（成员会看到更多记录）',
   'owd.restoreWidensEdit': '恢复应用默认（更多成员能修改这些记录）',
   'owd.restored': '「{object}」已恢复为应用默认：{owd}',
-  'owd.saved': '已保存，「{object}」默认{owd}',
+  'owd.saved': '已保存，「{object}」的默认可见范围是「{owd}」',
   'owd.reason.controlled_by_parent': '跟随「{master}」',
   'owd.reason.no_owner_field': '这个对象的记录不按负责人区分，用权限集控制谁能用它',
   'owd.walled': '这个部署里各组织共用应用的设置，默认谁能看到记录只能由平台运营方修改。',
@@ -426,8 +429,8 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'owd.current': '当前',
   'owd.appDefaultTag': '应用默认',
   'owd.widening': '这是放宽。',
-  'owd.change.toPrivate': '改成「只有负责人能看」后，成员只能看到自己负责的{object}，以及共享给自己的。',
-  'owd.change.toPublicRead': '改成「所有人能看」后，成员仍能看到全部{object}，但只能修改自己负责的，以及共享给自己可以修改的。',
+  'owd.change.toPrivate': '改成「{owd}」后，成员只能看到自己负责的{object}，以及共享给自己的。',
+  'owd.change.toPublicRead': '改成「{owd}」后，成员仍能看到全部{object}，但只能修改自己负责的，以及共享给自己可以修改的。',
   'owd.change.widenRead': '放宽后，所有有「{object}」查看权限的成员都能看到全部{object}，现在只有负责人和被共享的人能看到。',
   'owd.change.widenEdit': '放宽后，所有有「{object}」查看权限的成员都能看到全部{object}，有修改权限的还能修改全部，现在只有负责人和被共享的人能看到。',
   'owd.change.widenEditFromRead': '放宽后，所有有「{object}」修改权限的成员都能修改全部{object}，现在只有负责人和被共享可修改的人能改。',
@@ -454,6 +457,7 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'app.platform': '平台',
   'app.otherSystem': '其他系统对象（{n}）',
   'app.none': '其他对象',
+  'object.source': '{object}（{source}）',
   'crumb': '访问总览',
   'notAllowed': '打开访问总览需要 {capability} 权限。',
 };
@@ -463,12 +467,44 @@ export function accessOverviewCopy(locale: string): Record<AccessOverviewCopyKey
   return isZhLocale(locale) ? ZH : EN;
 }
 
-/** The copy in the designer locale, and a formatter over it. */
-export function useAccessOverviewCopy(): {
-  locale: string;
-  c: (key: AccessOverviewCopyKey, values?: Record<string, string | number>) => string;
-} {
-  const locale = useMetadataLocale();
+/** The page's formatter: a key of its own table, or a word of the access vocabulary. */
+export type AccessOverviewC = (
+  key: AccessOverviewCopyKey | AccessWordKey,
+  values?: Record<string, string | number>,
+) => string;
+
+const HAN = /\p{Script=Han}/u;
+const LATIN = /[\p{Script=Latin}\p{Nd}]/u;
+
+/**
+ * {@link fill}, with a space where a Chinese character and a Latin letter or a
+ * digit meet at the edge of a filled value (「新建 Expense Line」). A value is
+ * never changed inside: it may be a name an administrator typed.
+ */
+export function fillSpaced(template: string, values: Record<string, string | number>): string {
+  let out = '';
+  for (const part of template.split(/(\{[^{}]*\})/)) {
+    const piece = fill(part, values);
+    const [before, after] = [[...out].slice(-1)[0] ?? '', [...piece][0] ?? ''];
+    const meet = (HAN.test(before) && LATIN.test(after)) || (LATIN.test(before) && HAN.test(after));
+    out += meet ? ` ${piece}` : piece;
+  }
+  return out;
+}
+
+/** The formatter over one locale's table and the access words. */
+export function accessOverviewFormatter(locale: string, words: AccessWords): AccessOverviewC {
   const table = accessOverviewCopy(locale);
-  return { locale, c: (key, values) => (values ? fill(table[key], values) : table[key]) };
+  return (key, values) => {
+    if (isAccessWordKey(key)) return fillAccessWord(words[key], values);
+    return values ? fillSpaced(table[key], values) : table[key];
+  };
+}
+
+/** The copy in the designer locale, the access words in the console's, and a formatter over both. */
+export function useAccessOverviewCopy(): { locale: string; c: AccessOverviewC } {
+  const locale = useMetadataLocale();
+  const words = useAccessWords();
+  const c = React.useMemo(() => accessOverviewFormatter(locale, words), [locale, words]);
+  return { locale, c };
 }

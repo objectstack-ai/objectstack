@@ -28,9 +28,11 @@ import { actionCopySource, actionCopyText, fillTemplateHoles, fillTransitionalCo
 import { hasDeclaredPredicate } from '../evaluator/declaredPredicate.js';
 import { globalUndoManager } from './UndoManager.js';
 import { warnOnDeprecatedObjectParams, warnOnUnknownActionKeys } from './actionKeys.js';
+import { announceActionWrite } from './actionWrites.js';
 import { readActionPayload } from './actionResponse.js';
 import { answerMessage } from './answerMessage.js';
 import { declaredOutcomeSeverity } from './outcomeSeverity.js';
+import { holdsRecordField, needsRecordValues } from './pendingRecord.js';
 import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
 import { readBrowserTimeZone } from './serverActionHandler.js';
 import { toPredicateRecord, type FieldContainerLike } from '../utils/predicate-record.js';
@@ -718,6 +720,9 @@ export type ToastHandler = (message: string, options?: {
  *   one of its own (objectui#10969).
  * - `undo` — the label the runner hands the toast handler for an undoable
  *   success toast's Undo affordance (objectui#10969).
+ * - `recordStillLoading` — the refusal of an action that needs a value of the
+ *   page's record while that record is still being read (objectstack#44417,
+ *   objectstack#44494, `readsPendingRecord`).
  *
  * The translator is also asked for one text this table does not hold: a
  * handler's early refusal that names an `errorKey` (`ActionRunnerHandler`'s
@@ -750,6 +755,10 @@ const RUNNER_TEXT = {
     key: 'actions.undo',
     defaultValue: 'Undo',
   },
+  recordStillLoading: {
+    key: 'actions.recordStillLoading',
+    defaultValue: 'This record is still loading. Try again in a moment.',
+  },
 } as const;
 
 type RunnerText = { readonly key: string; readonly defaultValue: string };
@@ -765,9 +774,12 @@ const COMPLETED_NAMED_HOLE = '{{action}}';
 type RunnerTranslate = (key: string, options: { defaultValue: string } & Record<string, string>) => string;
 
 /**
- * Modal handler — consumers provide to render modal dialogs.
+ * Modal handler — consumers provide to render modal dialogs. `action` is the
+ * action being run, which says more than its target does: a page name is
+ * unique within its package only, and the action carries the package it
+ * belongs to (objectstack#43695).
  */
-export type ModalHandler = (schema: any, context: ActionContext) => Promise<ActionResult>;
+export type ModalHandler = (schema: any, context: ActionContext, action?: ActionDef) => Promise<ActionResult>;
 
 /**
  * Navigation handler — consumers provide for SPA-aware routing.
@@ -1374,6 +1386,17 @@ function dispatchRow(action: ActionDef): Record<string, unknown> | undefined {
   return row && typeof row === 'object' && !Array.isArray(row) ? row as Record<string, unknown> : undefined;
 }
 
+/** The raw target a `type: 'url'` action opens. */
+function urlTargetOf(action: ActionDef): string | undefined {
+  return action.target || action.redirect;
+}
+
+/** The raw target a `navigation` action (or a legacy `navigate` block) opens. */
+function navigationTargetOf(action: ActionDef): string | undefined {
+  const nav = (action.navigate || action) as ActionDef;
+  return nav.to || nav.target || nav.redirect;
+}
+
 /**
  * Whether the action declares its own success copy, read the way
  * `composeSuccessMessage` reads its `successMessage` rung: a non-empty string,
@@ -1603,6 +1626,21 @@ function rowCarries(rowRecord: Record<string, unknown>, field: string): boolean 
  * hides it (`throwOnError`). Pinned in `ActionRunner.disabledGate.test.ts` /
  * `ActionRunner.conditionGate.test.ts`.
  */
+
+/** The action types that run on the server, past the data source. */
+const SERVER_ACTION_TYPES: ReadonlySet<string> = new Set(['script', 'api', 'flow']);
+
+/**
+ * Does dispatching this action run something on the server that the data source
+ * does not see? A type a host registered under a name of its own does not: the
+ * console's `crud_success`, `delete` and `navigate_edit` follow or make a write
+ * of the data source, which says itself which record it was (objectstack#43826).
+ */
+function runsPastDataSource(action: ActionDef, actionType: string): boolean {
+  return isUpdateOperationAction(action)
+    || SERVER_ACTION_TYPES.has(actionType)
+    || !!(action.api || action.endpoint);
+}
 
 export class ActionRunner {
   private handlers = new Map<string, ActionRunnerHandler>();
@@ -1855,6 +1893,21 @@ export class ActionRunner {
       // default `type` (see `resolveDispatchType`).
       const actionType = resolveDispatchType(action, (name) => this.handlers.has(name));
 
+      // While the page's record is being read, the row a record header stashes
+      // is the record left behind: this run, its dialog and its request go
+      // without it. In place, as the collected params are merged below: the
+      // dialog listeners are keyed by this very def.
+      const own = this.withoutRecordLeftBehind(action);
+      if (own !== action) action.params = own.params;
+
+      // Judged before `condition` / `disabled`, which would read the record
+      // left behind (objectstack#44494).
+      if (this.readsPendingRecord(action, actionType)) {
+        const refused: ActionResult = { success: false, error: this.runnerText(RUNNER_TEXT.recordStillLoading) };
+        await this.handlePostExecution(action, refused);
+        return refused;
+      }
+
       // Conditional execution. Ask "is a `condition` gate DECLARED?" — not "is
       // the raw value truthy?" (objectui#3872). Truthiness cannot answer that
       // question, and on this key it answered it in the OVER-PERMISSIVE
@@ -2059,6 +2112,15 @@ export class ActionRunner {
    * and once for the successful one when the session ends.
    */
   private async dispatchCollected(action: ActionDef, actionType: string): Promise<ActionResult> {
+    try {
+      return await this.dispatchByType(action, actionType);
+    } finally {
+      if (runsPastDataSource(action, actionType)) announceActionWrite();
+    }
+  }
+
+  /** Where {@link dispatchCollected} sends the action. */
+  private async dispatchByType(action: ActionDef, actionType: string): Promise<ActionResult> {
       // ── `operation` is read BEFORE `type`, and this is the only order that
       // can work ────────────────────────────────────────────────────────────
       //
@@ -2189,8 +2251,15 @@ export class ActionRunner {
    * this action to, in the translator's language when it names a key —
    * `undefined` when there is none. An update-operation action never reaches
    * a registered handler, so it is never asked.
+   *
+   * The runner's own refusal comes first: an action that needs a value of the
+   * page's record while it is still loading (objectstack#44417). It is asked
+   * before any dialog and never at the dispatch, because a host builds a new
+   * runner when the record lands: a param dialog opened before that submits on
+   * THIS runner, whose record never arrives.
    */
   private refusalBeforeInput(action: ActionDef, actionType: string): string | undefined {
+    if (this.readsPendingRecord(action, actionType)) return this.runnerText(RUNNER_TEXT.recordStillLoading);
     if (isUpdateOperationAction(action)) return undefined;
     const handler = actionType ? this.handlers.get(actionType) : undefined;
     const refusal = handler?.refuseBeforeInput?.(action, this.context);
@@ -2458,10 +2527,23 @@ export class ActionRunner {
   /**
    * The record a dispatch runs against, for its copy templates: the row the
    * dispatch carries (`params._rowRecord`), else the context's record — the
-   * one rule `templateEvaluatorFor` applies (objectui#12967).
+   * one rule `templateEvaluatorFor` applies (objectui#12967). While the page's
+   * record is being read there is none: a toast must not name the record left
+   * behind (objectstack#44494).
    */
   private dispatchRecord(action: ActionDef): unknown {
-    return dispatchRow(action) ?? this.context.record;
+    return dispatchRow(action) ?? (this.context.recordPending === true ? undefined : this.context.record);
+  }
+
+  /**
+   * The id of the page's record: the loaded record's own, or, while it is being
+   * read, the one in the page's address. `context.record` is then empty or the
+   * record left behind (objectstack#44494).
+   */
+  private pageRecordId(): unknown {
+    return this.context.recordPending === true
+      ? this.context.recordId
+      : (this.context.record as { id?: unknown } | undefined)?.id;
   }
 
   /**
@@ -2951,11 +3033,57 @@ export class ActionRunner {
    * Uses navigationHandler for SPA routing, falls back to window.location.
    */
   private async executeUrl(action: ActionDef): Promise<ActionResult> {
-    const rawUrl = action.target || action.redirect;
+    const rawUrl = urlTargetOf(action);
     if (!rawUrl) {
       return { success: false, error: 'No URL provided for url action' };
     }
     return this.announceNavigation(action, await this.navigateTo(action, rawUrl, action));
+  }
+
+  /**
+   * Whether this dispatch needs a value of the page's record while the host
+   * says that record is not there yet (`context.recordPending`,
+   * objectstack#44417); {@link needsRecordValues} is the rule. The sign is the
+   * host's and not read off `record`: an empty hole on a record that HAS loaded
+   * is the author's address and still opens with `''`. A dispatch that carries
+   * its own row reads that row, whatever the page is doing; the record left
+   * behind is no such row ({@link withoutRecordLeftBehind}). Nor does a list on
+   * the page wait for it: an aggregate bulk run carries its selection, and an
+   * action of another object (a related list's toolbar) runs on no record of
+   * this page, so only the address it opens can read one.
+   */
+  private readsPendingRecord(action: ActionDef, actionType: string): boolean {
+    if (this.context.recordPending !== true || dispatchRow(this.withoutRecordLeftBehind(action))) return false;
+    if (Array.isArray((action.params as { _selectedIds?: unknown } | undefined)?._selectedIds)) return false;
+    let target: unknown;
+    if (!this.handlers.has(actionType)) {
+      if (actionType === 'url') target = urlTargetOf(action);
+      else if (actionType === 'form') target = action.target;
+      else if (actionType === 'navigation' || action.navigate) target = navigationTargetOf(action);
+    }
+    const pageObject = readContextObjectName(this.context);
+    if (action.objectName && pageObject && action.objectName !== pageObject) return holdsRecordField(target);
+    return needsRecordValues(action, actionType, target);
+  }
+
+  /**
+   * `action` without the record left behind. A record header stashes the page's
+   * record as the dispatch's row, so while a step to another record is being
+   * read that row is the record LEFT BEHIND, and the action would reach it
+   * instead of the page's own record (objectstack#44417, objectstack#44494).
+   * Such a row is taken off; every other row, and every row once the record is
+   * there, stays.
+   */
+  private withoutRecordLeftBehind(action: ActionDef): ActionDef {
+    if (this.context.recordPending !== true) return action;
+    const row = dispatchRow(action);
+    const held = this.context.record;
+    if (!row || !held || row.id == null || row.id !== held.id) return action;
+    // The header may hand fewer fields (field permissions), never other values:
+    // another object's row can share the id, not the values.
+    if (Object.keys(row).some((key) => JSON.stringify(row[key]) !== JSON.stringify(held[key]))) return action;
+    const { _rowRecord, ...params } = action.params as Record<string, unknown>;
+    return { ...action, params };
   }
 
   /**
@@ -3115,7 +3243,7 @@ export class ActionRunner {
     }
 
     if (this.modalHandler) {
-      return await this.modalHandler(modalSchema, this.context);
+      return await this.modalHandler(modalSchema, this.context, action);
     }
 
     // Return the modal schema for the consumer to render
@@ -3236,9 +3364,7 @@ export class ActionRunner {
     if (!name || typeof name !== 'string') {
       return { success: false, error: 'No form target (FormView name) provided for form action' };
     }
-    const recordId =
-      (this.context.record && (this.context.record as { id?: unknown }).id) ??
-      (this.context.data && (this.context.data as { id?: unknown }).id);
+    const recordId = this.pageRecordId() ?? (this.context.data && (this.context.data as { id?: unknown }).id);
     const base = `/forms/${name}`;
     const contextObject = readContextObjectName(this.context);
     const to =
@@ -3268,7 +3394,7 @@ export class ActionRunner {
    */
   private async executeNavigation(action: ActionDef): Promise<ActionResult> {
     const nav = (action.navigate || action) as ActionDef;
-    const rawUrl = nav.to || nav.target || nav.redirect;
+    const rawUrl = navigationTargetOf(action);
     if (!rawUrl) {
       return { success: false, error: 'No URL provided for navigation action' };
     }
@@ -3524,7 +3650,7 @@ export class ActionRunner {
         : '',
       user: this.context.user ?? {},
       org: this.context.org ?? this.context.organization ?? {},
-      recordId: this.context.record?.id ?? this.context.recordId,
+      recordId: this.pageRecordId() ?? this.context.recordId,
       // Current list selection (published by the grid as `selectedRecords`).
       // `${ctx.selection.ids}` in a url/api target comma-joins the ids —
       // String(array) — giving toolbar actions selection access without any
@@ -3622,7 +3748,7 @@ export class ActionRunner {
    * shared rather than copied, so the dispatch confirms, collects params,
    * toasts and navigates exactly as this runner does.
    *
-   * Two keys follow the merge rather than the base:
+   * Some keys follow the merge rather than the base:
    *
    *  - `ctx`, the `ctx.*` mirror `ActionProvider` publishes beside the flat
    *    keys. A `${ctx.record.…}` hole has to read the same record as a
@@ -3634,8 +3760,12 @@ export class ActionRunner {
    *    types and declarations must not answer for the child's record. That is
    *    what a dispatch with no `callContext` already gets for a retargeted
    *    action, so the update path's capture sees the same input either way.
+   *
+   * And `recordId` / `recordPending` describe the base's `record`
+   * (objectstack#44417), so a `callContext` that brings its own drops them.
    */
   private scopedTo(callContext: Partial<ActionContext>): ActionRunner {
+    const recordChanged = 'record' in callContext;
     const objectChanged =
       'objectName' in callContext &&
       readContextObjectName(callContext as ActionContext) !== readContextObjectName(this.context);
@@ -3644,6 +3774,10 @@ export class ActionRunner {
       if (objectChanged) {
         if (!('objectFields' in callContext)) delete merged.objectFields;
         if (!('objectActions' in callContext)) delete merged.objectActions;
+      }
+      if (recordChanged) {
+        if (!('recordId' in callContext)) delete merged.recordId;
+        if (!('recordPending' in callContext)) delete merged.recordPending;
       }
       return merged;
     };

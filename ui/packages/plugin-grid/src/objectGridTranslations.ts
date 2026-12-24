@@ -30,6 +30,9 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.yes': 'Yes',
   'grid.no': 'No',
   'grid.systemFields': 'System',
+  // A column showing a field of the related record (`relatedColumns`).
+  'grid.relatedColumn.noAccess': 'No access',
+  'grid.relatedColumn.sortUnsupported': 'Sorting by a related field isn\'t supported yet',
   // The grouped grid's refusal over a data source that cannot answer the
   // group header query (objectui#10881, ruling F). It must exist HERE as well
   // as in the locale packs: a provider-less host (a standalone grid, this
@@ -119,7 +122,7 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.readOnlyReason.viewOff': 'Editing in the list is turned off for this view.',
   'grid.readOnlyReason.objectReadOnly': 'These records can\'t be edited here.',
   'grid.readOnlyReason.noPermission': 'You don\'t have permission to edit these records.',
-  'grid.readOnlyReason.closedLocked': 'This record is closed, so it can\'t be changed.',
+  'grid.readOnlyReason.closedLocked': 'This record can\'t be changed or deleted in its current status.',
   'grid.readOnlyReason.approvalLocked': 'This record is locked while it\'s in approval.',
   'grid.readOnlyReason.checking': 'Checking whether this record can be edited…',
   'grid.readOnlyReason.noRecordPermission': 'You don\'t have permission to edit this record.',

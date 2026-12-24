@@ -380,7 +380,8 @@ const SELECTION_MEMBERS_AT_TOP_LEVEL = {
   name: 'SELECTION_MEMBERS_AT_TOP_LEVEL',
   keys: [
     'measures', 'dimensions', 'runtimeFilter', 'where', 'filter', 'filters', 'timeDimensions',
-    'dateGranularity', 'order', 'orderBy', 'limit', 'offset', 'compareTo', 'totals', 'timezone',
+    'dateGranularity', 'order', 'orderBy', 'limit', 'offset', 'compareTo', 'totals', 'hideZeroRowsBy',
+    'timezone',
   ],
   prescription: 'Selection members go inside `selection`, not beside it: '
     + '`{ datasetName, selection: { measures: [...], dimensions: [...] } }`. A filter is '
@@ -429,6 +430,11 @@ export const QueryDatasetInputSchema = lazySchema(() => strictObject(
  * still parses. `dateRanges` takes the name of the selection key it echoes
  * (`timeDimensions[].dateRange`), in the plural: `timeDimensions` would name
  * grouping entries too, and a "window" is also what `offset` and `limit` cut.
+ *
+ * `runtimeFilter` is keyed by field names, and `filterFields` says by which
+ * label each of them may be shown: `runtimeFilter` stays the caller's own words,
+ * and a reader draws the label beside it. It follows the same rule, left out
+ * when it has nothing to say.
  */
 export const DatasetProvenanceSchema = lazySchema(() => z.object({
   kind: z.literal('dataset').describe('The answer was computed from a governed dataset'),
@@ -454,6 +460,17 @@ export const DatasetProvenanceSchema = lazySchema(() => z.object({
   runtimeFilter: FilterConditionSchema.optional().describe(
     'The caller\'s `selection.runtimeFilter`, echoed as sent; absent when none was sent. The dataset\'s own '
     + '`filter` is never echoed',
+  ),
+  filterFields: z.array(z.object({
+    name: z.string().describe('Field name, as `runtimeFilter` spells the key'),
+    label: z.string().describe('The label the field may be shown by, at the caller\'s locale'),
+  })).min(1).optional().describe(
+    'The fields `runtimeFilter` names, each with the label a reader shows it by, in the order the filter first '
+    + 'names them. A name is a condition\'s own key, at any depth of `$and` / `$or` / `$not`; a condition nested on '
+    + 'a related record is listed by its outer key, and the keys inside it are not in the list. A field is '
+    + 'listed only when a dimension this caller may use labels it; one that is not listed is shown by its name. '
+    + 'Absent when none is listed, never an empty list: no filter was sent, or no field it names has such a label, '
+    + 'or two of its fields would read the same',
   ),
   dateRanges: z.array(z.object({
     name: z.string().describe('Dimension name'),
@@ -507,13 +524,13 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
     ),
     totalGroups: z.number().int().nonnegative().optional().describe(
       'How many groups the selection formed before `offset` and `limit` cut them: the rows the same selection '
-      + 'answers with no window. The same name and meaning as `aggregate_records`\' `totalGroups`. Never paid for '
+      + 'answers with no window. With `hideZeroRowsBy` the groups it leaves out are not counted. The same name and meaning as `aggregate_records`\' `totalGroups`. Never paid for '
       + 'with a read. Where the window is pushed into the one SQL statement that grouped the answer, the database '
       + 'counts the groups with a window count in that statement. Where the window is applied in memory, it is the '
       + 'length of the grid before the window: an order by a display label (the tool\'s own order when none is sent '
       + 'sorts every selected dimension, so any select or reference dimension brings it in; an order by measures '
       + 'alone does not), a grid assembled from several queries (a measure with its own filter, a derived measure, '
-      + '`compareTo`), and a query the engine\'s aggregate serves, such as a date bucket, a field-to-field filter, an '
+      + '`compareTo`), a selection with `hideZeroRowsBy`, and a query the engine\'s aggregate serves, such as a date bucket, a field-to-field filter, an '
       + 'external object or a driver with no raw SQL. That grid is counted only when every read that built it came '
       + 'back whole: a grid that any cap or row guard cut before the window answers no count. Equals `rowCount` when '
       + 'the answer was not cut. Absent otherwise, which is when: the window was pushed down and the SQL dialect is '

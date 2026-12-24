@@ -38,15 +38,15 @@ export const VERB_COLUMNS = [
 export function scopeCopyKey(scope: Scope): PositionsCopyKey {
   switch (scope) {
     case 'own':
-      return 'what.scope.own';
+      return 'scope.own';
     case 'own_and_reports':
-      return 'what.scope.own_and_reports';
+      return 'scope.own_and_reports';
     case 'unit':
-      return 'what.scope.unit';
+      return 'scope.unit';
     case 'unit_and_below':
-      return 'what.scope.unit_and_below';
+      return 'scope.unit_and_below';
     case 'org':
-      return 'what.scope.org';
+      return 'scope.org';
     default:
       return 'what.scope.default';
   }

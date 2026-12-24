@@ -10,7 +10,7 @@
  */
 
 import * as React from 'react';
-import { SchemaRenderer, RecordContextProvider, useObjectTranslation, useObjectLabel } from '@object-ui/react';
+import { SchemaRenderer, PreviewModeProvider, RecordContextProvider, useObjectTranslation, useObjectLabel } from '@object-ui/react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import { buildExpandFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
@@ -29,11 +29,11 @@ import {
 import { PageBlockCanvas, type CanvasRecordBinding } from './PageBlockCanvas.js';
 import { InterfaceListPage } from '../../InterfaceListPage.js';
 import { t as tr, tFormat } from '../i18n.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 interface Block { type?: string; id?: string; children?: Block[]; [k: string]: unknown }
@@ -540,7 +540,7 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
         <div className="min-h-[200px] max-h-[70vh] overflow-auto p-4">
           {recordBinding ? (
             <RecordContextProvider {...recordBinding} embedded>
-              <SchemaRenderer schema={renderSchema as any} />
+              <PreviewModeProvider><SchemaRenderer schema={renderSchema as any} /></PreviewModeProvider>
               {/* The record's provenance footer, once for the page, at its foot —
                   as the runtime `RecordDetailView` draws it (objectui#12307): a
                   `record:details` node reading the page's record no longer draws
@@ -552,7 +552,7 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
               />
             </RecordContextProvider>
           ) : (
-            <SchemaRenderer schema={renderSchema as any} />
+            <PreviewModeProvider><SchemaRenderer schema={renderSchema as any} /></PreviewModeProvider>
           )}
         </div>
       </PreviewErrorBoundary>

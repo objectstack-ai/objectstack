@@ -229,6 +229,9 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // The same for `delete` with an argument that is no options bag. Door cases
       // in `validate-body-delete-options.test.ts`.
       'validateBodyDeleteOptions',
+      // A write method no script can run (`upsert`, `updateMany`, …). Door cases
+      // in `validate-body-unrunnable-writes.test.ts`.
+      'validateBodyUnrunnableWrites',
       'validateRuleSchemaFormats',
       // [#39441] A validation rule's predicate comparing a choice field with an
       // option label: the object write carries the rules it judges. Door cases
@@ -629,6 +632,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateActionBodyCapabilities', // [#35143] — see the roster pin above
       'validateBodyUpdateOptions', // see the roster pin above
       'validateBodyDeleteOptions', // see the roster pin above
+      'validateBodyUnrunnableWrites', // see the roster pin above
       'validateRuleSchemaFormats',
       'validateValidationRuleOptionLabels', // [#39441] — see the roster pin above
       'validateActionDeleteConfirmation', // see the roster pin above
@@ -905,6 +909,96 @@ describe('the object_extension door refuses an extension that adds a field under
     const built = lintDuplicateFieldLabels({ objects: [TARGET], objectExtensions: [stored] });
     expect(built.map((f) => f.where)).toEqual(['object "xl_ticket"']);
   });
+
+  // #44107 — the entry's `fieldPatches` are judged as the registry applies them.
+  const patches = (fieldPatches: Record<string, unknown>, over: Record<string, unknown> = {}) => ({ extend: 'xl_ticket', fieldPatches, ...over });
+
+  it('⭐ LIT — a patch of a target field into a label the target already shows is REFUSED, as the build refuses it', () => {
+    for (const item of [patches({ status: { label: 'Subject' } }), patches({ subject: { label: 'Status' } })]) {
+      const errs = labelErrors(gateExtension(item));
+      expect(errs).toHaveLength(1);
+      expect(errs[0]!.path).toBe('objects.xl_ticket.fields');
+      expect(errs[0]!.message).toContain("shows fields 'status' and 'subject' under one label");
+      expect(atBuild({ objects: [TARGET], objectExtensions: [item] })).toEqual([errs[0]!.message]);
+    }
+  });
+
+  it('⭐ LIT — a field added under a taken label whose holder the same entry patches away publishes', () => {
+    const item = ext({ headline__c: { type: 'text', label: 'Subject' } }, { fieldPatches: { subject: { label: 'Vendor subject' } } });
+    const result = gateExtension(item);
+    expect(result.rulesRun).toContain('lintDuplicateFieldLabels');
+    expect(labelErrors(result), JSON.stringify(result.errors)).toEqual([]);
+    // The platform's own column patched away from a locale's label, likewise.
+    const owner = ext({ assignee__c: { type: 'user', label: '负责人' } }, { fieldPatches: { owner_id: { label: 'Record owner' } } });
+    expect(labelErrors(gateExtension(owner))).toEqual([]);
+  });
+
+  it('a patch is charged only with a clash it creates: not with one the target carries, nor with what is left of one it takes a member out of', () => {
+    const clashing = {
+      ...TARGET,
+      fields: { ...TARGET.fields, a: { type: 'text', label: 'Phone' }, b: { type: 'text', label: 'Phone' }, c: { type: 'text', label: 'Phone' } },
+    };
+    expect(atBuild({ objects: [clashing] })).toHaveLength(1);
+    for (const fieldPatches of [{ status: { label: 'State' } }, { a: { label: 'Phone A' } }, { b: { label: 'Phone' } }]) {
+      const result = gateExtension(patches(fieldPatches), [served(clashing)]);
+      expect(labelErrors(result), JSON.stringify(result.errors)).toEqual([]);
+    }
+    // Relabelling another field into the group is a clash the patch creates.
+    const joins = labelErrors(gateExtension(patches({ status: { label: 'Phone' } }), [served(clashing)]));
+    expect(joins).toHaveLength(1);
+    expect(joins[0]!.message).toContain("'a', 'b', 'c' and 'status' under one label \"Phone\"");
+  });
+
+  it('another package\'s patch of the same label decides by priority, and a tie is not judged', () => {
+    const servedAs = (label: string) => served({ ...TARGET, fields: { ...TARGET.fields, status: { type: 'text', label } } });
+    const other = (priority: number) => patches({ status: { label: 'State' } }, { priority });
+    const item = patches({ status: { label: 'Subject' } });
+    expect(labelErrors(gateExtension(item, [servedAs('State')], [other(300)]))).toEqual([]);
+    expect(labelErrors(gateExtension(item, [servedAs('State')], [other(200)]))).toEqual([]);
+    expect(labelErrors(gateExtension(item, [servedAs('State')], [other(150)]))).toHaveLength(1);
+    // A stored patch whose label the target does not serve decided nothing:
+    // the tenant's own label won over it, and an unrelated write is judged
+    // against that label, not the patch's.
+    const beside = gateExtension(ext({ state__c: { type: 'text', label: 'State' } }), [servedAs('Tenant status')], [other(300)]);
+    expect(labelErrors(beside), JSON.stringify(beside.errors)).toEqual([]);
+    expect(labelErrors(gateExtension(ext({ state__c: { type: 'text', label: 'State' } }), [servedAs('State')], [other(300)]))).toHaveLength(1);
+  });
+
+  it('a clashing object beside the target is not charged to an extension write (the differential over an unextended object)', () => {
+    const beside = served({
+      name: 'xl_other',
+      sharingModel: 'private',
+      fields: { a: { type: 'text', label: 'Phone' }, b: { type: 'text', label: 'Phone' } },
+    });
+    const result = gateExtension(patches({ status: { label: 'State' } }), [beside, served()]);
+    expect(result.rulesRun).toContain('lintDuplicateFieldLabels');
+    expect(labelErrors(result), JSON.stringify(result.errors)).toEqual([]);
+  });
+
+  it('the reach limits, as they stand: each is silent, in the accepting direction', () => {
+    const item = patches({ status: { label: 'Subject' } });
+    const gateIn = (objects: unknown[], over: Record<string, unknown> = {}, written: unknown = item) =>
+      labelErrors(runRuntimeAuthoringRules({ type: 'object_extension', item: written, context: { objects }, ...over } as never));
+    // A target the deployment does not serve (an `extend` spelled as a short
+    // name that the registry files under a legacy key included).
+    expect(gateIn([])).toEqual([]);
+    expect(gateIn([served({ ...TARGET, name: 'xl__ticket' })])).toEqual([]);
+    // A target outside the written package's closure is narrowed out.
+    const foreign = { ...served(), _packageId: 'com.acme.vendor' };
+    expect(gateIn([foreign], { packageScope: { packageId: 'com.acme.mod', dependencies: [] } })).toEqual([]);
+    expect(gateIn([foreign], { packageScope: { packageId: 'com.acme.mod', dependencies: ['com.acme.vendor'] } })).toHaveLength(1);
+    // A write that names no package keeps its own stored entry folded into the
+    // target, so republishing a clash reads as one the target already carried.
+    const withOwnStored = served({ ...TARGET, fields: { ...TARGET.fields, status: { type: 'text', label: 'Subject' } } });
+    expect(gateIn([withOwnStored])).toEqual([]);
+  });
+
+  it('the door compares no translation bundle: a clash only a bundle creates publishes there and is the build\'s to refuse', () => {
+    const item = ext({ topic__c: { type: 'text', label: 'Topic' } });
+    const translations = [{ de: { objects: { xl_ticket: { fields: { subject: { label: 'Thema' }, topic__c: { label: 'Thema' } } } } } }];
+    expect(labelErrors(gateExtension(item))).toEqual([]);
+    expect(atBuild({ objects: [TARGET], objectExtensions: [item], translations })).toHaveLength(1);
+  });
 });
 
 /**
@@ -1108,6 +1202,40 @@ describe('the object door judges related-list names against the live universe (#
       expect(refused.errors.map((e) => [e.rule, e.path])).toEqual([
         ['related-list-ref-unknown', 'objects.leave_request.relatedLists[0]'],
       ]);
+    });
+  });
+
+  /**
+   * [#42969] The `related-list-group-not-body` sentence spells the FKs of the
+   * child the group names, so a save of that child respells the parent's stored
+   * finding. The group was refused before the save and is refused after it, and
+   * the gate keys the finding without the spelled FKs.
+   */
+  describe("a stored parent's group naming a hidden list is not charged to a save of the child it names", () => {
+    const hidden = { type: 'lookup', reference: 'leave_request', relatedList: false };
+    const placeable = { type: 'lookup', reference: 'leave_request' };
+    const parent = cleanObject({ fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'leave_task' }] });
+    const saveChild = (stored: Record<string, unknown>, written: Record<string, unknown>) =>
+      runRuntimeAuthoringRules({ type: 'object', item: childWith(written), context: { objects: [parent, childWith(stored)] } });
+
+    it.each([
+      ['adds a lookup to the parent', { request_id: hidden }, { request_id: hidden, backup_id: placeable }],
+      ['adds a second lookup whose list is hidden', { request_id: hidden }, { request_id: hidden, backup_id: hidden }],
+      ['shows one of two hidden lists again', { request_id: hidden, backup_id: hidden }, { request_id: hidden, backup_id: placeable }],
+    ])('⭐ a save that %s saves clean', (_what, stored, written) => {
+      const result = saveChild(stored, written);
+      expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
+      expect(result.rulesRun).toContain('validateReferenceIntegrity');
+    });
+
+    it('still REFUSES a save that adds a hidden lookup to a group that could be placed before it (control)', () => {
+      const result = saveChild({ request_id: placeable }, { request_id: placeable, backup_id: hidden });
+      expect(result.errors.map((e) => [e.rule, e.path])).toEqual([
+        ['related-list-group-not-body', 'objects.leave_request.fieldGroups[0].relatedList'],
+      ]);
+      // The sentence shown is the whole one, spelled FKs included.
+      expect(result.errors[0]!.message).toContain("'leave_task.backup_id' declares relatedList: false");
+      expect(result.errors[0]!.message).toContain("name only a placeable list as object.field ('leave_task.request_id')");
     });
   });
 

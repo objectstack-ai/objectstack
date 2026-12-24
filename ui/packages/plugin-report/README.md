@@ -276,6 +276,18 @@ on every non-`joined` type. It draws above a `tabular` or `summary` table, and
 below the cross-tab of a `matrix` that declares `columns`; there `xAxis` may name
 a `rows` or a `columns` dimension.
 
+## Leaving out zero rows
+
+`hideZeroRows: true` leaves out the rows whose every number is 0. The renderer
+judges no number: it posts the dimensions that make one drawn row as the
+selection's `hideZeroRowsBy`, and the server leaves the rows out of its answer.
+A flat table names all its `rows`, a cross-tab its down axis (so a listed row
+keeps its zero cells), and the embedded chart its `xAxis`. A `line`, `area`,
+`radar` or `combo` chart sends nothing and keeps every category
+(`chartJoinsGroups`). Totals are requested and drawn as without it, and the
+Export control writes the drawn table, so it lists the same rows. A `joined`
+report sets it per block.
+
 ## The Export control
 
 A dataset-bound report draws an Export control beside its period chip,

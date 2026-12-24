@@ -127,7 +127,7 @@ export function MetadataResourceHistoryPage({
             size="sm"
             onClick={goBackToItem}
           >
-            <ArrowLeft className="h-4 w-4 mr-1" />
+            <ArrowLeft className="h-4 w-4 me-1" />
             Back to item
           </Button>
           <Button
@@ -196,9 +196,9 @@ export function HistoryPanel({
    * Omitted, a name two holders hold is refused 409 naming both, and the
    * refusal shows as the timeline's error; one holder reads as before.
    * Sent only for a type the doors address by package
-   * (`isPackageAddressedHistoryMetaType`, a page, dashboard, report or app
-   * included since objectstack#42948): they refuse `?package=` `400` on every
-   * other type, whose log is the name's alone, so an object or view opened
+   * (`isPackageAddressedHistoryMetaType`, a page, dashboard, report, app or
+   * view included): they refuse `?package=` `400` on every
+   * other type, whose log is the name's alone, so an object or capability opened
    * under a package reads and restores bare, as before.
    */
   packageId?: string;
@@ -367,7 +367,7 @@ export function HistoryPanel({
                       <HistoryActor id={ev.actor} name={actorNames.get(ev.actor)} locale={locale} />
                     )}
                     {ts && (
-                      <span className="text-xs text-muted-foreground ml-auto">
+                      <span className="text-xs text-muted-foreground ms-auto">
                         {formatWhen(ts, displayLocale)}
                       </span>
                     )}
@@ -509,7 +509,7 @@ export function ActorName({
     <>
       <span className="font-mono">{id}</span>
       {name?.kind === 'unresolved' && (
-        <span className="ml-1 italic" title={t('engine.edit.historyActorUnresolvedHint', locale)}>
+        <span className="ms-1 italic [unicode-bidi:isolate]" title={t('engine.edit.historyActorUnresolvedHint', locale)}>
           ({t('engine.edit.historyActorUnresolved', locale)})
         </span>
       )}

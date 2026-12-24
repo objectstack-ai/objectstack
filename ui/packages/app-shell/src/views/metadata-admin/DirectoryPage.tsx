@@ -302,7 +302,7 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
         {/* objectstack#37455 — under Studio, the page's Save and the AI assistant end the title row. */}
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-semibold">{title ?? t('engine.directory.title', locale)}</h1>
-          <span className="ml-auto flex items-center gap-2">
+          <span className="ms-auto flex items-center gap-2">
             <StudioTitleRowEnd divider={false} />
           </span>
         </div>
@@ -338,9 +338,9 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
         {/* Filter row */}
         <div className="flex items-center gap-3 mt-4 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-lg">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              className="pl-8"
+              className="ps-8"
               placeholder={t('engine.directory.search', locale)}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -362,7 +362,7 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
               className={DIAGNOSTICS_LINK_TONE_CLASS[diagTone]}
             >
               <Link to="./_diagnostics" data-tone={diagTone}>
-                {diagTone !== 'clean' && <AlertTriangle className="h-3.5 w-3.5 mr-1" />}
+                {diagTone !== 'clean' && <AlertTriangle className="h-3.5 w-3.5 me-1" />}
                 {tFormat('engine.directory.diagnosticsLink', locale, { count: diagSummary.total })}
               </Link>
             </Button>
@@ -484,7 +484,7 @@ function DomainChip({
           : 'bg-background hover:bg-accent border-border text-muted-foreground')
       }
     >
-      {label ?? domain} <span className="opacity-70 ml-0.5">({count})</span>
+      {label ?? domain} <span className="opacity-70 ms-0.5 [unicode-bidi:isolate]">({count})</span>
     </button>
   );
 }
