@@ -111,7 +111,6 @@ const headerNames = (view: { container: HTMLElement }) => headers(view).map((th)
 async function pickBolt(ds: { getObjectSchema: ReturnType<typeof vi.fn> }): Promise<void> {
   const trigger = screen.getAllByTestId('lookup-trigger')[0];
   await waitFor(() => expect(ds.getObjectSchema).toHaveBeenCalledWith('part'));
-  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   await act(async () => { fireEvent.click(trigger); });
   const option = await waitFor(() => {
     const el = screen.getAllByRole('option').find((o) => (o.getAttribute('title') ?? o.textContent ?? '').includes('Bolt'));
