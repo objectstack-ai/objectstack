@@ -3056,6 +3056,7 @@ const ja = {
       delete: "削除",
       deleteViewTitle: "ビューを削除",
       deleteViewConfirm: "ビュー「{{name}}」を削除してもよろしいですか？この操作は元に戻せません。",
+      deleteDefaultViewConfirm: "ビュー「{{name}}」を削除してもよろしいですか？これはこのリストの既定のビューです。削除すると、別のビューを固定していない全員に対して、リストは「{{next}}」を開きます。この操作は元に戻せません。",
       restoreFactory: "戻す",
       restoreFactoryTitle: "出荷時のバージョンに戻す",
       restoreFactoryConfirm: "ビュー「{{name}}」をパッケージ付属のバージョンに戻しますか？このビューのすべてのユーザーに出荷時のバージョンが再び表示され、ここで変更した名前、ピン留め、デフォルト設定は削除されます。",

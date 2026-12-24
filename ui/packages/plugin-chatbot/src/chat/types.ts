@@ -93,6 +93,13 @@ export interface ChatbotEnhancedMessage {
    */
   turnEnd?: TurnEndParsed;
   /**
+   * objectstack#44703 — Continue added text to this answer in this session.
+   * The new text is at the answer's end, so a long answer stays unfolded when
+   * its stream ends, with the control to fold it. Live only: a reload draws
+   * each resumed part as an answer of its own.
+   */
+  continued?: boolean;
+  /**
    * objectstack#40047 — the person stopped this message's turn, and this is
    * the turn's last message: a stop the server answered as held stopped in
    * this session, or a stored turn end with `stopped: true`. Draws the
