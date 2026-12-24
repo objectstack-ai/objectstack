@@ -115,7 +115,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:field-option-value-repeated-refused': ['objects', 'objectExtensions'],
   '19:field-precision-zero-refused': ['objects', 'objectExtensions'],
   '19:field-rule-option-label-refused': ['objects', 'objectExtensions'],
-  '19:flow-cel-days-in-the-organization-zone': ['flows', 'agents'],
+  '19:flow-cel-days-in-the-organization-zone': ['flows'],
   '19:flow-concurrent-branch-durable-pause-refused': ['flows'],
   '19:flow-condition-bare-ordering-before-record-date-arithmetic-refused': ['flows'],
   '19:flow-condition-date-number-ordering-refused': ['flows'],
