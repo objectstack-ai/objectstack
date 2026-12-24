@@ -23,11 +23,13 @@
  * - The write check asked without a write, by the service's `canWriteObject`
  *   and by the `validate()` preview, reads a field permission's `when` on the
  *   day the insert reads it.
+ * - Both, and the service's other answers, come back inside a transaction the
+ *   context names only by its handle, on SQLite's one connection.
  * - Item 20's year edge: `1000-01-01` east of UTC is anchored in year 999.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { EngineAggregateOptions, EngineQueryOptions, FilterCondition } from '@objectstack/spec/data';
 import { TEMPORAL_CASES, TEMPORAL_NOW, TEMPORAL_ROWS, TEMPORAL_ZONE_AXIS } from '@objectstack/spec/data';
@@ -323,6 +325,48 @@ describe('row access reads the day in the organization\'s zone', () => {
           inserted, service: await security.canWriteObject(LOCKED, 'insert', { ...context }, row), preview: preview.valid,
         }, `${name}: ${at}`).toEqual({ inserted: admits[i], service: admits[i], preview: admits[i] });
       }
+    }
+  });
+
+  it('a caller without a zone is answered inside a transaction named only by its handle, on one connection', async () => {
+    const { engine, security, table } = await bootSecured();
+    // The step as `ObjectQLPlugin` wires it, over settings that read the database.
+    let zoneReads = 0;
+    const settings = {
+      getMany: async () => {
+        zoneReads++;
+        await engine.find(ROSTER, { context: { isSystem: true } } as EngineQueryOptions);
+        return { timezone: { value: EAST } };
+      },
+      get: async () => undefined,
+    };
+    await new ObjectQLPlugin(engine).init({
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      registerService: vi.fn(), hook: vi.fn(), trigger: vi.fn(),
+      getService: (name: string) => {
+        if (name !== 'settings') throw new Error(`service not registered: ${name}`);
+        return settings;
+      },
+    } as never);
+    await table(ROSTER).insert([{ id: 'r1', user: 'u_y', event: 'd_mid' }]);
+    // The 29th in Shanghai, still the 28th in UTC: only the zone admits it.
+    const row = { at: '2026-07-28T21:40:00.000Z', note: 'x', roster: 'r1' };
+    const scoped = engine.createContext(member(LOCK_SET.name) as never);
+    const trx = await scoped.beginTransaction();
+    try {
+      // A person of their own for each answer: a zone is read once per person, then remembered.
+      const context = (set: string, userId: string) => ({ ...member(set), userId, transaction: trx?.handle });
+      const within = (answer: Promise<unknown>) => Promise.race([
+        answer, new Promise((resolve) => { setTimeout(() => resolve('waited for the connection'), 1_000); }),
+      ]);
+      expect({
+        service: await within(security.canWriteObject(LOCKED, 'insert', context(LOCK_SET.name, 'u_1'), row)),
+        preview: await within(engine.validate(LOCKED, row, { mode: 'insert', context: context(LOCK_SET.name, 'u_2') } as never).then((r) => r.valid)),
+        filter: JSON.stringify(await within(security.getReadFilter(OBJECT, context(DAY_SET.name, 'u_3')))),
+      }).toEqual({ service: true, preview: true, filter: expect.stringContaining('2026-07-27T16:00:00.000Z') });
+      expect(zoneReads).toBe(3);
+    } finally {
+      await scoped.rollbackTransaction(trx?.handle);
     }
   });
 });
