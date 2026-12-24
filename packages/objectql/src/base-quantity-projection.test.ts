@@ -93,6 +93,7 @@ describe('the plan', () => {
     const refused = refusal(() => insert(row, plan));
     expect(refused).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'quantity', code: 'invalid_value' }] });
     expect(refused.message).toContain(says);
+    expect(refused.message).toContain("'quantity' of 'stock_line'");
     expect(refusal(() => update(row, { quantity: 2 }, plan)).message).toContain(says);
     expect(insert({ ...row, quantity: null }, plan)).toEqual({});
   });
@@ -223,10 +224,10 @@ describe('a stale factor', () => {
 
   it('refuses a changed unit or base unit beside a factor this write does not carry', () => {
     const r = refusal(() => update(box, { unit_code: 'XCT' }));
-    expect(r).toMatchObject(factorRefusal('required'));
+    expect(r).toMatchObject(factorRefusal('invalid_value'));
     expect(r.message).toContain('the factor of the new unit, or blank (null)');
-    expect(refusal(() => update(box, { unit_code: 'H87' }))).toMatchObject(factorRefusal('required'));
-    expect(refusal(() => update(box, { base_unit_code: 'DZN' }))).toMatchObject(factorRefusal('required'));
+    expect(refusal(() => update(box, { unit_code: 'H87' }))).toMatchObject(factorRefusal('invalid_value'));
+    expect(refusal(() => update(box, { base_unit_code: 'DZN' }))).toMatchObject(factorRefusal('invalid_value'));
   });
 
   it('takes the new factor, or a blank one to use the ratio', () => {
@@ -243,10 +244,10 @@ describe('a stale factor', () => {
 
   it('is judged beside a blank quantity, which a later write would fill', () => {
     const draft = { ...box, quantity: null };
-    expect(refusal(() => update(draft, { unit_code: 'H87' }))).toMatchObject(factorRefusal('required'));
+    expect(refusal(() => update(draft, { unit_code: 'H87' }))).toMatchObject(factorRefusal('invalid_value'));
     // Clearing the unit names no new one; naming the next one is the change.
     expect(update(draft, { unit_code: null })).toEqual({ base_quantity: null, base_factor: null });
-    expect(refusal(() => update({ ...draft, unit_code: null }, { unit_code: 'H87' }))).toMatchObject(factorRefusal('required'));
+    expect(refusal(() => update({ ...draft, unit_code: null }, { unit_code: 'H87' }))).toMatchObject(factorRefusal('invalid_value'));
   });
 });
 

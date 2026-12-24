@@ -149,7 +149,7 @@ export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
     const baseScale = typeof scale === 'number' && Number.isInteger(scale) && scale >= 0 ? scale : undefined;
     const lost = Object.entries({ field, factorField, factorUsedField })
       .find(([, name]) => name !== undefined && map[String(name)]?.type !== 'number');
-    const fault = lost ? `\`${lost[0]}\` names '${String(lost[1])}', which is no number field of this object`
+    const fault = lost ? `\`${lost[0]}\` names '${String(lost[1])}', which is no number field of the object`
       : baseUnit === undefined ? `'${field}' declares no unit in a \`unitConfig\` of its own`
         : baseScale === undefined ? `'${field}' declares no \`scale\`` : undefined;
     plan.push({
@@ -325,9 +325,9 @@ export function isBaseQuantityRefusal(e: unknown): e is UnitFactorMissingError {
 }
 
 /**
- * The refusal of {@link assertFactorNotStale}. Its code is `required`, for the
- * factor has to be in the write, but the field is not blank: `validate()`
- * tells it apart by this class.
+ * The refusal of {@link assertFactorNotStale}. The field holds a value, so its
+ * code is `invalid_value`; `validate()` tells it from a wrong value by this
+ * class, for a hook of the app may still send the factor.
  */
 export class StaleUnitFactorError extends ValidationError {}
 
@@ -346,7 +346,7 @@ function assertFactorNotStale(entry: BaseQuantityPlanEntry, image: Record<string
   if (changed === undefined) return;
   throw new StaleUnitFactorError([{
     field: factorField,
-    code: 'required',
+    code: 'invalid_value',
     message: `This update changes '${changed}', and '${factorField}' still holds the factor of the unit before it. Send `
       + `'${factorField}' in the same write: the factor of the new unit, or blank (null) to convert by the units' own ratio`,
   }]);
@@ -461,7 +461,7 @@ export function projectBaseQuantities(
       throw new ValidationError([{
         field: entry.quantityField,
         code: 'invalid_value',
-        message: `'${entry.quantityField}' declares \`baseQuantity\` and cannot be converted: ${entry.fault}. The record was not `
+        message: `'${entry.quantityField}' of '${write.object}' declares \`baseQuantity\` and cannot be converted: ${entry.fault}. The record was not `
           + 'written. Correct the declaration of the field, or delete its `baseQuantity`',
       }]);
     }

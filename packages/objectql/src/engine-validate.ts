@@ -122,9 +122,9 @@ export interface ValidateHost {
 /**
  * [#44465] The finding codes that say "this field is blank" and nothing else.
  * Any other code may be about a value, and a wrong value stays a refusal.
- * One `required` is said of a field that holds a value, the factor of a unit
- * just changed ({@link StaleUnitFactorError}): the app may send that one too,
- * and its warning carries the write's own sentence.
+ * One such refusal is still a warning: the factor of a unit just changed
+ * ({@link StaleUnitFactorError}), which the app may send too. Its warning
+ * carries the write's own sentence, for the field is not blank.
  */
 const BLANK_FINDING_CODES: ReadonlySet<string> = new Set(['required', UNIT_CODE_REQUIRED_CODE, CURRENCY_CODE_REQUIRED_CODE, UNIT_FACTOR_MISSING_CODE]);
 
@@ -645,7 +645,7 @@ export async function validate(
             || (isBaseQuantityRefusal(e) && e.field !== e.quantityField) ? [e] : [];
         // A code read off the parent record is no field of this row for a hook to fill.
         const isFillable = (f: { field: string; code: string }) =>
-          BLANK_FINDING_CODES.has(f.code) && Object.prototype.hasOwnProperty.call(declaredFields, f.field);
+          (BLANK_FINDING_CODES.has(f.code) || e instanceof StaleUnitFactorError) && Object.prototype.hasOwnProperty.call(declaredFields, f.field);
         const refused = found.filter((f) => !isFillable(f));
         if (found.length === 0 || (refused.length > 0 && !(e instanceof ValidationError))) throw e;
         for (const { field, code, message } of found.filter(isFillable)) {

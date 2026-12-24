@@ -8,7 +8,7 @@ feat(objectql,spec): a quantity can also be stored in its base unit when it is w
 
 Clause-②: yes
 Metadata-protocol: added — `unitConfig.baseQuantity` on a `number` field with `unitMode: 'record'` is a new key an app author can write.
-Skills-docs: follow-up: `objectstack-data` names the key in a change of its own; until then the page "Units" in the docs is the reference.
+Skills-docs: follow-up #44628
 
 A business buys by the box and issues by the piece. A quantity whose unit is chosen per record can now declare `baseQuantity`, and the engine stores it a second time in the base unit, with the factor it used:
 

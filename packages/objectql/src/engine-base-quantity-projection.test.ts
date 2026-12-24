@@ -252,7 +252,7 @@ describe('the validate() preview', () => {
     t.engine.registerHook('beforeUpdate', async () => {}, { object: 'bq_line', meta: { name: 'fill' } } as never);
     await t.insert({ id: 'a', ...box(1) });
     const { valid, warnings } = await preview({ id: 'a', unit_code: 'H87' }, 'update');
-    expect({ valid, warnings }).toMatchObject({ valid: true, warnings: [{ field: 'units_per_pack', code: 'required' }] });
+    expect({ valid, warnings }).toMatchObject({ valid: true, warnings: [{ field: 'units_per_pack', code: 'invalid_value' }] });
     expect(warnings![0]!.message).toContain("changes 'unit_code', and 'units_per_pack' still holds the factor of the unit before it");
     expect(warnings![0]!.message).not.toContain('is blank');
     // A factor that is blank is said to be blank.
