@@ -98,8 +98,8 @@ function expectWraps(card: HTMLElement) {
   expect(subtitle).toContainElement(line as HTMLElement);
   // A separator that would start a wrapped line is clipped: every part leads
   // with a one-separator-wide (w-3) slot, the line is shifted left by that
-  // width (-ml-3) and the subtitle clips what falls outside (overflow-hidden).
-  expect(line).toHaveClass('-ml-3');
+  // width (-ms-3) and the subtitle clips what falls outside (overflow-hidden).
+  expect(line).toHaveClass('-ms-3');
   expect(subtitle).toHaveClass('overflow-hidden');
   for (const part of partsOf(card)) {
     const slot = part.parentElement?.firstElementChild as HTMLElement;
@@ -426,14 +426,14 @@ describe('a card\'s percent part is plain text, and a highlight card spreads whe
     expect(figures).toContainElement(within(first).getByTestId('grid-card-amount-line'));
     // The parts become equal columns and lose their separators.
     const line = partsOf(first)[0].parentElement?.parentElement as HTMLElement;
-    expect(line).toHaveClass('@xl:grid', '@xl:grid-flow-col', '@xl:auto-cols-fr', '@xl:ml-0');
+    expect(line).toHaveClass('@xl:grid', '@xl:grid-flow-col', '@xl:auto-cols-fr', '@xl:ms-0');
     for (const part of partsOf(first)) {
       expect(part.parentElement?.firstElementChild).toHaveClass('@xl:hidden');
       expect(within(part).getByTestId('grid-card-subtitle-label')).toHaveClass('@xl:block');
     }
     // The amount: right-aligned, bold, under the field label shown only wide.
     const column = within(first).getByTestId('grid-card-amount-column');
-    expect(column).toHaveClass('ml-auto', 'items-end');
+    expect(column).toHaveClass('ms-auto', 'items-end');
     expect(within(column).getByTestId('grid-card-amount-label')).toHaveTextContent('Total');
     expect(within(column).getByTestId('grid-card-amount-label')).toHaveClass('hidden', '@xl:block');
     // Bold through the cell's own weight: a currency cell draws medium.

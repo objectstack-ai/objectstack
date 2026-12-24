@@ -46,7 +46,7 @@ export const DetailTabs: React.FC<DetailTabsProps> = ({
               {tab.icon && <span>{tab.icon}</span>}
               <span>{tab.label}</span>
               {tab.badge && (
-                <Badge variant="secondary" className="ml-1">
+                <Badge variant="secondary" className="ms-1">
                   {tab.badge}
                 </Badge>
               )}
