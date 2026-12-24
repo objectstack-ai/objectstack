@@ -5041,6 +5041,9 @@ const de = {
       label: 'Angehalten',
       note: 'Bereits vorgenommene Änderungen werden nicht rückgängig gemacht.',
     },
+    conversationWindow: {
+      start: "Ab hier sieht der Assistent die Unterhaltung direkt; frühere Teile schlägt er bei Bedarf nach",
+    },
     questionCard: {
       aiAsks: 'KI fragt:',
       progress: 'Frage {{current}} von {{total}}',
@@ -5063,6 +5066,7 @@ const de = {
       query_dataset: "Über eine Kennzahl abfragen",
       query_records: "Passende Datensätze suchen",
       read_package_doc: "Die Anleitung der App lesen",
+      search_conversation: "In dieser Unterhaltung zurückblicken",
       search_knowledge: "In der Wissensdatenbank nachsehen",
       search_package_docs: "In den Anleitungen der App suchen",
       visualize_data: "Die Daten als Diagramm darstellen",

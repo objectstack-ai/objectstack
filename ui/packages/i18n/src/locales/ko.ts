@@ -5040,6 +5040,9 @@ const ko = {
       label: '중지됨',
       note: '이미 적용된 변경 사항은 되돌려지지 않습니다.',
     },
+    conversationWindow: {
+      start: "어시스턴트는 여기서부터의 대화를 직접 볼 수 있으며, 그 이전 내용은 필요할 때 찾아봅니다",
+    },
     questionCard: {
       aiAsks: 'AI 질문:',
       progress: '질문 {{current}}/{{total}}',
@@ -5062,6 +5065,7 @@ const ko = {
       query_dataset: "지표로 조회하기",
       query_records: "해당 레코드 찾기",
       read_package_doc: "앱 안내서 읽기",
+      search_conversation: "이 대화의 앞부분 찾아보기",
       search_knowledge: "지식 베이스에서 찾아보기",
       search_package_docs: "앱 안내서에서 찾아보기",
       visualize_data: "데이터를 차트로 그리기",

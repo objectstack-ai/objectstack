@@ -7,13 +7,13 @@
  */
 
 import React from 'react';
-import { Button } from '@object-ui/components';
+import { Button, DisabledReasonTrigger, useDisabledReason } from '@object-ui/components';
 import { Trash2 } from 'lucide-react';
 import { LazyIcon, toKebabIconName } from '@object-ui/components';
 import { useObjectTranslation, usePredicateScope, useCapabilityGate } from '@object-ui/react';
 import { isActionSwitchedOff } from '@object-ui/core';
 import type { BulkActionDef } from '@object-ui/types';
-import { partitionBulkRows, hasVisibilityGate } from '../bulkEligibility';
+import { hasVisibilityGate, isBulkActionDisabled, partitionVisibleRows } from '../bulkEligibility';
 import { formatActionLabel } from './RowActionMenu';
 
 /**
@@ -22,8 +22,9 @@ import { formatActionLabel } from './RowActionMenu';
  * fail-closed per record — the same contract the row kebab uses. The def is
  * offered when at least one selected record passes; the run then acts only on
  * those. A record-free predicate (`features.x`) answers identically for every
- * row, so it still behaves as a plain button-level gate. See
- * `partitionBulkRows` for why the previous record-free evaluation was not
+ * row, so it still behaves as a plain button-level gate. The action's `disabled`
+ * never hides it ({@link useBulkActionDisabled} greys it). See
+ * `bulkEligibility` for why the previous record-free evaluation was not
  * merely lenient but wrong.
  *
  * Only a def that actually declares `visible` can be gated away — an ungated
@@ -39,7 +40,7 @@ function isBulkDefOffered(
   objectFields: unknown,
 ): boolean {
   if (!hasVisibilityGate(def)) return true;
-  return partitionBulkRows(def, selectedRows, { scope, fields: objectFields as never }).eligible.length > 0;
+  return partitionVisibleRows(def, selectedRows, { scope, fields: objectFields as never }).eligible.length > 0;
 }
 
 /**
@@ -152,19 +153,42 @@ export function orderSelectionMenuItems(items: BulkActionItems): OrderedBulkItem
   return [...all.filter((e) => !e.destructive), ...all.filter((e) => e.destructive)];
 }
 
+/**
+ * Is a bulk action off for this whole selection, and why (objectstack#44500):
+ * read by its button, its menu item and its report to the command palette, as
+ * `useRowActionDisabled` is for one row. The reason is the source action's.
+ */
+export function useBulkActionDisabled(
+  def: BulkActionDef,
+  selectedRows: any[],
+  objectFields: unknown,
+): { isDisabled: boolean; disabledReason: ReturnType<typeof useDisabledReason> } {
+  const scope = usePredicateScope();
+  const isDisabled = React.useMemo(
+    () => isBulkActionDisabled(def, selectedRows, { scope, fields: objectFields as never }),
+    [def, selectedRows, scope, objectFields],
+  );
+  const disabledReason = useDisabledReason(isDisabled, def.actionDef?.disabledReason);
+  return { isDisabled, disabledReason };
+}
+
 /** One rich bulk-action button, offered per {@link useBulkActionItems}, at the selection bar's size. */
 export const BulkActionButton: React.FC<{
   def: BulkActionDef;
   selectedRows: any[];
+  objectFields?: unknown;
   onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
-}> = ({ def, selectedRows, onActionDef }) => {
+}> = ({ def, selectedRows, objectFields, onActionDef }) => {
+  const { isDisabled, disabledReason } = useBulkActionDisabled(def, selectedRows, objectFields);
   const isDestructive = isDestructiveBulkDef(def);
   const iconName = def.icon ? toKebabIconName(def.icon) : null;
-  return (
+  const button = (
     <Button
       variant={isDestructive ? 'destructive' : 'outline'}
       size="sm"
       className="h-8 shrink-0 gap-1.5"
+      disabled={isDisabled}
+      aria-describedby={disabledReason?.id}
       onClick={() => onActionDef?.(def, selectedRows)}
       data-testid={`bulk-action-${def.name}`}
     >
@@ -176,4 +200,5 @@ export const BulkActionButton: React.FC<{
       {def.label ?? formatActionLabel(def.name)}
     </Button>
   );
+  return <DisabledReasonTrigger reason={disabledReason}>{button}</DisabledReasonTrigger>;
 };
