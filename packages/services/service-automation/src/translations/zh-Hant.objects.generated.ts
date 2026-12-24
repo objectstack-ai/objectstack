@@ -361,5 +361,185 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "建立時間"
       }
     }
+  },
+  sys_sync_run: {
+    label: "同步執行",
+    pluralLabel: "同步執行",
+    description: "每次依對應同步都有一筆記錄：從哪裡開始讀取、寫入了什麼、結果如何，以及下次同步從哪個讀取位置開始。",
+    fields: {
+      id: {
+        label: "執行 ID"
+      },
+      organization_id: {
+        label: "組織",
+        help: "此次同步所在的組織，即啟動它的任務所屬的組織。"
+      },
+      mapping: {
+        label: "對應",
+        help: "此次同步所用的對應，或者被清除的列所屬的對應。清除沒有寫明對應的列時，這裡是 `(no source)`，對應不能使用這個名稱。"
+      },
+      operation: {
+        label: "操作",
+        help: "「同步」：從來源複製列。「清除」：永久刪除一個對應的列。「清除無應用的列」：永久刪除某個對應名稱下沒有寫明應用的列，它們寫入時平台還沒有記錄對應來自哪個應用。「清除無對應的列」：永久刪除沒有寫明對應的列。",
+        options: {
+          pull: "同步",
+          purge: "清除",
+          purge_without_package: "清除無應用的列",
+          purge_without_source: "清除無對應的列"
+        }
+      },
+      requested_by: {
+        label: "發起人",
+        help: "要求清除或啟動同步的使用者。按排程執行的同步為空。"
+      },
+      mapping_package: {
+        label: "對應所屬應用",
+        help: "對應來自哪個應用。由平台填寫；在這裡建立的對應為空。"
+      },
+      target_object: {
+        label: "目標物件",
+        help: "同步的列寫入哪個物件。如果同步在讀取對應之前就被拒絕，則為空。"
+      },
+      source_kind: {
+        label: "來源類型",
+        help: "對應宣告的來源：「連接器」（`connectorSource`）或「資料來源」（`datasourceSource`）。如果同步在讀取對應之前就被拒絕，則為空。",
+        options: {
+          connector: "連接器",
+          datasource: "資料來源"
+        }
+      },
+      source: {
+        label: "來源",
+        help: "列來自哪裡：來源是資料來源時，為所讀取的外部物件；來源是連接器時，為連接器執行個體。"
+      },
+      datasource: {
+        label: "資料來源",
+        help: "外部物件所在的資料來源。來源是連接器時為空。"
+      },
+      read_path: {
+        label: "讀取方式",
+        help: "資料來源的讀取方式。「內建」：逐個區間完整讀取，並按鍵分頁。「受列數上限限制」：由外掛驅動讀取，每次讀取受平台列數上限的限制。來源是連接器時為空。",
+        options: {
+          builtin: "內建",
+          floored: "受列數上限限制"
+        }
+      },
+      job_run_id: {
+        label: "任務執行",
+        help: "啟動此次同步的背景任務執行，與任務執行歷史中的 ID 一致。沒有任務執行啟動它時為空，由人手動啟動任務時也是如此；執行該任務的任務服務不保存執行歷史時也為空。"
+      },
+      trigger: {
+        label: "觸發方式",
+        help: "同步啟動的原因。「排程」：按任務的排程啟動。「手動」：有人立即啟動。沒有任務啟動它，或任務服務沒有提供觸發方式時為空。",
+        options: {
+          schedule: "排程",
+          manual: "手動"
+        }
+      },
+      status: {
+        label: "狀態",
+        help: "「已完成」：讀到的列全部寫入，之前的同步拒絕的列也沒有遺留。「降級」：同步已結束，但有些列在寫入時被拒絕（見「已拒絕」），或者之前被拒絕的列仍未寫入（見「仍未寫入的列數」）。「失敗」：同步被拒絕或中途停止（見「失敗原因」）。",
+        options: {
+          running: "執行中",
+          completed: "已完成",
+          degraded: "降級",
+          failed: "失敗"
+        }
+      },
+      started_at: {
+        label: "開始時間"
+      },
+      ended_at: {
+        label: "結束時間"
+      },
+      read_count: {
+        label: "已讀取列數",
+        help: "從來源讀到並交給寫入步驟的列數。"
+      },
+      created_count: {
+        label: "已建立"
+      },
+      updated_count: {
+        label: "已更新"
+      },
+      refused_count: {
+        label: "已拒絕",
+        help: "寫入時被拒絕的列數。只針對單列，不表示整次同步被拒絕。"
+      },
+      purged_count: {
+        label: "已清除",
+        help: "到目前為止清除的列數。同步時為空。"
+      },
+      left_count: {
+        label: "未清除",
+        help: "沒有清除的列數：這些列沒有寫明對應來自哪個應用，執行記錄中也查不到。要刪除它們，請清除無應用的列。同步時為空。"
+      },
+      marked_deleted_count: {
+        label: "已標記刪除",
+        help: "此次同步標記為「來源中已刪除」（`_sync_deleted_at`）的列數：完整的全量讀取中沒有出現的列，或者帶有來源 `deletedField` 值的列。"
+      },
+      cleared_deleted_count: {
+        label: "已取消刪除標記",
+        help: "此次同步取消了刪除標記（`_sync_deleted_at`）的列數：又讀到了這些列，來源也沒有說它們已刪除。"
+      },
+      deletes: {
+        label: "刪除處理",
+        help: "此次同步怎樣處理來源中已刪除的列。`judged`：完整的全量讀取，沒有讀到的列都已標記為刪除。`by deletedField`：增量同步，按來源的 `deletedField` 標記。`ignored`：對應設為忽略刪除（`deletePolicy: 'ignore'`）。`unjudged, …`：沒有判斷，後面是全量同步沒有把未讀到的列標記為刪除的原因：`null watermark`（有列的位置欄位為空）、`no paging declared`（沒有宣告分頁）或 `rows refused`（有列被拒絕）；在連接器同步能讀取所有頁之前的記錄中，還可能是 `pages not followed`（沒有讀取後續頁）。`unjudged, deletedField not seen`：宣告了 `deletedField`，但讀到的列都不帶它，所以都當作未刪除；如果全量同步還有上面的某個原因，則記錄那個原因。來源只在已刪除的列上傳送這個標記時，這是正常的；否則說明來源可能去掉了這個欄位，「已取消刪除標記」不為 0 時尤其如此。同步失敗時為空；目標物件沒有同步來源欄的連接器同步不判斷刪除，也為空。"
+      },
+      skipped_null_watermark: {
+        label: "已跳過（位置欄位為空）",
+        help: "任務所在組織的來源列中，位置欄位為空的列數。這些列不在任何讀取區間內。由資料來源同步統計，來源是連接器時為空。由外掛驅動讀取時，如果列數超過平台上限，則記為上限加 1，表示超過上限。"
+      },
+      refused_rows: {
+        label: "被拒絕的列",
+        help: "此次同步拒絕的前 50 列，每列列出它在來源中的鍵、原因代碼和欄位；總數見「已拒絕」。鍵是該列的 `upsertKey` 值，可能是個人資料，因此只有管理員可以檢視。沒有拒絕任何列時為空。"
+      },
+      open_refused_rows: {
+        label: "仍未寫入的列",
+        help: "此次或之前的同步拒絕、此後一直沒有寫入的列，最多 200 列，每列列出它在來源中的鍵、原因代碼、欄位，以及最近一次拒絕它的執行和時間；`more: true` 表示還有更多。只保存在持有讀取位置的執行上。一列在被同步寫入後移出，或在全量同步結束且沒有再拒絕它時移出；來源中已刪除的列和沒有鍵的列只能以後一種方式移出。`connectorSource` 沒有宣告 `paging` 時，全量同步只移出它寫入的列。鍵可能是個人資料，因此只有管理員可以檢視。"
+      },
+      open_refused_count: {
+        label: "仍未寫入的列數",
+        help: "此次同步結束時，此次或之前被拒絕的列中仍未寫入的列數。200 可能表示更多；沒有鍵的列，每種原因只計一次。同步失敗時為空。"
+      },
+      drift: {
+        label: "來源欄位檢查",
+        help: "此次同步是否確認來源仍有對應讀取的所有欄位。`judged`：欄位都在。`unjudged, …`：沒有判斷，後面是原因：`incremental pull`（連接器同步只讀取了變更的內容，而來源沒有宣告回應結構）、`no rows read`（沒有讀到列）或 `columns not readable`（讀取結果和驅動的結構查詢都無法說明）。能判斷來源欄位的同步也會一併判斷 `deletedField` 欄位。同步失敗時為空；發現缺少欄位的同步會失敗，原因為 `source_column_missing`。"
+      },
+      watermark_field: {
+        label: "位置欄位",
+        help: "讀取位置是哪個欄位的值：`datasourceSource.watermark.field`，或連接器來源的 watermark 所寫入的目標欄位。"
+      },
+      watermark_from: {
+        label: "讀取起點",
+        help: "此次同步從哪裡開始讀取：最近一次保存了讀取位置的執行所保存的位置。沒有保存的位置時，資料來源同步從 `watermark.start` 開始（宣告了 `full: true` 的資料來源同步總是如此）；連接器同步從來源的開頭讀取，此處為空。值為 ISO 日期時間、ISO 日期或數字，或者連接器來源的目標欄位中的文字。"
+      },
+      watermark_committed: {
+        label: "已保存的讀取位置",
+        help: "此次執行保存的讀取位置：在最後一個完成的讀取區間結束時保存；來源是連接器時，在讀完最後一頁後保存（目標是日期欄位時，不會晚於開始讀取的時刻）。本組織內同一對應的下次同步從這裡開始，前提是來源、欄位和目標都相同。沒有保存位置時為空：沒有寫入任何列、對連接器來源做了全量同步，或者連接器同步在最後一頁之前停止。"
+      },
+      committed_at: {
+        label: "位置保存時間",
+        help: "「已保存的讀取位置」最近一次寫入的時間。下次同步使用最近保存的那次執行的位置。"
+      },
+      holds_position: {
+        label: "持有讀取位置",
+        help: "每個組織的每個對應（按所屬應用和名稱區分）只有一次執行為「是」：下次同步從它保存的位置開始。清理過期記錄時不會刪除這筆記錄。"
+      },
+      failure_reason: {
+        label: "失敗原因",
+        help: "失敗的執行為什麼結束：同步被拒絕的原因（例如 `sync_bounds_not_pushed`）；`interrupted` 表示伺服器停止時執行還沒有結束；或者 `failed`。"
+      },
+      failure: {
+        label: "失敗說明",
+        help: "平台對失敗執行的說明。不會包含遠端驅動或上游服務自己的文字。"
+      },
+      created_at: {
+        label: "建立時間"
+      },
+      updated_at: {
+        label: "更新時間"
+      }
+    }
   }
 };

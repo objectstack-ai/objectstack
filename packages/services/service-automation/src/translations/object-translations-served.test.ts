@@ -90,22 +90,23 @@ async function boot(options: AutomationServicePluginOptions, ...more: Plugin[]) 
   };
 }
 
-const CREDENTIAL_OBJECTS = [
+const ALWAYS_REGISTERED = [
   { name: 'sys_connector_connection', en: 'Connector Connection', zh: '连接器连接', fields: { refresh_token: { label: '刷新令牌' } } },
   { name: 'sys_connector_credential', en: 'Connector Credential', zh: '连接器凭据', fields: { ref: { label: '凭据引用' } } },
   { name: 'sys_flow_credential', en: 'Flow Credential', zh: '流程凭据', fields: { credential_key: { label: '凭据键' } } },
+  { name: 'sys_sync_run', en: 'Sync Run', zh: '同步运行', fields: { status: { label: '状态', options: expect.arrayContaining([expect.objectContaining({ value: 'degraded', label: '降级' })]) } } },
 ];
 /** Registered only with the durable run store. */
 const RUN_OBJECTS = [
   { name: 'sys_automation_run', en: 'Automation Run', zh: '自动化运行', fields: { status: { label: '状态', options: expect.arrayContaining([expect.objectContaining({ value: 'paused', label: '已暂停' })]) } } },
   { name: 'sys_flow_dispatch', en: 'Flow Dispatch', zh: '流程派发记录', fields: { dispatched_at: { label: '派发时间' } } },
 ];
-const OBJECTS = [...CREDENTIAL_OBJECTS, ...RUN_OBJECTS];
+const OBJECTS = [...ALWAYS_REGISTERED, ...RUN_OBJECTS];
 
 describe('the console reads the objects of this package in its own language', () => {
   it.each([
     ['with the run objects', {}, OBJECTS, []],
-    ["without them, under suspendedRunStore: 'memory'", { suspendedRunStore: 'memory' }, CREDENTIAL_OBJECTS, RUN_OBJECTS],
+    ["without them, under suspendedRunStore: 'memory'", { suspendedRunStore: 'memory' }, ALWAYS_REGISTERED, RUN_OBJECTS],
   ] as ReadonlyArray<readonly [string, AutomationServicePluginOptions, typeof OBJECTS, typeof OBJECTS]>)('registered %s', async (_where, options, served, absent) => {
     const read = await boot(options);
     for (const o of absent) expect((await read(o.name, 'zh-CN')).status, o.name).toBe(404);

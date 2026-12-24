@@ -361,5 +361,185 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "创建时间"
       }
     }
+  },
+  sys_sync_run: {
+    label: "同步运行",
+    pluralLabel: "同步运行",
+    description: "每次按映射同步都有一条记录：从哪里开始读取、写入了什么、结果如何，以及下次同步从哪个读取位置开始。",
+    fields: {
+      id: {
+        label: "运行 ID"
+      },
+      organization_id: {
+        label: "组织",
+        help: "此次同步所在的组织，即启动它的任务所属的组织。"
+      },
+      mapping: {
+        label: "映射",
+        help: "此次同步所用的映射，或者被清除的行所属的映射。清除没有写明映射的行时，这里是 `(no source)`，映射不能使用这个名称。"
+      },
+      operation: {
+        label: "操作",
+        help: "“同步”：从来源复制行。“清除”：永久删除一个映射的行。“清除无应用的行”：永久删除某个映射名称下没有写明应用的行，它们写入时平台还没有记录映射来自哪个应用。“清除无映射的行”：永久删除没有写明映射的行。",
+        options: {
+          pull: "同步",
+          purge: "清除",
+          purge_without_package: "清除无应用的行",
+          purge_without_source: "清除无映射的行"
+        }
+      },
+      requested_by: {
+        label: "发起人",
+        help: "要求清除或启动同步的用户。按计划运行的同步为空。"
+      },
+      mapping_package: {
+        label: "映射所属应用",
+        help: "映射来自哪个应用。由平台填写；在这里创建的映射为空。"
+      },
+      target_object: {
+        label: "目标对象",
+        help: "同步的行写入哪个对象。如果同步在读取映射之前就被拒绝，则为空。"
+      },
+      source_kind: {
+        label: "来源类型",
+        help: "映射声明的来源：“连接器”（`connectorSource`）或“数据源”（`datasourceSource`）。如果同步在读取映射之前就被拒绝，则为空。",
+        options: {
+          connector: "连接器",
+          datasource: "数据源"
+        }
+      },
+      source: {
+        label: "来源",
+        help: "行来自哪里：来源是数据源时，为所读取的外部对象；来源是连接器时，为连接器实例。"
+      },
+      datasource: {
+        label: "数据源",
+        help: "外部对象所在的数据源。来源是连接器时为空。"
+      },
+      read_path: {
+        label: "读取方式",
+        help: "数据源的读取方式。“内置”：逐个区间完整读取，并按键分页。“受行数上限限制”：由插件驱动读取，每次读取受平台行数上限的限制。来源是连接器时为空。",
+        options: {
+          builtin: "内置",
+          floored: "受行数上限限制"
+        }
+      },
+      job_run_id: {
+        label: "任务执行",
+        help: "启动此次同步的后台任务执行，与任务执行历史中的 ID 一致。没有任务执行启动它时为空，由人手动启动任务时也是如此；运行该任务的任务服务不保存执行历史时也为空。"
+      },
+      trigger: {
+        label: "触发方式",
+        help: "同步启动的原因。“调度”：按任务的计划启动。“手动”：有人立即启动。没有任务启动它，或任务服务没有提供触发方式时为空。",
+        options: {
+          schedule: "调度",
+          manual: "手动"
+        }
+      },
+      status: {
+        label: "状态",
+        help: "“已完成”：读到的行全部写入，之前的同步拒绝的行也没有遗留。“降级”：同步已结束，但有些行在写入时被拒绝（见“已拒绝”），或者之前被拒绝的行仍未写入（见“仍未写入的行数”）。“失败”：同步被拒绝或中途停止（见“失败原因”）。",
+        options: {
+          running: "运行中",
+          completed: "已完成",
+          degraded: "降级",
+          failed: "失败"
+        }
+      },
+      started_at: {
+        label: "开始时间"
+      },
+      ended_at: {
+        label: "结束时间"
+      },
+      read_count: {
+        label: "已读取行数",
+        help: "从来源读到并交给写入步骤的行数。"
+      },
+      created_count: {
+        label: "已创建"
+      },
+      updated_count: {
+        label: "已更新"
+      },
+      refused_count: {
+        label: "已拒绝",
+        help: "写入时被拒绝的行数。只针对单行，不表示整次同步被拒绝。"
+      },
+      purged_count: {
+        label: "已清除",
+        help: "到目前为止清除的行数。同步时为空。"
+      },
+      left_count: {
+        label: "未清除",
+        help: "没有清除的行数：这些行没有写明映射来自哪个应用，运行记录中也查不到。要删除它们，请清除无应用的行。同步时为空。"
+      },
+      marked_deleted_count: {
+        label: "已标记删除",
+        help: "此次同步标记为“来源中已删除”（`_sync_deleted_at`）的行数：完整的全量读取中没有出现的行，或者带有来源 `deletedField` 值的行。"
+      },
+      cleared_deleted_count: {
+        label: "已取消删除标记",
+        help: "此次同步取消了删除标记（`_sync_deleted_at`）的行数：又读到了这些行，来源也没有说它们已删除。"
+      },
+      deletes: {
+        label: "删除处理",
+        help: "此次同步怎样处理来源中已删除的行。`judged`：完整的全量读取，没有读到的行都已标记为删除。`by deletedField`：增量同步，按来源的 `deletedField` 标记。`ignored`：映射设为忽略删除（`deletePolicy: 'ignore'`）。`unjudged, …`：没有判断，后面是全量同步没有把未读到的行标记为删除的原因：`null watermark`（有行的位置字段为空）、`no paging declared`（没有声明分页）或 `rows refused`（有行被拒绝）；在连接器同步能读取所有页之前的记录中，还可能是 `pages not followed`（没有读取后续页）。`unjudged, deletedField not seen`：声明了 `deletedField`，但读到的行都不带它，所以都当作未删除；如果全量同步还有上面的某个原因，则记录那个原因。来源只在已删除的行上发送这个标记时，这是正常的；否则说明来源可能去掉了这个字段，“已取消删除标记”不为 0 时尤其如此。同步失败时为空；目标对象没有同步来源列的连接器同步不判断删除，也为空。"
+      },
+      skipped_null_watermark: {
+        label: "已跳过（位置字段为空）",
+        help: "任务所在组织的来源行中，位置字段为空的行数。这些行不在任何读取区间内。由数据源同步统计，来源是连接器时为空。由插件驱动读取时，如果行数超过平台上限，则记为上限加 1，表示超过上限。"
+      },
+      refused_rows: {
+        label: "被拒绝的行",
+        help: "此次同步拒绝的前 50 行，每行列出它在来源中的键、原因代码和字段；总数见“已拒绝”。键是该行的 `upsertKey` 值，可能是个人数据，因此只有管理员可以查看。没有拒绝任何行时为空。"
+      },
+      open_refused_rows: {
+        label: "仍未写入的行",
+        help: "此次或之前的同步拒绝、此后一直没有写入的行，最多 200 行，每行列出它在来源中的键、原因代码、字段，以及最近一次拒绝它的运行和时间；`more: true` 表示还有更多。只保存在持有读取位置的运行上。一行在被同步写入后移出，或在全量同步结束且没有再拒绝它时移出；来源中已删除的行和没有键的行只能以后一种方式移出。`connectorSource` 没有声明 `paging` 时，全量同步只移出它写入的行。键可能是个人数据，因此只有管理员可以查看。"
+      },
+      open_refused_count: {
+        label: "仍未写入的行数",
+        help: "此次同步结束时，此次或之前被拒绝的行中仍未写入的行数。200 可能表示更多；没有键的行，每种原因只计一次。同步失败时为空。"
+      },
+      drift: {
+        label: "来源字段检查",
+        help: "此次同步是否确认来源仍有映射读取的所有字段。`judged`：字段都在。`unjudged, …`：没有判断，后面是原因：`incremental pull`（连接器同步只读取了变更的内容，而来源没有声明响应结构）、`no rows read`（没有读到行）或 `columns not readable`（读取结果和驱动的结构查询都无法说明）。能判断来源字段的同步也会一并判断 `deletedField` 字段。同步失败时为空；发现缺少字段的同步会失败，原因为 `source_column_missing`。"
+      },
+      watermark_field: {
+        label: "位置字段",
+        help: "读取位置是哪个字段的值：`datasourceSource.watermark.field`，或连接器来源的 watermark 所写入的目标字段。"
+      },
+      watermark_from: {
+        label: "读取起点",
+        help: "此次同步从哪里开始读取：最近一次保存了读取位置的运行所保存的位置。没有保存的位置时，数据源同步从 `watermark.start` 开始（声明了 `full: true` 的数据源同步总是如此）；连接器同步从来源的开头读取，此处为空。值为 ISO 日期时间、ISO 日期或数字，或者连接器来源的目标字段中的文本。"
+      },
+      watermark_committed: {
+        label: "已保存的读取位置",
+        help: "此次运行保存的读取位置：在最后一个完成的读取区间结束时保存；来源是连接器时，在读完最后一页后保存（目标是日期字段时，不会晚于开始读取的时刻）。本组织内同一映射的下次同步从这里开始，前提是来源、字段和目标都相同。没有保存位置时为空：没有写入任何行、对连接器来源做了全量同步，或者连接器同步在最后一页之前停止。"
+      },
+      committed_at: {
+        label: "位置保存时间",
+        help: "“已保存的读取位置”最近一次写入的时间。下次同步使用最近保存的那次运行的位置。"
+      },
+      holds_position: {
+        label: "持有读取位置",
+        help: "每个组织的每个映射（按所属应用和名称区分）只有一次运行为“是”：下次同步从它保存的位置开始。清理过期记录时不会删除这条记录。"
+      },
+      failure_reason: {
+        label: "失败原因",
+        help: "失败的运行为什么结束：同步被拒绝的原因（例如 `sync_bounds_not_pushed`）；`interrupted` 表示服务器停止时运行还没有结束；或者 `failed`。"
+      },
+      failure: {
+        label: "失败说明",
+        help: "平台对失败运行的说明。不会包含远程驱动或上游服务自己的文字。"
+      },
+      created_at: {
+        label: "创建时间"
+      },
+      updated_at: {
+        label: "更新时间"
+      }
+    }
   }
 };
