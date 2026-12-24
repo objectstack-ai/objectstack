@@ -35,6 +35,7 @@ import { RECORD_PAGE_BUILTIN_TABS, RELATED_LISTS_REMAINDER, isRelatedListsRemain
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
 import { refuseDishonestSuggestFrom } from './field-suggest-from';
+import { refuseDishonestBaseQuantity } from './base-quantity';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -5814,6 +5815,10 @@ const ObjectSchemaBase = strictObject(
   // `text` sibling with no marker of its own — the same door: only the object
   // holds the map.
   refuseDishonestRecordUnitField(object.name, object.fields, ctx);
+  // [ADR-0158 U7 R2] Its `baseQuantity` names a readonly base quantity field
+  // with a unit and a scale, a readonly factor field and an optional app
+  // factor — the same door: only the object holds the map.
+  refuseDishonestBaseQuantity(object.name, object.fields, ctx);
   // [ADR-0144 D6, amended] A `summary` carries a currency only where one is
   // admitted; the half its own object can see — same door.
   refuseUnadmittedSummaryCurrency(object.name, object.fields, ctx);
