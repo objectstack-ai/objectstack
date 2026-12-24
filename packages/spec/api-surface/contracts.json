@@ -389,6 +389,7 @@
     "RERANKER_SERVICE (const)",
     "RESERVED_RLS_MEMBERSHIP_KEYS (const)",
     "RESUME_AUTHORITY_SERVICE (const)",
+    "RESUME_OPERATOR_ADMISSION (const)",
     "RESUME_SUPPLIED_ADMISSION (const)",
     "RLS_MEMBERSHIP_RESOLVER_SERVICE (const)",
     "RealtimeEventHandler (type)",

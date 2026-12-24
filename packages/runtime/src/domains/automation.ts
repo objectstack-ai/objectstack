@@ -48,6 +48,7 @@ import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/secu
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { CoreServiceName } from '@objectstack/spec/system';
 import type { AutomationResult, ConnectorConnectionRequest, IAutomationService, ISecurityService, ScreenSpec } from '@objectstack/spec/contracts';
+import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
 // [#23501] The served list read's contract — the facts a package refusal names.
 import type { MetadataProtocol } from '@objectstack/spec/api';
 import { isServiceServeable } from '../service-serveable.js';
@@ -1934,6 +1935,23 @@ async function pausedRunStanding(
     if (!(await mayReadRunState(deps, context))) return 'refused';
     const reaches = await grantReachesPausedRun(deps, context, automationService, runId);
     return reaches === undefined ? 'refused' : reaches ? 'admitted' : 'unserved';
+}
+
+/**
+ * Whether the caller is an operator on the paused run `runId`: the override
+ * half of {@link pausedRunStanding} alone, read access to run state that
+ * reaches this run. Asked where starting the run is not enough (a timed wait
+ * before its time), so a starter who also holds the grant is judged by where
+ * the grant reaches. What cannot be read admits nobody.
+ */
+async function isPausedRunOperator(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    automationService: Partial<IAutomationService>,
+    runId: string,
+): Promise<boolean> {
+    return (await mayReadRunState(deps, context))
+        && (await grantReachesPausedRun(deps, context, automationService, runId)) === true;
 }
 
 /**
@@ -5223,6 +5241,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // refusal just above), so the alias read drops nothing.
                 const inputs = (b.inputs ?? b.variables);
                 const signal: any = {};
+                // A timed wait goes on before its time for an operator alone:
+                // this door's own operator override, asked by the engine only there.
+                signal[RESUME_OPERATOR_ADMISSION] = () => isPausedRunOperator(deps, context, automationService, parts[2]);
                 if (inputs !== undefined) signal.variables = inputs;
                 if (b.output !== undefined) signal.output = b.output;
                 if (b.branchLabel !== undefined) signal.branchLabel = b.branchLabel;

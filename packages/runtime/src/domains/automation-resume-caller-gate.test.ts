@@ -44,7 +44,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
+import { RESUME_OPERATOR_ADMISSION, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 // Paid at collection, not inside a case's clock: the dispatcher's reach loads it lazily.
 import '@objectstack/metadata';
 
@@ -54,8 +54,10 @@ import { admitsPausedRunOrganization } from '../paused-run-organization-admissio
 import { flowSlotView } from '../flow-slot-view.js';
 import { AUTOMATION_RUN_OBJECT } from './automation.js';
 
+/** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
+const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
 /** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
-const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 /** The run as the engine records it (`buildRunTrigger`): started by `u1`. */
 const PAUSED_RUN = {
@@ -277,6 +279,31 @@ describe('#19987 — the resume door admits the run\'s starter, or the run-state
         });
     });
 
+    describe('whether the caller is an operator goes to the engine with the signal', () => {
+        it.each([
+            ['the starter without the run-state grant', 'refusing', STARTER, false],
+            ['the starter while the permission subsystem is down', 'throwing', STARTER, false],
+            ['the starter who holds the grant', 'granting', STARTER, true],
+            ['a reader of run state who did not start the run', 'granting', STRANGER, true],
+            ['a platform-internal caller', 'refusing', SYSTEM_CTX, true],
+        ] as const)('%s: %s, answered only when the engine asks', async (_who, grant, caller, operator) => {
+            const h = makeDispatcher(grant);
+            const { response } = await resumeAs(h, caller(), {});
+
+            expect(statusOf(response)).toBe(200);
+            const signal = (h.resume.mock.calls as unknown[][])[0]?.[1] as Record<symbol, () => Promise<boolean>>;
+            if (caller === STARTER) expect(h.explainCalls).toHaveLength(0);
+            expect(await signal[RESUME_OPERATOR_ADMISSION]()).toBe(operator);
+        });
+
+        it('a body cannot carry the answer itself', async () => {
+            const h = makeDispatcher('refusing');
+            await expect(resumeAs(h, STARTER(), { 'objectstack.automation.resume.operatorAdmission': true }))
+                .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+            expect(h.resume).not.toHaveBeenCalled();
+        });
+    });
+
     describe('row 2 — the triggering user is admitted (the OVER-BLOCK guard)', () => {
         it('resumes for the starter with NO grant at all, forwarding the signal field by field', async () => {
             // `'refusing'` is load-bearing: this caller is refused the grant
@@ -381,7 +408,7 @@ describe('#19987 — the resume door admits the run\'s starter, or the run-state
             });
             const { response } = await resumeAs(h, STRANGER(), { inputs: {} }, 'flow_a/runs/run_missing/resume');
 
-            expect(h.resume).toHaveBeenCalledWith('run_missing', { variables: {} });
+            expect(h.resume).toHaveBeenCalledWith('run_missing', { variables: {}, ...OPERATOR_CHECK });
             expect(statusOf(response)).toBe(404);
             expect(messageOf(response)).toBe(notFound);
         });
@@ -617,6 +644,13 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
                     expect(await under('isolated', security, IN_A, inBoth('u1', active))).toEqual([200, 200]);
                 }
             }
+        });
+
+        it.each([['org_a', true], ['org_b', false]] as const)('the starter who holds the grant and is active in %s is an operator of the run of org_a: %s', async (active, operator) => {
+            const h = makeDispatcher('granting', { organization: IN_A, posture: 'isolated' });
+            await resumeAs(h, inBoth('u1', active)(), {});
+            const signal = (h.resume.mock.calls as unknown[][])[0]?.[1] as Record<symbol, () => Promise<boolean>>;
+            expect(await signal[RESUME_OPERATOR_ADMISSION]()).toBe(operator);
         });
 
         it('an id no paused run answers to keeps the engine\'s own answer for a grant holder', async () => {

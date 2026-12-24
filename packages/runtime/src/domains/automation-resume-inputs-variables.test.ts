@@ -32,7 +32,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
+import { RESUME_OPERATOR_ADMISSION, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 
 import type { AutomationResult } from '@objectstack/spec/contracts';
 
@@ -41,8 +41,10 @@ import { HttpDispatcher } from '../http-dispatcher.js';
 import '@objectstack/metadata';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
 
+/** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
+const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
 /** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
-const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 const DECLARED_FIELDS = ['new_assignee'];
 

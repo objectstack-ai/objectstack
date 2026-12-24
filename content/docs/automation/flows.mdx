@@ -1447,7 +1447,7 @@ under that step's own id. See
 | :--- | :--- | :--- |
 | `approval` | a human decision | the approvals service (`POST /api/v1/approvals/requests/:id/approve\|reject`) — resumes down the matching `approve` / `reject` edge. **Decide through the approvals API**; the resume route above **refuses** an approval pause outright (see below). |
 | `screen` | a user submits the form | the UI runner posting the collected `inputs` — **validated server-side against the screen's declared `fields`** (see below); a `paused` response carrying the next `screen` chains multi-step wizards under one stable `runId` |
-| `wait` (timer) | an ISO-8601 duration elapses | **automatically** — a one-shot job resumes the run; after a cold boot the engine re-arms pending timers from the durable store (overdue timers resume immediately) |
+| `wait` (timer) | an ISO-8601 duration elapses | **automatically** — a one-shot job resumes the run; after a cold boot the engine re-arms pending timers from the durable store (overdue timers resume immediately). Before its time only an operator may continue it ([below](#a-timed-wait-ends-when-its-time-comes)) |
 | `wait` (signal) | a named external event | the external producer calling the resume route, with any data of the event in `output` — as the user who started the run, or with read access to `sys_automation_run` (see below); in process, `resume(runId)` on the automation service |
 
 <Callout type="warn">
@@ -1654,6 +1654,35 @@ the flow does not read as a record id is taken as it is.
 A run that waits on a flow it called hands the resume down, and the called
 flow's own step is the one that asks. A decision the approvals service makes is
 not a caller's resume: it names the `approve`, `reject` or `revise` edge itself.
+
+### A timed wait ends when its time comes
+
+A `wait` step of the timer kind goes on by its own timer. Before its time a
+resume answers **403** `PERMISSION_DENIED`, also for the person who started the
+run, and the message says when the wait ends. Nothing is applied, the run stays
+parked, and the timer still wakes it. A run that waits inside a flow it called
+is judged at that flow's step.
+
+Two callers may continue it through the resume route:
+
+- **an operator**, at any time: a caller with read access to
+  `sys_automation_run` that reaches this run (see
+  [who is resuming](#who-may-resume--the-caller-then-the-suspended-node)),
+  or a system context. It is the way on where no job service is there to wake
+  the run;
+- **whoever may resume the run, once the time has come**, when the wake did not
+  arrive.
+
+For a wait that a person or another system may end, use a signal `wait`, or a
+`screen` that asks. In process, `resume(runId)` on the automation service answers
+the same refusal before the time; host code that is itself the operator says so
+on the signal:
+
+```typescript
+import { RESUME_OPERATOR_ADMISSION } from '@objectstack/spec/contracts';
+
+await automation.resume(runId, { [RESUME_OPERATOR_ADMISSION]: async () => true });
+```
 
 ### A `screen` resume is checked against the declared fields
 

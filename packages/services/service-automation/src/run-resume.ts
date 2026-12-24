@@ -28,6 +28,7 @@
 import { decisionEndsAgentChain } from '@objectstack/core';
 import { branchesNotNaming } from './dag-traversal.js';
 import { admitSuppliedValues, refuseUnaskedSupply } from './engine-resume-admission.js';
+import { refuseEarlyWaitEnd } from './timed-wait-admission.js';
 import { withFlowRunSlot } from './flow-slots.js';
 import { stampFlowBodyOwner } from './flow-body-owner.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
@@ -691,7 +692,7 @@ export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 're
     // continuation, which proves itself by BUILDING an engine-built signal.
     // A pause with no field contract — `wait`, `approval`, a message-only
     // or object-form screen — asks for nothing an empty submission lacks, so
-    // the wait node's timer wake (`engine.resume(runId)`) continues it.
+    // a `wait` that waits for a signal continues on it.
     return this.resumeInternal(runId, signal ?? {}, false);
 }
 
@@ -2250,7 +2251,9 @@ export async function resumeInternal(
             // The caller supplies only what this step asks for, in data and in
             // route, and only values its door lets it name. Before the pause
             // is consumed, so a refused resume leaves the run parked.
-            const unasked = refuseUnaskedSupply(this.logger, run, flow, node, signal);
+            const unasked = refuseUnaskedSupply(this.logger, run, flow, node, signal)
+                // A timed wait ends when its time comes.
+                ?? await refuseEarlyWaitEnd(this.logger, run, node, signal);
             if (unasked) return unasked;
             await admitSuppliedValues(run, flow, signal);
         }

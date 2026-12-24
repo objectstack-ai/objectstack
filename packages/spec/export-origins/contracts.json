@@ -389,6 +389,7 @@
     "RERANKER_SERVICE": "src/contracts/reranker.ts#RERANKER_SERVICE (const)",
     "RESERVED_RLS_MEMBERSHIP_KEYS": "src/contracts/rls-membership-resolver.ts#RESERVED_RLS_MEMBERSHIP_KEYS (const)",
     "RESUME_AUTHORITY_SERVICE": "src/contracts/automation-service.ts#RESUME_AUTHORITY_SERVICE (const)",
+    "RESUME_OPERATOR_ADMISSION": "src/contracts/automation-service.ts#RESUME_OPERATOR_ADMISSION (const)",
     "RESUME_SUPPLIED_ADMISSION": "src/contracts/automation-service.ts#RESUME_SUPPLIED_ADMISSION (const)",
     "RLS_MEMBERSHIP_RESOLVER_SERVICE": "src/contracts/rls-membership-resolver.ts#RLS_MEMBERSHIP_RESOLVER_SERVICE (const)",
     "RealtimeEventHandler": "src/contracts/realtime-service.ts#RealtimeEventHandler (type)",

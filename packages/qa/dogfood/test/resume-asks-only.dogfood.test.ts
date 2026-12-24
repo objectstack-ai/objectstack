@@ -7,6 +7,9 @@
 // reader of run state who did not, and after the server restarted. The answer
 // for a record out of reach is the start door's own.
 //
+// A run at a timed wait goes on when its time comes: its starter waits for it,
+// and an operator may continue it before.
+//
 // Every refusal leaves the run parked: each case ends by continuing the same
 // run with what the step asks for.
 //
@@ -50,6 +53,10 @@ const PICK = flowAsking('rao_pick', {
   config: { title: 'Pick', fields: [{ name: 'picked', label: 'Case', type: 'lookup', reference: CASE, required: true }] },
 }, { held: cel('picked') });
 const SIGNAL = flowAsking('rao_signal', { type: 'wait', waitEventConfig: { eventType: 'signal', signalName: 'rao.paid' } }, { held: cel('amount') });
+const timedWait = (timerDuration: string) => ({ type: 'wait', waitEventConfig: { eventType: 'timer', timerDuration } });
+const TIMED = flowAsking('rao_timed', timedWait('PT1H'), { held: cel('amount') });
+/** Long enough for a resume to arrive before its time, short enough to see it wake. */
+const SHORT = flowAsking('rao_short', timedWait('PT3S'), { held: cel('amount') });
 const MESSAGE = flowAsking('rao_message', { type: 'screen', config: { title: 'Read this', waitForInput: true } }, { held: cel('amount') });
 const START = {
   ...flowAsking('rao_start', { type: 'screen', config: { title: 'Read this', waitForInput: true } }, { held: cel('case_id') },
@@ -83,8 +90,9 @@ const SIGNAL_DOC = flowActing('rao_signal_doc', SIGNAL_WAIT, UPDATES, 'ask.doc')
 const MESSAGE_DOC = flowActing('rao_message_doc', { type: 'screen', config: { title: 'Read this', waitForInput: true } }, READS, 'ask.doc');
 const FIELDS_DOC = flowActing('rao_fields_doc', FIELDS, UPDATES, 'vars.ask.doc');
 const DEEP_DOC = flowActing('rao_deep_doc', SIGNAL_WAIT, READS, 'vars["wait-1"].payload.docId', 'wait-1');
+const TIMED_PARENT = calling('rao_timed_parent', TIMED);
 const DOC_PARENT = calling('rao_doc_parent', SIGNAL_DOC);
-const FLOWS = [FORM, PICK, SIGNAL, MESSAGE, START, PARENT, SIGNAL_DOC, MESSAGE_DOC, FIELDS_DOC, DEEP_DOC, DOC_PARENT];
+const FLOWS = [FORM, PICK, SIGNAL, MESSAGE, START, PARENT, TIMED, SHORT, TIMED_PARENT, SIGNAL_DOC, MESSAGE_DOC, FIELDS_DOC, DEEP_DOC, DOC_PARENT];
 
 const actionFor = (flow: { name: string }) => ({
   name: `run_${flow.name}`, label: flow.name, type: 'flow', target: flow.name, locations: ['record_page'],
@@ -295,6 +303,41 @@ describe('a resume supplies only what the step asks for', () => {
     });
   });
 
+  describe('a timed wait ends when its time comes', () => {
+    /** The refusal of a resume before the wait's time: it says until when, and leaves the run parked. */
+    const refusedUntil = async (flow: { name: string }, runId: string, body: unknown = {}): Promise<void> => {
+      const refused = await resume(starter, flow, runId, body);
+      expect(refused, JSON.stringify(refused.body)).toMatchObject({ status: 403, code: 'PERMISSION_DENIED' });
+      expect(refused.body.error.message).toMatch(/waits at step 'ask' until \d{4}-\d\d-\d\dT/);
+      expect(await parked(runId)).toBe(true);
+    };
+
+    it.each([['at the run’s own step', TIMED], ['through the run that called it', TIMED_PARENT]] as const)(
+      '%s: the starter waits for it, a reader of run state continues it',
+      async (_where, flow) => {
+        const runId = await start(starter, flow);
+        for (const body of [undefined, {}, { output: { done: true } }]) await refusedUntil(flow, runId, body);
+        expect((await resume(reader, flow, runId, {})).status).toBe(200);
+        expect(await parked(runId)).toBe(false);
+      },
+    );
+
+    it('its own timer continues the run the starter could not', async () => {
+      const runId = await start(starter, SHORT);
+      await refusedUntil(SHORT, runId);
+      await expect.poll(() => parked(runId), { timeout: 20_000, interval: 250 }).toBe(false);
+      expect(await held(SHORT)).toEqual(['as declared']);
+    }, 30_000);
+
+    it('a body cannot name its sender an operator or a timer', async () => {
+      const runId = await start(starter, TIMED);
+      for (const key of ['objectstack.automation.resume.operatorAdmission', 'objectstack.automation.resume.timerWake', 'correlation']) {
+        expect(await resume(starter, TIMED, runId, { [key]: `flow-wait:${runId}:ask` })).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+      }
+      expect(await parked(runId)).toBe(true);
+    });
+  });
+
   describe('the MCP `resume_run` door', () => {
     const run = async (flow: { name: string }): Promise<string> => {
       const started = await tool(starter, 'run_action', { actionName: `run_${flow.name}`, objectName: ANCHOR, recordId: anchor });
@@ -317,6 +360,13 @@ describe('a resume supplies only what the step asks for', () => {
       expect(await parked(runId)).toBe(false);
     });
 
+    it('a timed wait is no screen: it is left to its timer', async () => {
+      for (const flow of [TIMED, TIMED_PARENT]) {
+        const runId = await run(flow);
+        expect(await refusalOf(runId, {})).toMatchObject({ status: 409 });
+      }
+    });
+
     it.each([['an object form', FORM, 'case_id'], ['a lookup field', PICK, 'picked']] as const)('%s takes a record the caller can read', async (_kind, flow, field) => {
       const runId = await run(flow);
       expect(await refusalOf(runId, { [field]: cases.reader })).toMatchObject({ code: 'RECORD_NOT_FOUND', status: 404 });
@@ -328,13 +378,16 @@ describe('a resume supplies only what the step asks for', () => {
   it('a run that waited through a restart asks for the same', async () => {
     const form = await start(starter, FORM);
     const wait = await start(starter, SIGNAL);
+    const timed = await start(starter, TIMED);
     await stack!.stop();
     await boot();
     expect(await resume(starter, FORM, form, { inputs: { case_id: cases.reader } })).toMatchObject({ status: 404, code: 'RECORD_NOT_FOUND' });
     expect(await resume(starter, SIGNAL, wait, { inputs: { amount: 'other' } })).toMatchObject({ status: 400, code: 'INVALID_SIGNAL' });
-    expect([await parked(form), await parked(wait)]).toEqual([true, true]);
+    expect(await resume(starter, TIMED, timed, {})).toMatchObject({ status: 403, code: 'PERMISSION_DENIED' });
+    expect([await parked(form), await parked(wait), await parked(timed)]).toEqual([true, true, true]);
     expect((await resume(starter, FORM, form, { inputs: { case_id: cases.starter } })).status).toBe(200);
     expect((await resume(starter, SIGNAL, wait, {})).status).toBe(200);
-    expect([await parked(form), await parked(wait)]).toEqual([false, false]);
+    expect((await resume(reader, TIMED, timed, {})).status).toBe(200);
+    expect([await parked(form), await parked(wait), await parked(timed)]).toEqual([false, false, false]);
   }, 180_000);
 });

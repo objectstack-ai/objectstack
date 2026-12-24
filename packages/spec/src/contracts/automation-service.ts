@@ -657,8 +657,10 @@ export interface AutomationResult {
      *  - `'PERMISSION_DENIED'` — {@link IAutomationService.resume} refused
      *    because the run is parked on a node whose descriptor declares
      *    `resumeAuthority: 'service'` — or declares no `resumeAuthority` at all,
-     *    which resolves the same way (#3801, #5561). A transport maps it to
-     *    **403**.
+     *    which resolves the same way (#3801, #5561) — or because it is parked
+     *    on a `wait` node of the timer kind whose time has not come, and the
+     *    caller is no operator ({@link RESUME_OPERATOR_ADMISSION}). A transport
+     *    maps it to **403**.
      *  - `'INVALID_SIGNAL'` — the resume signal tried to write variables the
      *    flow engine reserves for itself (a `$…` name, or one carrying a `.$`
      *    segment: `$runId`, `<nodeId>.$mapItemDone`, …), or named a key in
@@ -1020,6 +1022,16 @@ export const RESUME_SUPPLIED_ADMISSION: unique symbol = Symbol.for(
 );
 
 /**
+ * Marks the question a door that serves a caller hands along with the resume
+ * signal: is this caller an operator of runs, who may continue one that waits
+ * for its time? The {@link ResumeSignal} member of this name says when it is
+ * asked. Symbol-keyed, as {@link RESUME_SUPPLIED_ADMISSION} is.
+ */
+export const RESUME_OPERATOR_ADMISSION: unique symbol = Symbol.for(
+    'objectstack.automation.resume.operatorAdmission',
+);
+
+/**
  * The paused step a resume takes and the values it supplies there: what
  * {@link RESUME_SUPPLIED_ADMISSION} judges. For a run that waits for a run it
  * called, both are the called run's own.
@@ -1255,6 +1267,18 @@ export interface ResumeSignal {
      * own step.
      */
     [RESUME_SUPPLIED_ADMISSION]?: (step: ResumeSuppliedStep) => Promise<void>;
+    /**
+     * Set by a door that serves a caller: is this caller an operator of runs?
+     * The engine asks it only at a step that nobody else may continue yet: a
+     * `wait` step of the timer kind before its time. Without it, or when it
+     * answers `false`, that resume is refused `'PERMISSION_DENIED'`, nothing is
+     * applied and the run stays suspended until the timer wakes it.
+     *
+     * The door's own operator override answers it (at the resume route, read
+     * access to `sys_automation_run`). Code in the host that is itself the
+     * operator answers `async () => true`.
+     */
+    [RESUME_OPERATOR_ADMISSION]?: () => Promise<boolean>;
 }
 
 /**
@@ -2872,6 +2896,11 @@ export interface IAutomationService {
      * `'any'`, not a default it inherits. The refusal names the omission and
      * the one-line declaration that lifts it, so this is recoverable by the
      * plugin author rather than only by the platform.
+     *
+     * **A `wait` step of the timer kind ends when its time comes.** Before
+     * that a resume is refused with the same code, and the message says until
+     * when the run waits, unless `signal` carries
+     * {@link RESUME_OPERATOR_ADMISSION} and it answers `true`.
      *
      * @param runId - The paused run's id
      * @param signal - Optional output to merge and/or branch label to follow

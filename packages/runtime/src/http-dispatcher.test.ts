@@ -1,6 +1,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
+import { RESUME_OPERATOR_ADMISSION, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { ObjectKernel } from '@objectstack/core';
 import { ApiErrorSchema } from '@objectstack/spec/api';
@@ -15,8 +15,10 @@ import type { IAuthService, IAutomationService } from '@objectstack/spec/contrac
 import '@objectstack/metadata';
 import '@objectstack/metadata-protocol';
 
+/** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
+const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
 /** The record check the door puts on a signal that supplies a variable or an output (`resume-record-admission.test.ts` pins what it answers). */
-const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 /**
  * [#4127] Mock-shape guard: every key must be a method the contract DECLARES.
@@ -546,7 +548,7 @@ describe('HttpDispatcher', () => {
 
         it('should resume with an empty signal when the body carries no input', async () => {
             await dispatcher.handleAutomation('flow_a/runs/run_1/resume', 'POST', undefined, AUTHED_CALLER());
-            expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {});
+            expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', OPERATOR_CHECK);
         });
 
         it('should surface the next screen when a resumed run pauses again', async () => {
