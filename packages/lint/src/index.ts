@@ -881,6 +881,12 @@ export {
   PAGE_SECTION_COUNT_NOT_MULTI_VALUE,
 } from './validate-page-field-bindings.js';
 export type { PageFieldFinding, PageFieldSeverity } from './validate-page-field-bindings.js';
+export {
+  validatePageObjectBindings,
+  PAGE_OBJECT_OUTSIDE_CLOSURE,
+  PAGE_OBJECT_UNKNOWN,
+} from './validate-page-object-bindings.js';
+export type { PageObjectBindingOptions, PageObjectFinding } from './validate-page-object-bindings.js';
 
 // [#14073] The PAGE door's visualization whitelist, one layer out from the key
 // resolution above. `appearance.allowedVisualizations` names a RENDERER, not a

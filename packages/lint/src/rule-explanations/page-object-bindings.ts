@@ -1,0 +1,54 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { RuleExplanation } from '../rule-explanations.js';
+
+// ── Page object bindings (`validate-page-object-bindings.ts`) ────────────────
+
+/** Where a page names an object, the half the two ids share. */
+const PAGE_BINDING_SCOPE =
+  'Judged once per block and object, at the key that names it: a block\'s `dataSource.object`, `objectName` or ' +
+  '`data.object`, whichever its renderer reads; the other objects a block names (a line\'s `childObject`, an Add ' +
+  'picker\'s `object`, `parentDataSource.object`, a reference rail\'s entries, `parentObject`); and the page\'s own ' +
+  '`object`, `interfaceConfig.source` and `record.object`. A block that inherits the page\'s object is not reported ' +
+  'again. The block\'s fields stay unjudged while its object does not resolve. Not judged: a component type the page ' +
+  'field check does not read, rows written into the page or read from an API, a draft save, and a stored page until ' +
+  'its next save.';
+
+export const PAGE_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
+  rule: 'page-object-outside-closure',
+  covers: 'which objects a page may show',
+  paragraphs: [
+    'A page written into a package is judged against that package\'s closure, never the whole deployment: the ' +
+      'package\'s own objects, the objects of the packages its manifest declares in `dependencies`, platform ' +
+      'objects, and objects saved at run time that carry no package. The declared `dependencies` bound what the ' +
+      'package MAY reference, so a block on any other object is refused (`422`), whether the object belongs to a ' +
+      'package the manifest never declared or exists nowhere: the closure is all the door can see. It is the ' +
+      'verdict a list view, a form, a flow trigger and a dataset get for the same reference. A customization ' +
+      'package (`<base>.custom`) reaches what its app reaches.',
+    PAGE_BINDING_SCOPE,
+    '`os validate`, `os build` and `os lint` report it as a warning when another package of the same artifact holds ' +
+      'the object and this one does not declare it: the page works where both are installed, and its next save into ' +
+      'the package is refused.',
+    'To fix it, declare a dependency on the package that defines the object in the `dependencies` of the written ' +
+      'package\'s manifest, or bind the block to an object inside the closure. Where that package already depends on ' +
+      'this one, the page belongs in that package instead.',
+  ],
+};
+
+export const PAGE_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'page-object-unknown',
+  covers: 'when a page\'s object counts as missing',
+  paragraphs: [
+    'A page saved with no package named is judged against every object the deployment serves: every installed ' +
+      'package\'s, enabled or not, the platform\'s, and the objects saved at run time. A block bound to an object ' +
+      'missing from that set shows nothing, so the save is refused (`422`).',
+    PAGE_BINDING_SCOPE,
+    '`os validate`, `os build` and `os lint` see one stack. An object that neither the stack, its `packages[]` nor ' +
+      'the platform defines is an error when nothing else could hold it. It is an `info` line, which `--strict` does ' +
+      'not count, when the manifest declares a dependency the command did not load, or the config loads a plugin of ' +
+      'your own: that package may define the object. A platform-prefixed name (`sys_…`) no known package registers is ' +
+      'a warning, because a third-party package may register it.',
+    'To fix it, bind the block to an object that exists, or save the object before you publish the page (a "Publish ' +
+      'all" that carries both publishes both). When the name is a typo, the `fix:` line names the nearest object.',
+  ],
+};

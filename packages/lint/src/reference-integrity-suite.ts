@@ -113,6 +113,7 @@ import { validateActionNameRefs } from './validate-action-name-refs.js';
 import { validateRowTableActionRefs } from './validate-row-table-action-refs.js';
 import { validateActionDispatchContract } from './validate-action-dispatch-contract.js';
 import { validatePageFieldBindings } from './validate-page-field-bindings.js';
+import { validatePageObjectBindings } from './validate-page-object-bindings.js';
 import { validatePageVisualizationBindings } from './validate-page-visualization-bindings.js';
 import { validateChartBindings } from './validate-chart-bindings.js';
 import { validateReportDateRange } from './validate-report-date-range.js';
@@ -606,6 +607,28 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
     runtimeTypes: ['flow', 'page'],
     run: (stack, ctx) =>
       validatePageFieldBindings(stack, ctx?.runtimeWriteType !== undefined ? { runtimeWriteType: ctx.runtimeWriteType } : undefined),
+  },
+  // [#44031] The object itself. The member above leaves a block alone when the
+  // snapshot does not carry its object, so a page showing an object its package
+  // never declared was stored unjudged. Same two statements of the snapshot as
+  // `validateListViewFieldRefs` reads, and the same reason `page` is safe: it
+  // resolves against `stack.objects` alone, which the page snapshot carries.
+  // MEASURED before crossing, on the pages this repository and HotCRM ship (42
+  // pages, 117 platform objects as context), written with and without their
+  // package and through `os validate`'s two runs: 0 findings. With every object
+  // renamed the same sweep gives 74.
+  {
+    name: 'validatePageObjectBindings',
+    runtimeTypes: ['flow', 'page'],
+    run: (stack, ctx) =>
+      validatePageObjectBindings(
+        stack,
+        ctx?.packageScope
+          ? { packageScope: ctx.packageScope }
+          : ctx?.runtimeWriteType !== undefined
+            ? { wholeCollection: true }
+            : undefined,
+      ),
   },
   // [#14073] The same page, one question out. `validatePageFieldBindings`
   // above resolves the field NAMES an interface page writes; this member

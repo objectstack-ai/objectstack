@@ -414,3 +414,92 @@ describe('the write package closure reaches the gate (#9612)', () => {
         expect(triggerAdvisories(result)).toEqual([]);
     });
 });
+
+// #44031 — the page door gives a block's object the verdict the view, flow and
+// dataset doors give theirs. It used to store the page and leave the block's
+// fields unchecked, so a wrong `sort` on it failed on every open.
+describe('a page block\'s object under the written package\'s closure (#44031)', () => {
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => {
+        warn.mockRestore();
+    });
+
+    const PAIR = `${OWN}.custom`;
+    const pageOn = (objectName: string, properties: Record<string, unknown> = {}) => ({
+        name: 'crm_board', label: 'Board', type: 'app',
+        regions: [{ name: 'main', components: [{ type: 'object-grid', properties: { objectName, columns: ['title'], ...properties } }] }],
+    });
+    const savePage = (protocol: any, item: any, extra: Record<string, unknown> = {}) =>
+        protocol.saveMetaItem({ type: 'page', name: item.name, item, ...extra });
+    const activePages = (rows: Map<string, Row>) =>
+        Array.from(rows.values()).filter((r) => r.type === 'page' && r.state === 'active');
+    const AT = 'pages[0].regions[0].components[0].properties.objectName';
+    const issuesOf = (err: any) => {
+        expect(err, 'the write resolved').toBeInstanceOf(Error);
+        expect({ code: err.code, status: err.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        return (err.issues ?? []).map((i: any) => [i.rule, i.severity, i.path]);
+    };
+
+    it('refuses an undeclared package\'s object once, whatever the block sorts by, and stores nothing', async () => {
+        const { protocol, rows } = makeProtocol();
+        const err = await savePage(protocol, pageOn('other_widget', { sort: [{ field: 'priority', order: 'desc' }] }), { packageId: OWN })
+            .catch((e: any) => e);
+
+        expect(issuesOf(err)).toEqual([['page-object-outside-closure', 'error', AT]]);
+        expect(err.issues[0].hint).toContain('`dependencies`');
+        expect(err.issues[0].hint).toContain(OWN);
+        expect(activePages(rows)).toEqual([]);
+    });
+
+    it('saves the same page once the dependency is declared, and then judges its sort', async () => {
+        const { protocol, rows, packages } = makeProtocol();
+        packages[OWN].manifest.dependencies = { [DEP]: '^1.0.0', [STRANGER]: '^1.0.0' };
+
+        const sorted = await savePage(protocol, pageOn('other_widget', { sort: [{ field: 'priority', order: 'desc' }] }), { packageId: OWN })
+            .catch((e: any) => e);
+        expect(issuesOf(sorted).map(([rule]: [string]) => rule)).toEqual(['page-field-unknown']);
+        expect(await savePage(protocol, pageOn('other_widget'), { packageId: OWN })).toMatchObject({ success: true });
+        expect(activePages(rows)).toHaveLength(1);
+    });
+
+    it.each(['crm_account', 'core_user', 'platform_ledger'])('saves a block on `%s`, with no advisory', async (name) => {
+        const { protocol } = makeProtocol();
+        const result = await savePage(protocol, pageOn(name), { packageId: OWN });
+        expect(result.success).toBe(true);
+        expect(result.advisories ?? []).toEqual([]);
+    });
+
+    it('keeps a draft, and refuses to publish it', async () => {
+        const { protocol, rows } = makeProtocol();
+        expect(await savePage(protocol, pageOn('other_widget'), { packageId: OWN, mode: 'draft' })).toMatchObject({ success: true });
+        const err = await protocol.publishMetaItem({ type: 'page', name: 'crm_board', packageId: OWN }).catch((e: any) => e);
+        expect(issuesOf(err)).toEqual([['page-object-outside-closure', 'error', AT]]);
+        expect(activePages(rows)).toEqual([]);
+    });
+
+    it('lets a customization package name what its app may name, and no more', async () => {
+        const { protocol, packages } = makeProtocol();
+        packages[PAIR] = { manifest: { id: PAIR, name: PAIR, version: '1.0.0', dependencies: { [OWN]: '^1.0.0' } } };
+        for (const name of ['crm_account', 'core_user', 'platform_ledger']) {
+            expect(await savePage(protocol, pageOn(name), { packageId: PAIR }), name).toMatchObject({ success: true });
+        }
+        const err = await savePage(protocol, pageOn('other_widget'), { packageId: PAIR }).catch((e: any) => e);
+        expect(issuesOf(err)).toEqual([['page-object-outside-closure', 'error', AT]]);
+    });
+
+    it('judges a save that names no package against every object: another package\'s saves, a missing one is refused', async () => {
+        const { protocol, engine } = makeProtocol();
+        // [#38174] A loose page saves only in place, so one is seeded first.
+        await engine.insert('sys_metadata', {
+            type: 'page', name: 'crm_board', organization_id: null, package_id: null, state: 'active',
+            metadata: JSON.stringify(pageOn('crm_account')), checksum: 'sha256:seed',
+        });
+        expect(await savePage(protocol, pageOn('other_widget'))).toMatchObject({ success: true });
+        const err = await savePage(protocol, pageOn('other_widgett')).catch((e: any) => e);
+        expect(issuesOf(err)).toEqual([['page-object-unknown', 'error', AT]]);
+        expect(err.issues[0].hint).toContain('"other_widget"');
+    });
+});

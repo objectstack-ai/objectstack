@@ -52,6 +52,9 @@ describe('reference-integrity suite — membership', () => {
       // live-but-mis-wired one report together.
       'validateActionDispatchContract',
       'validatePageFieldBindings',
+      // [#44031] The object the same page's blocks name, which the member above
+      // leaves alone when it does not resolve.
+      'validatePageObjectBindings',
       // [#14073] The same page, one question out: the BINDING behind each
       // visualization `appearance.allowedVisualizations` whitelists, resolved
       // against the source object's fields or the view named by `sourceView`.
@@ -255,6 +258,8 @@ describe('reference-integrity suite — every member actually runs', () => {
             components: [
               // validatePageFieldBindings: `budget` is not a field on crm_lead.
               { type: 'record:highlights', properties: { fields: [{ name: 'budget' }] } },
+              // validatePageObjectBindings: no object of that name anywhere.
+              { type: 'object-grid', properties: { objectName: 'crm_leed' } },
             ],
           },
         ],
@@ -420,6 +425,7 @@ describe('reference-integrity suite — every member actually runs', () => {
     expect(rules).toContain('sort-field-unsortable');
     expect(rules).toContain('action-name-undefined');
     expect(rules).toContain('page-field-unknown');
+    expect(rules).toContain('page-object-unknown');
     expect(rules).toContain('chart-measure-unknown');
     expect(rules).toContain('dataset-field-unknown');
     expect(rules).toContain('mapping-target-field-unknown');
