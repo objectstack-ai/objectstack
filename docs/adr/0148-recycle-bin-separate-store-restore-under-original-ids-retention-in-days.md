@@ -233,7 +233,7 @@ this record keeps.
 > `everyone` beside it.
 >
 > That sentence keeps its meaning in both places: the restore reads who deleted the entry, not who owned the row, and
-> D2's refusals apply to it unchanged. A delete admitted by `allowDeleteOwn` always leaves an entry: where
+> D2's refusals apply to it unchanged. A delete that `allowDeleteOwn` admits and that lands leaves an entry: where
 > the bin would not keep the row, that bit admits nothing. The detail lines that go with the record are in
 > that same entry and come back with it, as D1 and D2 say of a cascade. "This record adds no permission
 > beyond that" in [D7](#d7--what-this-record-fixes-that-the-ruling-left-open) stays true of this record: the

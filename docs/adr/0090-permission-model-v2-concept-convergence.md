@@ -398,13 +398,19 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > - **No other cascade is widened.** Any other row that a cascading relation deletes with the record is
 >   judged, as today, by the caller's own right to delete it, and this bit is no such right.
 > - **The whole set is judged before the first row goes.** The engine collects every row a delete would
->   remove before it writes. For a delete that the key itself admits, not `allowDelete` alone, each of
->   those rows is judged there, where
->   [ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)
->   D6 judges a closed record, and one refused, a line or any other, refuses the delete with nothing
->   removed. This holds on a store that cannot roll back too. A later failure, such as a hook that refuses,
->   ends as it does in every cascade today: undone where the store rolls back; elsewhere the rows already
->   removed stay removed, with no entry.
+>   remove before it writes. For a delete that the key itself admits, not `allowDelete` alone, every refusal
+>   that can be found without a write is made there, before the first row is removed: the permission verdict
+>   on each of those rows, for each side of a delegated write, and a `restrict` that a row outside the set
+>   holds on any of them. It comes after the refusals the engine already makes at that point, an in-cascade
+>   `restrict` and a closed record
+>   ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)
+>   D6). One refused, a line or any other, refuses the delete with nothing removed, on a store that cannot
+>   roll back too. The refusal is the one that row's own leg answers today and names nothing more, and each
+>   leg is still judged as it goes.
+> - **A failure after that point ends as in every cascade today.** A hook may refuse, or the clear of a
+>   reference may. Where the delete and its cascade are one unit of work, nothing is removed. Elsewhere, on
+>   a store that cannot roll back or in a cascade that crosses two datasources, the rows already removed
+>   stay removed, with no entry.
 > - **Never past the bin.** The bit never admits a permanent delete, and where the bin would not keep the
 >   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D4, D5)
 >   it admits nothing.
