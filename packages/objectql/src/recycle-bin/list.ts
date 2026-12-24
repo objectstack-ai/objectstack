@@ -15,6 +15,14 @@
  * {@link callerRecycleBinManagement}): the caller's effective permission on the
  * object, as the registered resolver answers it, folded by the spec's
  * `objectPermissionGrants` (read bounds it, `modifyAllRecords` implies it).
+ *
+ * The listing shows what the object's rows held, so it is for a caller who may
+ * read the object: the effective permission is asked with the object's own
+ * `requiredPermissions` applied. A caller without a capability the object
+ * requires for a read is answered as one without the grant. An object whose
+ * `requiredPermissions` name only `update` or `delete` is listed to its
+ * managers.
+ *
  * No resolver registered, a resolver that throws, or a map with no entry for
  * the object: refused `403 PERMISSION_DENIED`. Fail closed. The system lists
  * every entry ({@link assertCallerManagesRecycleBin}).
@@ -40,14 +48,15 @@
  * the admin manages, unreadable objects omitted, field-level masking applied,
  * no purge-all". The object set is built from the grant before any bin read
  * ({@link callerManagedRecycleBinObjects}, one resolver call folded as the
- * per-object listing folds it, fail closed), and no read names an object
+ * per-object listing folds it, fail closed), so an object the caller may not
+ * read is in neither the entries nor the counts, and no read names an object
  * outside it. It is a read only: restore, purge and empty stay per object.
  */
 
 import { RECYCLE_BIN_GRANT_KEYS, RECYCLE_BIN_OBJECT, type RecycleBinSnapshot } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
-import { callerRecycleBinManagement, parseSnapshot, type RecycleBinRestoreHost } from './restore.js';
+import { callerRecycleBinManagement, RECYCLE_BIN_MANAGEMENT_QUESTIONS, parseSnapshot, type RecycleBinRestoreHost } from './restore.js';
 import { recycleBinCallRefusal, recycleBinPlatformObjectRefusal, recycleBinWallDenies } from './purge.js';
 import { recycleBinTakesObject } from './capture.js';
 
@@ -136,8 +145,9 @@ function notManagerRefusal(object: string, unanswered: boolean): Error {
 /**
  * [#30237, ADR-0148 D5] Whether `context` may list the recycle bin of
  * `object`: the system may; any other caller only when its effective
- * permissions grant `manageRecycleBin` on the object. Throws `403
- * PERMISSION_DENIED` otherwise, and when no resolver answers. Fail closed.
+ * permissions, the object's `requiredPermissions` applied, grant
+ * `manageRecycleBin` on the object. Throws `403 PERMISSION_DENIED` otherwise,
+ * and when no resolver answers. Fail closed.
  */
 export async function assertCallerManagesRecycleBin(
   this: Pick<RecycleBinListHost, 'effectiveObjectPermissionsResolver' | 'logger'>,
@@ -145,7 +155,7 @@ export async function assertCallerManagesRecycleBin(
   context: ExecutionContext | undefined,
 ): Promise<void> {
   if (context?.isSystem === true) return;
-  const answer = await callerRecycleBinManagement.call(this, object, context, 'listing');
+  const answer = await callerRecycleBinManagement.call(this, 'listing', object, context);
   if (answer !== 'manages') throw notManagerRefusal(object, answer === 'unanswered');
 }
 
@@ -323,12 +333,13 @@ function overviewUnansweredRefusal(): Error {
  *
  * - The system manages every bin: every registered object the bin takes.
  * - Any other caller: each entry of its effective-permission map (one
- *   resolver call, the map the per-object listing folds) that names an
- *   object the bin takes and grants
- *   `manageRecycleBin` by the spec's fold (`read` bounds it, so an object the
- *   caller cannot read is never in the set). A key that is not an object name
- *   (a `'*'` wildcard) is not an object: the per-object listing reads the
- *   object's own key only, and so does this.
+ *   resolver call, the map the per-object listing folds, each object's
+ *   `requiredPermissions` applied) that names an object the bin takes and
+ *   grants `manageRecycleBin` by the spec's fold (`read` bounds it, so an
+ *   object the caller cannot read, by grant or by capability, is never in the
+ *   set). A key that is not an object name (a `'*'` wildcard) is not an
+ *   object: the per-object listing reads the object's own key only, and so
+ *   does this.
  * - No resolver registered, or one that throws: `403 PERMISSION_DENIED`, as
  *   the per-object listing answers. Fail closed, never everything.
  */
@@ -347,7 +358,7 @@ export async function callerManagedRecycleBinObjects(
   if (!resolver) throw overviewUnansweredRefusal();
   let permissions: unknown;
   try {
-    permissions = await resolver(context, { grantsOnly: true });
+    permissions = await resolver(context, RECYCLE_BIN_MANAGEMENT_QUESTIONS.listing.permissions);
   } catch (error) {
     this.logger.warn('[recycle-bin] the effective-permission resolution failed, so the overview is refused (failed closed)', { error });
     throw overviewUnansweredRefusal();

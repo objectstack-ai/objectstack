@@ -1,0 +1,18 @@
+---
+'@objectstack/objectql': patch
+---
+
+fix(objectql)!: the recycle bin's listings show an object only to a caller who may read that object
+
+Clause-②: no (narrowing)
+Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is what two read doors answer a caller whom an object's own requiredPermissions refuse the read, a request with no rewritten form -->
+
+**BREAKING** narrowing of the recycle bin's two listings, `GET /api/v1/data/{object}/recycle-bin` and the overview `GET /api/v1/data/recycle-bin`, and of `listRecycleBin` and `listRecycleBinOverview` on the engine.
+
+An object's entries, their count and their stored values are shown to a caller who manages the object's recycle bin (`manageRecycleBin`, or Modify All) and may read the object. The read includes the object's own `requiredPermissions`: when they ask a capability for the read, as a list or under `read`, the caller must hold it. A manager without it is answered as a caller without the grant is: the object's listing is `403 PERMISSION_DENIED`, and the overview leaves the object out of its entries and its counts, with the `object` filter too.
+
+An object whose `requiredPermissions` name only `update` or `delete` is listed to its managers. Restore, purge and empty, the system, and a deployment with no security plugin are unchanged.
+
+If a manager should see the recycle bin of an object that asks a capability for its read, give that person the capability: add it to the `systemPermissions` of a permission set they hold.

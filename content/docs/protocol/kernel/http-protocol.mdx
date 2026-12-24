@@ -806,7 +806,7 @@ an unknown or repeated query parameter with `400 VALIDATION_ERROR`.
 
 | Method & path | What it does | Who may |
 | :--- | :--- | :--- |
-| `GET /api/v1/data/{object}/recycle-bin?limit=&offset=` | One page of the object's entries, newest first (`limit` 1 to 200, default 50) | `manageRecycleBin` on the object |
+| `GET /api/v1/data/{object}/recycle-bin?limit=&offset=` | One page of the object's entries, newest first (`limit` 1 to 200, default 50) | `manageRecycleBin` on an object you may read, its `requiredPermissions` included |
 | `POST /api/v1/data/{object}/recycle-bin/{entryId}/restore` | Write the entry back under its original ids | `allowRestoreOwnDeleted` for an entry you deleted; `manageRecycleBin` for anyone else's |
 | `DELETE /api/v1/data/{object}/recycle-bin/{entryId}` | Purge one entry: it can no longer be restored | `manageRecycleBin` |
 | `DELETE /api/v1/data/{object}/recycle-bin` | Empty the object's bin: purge every entry of your organization | `manageRecycleBin` |

@@ -334,6 +334,10 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
     covers: ['rest-family:rest-route-ledger.ts:recycle-bin'],
     // Added by #30237; the overview by #39474.
     note: 'The cited proof drives all five doors anonymously (401, the REST flat envelope, nothing listed, restored or removed) and with the admin on one boot (the overview and the listing served 200; the restore and purge of an entry no one holds reaching the engine\'s own 404; the empty answered 200). The grant checks behind the floor are pinned in objectql recycle-bin/list.test.ts and restore.test.ts and in rest recycle-bin-routes.test.ts, the overview\'s boundary (unmanaged and unreadable objects omitted, another organization absent, no resolver or a throwing one refused, masking by each row\'s object, no cross-object empty) among them.' },
+  { id: 'recycle-bin-listing-read', summary: 'the recycle bin\'s listings show an object\'s entries and counts only to a caller who may read that object', state: 'enforced',
+    enforcement: 'objectql recycle-bin/list.ts assertCallerManagesRecycleBin (the per-object listing, 403 PERMISSION_DENIED) and callerManagedRecycleBinObjects (the overview\'s object set, built before any bin read) — both fold manageRecycleBin over the caller\'s effective permissions with each object\'s requiredPermissions applied, so a capability the read asks for bounds the grant as allowRead does; fail closed when no resolver answers',
+    proof: 'recycle-bin-listing-read-gate.dogfood.test.ts',
+    note: 'The cited proof reads, lists and restores as five callers over HTTP on one boot, on objects gated in the list form and on read, update and delete each. Restore, purge and empty ask the object gate for their own verb and are not this row\'s.' },
   // #22432 — the `/i18n` dispatcher domain, under the ruling recorded on #22146
   // (the domain gains the domain-level anonymous refusal every other dispatcher
   // domain has, with an objectui companion for the Console's sign-in page).
