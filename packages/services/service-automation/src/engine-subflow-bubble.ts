@@ -37,7 +37,7 @@ import type { ResumeAdmissionModule } from './engine-resume-admission.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ResumeGate } from './late-branch-watch.js';
 
-/** How long an ended run's result waits for its parent, under way in this process, to park. */
+/** How long an ended run's result, or its failure, waits for its parent, under way in this process, to park. */
 const PARENT_GATE_WAIT_MS = 10_000;
 
 /** Whether `free` settles before `deadline` (epoch ms). */
@@ -134,6 +134,29 @@ export class SubflowBubbleModule {
             if (!(await settlesBefore(gate.whenFree(parentRunId), deadline))) return false;
         }
         return true;
+    }
+
+    /**
+     * The parked run `parentRunId`, which waits for the failed run
+     * `childRunId`, read once it is not under way here. `null` when it is not
+     * parked, or did not store its pause by `deadline` (epoch ms): it then goes
+     * on waiting, and is not taken past the failed run. Never throws.
+     *
+     * No other resume takes the parent meanwhile: one of a run that waits for
+     * a failed `map` item, or for a called run still marked here, is refused.
+     * A run resumed through its parent never asks: that parent's own frame
+     * fails it, under the gate this would wait for.
+     */
+    private async loadParkedAncestor(parentRunId: string, childRunId: string | undefined, deadline: number): Promise<SuspendedRun | null> {
+        if (await this.parentParked(parentRunId, deadline)) return this.loadSuspendedRun(parentRunId);
+        if (childRunId !== undefined) this.keepAdvance(childRunId);
+        this.logger.error(
+            `[automation] ${childRunId === undefined ? 'a nested run' : `run '${childRunId}'`} failed, but its parent run '${parentRunId}' did ` +
+                `not store its pause within ${PARENT_GATE_WAIT_MS} ms, so the failure was not handed to it and the parent stays ` +
+                `parked, waiting for a run that has ended; nothing hands it over later. End the parent with ` +
+                `cancelRun('${parentRunId}') and start it again.`,
+        );
+        return null;
     }
 
     /**
@@ -417,6 +440,10 @@ export class SubflowBubbleModule {
      * ancestor (see {@link SubflowBubbleModule.failSuspendedRun}). Bounded so a corrupt context
      * can't loop forever.
      *
+     * An ancestor still on its way to the pause that waits for the run below it
+     * is waited for ({@link SubflowBubbleModule.loadParkedAncestor}), with one
+     * deadline for the whole walk.
+     *
      * [#15222] Each hop carries the run BELOW it, so every ancestor's pause is
      * journalled for as long as the thing under it is repairable — the leaf on
      * the first hop, the ancestor this walk just journalled on every hop after
@@ -433,8 +460,9 @@ export class SubflowBubbleModule {
         strandedRunId?: string,
     ): Promise<void> {
         // The body lives in ./run-resume.ts (#25222).
+        const deadline = Date.now() + PARENT_GATE_WAIT_MS;
         const host: ThisParameterType<typeof failAncestors> = {
-            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
+            loadParkedAncestor: (parentRunId, childRunId) => this.loadParkedAncestor(parentRunId, childRunId, deadline),
             failSuspendedRun: (...a) => this.failSuspendedRun(...a),
             consumedSuspensions: this.consumedSuspensions,
         };
