@@ -23,7 +23,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
   let listeners: Set<() => void>;
   let calls: string[];
   let stopping: boolean;
-  let warn: ReturnType<typeof vi.fn>;
+  let warn: ReturnType<typeof vi.fn<(message: string, meta?: Record<string, unknown>) => void>>;
   let reconcile: (name: string, options: { half?: string; organization?: string }) => Promise<unknown>;
   let recompute: ZoneChangeRecompute;
 
@@ -48,7 +48,7 @@ describe('a time zone change re-evaluates the rules that name a day', () => {
     listeners = new Set();
     calls = [];
     stopping = false;
-    warn = vi.fn();
+    warn = vi.fn<(message: string, meta?: Record<string, unknown>) => void>();
     reconcile = async () => pass();
     const rules = {
       listDeclaredRules: async () => [

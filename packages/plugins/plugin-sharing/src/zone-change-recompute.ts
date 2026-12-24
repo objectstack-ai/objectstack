@@ -44,6 +44,8 @@
  * can move, and the version is written back only when that rule's pass
  * completed. Otherwise the next boot runs it, as it runs any rule without one;
  * stored rules are re-evaluated by every boot.
+ * A row written around the settings service, which announces nothing, is
+ * covered the same way: no pass starts for it here, and the next boot runs it.
  */
 
 import {
