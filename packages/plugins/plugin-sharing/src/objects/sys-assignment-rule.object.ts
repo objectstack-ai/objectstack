@@ -81,7 +81,8 @@ export const SysAssignmentRule = ObjectSchema.create({
     'are routed, for example from a public form or an integration; a record a user creates stays with that user.',
   displayNameField: 'label',
   nameField: 'label',
-  highlightFields: ['name', 'object_name', 'recipient_type', 'recipient_id', 'strategy', 'active'],
+  // `name` last: a list card on a phone draws the first three under the label.
+  highlightFields: ['object_name', 'recipient_type', 'recipient_id', 'strategy', 'active', 'name'],
 
   listViews: {
     by_object: {

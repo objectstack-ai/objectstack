@@ -113,6 +113,10 @@ describe.each(RULES)('$def.name is titled by its display label', ({ def, row }) 
     for (const view of views) expect(view.columns).toContain('label');
     expect(views.some((view) => view.columns?.includes('name'))).toBe(true);
   });
+
+  it('a list card on a phone, which draws the first three highlight fields, leaves the API name out', () => {
+    expect(def.highlightFields?.slice(0, 3)).toEqual(['object_name', 'recipient_type', 'recipient_id']);
+  });
 });
 
 describe('a sharing rule an app declares without a label', () => {

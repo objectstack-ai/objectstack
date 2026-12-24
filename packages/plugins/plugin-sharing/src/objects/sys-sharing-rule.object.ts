@@ -48,7 +48,8 @@ export const SysSharingRule = ObjectSchema.create({
   description: 'Grants a group of people access to the records that match a condition.',
   displayNameField: 'label',
   nameField: 'label', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-  highlightFields: ['name', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'active'],
+  // `name` last: a list card on a phone draws the first three under the label.
+  highlightFields: ['object_name', 'recipient_type', 'recipient_id', 'access_level', 'active', 'name'],
 
   // An administrator works with the label, so only All carries the API name, and
   // after `active`: what the rule does stays in the first screenful at 1280 px.
