@@ -16,7 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { applyInjectedSystemColumns } from '@objectstack/metadata-core';
 import { evaluateRuntimeAuthoringGate } from './runtime-authoring-gate.js';
 
-const line = { name: 'qa_line', label: 'Line', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+// `name` required: an operator on a nullable related field is a verdict of its own (#43493).
+const line = { name: 'qa_line', label: 'Line', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name', required: true } } };
 const order = {
     name: 'qa_order',
     label: 'Order',

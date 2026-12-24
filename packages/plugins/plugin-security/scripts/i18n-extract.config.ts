@@ -42,7 +42,7 @@ import { defineStack, type ObjectStackDefinition } from '@objectstack/spec';
 // run — the sys_audit_log incident). Enforced by
 // src/translations/bundle-ownership.test.ts. [C3 stage 8] The four catalog row
 // objects are retired (ADR-0131 D3), and their strings with them.
-import { SysUserPermissionSet, SysUserPosition } from '../src/objects/index.js';
+import { SysUserPermissionSet, SysUserPosition, SysAudienceBindingSuggestion } from '../src/objects/index.js';
 import { enObjects } from '../src/translations/en.objects.generated.js';
 import { zhCNObjects } from '../src/translations/zh-CN.objects.generated.js';
 import { jaJPObjects } from '../src/translations/ja-JP.objects.generated.js';
@@ -70,7 +70,7 @@ import { koObjects } from '../src/translations/ko.objects.generated.js';
  * precision: the annotated type is the function's own return type.
  */
 const config: ObjectStackDefinition = defineStack({
-  objects: [SysUserPermissionSet, SysUserPosition] as any,
+  objects: [SysUserPermissionSet, SysUserPosition, SysAudienceBindingSuggestion] as any,
   translations: [
     { en: { objects: enObjects } },
     { 'zh-CN': { objects: zhCNObjects } },

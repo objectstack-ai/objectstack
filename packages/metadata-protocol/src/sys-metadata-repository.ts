@@ -602,9 +602,12 @@ export function versionNotFoundError(
  * package, or the environment's mark for the package-less row — the column
  * `DatabaseLoader` writes for the types stored per `(package, name)` in the
  * same table, so one rule ({@link historyRowAttribution}) says whose version a
- * row is whichever writer recorded it. [#42948 ruling 7951138762] `dashboard`,
- * `report`, `app`, `page`, `hook`, `book` and `analytics_cube` record it since
- * that change; their earlier versions name no writer and are not back-filled.
+ * row is whichever writer recorded it. The types of that list outside
+ * `PACKAGE_SLOTTED_METADATA_TYPES` record it since they joined: [#42948 ruling
+ * 7951138762] `dashboard`, `report`, `app`, `page`, `hook`, `book` and
+ * `analytics_cube`, [#43568] `doc`, and [#43742] `view`, `form`, `datasource`,
+ * `seed`, `translation`, `position` and `external_catalog`. Their earlier
+ * versions name no writer and are not back-filled.
  *
  * [#40349, ruling 7517889498 A] And for the two extension types stored one row
  * per writing package (`EXTENSION_WRITER_RECORDED_TYPES`: `object_extension`,
@@ -637,10 +640,18 @@ function historySnapshotPackageColumn(
  * `DatabaseLoader.rollbackSlot` keeps it: a package took over the
  * package-less row, or saved after it was removed), so neither is ever
  * guessed onto one of several holders.
+ *
+ * `overrides`: the base package whose item the slot's row, its `.custom`
+ * pair's, declares an override of, where that item is stored in more slots
+ * than the pair's and they are one item (`historySlotOf`, ADR-0146 D8 item 2).
+ * A version recorded as the base's is then a version of the item too: it is
+ * listed, and its restore into the pair's row is judged by the override write
+ * gate.
  */
 export interface HistoryVersionOwner {
   packageId: string | null;
   sole: boolean;
+  overrides?: string;
 }
 
 /**
@@ -651,7 +662,8 @@ export interface HistoryVersionOwner {
 export function isVersionOf(row: Record<string, unknown>, owner: HistoryVersionOwner): boolean {
   const attributed = historyRowAttribution(row);
   if (attributed === undefined) return owner.sole;
-  return attributed === owner.packageId || (attributed === null && owner.sole);
+  return attributed === owner.packageId
+    || (attributed === null ? owner.sole : attributed === owner.overrides);
 }
 
 /**

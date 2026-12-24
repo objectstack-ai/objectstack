@@ -887,7 +887,12 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         setSearchParams,
     });
     // objectstack#44064 — a reset builds the list anew: the new toolbar takes the focus it took.
-    const { handleResetView, toolbarFocus } = useToolbarFocusAfterReset(resetListToView);
+    // objectstack#44351 — so does the toolbar of a view that opens after a save, a create or a delete.
+    // A view the address names that is not read yet is not open.
+    const { handleResetView, keepToolbarFocus, toolbarFocus } = useToolbarFocusAfterReset(
+        resetListToView,
+        activeView && (!requestedViewId || resolvedViewId) ? String(activeView.id) : undefined,
+    );
     // objectstack#43728 — the toolbar's quick filters and a removed grouping,
     // which the address does not say, and the panel of THIS opening of the list.
     const {
@@ -1073,13 +1078,16 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             ? handleStageToSharedView
             : undefined;
     const draftActions = !isEnvironmentList && listDraftParts.length > 0 ? (
-        <ListDraftActions
-            parts={listDraftParts}
-            onDiscard={handleResetView}
-            onSaveToView={saveToThisView}
-            stagesToView={!canUpdatePersonalView && sharedViewStaging.stageable}
-            onSaveAsMyView={canCreatePersonalView ? () => setPersonalViewDialog({ mode: 'saveAs' }) : undefined}
-        />
+        <>
+            <ListDraftActions
+                parts={listDraftParts}
+                onDiscard={handleResetView}
+                onSaveToView={saveToThisView}
+                stagesToView={!canUpdatePersonalView && sharedViewStaging.stageable}
+                onSaveAsMyView={canCreatePersonalView ? () => setPersonalViewDialog({ mode: 'saveAs' }) : undefined}
+            />
+            {toolbarFocus}
+        </>
     ) : toolbarFocus;
 
     // objectstack#29635 — creating one of the reader's own views, and Rename
@@ -1121,7 +1129,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         );
         if (!confirmed) return;
         try {
-            await personalViews.remove(id);
+            await keepToolbarFocus(() => personalViews.remove(id), { opensView: true });
             // The reader's pin on it goes with it, and an address naming it
             // gives way to the list's own default.
             if (pinnedViewChoice === id) setPinnedViewChoice(null);
@@ -1323,9 +1331,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
             }),
-            savePersonal: personalViews.save,
+            savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, config), { opensView: true }),
             openPersonal: openPersonalView,
-            createShared: viewSharing.createShared,
+            createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(config), { opensView: true }),
             clearSourceListState,
             canCreatePersonal: canCreatePersonalView,
             canCreateShared: canManageViews,
@@ -1896,9 +1904,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         ? t('console.objectView.draft.copyName', { name: listLabel })
                         : renamingPersonalView?.label ?? ''}
                     onSubmit={(name) => (personalViewDialog?.mode === 'rename'
-                        ? handleRenamePersonalView(personalViewDialog.viewId, name)
+                        ? keepToolbarFocus(() => handleRenamePersonalView(personalViewDialog.viewId, name))
                         : personalViewDialog?.mode === 'saveAs'
-                            ? handleSaveAsMyView(name)
+                            ? keepToolbarFocus(() => handleSaveAsMyView(name), { opensView: true })
                             : Promise.resolve(false))}
                     t={t}
                 />

@@ -440,6 +440,33 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "Posição do rodízio de atribuição",
+    pluralLabel: "Posições do rodízio de atribuição",
+    description: "Em qual membro o rodízio de atribuição parou, para cada entrada de regra de atribuição.",
+    fields: {
+      rule: {
+        label: "Regra de atribuição",
+        help: "O nome da regra de atribuição."
+      },
+      rule_package: {
+        label: "App da regra de atribuição",
+        help: "O app de onde vem a regra de atribuição."
+      },
+      entry: {
+        label: "Entrada da regra",
+        help: "O nome da entrada da regra a que este rodízio pertence."
+      },
+      last_user_id: {
+        label: "Último usuário atribuído",
+        help: "O membro a quem esta entrada atribuiu um registro por último."
+      },
+      version: {
+        label: "Versão",
+        help: "Aumenta em um a cada atribuição; uma atribuição simultânea que leu um valor mais antigo é tentada de novo."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",

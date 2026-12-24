@@ -14,6 +14,10 @@
  * the real page (`ObjectView`, `plugin-view`'s `ObjectView`, `ListView`), wide
  * and on a phone. The second holds the hook to the focus it may not take, on a
  * host that decides when the toolbar is drawn.
+ *
+ * objectstack#44351 — the same after "Save as my view" and a rename, whose
+ * dialog has no control to give focus back to, and after Reset on the data
+ * page, which disables its own button.
  */
 
 import * as React from 'react';
@@ -80,6 +84,7 @@ import '@objectstack/formula/formula-return';
 // The grid registers `object-grid` on import.
 import '@object-ui/plugin-grid';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
+import { ObjectDataPage } from './ObjectDataPage';
 import { useToolbarFocusAfterReset } from './ListDraftActions';
 import { resetListDraftStoreForTests } from './listDraftStore';
 import { LIST_FILTER_PARAM } from './userFilterUrlState';
@@ -93,21 +98,33 @@ const OBJECTS = [
       id: { type: 'text', label: 'Id' },
       name: { type: 'text', label: 'Name' },
       status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open' }, { label: 'Done', value: 'done' }] },
+      project: { type: 'lookup', label: 'Project', reference: 'project' },
     },
     listViews: { all: { label: 'All', type: 'grid', columns: ['name', 'status'] } },
   },
+  { name: 'project', label: 'Project', nameField: 'name', fields: { name: { type: 'text', label: 'Name' } } },
 ];
 
-/** The list page, opened from a link that carries a filter: the reader's draft. */
-function mountFilteredList() {
-  const dataSource = {
-    find: vi.fn(async () => ({ data: [], total: 0 })),
+/** A server that keeps the reader's own views. */
+function makeDataSource() {
+  const mine: Array<Record<string, unknown>> = [];
+  return {
+    find: vi.fn(async (resource: string) => (resource === 'sys_personal_view' ? { data: [...mine], total: mine.length } : { data: [], total: 0 })),
     findOne: vi.fn(async () => null),
     queryGroupHeaders: vi.fn(async () => []),
-    create: vi.fn(async () => ({})),
+    create: vi.fn(async (_resource: string, data: Record<string, unknown>) => {
+      const row = { id: `pv_${mine.length + 1}`, ...data };
+      mine.push(row);
+      return row;
+    }),
     update: vi.fn(async () => ({})),
     delete: vi.fn(async () => ({})),
   } as any;
+}
+
+/** The list page, opened from a link that carries a filter: the reader's draft. */
+function mountFilteredList() {
+  const dataSource = makeDataSource();
   const params = new URLSearchParams();
   params.set(LIST_FILTER_PARAM, JSON.stringify({ logic: 'and', conditions: [{ field: 'status', operator: 'equals', value: 'done' }] }));
   render(
@@ -122,6 +139,7 @@ function mountFilteredList() {
       </MemoryRouter>
     </ExpressionProvider>,
   );
+  return dataSource;
 }
 
 /** A window of this width, for the reads of `innerWidth` and of `matchMedia`. */
@@ -184,6 +202,72 @@ describe('Reset on the list page (objectstack#44064)', () => {
 
     await waitFor(() => expect(screen.queryByTestId('list-draft')).toBeNull());
     await waitFor(() => expect(screen.getByTestId('phone-filter-chip')).toHaveFocus());
+  });
+});
+
+/** Opens "Save as my view" from the menu `trigger` opens, and types a name. */
+async function nameTheView(trigger: string) {
+  const button = await screen.findByTestId(trigger);
+  act(() => button.focus());
+  fireEvent.keyDown(button, { key: 'Enter' });
+  fireEvent.click(await screen.findByTestId('list-draft-save-as'));
+  const input = await screen.findByTestId('personal-view-name-input');
+  await waitFor(() => expect(input).toHaveFocus());
+  fireEvent.change(input, { target: { value: 'Mine' } });
+  return input;
+}
+
+describe('Save as my view on the list page (objectstack#44351)', () => {
+  it.each([
+    ['desktop', 1280, 'list-draft-save', 'condition-add-filter'],
+    ['phone', 390, 'list-draft-compact', 'phone-filter-chip'],
+  ])('%s: focus goes from the name to Filter in the toolbar of the new view', async (_name, width, trigger, filter) => {
+    windowOf(width);
+    mountFilteredList();
+    const input = await nameTheView(trigger);
+    const before = screen.getByTestId(filter);
+    fireEvent.submit(input);
+
+    await waitFor(() => expect(screen.getByTestId('list-view-switcher-label')).toHaveTextContent('Mine'));
+    await waitFor(() => expect(screen.getByTestId(filter)).toHaveFocus());
+    expect(screen.queryByTestId('personal-view-name-dialog')).toBeNull();
+    expect(before.isConnected).toBe(false);
+  });
+
+  it('a save that fails leaves focus on the name', async () => {
+    windowOf(1280);
+    const dataSource = mountFilteredList();
+    dataSource.create.mockRejectedValue(new Error('refused'));
+    const input = await nameTheView('list-draft-save');
+    fireEvent.submit(input);
+
+    await waitFor(() => expect(screen.getByTestId('personal-view-name-submit')).toBeEnabled());
+    expect(dataSource.create).toHaveBeenCalledTimes(1);
+    expect(input).toHaveFocus();
+  });
+});
+
+describe('Reset on the data page (objectstack#44351)', () => {
+  it('focus goes from Reset, which the reset disables, to Filter in the new toolbar', async () => {
+    windowOf(1280);
+    const from = encodeURIComponent(JSON.stringify([{ o: 'project', i: 'P-1', t: 'Launch' }]));
+    render(
+      <ExpressionProvider user={{ id: 'u1', name: 'Ada', profile: 'admin' }}>
+        <MemoryRouter initialEntries={[`/apps/demo/${OBJ}/data?filter[project]=P-1&filter[status]=open&from=${from}`]}>
+          <Routes>
+            <Route path="/apps/:appName/:objectName/data" element={<ObjectDataPage dataSource={makeDataSource()} objects={OBJECTS as any} />} />
+          </Routes>
+        </MemoryRouter>
+      </ExpressionProvider>,
+    );
+    const reset = await screen.findByTestId('object-data-reset-source');
+    const before = await screen.findByTestId('condition-add-filter');
+    act(() => reset.focus());
+    fireEvent.click(reset);
+
+    await waitFor(() => expect(screen.getByTestId('condition-add-filter')).toHaveFocus());
+    expect(before.isConnected).toBe(false);
+    expect(reset).toBeDisabled();
   });
 });
 
@@ -267,6 +351,81 @@ describe('useToolbarFocusAfterReset (objectstack#44064)', () => {
     fireEvent.click(screen.getByTestId('drop'));
     draw();
     expect(screen.getByTestId('filter')).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+});
+
+/** A page that asks a name in a dialog; the view that opens, and the dialog's end, come when told to. */
+function SavingHost({ save, opensView = true }: { save: () => Promise<boolean>; opensView?: boolean }) {
+  const [view, setView] = React.useState('old');
+  const [dialog, setDialog] = React.useState(true);
+  const { keepToolbarFocus, toolbarFocus } = useToolbarFocusAfterReset(() => {}, view);
+  return (
+    <>
+      <input data-testid="elsewhere" />
+      <button type="button" data-testid="open-view" onClick={() => setView('new')}>Open</button>
+      <button type="button" data-testid="close-dialog" onClick={() => setDialog(false)}>Close</button>
+      <div key={view} data-slot="list-condition-row">
+        <button type="button" data-testid={`filter-${view}`} data-filter-add-stop="">Filter</button>
+        {toolbarFocus}
+      </div>
+      {dialog && (
+        <div role="dialog">
+          <button type="button" data-testid="save" onClick={() => { void keepToolbarFocus(save, { opensView }); }}>Save</button>
+        </div>
+      )}
+    </>
+  );
+}
+const press = (id: string) => fireEvent.click(screen.getByTestId(id));
+/** Presses Save, and lets the answer in. */
+const saveWith = async (answer: boolean, opensView = true) => {
+  render(<SavingHost save={async () => answer} opensView={opensView} />);
+  act(() => screen.getByTestId('save').focus());
+  await act(async () => press('save'));
+};
+
+describe('keepToolbarFocus (objectstack#44351)', () => {
+  it.each([
+    ['the dialog, then the new toolbar', ['close-dialog', 'open-view']],
+    ['the new toolbar, then the dialog', ['open-view', 'close-dialog']],
+  ])('gives focus to the new toolbar whichever comes last: %s', async (_name, [first, last]) => {
+    await saveWith(true);
+    press(first);
+    expect(screen.queryByTestId('filter-new')).not.toBe(document.activeElement);
+    press(last);
+    await waitFor(() => expect(screen.getByTestId('filter-new')).toHaveFocus());
+  });
+
+  it('gives focus to the toolbar that stays, where no other view opens', async () => {
+    await saveWith(true, false);
+    expect(screen.getByTestId('save')).toHaveFocus();
+    press('close-dialog');
+    await waitFor(() => expect(screen.getByTestId('filter-old')).toHaveFocus());
+  });
+
+  it('a key inside the dialog does not end the wait', async () => {
+    await saveWith(true);
+    fireEvent.keyDown(screen.getByTestId('save'), { key: 'Tab' });
+    press('close-dialog');
+    press('open-view');
+    expect(screen.getByTestId('filter-new')).toHaveFocus();
+  });
+
+  it('leaves focus the reader has put somewhere else', async () => {
+    await saveWith(true);
+    press('close-dialog');
+    act(() => screen.getByTestId('elsewhere').focus());
+    press('open-view');
+    expect(screen.getByTestId('elsewhere')).toHaveFocus();
+  });
+
+  it('moves nothing when the save fails', async () => {
+    await saveWith(false);
+    expect(screen.getByTestId('save')).toHaveFocus();
+    press('close-dialog');
+    press('open-view');
+    expect(screen.getByTestId('filter-new')).toBeInTheDocument();
     expect(document.body).toHaveFocus();
   });
 });
