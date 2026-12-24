@@ -68,6 +68,9 @@ import { ROLLUP_AGGREGATE_OPTION } from './record-currency-aggregate-door.js';
 import { declaredFieldClasses, declaredJsonStoredFields, matchesAggregationFilter } from './having-filter.js';
 import type { RelatedFieldBinding, RelatedRecordBinding } from './validation/rule-validator.js';
 import { isNoOperatorObject } from './no-operator-object-door.js';
+import { FILTER_TOKEN_WRAPPED_RE } from '@objectstack/spec/data';
+import { selectedStoredColumns } from './declared-read-columns.js';
+import { isFederatedObject } from './federated-object.js';
 
 /** One parent's delta from the batch's admitted rows, for one descriptor. */
 interface ParentDelta {
@@ -457,6 +460,74 @@ export function summaryPatchCanMove(desc: SummaryDescriptor, patch: Readonly<Rec
   if (!named) return true;
   for (const field of named) if (field in patch) return true;
   return false;
+}
+
+/** Columns an update may store without its payload naming them: the driver itself stamps `updated_at`. */
+const STAMPED_OUTSIDE_PAYLOAD: readonly string[] = ['updated_at', 'updated_by'];
+
+/** Does a filter value resolve against something other than the row: a `{today}` or `{current_user_id}` placeholder, or a `$now` anchor? */
+function namesPlaceholder(cond: unknown): boolean {
+  if (typeof cond === 'string') return FILTER_TOKEN_WRAPPED_RE.test(cond);
+  if (Array.isArray(cond)) return cond.some(namesPlaceholder);
+  if (!cond || typeof cond !== 'object' || cond instanceof Date) return false;
+  return Object.entries(cond as Record<string, unknown>).some(([key, value]) => key === '$now' || namesPlaceholder(value));
+}
+
+/**
+ * [#44309] Is roll-up `desc` a function of columns the payload of an update
+ * would have to name before it could move? Not when it reads something else
+ * too, and an update then recomputes it whatever it writes, as before:
+ *
+ * - its filter reads through a reference, or holds a placeholder (the clock,
+ *   the caller), so its answer moves without this row being written;
+ * - it reads a column nothing in the payload vouches for: a `formula`, a name
+ *   the object does not declare, or a stamp the driver writes by itself.
+ */
+function readsPayloadColumnsOnly(desc: SummaryDescriptor, stored: ReadonlySet<string>): boolean {
+  if (filterReadsThroughReference(desc.filter) || namesPlaceholder(desc.filter)) return false;
+  const read = filterFieldNames(desc.filter, new Set());
+  if (!read) return false;
+  if (desc.fn !== 'count' && desc.sourceField !== undefined) read.add(desc.sourceField);
+  for (const field of read) if (!stored.has(field) || STAMPED_OUTSIDE_PAYLOAD.includes(field)) return false;
+  return true;
+}
+
+/**
+ * [#44309] The foreign keys of the roll-ups over a child that an update storing
+ * `payload` can move: what it hands the recompute, so a parent no figure of
+ * which can move is neither aggregated nor written. `payload` is the FINAL one,
+ * after the hooks, the strips, the stored computed fields and the home amounts,
+ * so a summed field computed or converted from a patched one is in it.
+ *
+ * Judged on the fields the payload NAMES, never on whether their value differs
+ * from the row read before the write. That row is read without a lock, so
+ * another write may have moved it since; and a request sent again after
+ * `ERR_SUMMARY_RECOMPUTE` stores the value the row already holds, and must
+ * still recompute the parent the first one left stale.
+ *
+ * Every key for an external object, whose database may compute a column the
+ * engine never sees written, and for a schema with no field map to judge by.
+ */
+export function summaryKeysMoved(
+  descriptors: readonly SummaryDescriptor[],
+  payload: Readonly<Record<string, unknown>>,
+  childSchema: { fields?: unknown } | null | undefined,
+): string[] {
+  if (descriptors.length === 0) return [];
+  const stored = isFederatedObject(childSchema) ? undefined : selectedStoredColumns(childSchema, undefined);
+  const moved = descriptors.filter((desc) => !stored || !readsPayloadColumnsOnly(desc, stored) || summaryPatchCanMove(desc, payload));
+  return [...new Set(moved.map((desc) => desc.fkField))];
+}
+
+/**
+ * [#44309] `rows` (one row, several, or none) holding `keys` alone. The
+ * recompute finds its parents in the foreign keys of the rows it is handed, so
+ * a key left out names no parent, in a deferral scope's record of them too.
+ */
+export function summaryKeyRows(rows: unknown, keys: readonly string[]): Record<string, unknown>[] {
+  return (Array.isArray(rows) ? rows : [rows])
+    .filter((row): row is Record<string, unknown> => !!row && typeof row === 'object')
+    .map((row) => Object.fromEntries(keys.map((key) => [key, row[key]])));
 }
 
 /** Whether a roll-up's base counts the matched rows as stored (else it leaves them out). */
