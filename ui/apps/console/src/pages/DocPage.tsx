@@ -17,7 +17,7 @@ import { conflictCandidates, readsByNameAfter } from './doc-address';
 import { DocShell } from './DocShell';
 import { useAppDocsBackTo } from './useAppDocsBackTo';
 import { DocsNav, PortalDocsNav, usePackageDocsNavBooks } from './DocsNav';
-import { DocRefusal } from './BookPage';
+import { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { useActiveHeading } from './useActiveHeading';
 import { articleNeighbours, bookHoldsArticle, type BookArticle } from './docs-reading';
@@ -165,7 +165,7 @@ export default function DocPage() {
         if (status === 404 || /not found/i.test(err?.message ?? '')) {
           setState('missing');
         } else {
-          setErrorMessage(err?.message ?? 'Failed to load documentation');
+          setErrorMessage(err?.message ?? '');
           setState('error');
         }
       }
@@ -342,11 +342,17 @@ export default function DocPage() {
       <DocShell>
         <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
           <FileQuestion className="h-10 w-10 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">Documentation not found</h1>
-          <p className="text-sm text-muted-foreground">
-            No document named <code className="rounded bg-muted px-1 py-0.5">{name}</code> is installed.
-            It may belong to a package that is not installed, or it was removed in a newer version.
-          </p>
+          <h1 className="text-lg font-semibold">
+            {t('help.docNotFoundTitle', { defaultValue: 'Documentation not found' })}
+          </h1>
+          <NamedSentence
+            sentence={t('help.docNotFoundDescription', {
+              defaultValue:
+                'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
+              name: NAME_SLOT,
+            })}
+            name={name}
+          />
         </div>
       </DocShell>
     );
@@ -409,8 +415,10 @@ export default function DocPage() {
       <DocShell>
         <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
           <AlertCircle className="h-10 w-10 text-destructive" />
-          <h1 className="text-lg font-semibold">Failed to load documentation</h1>
-          <p className="text-sm text-muted-foreground">{errorMessage}</p>
+          <h1 className="text-lg font-semibold">
+            {t('help.loadDocsFailed', { defaultValue: 'Failed to load documentation' })}
+          </h1>
+          {errorMessage ? <p className="text-sm text-muted-foreground">{errorMessage}</p> : null}
         </div>
       </DocShell>
     );

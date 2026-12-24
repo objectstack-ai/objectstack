@@ -1078,6 +1078,11 @@ const es = {
     readOnly: {
       short: "Solo lectura",
     },
+    synced: {
+      title: 'Sincronizado desde otro sistema',
+      body: 'Una sincronización escribe estos registros, por lo que aquí son de solo lectura. Modifíquelos en el sistema de origen; la próxima sincronización traerá el cambio.',
+      note: 'Sincronizado de otro sistema, aquí solo lectura. Edítelo allí',
+    },
     systemWritable: {
       short: "Integrado · editable",
       title: "Definido por la plataforma, editable por el administrador",
@@ -3825,6 +3830,13 @@ const es = {
     docConflictTitle: 'Elija un paquete',
     docConflictDescription: 'Más de un paquete instalado proporciona un documento llamado {{name}}. Abra el que quiera leer.',
     docConflictCandidates: 'Paquetes que proporcionan este documento',
+    docAccessDenied: 'No tiene acceso a esta documentación',
+    docNotFoundTitle: 'Documentación no encontrada',
+    docNotFoundDescription: 'No hay ningún documento instalado con el nombre {{name}}. Puede pertenecer a un paquete que no está instalado o haberse eliminado en una versión más reciente.',
+    bookNotFoundTitle: 'Manual no encontrado',
+    bookNotFoundDescription: 'No hay ningún manual instalado con el nombre {{name}}.',
+    bookOrDocNotFoundDescription: 'No hay ningún manual ni documento instalado con el nombre {{name}}.',
+    bookEmpty: 'Este manual aún no tiene documentos.',
     documentation: 'Documentación',
     uncategorized: 'Sin categoría',
     backToApp: 'Volver a {{app}}',

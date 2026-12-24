@@ -42,8 +42,9 @@
  * hidden on paper (the console chrome, and the record view's own panels
  * around the page); the ancestors' viewport-height clipping is released so
  * the page runs onto as many sheets as it needs; a data table fits the
- * printable width; and the page prints on white, with links and select
- * badges as plain text (objectstack#34228).
+ * printable width; the page prints on white, with links and select badges as
+ * plain text (objectstack#34228); and a saved PDF holds the digits it shows
+ * and no link into the console (objectstack#44866).
  *
  * ⚠️ Values are WRITTEN INTO A STYLESHEET, so only the spec's own values pass:
  * an enum member for `paperSize` / `orientation`, a finite non-negative number
@@ -69,6 +70,13 @@ export const PRINT_RUNNING_ATTRIBUTE = 'data-print-running';
  * `@object-ui/fields`, which spells the same literal).
  */
 export const PRINT_PLAIN_BADGE_ATTRIBUTE = 'data-select-badge';
+
+/**
+ * The DOM attribute on the platform's own link to a referenced record
+ * (`ReferencedRecordLink` in `@object-ui/fields`, which spells the same
+ * literal).
+ */
+export const PRINT_RECORD_LINK_ATTRIBUTE = 'data-record-link';
 
 const PAPER_SIZES: ReadonlySet<string> = new Set(['A4', 'A5', 'Letter', 'Legal']);
 const ORIENTATIONS: ReadonlySet<string> = new Set(['portrait', 'landscape']);
@@ -157,6 +165,27 @@ function paperFaceRules(page: string): string[] {
 }
 
 /**
+ * What a saved PDF gives to whoever receives it (objectstack#44866). Both rules
+ * change nothing that is seen on the paper; measured in Chromium with `pdf.js`.
+ *
+ *  - Figures of equal width (`tabular-nums`) are alternate glyphs, which the PDF
+ *    maps to private codes of the font: an amount copied out of it, searched for
+ *    or read by a program was no digits. They are left out on paper. Alignment
+ *    to the right is the cells' own and stays.
+ *  - A lookup's link into the console put the server's address and the ids of
+ *    two records into the file. `display: contents` leaves the link no box, so
+ *    the PDF gets no link, and its text prints as before. The rule goes by the
+ *    platform's mark ({@link PRINT_RECORD_LINK_ATTRIBUTE}), not by the address:
+ *    a link the author wrote, a website and a mail address stay links.
+ */
+function savedFileRules(page: string): string[] {
+  return [
+    `${page}, ${page} * { font-variant-numeric: normal !important; }`,
+    `${page} a[${PRINT_RECORD_LINK_ATTRIBUTE}] { display: contents !important; }`,
+  ];
+}
+
+/**
  * Build the print stylesheet for a page that declares `print`. Pure: the same
  * declaration always yields the same text, so it is pinned as text.
  */
@@ -180,6 +209,6 @@ export function buildPagePrintStylesheet(print: PagePrintDeclaration): string {
   if (print.avoidBreakInside === true) {
     rules.push(`${page} [data-region] > * { break-inside: avoid; }`);
   }
-  rules.push(...paperFitRules(page), ...paperFaceRules(page));
+  rules.push(...paperFitRules(page), ...paperFaceRules(page), ...savedFileRules(page));
   return `@media print {\n  ${rules.join('\n  ')}\n}\n`;
 }

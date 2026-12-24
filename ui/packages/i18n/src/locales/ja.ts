@@ -1054,6 +1054,11 @@ const ja = {
     readOnly: {
       short: "読み取り専用",
     },
+    synced: {
+      title: '外部システムから同期',
+      body: 'これらのレコードは同期によって書き込まれるため、ここでは読み取り専用です。変更は元のシステムで行ってください。次の同期で反映されます。',
+      note: '外部システムから同期（ここでは読み取り専用）。変更は元のシステムで',
+    },
     systemWritable: {
       short: "組み込み · 編集可",
       title: "プラットフォーム定義・管理者が編集可能",
@@ -3757,6 +3762,13 @@ const ja = {
     docConflictTitle: 'パッケージを選択',
     docConflictDescription: '{{name}} という名前のドキュメントを提供するパッケージが複数インストールされています。読みたいものを開いてください。',
     docConflictCandidates: 'このドキュメントを提供するパッケージ',
+    docAccessDenied: 'このドキュメントへのアクセス権がありません',
+    docNotFoundTitle: 'ドキュメントが見つかりません',
+    docNotFoundDescription: '{{name}} という名前のドキュメントはインストールされていません。インストールされていないパッケージのものか、新しいバージョンで削除された可能性があります。',
+    bookNotFoundTitle: 'ブックが見つかりません',
+    bookNotFoundDescription: '{{name}} という名前のブックはインストールされていません。',
+    bookOrDocNotFoundDescription: '{{name}} という名前のブックまたはドキュメントはインストールされていません。',
+    bookEmpty: 'このブックにはまだドキュメントがありません。',
     documentation: 'ドキュメント',
     uncategorized: '未分類',
     backToApp: '{{app}}に戻る',
