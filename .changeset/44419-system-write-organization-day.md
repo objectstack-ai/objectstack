@@ -16,7 +16,7 @@ A system operation now names the organization's day in:
 - the object's validation rules and its field and option conditions;
 - a hook's `condition` and the criteria of an assignment rule.
 
-This applies to `today()`, `daysFromNow(n)` and `daysAgo(n)`. `now()` is an instant and does not change.
+`ObjectQL.validate()`, the validation preview, reads the same day for a system context as the save does. This applies to `today()`, `daysFromNow(n)` and `daysAgo(n)`. `now()` is an instant and does not change.
 
 - A system operation that names no organization uses the deployment's default zone; under the `single` tenancy posture with exactly one organization, that organization's. With several organizations, an organization named only by the row being written is not read for its zone.
 - A context that already carries a zone keeps it, and an anonymous request stays on UTC.
