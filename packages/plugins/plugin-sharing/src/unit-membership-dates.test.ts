@@ -107,6 +107,45 @@ describe('BusinessUnitGraphService.reachesUser is the expansion asked about one 
     expect(reached).toBeGreaterThan(20); // the climb was exercised, not only the unit itself
   });
 
+  it('both stop at a unit that is switched off, and at one of another organization, with units and people under it', async () => {
+    t = await bootDatedUnits();
+    const unit = (id: string, parent: string | null, rest: Record<string, unknown> = {}) => t.driver.create('sys_business_unit', {
+      id, name: id, organization_id: ORG, active: true, parent_business_unit_id: parent, ...rest,
+    } as never);
+    // top > live > live_below; top > off > off_below > off_deep; top > other > other_below
+    await unit('top', null);
+    await unit('live', 'top');
+    await unit('live_below', 'live');
+    await unit('off', 'top', { active: false });
+    await unit('off_below', 'off');
+    await unit('off_deep', 'off_below');
+    await unit('other', 'top', { organization_id: 'org_b' });
+    await unit('other_below', 'other');
+    const units = ['top', 'live', 'live_below', 'off', 'off_below', 'off_deep', 'other', 'other_below'];
+    for (const id of units) await t.member(`m_${id}`, `in_${id}`, id);
+
+    /** Whom each unit reaches: itself alone, and with the units under it. */
+    const REACH: Record<string, { unit: string[]; subtree: string[] }> = {
+      top: { unit: ['top'], subtree: ['top', 'live', 'live_below'] },
+      live: { unit: ['live'], subtree: ['live', 'live_below'] },
+      live_below: { unit: ['live_below'], subtree: ['live_below'] },
+      off: { unit: [], subtree: [] },
+      off_below: { unit: ['off_below'], subtree: ['off_below', 'off_deep'] },
+      off_deep: { unit: ['off_deep'], subtree: ['off_deep'] },
+      other: { unit: [], subtree: [] },
+      other_below: { unit: ['other_below'], subtree: ['other_below'] },
+    };
+    const graph = new BusinessUnitGraphService({ engine: t.ql as never, organizationId: ORG });
+    for (const id of units) {
+      const people = (inside: string[]) => inside.map((name) => `in_${name}`).sort();
+      expect((await graph.expandUnitMembers(id)).sort(), `${id} unit`).toEqual(people(REACH[id].unit));
+      expect((await graph.expandUsers(id)).sort(), `${id} subtree`).toEqual(people(REACH[id].subtree));
+      for (const inside of units) for (const width of ['unit', 'subtree'] as const) {
+        expect(await graph.reachesUser(id, `in_${inside}`, width), `${id} in_${inside} ${width}`).toBe(REACH[id][width].includes(inside));
+      }
+    }
+  });
+
   it('refuses when a read fails, rather than answering "not a member"', async () => {
     await people();
     const engine = { ...t.ql, find: async (object: string, query: any) => {
