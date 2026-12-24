@@ -14,10 +14,9 @@ export const entry: SemanticMigration = {
     'Name a column that reads return. In a filter, a secret or password field may still be asked whether it holds a value: '
     + '{ api_token: { $null: false } }.',
   reason:
-    'A roll-up is computed by the engine and served to everybody who reads the parent, so it names no column the platform '
-    + 'never returns. Such a roll-up is no longer computed: the engine names it once in an error line, a parent keeps the '
-    + 'value it holds, a new parent gets none, and writes of the child object succeed. Not convertible: which column to '
-    + 'read instead is the author\'s call. ADR-0087.',
+    'A roll-up names no column the platform never returns. The engine does not compute one that does: it names it once in '
+    + 'an error line, a parent keeps the value it holds, a new parent gets none, and writes of the child object succeed. '
+    + 'Not convertible: which column to read instead is the author\'s call. ADR-0087.',
   acceptanceCriteria:
     'The server starts with no [summary-index] line that says a roll-up is NOT computed. Saving, publishing or restoring an '
     + 'object or an object extension with such a roll-up answers 422 INVALID_METADATA at '

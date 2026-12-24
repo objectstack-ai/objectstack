@@ -3,11 +3,9 @@
 /**
  * A roll-up names no column the platform never returns.
  *
- * A `summary` field is computed by the engine as system, and its value is
- * stored on the parent, where everybody who reads the parent reads it. So the
- * columns its `summaryOperations` name are read on behalf of those readers,
- * and a column no read returns (`internal: true`, or a `secret` / `password`
- * field) may stand in none of the three places that name one:
+ * A column no read returns (`internal: true`, or a `secret` / `password`
+ * field) may stand in none of the three places of `summaryOperations` that
+ * name one:
  *
  *  - `relationshipField`, the column that says which parent a row belongs to
  *    (written, or found as the child's reference to the parent);
@@ -170,8 +168,8 @@ export function summaryReadRefusal(
       key: place,
       ...hit,
       message: `${rollUp} ${PLACE[place]} '${hit.object}.${hit.field}', a column the platform never returns (declared `
-        + '`internal: true`, or a secret or password field), so the roll-up is not computed: its value would be served on the '
-        + 'parent. Use a column that reads return'
+        + '`internal: true`, or a secret or password field), so the roll-up is not computed. '
+        + 'Use a column that reads return'
         + (place === 'filter' ? '; on a secret or password field a has-a-value check ({ "$null": true | false }) is accepted.' : '.'),
     };
   }

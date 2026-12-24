@@ -896,8 +896,9 @@ export async function unknownPicklistBindingSaveRefusal(
  *
  * The child is judged as the publish will have it: the body itself for a
  * roll-up over its own object, an object of the same batch (`pending`), else
- * the engine's registered definition. On a draft save, a child that is itself
- * still a draft is judged at the publish. A child nothing knows is judged on
+ * the engine's registered definition. On a draft save, a column of an object
+ * that is itself still a draft, the child or one the `filter` reaches, is
+ * judged at the publish. A child nothing knows is judged on
  * nothing: the engine judges it when it is registered.
  *
  * Unlike {@link unknownPicklistBindingSaveRefusal}, a roll-up the object
@@ -946,7 +947,8 @@ export async function summaryReadSaveRefusal(
         const child = (def!.summaryOperations as { object?: unknown }).object;
         if (typeof child === 'string' && child !== object && drafts?.has(child)) continue;
         const refusal = this.engine.summaryReadRefusal(object, field, def!.summaryOperations, declared);
-        if (refusal) issues.push({ path: `fields.${field}.summaryOperations.${refusal.key}`, message: refusal.message, code: 'custom' });
+        if (!refusal || (refusal.object !== object && drafts?.has(refusal.object))) continue;
+        issues.push({ path: `fields.${field}.summaryOperations.${refusal.key}`, message: refusal.message, code: 'custom' });
     }
     if (issues.length === 0) return undefined;
     const err = new Error(

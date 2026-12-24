@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A roll-up names no column the platform never returns: the metadata doors and
- * a sign-in, over HTTP on a booted showcase.
+ * A roll-up names no column the platform never returns: the metadata doors,
+ * over HTTP on a booted showcase.
  *
  *  - every door that stores an object refuses such a roll-up, `422
  *    INVALID_METADATA` at the key of `summaryOperations` that names the
@@ -10,8 +10,8 @@
  *    publish of a package, the rollback to a version, the revert of a package
  *    commit, and an object extension;
  *  - one that is there already (a package's own code, or a column its child
- *    withdrew later) is not computed and fails nothing: a person signs in, the
- *    child is written, and the parent keeps the value it held;
+ *    withdrew later) is not computed and fails nothing: the child is written,
+ *    and the parent keeps the value it held;
  *  - CONTROL: a roll-up over ordinary columns of the same objects is stored
  *    and computed.
  *
@@ -28,7 +28,8 @@ import { ensurePair, inPair } from './customization-pair.js';
 
 const PKG = 'app.rollup-columns';
 const SHOWCASE = 'com.example.showcase';
-const SHIPPED = 'rcship_person';
+const SHIPPED = 'rcship_owner';
+const DEVICE = 'rcship_device';
 const SYS = { context: { isSystem: true } };
 const CASE_LIMIT_MS = 60_000;
 
@@ -38,15 +39,23 @@ const rollUp = (object: string, operations: Record<string, unknown> = {}) => ({
 const object = (name: string, fields: Record<string, unknown> = {}) => ({
   name, label: name, sharingModel: 'public_read_write', fields: { name: { type: 'text', label: 'Name' }, ...fields },
 });
-const sessions = (operations: Record<string, unknown>) => rollUp('sys_session', { relationshipField: 'user_id', ...operations });
+const devices = (operations: Record<string, unknown>) => rollUp(DEVICE, { relationshipField: 'owner', ...operations });
 
 /** A package that ships the roll-ups in its code. */
 const shippingPackage = defineStack({
   manifest: { id: 'com.qa.rcship', namespace: 'rcship', name: 'qa_rcship', version: '1.0.0', type: 'app' },
-  objects: [object(SHIPPED, {
-    by_filter: sessions({ filter: { sso_provider_recorded: true } }),
-    by_provider: sessions({ function: 'sum', field: 'sso_provider_recorded' }),
-  })],
+  objects: [
+    object(SHIPPED, {
+      by_filter: devices({ filter: { mark: 'x' } }),
+      by_rank: devices({ function: 'sum', field: 'rank' }),
+      all: devices({}),
+    }),
+    object(DEVICE, {
+      owner: { type: 'lookup', label: 'Owner', reference: SHIPPED },
+      mark: { type: 'text', label: 'Mark', internal: true },
+      rank: { type: 'number', label: 'Rank', internal: true },
+    }),
+  ],
 } as never);
 
 describe('dogfood: a roll-up names no column the platform never returns', () => {
@@ -102,12 +111,12 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
   afterAll(async () => { await stack?.stop(); });
 
   for (const [title, operations, key, column] of [
-    ['a filter', { filter: { $or: [{ sso_provider_recorded: true }, { revoke_reason: 'x' }] } }, 'filter', 'sys_session.sso_provider_recorded'],
-    ['the column that names the parent', { relationshipField: 'sso_provider_recorded' }, 'relationshipField', 'sys_session.sso_provider_recorded'],
-    ['the column it sums', { function: 'sum', field: 'sso_provider_recorded' }, 'field', 'sys_session.sso_provider_recorded'],
+    ['a filter', { filter: { $or: [{ mark: 'x' }, { name: 'x' }] } }, 'filter', `${DEVICE}.mark`],
+    ['the column that names the parent', { relationshipField: 'mark' }, 'relationshipField', `${DEVICE}.mark`],
+    ['the column it sums', { function: 'sum', field: 'rank' }, 'field', `${DEVICE}.rank`],
   ] as const) {
     it(`a live and a draft save are refused over ${title}, and nothing is stored`, async () => {
-      const body = object('rcol_saved', { n: sessions(operations) });
+      const body = object('rcol_saved', { n: devices(operations) });
       for (const query of ['', '&mode=draft']) {
         expectRefused(await save(body, query), `fields.n.summaryOperations.${key}`, column);
       }
@@ -119,9 +128,9 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
   it('an object extension is refused', async () => {
     await ensurePair(stack, admin, SHOWCASE);
     const res = await call('PUT', inPair('/meta/object_extension/showcase_account', SHOWCASE), {
-      extend: 'showcase_account', label: 'x', fields: { n__c: sessions({ filter: { sso_provider_recorded: true } }) },
+      extend: 'showcase_account', label: 'x', fields: { n__c: devices({ filter: { mark: 'x' } }) },
     });
-    expectRefused(res, 'fields.n__c.summaryOperations.filter', 'sys_session.sso_provider_recorded');
+    expectRefused(res, 'fields.n__c.summaryOperations.filter', `${DEVICE}.mark`);
   }, CASE_LIMIT_MS);
 
   it('the publish of one draft is refused when its child withdrew the column meanwhile', async () => {
@@ -191,14 +200,30 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
     );
   }, CASE_LIMIT_MS);
 
-  it('a package ships them over the sessions: a person signs in, with a parent record and without one', async () => {
-    // Without one, the sign-in at boot already succeeded.
-    const user = (await ql.find('sys_session', { limit: 1, ...SYS }))[0].user_id as string;
-    await create(SHIPPED, { id: user, name: 'p' });
-    const before = (await ql.find('sys_session', { where: { user_id: user }, ...SYS })).length;
-    admin = await stack.signIn();
-    expect((await ql.find('sys_session', { where: { user_id: user }, ...SYS })).length).toBe(before + 1);
-    const row = await ql.findOne(SHIPPED, { where: { id: user }, ...SYS });
-    expect([row.by_filter ?? null, row.by_provider ?? null]).toEqual([null, null]);
+  it('a draft whose filter reaches an object that is itself a draft is judged at the publish', async () => {
+    const person = (internal: boolean) => object('rcol_reach_person', { mark: { type: 'text', label: 'Mark', ...(internal ? { internal: true } : {}) } });
+    await saved(object('rcol_reach'));
+    await saved(person(true));
+    await saved({ ...child('rcol_reach_line', 'rcol_reach'), fields: {
+      ...child('rcol_reach_line', 'rcol_reach').fields, person: { type: 'lookup', label: 'Person', reference: 'rcol_reach_person' },
+    } } as never);
+    const withRollUp = object('rcol_reach', { n: rollUp('rcol_reach_line', { filter: { person: { mark: 'x' } } }) });
+    expectRefused(await save(withRollUp, '&mode=draft'), 'fields.n.summaryOperations.filter', 'rcol_reach_person.mark');
+
+    await saved(person(false), '&mode=draft');
+    await saved(withRollUp, '&mode=draft');
+    await saved(person(true), '&mode=draft');
+    const refused = await publishPackage();
+    expect(refused.outcome).toBe('refused');
+    expect(JSON.stringify(refused.failed)).toContain("'rcol_reach_person.mark', a column the platform never returns");
+    await saved(person(false), '&mode=draft');
+    expect((await publishPackage()).outcome).toBe('published');
+  }, CASE_LIMIT_MS);
+
+  it('a package ships them: its child is written, and its other roll-up of the same child is computed', async () => {
+    const id = await create(SHIPPED, { name: 'p' });
+    await create(DEVICE, { name: 'd', owner: id, mark: 'x', rank: 3 });
+    const row = await ql.findOne(SHIPPED, { where: { id }, ...SYS });
+    expect([row.by_filter ?? null, row.by_rank ?? null, row.all]).toEqual([null, null, 1]);
   }, CASE_LIMIT_MS);
 });

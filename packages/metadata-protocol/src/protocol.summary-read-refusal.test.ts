@@ -25,7 +25,7 @@ const lines = (over: Record<string, unknown> = {}) => ({
 const deal = (fields: Record<string, unknown>) => ({ name: 'qa_deal', label: 'Deal', fields: { name: { type: 'text' }, ...fields } });
 
 /** An engine that refuses a filter on `code` when the child it is shown marks `code` internal. */
-function host(opts: { registered?: Record<string, unknown>; drafts?: string[]; judges?: boolean } = {}) {
+function host(opts: { registered?: Record<string, unknown>; drafts?: string[]; judges?: boolean; hiddenOn?: string } = {}) {
     const asked: Array<{ parent: string; field: string; child: unknown }> = [];
     const registered = opts.registered ?? {};
     const engine = {
@@ -34,7 +34,7 @@ function host(opts: { registered?: Record<string, unknown>; drafts?: string[]; j
             summaryReadRefusal(parent: string, field: string, operations: { object: string }, declared?: ReadonlyMap<string, unknown>) {
                 const child = (declared?.get(operations.object) ?? registered[operations.object]) as { fields?: Record<string, { internal?: boolean }> } | undefined;
                 asked.push({ parent, field, child });
-                return child?.fields?.code?.internal ? { key: 'filter', message: `refused ${parent}.${field}` } : undefined;
+                return child?.fields?.code?.internal ? { key: 'filter', object: opts.hiddenOn ?? operations.object, message: `refused ${parent}.${field}` } : undefined;
             },
         }),
     };
@@ -83,9 +83,12 @@ describe('a roll-up names no column the platform never returns: the doors', () =
         expect(await ask('object', deal(own), 'qa_deal', 'drafts')).toMatchObject({ code: 'INVALID_METADATA' });
     });
 
-    it('leaves a draft over an object that is itself a draft to its publish, and no other', async () => {
+    it('leaves a column of an object that is itself a draft, the child or one the filter reaches, to the publish, and no other', async () => {
         const drafted = host({ registered: { qa_line: hiddenLine }, drafts: ['qa_line', 'qa_deal'] });
         expect(await drafted.ask('object', deal({ a: lines() }), 'qa_deal', 'drafts')).toBeUndefined();
+        const reached = host({ registered: { qa_line: hiddenLine }, drafts: ['qa_person'], hiddenOn: 'qa_person' });
+        expect(await reached.ask('object', deal({ a: lines() }), 'qa_deal', 'drafts')).toBeUndefined();
+        expect(await reached.ask('object', deal({ a: lines() }), 'qa_deal')).toMatchObject({ code: 'INVALID_METADATA' });
         const other = host({ registered: { qa_line: hiddenLine }, drafts: ['qa_deal'] });
         expect(await other.ask('object', deal({ a: lines() }), 'qa_deal', 'drafts')).toMatchObject({ code: 'INVALID_METADATA' });
     });

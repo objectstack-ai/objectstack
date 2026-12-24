@@ -11,7 +11,7 @@ Metadata-protocol: narrowed
 
 <!-- adr-0087: registered roll-up-over-unreturned-column-refused -->
 
-A `summary` field is served to everybody who reads its parent, so its `summaryOperations` name no column the platform never returns: a field declared `internal: true`, or a `secret` or `password` field.
+The `summaryOperations` of a `summary` field name no column the platform never returns: a field declared `internal: true`, or a `secret` or `password` field.
 
 **BREAKING** for a `summary` field whose `relationshipField`, `field` or `filter` names such a column, on the child object or on one its `filter` reaches:
 
