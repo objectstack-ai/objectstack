@@ -206,6 +206,7 @@ export { firstDayOfWeek, type WeekdayIndex } from './utils/index.js';
 // flow embed.
 export {
   activeFlowsBundle,
+  activeTranslationResources,
   flowsResolveOptions,
   flowsLocaleChain,
   withDeclaredFlowsFallback,

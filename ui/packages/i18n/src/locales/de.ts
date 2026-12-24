@@ -6005,6 +6005,7 @@ const de = {
     saveAndContinue: 'Speichern und fortfahren',
     nextStep: 'Gespeichert — nächster Schritt',
     completed: 'Flow „{{flow}}“ abgeschlossen',
+    waiting: 'Flow „{{flow}}“ ist noch nicht abgeschlossen. Er wartet und läuft nach dem Ende der Wartezeit von selbst weiter.',
     alreadySubmitted: 'Ihre vorherige Eingabe wurde übernommen. Der Flow ist zu diesem Schritt weitergegangen.',
     noLongerWaiting: 'Dieser Schritt wurde möglicherweise bereits verarbeitet. Schließen Sie diesen Dialog und prüfen Sie den Datensatz, bevor Sie es erneut versuchen.',
     savedRecordHidden: 'Ihr Datensatz wurde gespeichert, aber Sie haben keinen Zugriff darauf. Der Flow kann daher nicht fortgesetzt werden. Wenden Sie sich an Ihren Administrator.',

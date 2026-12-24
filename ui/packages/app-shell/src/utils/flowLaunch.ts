@@ -76,6 +76,16 @@
  * `FlowRunner` speaks a paused run's closing copy. Which copy wins is not
  * decided here: see `flowSuccessCopy` in `utils/flowResponse`.
  *
+ * ## A run that waits off screen is told as waiting (objectstack#44726)
+ *
+ * A run paused with no screen has not completed, so neither the ActionRunner
+ * nor {@link flowSuccessCopy} may close it. {@link announceFlowWaiting} says
+ * instead that it goes on later, and `FlowRunner` speaks the same sentence
+ * through it when a resume ends in such a pause. Both name the flow by
+ * {@link displayFlowLabel}, the one label rule. The launch hosts hand over no
+ * i18next instance, so a launch reads the one react-i18next holds
+ * (`activeTranslationResources`).
+ *
  * ## The flow's own toasts reach the user in their language (objectstack#28054)
  *
  * The engine renders the flow's `successMessage` and `errorMessage` and picks
@@ -94,6 +104,14 @@ import {
   type DroppedFieldsNotice,
   type ObjectStackAdapter,
 } from '@object-ui/data-objectstack';
+import {
+  activeFlowsBundle,
+  activeTranslationResources,
+  flowsResolveOptions,
+  type TranslationResourceReader,
+} from '@object-ui/i18n';
+import { translateFlow } from '@objectstack/spec/browser-safe';
+import type { ResolveOptions, TranslationBundle } from '@objectstack/spec/system';
 import {
   emitWriteWarning,
   type FieldLabelFn,
@@ -275,6 +293,50 @@ export function withAnnouncedUpdateDroppedFields(
   return Object.assign(wrapped, { refuseBeforeInput: handler.refuseBeforeInput });
 }
 
+/**
+ * The name the user reads for the flow (objectui#11092 — see `FlowRunner`'s
+ * header): the active language's `flows.<flow>.label`, then the served
+ * `flowLabel`, then `flowName`. `translateFlow` takes the first two steps:
+ * handed the served label as the authored one, it answers the bundle's string
+ * where the bundle has one and that label otherwise.
+ */
+export function displayFlowLabel(
+  flowName: string,
+  flowLabel: string | undefined,
+  bundle: TranslationBundle | undefined,
+  resolveOptions: ResolveOptions,
+): string {
+  return translateFlow({ name: flowName, label: flowLabel }, bundle, resolveOptions).label || flowName;
+}
+
+/**
+ * Tell the person who started or resumed a run that it is not finished: it
+ * waits, and goes on by itself (objectstack#44726). Information, not success.
+ * What it waits for is not on the answer (a timer, a signal, an approval), so
+ * the sentence promises no time and names no cause.
+ *
+ * One toast per flow at a time (`id`): a per-record bulk run that leaves many
+ * runs waiting says it once.
+ */
+export function announceFlowWaiting(input: {
+  t: TranslateFn;
+  /** The tree the flow's translated label is read from. */
+  resources: TranslationResourceReader | undefined;
+  language: string;
+  flowName: string;
+  flowLabel: string | undefined;
+}): void {
+  const { t, resources, language, flowName, flowLabel } = input;
+  const bundle = activeFlowsBundle(resources, language, flowName);
+  toast.info(
+    t('flowRunner.waiting', {
+      flow: displayFlowLabel(flowName, flowLabel, bundle, flowsResolveOptions(resources, language)),
+      defaultValue: 'Flow "{{flow}}" is not finished yet. It is waiting, and goes on by itself when the wait is over.',
+    }),
+    { id: `flow-waiting:${flowName}` },
+  );
+}
+
 /** The door a flow click went through. */
 export type ConsoleFlowLaunchDoor = 'action' | 'trigger';
 
@@ -351,6 +413,8 @@ export interface ConsoleFlowLaunch<S = unknown> {
  * ActionRunner cannot (see the header). The result is `silent` exactly when
  * `successToast` is set, so the user reads one toast either way.
  *
+ * A run that waits off screen is told as waiting instead (objectstack#44726).
+ *
  * Then the answer's `droppedFields` (objectstack#33009): a write step that
  * dropped a read-only field ran and the run succeeded, so the user is warned
  * beside the success, not instead of it. Not on a failed launch: its toast
@@ -360,8 +424,18 @@ function settled<S>(
   launch: ConsoleFlowLaunch<S>,
   json: unknown,
   droppedFields: FlowDroppedFieldsContext,
+  language: string,
 ): ConsoleFlowLaunch<S> {
   if (launch.judged.successToast) toast.success(launch.judged.successToast);
+  if (launch.judged.waiting) {
+    announceFlowWaiting({
+      t: droppedFields.t,
+      resources: activeTranslationResources(),
+      language,
+      flowName: launch.flowName,
+      flowLabel: launch.judged.waiting.flowLabel,
+    });
+  }
   // Not awaited: the label lookup must not hold the click's outcome (or its
   // refresh), and the reader never rejects.
   if (launch.judged.result.success !== false) void announceFlowDroppedFields(json, droppedFields);
@@ -428,7 +502,7 @@ export async function launchConsoleFlow<S = unknown>(
         action.refreshAfter,
         action.successMessage,
       ),
-    }, answered.json, input.droppedFields);
+    }, answered.json, input.droppedFields, input.language);
   }
 
   const res = await input.fetch(
@@ -448,5 +522,5 @@ export async function launchConsoleFlow<S = unknown>(
       action.refreshAfter,
       action.successMessage,
     ),
-  }, json, input.droppedFields);
+  }, json, input.droppedFields, input.language);
 }
