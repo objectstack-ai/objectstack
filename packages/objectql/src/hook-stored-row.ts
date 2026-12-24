@@ -8,8 +8,10 @@
  * it in place. It may do so at any priority, so no order of hooks gives a later
  * handler the row as stored. And `ctx.previous` is the engine's own row, one
  * object for both phases of a write, so an edit a `before*` handler makes to it
- * is still there after the write. So a platform handler that records or decides
- * from the row reads it through {@link storedHookRow} and not off the context.
+ * is still there after the write. So whatever records or decides from the row
+ * reads it here and not off the context: a platform handler through
+ * {@link storedHookRow}, the engine's own roll-up and realtime event through
+ * {@link storedAnswer} and the two pre-image readers beside it.
  *
  * ## What is kept, and when
  *
@@ -102,6 +104,8 @@ function copyRow(row: unknown): unknown {
 }
 
 interface Kept extends StoredHookRow {
+  /** The very object the handlers are handed as `ctx.result`, to be compared and never read. */
+  readonly handed: unknown;
   /** Kept ahead of the dispatch it belongs to, which then does not keep again. */
   ahead: boolean;
 }
@@ -134,7 +138,7 @@ export function keepStoredHookRow(event: string, context: HookContext): void {
   if (batch) {
     for (const row of batch) {
       batches.delete(row);
-      kept.set(row, { result: copyRow(row.result), previous: undefined, ahead: row !== context });
+      kept.set(row, { result: copyRow(row.result), previous: undefined, handed: row.result, ahead: row !== context });
     }
     return;
   }
@@ -142,6 +146,7 @@ export function keepStoredHookRow(event: string, context: HookContext): void {
   kept.set(context, {
     result: copyRow(result),
     previous: carried ? preImages.get(context) : hasPreImage ? copyRow(previous) : undefined,
+    handed: result,
     ahead: false,
   });
   if (carried) preImages.delete(context);
@@ -176,7 +181,8 @@ export function keepPredicateRow(
   schema: { fields?: unknown } | undefined,
   payload?: Record<string, unknown>,
 ): void {
-  const previous = preImages.has(row) ? preImages.get(row) : copyRow((afterContext as { previous?: unknown }).previous);
+  if (!preImages.has(row)) preImages.set(row, copyRow((afterContext as { previous?: unknown }).previous));
+  const previous = preImages.get(row);
   let result: Record<string, unknown> | undefined;
   if (payload) {
     const fields = schema?.fields as Record<string, { type?: unknown } | undefined> | undefined;
@@ -188,10 +194,48 @@ export function keepPredicateRow(
       result[key] = kind ? temporalStorageForm(value, kind) : value;
     }
   }
-  kept.set(afterContext, { result, previous, ahead: true });
+  kept.set(afterContext, { result, previous, handed: afterContext.result, ahead: true });
 }
 
 addStoredHookRowLookup((context) => {
   const row = kept.get(context);
   return row && { result: copyRow(row.result), previous: copyRow(row.previous) };
 });
+
+/**
+ * What the write behind `context` answered, for the roll-up and the realtime
+ * event: `row` as it was before the first `after*` handler ran. `row` is the row
+ * the engine holds, and `context.result` was made of it by `coerceBooleanFields`,
+ * which answers the SAME row when it converts nothing.
+ *
+ * `row` itself where no handler matched. Otherwise a copy, with each boolean in
+ * the spelling `row` has it in: where the handlers were handed a converted copy,
+ * `row` still holds what the driver answered.
+ */
+export function storedAnswer(context: object, row: unknown): unknown {
+  const stored = kept.get(context);
+  if (!stored || !isObject(row)) return row;
+  const copy = copyRow(stored.result) as Record<string, unknown>;
+  if (stored.handed === row || Array.isArray(row)) return copy;
+  for (const key of Object.keys(copy)) if (typeof copy[key] === 'boolean') copy[key] = (row as Record<string, unknown>)[key];
+  return copy;
+}
+
+/**
+ * The pre-image of a by-id write, for the roll-up and the realtime event: `row`
+ * as it was before the first handler of either phase ran, and `row` itself where
+ * none did. The kept row, not a copy: the engine reads it and hands it to no one.
+ */
+export function storedPreImage(context: object, row: Record<string, unknown>): Record<string, unknown> {
+  return (kept.get(context)?.previous ?? preImages.get(context) ?? row) as Record<string, unknown>;
+}
+
+/** {@link storedPreImage} for one matched row of a predicate write. */
+export function storedMatchedRow(row: Record<string, unknown>): Record<string, unknown> {
+  return (preImages.get(row) ?? row) as Record<string, unknown>;
+}
+
+/** The payload of a write as it is now, for the realtime event: a copy an `after*` handler cannot reach. */
+export function copyPayload(payload: unknown): unknown {
+  return copyRow(payload);
+}

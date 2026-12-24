@@ -267,3 +267,48 @@ describe('[#44439] storedHookRow: rows of one write that share a nested object',
     expect(storedHookRow(contexts[1]!).result).toBe('its own');
   });
 });
+
+/**
+ * [#44539] What the realtime event says of a row, on a driver that answers a
+ * boolean as a number. The handlers are then handed a converted copy, and the
+ * event keeps the driver's spelling whether a handler runs or not. The totals
+ * and events on SQLite are `packages/qa/dogfood/test/hook-answer-rollup-event.test.ts`.
+ */
+describe('[#44539] the event of a write is made from the stored row, in the driver\'s spelling', () => {
+  const published = async (hook?: (c: any) => void) => {
+    const driver = ownObjectsDriver();
+    const engine = new ObjectQL();
+    engine.registerDriver(driver as any, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'o', label: 'O', fields: {
+        name: { name: 'name', type: 'text' }, done: { name: 'done', type: 'boolean' }, shape: { name: 'shape', type: 'json' },
+      },
+    } as any);
+    for (const verb of ['create', 'update'] as const) {
+      const real = driver[verb] as (...args: any[]) => Promise<any>;
+      (driver as any)[verb] = async (...args: any[]) => { const row = structuredClone(await real(...args)); return { ...row, done: Number(row.done) }; };
+    }
+    const events: any[] = [];
+    engine.setRealtimeService({ publish: async (e: any) => { events.push(e.payload); }, subscribe: async () => '', unsubscribe: async () => {} } as any);
+    if (hook) for (const event of ['afterInsert', 'afterUpdate']) engine.registerHook(event, hook);
+    await engine.insert('o', [{ id: '1', name: 'n', done: true, shape: { a: { b: 1 } } }, { id: '2', name: 'n', done: false }]);
+    await engine.update('o', { id: '1', name: 'm', done: false });
+    return events.map(({ type, recordId, after, changes }) => ({ type, recordId, after: { ...after, created_at: 0, updated_at: 0 }, changes }));
+  };
+
+  it.each<[string, (c: any) => void]>([
+    ['no change', () => {}],
+    ['an edit in place, nested values too', (c) => {
+      Object.assign(c.result, { id: 'another', name: 'ANSWER', done: 'ANSWER', extra: 1 });
+      if (c.result.shape) c.result.shape.a.b = 'ANSWER';
+    }],
+    ['a flipped boolean', (c) => { c.result.done = !c.result.done; }],
+    ['`null`', (c) => { c.result = null; }],
+    ['an edited payload', (c) => { c.input.data.name = 'ANSWER'; c.input.id = 'another'; }],
+  ])('%s', async (_label, hook) => {
+    const plain = await published();
+    expect(plain.map((e) => [e.recordId, e.after.done])).toEqual([['1', 1], ['2', 0], ['1', 0]]);
+    expect(await published(hook)).toEqual(plain);
+  });
+});
