@@ -17,16 +17,11 @@ import { describe, expect, it } from 'vitest';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { builtInLocales } from '../locales';
 import { DEVELOPER_NAMESPACE_GROUPS } from '../namespaces/developer';
-import { SETTINGS_PAGES_NAMESPACE_GROUPS } from '../namespaces/settings-pages';
 
 type Tag = keyof typeof builtInLocales;
 
-/**
- * Groups this file does not read. `namespaces/developer` is written for
- * developers, whole pages of it; `namespaces/settings-pages` is Setup's
- * connector, public form and linked account pages, not part of the card.
- */
-const NOT_READ: readonly string[] = [...DEVELOPER_NAMESPACE_GROUPS, ...SETTINGS_PAGES_NAMESPACE_GROUPS];
+/** Groups this file does not read: `namespaces/developer` is written for developers, whole pages of it. */
+const NOT_READ: readonly string[] = DEVELOPER_NAMESPACE_GROUPS;
 
 /** Per language: the noun, and the longer words that contain it and mean something else. */
 const ENVIRONMENT: Record<Tag, { noun: RegExp; otherWords?: RegExp }> = {
