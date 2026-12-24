@@ -463,9 +463,18 @@ export function isUntouchedNewRow(row: unknown): boolean {
  */
 export const HOST_FILLED_CELLS: unique symbol = Symbol.for('@object-ui/fields.hostFilledCells');
 
-/** The {@link HOST_FILLED_CELLS} of a line that still hold the value the host gave them. */
+const ROW_ID_KEYS: ReadonlySet<string> = new Set(['id', '_id', 'recordId']);
+
+const isStoredLine = (row: object): boolean =>
+  Object.entries(row).some(([name, value]) => ROW_ID_KEYS.has(name) && value != null && value !== '');
+
+/**
+ * The {@link HOST_FILLED_CELLS} of a line that still hold the value the host
+ * gave them. None on a stored line (one with an id): its values are the
+ * record's, whoever filled them first.
+ */
 export function hostFilledCells(row: unknown): Record<string, unknown> {
-  const cells = row != null && typeof row === 'object' ? (row as Record<symbol, unknown>)[HOST_FILLED_CELLS] : undefined;
+  const cells = row != null && typeof row === 'object' && !isStoredLine(row) ? (row as Record<symbol, unknown>)[HOST_FILLED_CELLS] : undefined;
   if (!cells || typeof cells !== 'object') return {};
   return Object.fromEntries(Object.entries(cells).filter(([name, value]) => sameValue((row as Row)[name], value)));
 }
@@ -478,22 +487,18 @@ export function hostFilledCells(row: unknown): Record<string, unknown> {
  */
 export const COMPUTED_CELLS: unique symbol = Symbol.for('@object-ui/fields.computedCells');
 
-const ROW_ID_KEYS: ReadonlySet<string> = new Set(['id', '_id', 'recordId']);
-
 /**
  * Does this line hold nothing a person gave it? The ONE answer the save (which
  * writes no such line) and every total over the lines read. True for a line
  * still on its defaults ({@link isUntouchedNewRow}), and for one whose every
  * cell is blank, once the ids, the parent reference (`relationshipField`), the
  * host-filled cells ({@link hostFilledCells}) and the noted computed columns
- * ({@link COMPUTED_CELLS}) are set aside. A stored line (one with an id) sets
- * no cell aside: its values are the record's, whoever filled them first.
+ * ({@link COMPUTED_CELLS}) are set aside. A stored line sets no cell aside.
  */
 export function holdsNoInput(row: unknown, relationshipField?: string): boolean {
   if (row == null || typeof row !== 'object' || isUntouchedNewRow(row)) return true;
-  const stored = Object.entries(row).some(([name, value]) => ROW_ID_KEYS.has(name) && value != null && value !== '');
-  const hostFilled = stored ? {} : hostFilledCells(row);
-  const computed = stored ? [] : (row as { [COMPUTED_CELLS]?: readonly string[] })[COMPUTED_CELLS] ?? [];
+  const hostFilled = hostFilledCells(row);
+  const computed = isStoredLine(row) ? [] : (row as { [COMPUTED_CELLS]?: readonly string[] })[COMPUTED_CELLS] ?? [];
   return Object.entries(row).every(
     ([name, value]) =>
       name === relationshipField || ROW_ID_KEYS.has(name) || name in hostFilled || computed.includes(name) ||

@@ -177,7 +177,7 @@ export type { FormSectionNavItem, FormSectionNavSink } from './renderers/form/se
 // answers what the server would store for the fields left out, and the form
 // shows it (`@object-ui/plugin-form`).
 export { ComputedDefaultsContext } from './renderers/form/computedDefaults';
-export type { ComputedDefaultsSource } from './renderers/form/computedDefaults';
+export type { ComputedDefaultsForm, ComputedDefaultsSource } from './renderers/form/computedDefaults';
 
 // The field-face seam (objectui#13216): the slot `@object-ui/fields` fills
 // with its read-face registry when it loads, so `page:header` can draw a

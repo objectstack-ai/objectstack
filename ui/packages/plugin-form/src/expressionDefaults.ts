@@ -41,7 +41,6 @@ interface DefaultedField {
   options?: unknown;
   multiple?: unknown;
   system?: unknown;
-  hidden?: unknown;
 }
 
 /** An object definition as the walk reads it. */

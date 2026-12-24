@@ -17,7 +17,7 @@
  */
 
 import { useMemo, useRef } from 'react';
-import type { ComputedDefaultsSource } from '@object-ui/components';
+import type { ComputedDefaultsForm, ComputedDefaultsSource } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { usePredicateScope } from '@object-ui/react';
@@ -33,7 +33,12 @@ import { isCreateFormMode } from './schemaDefaults';
 import { formWritePayload, type FormWriteTarget } from './writePayload';
 
 type RecordFormSchema = Omit<FormWriteTarget, 'mode'> &
-  InitialRecordSchemaLike & { mode?: 'create' | 'edit' | 'view'; readOnly?: boolean };
+  InitialRecordSchemaLike & {
+    mode?: 'create' | 'edit' | 'view';
+    readOnly?: boolean;
+    /** A host slot, never metadata: see `ComputedDefaultsSource.connect`. */
+    connectComputedDefaults?: (form: ComputedDefaultsForm) => void;
+  };
 
 /**
  * Does this form write a NEW record? Stricter than `isCreateFormMode`, which a
@@ -81,6 +86,7 @@ export function useComputedDefaultsSource(
     const leftBlank = JSON.parse(blankKey) as string[];
     return {
       fieldNames,
+      connect: (rendered) => latest.current.connectComputedDefaults?.(rendered),
       resolve: (values) => {
         const target = latest.current;
         const { payload } = formWritePayload(values, target, {

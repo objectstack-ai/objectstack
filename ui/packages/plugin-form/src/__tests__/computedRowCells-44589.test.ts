@@ -107,15 +107,22 @@ describe('the line\'s full form', () => {
   });
 
   it('applied, a value that is still the default stays the form\'s', () => {
-    const line = rowAfterEditor(added(), { name: 'x', days: 7, start: '2026-12-24', due: '2026-12-31' }, INPUT);
+    const line = rowAfterEditor(added(), { name: 'x', days: 7, start: '2026-12-24', due: '2026-12-31' }, INPUT, () => false);
     expect((line as any)[HOST_FILLED_CELLS]).toEqual({ start: '2026-12-24', due: '2026-12-31' });
     expect(settle({ ...line, days: 1 }).due).toBe('2026-12-25');
   });
 
   it('applied, a changed value and an emptied one are the person\'s', () => {
     // The form leaves the emptied `start` out of what it hands back.
-    const line = settle(rowAfterEditor(added(), { name: 'x', days: 7, due: '2027-06-01' }, INPUT));
+    const line = settle(rowAfterEditor(added(), { name: 'x', days: 7, due: '2027-06-01' }, INPUT, (name) => name === 'start'));
     expect(line).toMatchObject({ start: null, due: '2027-06-01' });
     expect(settle({ ...line, days: 1 })).toMatchObject({ start: null, due: '2027-06-01' });
+  });
+
+  it('applied, a cell the form left out and nobody emptied keeps its value and whose it is', () => {
+    const typed = settle({ ...added(), start: '2026-01-01' });
+    const line = settle(rowAfterEditor(typed, { name: 'x', days: 1 }, INPUT, () => false));
+    expect(line).toMatchObject({ start: '2026-01-01', due: '2026-01-02' });
+    expect(settle({ ...line, days: 2 })).toMatchObject({ start: '2026-01-01', due: '2026-01-03' });
   });
 });

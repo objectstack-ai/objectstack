@@ -147,53 +147,35 @@ export function rowForEditor(row: Row, childSchema: CreateDefaultsSchema | null 
 }
 
 /**
- * Which fields the line's full form answers for: those it draws and this
- * person may change in it. It hands back no other field, by the payload filter
- * every form writes through ({@link sanitizeFormData}), and it draws no field
- * the object declares `hidden`.
- */
-export function editorAnswersFor(
-  childSchema: CreateDefaultsSchema | null | undefined,
-  formFields: readonly unknown[] | undefined,
-  canEdit: ((fieldName: string) => boolean) | undefined,
-): (fieldName: string) => boolean {
-  const drawn = formFields?.length ? new Set(formFields) : null;
-  return (name) =>
-    (drawn?.has(name) ?? true) &&
-    childSchema?.fields?.[name]?.hidden !== true &&
-    name in sanitizeFormData({ [name]: null }, childSchema, { canEdit });
-}
-
-/**
- * A line after its full form was applied: `values` over the line. The form
- * leaves an emptied computed default out of `values`, so the line's own cells
- * of that kind go first; and a value that is the default is the form's, as it
- * was in the editor. For a field `editorAnswers` refuses ({@link
- * editorAnswersFor}), nothing in `values` means nothing, and the line keeps its
- * cell and whose it is.
+ * A line after its full form was applied: `values` over the line. A key the
+ * form left out says nothing by itself: the field may be out of its layout,
+ * locked, or hidden by a rule or a closed group. So the line keeps that cell
+ * and whose it is, unless `isEmptied`, the editor's own record, says somebody
+ * emptied it there. A value that is the default is the form's, as it was in
+ * the editor.
  */
 export function rowAfterEditor(
   row: Row,
   values: Row,
   input: RowDefaultsInput,
-  editorAnswers: (fieldName: string) => boolean = () => true,
+  isEmptied: (fieldName: string) => boolean,
 ): Row {
   const all = idOf(row) != null ? [] : expressionDefaultFields(input.childSchema);
-  const names = all.filter((name) => editorAnswers(name) && (input.canCreate?.(name) ?? true));
-  if (names.length === 0) return { ...row, ...values };
+  if (all.length === 0) return { ...row, ...values };
+  const names = all.filter((name) => (!isEmptyCell(values[name]) || isEmptied(name)) && (input.canCreate?.(name) ?? true));
   const kept = (name: string): boolean => !names.includes(name);
-  const own = hostFilledCells(row);
-  const next: Row = { ...row, ...Object.fromEntries(names.filter((name) => name in row).map((name) => [name, null])), ...values };
-  const filled: Record<string, unknown> = Object.fromEntries(Object.entries(own).filter(([name]) => kept(name)));
+  const next: Row = { ...row, ...without(values, all.filter((name) => isEmptyCell(values[name]))) };
+  for (const name of names) if (isEmptyCell(values[name])) next[name] = null;
+  const filled: Record<string, unknown> = Object.fromEntries(Object.entries(hostFilledCells(row)).filter(([name]) => kept(name)));
   const held: string[] = heldCells(row).filter(kept);
   const given = without(next, [...names, ...Object.keys(filled)]);
   for (const name of names) {
     const answer = answersFor(given, input)[name];
-    if (answer !== undefined && isSameStoredValue(next[name] ?? null, answer)) filled[name] = answer;
-    else if (!isEmptyCell(next[name])) {
+    if (answer !== undefined && isSameStoredValue(next[name], answer)) filled[name] = answer;
+    else {
       held.push(name);
-      given[name] = next[name];
-    } else if (answer !== undefined) held.push(name);
+      if (!isEmptyCell(next[name])) given[name] = next[name];
+    }
   }
   return Object.assign(next, { [HOST_FILLED_CELLS]: filled, [HELD_CELLS]: held });
 }

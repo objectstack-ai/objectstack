@@ -35,7 +35,7 @@ import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
 import { computeRow, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
-import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast } from '@object-ui/components';
+import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
   pickLocalized,
@@ -74,7 +74,7 @@ import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
-import { editorAnswersFor, rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
+import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
@@ -2298,6 +2298,8 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   const expandedDetail = expanded ? entries.find((e) => e.id === expanded.entryId)?.config : undefined;
 
   const defaultsFacts = useCreateDefaultsFacts();
+  // The open row editor's answer to "did somebody empty this field".
+  const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
   const applyRowEdit = useCallback(
     (entryId: string, rowIdx: number, values: Record<string, any>) => {
       nextEntryStarted(true);
@@ -2309,18 +2311,14 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         columns: [],
         canCreate: fieldWriteGate(perms, config?.childObject ?? '', 'create'),
       };
-      const editorAnswers = editorAnswersFor(
-        defaultsInput.childSchema,
-        config?.formFields,
-        fieldWriteGate(perms, config?.childObject ?? '', 'edit'),
-      );
+      const isEmptied = (name: string) => rowEditorRef.current?.isEmptied(name) ?? false;
       setRowState((prev) => {
         const cur = prev[entryId] ?? { rows: [], original: [] };
         return {
           ...prev,
           // An applied editor is input, so the line loses the untouched mark
           // an Add on its defaults gave it (objectstack#35940).
-          [entryId]: { ...cur, rows: cur.rows.map((r, j) => (j === rowIdx ? rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, editorAnswers) : r)) },
+          [entryId]: { ...cur, rows: cur.rows.map((r, j) => (j === rowIdx ? rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, isEmptied) : r)) },
         };
       });
     },
@@ -2879,6 +2877,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
                   type: 'object-form',
                   objectName: expandedDetail.childObject,
                   mode: 'edit',
+                  connectComputedDefaults: (form: ComputedDefaultsForm) => { rowEditorRef.current = form; },
                   // No recordId → ObjectForm uses initialData (no backend fetch).
                   initialData: rowForEditor(expandedRow ?? {}, childSchemas[expandedDetail.childObject]),
                   ...(expandedDetail.formFields?.length ? { fields: expandedDetail.formFields } : {}),

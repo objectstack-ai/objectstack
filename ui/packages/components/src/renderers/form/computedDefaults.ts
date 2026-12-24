@@ -50,6 +50,17 @@ export interface ComputedDefaultsSource {
    * filled itself. A field with no answer is absent.
    */
   resolve(values: Record<string, unknown>): Record<string, unknown>;
+  /**
+   * Handed the form this source answers for. A host that puts the submitted
+   * values over a record of its own asks it why a field is missing from them.
+   */
+  connect?(form: ComputedDefaultsForm): void;
+}
+
+/** What a form tells its host about its fields with a computed default. */
+export interface ComputedDefaultsForm {
+  /** Did somebody empty this field? Not so for a field the form never showed. */
+  isEmptied(name: string): boolean;
 }
 
 /**
@@ -246,6 +257,10 @@ export function useComputedDefaults({
   // Counts bare resets: the values may read the same after one, and the
   // fields are to be filled anew all the same.
   const [records, setRecords] = React.useState(0);
+
+  React.useLayoutEffect(() => {
+    source?.connect?.({ isEmptied: (name) => ledger.isHeld(name) && isEmptyish(form.getValues(name)) });
+  }, [form, source, ledger]);
 
   React.useLayoutEffect(() => {
     if (!source) return;

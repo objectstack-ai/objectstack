@@ -163,17 +163,39 @@ describe('the line editor and a cell it does not draw', () => {
     expect(cell(0, 1)?.value).toBe('L-1');
   });
 
-  it.each(['uiReadonly', 'readonly', 'hidden'])('keeps the cell of a field its object declares %s, and the total counts it', async (flag) => {
-    const locked = { ...LINE, fields: { ...LINE.fields, price: { ...LINE.fields.price, [flag]: true } } };
-    const { save } = mount({ inlineMode: 'form', columns: [NAME, PRICE], formFields: ['name', 'price'], amountField: 'price', totalField: 'total' }, {}, locked);
-    await addLine();
-    await waitFor(() => expect(edited('name')).not.toBeNull());
+  const priced = (extra: object, object: object = {}) => ({ ...LINE, ...object, fields: { ...LINE.fields, price: { ...LINE.fields.price, ...extra } } });
+  const FULL_FORM = { inlineMode: 'form', columns: [NAME, PRICE], amountField: 'price', totalField: 'total' };
+  const apply = async () => {
     fireEvent.change(edited('name')!, { target: { value: 'Bolts' } });
     fireEvent.submit(editor()!.querySelector('form')!);
     await waitFor(() => expect(editor()).toBeNull());
-    const [quote, line] = await save();
+  };
+
+  it.each<[string, object, object?]>([
+    ['locked by uiReadonly', priced({ uiReadonly: true })],
+    ['readonly', priced({ readonly: true })],
+    ['hidden by its object', priced({ hidden: true })],
+    ['hidden by its rule', priced({ visibleWhen: cel('record.days == 99') })],
+    ['in a closed group', priced({ group: 'pricing' }, { fieldGroups: [{ key: 'pricing', label: 'Pricing', collapse: 'collapsed' }] }), {}],
+  ])('keeps the cell of a field %s, and the total counts it', async (_name, line, layout = { formFields: ['name', 'days', 'price'] }) => {
+    const { save } = mount({ ...FULL_FORM, ...layout }, {}, line);
+    await addLine();
+    await waitFor(() => expect(edited('name')).not.toBeNull());
+    await apply();
+    const [quote, sent] = await save();
     expect(quote.data).toMatchObject({ total: 42 });
-    expect(line.data).toMatchObject({ name: 'Bolts' });
+    expect(sent.data).toMatchObject({ name: 'Bolts' });
+  });
+
+  it('CONTROL: a cell the person emptied in it is empty', async () => {
+    const { save } = mount({ ...FULL_FORM, formFields: ['name', 'price'] });
+    await addLine();
+    await waitFor(() => expect(edited('price')?.value).toBe('42'));
+    fireEvent.change(edited('price')!, { target: { value: '' } });
+    await apply();
+    const [quote, sent] = await save();
+    expect(quote.data).toMatchObject({ total: 0 });
+    expect(sent.data.price ?? null).toBeNull();
   });
 });
 
