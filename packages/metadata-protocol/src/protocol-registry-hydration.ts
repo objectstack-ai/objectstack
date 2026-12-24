@@ -1019,7 +1019,9 @@ export class ProtocolRegistryHydrationFacet {
         // name)` (a sealed managed item's stored row), is not registered.
         // Registered, it took the first holder's slot under that holder's
         // envelope, so one stored row was served as that holder's own item
-        // after a hydration and declined before it. ⛔ Not a flow: its tenant
+        // after a hydration and declined before it. [#43916] A `form`, which
+        // ADR-0150 does not address so, is judged here too, as the sealed
+        // sibling type it is ({@link SEALED_SIBLING_TYPES}). ⛔ Not a flow: its tenant
         // row registers as it is, without the envelope (below), so the boot
         // pull reports it (#20913).
         const rowName = String((data as any).name);
@@ -1044,7 +1046,7 @@ export class ProtocolRegistryHydrationFacet {
         // one heal walk (#23198), so the registry answers the package's item
         // whichever came first. The walk re-hydrates the stored rows, and this
         // row then finds no copy of its own, so it stops there.
-        if (leftoverDocRow || (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))) {
+        if (leftoverDocRow || ((scoped || SEALED_SIBLING_TYPES.has(canonicalType)) && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))) {
             // [#34402 R2, seat L2 7701777582 M1, 7704344496 M2] The heal is for
             // THIS row's copy, a package-less one: a tenant-authored entry bound
             // to no package. `getItem` answers the bare slot first, where that

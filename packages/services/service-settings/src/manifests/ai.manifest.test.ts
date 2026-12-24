@@ -889,7 +889,7 @@ describe('aiSettingsManifest — no prefill or help text names a retired model',
     'claude-sonnet-4-20250514', 'claude-3-5-sonnet', 'claude-3.5-sonnet',
     'gemini-2.0-flash',
     'gpt-4o', 'gpt-4o-mini',
-    'qwen-turbo', 'qwen3-max',
+    'qwen-turbo', 'qwen3-max', 'qwen-plus',
     'Meta-Llama-3.1-8B-Instruct',
   ];
   type Copy = { title?: string; description?: string; label?: string; help?: string };
@@ -928,5 +928,30 @@ describe('aiSettingsManifest — no prefill or help text names a retired model',
     expect(drift).toEqual([]);
     // Two gateway texts in every locale, at the least: the comparison read something.
     expect(compared).toBeGreaterThanOrEqual(2 * Object.keys(settingsBuiltinTranslations).length);
+  });
+});
+
+/**
+ * objectstack#44527 — the Temperature row says who it reaches. Its default
+ * (0.7) is what an agent with no temperature of its own uses, while the
+ * built-in assistant answers at 0.2 until somebody sets the row, so the help
+ * text names that number in every language.
+ */
+describe('aiSettingsManifest — the Temperature help text (#44527)', () => {
+  type Bundle = { settings: { ai: { keys: Record<string, { help?: string }> } } };
+  const bundles = settingsBuiltinTranslations as unknown as Record<string, Bundle>;
+  const row = (aiSettingsManifest.specifiers as Array<{ key?: string; default?: unknown; description?: string }>)
+    .find((s) => s.key === 'temperature')!;
+
+  it('says that the assistant uses 0.2, that an own temperature is kept, and that some models ignore it', () => {
+    expect(row.default).toBe(0.7);
+    expect(row.description).toContain('The built-in assistant uses 0.2 until this is changed.');
+    expect(row.description).toContain('An agent or a request with its own temperature keeps it.');
+    expect(row.description).toContain('Some models ignore this setting');
+    expect(bundles.en!.settings.ai.keys.temperature!.help).toBe(row.description);
+  });
+
+  it.each(Object.keys(bundles))('%s names the assistant\'s 0.2', (locale) => {
+    expect(bundles[locale]!.settings.ai.keys.temperature!.help).toContain('0.2');
   });
 });

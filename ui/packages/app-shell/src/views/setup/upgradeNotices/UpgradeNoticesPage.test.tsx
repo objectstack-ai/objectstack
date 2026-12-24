@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   /** The findings read when it is not `ready` (`failed`, `forbidden`). */
   read: null as unknown,
   suggestions: { state: 'read', rows: [] } as unknown,
+  objects: [] as unknown[],
 }));
 const refreshPositions = vi.hoisted(() => vi.fn(async () => undefined));
 const run = vi.hoisted(() => vi.fn());
@@ -37,7 +38,7 @@ vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata:
 vi.mock('../../../layout/shellPageActionsSlot.js', () => ({ useShellSidebarExpandSlot: () => null, useShellPageActionsSlot: () => null }));
 vi.mock('../../../providers/MetadataProvider.js', () => ({
   useMetadataType: (type: string) => ({
-    items: type === 'object' ? [{ name: 'crm_account', label: '客户' }, { name: 'crm_lead', label: '线索' }] : [],
+    items: type === 'object' ? state.objects : [],
   }),
 }));
 vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => ({ get: vi.fn(async () => null) }) }));
@@ -107,6 +108,7 @@ beforeEach(() => {
   state.answer = null;
   state.read = null;
   state.suggestions = { state: 'read', rows: [] };
+  state.objects = [{ name: 'crm_account', label: '客户', fields: { name: { label: '名称' } } }, { name: 'crm_lead', label: '线索' }];
   run.mockResolvedValue({ kind: 'done' });
   keep.mockResolvedValue({ kind: 'done' });
 });
@@ -196,11 +198,103 @@ describe('[#41804] the notices page', () => {
     expect(run.mock.calls[0]![1]).toBe('moveToNewName');
   });
 
+  // objectstack#44321 — saving another cell stamps the whole row with the installed version.
+  it('a tightening lost to a renamed field is listed on a row saved since, with 清理 and no 保持; cleaned, the notice is gone', async () => {
+    const saved = { type: 'permission_extension', name: 'crm_sales_user', package: CRM, basedOn: '4.1.0' };
+    const other = { ...saved, class: 'in_force_narrower_than_app', cell: 'objects.crm_lead.allowCreate', value: false, appValue: true, requiresAcknowledgement: false };
+    state.answer = {
+      ...ANSWER,
+      findings: [{ ...saved, class: 'orphan_tightening_lost', cell: 'fields.crm_account.phone.editable', value: false, missing: 'crm_account.phone', requiresAcknowledgement: true }, other],
+    };
+    const page = draw();
+    const notices = screen.getAllByTestId('upgrade-notice');
+    expect(notices.map((n) => n.dataset.class)).toEqual(['orphan_tightening_lost']);
+    expect(screen.getByTestId('upgrade-notices-attention')).toContainElement(notices[0]!);
+    expect(notices[0]).toHaveTextContent('「客户.phone × 可编辑」：这处收紧在新版本里不再生效，请重新设置。');
+    expect(screen.queryByTestId('upgrade-notices-keep')).toBeNull();
+    fireEvent.click(within(notices[0]!).getByTestId('upgrade-notice-cleanup'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![1]).toBe('cleanup');
+    state.answer = { ...ANSWER, findings: [other] };
+    page.rerender(<MemoryRouter><UpgradeNoticesPage /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice')).toBeNull();
+    expect(screen.getByTestId('upgrade-notices-empty')).toBeInTheDocument();
+  });
+
   it('only a metadata manager sees the notices and their actions', () => {
     state.canWrite = false;
     draw();
     expect(screen.getByTestId('upgrade-notices-not-allowed')).toBeInTheDocument();
     expect(screen.queryByTestId('upgrade-notice')).toBeNull();
+  });
+});
+
+describe('[#44584] what the page asks when the set door asks to confirm', () => {
+  const FIELD = 'fields.crm_account.website.editable';
+  const LOST = { class: 'orphan_tightening_lost', type: 'permission_extension', name: 'crm_sales_user', package: CRM, cell: FIELD, value: false, renamedTo: 'crm_account.web_site', requiresAcknowledgement: true };
+  const DROPPED = { kind: 'field', target: 'crm_account.website', cell: 'editable', from: false };
+  const asking = async (finding: Record<string, unknown>, action: string, widened: unknown[]) => {
+    state.answer = { ...ANSWER, findings: [finding] };
+    run.mockResolvedValueOnce({ kind: 'confirm', widened });
+    draw();
+    fireEvent.click(screen.getByTestId(`upgrade-notice-${action}`));
+    return screen.findByTestId('upgrade-notices-confirm');
+  };
+
+  it.each([
+    ['zh-CN', '清理这处调整？', '「销售用户」·「客户.website × 可编辑」：应用的新版本里已经没有它，这处调整不起作用。清理只删掉这条记录，没有人的权限会变化。'],
+    ['en', 'Clean up this adjustment?', '“销售用户” · “客户.website × Editable”: the app’s new version no longer has it, so this adjustment does nothing. Cleaning up only deletes the entry, and nobody’s access changes.'],
+  ])('%s: cleaning up a lost restriction says what is removed, never that people gain access, and runs the clean-up', async (locale, title, body) => {
+    installServedBundle(tables, locale);
+    state.locale = locale;
+    const dialog = await asking(LOST, 'cleanup', [DROPPED]);
+    expect(dialog).toHaveTextContent(title);
+    expect(dialog).toHaveTextContent(body);
+    expect(within(dialog).queryByTestId('upgrade-notices-confirm-widened')).toBeNull();
+    fireEvent.click(screen.getByTestId('upgrade-notices-confirm-ok'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run.mock.calls[1]![1]).toBe('cleanup');
+    expect(run.mock.calls[1]![3]).toBe(true);
+  });
+
+  const account = (over: Record<string, unknown>) => [{ name: 'crm_account', label: '客户', ...over }];
+  it.each([
+    ['the served object has the field', account({ fields: { website: { label: '官网' } } })],
+    ['the served object lists its fields as an array with it', account({ fields: [{ name: 'website' }] })],
+    ['a disabled package holds the field', account({ fields: { name: {} }, _withheldFields: { website: { packageId: 'x' } } })],
+    ['the object is served without its fields', account({})],
+    ['the objects are not loaded', []],
+  ])('cleaning up an orphan notice lists the cells the server names when %s', async (_name, objects) => {
+    state.objects = objects;
+    for (const cls of ['orphan_tightening_lost', 'orphan_harmless']) {
+      const dialog = await asking({ ...LOST, class: cls }, 'cleanup', [DROPPED]);
+      expect(dialog).toHaveTextContent('清理这处调整？');
+      expect(dialog).toHaveTextContent('确认之后，持有人会比现在多出：');
+      expect(dialog).not.toHaveTextContent('没有人的权限会变化');
+      expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+      cleanup();
+    }
+  });
+
+  it('a notice about a whole set says nobody\'s access changes only when the set is no longer served', async () => {
+    const whole = { class: 'orphan_harmless', type: 'permission_extension', package: CRM, requiresAcknowledgement: false };
+    expect(await asking({ ...whole, name: 'crm_old_set' }, 'cleanup', [DROPPED])).toHaveTextContent('没有人的权限会变化');
+    cleanup();
+    expect(await asking({ ...whole, name: 'crm_sales_user' }, 'cleanup', [DROPPED])).toHaveTextContent('确认之后，持有人会比现在多出：');
+  });
+
+  it.each([
+    ['cleaning up an entry on a field the app still has', { ...LOST, class: 'equal_to_app', renamedTo: undefined, appValue: false }, 'cleanup', '清理这处调整？', '这份权限集给的权限不变。如果有人的另一份权限集允许下面这些，确认之后这个人就能做到：'],
+    ['deleting an adjustment that cannot be read', { class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', package: CRM, reason: 'bad json', requiresAcknowledgement: false }, 'deleteAdjustment', '删除这份调整？', '确认之后，持有人会比现在多出：'],
+    ['adopting a value the page did not know gives more', { ...LOST, class: 'in_force_wider_than_app', renamedTo: undefined, value: true, appValue: false }, 'adopt', '采用应用默认？', '确认之后，持有人会比现在多出：'],
+  ])('%s still asks, and lists the cells that widen', async (_name, finding, action, title, body) => {
+    const dialog = await asking(finding, action, [DROPPED, { kind: 'object', target: 'crm_lead', cell: 'allowDelete', from: false, to: true }]);
+    expect(dialog).toHaveTextContent(title);
+    expect(dialog).toHaveTextContent(body);
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['客户.website × 可编辑', '线索 × 删除']);
+    fireEvent.click(screen.getByTestId('upgrade-notices-confirm-ok'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run.mock.calls[1]![1]).toBe(action);
   });
 });
 

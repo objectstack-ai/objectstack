@@ -909,7 +909,7 @@ export function CreateViewDialog({
                 disabled={disabled}
                 onClick={() => { if (!disabled) setSelectedType(type); }}
                 className={cn(
-                  'group flex flex-col items-start gap-1 rounded-lg border bg-background p-3 text-left transition-colors',
+                  'group flex flex-col items-start gap-1 rounded-lg border bg-background p-3 text-start transition-colors',
                   !disabled && 'hover:border-primary/60 hover:bg-accent/40',
                   selected && !disabled
                     ? 'border-primary ring-2 ring-primary/30 bg-accent/40'
@@ -972,7 +972,7 @@ export function CreateViewDialog({
                         STATE via `aria-required` on the control; hiding the `*`
                         keeps "asterisk" out of the accessible name. */}
                     {!rf.optional && (
-                      <span className="ml-1 text-destructive" aria-hidden="true">*</span>
+                      <span className="ms-1 text-destructive" aria-hidden="true">*</span>
                     )}
                   </label>
                   <ConfigPicker
@@ -1012,7 +1012,7 @@ export function CreateViewDialog({
         <div className="space-y-1">
           <label htmlFor="create-view-name-input" className="text-xs font-medium">
             {t('console.objectView.title')}
-            <span className="ml-1 text-destructive" aria-hidden="true">*</span>
+            <span className="ms-1 text-destructive" aria-hidden="true">*</span>
           </label>
           <Input
             id="create-view-name-input"
@@ -1035,7 +1035,7 @@ export function CreateViewDialog({
         <div className="space-y-1">
           <label htmlFor="create-view-machine-name-input" className="text-xs font-medium">
             {t('console.objectView.viewName')}
-            <span className="ml-1 text-destructive" aria-hidden="true">*</span>
+            <span className="ms-1 text-destructive" aria-hidden="true">*</span>
           </label>
           <Input
             id="create-view-machine-name-input"
@@ -1298,7 +1298,7 @@ export function CreateViewCard({
           data-testid="create-view-card-back"
           className="flex items-center gap-1 rounded-sm px-1.5 py-1 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11"
         >
-          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
           {t('view.switcher.addView', { defaultValue: 'Add view' })}
         </button>
       </div>

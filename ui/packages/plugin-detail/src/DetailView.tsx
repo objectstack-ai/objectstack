@@ -1021,10 +1021,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
       // Skip when focus is inside an input, textarea, or contenteditable
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) return;
-      if (e.key === 'ArrowLeft' && nav.currentIndex > 0) {
+      // The next record is on the left in a right-to-left page, as its button is.
+      const rightToLeft = getComputedStyle(document.documentElement).direction === 'rtl';
+      const [previousKey, nextKey] = rightToLeft ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
+      if (e.key === previousKey && nav.currentIndex > 0) {
         e.preventDefault();
         nav.onNavigate(nav.recordIds[nav.currentIndex - 1]);
-      } else if (e.key === 'ArrowRight' && nav.currentIndex < nav.recordIds.length - 1) {
+      } else if (e.key === nextKey && nav.currentIndex < nav.recordIds.length - 1) {
         e.preventDefault();
         nav.onNavigate(nav.recordIds[nav.currentIndex + 1]);
       }

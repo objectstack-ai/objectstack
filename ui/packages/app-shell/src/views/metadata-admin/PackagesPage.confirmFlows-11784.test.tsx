@@ -385,6 +385,9 @@ describe('PackageDetailSheet — the Delete dialog states what goes (objectstack
       flows: [{ name: 'acme_assign' }, { name: 'acme_notify' }],
       objectExtensions: [{ extend: 'sys_user' }],
       withheldMaps: [{ type: 'connector', name: 'acme_api', path: 'providerConfig.headers' }],
+      leftOut: [{ type: 'functions', count: 1, reason: 'code' }],
+      installModes: ['managed', 'unmanaged'],
+      navigationContributions: [{ app: 'sales', items: [] }],
     },
   };
   const TOTALS: Record<string, number | undefined> = { acme_lead: 1234, acme_deal: 1 };
@@ -411,8 +414,10 @@ describe('PackageDetailSheet — the Delete dialog states what goes (objectstack
     expect(within(dialog).getByTestId('pkg-detail-delete-type-dashboard')).toHaveTextContent('1');
     expect(within(dialog).getByTestId('pkg-detail-delete-type-flow')).toHaveTextContent('2');
     expect(within(dialog).getByTestId('pkg-detail-delete-type-object_extension')).toHaveTextContent('1');
-    // The withheld-map positions are not items of the package.
-    expect(within(dialog).queryByTestId('pkg-detail-delete-type-withheldMaps')).toBeNull();
+    // The export's other lists are not items of the package.
+    for (const key of ['withheldMaps', 'leftOut', 'installModes', 'navigationContributions']) {
+      expect(within(dialog).queryByTestId(`pkg-detail-delete-type-${key}`), key).toBeNull();
+    }
     // The pending drafts the sheet read go too.
     expect(within(dialog).getByTestId('pkg-detail-delete-drafts')).toHaveTextContent('2 unpublished drafts');
     // Reading what goes writes nothing.

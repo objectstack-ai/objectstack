@@ -36,7 +36,7 @@ import {
   useRecordContext,
   useRecordPagePreferences,
 } from '@object-ui/react';
-import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
 import { withHomeAmountSource } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
@@ -935,12 +935,16 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
         // the text cell (`text`, `code`, `time`, `auto_number`, …) wraps and a
         // host that registered its own face for one of them keeps that face.
         // The value is coerced exactly as `TextCellRenderer` coerced it.
+        // A unit code field, declared or pointed at by a quantity, reads by its
+        // unit's name (ADR-0158); the record says which organization's unit it
+        // is. The editors below keep `enrichedField`.
         if (CellRenderer === TextCellRenderer) {
           return (
             <TextField
-              field={enrichedField as unknown as FieldMetadata}
+              field={withObjectUnitCode(enrichedField, field.name, objectSchema?.fields) as unknown as FieldMetadata}
               value={String(coerceToSafeValue(value))}
               onChange={ignoreReadOnlyChange}
+              dependentValues={data}
               readonly
             />
           );

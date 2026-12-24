@@ -31,8 +31,14 @@
  * the write class: an update-only predicate is no evidence for a read.
  */
 
-import type { RowLevelSecurityPolicy } from '@objectstack/spec/security';
-import { EXTERNAL_READ_GRANT_KEY, EXTERNAL_WRITE_GRANT_KEY, isExternalAudienceContext } from '@objectstack/core';
+import type { RecordDepth } from '@objectstack/spec/contracts';
+import type { PermissionSet, RowLevelSecurityPolicy } from '@objectstack/spec/security';
+import {
+  EXTERNAL_READ_GRANT_KEY,
+  EXTERNAL_WRITE_GRANT_KEY,
+  isExternalAudienceContext,
+} from '@objectstack/core';
+import type { PermissionEvaluator } from './permission-evaluator.js';
 import { policyDeclaresClause } from './rls-compiler.js';
 import { isObjectDefaultRowScopePolicy } from './object-default-row-scope.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
@@ -64,6 +70,55 @@ export function grantRowPolicySpeaks(
   return rlsOperation !== undefined && rlsOperation !== 'select' && grantPredicateApplies(collect(rlsOperation));
 }
 
+/** Whose grants a stamp is read from: the sets, and the context they resolve under. */
+export interface GrantHolder {
+  readonly sets: PermissionSet[];
+  readonly context: any;
+}
+
+/**
+ * On a DELEGATED operation (an agent acting for an external member), whose row
+ * rules does the stamp name? On an object without an owner, the person's: the
+ * agent's ceiling carries no row rules of its own, and a row rule is the only
+ * way an external member reaches such a record, so the ceiling's silence would
+ * close what the person may read. The person's own rules still bound the rows.
+ * On every other object the principal's own sets answer, as they do for an
+ * operation nobody delegated.
+ */
+export function externalGrantHolder(
+  meta: { readonly unownedBusinessObject?: boolean },
+  own: GrantHolder,
+  delegator?: GrantHolder | null,
+): GrantHolder {
+  return delegator && meta.unownedBusinessObject ? delegator : own;
+}
+
+/**
+ * On an object without an owner: do `sets` DECLARE all-records access for the
+ * class, View All (reading only), Modify All or the `org` depth? It opens every
+ * record there as it does on an object with an owner, so it is stamped like a
+ * row rule; elsewhere the depth itself answers, and this says `false`.
+ *
+ * Declared, never defaulted: a depth is also `org` where no set names the
+ * object, because the object gate refuses that request, and a door that does
+ * not ask the gate must not read it as access. `depths` are the depths the
+ * operation runs at (a delegated one has the agent's and the person's), each of
+ * which has to reach every record.
+ */
+export function declaresAllRecords(
+  meta: { readonly unownedBusinessObject?: boolean; readonly isPrivate?: boolean },
+  evaluator: Pick<PermissionEvaluator, 'getDeclaredScope'>,
+  opClass: 'read' | 'write',
+  object: string,
+  sets: PermissionSet[],
+  depths: ReadonlyArray<RecordDepth | undefined>,
+): boolean {
+  return meta.unownedBusinessObject === true
+    && depths.length > 0
+    && depths.every((depth) => depth?.scope === 'org')
+    && evaluator.getDeclaredScope(opClass, object, sets, { isPrivate: meta.isPrivate }) === 'org';
+}
+
 /**
  * Stamp the answer for `object` on the operation context: the object's name
  * when a grant speaks, and the key REMOVED when none does — so a stamp left by
@@ -86,6 +141,7 @@ export function stampExternalGrant(
  * the analytics read scope, the master-detail and by-id write verdicts): the
  * stamp for an external principal — `undefined` when no grant speaks, which
  * overwrites any stamp the context brought — and nothing for anyone else.
+ * `allRecords` is {@link declaresAllRecords}, which speaks as a row rule does.
  */
 export function externalGrantPatch(
   context: unknown,
@@ -93,8 +149,9 @@ export function externalGrantPatch(
   opClass: 'read' | 'write',
   collect: CollectGrantPolicies,
   rlsOperation?: string,
+  allRecords = false,
 ): Record<string, string | undefined> {
   if (!isExternalAudienceContext(context)) return {};
   const key = opClass === 'read' ? EXTERNAL_READ_GRANT_KEY : EXTERNAL_WRITE_GRANT_KEY;
-  return { [key]: grantRowPolicySpeaks(collect, opClass, rlsOperation) ? object : undefined };
+  return { [key]: allRecords || grantRowPolicySpeaks(collect, opClass, rlsOperation) ? object : undefined };
 }

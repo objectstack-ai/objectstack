@@ -1367,6 +1367,25 @@ export interface RunListResult {
     hasMore: boolean;
 }
 
+/** A pull that started: every check ahead of the first read passed, and it now runs in the background. */
+export interface SyncRunStarted {
+    /** The pull's `sys_sync_run` row: its status, its counts and, when it failed, why. */
+    runId: string;
+}
+
+/** Whether this deployment runs package-authored work on a schedule. */
+export interface ScheduledWorkState {
+    enabled: boolean;
+    /** Why not, in one sentence for the operator; absent when it does. Consumers render it and never parse it. */
+    reason?: string;
+    /**
+     * `true` when the HOST turned scheduled work off for this kernel, for a
+     * reason of its own (a plan, say), and not the deployment's own switch.
+     * Then nobody starts a pull job by hand either; `reason` is the host's.
+     */
+    hostDisabled?: true;
+}
+
 /**
  * [ADR-0153 D4] What {@link IAutomationService.purgeSyncedRows} is asked to
  * remove: the rows one mapping wrote into one `synced` object, in one
@@ -2537,6 +2556,29 @@ export interface IAutomationService {
     pullConnectorSource?(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult>;
 
     /**
+     * Start {@link pullConnectorSource} and answer once nothing ahead of the
+     * first read of the source can refuse it; the pull goes on in the
+     * background and its `sys_sync_run` row says how it ends. Rejects as
+     * `pullConnectorSource` does, `409 RESOURCE_CONFLICT` included when a pull
+     * or a purge of the mapping is running, and with `503 SERVICE_UNAVAILABLE`
+     * where no run record is served, or while the server stops: there would be
+     * no run to answer with. `requestedBy` is who asked, for the record; it
+     * grants nothing.
+     *
+     * Optional: absent on an implementation that serves no pull.
+     */
+    startConnectorSourcePull?(request: ConnectorSourcePullRequest & { requestedBy?: string }): Promise<SyncRunStarted>;
+
+    /**
+     * Whether this deployment runs package-authored scheduled work, read now
+     * from the policy the engine binds time-triggered flows by. A surface that
+     * creates scheduled work says it before the person saves.
+     *
+     * Optional: absent on an implementation that cannot say.
+     */
+    getScheduledWorkState?(): ScheduledWorkState;
+
+    /**
      * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced` object,
      * in one organization, for good: no recycle bin holds a copy. Drops the
      * mapping's read position, so its next pull reads from the start.
@@ -2776,7 +2818,10 @@ export interface IAutomationService {
      *
      * **Optional, and its absence refuses.** A door cannot judge a run whose
      * organization it cannot read, so with a service that omits this member
-     * only the system and a platform administrator are admitted there.
+     * it admits only a caller the rule does not bound: the system, a platform
+     * administrator, or a context built in process that carries no membership
+     * set. Every person a door authenticates carries one, so every other
+     * person is refused, and the server log names the missing member.
      */
     suspendedRunOrganization?(runId: string): Promise<{ organizationId: string | null } | null>;
 
