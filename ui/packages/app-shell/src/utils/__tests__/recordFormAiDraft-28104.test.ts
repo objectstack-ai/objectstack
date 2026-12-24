@@ -50,6 +50,11 @@ describe('recordWriteFormTarget (objectstack#28104)', () => {
     });
   });
 
+  it("a field's label never reaches the form: it is prefilled with the stored value (objectstack#44812)", () => {
+    const fields = [{ name: 'priority', value: 'low', valueLabel: '低' }];
+    expect(readRecordFormAiDraft(recordWriteFormTarget({ ...CREATE, fields }, 'crm').state)).toStrictEqual({ priority: 'low' });
+  });
+
   it('a create whose fields are all empty opens a plain /new with no state', () => {
     const target = recordWriteFormTarget({ ...CREATE, fields: [{ name: 'note', value: '' }] }, 'crm');
     expect(target).toStrictEqual({ to: '/apps/crm/crm_lead/new' });

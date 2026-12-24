@@ -682,6 +682,12 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
   /** cloud#3565 — the label before the fields the server did not include (default "Not included"). */
   recordWriteDroppedLabel?: string;
   /**
+   * Why the server left a field out, as a person reads it, from its stable
+   * reason code; `undefined` for a code the host has no text for, which then
+   * reads as the server's own `detail`, else the code (default: no text).
+   */
+  recordWriteDropReasonLabel?: (reason: string) => string | undefined;
+  /**
    * What a file or image field on the record-write card reads for a file
    * nothing on the card names (default "Attached file") — a fresh attachment
    * the proposal holds only as an id. The raw id is never shown instead.

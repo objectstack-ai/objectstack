@@ -197,7 +197,11 @@ describe('[#44246] by-id update `increment`: judged as a write and as a read', (
     for (const change of [{ by: 1 }, { by: 1, max: 10 }, { by: 1, max: 1000 }, { by: -1, min: 0 }]) {
       r.locked.length = 0;
       await expect(r.engine.update(ITEM, { id: 'i1' }, { context: { ...CALLER }, increment: { cost: change } } as never))
-        .rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+        .rejects.toMatchObject({
+          code: 'PERMISSION_DENIED', status: 403,
+          // What the user lacks is the right to see the field, which the sentence says without naming it.
+          userMessage: 'This request adds to or takes from a field you do not have access to. Contact your administrator if you need access.',
+        });
       expect(r.locked).toEqual([]);
     }
     expect((await r.stored('i1')).cost).toBe(40);
