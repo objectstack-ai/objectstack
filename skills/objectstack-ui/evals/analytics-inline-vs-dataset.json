@@ -165,7 +165,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["filterBindings"],
-        "must_contain_any": [["dateRange: 'resolved_at'", "dateRange: \"resolved_at\"", "\"dateRange\": \"resolved_at\""]],
+        "must_contain_any": [["dateRange: 'resolved_at'", "dateRange: \"resolved_at\"", "\"dateRange\": \"resolved_at\""], ["min_seats: false", "\"min_seats\": false"], ["ref: false", "\"ref\": false", "ref: 'subject'", "ref: \"subject\"", "\"ref\": \"subject\""]],
         "must_not_contain": ["dateRange: 'resolved_week'", "dateRange: \"resolved_week\"", "\"dateRange\": \"resolved_week\"", "min_seats: 'seat_tier'", "min_seats: \"seat_tier\"", "\"min_seats\": \"seat_tier\"", "ref: 'ticket_number'", "ref: \"ticket_number\"", "\"ref\": \"ticket_number\""]
       }
     }

@@ -209,9 +209,9 @@ sharing a column name under different vocabularies leave the tiles reading `0`.
 A filter's type limits the field it lands on, by `field` or a re-target:
 `dateRange` and `type: 'date'` take a `date`/`datetime` field; `'number'` a
 numeric one (`number`, `currency`, `percent`, `rating`, `slider`, `progress`,
-`summary`); `'text'` any but a numeric, boolean, date, time or JSON field. Else
-publish and `os validate` refuse it (`dashboard-filter-field-unknown`):
-re-target to a field of that type, or opt out.
+`summary`); `'text'` any but a numeric, boolean, date, time or structured
+(`json`, `address`, `location`, …) field. Else publish and `os validate` refuse
+it (`dashboard-filter-field-unknown`): re-target to a field of that type, or opt out.
 
 <!-- os:check -->
 ```typescript
@@ -388,11 +388,11 @@ const options: DashboardWidget['options'] = { sortBy: 'revenue_sum', sortOrder: 
   scoped by the same drill filter. Today a relationship-path dimension
   (`account.industry`) gets the drawer only, no link.
 * **`metric` / `chart` widgets are not click-drillable** in the dataset form
-  (they render the aggregate only; `compareTo` still applies). Surface the detail
-  through a `table` / `pivot` widget instead.
+  (aggregate only; `compareTo` still applies). Use a
+  `table` / `pivot` widget for the detail.
 
 **Reports drill the same way.** A `summary` / `matrix` report (`drilldown`
-defaults `true`) opens the identical in-place drawer on row/cell click.
+defaults `true`) opens the identical drawer on row/cell click.
 
 ---
 
