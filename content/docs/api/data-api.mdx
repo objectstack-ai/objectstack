@@ -286,9 +286,10 @@ Both answer alike:
   read every field of the object it is looked up on, the related object for a
   field and the exported one for a lookup.
 - When the security service gives no answer on what the caller may read, the name
-  counts as one the caller may not see. When that question fails, the request
-  fails with `503 SERVICE_UNAVAILABLE` before any row is written, and there is no
-  file.
+  counts as one the caller may not see. When the service raises a fault instead,
+  the request fails with `503 SERVICE_UNAVAILABLE` before any row is written, and
+  there is no file. A fault that the service itself answers as a no cannot be told
+  from a no: it gives the empty column.
 
 The export's `filter` and `orderby` do not take the dotted form.
 
