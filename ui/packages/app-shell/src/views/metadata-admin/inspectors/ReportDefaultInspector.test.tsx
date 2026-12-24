@@ -5,7 +5,9 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 // Pay the dynamic `@objectstack/formula` / `@objectstack/lint` load at collection, never inside a case's
 // clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { ReportDefaultInspector } from './ReportDefaultInspector';
 import type { DatasetCatalogEntry } from '../previews/useDatasetCatalog';
 // The designer rows this suite reads in zh live in `@object-ui/i18n`'s `studio`
