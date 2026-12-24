@@ -2,11 +2,10 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * objectui#13333 — the related list's row Delete asks a sentence that names
- * the row by its title, the ONE ADR-0079 resolver (`getRecordDisplayName`)
- * over the list's object schema, instead of "Are you sure you want to delete
- * this record?". A grant row (a user's permission-set assignment) declares a
- * `nameField` formula that names the grant and its user, so the sentence says
+ * objectui#13333 — the related list's row Delete names the row in its title by
+ * the ONE ADR-0079 resolver (`getRecordDisplayName`) over the list's object
+ * schema, the object list's own question (`recordDelete.confirmCopy`). A grant row (a user's permission-set assignment) declares a
+ * `nameField` formula that names the grant and its user, so the title says
  * which grant goes and from whom.
  *
  * The data-table is captured rather than rendered (as
@@ -98,9 +97,8 @@ describe('RelatedList — the row delete confirm names the row (objectui#13333)'
       row,
     );
     await waitFor(() =>
-      expect(dialog.textContent).toContain('Are you sure you want to delete "Ada Lovelace → sales_manager"?'),
+      expect(dialog.textContent).toContain('Delete User Permission Set "Ada Lovelace → sales_manager"?'),
     );
-    expect(dialog.textContent).not.toContain('delete this record');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(onRowDelete).toHaveBeenCalledWith(row));
   });
@@ -111,7 +109,7 @@ describe('RelatedList — the row delete confirm names the row (objectui#13333)'
       { api: 'contact', objectName: 'contact', data: [row], onRowDelete: vi.fn() },
       row,
     );
-    expect(dialog.textContent).toContain('Are you sure you want to delete "Alice"?');
+    expect(dialog.textContent).toContain('Delete contact "Alice"?');
   });
 
   it('CONTROL: Cancel deletes nothing', async () => {
@@ -210,7 +208,7 @@ describe('RelatedList — the row delete confirm names a fetched row by its decl
     for (const select of selects) expect(select).toEqual(expect.arrayContaining(['id', 'email', 'full_name']));
     expect(fetched.full_name).toBe('Ada Lovelace');
     expect(drawn).toEqual(['email']);
-    expect(dialog.textContent).toContain('Are you sure you want to delete "Ada Lovelace"?');
+    expect(dialog.textContent).toContain('Delete crm_contact "Ada Lovelace"?');
   });
 
   it('a nameField the principal cannot read is not requested, and the confirm reads the id floor', async () => {
@@ -218,7 +216,7 @@ describe('RelatedList — the row delete confirm names a fetched row by its decl
     const { dialog, fetched, selects } = await openDeleteOnFetchedRow(ds, ['email'], denying('full_name'));
     for (const select of selects) expect(select).not.toContain('full_name');
     expect(fetched).not.toHaveProperty('full_name');
-    expect(dialog.textContent).toContain('Are you sure you want to delete "Record #c1"?');
+    expect(dialog.textContent).toContain('Delete crm_contact "Record #c1"?');
   });
 
   it('CONTROL: a shown name column is requested once, as before', async () => {
@@ -228,7 +226,7 @@ describe('RelatedList — the row delete confirm names a fetched row by its decl
       expect([...select].sort()).toEqual(['email', 'full_name', 'id']);
     }
     expect(drawn).toEqual(['full_name', 'email']);
-    expect(dialog.textContent).toContain('Are you sure you want to delete "Ada Lovelace"?');
+    expect(dialog.textContent).toContain('Delete crm_contact "Ada Lovelace"?');
   });
 });
 
