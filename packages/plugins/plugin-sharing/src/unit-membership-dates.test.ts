@@ -66,7 +66,7 @@ describe('BusinessUnitGraphService.reachesUser is the expansion asked about one 
   it('agrees with both widths for every person and unit of a drawn tree', async () => {
     t = await bootDatedUnits();
     // A fixed sequence, so a failure names the same tree every time.
-    let seed = 7;
+    let seed = 5;
     const draw = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
     const units = Array.from({ length: 14 }, (_, i) => `r${i}`);
     for (const [i, id] of units.entries()) {
@@ -84,9 +84,17 @@ describe('BusinessUnitGraphService.reachesUser is the expansion asked about one 
         await t.member(`x${n++}`, user, unit, dates[draw(5)](), draw(9) === 0 ? { organization_id: 'org_b' } : {});
       }
     }
+    // Nothing is written from here on, so a read asked again is answered from the
+    // first one: some 1,400 questions, each distinct read put to the store once.
+    const answers = new Map<string, Promise<any[]>>();
+    const engine = { ...t.ql, find: (object: string, query: any) => {
+      const read = JSON.stringify([object, query]);
+      if (!answers.has(read)) answers.set(read, t.ql.find(object, query));
+      return answers.get(read)!;
+    } };
     let reached = 0;
     for (const organizationId of [ORG, null]) {
-      const graph = new BusinessUnitGraphService({ engine: t.ql as never, organizationId });
+      const graph = new BusinessUnitGraphService({ engine: engine as never, organizationId });
       for (const unit of [...units, 'nowhere']) {
         const [narrow, wide] = [await graph.expandUnitMembers(unit), await graph.expandUsers(unit)];
         for (const user of users) {
