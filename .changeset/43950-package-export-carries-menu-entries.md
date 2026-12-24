@@ -20,7 +20,11 @@ The exported file now also keeps the app's type, scope, description, languages, 
 
 The `leftOut` list now also names the parts of an app that are not items: its code (the functions by name), and the settings of the server that its project starts, such as the capabilities it needs. Two reasons are new, `code` and `deployment_settings`. No value is ever in the list: no setting, password, path or code. The closing lines of `os package export` show these entries too.
 
-Two installs can now refuse a file that they accepted before, and say why. A server refuses a file whose app states that it does not support that version of the platform. An unmanaged install refuses an app that adds menu entries to another app, because a copy cannot carry them; install such an app managed.
+No install rule changed, but a new file tells an install more, so an install can refuse it where the file of an older version said nothing. The answer says why:
+
+- The app states that it does not support that version of the platform.
+- The app permits only an unmanaged install, and the install is a managed one.
+- The app adds menu entries to another app, or registers metadata kinds, and the install is an unmanaged one. A copy cannot carry these; install such an app managed. (An unmanaged install refused the older files too, for their missing install modes.)
 
 The dialog that deletes a package lists only the package's own items. Since the `leftOut` list was added, it showed that list as one more kind of item.
 

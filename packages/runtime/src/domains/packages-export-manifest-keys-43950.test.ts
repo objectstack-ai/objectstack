@@ -103,7 +103,7 @@ const LEFT_OUT: Record<string, [value: unknown, entry: Record<string, unknown>]>
     devHint: [MARK, { count: 1, reason: 'deployment_settings' }],
     devLogins: [[{ email: 'a@example.com', password: MARK }], { count: 1, reason: 'deployment_settings' }],
     demoStaff: [[{ email: 'b@example.com', name: MARK }], { count: 1, reason: 'deployment_settings' }],
-    devPlugins: [[MARK], { count: 1, reason: 'deployment_settings' }],
+    devPlugins: [[MARK], { count: 1, reason: 'code' }],
 };
 
 describe('[#43950] every manifest key has a decision', () => {

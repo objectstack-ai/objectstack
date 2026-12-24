@@ -4775,14 +4775,18 @@ the command prints that order too, and never re-sorts what the read answered.
   language. A metadata item it does not carry is named in its `leftOut` list and
   in the command's closing lines, with the reason. A datasource, for example, is
   named and not exported, because it holds the connection details of its
-  environment: set it up again in the target environment. The names are shown
-  only to an account that may read those items; the count and the reason are
-  always shown. A file from an older version has no `leftOut` list, so its
+  environment: set it up again in the target environment. The file also keeps
+  the app's type, description, languages, install modes and supported platform
+  versions. The list also names the app's code (its functions) and the settings
+  of the server its project starts, never with a value. The names of items are
+  shown only to an account that may read those items; the names of functions and
+  capabilities, the count and the reason are always shown. A file from an older version has no `leftOut` list, so its
   absence there does not mean that the file is complete.
-- **Menu entries in other apps are missing.** The entries an installed app adds
-  to another app's menu (`navigationContributions`) are not in the file, and the
-  list does not name them yet
-  ([#43950](https://github.com/objectstack-ai/objectstack/issues/43950)).
+- **Menu entries in other apps travel.** The entries an installed app adds to
+  another app's menu (`navigationContributions`) are in the file, and a managed
+  install adds them to the same app. If that app is not installed on the target,
+  the install does not say so; the entries show once it is. An unmanaged install
+  refuses an app that has such entries.
 - **A customization package keeps some work for you.** A `.custom` package names
   its translations as left out, because its install does not accept them. Its
   starting data is in the file, but the install does not load it and says so.

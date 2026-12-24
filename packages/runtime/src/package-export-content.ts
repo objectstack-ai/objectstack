@@ -334,6 +334,7 @@ const MANIFEST_KEY_ROUTES: Readonly<Record<string, PackageExportKeyRoute>> = {
     runtime: CODE,
     packaging: CODE,
     integrity: CODE,
+    devPlugins: CODE,
 
     // Read by the start of the server that declares them, by no install. The
     // mail, SMS and push blocks describe accounts, and `devLogins` holds
@@ -350,7 +351,6 @@ const MANIFEST_KEY_ROUTES: Readonly<Record<string, PackageExportKeyRoute>> = {
     devHint: DEPLOYMENT,
     devLogins: DEPLOYMENT,
     demoStaff: DEPLOYMENT,
-    devPlugins: DEPLOYMENT,
 };
 
 /** Whether `key` holds items, each decided by its type ({@link packageExportRouteOf}). */
