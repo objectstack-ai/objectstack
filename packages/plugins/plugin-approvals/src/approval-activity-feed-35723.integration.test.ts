@@ -48,6 +48,7 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 import { createMemoryI18n } from '@objectstack/core';
 import { ApprovalsTranslations } from './translations/index.js';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
+import { approvalActivityRow, handoffOf, localizeApprovalActivityRow } from './approval-activity-feed.js';
 
 const PKG = 'approvals-activity-feed-35723-test';
 const READ_OPS = new Set(['find', 'findOne', 'count', 'aggregate']);
@@ -357,5 +358,161 @@ describe('approval steps on the record activity stream (#35723)', () => {
     expect((await rig.svc.listRequests({ object: OPEN_SHEET, recordId }, asUser(READER))).length).toBe(1);
     const reader = await streamOf(rig, asUser(READER), OPEN_SHEET, recordId);
     expect(reader).toEqual({ approval: ['Submitted for approval'], other: [], total: 1 });
+  });
+});
+
+/** The approver a step is handed to, and an organization administrator who holds no slot. */
+const OTHER = 'u_other';
+const ADMIN = 'u_admin';
+const asAdmin = () => ({ userId: ADMIN, positions: [], permissions: ['admin_full_access'] }) as any;
+
+async function withHandoffPeople(rig: Rig): Promise<void> {
+  for (const [id, name] of [[OTHER, 'Otto Other'], [ADMIN, 'Aria Admin']]) {
+    await rig.engine.insert('sys_user', { id, name, email: `${id}@example.com` }, { context: SYSTEM } as any);
+  }
+}
+
+/** The hand-off entries about `recordId`, as the system reads them. */
+async function handoffsOf(rig: Rig, recordId: string): Promise<any[]> {
+  return (await entriesOf(rig, recordId)).filter((e) => kindOf(e).action === 'reassign');
+}
+
+describe('a reassignment on the record activity stream', () => {
+  it('writes the hand-off an approver makes of their own slot, by display names and the step, naming no mover', async () => {
+    const rig = await boot();
+    await withHandoffPeople(rig);
+    const recordId = `${SHEET}_handoff_self`;
+    const requestId = await open(rig, SHEET, recordId);
+    await rig.svc.reassign(requestId, { actorId: APPROVER, to: OTHER }, asUser(APPROVER));
+
+    const [entry, ...more] = await handoffsOf(rig, recordId);
+    expect(more).toEqual([]);
+    expect(entry).toMatchObject({
+      type: 'system', object_name: SHEET, record_id: recordId,
+      source_object: 'sys_approval_request', source_id: requestId,
+      summary: `Approval reassigned from Ada Approver to Otto Other · ${STEP}`,
+      actor_id: APPROVER, actor_name: 'Ada Approver',
+    });
+    expect(kindOf(entry)).toEqual({
+      kind: 'approval', action: 'reassign', step_label: STEP, flow_name: 'memo_review', step_name: 'review',
+      from_label: 'Ada Approver', to_label: 'Otto Other',
+    });
+    // Display names only: no account id rides on the line or in the metadata.
+    for (const id of [APPROVER, OTHER]) {
+      expect(entry.summary).not.toContain(id);
+      expect(entry.metadata).not.toContain(id);
+    }
+  });
+
+  it('names the administrator who moved another approver\'s slot', async () => {
+    const rig = await boot();
+    await withHandoffPeople(rig);
+    const recordId = `${SHEET}_handoff_admin`;
+    const requestId = await open(rig, SHEET, recordId);
+    await rig.svc.reassign(requestId, { actorId: ADMIN, from: APPROVER, to: OTHER }, asAdmin());
+
+    const [entry] = await handoffsOf(rig, recordId);
+    expect(entry.summary).toBe(`Approval reassigned from Ada Approver to Otto Other by Aria Admin · ${STEP}`);
+    expect(entry.actor_id).toBe(ADMIN);
+    expect(kindOf(entry)).toMatchObject({ from_label: 'Ada Approver', to_label: 'Otto Other', by_label: 'Aria Admin' });
+  });
+
+  it('names no earlier holder where the decision log records the administrator as the slot handed over', async () => {
+    const rig = await boot();
+    await withHandoffPeople(rig);
+    const recordId = `${SHEET}_handoff_rescue`;
+    const requestId = await open(rig, SHEET, recordId);
+    // No `from`: the service takes its rescue branch and records the
+    // administrator's own id as the slot handed over, not the approver's.
+    await rig.svc.reassign(requestId, { actorId: ADMIN, to: OTHER }, asAdmin());
+    const actions = (await rig.engine.find('sys_approval_action', {
+      where: { request_id: requestId, action: 'reassign' }, context: SYSTEM,
+    })) as any[];
+    expect(actions.map((a) => [a.reassign_from, a.reassign_to, a.via_override])).toEqual([[ADMIN, OTHER, true]]);
+
+    const [entry] = await handoffsOf(rig, recordId);
+    expect(entry.summary).toBe(`Approval reassigned to Otto Other · ${STEP}`);
+    expect(entry.actor_name).toBe('Aria Admin');
+    expect(kindOf(entry)).not.toHaveProperty('from_label');
+  });
+
+  it('serves a zh-CN reader the hand-off in zh-CN, its step label from the flows pack', async () => {
+    const i18n = createMemoryI18n();
+    for (const [locale, data] of Object.entries(ApprovalsTranslations)) i18n.loadTranslations(locale, data as any);
+    i18n.loadTranslations('zh-CN', { flows: { memo_review: { approvals: { review: { label: STEP_ZH } } } } });
+    const rig = await boot({ i18n });
+    await withHandoffPeople(rig);
+    const recordId = `${SHEET}_handoff_zh`;
+    const requestId = await open(rig, SHEET, recordId);
+    await rig.svc.reassign(requestId, { actorId: ADMIN, from: APPROVER, to: OTHER }, asAdmin());
+
+    const zh = { ...asUser(SUBMITTER), locale: 'zh-CN' };
+    expect((await streamOf(rig, zh, SHEET, recordId)).approval)
+      .toEqual(['Aria Admin 将审批由 Ada Approver 转给 Otto Other · 经理审批', '已提交审批']);
+    expect((await streamOf(rig, asUser(SUBMITTER), SHEET, recordId)).approval)
+      .toEqual([`Approval reassigned from Ada Approver to Otto Other by Aria Admin · ${STEP}`, 'Submitted for approval']);
+  });
+
+  it('serves the hand-off to the approvers on the request, none to a reader without approval access', async () => {
+    const rig = await boot();
+    await withHandoffPeople(rig);
+    const recordId = `${SHEET}_handoff_read`;
+    const requestId = await open(rig, SHEET, recordId);
+    await rig.svc.reassign(requestId, { actorId: APPROVER, to: OTHER }, asUser(APPROVER));
+    const line = `Approval reassigned from Ada Approver to Otto Other · ${STEP}`;
+
+    expect(await streamOf(rig, asUser(OTHER), SHEET, recordId))
+      .toEqual({ approval: [line, 'Submitted for approval'], other: [], total: 2 });
+    expect(await streamOf(rig, asUser(READER), SHEET, recordId)).toEqual({ approval: [], other: [], total: 0 });
+  });
+});
+
+describe('a hand-off entry\'s parties', () => {
+  const people = new Map([
+    ['u_a', { name: 'Ada', email: 'ada@example.com' }],
+    ['u_c', { name: 'Cy', email: 'cy@example.com' }],
+  ]);
+  const reassign = (row: Record<string, unknown>) => ({
+    action: 'reassign', object_name: SHEET, record_id: 'r1', request_id: 'q1', ...row,
+  });
+  const none = { name: null, avatarUrl: null };
+
+  it('names no step where the request has no step label', () => {
+    const action = reassign({ actor_id: 'u_a', reassign_from: 'u_a', reassign_to: 'u_c' });
+    expect(approvalActivityRow(action, none, null, handoffOf(action, people))?.summary)
+      .toBe('Approval reassigned from Ada to Cy');
+  });
+
+  it('reads a mover named by the e-mail address of the slot handed over as its holder', () => {
+    const action = reassign({ actor_id: 'u_a', reassign_from: 'ada@example.com', reassign_to: 'u_c' });
+    expect(handoffOf(action, people).parties).toEqual({ from: 'Ada', to: 'Cy', by: null });
+  });
+
+  it('names a position by its name, and an id no account answers to by nothing', () => {
+    const moved = reassign({ actor_id: 'u_a', reassign_from: 'position:finance_lead', reassign_to: 'u_c' });
+    expect(handoffOf(moved, people)).toEqual({
+      parties: { from: 'finance_lead', to: 'Cy', by: 'Ada' },
+      slots: { from: 'position:finance_lead', to: null },
+    });
+    const gone = reassign({ actor_id: 'u_a', reassign_from: 'u_a', reassign_to: 'u_gone' });
+    const row = approvalActivityRow(gone, none, null, handoffOf(gone, people));
+    expect(row?.summary).toBe('Approval reassigned');
+    expect(String(row?.metadata)).not.toContain('u_gone');
+  });
+
+  it('serves a reader a position by its label in the reader\'s pack', () => {
+    const action = reassign({ actor_id: 'u_a', reassign_from: 'position:finance_lead', reassign_to: 'u_c' });
+    const row = approvalActivityRow(action, none, null, handoffOf(action, people))!;
+    const zh: Record<string, string> = {
+      'messages.approvalActivityReassignedFromToBy': '{{by}} 将审批由 {{from}} 转给 {{to}}',
+    };
+    localizeApprovalActivityRow(row, {
+      flowLabel: () => undefined,
+      stepLabel: () => undefined,
+      objectLabel: () => undefined,
+      positionLabel: (name) => (name === 'finance_lead' ? '财务主管' : undefined),
+      sentence: (key, params) => zh[key]?.replace(/\{\{(\w+)\}\}/g, (_, n) => params[n] ?? ''),
+    });
+    expect(row.summary).toBe('Ada 将审批由 财务主管 转给 Cy');
   });
 });

@@ -154,6 +154,14 @@
  * the line of one whose write a rule or a hook of the app refused, and
  * `approvalActivityRestoreRefused{Unreadable,KeptChanging,Unguarded}` the
  * lines of the platform's three causes, none of which is the app's.
+ * `approvalActivityReassigned*` is the line of a pending step handed to
+ * someone else, 「审批已由 A 转给 B」: `{{from}}` the slot handed over and
+ * `{{to}}` the slot it went to, by display name (an account's name, a
+ * position's label), never an id; `…FromToBy` names `{{by}}`, who moved it,
+ * when that is not the holder of the slot; `…To` is the line of a hand-off
+ * whose earlier holder the decision log does not name (an administrator's
+ * rescue of a slate that held nobody), and the bare line one whose new holder
+ * cannot be named either. Each has its `…Step` twin.
  * `approvalRestoreRefused*` is the notice the administrators get of a refused
  * restore where nobody is at the door (`restore-refused-notice.ts`): `…Body`
  * for a rule or a hook of the app, with its `{{reason}}`, and one body per
@@ -298,6 +306,14 @@ const enSentences = {
   approvalActivityRestoreRefusedKeptChanging: 'The values before submission were not put back: the record kept changing',
   approvalActivityRestoreRefusedUnguarded: 'The values before submission were not put back: a value could not be written safely',
   approvalActivityRestoreUnchanged: 'No value was put back to before submission',
+  approvalActivityReassigned: 'Approval reassigned',
+  approvalActivityReassignedStep: 'Approval reassigned · {{step}}',
+  approvalActivityReassignedFromTo: 'Approval reassigned from {{from}} to {{to}}',
+  approvalActivityReassignedFromToStep: 'Approval reassigned from {{from}} to {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Approval reassigned from {{from}} to {{to}} by {{by}}',
+  approvalActivityReassignedFromToByStep: 'Approval reassigned from {{from}} to {{to}} by {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Approval reassigned to {{to}}',
+  approvalActivityReassignedToStep: 'Approval reassigned to {{to}} · {{step}}',
 } as const satisfies Messages;
 
 /** An authored sentence's id: one every pack below spells by hand. */
@@ -492,6 +508,14 @@ export const zhCNMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: '未能恢复为提交前的值：记录一直在变化',
   approvalActivityRestoreRefusedUnguarded: '未能恢复为提交前的值：有值无法安全写入',
   approvalActivityRestoreUnchanged: '没有字段恢复为提交前的值',
+  approvalActivityReassigned: '审批已转交',
+  approvalActivityReassignedStep: '审批已转交 · {{step}}',
+  approvalActivityReassignedFromTo: '审批已由 {{from}} 转给 {{to}}',
+  approvalActivityReassignedFromToStep: '审批已由 {{from}} 转给 {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}} 将审批由 {{from}} 转给 {{to}}',
+  approvalActivityReassignedFromToByStep: '{{by}} 将审批由 {{from}} 转给 {{to}} · {{step}}',
+  approvalActivityReassignedTo: '审批已转给 {{to}}',
+  approvalActivityReassignedToStep: '审批已转给 {{to}} · {{step}}',
 };
 
 export const jaJPMessages: ApprovalMessages = {
@@ -623,6 +647,14 @@ export const jaJPMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: '提出前の値に戻せませんでした：レコードが変更され続けました',
   approvalActivityRestoreRefusedUnguarded: '提出前の値に戻せませんでした：安全に書き込めない値がありました',
   approvalActivityRestoreUnchanged: '提出前の値に戻した項目はありません',
+  approvalActivityReassigned: '承認が引き継がれました',
+  approvalActivityReassignedStep: '承認が引き継がれました · {{step}}',
+  approvalActivityReassignedFromTo: '承認が {{from}} から {{to}} に引き継がれました',
+  approvalActivityReassignedFromToStep: '承認が {{from}} から {{to}} に引き継がれました · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}} が承認を {{from}} から {{to}} に引き継ぎました',
+  approvalActivityReassignedFromToByStep: '{{by}} が承認を {{from}} から {{to}} に引き継ぎました · {{step}}',
+  approvalActivityReassignedTo: '承認が {{to}} に引き継がれました',
+  approvalActivityReassignedToStep: '承認が {{to}} に引き継がれました · {{step}}',
 };
 
 export const esESMessages: ApprovalMessages = {
@@ -754,6 +786,14 @@ export const esESMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'No se restablecieron los valores anteriores al envío: el registro siguió cambiando',
   approvalActivityRestoreRefusedUnguarded: 'No se restablecieron los valores anteriores al envío: un valor no se pudo escribir de forma segura',
   approvalActivityRestoreUnchanged: 'No se restableció ningún valor anterior al envío',
+  approvalActivityReassigned: 'Aprobación reasignada',
+  approvalActivityReassignedStep: 'Aprobación reasignada · {{step}}',
+  approvalActivityReassignedFromTo: 'Aprobación reasignada de {{from}} a {{to}}',
+  approvalActivityReassignedFromToStep: 'Aprobación reasignada de {{from}} a {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Aprobación reasignada de {{from}} a {{to}} por {{by}}',
+  approvalActivityReassignedFromToByStep: 'Aprobación reasignada de {{from}} a {{to}} por {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Aprobación reasignada a {{to}}',
+  approvalActivityReassignedToStep: 'Aprobación reasignada a {{to}} · {{step}}',
 };
 
 export const zhHantMessages: ApprovalMessages = {
@@ -885,6 +925,14 @@ export const zhHantMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: '未能還原為提交前的值：記錄一直在變化',
   approvalActivityRestoreRefusedUnguarded: '未能還原為提交前的值：有值無法安全寫入',
   approvalActivityRestoreUnchanged: '沒有欄位還原為提交前的值',
+  approvalActivityReassigned: '審批已轉交',
+  approvalActivityReassignedStep: '審批已轉交 · {{step}}',
+  approvalActivityReassignedFromTo: '審批已由 {{from}} 轉給 {{to}}',
+  approvalActivityReassignedFromToStep: '審批已由 {{from}} 轉給 {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}} 將審批由 {{from}} 轉給 {{to}}',
+  approvalActivityReassignedFromToByStep: '{{by}} 將審批由 {{from}} 轉給 {{to}} · {{step}}',
+  approvalActivityReassignedTo: '審批已轉給 {{to}}',
+  approvalActivityReassignedToStep: '審批已轉給 {{to}} · {{step}}',
 };
 
 export const arMessages: ApprovalMessages = {
@@ -1016,6 +1064,14 @@ export const arMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'لم تُستعد القيم السابقة للإرسال: ظل السجل يتغيّر',
   approvalActivityRestoreRefusedUnguarded: 'لم تُستعد القيم السابقة للإرسال: تعذّرت كتابة قيمة بأمان',
   approvalActivityRestoreUnchanged: 'لم تُستعد أي قيمة سابقة للإرسال',
+  approvalActivityReassigned: 'أُعيد إسناد الموافقة',
+  approvalActivityReassignedStep: 'أُعيد إسناد الموافقة · {{step}}',
+  approvalActivityReassignedFromTo: 'أُعيد إسناد الموافقة من {{from}} إلى {{to}}',
+  approvalActivityReassignedFromToStep: 'أُعيد إسناد الموافقة من {{from}} إلى {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'أعاد {{by}} إسناد الموافقة من {{from}} إلى {{to}}',
+  approvalActivityReassignedFromToByStep: 'أعاد {{by}} إسناد الموافقة من {{from}} إلى {{to}} · {{step}}',
+  approvalActivityReassignedTo: 'أُعيد إسناد الموافقة إلى {{to}}',
+  approvalActivityReassignedToStep: 'أُعيد إسناد الموافقة إلى {{to}} · {{step}}',
 };
 
 export const frMessages: ApprovalMessages = {
@@ -1147,6 +1203,14 @@ export const frMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'Les valeurs d’avant la soumission n’ont pas été rétablies : l’enregistrement a continué de changer',
   approvalActivityRestoreRefusedUnguarded: 'Les valeurs d’avant la soumission n’ont pas été rétablies : une valeur n’a pas pu être écrite en sécurité',
   approvalActivityRestoreUnchanged: 'Aucune valeur d’avant la soumission n’a été rétablie',
+  approvalActivityReassigned: 'Approbation réattribuée',
+  approvalActivityReassignedStep: 'Approbation réattribuée · {{step}}',
+  approvalActivityReassignedFromTo: 'Approbation réattribuée de {{from}} à {{to}}',
+  approvalActivityReassignedFromToStep: 'Approbation réattribuée de {{from}} à {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Approbation réattribuée de {{from}} à {{to}} par {{by}}',
+  approvalActivityReassignedFromToByStep: 'Approbation réattribuée de {{from}} à {{to}} par {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Approbation réattribuée à {{to}}',
+  approvalActivityReassignedToStep: 'Approbation réattribuée à {{to}} · {{step}}',
 };
 
 export const ptBRMessages: ApprovalMessages = {
@@ -1278,6 +1342,14 @@ export const ptBRMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'Os valores anteriores ao envio não foram restaurados: o registro continuou mudando',
   approvalActivityRestoreRefusedUnguarded: 'Os valores anteriores ao envio não foram restaurados: um valor não pôde ser gravado com segurança',
   approvalActivityRestoreUnchanged: 'Nenhum valor anterior ao envio foi restaurado',
+  approvalActivityReassigned: 'Aprovação reatribuída',
+  approvalActivityReassignedStep: 'Aprovação reatribuída · {{step}}',
+  approvalActivityReassignedFromTo: 'Aprovação reatribuída de {{from}} para {{to}}',
+  approvalActivityReassignedFromToStep: 'Aprovação reatribuída de {{from}} para {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Aprovação reatribuída de {{from}} para {{to}} por {{by}}',
+  approvalActivityReassignedFromToByStep: 'Aprovação reatribuída de {{from}} para {{to}} por {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Aprovação reatribuída para {{to}}',
+  approvalActivityReassignedToStep: 'Aprovação reatribuída para {{to}} · {{step}}',
 };
 
 export const ruMessages: ApprovalMessages = {
@@ -1409,6 +1481,14 @@ export const ruMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'Значения до отправки не восстановлены: запись продолжала меняться',
   approvalActivityRestoreRefusedUnguarded: 'Значения до отправки не восстановлены: значение нельзя было безопасно записать',
   approvalActivityRestoreUnchanged: 'Ни одно значение до отправки не восстановлено',
+  approvalActivityReassigned: 'Согласование передано',
+  approvalActivityReassignedStep: 'Согласование передано · {{step}}',
+  approvalActivityReassignedFromTo: 'Согласование передано: от {{from}} к {{to}}',
+  approvalActivityReassignedFromToStep: 'Согласование передано: от {{from}} к {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Согласование передано: от {{from}} к {{to}}, передал(а) {{by}}',
+  approvalActivityReassignedFromToByStep: 'Согласование передано: от {{from}} к {{to}}, передал(а) {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Согласование передано: к {{to}}',
+  approvalActivityReassignedToStep: 'Согласование передано: к {{to}} · {{step}}',
 };
 
 export const deMessages: ApprovalMessages = {
@@ -1540,6 +1620,14 @@ export const deMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt: Der Datensatz hat sich weiter geändert',
   approvalActivityRestoreRefusedUnguarded: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt: Ein Wert konnte nicht sicher geschrieben werden',
   approvalActivityRestoreUnchanged: 'Kein Wert wurde auf den Stand vor der Einreichung zurückgesetzt',
+  approvalActivityReassigned: 'Genehmigung übergeben',
+  approvalActivityReassignedStep: 'Genehmigung übergeben · {{step}}',
+  approvalActivityReassignedFromTo: 'Genehmigung von {{from}} an {{to}} übergeben',
+  approvalActivityReassignedFromToStep: 'Genehmigung von {{from}} an {{to}} übergeben · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}} hat die Genehmigung von {{from}} an {{to}} übergeben',
+  approvalActivityReassignedFromToByStep: '{{by}} hat die Genehmigung von {{from}} an {{to}} übergeben · {{step}}',
+  approvalActivityReassignedTo: 'Genehmigung an {{to}} übergeben',
+  approvalActivityReassignedToStep: 'Genehmigung an {{to}} übergeben · {{step}}',
 };
 
 export const koMessages: ApprovalMessages = {
@@ -1671,6 +1759,14 @@ export const koMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: '제출 전 값으로 복원하지 못함: 레코드가 계속 변경됨',
   approvalActivityRestoreRefusedUnguarded: '제출 전 값으로 복원하지 못함: 안전하게 쓸 수 없는 값이 있음',
   approvalActivityRestoreUnchanged: '제출 전 값으로 복원된 필드가 없음',
+  approvalActivityReassigned: '승인 재할당됨',
+  approvalActivityReassignedStep: '승인 재할당됨 · {{step}}',
+  approvalActivityReassignedFromTo: '승인이 {{from}}에서 {{to}}(으)로 재할당됨',
+  approvalActivityReassignedFromToStep: '승인이 {{from}}에서 {{to}}(으)로 재할당됨 · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}}님이 승인을 {{from}}에서 {{to}}(으)로 재할당함',
+  approvalActivityReassignedFromToByStep: '{{by}}님이 승인을 {{from}}에서 {{to}}(으)로 재할당함 · {{step}}',
+  approvalActivityReassignedTo: '승인이 {{to}}(으)로 재할당됨',
+  approvalActivityReassignedToStep: '승인이 {{to}}(으)로 재할당됨 · {{step}}',
 };
 
 /** The shipped locales, keyed as the bundle beside this file keys them. */
