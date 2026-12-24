@@ -11,6 +11,7 @@ import {
   useAuth,
   usePasswordLengthRule,
   readPasswordLengthRule,
+  refusalSentence,
   refusalText,
   servedPasswordLengthProblem,
   getUserInitials,
@@ -466,7 +467,7 @@ interface PasswordCardProps {
 }
 
 function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, highlight, onPasswordSet }: PasswordCardProps) {
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -550,10 +551,21 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
       // and reset-password pages: a cloud-managed runtime, an SSO-only account
       // or a pending SSO person refuses both doors with 409
       // `RESOURCE_CONFLICT`, whose server text is English in every language.
-      // Any other code keeps the server's own message.
+      // Any other code keeps the server's own message: in English as it is,
+      // and in another language the sentence the server wrote for it. That
+      // sentence comes last, because this request states the browser's
+      // language, which may not be the console's.
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
       if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
-      setError(err instanceof Error ? refusalText(err, refusals) : String(err));
+      if (!(err instanceof Error)) setError(String(err));
+      else if (/^en\b/i.test(language)) setError(refusalText(err, refusals));
+      else {
+        const wrongPassword = t('auth.remediation.password.wrongPassword', {
+          defaultValue: 'The password you entered is incorrect. Check it and try again.',
+        });
+        const { userMessage } = err as Error & { userMessage?: string };
+        setError(refusalSentence(err, { ...refusals, INVALID_PASSWORD: wrongPassword }) ?? userMessage ?? err.message);
+      }
     } finally {
       setSubmitting(false);
     }

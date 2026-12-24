@@ -14,6 +14,7 @@ import {
 } from './lookupAutofill.js';
 import { isEmptyValue, pickMayFill, sameValue } from './pickOverwriteRule.js';
 import { fieldHelpText } from '../fieldHelpText.js';
+import { decimalSum } from './decimalSum.js';
 // Type-only: erased at build, so it adds no edge to the bundle graph. The one
 // RUNTIME edge to the widget body is the `import()` in `loadGridFieldWidget`.
 import type { GridFieldWidgetProps } from './grid-field/GridFieldWidget.js';
@@ -414,7 +415,8 @@ export function computeRow(columns: GridColumn[], row: Row, tenantCurrency?: str
 }
 
 /**
- * Sum a numeric column across rows (ignoring blanks/NaN).
+ * Sum a numeric column across rows (ignoring blanks/NaN), exactly
+ * ({@link decimalSum}).
  *
  * A line {@link holdsNoInput} is skipped: every host skips that line at save,
  * so counting an amount it holds by default would make the footer total
@@ -422,11 +424,7 @@ export function computeRow(columns: GridColumn[], row: Row, tenantCurrency?: str
  */
 export function sumColumn(rows: Row[], field: string): number {
   if (!Array.isArray(rows)) return 0;
-  return rows.reduce((acc, r) => {
-    if (holdsNoInput(r)) return acc;
-    const v = Number(r?.[field]);
-    return acc + (Number.isFinite(v) ? v : 0);
-  }, 0);
+  return decimalSum(rows.filter((r) => !holdsNoInput(r)).map((r) => Number(r?.[field])));
 }
 
 /**
