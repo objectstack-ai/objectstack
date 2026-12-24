@@ -160,6 +160,20 @@ describe('which keys name an object', () => {
     expect(judge(pageOf([], { record: { object: 'ghost' } }))).toEqual(['pages[0].record.object']);
   });
 
+  it('reports one missing object once for the page\'s own keys, at the first that names it, and two objects twice', () => {
+    const listPage = (object: string, source: string, components: AnyRec[] = []) =>
+      pageOf(components, { type: 'list', object, interfaceConfig: { source } });
+
+    // What Studio writes for a list page: the chosen object at both keys.
+    expect(judge(listPage('ghost', 'ghost'))).toEqual(['pages[0].object']);
+    expect(judge(pageOf([], { interfaceConfig: { source: 'ghost' }, record: { object: 'ghost' } })))
+      .toEqual(['pages[0].interfaceConfig.source']);
+    expect(judge(listPage('ghost', 'phantom'))).toEqual(['pages[0].object', 'pages[0].interfaceConfig.source']);
+    expect(judge(listPage('ops_ticket', 'ghost'))).toEqual(['pages[0].interfaceConfig.source']);
+    // A block that names the same object itself keeps its own finding.
+    expect(judge(listPage('ghost', 'ghost', [grid('ghost')]))).toEqual(['pages[0].object', `${AT}.properties.objectName`]);
+  });
+
   it('gives a page of several blocks one finding for each block that is wrong', () => {
     const page = pageOf([
       grid('ghost', { columns: ['a', 'b'] }),

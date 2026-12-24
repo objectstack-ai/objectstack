@@ -9,10 +9,10 @@ const PAGE_BINDING_SCOPE =
   'Judged once per block and object, at the key that names it: a block\'s `dataSource.object`, `objectName` or ' +
   '`data.object`, whichever its renderer reads; the other objects a block names (a line\'s `childObject`, an Add ' +
   'picker\'s `object`, `parentDataSource.object`, a reference rail\'s entries, `parentObject`); and the page\'s own ' +
-  '`object`, `interfaceConfig.source` and `record.object`. A block that inherits the page\'s object is not reported ' +
-  'again. The block\'s fields stay unjudged while its object does not resolve. Not judged: a component type the page ' +
-  'field check does not read, rows written into the page or read from an API, a draft save, and a stored page until ' +
-  'its next save.';
+  '`object`, `interfaceConfig.source` and `record.object`, where one object is reported once, at the first key that ' +
+  'names it. A block that inherits the page\'s object is not reported again. The block\'s fields stay unjudged while ' +
+  'its object does not resolve. Not judged: a component type the page field check does not read, rows written into ' +
+  'the page or read from an API, a draft save, and a stored page until its next save.';
 
 export const PAGE_OBJECT_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
   rule: 'page-object-outside-closure',

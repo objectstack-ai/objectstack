@@ -23,10 +23,12 @@
  *  - the page's own `object`, a list page's `interfaceConfig.source` and an app
  *    page's `record.object`.
  *
- * One finding per block and object. A block that inherits its object from the
- * page or its container is not reported: the key that names it is. The block's
- * fields stay unjudged while its object does not resolve, so one wrong name is
- * one finding.
+ * One finding per block and object, and one per object for the page's own keys,
+ * at the first that names it: Studio writes a list page's object at both
+ * `object` and `interfaceConfig.source`. A block that inherits its object from
+ * the page or its container is not reported: the key that names it is; a block
+ * that names the object itself keeps its own finding. The block's fields stay
+ * unjudged while its object does not resolve.
  *
  * Not judged: a component type outside the field check's two tables, rows
  * written into the page or read from an API, a name filled in at render time
@@ -107,12 +109,15 @@ function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-/** Every object name `page` writes, one per block and object. */
+/** Every object name `page` writes: one per object for the page's own keys, one per block and object. */
 function namedObjects(page: AnyRec, pagePath: string, pageName: string): NamedObject[] {
   const out: NamedObject[] = [];
+  const namedByPage = new Set<string>();
   const ofPage = (value: unknown, key: string, part = '') => {
     const object = strName(value);
-    if (object) out.push({ object, path: `${pagePath}.${key}`, where: `page "${pageName}"${part}`, subject: 'page' });
+    if (!object || namedByPage.has(object)) return;
+    namedByPage.add(object);
+    out.push({ object, path: `${pagePath}.${key}`, where: `page "${pageName}"${part}`, subject: 'page' });
   };
   ofPage(page.object, 'object');
   if (isRec(page.interfaceConfig)) ofPage(page.interfaceConfig.source, 'interfaceConfig.source', ' · interfaceConfig');

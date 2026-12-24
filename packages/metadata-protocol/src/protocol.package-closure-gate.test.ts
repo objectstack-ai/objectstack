@@ -472,6 +472,22 @@ describe('a page block\'s object under the written package\'s closure (#44031)',
         expect(result.advisories ?? []).toEqual([]);
     });
 
+    it('refuses a list page once, though Studio writes its object at two keys, and a second object besides', async () => {
+        const { protocol, rows } = makeProtocol();
+        const listPage = (object: string, source: string) => ({
+            name: 'crm_list', label: 'List', type: 'list', object, interfaceConfig: { source }, regions: [],
+        });
+        const refused = async (item: any) => issuesOf(await savePage(protocol, item, { packageId: OWN }).catch((e: any) => e));
+
+        expect(await refused(listPage('other_widget', 'other_widget')))
+            .toEqual([['page-object-outside-closure', 'error', 'pages[0].object']]);
+        expect(await refused(listPage('other_widget', 'other_gadget'))).toEqual([
+            ['page-object-outside-closure', 'error', 'pages[0].object'],
+            ['page-object-outside-closure', 'error', 'pages[0].interfaceConfig.source'],
+        ]);
+        expect(activePages(rows)).toEqual([]);
+    });
+
     it('keeps a draft, and refuses to publish it', async () => {
         const { protocol, rows } = makeProtocol();
         expect(await savePage(protocol, pageOn('other_widget'), { packageId: OWN, mode: 'draft' })).toMatchObject({ success: true });

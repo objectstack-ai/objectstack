@@ -22,7 +22,7 @@ Skills-docs: updated here
   - an error for an object that neither the stack, the platform nor any declared package can hold;
   - a warning when another package of the same artifact holds the object and the page's package does not declare it;
   - information only when the object may come from a package or plugin the command does not load. That never fails `--strict`.
-- **Which names are checked.** The object of each block the field check knows; a line panel's `childObject` and `parentObject`; the Add picker's `object`; a related list's `parentDataSource.object`; a reference rail's entries; the page's own `object`; a list page's `interfaceConfig.source`; an app page's `record.object`. Each block gets one message for an object, and its fields are checked once the object is right.
+- **Which names are checked.** The object of each block the field check knows; a line panel's `childObject` and `parentObject`; the Add picker's `object`; a related list's `parentDataSource.object`; a reference rail's entries; the page's own `object`; a list page's `interfaceConfig.source`; an app page's `record.object`. Each block gets one message for an object, and so do the page's own keys together: a list page made in Studio names its object at two of them. A block's fields are checked once its object is right.
 - **Not judged.** A component type the check does not know, rows written into the page or read from an API, a name filled in at render time (`{…}`), and the blocks inside a `kind: 'html'` or `kind: 'react'` page's source.
 - **Not changed.** What a package may use is the same. A customization package can name whatever its base package can. A stored page keeps loading and a draft still saves; only its next save as active or its publish is judged.
 
