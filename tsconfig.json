@@ -17,8 +17,8 @@
     "apps",
     "examples",
     "ui",
-    // The app of a product film. It runs on the packages of the HotCRM checkout
-    // the film is recorded with, which this workspace does not install.
+    // The app of a product film, which has a program of its own there:
+    // `typecheck:root` runs both.
     "docs/screenshots/product-demo/expense-app"
   ]
 }
