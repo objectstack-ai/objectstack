@@ -3751,7 +3751,7 @@ describe('[#22161] one-line fix — flow-double-brace-interpolation and flow-bar
   // What each `fix:` line stopped saying, which `os explain RULE_ID` now prints.
   const MOVED_FROM_HINT: Record<string, readonly string[]> = {
     [FLOW_DOUBLE_BRACE_INTERP]: [
-      'a notify `title` / `message` / `actionUrl`, an http `url` and `headers` values',
+      'a notify `title` / `message` / `actionUrl` / `dedupKey`, an http `url` and `headers` values',
       'reads a `{{ }}` string\'s outer braces as literal text',
       'inside an object or list literal',
       'a step at a time from `vars`',
