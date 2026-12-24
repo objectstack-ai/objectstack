@@ -14,9 +14,9 @@ type MessageReport = Extract<AggregateSuccessReport, { kind: 'message' }>;
 
 /** One icon per tone a success toast takes. */
 const TONE_ICONS: Record<MessageReport['tone'], React.ReactElement> = {
-  success: <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-500" />,
-  info: <Info className="h-5 w-5 shrink-0 text-blue-500" />,
-  warning: <AlertTriangle className="h-5 w-5 shrink-0 text-amber-500" />,
+  success: <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />,
+  info: <Info className="h-5 w-5 shrink-0 text-info" />,
+  warning: <AlertTriangle className="h-5 w-5 shrink-0 text-warning" />,
   error: <XCircle className="h-5 w-5 shrink-0 text-destructive" />,
 };
 
