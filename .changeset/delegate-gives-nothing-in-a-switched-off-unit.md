@@ -21,6 +21,8 @@ Skills-docs: none — the published skills teach the `adminScope` keys and not w
 - a permission set that carries an `adminScope`, through a scope whose own unit is off;
 - a position of their own a holder delegates: a holding in a unit that is off, or a membership of one, gives no range.
 
+A person whose unit memberships cannot be read is given nothing either.
+
 **What stays:**
 
 - a delegate still removes the assignments and direct grants in such a unit, and moves them out to a unit and a person that count;

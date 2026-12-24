@@ -104,7 +104,7 @@ function harness({ active = {}, unit = 'bu_es', memberOf = [unit], sets }: Optio
   const context = { userId: 'u_delegate', positions: [], organizationId: ORG };
   const write = (object: string, operation: string, rest: Record<string, unknown>, options?: { inviteePending?: boolean }) =>
     gate.assert({ object, operation, context, ...rest } as any, options);
-  return { tables, gate, held, context, write, unitReads, unit };
+  return { tables, ql, gate, held, context, write, unitReads, unit };
 }
 type Harness = ReturnType<typeof harness>;
 
@@ -282,6 +282,39 @@ describe('[ADR-0090 D12] a delegate still takes away in a business unit that is 
         expect(refusal.message).toMatch(/business unit 'east' is switched off/);
       });
     }
+  }
+});
+
+describe('[ADR-0090 D12] a membership read that fails gives nothing, and leaves what takes away as it is', () => {
+  /** `u_target`'s primary unit counts; whether their memberships can be read is the difference. */
+  const rig = (reads: boolean) => {
+    const h = harness({ unit: 'bu_live', memberOf: [] });
+    h.tables.sys_user.find((u) => u.id === 'u_target').primary_business_unit_id = 'bu_live';
+    const find = h.ql.find;
+    h.ql.find = async (object: string, opts: any) => {
+      if (!reads && object === 'sys_business_unit_member' && opts?.where?.user_id === 'u_target') throw new Error('store unavailable');
+      return find(object, opts);
+    };
+    return h;
+  };
+  for (const give of ['a position there', 'a permission set to a person there', "another person's grant, moved to a person there"]) {
+    it(`refuses ${give}, and admits it to a person read as having no membership`, async () => {
+      const refusal = await refusalOf(GIVES[give](rig(false)));
+      expect(refusal).toMatchObject(violation);
+      expect(refusal.message).toMatch(/outside the delegated subtree/);
+      await expect(GIVES[give](rig(true))).resolves.toBeUndefined();
+    });
+  }
+  it('explains nobody on it', async () => {
+    for (const reads of [true, false]) {
+      const h = rig(reads);
+      expect(await h.gate.scopesCoverUser(h.held, 'u_target', h.context)).toBe(reads);
+    }
+  });
+  for (const [take, run] of Object.entries({ ...REMOVES, ...MOVES_OUT })) {
+    it(`admits ${take}`, async () => {
+      for (const reads of [true, false]) await expect(run(rig(reads))).resolves.toBeUndefined();
+    });
   }
 });
 

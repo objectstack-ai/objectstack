@@ -2624,6 +2624,10 @@ export class DelegatedAdminGate {
    * `recorded` counts every row, whatever its dates: the answer for what TAKES
    * AWAY. A membership that ended must not leave the user's assignments and
    * grants without a delegate who may remove them.
+   *
+   * A membership read that fails is not a user without one: `current` then
+   * answers no unit, so nothing is given on it, and `recorded` still asks the
+   * primary unit.
    */
   private async businessUnitsOfUser(userId: string, counted: Counted): Promise<Set<string>> {
     const out = new Set<string>();
@@ -2643,7 +2647,9 @@ export class DelegatedAdminGate {
         const bu = (m as any)?.business_unit_id;
         if (bu != null && bu !== '') out.add(String(bu));
       }
-    } catch { /* table may not exist in minimal harnesses */ }
+    } catch {
+      if (counted === 'current') return new Set<string>();
+    }
     if (!hasMembership) {
       try {
         const users = await ql.find('sys_user', { where: { id: userId }, limit: 1, context: SYSTEM_CTX });
