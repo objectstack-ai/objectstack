@@ -3994,6 +3994,8 @@ const STUDIO_EN: Record<string, string> = {
     "Since the 9.0 single-form cutover a report renders its dataset's measures (values) grouped by dimensions (rows). Choose a Dataset in the right panel to start designing.",
   'engine.pagePreview.interfaceFailed':
     "The interface page references a source object/view that isn't available.",
+  'engine.pagePreview.noSource': 'No data source yet',
+  'engine.pagePreview.noSourceHint': 'Choose an object under “Source” in the page properties, and its list of records shows here.',
   'engine.pagePreview.schemaFailed':
     "The Page schema is incomplete or references a component that hasn't been registered yet.",
   'engine.pagePreview.previewRecord': 'Preview record',
