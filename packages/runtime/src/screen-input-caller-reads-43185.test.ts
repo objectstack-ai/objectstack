@@ -100,19 +100,56 @@ FLOWS.resolve_parent = {
     ],
 };
 
+/**
+ * A flow whose screen asks for an article under `field`, followed by `iterating`:
+ * a `loop` or `map` node. The screen comes first, so a start that answers it
+ * answers it with the caller's own value, whatever the node binds later.
+ */
+const screenThenIterating = (name: string, field: string, iterating: { type: 'loop' | 'map'; config: Record<string, unknown> }) => ({
+    ...flowOf(name, null, 'system'),
+    variables: [field, 'note'].map((input) => ({ name: input, type: 'text', isInput: true })),
+    nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        screenNode({ ...FLAT, fields: [{ name: field, label: 'Article', type: 'lookup', reference: ARTICLE }, FLAT.fields[1]!] }),
+        { id: 'each', label: 'Each', ...iterating },
+        { id: 'end', type: 'end', label: 'End' },
+    ],
+});
+/** The screen field each such flow asks for, by flow: the name a later node binds, or (the control) one it does not. */
+const ITERATING_FIELDS: Record<string, string> = {
+    resolve_loop_item: 'article',
+    resolve_loop_index: 'article',
+    resolve_map_item: 'item',
+    resolve_map_index: 'article',
+    resolve_loop_other: 'article',
+};
+FLOWS.resolve_loop_item = screenThenIterating('resolve_loop_item', 'article',
+    { type: 'loop', config: { collection: [], iteratorVariable: 'article', body: { nodes: [], edges: [] } } });
+FLOWS.resolve_loop_index = screenThenIterating('resolve_loop_index', 'article',
+    { type: 'loop', config: { collection: [], iteratorVariable: 'entry', indexVariable: 'article', body: { nodes: [], edges: [] } } });
+// A `map` that names no item variable binds `item`.
+FLOWS.resolve_map_item = screenThenIterating('resolve_map_item', 'item',
+    { type: 'map', config: { collection: [], flowName: 'resolve_user' } });
+FLOWS.resolve_map_index = screenThenIterating('resolve_map_index', 'article',
+    { type: 'map', config: { collection: [], flowName: 'resolve_user', iteratorVariable: 'entry', indexVariable: 'article' } });
+FLOWS.resolve_loop_other = screenThenIterating('resolve_loop_other', 'article',
+    { type: 'loop', config: { collection: [], iteratorVariable: 'entry', body: { nodes: [], edges: [] } } });
+
 const ACTIONS: any[] = Object.keys(FLOWS).map((name) => ({
     name, label: name, objectName: CASE, type: 'flow', target: name,
     ai: { exposed: true, description: name, ...(name === 'resolve_gated' ? { requiresConfirmation: true } : {}) },
 }));
 /** The same flow behind an action that declares its params, one per way to type the id's param. */
-const declared = (name: string, target: string, param: Record<string, unknown>) => ({
+const declared = (name: string, target: string, param: Record<string, unknown>, paramName = 'article') => ({
     name, label: name, objectName: CASE, type: 'flow', target,
-    params: [{ name: 'article', label: 'Article', ...param }],
+    params: [{ name: paramName, label: 'Article', ...param }],
 });
 ACTIONS.push(
     declared('resolve_system_text', 'resolve_system', { type: 'text' }),
     declared('resolve_user_text', 'resolve_user', { type: 'text' }),
     declared('resolve_exempt', 'resolve_system', { type: 'lookup', reference: ARTICLE, checkAsCaller: false }),
+    ...Object.entries(ITERATING_FIELDS).map(([flow, field]) => declared(`${flow}_text`, flow, { type: 'text' }, field)),
+    declared('resolve_loop_item_exempt', 'resolve_loop_item', { type: 'lookup', reference: ARTICLE, checkAsCaller: false }),
 );
 const CASE_DEF = { name: CASE, fields: {}, actions: ACTIONS };
 const schemaOf = (n: string) => (n === CASE ? CASE_DEF : n === ARTICLE ? { name: ARTICLE, fields: {} } : undefined);
@@ -430,21 +467,22 @@ describe('[#43185] what is particular to one resume door', () => {
     });
 });
 
-describe('[#43185] a start that answers the screen ahead of its pause is read the same, at every door', () => {
-    const STARTS: Array<[string, (h: Rig, flow: string, params: Record<string, unknown>) => Promise<{ status: unknown; code?: unknown }>]> = [
-        ['REST action', async (h, flow, params) => served(await h.restAction(flow, params))],
-        ['MCP run_action', async (h, flow, params) => {
-            let refusal: { status: unknown; code: unknown } | undefined;
-            await h.bridge().runAction(flow, { recordId: CASE_ID, params }).catch((err: any) => { refusal = { status: err?.status, code: err?.code }; });
-            return refusal ?? { status: 200 };
-        }],
-        ['REST action with a declared text param', async (h, flow, params) => served(await h.restAction(`${flow}_text`, params))],
-        ['POST /automation/:name/trigger', async (h, flow, params) => served(await h.trigger(`/${flow}/trigger`, { params }))],
-        ['POST /automation/trigger/:name', async (h, flow, params) => served(await h.trigger(`/trigger/${flow}`, { params }))],
-        ['a trigger with a flat body', async (h, flow, params) => served(await h.trigger(`/${flow}/trigger`, params))],
-        ['a declared flow endpoint', async (h, flow, params) => served(await h.endpoint(flow, params))],
-    ];
+/** Every door that starts a flow by name, each answered in one shape. */
+const STARTS: Array<[string, (h: Rig, flow: string, params: Record<string, unknown>) => Promise<{ status: unknown; code?: unknown }>]> = [
+    ['REST action', async (h, flow, params) => served(await h.restAction(flow, params))],
+    ['MCP run_action', async (h, flow, params) => {
+        let refusal: { status: unknown; code: unknown } | undefined;
+        await h.bridge().runAction(flow, { recordId: CASE_ID, params }).catch((err: any) => { refusal = { status: err?.status, code: err?.code }; });
+        return refusal ?? { status: 200 };
+    }],
+    ['REST action with a declared text param', async (h, flow, params) => served(await h.restAction(`${flow}_text`, params))],
+    ['POST /automation/:name/trigger', async (h, flow, params) => served(await h.trigger(`/${flow}/trigger`, { params }))],
+    ['POST /automation/trigger/:name', async (h, flow, params) => served(await h.trigger(`/trigger/${flow}`, { params }))],
+    ['a trigger with a flat body', async (h, flow, params) => served(await h.trigger(`/${flow}/trigger`, params))],
+    ['a declared flow endpoint', async (h, flow, params) => served(await h.endpoint(flow, params))],
+];
 
+describe('[#43185] a start that answers the screen ahead of its pause is read the same, at every door', () => {
     describe.each(STARTS)('%s', (_door, start) => {
         it.each(['resolve_system', 'resolve_user'])('%s: a hidden record is 404 and starts no run; a readable one starts it', async (flow) => {
             const h = boot();
@@ -516,6 +554,72 @@ describe('[#43185] a start that answers the screen ahead of its pause is read th
         expect(await readsOf({ ...FLOWS.resolve_system, variables: [{ name: 'note', type: 'text', isInput: true }] })).toEqual({});
         const formWithFields = { ...FLOWS.resolve_form, nodes: [{ id: 'form', type: 'screen', config: { objectName: ARTICLE, fields: FLAT.fields } }] };
         expect(await readsOf(formWithFields)).toEqual({});
+    });
+});
+
+/**
+ * A screen's `lookup` field shares its name with the item or index variable of
+ * a `loop` or `map` placed after it. The binding changes the variable once that
+ * node runs; the screen before it is still answered by the start, with the
+ * caller's own value, so that value is read as the caller like any other
+ * screen answer.
+ */
+describe('a screen answer named like a later loop or map variable is read the same, at every door', () => {
+    const SHARED = Object.keys(ITERATING_FIELDS).filter((flow) => flow !== 'resolve_loop_other');
+
+    describe.each(STARTS)('%s', (_door, start) => {
+        it.each(SHARED)('%s: a hidden record is 404 and starts no run; a readable one starts it', async (flow) => {
+            const h = boot();
+            const field = ITERATING_FIELDS[flow]!;
+
+            expect(await start(h, flow, { [field]: HIDDEN })).toMatchObject({ status: 404, code: 'RECORD_NOT_FOUND' });
+            expect(h.automation.execute).not.toHaveBeenCalled();
+            expect(h.articleReads()).toEqual([HIDDEN]);
+
+            expect(await start(h, flow, { [field]: MINE })).toMatchObject({ status: 200 });
+            expect(h.automation.execute).toHaveBeenCalledTimes(1);
+            expect(h.automation.execute.mock.calls[0]![1].params).toMatchObject({ [field]: MINE });
+        });
+
+        it('CONTROL: a flow whose loop binds another name is read as before', async () => {
+            const h = boot();
+
+            expect(await start(h, 'resolve_loop_other', { article: HIDDEN })).toMatchObject({ status: 404, code: 'RECORD_NOT_FOUND' });
+            expect(await start(h, 'resolve_loop_other', { article: MINE })).toMatchObject({ status: 200 });
+            expect(h.automation.execute).toHaveBeenCalledTimes(1);
+        });
+
+        it('CONTROL: a launch that answers none of the screen\'s fields reads no article and starts', async () => {
+            const h = boot();
+
+            expect(await start(h, 'resolve_loop_item', {})).toMatchObject({ status: 200 });
+            expect(h.articleReads()).toEqual([]);
+        });
+    });
+
+    it('a param its author exempted with `checkAsCaller: false` keeps the exemption', async () => {
+        const h = boot();
+
+        expect((await h.restAction('resolve_loop_item_exempt', { article: HIDDEN })).status).toBe(200);
+        expect(h.articleReads()).toEqual([]);
+        expect(h.automation.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('the reading: the screen field is declared; every other read of the rebound name stays undeclared', async () => {
+        const readsOf = async (def: unknown) =>
+            Object.fromEntries(await flowDeclaredRecordReads({ getFlow: async () => def }, 'f'));
+        const screenField = { object: ARTICLE, many: false, screenField: true };
+
+        for (const flow of Object.keys(ITERATING_FIELDS)) {
+            expect(await readsOf(FLOWS[flow])).toEqual({ [ITERATING_FIELDS[flow]!]: [screenField] });
+        }
+        // A `get_record` by the rebound name is not the caller's value once the loop has run: undeclared, as before.
+        const getByRebound = {
+            ...FLOWS.resolve_loop_item,
+            nodes: [...FLOWS.resolve_loop_item.nodes, { id: 'get', type: 'get_record', config: { objectName: ARTICLE, filter: { id: { dialect: 'cel', source: 'article' } } } }],
+        };
+        expect(await readsOf(getByRebound)).toEqual({ article: [screenField] });
+        expect(await readsOf({ ...getByRebound, nodes: getByRebound.nodes.filter((n: any) => n.type !== 'screen') })).toEqual({});
     });
 });
 
