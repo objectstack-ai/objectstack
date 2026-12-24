@@ -736,6 +736,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.pageBlock.kind': '区块',
   'engine.inspector.pageBlock.close': '关闭区块',
   'engine.inspector.pageBlock.type': '类型',
+  'engine.inspector.pageBlock.typeNearMiss': '没有这个名称的区块。你是不是想用“{name}”？',
   'engine.inspector.pageBlock.id': 'ID',
   'engine.inspector.pageBlock.className': '类名',
   'engine.inspector.pageBlock.visibleWhen': '显示条件（CEL）',

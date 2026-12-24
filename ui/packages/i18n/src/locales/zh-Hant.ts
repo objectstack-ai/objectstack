@@ -6212,6 +6212,7 @@ const zhHant = {
       noDataSource: '未解析到資料來源',
       apiRefused: '此元件的 API 資料來源被拒絕',
       apiUnreadable: '無法讀取此元件的 API 資料來源',
+      unavailable: '頁面的這一部分無法顯示。',
     },
     metadataViewer: {
       missingKey: '此檢視缺少 {{key}}。',

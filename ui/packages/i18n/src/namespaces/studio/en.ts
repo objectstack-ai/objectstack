@@ -861,6 +861,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.kind': 'Block',
   'engine.inspector.pageBlock.close': 'Close block',
   'engine.inspector.pageBlock.type': 'Type',
+  'engine.inspector.pageBlock.typeNearMiss': 'No block has this name. Did you mean {name}?',
   'engine.inspector.pageBlock.id': 'ID',
   'engine.inspector.pageBlock.className': 'Class names',
   'engine.inspector.pageBlock.visibleWhen': 'Visible when (CEL)',

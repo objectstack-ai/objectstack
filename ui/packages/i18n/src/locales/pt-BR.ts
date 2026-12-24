@@ -6325,6 +6325,7 @@ const pt = {
       noDataSource: "Nenhuma fonte de dados resolvida",
       apiRefused: "A fonte de dados de API deste componente foi recusada",
       apiUnreadable: "Não foi possível ler a fonte de dados de API deste componente",
+      unavailable: "Esta parte da página não pode ser exibida.",
     },
     metadataViewer: {
       missingKey: "Falta {{key}} nesta visualização.",
