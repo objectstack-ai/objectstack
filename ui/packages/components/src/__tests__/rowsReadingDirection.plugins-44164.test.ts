@@ -30,6 +30,7 @@ describe('the rows of the plugin packages read with the page (objectstack#44164)
     'plugin-grid/src/components/RowContextMenu.tsx',
     'plugin-grid/src/objectGridSummaryPicker.tsx',
     'plugin-list/src/components/TabBar.tsx',
+    'plugin-list/src/phone/PhoneListPanels.tsx',
     'plugin-view/src/ManageViewsDialog.tsx',
     'plugin-view/src/ViewTabBar.tsx',
   ])('%s', (file) => {
@@ -39,11 +40,17 @@ describe('the rows of the plugin packages read with the page (objectstack#44164)
   });
 
   // The board's own geometry stays physical: the lane indent and the card's
-  // coloured edge. Its lane menu is a menu like any other.
-  it('plugin-kanban/src/KanbanImpl.tsx: the lane menu', () => {
+  // coloured edge. Its lane menu is a menu like any other, and the head of a lane
+  // is a line of text.
+  it('plugin-kanban/src/KanbanImpl.tsx: the lane menu and the lane heads', () => {
     const src = read('plugin-kanban/src/KanbanImpl.tsx');
     for (const icon of ['UnfoldHorizontal', 'FoldHorizontal', 'EyeOff']) {
       expect(src, icon).toContain(`<${icon} className="me-2 `);
     }
+    expect(src).toContain('<span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">');
+    expect(src).toContain('countsAreWindowed={countsAreWindowed} className="ms-2" />');
+    expect(src).toContain('px-3 py-2 text-start hover:bg-muted/30');
+    // A text arrow, which the shared rule for arrow icons does not turn.
+    expect(src).toContain('isCollapsed ? "rtl:rotate-180" : "rotate-90")}>▶<');
   });
 });

@@ -31,6 +31,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 export interface LivenessLintFinding {
   where: string;
@@ -620,7 +621,7 @@ function walkStack(stack: AnyRec, warnMapOf: (type: string) => WarnMap): Livenes
 
   const objectWarn = warnMapOf('object');
   const fieldWarn = warnMapOf('field');
-  for (const obj of recordsOf(stack.objects)) {
+  for (const obj of recordsOf(subjectCollection(stack, 'objects'))) {
     // Malformed collection item — same "never throws" contract as the flat
     // TYPE_COLLECTIONS loop and the translation bundle walk below (#11385).
     if (!isRecord(obj)) continue;
@@ -654,7 +655,7 @@ function walkStack(stack: AnyRec, warnMapOf: (type: string) => WarnMap): Livenes
   // vocabulary, not the container; only the file-authored one is lintable.
   const translationWarn = warnMapOf('translation');
   if (translationWarn.size > 0) {
-    const bundles = recordsOf(stack.translations);
+    const bundles = recordsOf(subjectCollection(stack, 'translations'));
     for (let i = 0; i < bundles.length; i++) {
       const bundle = bundles[i];
       if (!isRecord(bundle)) continue;
@@ -671,7 +672,7 @@ function walkStack(stack: AnyRec, warnMapOf: (type: string) => WarnMap): Livenes
   for (const { type, key } of TYPE_COLLECTIONS) {
     const warnMap = warnMapOf(type);
     if (warnMap.size === 0) continue;
-    for (const item of recordsOf(stack[key])) {
+    for (const item of recordsOf(subjectCollection(stack, key))) {
       // Malformed collection item — "never throws" contract (#11385).
       if (!isRecord(item)) continue;
       // view containers bind via `object`, not `name`

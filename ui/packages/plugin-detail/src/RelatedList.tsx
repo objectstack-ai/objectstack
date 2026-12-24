@@ -60,6 +60,7 @@ import {
   collectPredicateFieldRefs,
   columnIdentity,
   columnHeader,
+  compareByOptionOrder,
   compareSortValues,
   declaredNameField,
   deriveTitleField,
@@ -70,6 +71,7 @@ import {
   isPlatformSortableField,
   isUnmaterializedFieldType,
   listViewPredicates,
+  optionRanksOf,
   parentRelationshipFieldDef,
   parseRelatedColumn,
   type FieldContainerLike,
@@ -78,6 +80,7 @@ import {
   declaresQuantityUnit,
   withObjectUnitCode,
   recordDisplayValueAt,
+  singleChoiceOptions,
   resolveNameField,
   composeParentScopeFilter,
   isMultiValueRelationship,
@@ -96,6 +99,7 @@ import {
   type FilterNode,
   withHeaderSortPick,
   bulkDeleteRefusalLines,
+  recordDelete,
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
@@ -1085,6 +1089,7 @@ interface RelationFieldDef {
   type?: unknown;
   reference?: unknown;
   required?: unknown;
+  visibleWhen?: unknown;
   multiple?: unknown;
   hidden?: unknown;
   readonly?: unknown;
@@ -1112,6 +1117,9 @@ function relationFieldEntries(fields: unknown): Array<[string, RelationFieldDef]
  *    here would be a no-op pick, and a row under another parent would move
  *    silently. Moving a child between parents stays on the child's own
  *    form, where the change is visible (seat ruling on L1-a S1, #35725).
+ *    When every saved child must name a parent (`alwaysLinked`), there is no
+ *    unlinked child to list and no picker (objectstack#42846 — an account's
+ *    Projects tab offered an Add that could only open an empty list).
  *    When the relationship lookup is scoped by the child's own fields
  *    (`dependsOn`: a contract's opportunity `dependsOn` the contract's
  *    account), the picker lists only children that lookup could name this
@@ -1157,6 +1165,7 @@ export function derivedAddOf(
   const rel = entries.find(([name]) => name === referenceField)?.[1];
   if (!rel || rel.multiple === true) return undefined;
   if (rel.type === 'lookup') {
+    if (alwaysLinked(rel)) return undefined;
     const scope = parentScopeOf(rel, parentRecord);
     if (!scope) return undefined;
     return { picker: { object: childObject, filter: [{ field: referenceField, operator: 'is_empty' }, ...scope] } };
@@ -1183,6 +1192,21 @@ export function derivedAddOf(
     && !isComputedFieldType(undefined, def.type));
   if (leftToWrite) return undefined;
   return { picker: { object: catalogDef.reference as string }, linkField: catalogField };
+}
+
+/**
+ * Does the metadata say that every saved child names a parent here: is the
+ * relationship field `required` on every record?
+ *
+ * Not when it also has a `visibleWhen`: such a field is required only on the
+ * records that show it (`requiredWhenShown` in the engine), so a record that
+ * hides it is saved without a parent. A `requiredWhen` alone binds some records
+ * only, and leaves the picker too. A row saved before the field became required
+ * may still be empty; it is given its parent on its own form, which asks for
+ * the field.
+ */
+function alwaysLinked(rel: RelationFieldDef): boolean {
+  return rel.required === true && rel.visibleWhen == null;
 }
 
 /**
@@ -3737,8 +3761,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       row,
       keys: levels.map((level) => getSortValue(row[level.field], { labels: lookupLabels[level.field] })),
     }));
+    // objectstack#43735 — a single-choice field sorts in the order of its
+    // options, as the windowed list's server sort does.
+    const ranks = levels.map((level) => optionRanksOf(singleChoiceOptions(objectSchema?.fields?.[level.field])));
     keyed.sort((a, b) => {
       for (let i = 0; i < levels.length; i += 1) {
+        const rank = ranks[i];
+        if (rank) {
+          const placed = compareByOptionOrder(a.keys[i], b.keys[i], rank, levels[i].order === 'asc' ? 'asc' : 'desc');
+          if (placed !== 0) return placed;
+          continue;
+        }
         const cmp = compareSortValues(a.keys[i], b.keys[i]);
         if (cmp !== 0) return levels[i].order === 'asc' ? cmp : -cmp;
       }
@@ -3747,7 +3780,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     return keyed.map((entry) => entry.row);
     // `sortKey` is the content of `sortSpec`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredData, sortKey, windowed, lookupLabels, unmaskedColumnKeysKey]);
+  }, [filteredData, sortKey, windowed, lookupLabels, objectSchema, unmaskedColumnKeysKey]);
 
   // Paginate data. Windowed mode already holds exactly one page; client mode
   // slices the in-memory collection as before.
@@ -4484,7 +4517,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 {t('detail.deleteRowsTitle', { count: bulkDeleteTargets?.length ?? 0 })}
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {t('detail.deleteRowsConfirmation', { count: bulkDeleteTargets?.length ?? 0 })}
+                {/* The object list's rule and its question (`recordDelete` in
+                    `@object-ui/core`): rows that can go to the recycle bin are
+                    not said to be gone for good. */}
+                {recordDelete.entersRecycleBin(api)
+                  ? t('console.objectView.bulkDeleteQuestion', {
+                      count: bulkDeleteTargets?.length ?? 0,
+                      defaultValue: 'Delete {{count}} selected records?',
+                    })
+                  : t('detail.deleteRowsConfirmation', { count: bulkDeleteTargets?.length ?? 0 })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

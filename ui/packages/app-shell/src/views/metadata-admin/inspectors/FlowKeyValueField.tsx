@@ -681,7 +681,7 @@ export function FlowKeyValueField({
         onClick={addRow}
         disabled={disabled}
       >
-        <Plus className="mr-1 h-3.5 w-3.5" />
+        <Plus className="me-1 h-3.5 w-3.5" />
         {addLabel}
       </Button>
       {suggestsKeys && keyOptions && !pickKeys && (

@@ -21,7 +21,8 @@
  *  - objectstack#40333 (ADR-0146 D3 merge question 18; ruling 7867403089,
  *    Q2 A) — a package that serves `admittedTypes` (the organization
  *    customization package, 「组织定制」) is offered only for a type it
- *    admits, and then FIRST; for any other type it is left out, since the
+ *    admits: FIRST for a position or a permission set, in its place by name
+ *    for a view (ADR-0146 merge question 25); for any other type it is left out, since the
  *    server would refuse the save. An ask that names no `type` cannot judge
  *    it and offers it where the list puts it, as before. The package is
  *    offered only once it exists (merge question 19): the ask never creates
@@ -36,6 +37,7 @@
  */
 
 import * as React from 'react';
+import { isOrganizationCustomizationNamedFirst } from '@objectstack/spec/browser-safe';
 import {
   Button,
   Dialog,
@@ -94,14 +96,15 @@ export function packageAdmitsType(entry: Pick<PkgEntry, 'admittedTypes'>, type: 
 /**
  * The packages the ask offers: the server's writable verdict, kernel packages
  * out, by name. With a `type`, a package that serves `admittedTypes` is
- * offered only where it admits the type, and then ahead of the rest
- * (objectstack#40333, ruling 7867403089 Q2 A).
+ * offered only where it admits the type; for a position or a permission set it
+ * then comes ahead of the rest (objectstack#40333, ruling 7867403089 Q2 A;
+ * ADR-0146 merge question 25).
  */
 export function packageAskOptions(entries: readonly PkgEntry[], type?: string): PkgEntry[] {
   const offered = entries
     .filter((p) => p.writable && !p.kernel && (type === undefined || packageAdmitsType(p, type)))
     .sort((a, b) => a.name.localeCompare(b.name));
-  if (type === undefined) return offered;
+  if (!isOrganizationCustomizationNamedFirst(type)) return offered;
   const restricted = (p: PkgEntry) => p.admittedTypes !== undefined;
   return [...offered.filter(restricted), ...offered.filter((p) => !restricted(p))];
 }

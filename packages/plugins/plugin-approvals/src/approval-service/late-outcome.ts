@@ -30,7 +30,7 @@ const RECORD_SCAN_LIMIT = 500;
 type Row = Record<string, any>;
 
 const timeOf = (v: unknown): number => (v == null ? NaN : new Date(v as string).getTime());
-const statusFieldOf = (r: Row) => parseJson<ApprovalNodeConfig>(r.node_config_json, { approvers: [] } as any).approvalStatusField;
+export const statusFieldOf = (r: Row) => parseJson<ApprovalNodeConfig>(r.node_config_json, { approvers: [] } as any).approvalStatusField;
 const ENDED_WITH_NO_DECISION: ReadonlySet<unknown> = new Set(['recalled', 'cancelled']);
 
 /** What the approvals that opened on a request's record since leave to it. */
@@ -48,7 +48,7 @@ export interface LeftToOthers {
 }
 
 /** One approval beside another on the record. */
-interface Beside {
+export interface Beside {
   /** Its requests, oldest first. */
   requests: Row[];
   newest: Row;
@@ -74,7 +74,7 @@ function putBackIsDue(requests: readonly Row[], newest: Row, abandoned: boolean)
 }
 
 /** `partial`: the record has more requests than one read takes, so an approval's first ones may be missing. */
-async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown): Promise<{ others: Beside[]; partial: boolean }> {
+export async function approvalsBeside(host: OverlapHost, request: Row, since?: unknown): Promise<{ others: Beside[]; partial: boolean }> {
   const found = await host.engine.find('sys_approval_request', {
     where: {
       object_name: request.object_name, record_id: request.record_id,

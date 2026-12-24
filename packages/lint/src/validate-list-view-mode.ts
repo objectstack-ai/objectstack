@@ -35,6 +35,7 @@
 // ADR-0047.
 
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 export type ListViewModeSeverity = 'error' | 'warning';
 
@@ -136,13 +137,13 @@ export function validateListViewMode(stack: AnyRec): ListViewModeFinding[] {
   const out: ListViewModeFinding[] = [];
 
   // Object built-in named views (object.zod.ts `listViews`).
-  recordsOf(stack.objects).forEach((obj, i) => {
+  recordsOf(subjectCollection(stack, 'objects')).forEach((obj, i) => {
     const label = typeof obj.name === 'string' ? `object "${obj.name}"` : `objects[${i}]`;
     scanListViews(obj.listViews, label, `objects[${i}]`, out);
   });
 
   // `defineView` aggregates (stack `views`: default `list` + named `listViews`).
-  recordsOf(stack.views).forEach((view, i) => {
+  recordsOf(subjectCollection(stack, 'views')).forEach((view, i) => {
     const named =
       typeof view.objectName === 'string'
         ? view.objectName

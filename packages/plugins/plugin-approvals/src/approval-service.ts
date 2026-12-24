@@ -173,6 +173,8 @@ import {
   actionRedemptionPage,
   type ActionTokenOutcome,
   approveNeedsOutputs,
+  type ConfirmPageApproverName,
+  confirmPageApproverName,
   isDecisionRefusal,
   rejectReasonIssues,
 } from './approval-service/action-page.js';
@@ -239,7 +241,7 @@ import {
 } from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
-import { deploymentKeepsMemberships, holdsNoMembership, peopleOutsideOrganization } from './approval-service/current-members.js';
+import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
@@ -247,6 +249,8 @@ import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
 import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
 import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
+import { NewerApprovalDecidedError, newerApprovalOnRecord } from './approval-service/newer-approval.js';
+import { ApprovalStoppedError, isStopped, settleStoppedApproval, stopBeforeOpening, type StopHost } from './approval-service/stopped-approval.js';
 import {
   restoreFieldsOfOutcome,
   restoreOutcomeNarrowedTo,
@@ -465,6 +469,23 @@ export function slotLabelSourceOf(service: ApprovalService): SlotLabelSource {
     throw new Error('[approvals] no slot label source is registered for this ApprovalService instance');
   }
   return source;
+}
+
+/**
+ * [#42846] Each service's own reader of an action link's approver name, for the
+ * self-hosted mount (`approvals-plugin.ts`, `mountActionPages`), so it names
+ * the approver as {@link ApprovalService.handleActionPage} does. In-package
+ * only, as {@link SLOT_LABELS} is.
+ */
+const CONFIRM_PAGE_APPROVER_NAMES = new WeakMap<ApprovalService, ConfirmPageApproverName>();
+
+/** [#42846] The approver-name reader the self-hosted action pages use for `service`. */
+export function confirmPageApproverNameOf(service: ApprovalService): ConfirmPageApproverName {
+  const read = CONFIRM_PAGE_APPROVER_NAMES.get(service);
+  if (!read) {
+    throw new Error('[approvals] no approver name source is registered for this ApprovalService instance');
+  }
+  return read;
 }
 
 /**
@@ -718,6 +739,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // its `request_id` is in it. There `target.row` names a child row loaded
     // by id: the request it belongs to is the anchor, as `authorizeFileRead`
     // reads it — `findChildRequestId`, shared with that method.
+    CONFIRM_PAGE_APPROVER_NAMES.set(this, (slot) => confirmPageApproverName(this.display, slot));
     SLOT_LABELS.set(this, {
       slotLabels: (slots) => this.display.slotLabels(slots),
     });
@@ -1250,7 +1272,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    in the name of whoever decided it ({@link attributedMirrorContext}).
    *    Beside a newer approval on the record it is written, or not, as
    *    `approval-service/late-outcome.ts` says.
-   *  - **abandoned**: a run ended between two steps ({@link abandonApproval}).
+   *  - **abandoned**: a run ended between two steps ({@link abandonApproval}),
+   *    or a newer approval was decided on the record before the next request
+   *    opened (`approval-service/stopped-approval.ts`).
    *  - **cannot tell**: another process is advancing a run, a run or the
    *    table cannot be read, or, within the age bound, a run has no row, a
    *    run's step log is cut, the approval's runs number more than one
@@ -1342,7 +1366,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       const row: any = Array.isArray(own) ? own[0] : undefined;
       const stamp = stampOf(row);
-      if (!row || stamp === undefined || !row.root_run_id) return 'unstamped';
+      if (!row || stamp === undefined || !row.root_run_id) {
+        if (!isStopped(row) || !isMarked(row)) return 'unstamped';
+        return await settleStoppedApproval(this.stops, row, [row], opts?.ageBoundMs) ? 'abandoned' : 'in_progress';
+      }
 
       const approval: any[] = (await this.engine.find('sys_approval_request', {
         where: { root_run_id: row.root_run_id, object_name: row.object_name, record_id: row.record_id },
@@ -1355,6 +1382,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // Open: a pending request, or a returned one in its revise window (a
       // resubmitted round stays `returned`).
       const latest = approval[approval.length - 1] ?? row;
+      // A newer approval took the record as this one was about to open a
+      // further request: its run is ended, and the record's status is not written.
+      if (isStopped(latest) && approval.some(isMarked)) {
+        return await settleStoppedApproval(this.stops, latest, approval.filter(isMarked), opts?.ageBoundMs) ? 'abandoned' : 'in_progress';
+      }
       if (await hasOpenRequest(this.engine, approval)) {
         // [the seat's reading 7257555103 of ruling A3, point 1] "At each
         // door" is literal: a door that leaves a request open still reads the
@@ -2593,10 +2625,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Write what `change` makes of the note that `request`'s approval was
    * abandoned ({@link ABANDONED_KEY}), on the snapshot as it is stored: the
    * write lands only while the snapshot still reads that, and is made again on
-   * what it reads then. `change` answers `undefined` where the note stands.
+   * what it reads then. `patch` is written with it. `change` answers `undefined` where the note stands.
    * Answers `false` where the snapshot kept changing.
    */
-  private async noteAbandoned(request: any, change: (note: Record<string, unknown> | undefined) => Record<string, unknown> | undefined): Promise<boolean> {
+  private async noteAbandoned(
+    request: any, change: (note: Record<string, unknown> | undefined) => Record<string, unknown> | undefined, patch: Record<string, unknown> = {},
+  ): Promise<boolean> {
     for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
       const rows = await this.engine.find('sys_approval_request', {
         where: { id: request.id }, fields: ['id', 'node_config_json'], limit: 1, context: SYSTEM_CTX,
@@ -2607,7 +2641,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (!note) return true;
       try {
         await this.engine.update('sys_approval_request', {
-          id: request.id, updated_at: this.clock.now().toISOString(), node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: note }),
+          ...patch, id: request.id, updated_at: this.clock.now().toISOString(), node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: note }),
         }, { expect: { node_config_json: stored }, context: SYSTEM_CTX });
         return true;
       } catch (err: any) {
@@ -2615,6 +2649,37 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
     }
     return false;
+  }
+
+  /** What `approval-service/stopped-approval.ts` needs to end an approval that opens no further request. */
+  private get stops(): StopHost {
+    return {
+      engine: this.engine, systemContext: SYSTEM_CTX, logger: this.logger, clock: this.clock,
+      transitions: this.transitions, runs: this.runs, automation: this.automation,
+      note: (request, change, patch) => this.noteAbandoned(request, change, patch),
+      actionRow: (request, action) => this.display.actionRow(request, action as any) as Promise<any>,
+      clearApprovers: (request, now) => this.syncApproverIndex(String(request.id), [], request.organization_id ?? null, now),
+      clearMarks: (requests) => this.clearMarks(requests),
+      putBackValues: async (request) => {
+        const { open } = await this.leftToOtherApprovals(request);
+        // Submitted again and closed since: put back as a recall from its revise window puts it back.
+        const revised = storedHeldReadings(request)?.send_back_reading !== undefined;
+        await this.noticeRefusedRestore(request, await this.restoreUnlessOpen(
+          open, { request: revised ? { ...request, status: 'returned' } : request, movedTest: !revised, actorId: null }, requestAgentChain(request),
+        ));
+      },
+      tell: async (request) => {
+        const admins = await this.holders.organizationAdministrators(request.organization_id ?? null);
+        if ('failure' in admins) {
+          this.logger?.warn?.('[approvals] could not read the organization\'s administrators to tell them that an approval did not go on', {
+            request: request.id, error: admins.failure,
+          });
+        }
+        await this.tellOfLateEnd(
+          request, [request.submitter_id, ...('ids' in admins ? admins.ids : [])], 'approvalStoppedByNewerTitle', 'approvalStoppedByNewerBody',
+        );
+      },
+    };
   }
 
   /**
@@ -3507,6 +3572,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * through the same expansion. Only an organization with no administrator
    * leaves the request on the slate that names no one, for the #3424 override.
    *
+   * A later request of an approval does not open once a newer approval was
+   * decided on the record: it throws {@link ApprovalStoppedError}, and the
+   * step parks its run for the judgement that ends it
+   * (`approval-service/stopped-approval.ts`).
+   *
    * A request that opens tells each concrete approver on its slate, once, on
    * the `approval.requested` topic (see the fan-out at the end of the body).
    */
@@ -3590,6 +3660,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        * carries to the person who submitted.
        */
       locale?: string;
+      /**
+       * [ADR-0090 D10] The context of the segment that reached the step. Read
+       * for its delegation alone: a batch that goes on after this approval was
+       * stopped here is woken bounded as that one.
+       */
+      segment?: unknown;
     },
     context: ExecutionContext,
   ): Promise<ApprovalRequestRow | ApprovalNodeAutoOutcome> {
@@ -3598,7 +3674,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     } catch (err) {
       // [ADR-0162 Execution item 8] A later step of an approval that could not
       // open leaves a note on the approval's latest request.
-      await this.noteLaterStepNotOpened(input, err);
+      // One that a newer approval stopped carries its own note.
+      if (!(err instanceof ApprovalStoppedError)) await this.noteLaterStepNotOpened(input, err);
       throw err;
     }
   }
@@ -3611,6 +3688,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (!input.object) throw new Error('VALIDATION_FAILED: object is required');
     if (!input.recordId) throw new Error('VALIDATION_FAILED: recordId is required');
     if (!input.runId) throw new Error('VALIDATION_FAILED: runId is required');
+
+    // An approval opens no further request once a newer approval was decided on the record.
+    await stopBeforeOpening(this.stops, {
+      object: input.object, recordId: input.recordId, rootRunId: input.rootRun?.runId, runId: input.runId,
+      recordRunId: input.recordRun?.runId, statusField: input.config?.approvalStatusField,
+    }, input.segment);
 
     // One pending request per (object, record).
     const existing = await this.engine.find('sys_approval_request', {
@@ -6032,6 +6115,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw new Error('FORBIDDEN: only the submitter may resubmit');
     }
     await this.assertLatestForRun(raw);
+    await this.assertNoNewerApprovalDecided(raw, context);
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the resubmit edge's
     // resume, read before anything is written. `{}` for a resubmit in person.
@@ -6137,6 +6221,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if ((await supersededIds(this.engine, [raw])).has(String(raw.id))) {
       throw new Error('INVALID_STATE: a newer approval request supersedes this one');
     }
+  }
+
+  /**
+   * A resubmission opens a further request, so it is refused before anything
+   * is written once a newer approval was decided on the record
+   * (`approval-service/newer-approval.ts`). A read that fails is thrown: the
+   * caller tries again.
+   */
+  private async assertNoNewerApprovalDecided(raw: any, context?: ExecutionContext): Promise<void> {
+    const newer = await newerApprovalOnRecord({ engine: this.engine, systemContext: SYSTEM_CTX }, {
+      object: String(raw.object_name), recordId: String(raw.record_id), rootRunId: raw.root_run_id, runId: raw.flow_run_id,
+      statusField: parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [] } as any).approvalStatusField,
+    });
+    if (newer) throw new NewerApprovalDecidedError(raw, context && this.display.readerLabels(context)?.sentence);
   }
 
   // ── Thread interactions (no flow movement) ───────────────────
@@ -6559,6 +6657,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw new Error(`FORBIDDEN: '${approverId}' is not a pending approver on this request`);
     }
     const now = this.clock.now();
+    // Issued only for a slot whose link would be accepted, by the one check the
+    // pages make: a link decides as a person, so the slot has to name one.
+    if (!await linkMayDecideFor(this.linkDirectory, approverId, raw.organization_id, now.getTime())) {
+      throw new Error(`FORBIDDEN: '${approverId}' names nobody who may decide on this request by a link`);
+    }
     const expires = new Date(now.getTime() + (opts?.ttlMs ?? ACTION_TOKEN_TTL_MS)).toISOString();
     const out = { approve: '', reject: '' };
     for (const action of ['approve', 'reject'] as const) {
@@ -6605,17 +6708,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * Is the request a link names still pending, with the link's slot still on
-   * it, and is the person it was sent to a member of its organization?
+   * it, and may the person it was sent to decide on it ({@link linkMayDecideFor}:
+   * a current member of its organization, not banned)?
    *
-   * Membership is asked first of all: a person who is not a member is answered
+   * The person is asked about first of all: one who may not decide is answered
    * as for a request that does not exist, whatever became of the request, and
-   * the answer carries no request, so neither page names anything of it.
+   * the answer carries no request, so neither page names anything of it. The
+   * token is not spent.
    */
   private async linkStanding(token: any): Promise<
     { ok: true; request: ApprovalRequestRow } | Extract<ActionTokenOutcome, { ok: false }>
   > {
     const request = await this.getRequest(token.request_id, SYSTEM_CTX);
-    if (!request || !await this.linkSlotIsAMembers(String(token.approver_id), request.organization_id)) {
+    if (!request || !await linkMayDecideFor(
+      this.linkDirectory, String(token.approver_id), request.organization_id, this.clock.now().getTime(),
+    )) {
       return { ok: false, reason: 'not_pending' };
     }
     if (request.status !== 'pending') return { ok: false, reason: 'not_pending', request };
@@ -6627,28 +6734,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return { ok: true, request };
   }
 
-  /**
-   * Whoever decides on a request is a member of its organization, and a link
-   * decides as the person its slot names ({@link personForTokenSlot}) with no
-   * session whose memberships could be read. So the person is judged here, by
-   * the directory read every slate is built through
-   * ({@link peopleOutsideOrganization}, which also says who is not judged): the
-   * page is not shown and the token is not spent for a person who is not a
-   * member now. A request that names no organization is refused to a person who
-   * is a member of none at all ({@link holdsNoMembership}), as at the session
-   * doors. A slot that names no person is nobody's membership, so it
-   * decides only in a deployment that keeps none. The platform
-   * administrators' slot names the platform's standing, not a member. An
-   * unreadable directory admits nobody: the read's failure is thrown, and the
-   * link stays live.
-   */
-  private async linkSlotIsAMembers(slot: string, organizationId: string | null | undefined): Promise<boolean> {
-    if (isPlatformAdminAddress(slot)) return true;
-    const directory = { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
-    const person = await this.personForTokenSlot(slot);
-    if (person === null) return !await deploymentKeepsMemberships(directory);
-    if (!organizationId) return !await holdsNoMembership(directory, person);
-    return !(await peopleOutsideOrganization(directory, [person], organizationId, 'throw')).has(person);
+  /** What the link checks read with (`approval-service/action-link-slot.ts`). */
+  private get linkDirectory() {
+    return { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
   }
 
   /** GET confirm page: validate WITHOUT consuming — never mutates. */
@@ -6786,7 +6874,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const peek = await this.peekActionToken(token);
       if (!peek.ok) return actionPageResponse(renderResultPage(peek.reason, peek.request, this.notifier.approvalsInboxLink()));
       return actionPageResponse(renderConfirmPage({
-        request: peek.request, action: peek.action, approverId: peek.approverId,
+        request: peek.request, action: peek.action,
+        approverName: await confirmPageApproverNameOf(this)(peek.approverId),
         token, actPath: ACTION_PAGE_PATH,
       }));
     }
@@ -6803,7 +6892,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         comment = comments[comments.length - 1];
       } catch { /* not a form body: no token, told "invalid" below */ }
       const out = await this.redeemActionToken(token, { comment });
-      const page = actionRedemptionPage(out, { token, actPath: ACTION_PAGE_PATH, inboxHref: this.notifier.approvalsInboxLink() });
+      const page = await actionRedemptionPage(out, {
+        token, actPath: ACTION_PAGE_PATH, inboxHref: this.notifier.approvalsInboxLink(),
+        approverName: confirmPageApproverNameOf(this),
+      });
       return actionPageResponse(page.html, page.status);
     }
     return new Response(null, { status: 405, headers: { Allow: 'GET, POST' } });
@@ -6814,42 +6906,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * vouch for on the decision's context — or `null` when no person can be
    * named without guessing.
    *
-   * A token binds the slot `issueActionTokens` minted it for, normally a
-   * concrete one — a user id or an email:
-   *
-   *   - a user id IS the person;
-   *   - an email names the ONE account carrying exactly that email — the same
-   *     proof `resolveActor` takes for a named email, and the recipient
-   *     resolver's own rule for delivering to it. No account, or more than one,
-   *     names nobody;
-   *   - a `type:value` literal names no person.
+   * The reading is the link check's own ({@link personOfLinkSlot}), so the person
+   * a decision records is the person whose membership and ban were asked about.
    *
    * Before this the slot itself went on the context, so an email-bound link
    * recorded the email as the acting user — on the action row and in the
    * status mirror alike (#21411).
    */
   private async personForTokenSlot(slot: string): Promise<string | null> {
-    if (!slot) return null;
-    if (slot.includes('@')) {
-      try {
-        const rows = await this.engine.find('sys_user', {
-          where: { email: slot }, fields: ['id'], limit: 2, context: SYSTEM_CTX,
-        });
-        const list: any[] = Array.isArray(rows) ? rows : [];
-        return list.length === 1 && list[0]?.id ? String(list[0].id) : null;
-      } catch (err) {
-        // Fails closed: an unreadable directory names nobody, and the decision
-        // still takes its slot — it is the token, not the person, that admits
-        // it. Said once here, because the row it leads to reads exactly like a
-        // decision whose decider was never known.
-        this.logger?.warn?.('[approvals] action link: could not resolve the account for an email-bound token — the decision records no person', {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return null;
-      }
+    try {
+      return await personOfLinkSlot(this.linkDirectory, slot);
+    } catch (err) {
+      // The check that admitted the link has already read this directory: a
+      // read that fails only now names nobody, and the decision still takes its
+      // slot. Said once here, because the row it leads to reads exactly like a
+      // decision whose decider was never known.
+      this.logger?.warn?.('[approvals] action link: could not resolve the account for an email-bound token — the decision records no person', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
     }
-    if (slot.includes(':')) return null;
-    return slot;
   }
 
   /**
@@ -7705,6 +7781,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The signal, before the store is asked anything — a request this verb
     // cannot serve is refused without a suspension read.
     const { signal, source } = await this.resolveRecordedContinuation(raw, requestId);
+    if (signal.decision === 'resubmit') await this.assertNoNewerApprovalDecided(raw);
 
     // ── GUARD 2. A pause must exist at all. `hasSuspendedRun` is STRICT — it
     // throws on an unreadable store — and that throw is deliberately not
@@ -7963,6 +8040,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * latest request on the record, its marks are cleared and nothing is
    * written, so that no mark of a deleted record stands for good, holds
    * nothing, and leaves the reconciler nothing to try again or to notify for.
+   * One whose run stands at a step that opened no request is ended with that
+   * run instead (`approval-service/stopped-approval.ts`).
    * The decisions already made stay on their requests. A request already
    * marked abandoned is not stamped again.
    */
@@ -7981,6 +8060,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
     };
     const latest = rows.reduce<any>((best, r) => (best === undefined || at(r) > at(best) ? r : best), undefined);
+    // One that a newer approval stopped still has a run to end.
+    if (isStopped(latest)) {
+      await this.judgeApproval(latest, 'the deletion of its record', undefined, { ageBoundMs: RECONCILER_AGE_BOUND_MS });
+      return;
+    }
     const abandoned = rows.some((r) => parseJson<Record<string, unknown>>(r?.node_config_json, {})[ABANDONED_KEY] !== undefined);
     // One that was recalled is over already: only its put-back was still to be done.
     if (latest && !abandoned && latest.status !== 'recalled') {

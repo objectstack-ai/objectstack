@@ -679,6 +679,7 @@ export {
   type AppAccessSide,
   type UnchangedAdjustmentCell,
 } from './access-adjustment-findings.js';
+export { fieldsBesideApp, type FieldsBesideApp } from './access-adjustment-fields.js';
 
 // ADR-0168 D3.3 — the save side: an edited whole set compared with the app's
 // own gives the row; who holds the set, for the audience floor and the
@@ -809,6 +810,8 @@ export {
 // `sudo()` writes. Set by objectql and runtime, read by plugin-security.
 export {
   APP_AUTOMATION_ELEVATION,
+  APP_AUTOMATION_ELEVATIONS,
+  appAuthoredSystemContext,
   markAppAutomationElevation,
   appAutomationElevationOf,
   carryAppAutomationElevation,
@@ -904,6 +907,10 @@ export {
   externalGrantSpeaks,
   owdForAudience,
 } from './external-owd-floor.js';
+
+// [ADR-0090 D11] An external member and a record without a person owner: which
+// objects the rule covers, and whether a row rule is still missing.
+export { isUnownedBusinessObject, externalNeedsRowRule } from './external-unowned-rows.js';
 
 // The caller-scoped "which of these parent records can the caller read?" probe
 // every parent-derived read gate asks (comments, activity, ledger, attachments,

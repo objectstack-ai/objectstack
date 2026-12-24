@@ -89,7 +89,7 @@ export function QRCodeField({ value, onChange, field, readonly, error, ...props 
               size="sm"
               onClick={() => setShowQR(!showQR)}
             >
-              <QrCode className="w-4 h-4 mr-2" />
+              <QrCode className="w-4 h-4 me-2" />
               {showQR ? 'Hide' : 'Show'} QR
             </Button>
           )}

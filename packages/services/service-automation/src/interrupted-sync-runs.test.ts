@@ -60,8 +60,8 @@ describe('InterruptedSyncRuns', () => {
         const booting = c.server();
         expect(await booting.runs.close()).toBe(1);
         expect(await c.status(left)).toEqual(['failed', 'interrupted']);
-        // Judged again after each life, and still held.
-        await new Promise((r) => setTimeout(r, 1500));
+        // Judged again once the lease's life is over (2 s here), and still held.
+        await new Promise((r) => setTimeout(r, 2600));
         expect(await c.status(running)).toEqual(['running', null]);
         // The boot gave back what it took, so the mapping can be pulled.
         const next = await booting.leases.run({ kind: 'mapping', mapping: 'dead', mappingPackage: 'com.acme' });
