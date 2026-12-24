@@ -450,13 +450,16 @@ export class LocalManifestSource {
      * [#44895] What the next boot would load, for a caller that must not
      * write: {@link list} over the directory that boot ends up with, without
      * {@link adoptLegacyEntries}' copy. While this ledger's directory does not
-     * exist yet, that is the working-directory ledger the boot would adopt.
+     * exist yet, that is the working-directory ledger the boot would adopt; one
+     * that holds no entry is not adopted, and `dir` is then this ledger's own.
      *
      * `files[i]` is the file `entries[i]` was read from, so a caller can name
      * it whatever the entry says about itself.
      */
     listWithoutAdopting(): InstalledManifestListing & { dir: string; files: string[] } {
-        const dir = this.legacyDir && !existsSync(this.dir) && existsSync(this.legacyDir) ? this.legacyDir : this.dir;
+        const from = this.legacyDir;
+        const adopted = from && !existsSync(this.dir) && existsSync(from) && readdirSync(from).some((name) => name.endsWith('.json'));
+        const dir = adopted ? from : this.dir;
         return { dir, ...this.listIn(dir) };
     }
 

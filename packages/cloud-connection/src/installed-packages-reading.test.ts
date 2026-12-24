@@ -112,4 +112,16 @@ describe('registerInstalledPackagesForReading (#44895)', () => {
         expect(existsSync(join(root, 'home'))).toBe(false);
         expect(readdirSync(legacy)).toEqual(['com.acme.earlier.json']);
     });
+
+    it('names its own directory when the one in the working directory holds no entry to adopt', async () => {
+        mkdirSync(join(root, '.objectstack', 'installed-packages'), { recursive: true });
+        vi.stubEnv('OS_HOME', join(root, 'home'));
+        const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root);
+        try {
+            const { ctx } = kernel();
+            expect(await read(ctx, '')).toEqual({ ledger: join(root, 'home', 'installed-packages'), read: [], notRead: [] });
+        } finally {
+            cwd.mockRestore();
+        }
+    });
 });

@@ -18,7 +18,7 @@ import {
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
-import { describeInstalledPackageNotRead } from '../../utils/installed-packages-reading.js';
+import { describeInstalledPackageNotRead, describeInstalledPackagesRead } from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -267,9 +267,7 @@ export default class MigrateRecordDepth extends Command {
 
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
-    if (installed !== null && installed.read.length > 0) {
-      printInfo(`Installed packages read: ${installed.read.map(({ id, version }) => `${id}@${version}`).join(', ')}`);
-    }
+    if (installed !== null) printInfo(describeInstalledPackagesRead(installed));
     reads.notice(false);
     printInfo('Reach before: what the version without these rules reads for the person. Reach after: what these rules read, each post\'s depth in the post\'s unit, a membership within its dates, and nothing from a unit that is switched off for its own people.');
     console.log('');

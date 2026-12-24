@@ -67,3 +67,18 @@ export function describeInstalledPackageNotRead(pkg: InstalledPackageNotRead, le
   };
   return `${who} ${why[pkg.reason]}: ${pkg.message.replace(/\.$/, '')}.`;
 }
+
+/**
+ * Where the installed packages were read from, and which: printed on every run.
+ * The ledger follows `OS_HOME`, and `os start` picks a home of its own when that
+ * is unset, so a run from another environment reads a directory that is not
+ * the deployment's and finds nothing in it.
+ */
+export function describeInstalledPackagesRead({ ledger, read, notRead }: InstalledPackagesReading): string {
+  if (read.length === 0 && notRead.length === 0) {
+    return `Installed packages: none found in ${ledger}. If packages are installed on this deployment, run this again `
+      + 'with the OS_HOME it runs with (`os start` prints it as Home).';
+  }
+  const named = read.map(({ id, version }) => `${id}@${version}`).join(', ');
+  return `Installed packages: ${read.length} read from ${ledger}${named ? ` (${named})` : ''}`;
+}

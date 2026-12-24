@@ -314,6 +314,16 @@ describe('os migrate record-depth, with packages installed on the deployment (#4
 
     expect(await digest(db)).toBe(before);
     expect(files(ledger)).toEqual(ledgerBefore);
+
+    const { printed } = await run(['--database-url', `file:${db}`]);
+    expect(printed).toContain(`Installed packages: 1 read from ${ledger} (com.example.rdc@1.0.0)`);
+  }, CASE_TIMEOUT_MS);
+
+  it('names the directory it read when no package is installed there, and says which OS_HOME to run it with', async () => {
+    const { printed, exitCode } = await run(['--database-url', `file:${db}`]);
+    expect(exitCode).toBe(0);
+    expect(printed).toContain(`Installed packages: none found in ${ledger}. If packages are installed on this deployment, run this again with the OS_HOME it runs with`);
+    expect(existsSync(ledger)).toBe(false);
   }, CASE_TIMEOUT_MS);
 
   it('reads the ledger an earlier release kept in the project, and leaves it where it is', async () => {
@@ -348,6 +358,7 @@ describe('os migrate record-depth, with packages installed on the deployment (#4
     expect(printed).not.toContain("Nobody's reach changes");
     expect(printed).toContain('com.example.torn.json');
     expect(printed).toContain('com.example.rdc@1.0.0');
+    expect(printed).toContain(`Installed packages: 0 read from ${ledger}`);
     expect(printed).toContain('This list is INCOMPLETE: 2 installed package(s)');
   }, CASE_TIMEOUT_MS);
 });
