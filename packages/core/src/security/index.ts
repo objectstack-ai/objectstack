@@ -570,7 +570,14 @@ export {
 } from './anonymous-deny.js';
 
 // ADR-0091 D1/D2 — grant validity windows, the shared resolution-time predicate.
-export { isGrantActive, isGrantExpired, type GrantValidityWindow } from './grant-validity.js';
+export {
+  isGrantActive,
+  isGrantExpired,
+  isUnitMembershipActive,
+  UNIT_MEMBERSHIP_DATE_COLUMNS,
+  type GrantValidityWindow,
+  type UnitMembershipDates,
+} from './grant-validity.js';
 
 // ADR-0131 D2–D4 — the ONE by-name read of the security catalog (positions,
 // permission sets, capabilities) over the engine registry and the metadata
@@ -897,6 +904,10 @@ export {
   externalGrantSpeaks,
   owdForAudience,
 } from './external-owd-floor.js';
+
+// [ADR-0090 D11] An external member and a record without a person owner: which
+// objects the rule covers, and whether a row rule is still missing.
+export { isUnownedBusinessObject, externalNeedsRowRule } from './external-unowned-rows.js';
 
 // The caller-scoped "which of these parent records can the caller read?" probe
 // every parent-derived read gate asks (comments, activity, ledger, attachments,

@@ -50,6 +50,7 @@ import { resolveBulkPerRowHookBudget } from '@objectstack/spec/data';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { coerceBooleanFields } from './validation/record-validator.js';
+import { keepPredicateRow, keepPreImages } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import {
   divergingHookPayloadKeys,
@@ -152,7 +153,7 @@ export function buildPerRowAfterContexts(
 ): HookContext[] {
   const schema = this._registry.getObject(object);
   const options = (batchCtx.input as { options?: unknown } | undefined)?.options;
-  return rows.map((row, index) => ({
+  const contexts = rows.map((row, index) => ({
     ...batchCtx,
     event,
     input: payload
@@ -167,6 +168,9 @@ export function buildPerRowAfterContexts(
       ? coerceBooleanFields(schema as any, { ...row, ...payload } as any)
       : undefined,
   }) as unknown as HookContext);
+  // [#44439] Every row as stored, before the first row's handlers run.
+  contexts.forEach((ctx, index) => keepPredicateRow(ctx, rows[index], schema, payload));
+  return contexts;
 }
 
 /**
@@ -277,6 +281,9 @@ export async function dispatchPerRowBeforeHooks(
       : undefined;
   if (hookWrites) (batchCtx.input as { data?: unknown }).data = hookWrites.payload;
   const perRowHookWrittenKeys: ReadonlySet<string>[] = [];
+  // [#44439] Every row's pre-image, before the first row's handlers run.
+  const previousRows = rows.map((row) => coerceBooleanFields(schema as any, row as any));
+  keepPreImages(rows, previousRows);
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
     const rowId = (row as { id?: unknown }).id;
@@ -295,7 +302,7 @@ export async function dispatchPerRowBeforeHooks(
       input: carriesPayload
         ? { id: rowId, data: (batchCtx.input as { data?: unknown }).data, options }
         : { id: rowId, options },
-      previous: coerceBooleanFields(schema as any, row as any),
+      previous: previousRows[index],
       // D2: no post-state in the before phase.
       result: undefined,
     } as unknown as HookContext;

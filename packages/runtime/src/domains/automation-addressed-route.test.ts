@@ -68,7 +68,11 @@ function dispatcherWith(h: Holdings, flowNames: string[] = ['send_digest', 'ping
         getFlowRuntimeStates: vi.fn(() => []),
         getRun: vi.fn(async (runId: string) => ({ id: runId, flowName: 'trigger' })),
     };
-    const ql = { registry: registryWith(h) };
+    // The caller `auth` signs in is a member of an organization, as who starts a flow by name is.
+    const find = async (object: string, query: any) => (object === 'sys_member' && query?.where?.user_id
+        ? [{ id: 'm_1', user_id: query.where.user_id, organization_id: 'org_1', role: 'member' }]
+        : []);
+    const ql = { registry: registryWith(h), find };
     // `auth` signs in the caller `dispatch()` resolves for itself (the catch-all
     // seam below); `handleAutomation` is handed its execution context directly.
     const auth = { api: { getSession: async () => ({ user: { id: 'u1' } }) } };

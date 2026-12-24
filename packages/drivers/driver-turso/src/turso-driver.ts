@@ -2014,7 +2014,8 @@ export class TursoDriver extends SqlDriver {
       // SqlDriver's `true` promised that lock to a caller that reads the bit
       // first, as its TSDoc in `data/driver.zod.ts` asks. Local and
       // embedded-replica modes run SqlDriver's own `find()` and inherit `true`.
-      ...(this.transportMode === 'remote' ? { lockRows: false } : {}),
+      // `incrementById()` is refused there (501), so its bit is off with it.
+      ...(this.transportMode === 'remote' ? { lockRows: false, atomicIncrement: false } : {}),
 
       // [ADR-0155 D4] `fixedReadLeaves` is inherited in every mode: local and
       // embedded-replica modes run SqlDriver's compile, and remote mode's

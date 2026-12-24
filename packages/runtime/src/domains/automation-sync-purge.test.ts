@@ -143,6 +143,16 @@ describe('POST /automation/_sync-purge', () => {
         expect(JSON.stringify(response?.body)).toContain('send `withoutPackage: true`');
     });
 
+    it('hands the references that hold the rows to the client, with the reason', async () => {
+        const references = [{ object: 'invoice', field: 'customer', recordId: 'inv_1', externalId: 'C-7' }];
+        const refusal = Object.assign(new Error('Rows are still referenced'), {
+            name: 'SyncPurgeError', code: 'DELETE_RESTRICTED', status: 409, reason: 'rows_referenced', details: { references },
+        });
+        const { response } = await makeDispatcher({ throws: refusal }).dispatcher.handleAutomation(PATH, 'POST', BODY, caller());
+        expect(response?.status).toBe(409);
+        expect(response?.body).toMatchObject({ error: { code: 'DELETE_RESTRICTED', details: { reason: 'rows_referenced', references } } });
+    });
+
     it('answers the service\'s refusal, and records nothing', async () => {
         const refusal = Object.assign(new Error('Rows are still referenced'), { code: 'DELETE_RESTRICTED', status: 409 });
         const { dispatcher, recordSyncPurge } = makeDispatcher({ throws: refusal });

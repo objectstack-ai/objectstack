@@ -68,19 +68,27 @@ function incrementNotImplementedError(): Error {
   return Object.assign(err, { code: StandardErrorCode.enum.NOT_IMPLEMENTED, status: 501 });
 }
 
-/** By knex client, the tables read and found to hold no 4-byte float. One that holds some is read again, so converting it is enough. */
-const tablesWithoutSingleFloats = new WeakMap<object, Set<string>>();
+/**
+ * By knex client, the columns read and found to be no 4-byte float. One that is
+ * a 4-byte float is read again on each call, so converting it is enough. A
+ * column changed INTO one by hand is not seen until a restart.
+ */
+const columnsReadAsOther = new WeakMap<object, Set<string>>();
 
 /** Every column of a table, and whether it is a 4-byte float. `to_regclass` finds the table as the statement does. */
 const SINGLE_FLOATS = {
-  pg: `SELECT a.attname::text AS name, COALESCE(NULLIF(t.typbasetype, 0), t.oid) = 'real'::regtype AS single
-         FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
-        WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped`,
+  pg: `WITH RECURSIVE col AS (
+         SELECT a.attname::text AS name, a.atttypid AS type FROM pg_catalog.pg_attribute a
+          WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped
+         UNION ALL
+         SELECT col.name, t.typbasetype FROM col JOIN pg_catalog.pg_type t ON t.oid = col.type WHERE t.typtype = 'd'
+       )
+       SELECT name, bool_or(type = 'real'::regtype) AS single FROM col GROUP BY name`,
   mysql: `SELECT COLUMN_NAME AS name, DATA_TYPE = 'float' AS single FROM information_schema.COLUMNS
            WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?`,
 };
 
-/** Refuse (NOT_IMPLEMENTED / 501) a column that is a 4-byte float, by its type in the database. Read once per table. */
+/** Refuse (NOT_IMPLEMENTED / 501) a column that is a 4-byte float, by its type in the database. Read once per column. */
 async function refuseSingleFloats(
   dialect: 'pg' | 'mysql',
   knex: Knex,
@@ -93,17 +101,22 @@ async function refuseSingleFloats(
   // A remote name may spell its schema (`sales.orders`), which knex splits in the statement.
   const path = [...(_single.schema ? [_single.schema] : []), ..._single.table.split('.')];
   const key = JSON.stringify(path);
-  const clean = tablesWithoutSingleFloats.get(knex.client) ?? new Set<string>();
-  tablesWithoutSingleFloats.set(knex.client, clean);
-  if (clean.has(key)) return;
+  const keyOf = (column: string): string => `${key}.${column.toLowerCase()}`;
+  const others = columnsReadAsOther.get(knex.client) ?? new Set<string>();
+  columnsReadAsOther.set(knex.client, others);
+  if (columns.every((column) => others.has(keyOf(column)))) return;
   const bindings = dialect === 'pg'
     ? [path.map((part) => `"${part.replace(/"/g, '""')}"`).join('.')]
     : [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!];
   // On the caller's own connection inside its transaction: a second one could wait on a pool the transaction holds.
   const answer = await ((options?.transaction ?? knex) as Pick<Knex, 'raw'>).raw(SINGLE_FLOATS[dialect], bindings as Knex.RawBinding[]);
   const rows = (dialect === 'pg' ? answer.rows : answer[0]) as Array<{ name: string; single: unknown }>;
-  const singles = rows.filter((row) => row.single).map((row) => row.name.toLowerCase());
-  if (rows.length > 0 && singles.length === 0) clean.add(key);
+  // `Number`: MySQL answers 1 and 0, and as text under the client's `bigNumberStrings`; PostgreSQL true and false.
+  const singles = rows.filter((row) => Number(row.single) === 1).map((row) => row.name.toLowerCase());
+  for (const { name } of rows) if (!singles.includes(name.toLowerCase())) others.add(keyOf(name));
+  // A table or column the catalog does not name is let through and not remembered: the statement
+  // then fails by itself with the database's own words. The exception is a host whose
+  // `wrapIdentifier` renames: its statement finds a table this read does not.
   const refused = columns.filter((column) => singles.includes(column.toLowerCase()));
   if (refused.length === 0) return;
   const err = new Error(
