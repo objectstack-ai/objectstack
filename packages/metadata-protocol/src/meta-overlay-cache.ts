@@ -167,6 +167,17 @@
  * declining again rather than serving something aliased.
  */
 
+/**
+ * ## [#44842] One read in flight answers every caller of its key
+ *
+ * The cache keeps finished reads only, so callers that asked for the same rows
+ * at the same time each sent the same statement. {@link shareOverlayRead} lets
+ * them wait for the first one's. It keeps this module's rules: a read is shared
+ * under the generation it started at, so a caller that arrives after a write
+ * settled starts its own; the rows are cloned for each waiter; nothing is
+ * shared where nothing is cached.
+ */
+
 /** The identity of one cached overlay read. */
 export interface MetaOverlayCacheKey {
   /** Canonical metadata type — already folded by `canonicalizeMetaRequestType`. */
@@ -603,4 +614,74 @@ export function writeMetaOverlayCache(
     bucket.epoch = epoch;
   }
   bucket.entries.set(cacheKeyOf(key), { records: snapshot, epoch, expiresAt: now + ttlMs });
+}
+
+/** A store read in flight, and the callers waiting for it. */
+interface SharedOverlayRead {
+  /** Settles as the read does. */
+  done: Promise<unknown[]>;
+  /** How many callers beside the first wait for it. */
+  waiters: number;
+  /** The rows as read, cloned before the first caller sees them; taken only when somebody waits. */
+  copy: unknown[] | undefined;
+}
+
+/** Per engine: the reads in flight, by generation and key. */
+const sharedOverlayReads = new WeakMap<object, Map<string, SharedOverlayRead>>();
+
+/**
+ * Is this call inside a transaction of `engine`? Read structurally, as
+ * `legacyOrganizationRowsRead` reads the same store.
+ */
+function insideTransaction(engine: object): boolean {
+  const store = (engine as { txStore?: { getStore?: () => { transaction?: unknown } | undefined } }).txStore;
+  return typeof store?.getStore === 'function' && store.getStore()?.transaction != null;
+}
+
+/**
+ * [#44842] Run `read`, or wait for the same read when one is in flight.
+ *
+ * `epoch` is the caller's own generation reading, taken before this call. It is
+ * part of the key: a write that settles moves the generation, so a caller that
+ * arrives after it never waits for a read that started before it. The read is
+ * dropped the moment it settles, on an error too, and its error reaches every
+ * waiter. Each waiter is handed its own clone; rows that do not clone are read
+ * again.
+ *
+ * `undefined` for `epoch` (the cache is off, or this engine cannot license it)
+ * shares nothing. Neither does a call inside a transaction: its read sees rows
+ * no other caller may, and where the store has one connection a read outside
+ * waits for that transaction to end, so waiting for it would never return.
+ */
+export async function shareOverlayRead<R>(
+  engine: unknown,
+  key: MetaOverlayCacheKey | Readonly<Record<string, unknown>>,
+  epoch: number | undefined,
+  read: () => Promise<R[]>,
+): Promise<R[]> {
+  if (epoch === undefined || !engine || typeof engine !== 'object' || insideTransaction(engine)) return read();
+  let reads = sharedOverlayReads.get(engine);
+  if (reads === undefined) sharedOverlayReads.set(engine, reads = new Map());
+  const inFlight = reads;
+  const id = JSON.stringify([epoch, key]);
+  const running = inFlight.get(id);
+  if (running !== undefined) {
+    running.waiters += 1;
+    await running.done;
+    return ((running.copy && cloneRecords(running.copy)) as R[] | undefined) ?? read();
+  }
+  const run = async (shared: SharedOverlayRead): Promise<R[]> => {
+    try {
+      const rows = await read();
+      if (shared.waiters > 0) shared.copy = cloneRecords(rows);
+      return rows;
+    } finally {
+      inFlight.delete(id);
+    }
+  };
+  const shared = { waiters: 0, copy: undefined } as unknown as SharedOverlayRead;
+  inFlight.set(id, shared);
+  const done = run(shared);
+  shared.done = done;
+  return done;
 }

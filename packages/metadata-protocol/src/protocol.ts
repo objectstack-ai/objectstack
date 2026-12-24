@@ -328,7 +328,7 @@ import {
     type ArtifactOwnerKey, artifactLockLayerAt, lookupArtifactItem, shippedArtifactsOf, shippingPackagesOf,
 } from './protocol-artifact-lookup.js';
 // [#25467 cut 16] The stored-overlay row reads: a type's active rows, their parsed entries, the names with a row of their own, and one item's rows.
-import { namesWithOwnStoredRow, readActiveOverlayRows, readItemActiveRows, storedOverlayEntries } from './protocol-stored-overlay-reads.js';
+import { namesWithOwnStoredRow, primeItemActiveRows, readActiveOverlayRows, readItemActiveRows, storedOverlayEntries } from './protocol-stored-overlay-reads.js';
 // [#25467 cut 17] The object-owner verdicts: which contributor kind a stored object row registers as. (Handing an adopted object's name to its rebound row retired with the adopt-orphans door, #38150.)
 import { classifyObjectContribution } from './protocol-object-owner.js';
 // [#25467 cut 18] The flow save's retired-spelling replay verdict (#23903 ruling B′): does a save newly introduce a retired spelling no stored row carries.
@@ -4045,6 +4045,23 @@ export class ObjectStackProtocolImplementation implements
             findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
         };
         return readItemActiveRows.call(host, type, name, cached);
+    }
+
+    /**
+     * [#44842] Read the stored rows of many items with ONE statement, before
+     * {@link getMetaItem} is asked for each of them: the app bundle reads every
+     * object, view, page and dashboard of an app at once. It fills the cache
+     * {@link readItemActiveRows} reads and answers nothing itself, so each item
+     * is served exactly as without it. Never throws: where it cannot help, each
+     * item reads for itself. `type` is the canonical (singular) spelling.
+     */
+    async primeItemRows(request: { items: ReadonlyArray<{ type: string; name: string }> }): Promise<void> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof primeItemActiveRows> = {
+            get engine() { return readEngine(); },
+            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
+        };
+        return primeItemActiveRows.call(host, request);
     }
 
     /**
