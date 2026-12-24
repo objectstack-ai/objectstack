@@ -233,6 +233,30 @@ const hotcrmCheckout = () => {
   return root;
 };
 
+/** The short HotCRM films, one storyboard for each language they are recorded in. */
+const shorts = (lang, storyboard) => ({
+  lang,
+  storyboard,
+  icon: null, // the ObjectOS mark, beside this script
+  playwright: 'package.json',
+  checkout: hotcrmCheckout,
+  /** Several films from one set of screens: they share the music and the colours, and each has its own scenes. */
+  stories: ({ films, bpm, theme, music }) => Object.entries(films).map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `short-${id}-${lang}` })),
+  voice: (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`),
+  preflight(storyboard) {
+    if (!opt('--voice')) throw new Refusal(2, 'the short films take their voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
+    for (const story of this.stories(storyboard)) for (const i of story.scenes.keys()) if (!existsSync(this.voice(story, i))) throw new Refusal(2, `no recording at ${this.voice(story, i)}`);
+    if (lang !== 'zh') return;
+    // The screens are drawn with this machine's fonts, unlike the titles.
+    const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
+    if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
+  },
+  async record({ root, storyboard, ...run }) {
+    const base = await bootHotcrm(root, lang === 'en' ? undefined : storyboard.languages[lang].browserLocale);
+    return captureShorts({ ...run, base, storyboard });
+  },
+});
+
 const FILMS = {
   hotcrm: {
     lang: 'en',
@@ -265,27 +289,8 @@ const FILMS = {
       return capturePlatform({ ...run, base, repo: root, storyboard, bootLog: bootLog(), command: `pnpm ${argv.join(' ')}` });
     },
   },
-  shorts: {
-    lang: 'zh',
-    storyboard: 'shorts.json',
-    icon: null, // the ObjectOS mark, beside this script
-    playwright: 'package.json',
-    checkout: hotcrmCheckout,
-    /** Four films from one set of screens: they share the music and the colours, and each has its own scenes. */
-    stories: ({ films, bpm, theme, music }) => Object.entries(films).map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `short-${id}-zh` })),
-    voice: (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`),
-    preflight(storyboard) {
-      if (!opt('--voice')) throw new Refusal(2, 'the short films take their voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
-      for (const story of this.stories(storyboard)) for (const i of story.scenes.keys()) if (!existsSync(this.voice(story, i))) throw new Refusal(2, `no recording at ${this.voice(story, i)}`);
-      // The screens are drawn with this machine's fonts, unlike the titles.
-      const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
-      if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
-    },
-    async record({ root, storyboard, ...run }) {
-      const base = await bootHotcrm(root, storyboard.languages.zh.browserLocale);
-      return captureShorts({ ...run, base, storyboard });
-    },
-  },
+  shorts: shorts('zh', 'shorts.json'),
+  'shorts-en': shorts('en', 'shorts-en.json'),
 };
 
 // ── the film ─────────────────────────────────────────────────────────────────
