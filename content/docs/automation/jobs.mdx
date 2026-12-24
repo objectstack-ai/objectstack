@@ -284,6 +284,23 @@ export const OrdersPullJob = defineJob({
   package whose enabled job's `pull` fails that check, with `422 VALIDATION_ERROR`
   naming the job and the reason. A package an earlier version installed still
   loads after a restart; such a job of it is not scheduled, and a warning names it.
+- **The mapping is checked when you build and when you save it.** `defineStack`
+  and every metadata write that makes a mapping active (a save, a publish, a
+  rollback, a move into a package) refuse the same mapping in the same words, the
+  write with `422 INVALID_METADATA`: a target that is not `managedBy: 'synced'` or
+  that has an `external` binding, an `upsertKey` field that neither a
+  `fieldMapping` entry nor the pull itself writes, one query parameter for both
+  the watermark and the page, a source that is the target, and a federated source
+  with no key or no field to read it in windows on. An `id` of type `number`
+  and an integer watermark field declare `scale: 0` and a `precision` of 15 or
+  fewer: the build refuses a source that does not, and a write saves the mapping
+  with an advisory, since a run copies it until a value does not read back exactly. What a write cannot see yet,
+  such as a target object nobody has published, comes back on the `200` as an
+  advisory too. A mapping stored before a rule stays as it is until its next save,
+  and saving the job that pulls it says what is wrong with it.
+- **A customized packaged mapping does not change the package's pull.** A job of a
+  package pulls through the mapping its package ships. To pull differently, save a
+  mapping under its own name and a job that pulls it.
 - **It names its organization in a multi-organization deployment.** Under the
   `isolated` tenancy posture a pull job must declare `organization`:
   the boot, and an install of its package, are refused otherwise, and so is a pull
@@ -414,7 +431,11 @@ export const OrdersPullJob = defineJob({
   a key of several fields, a JSON array of their values in the order `upsertKey`
   lists them, such as `["10","A-1"]`), `_sync_pulled_at` (when it was written)
   and `_sync_run_id` (the pull's `sys_sync_run` row; not written when no run
-  record is kept). `_sync_deleted_at` is the delete mark (above). Nothing else writes these columns: a write that
+  record is kept). `_sync_deleted_at` is the delete mark (above). An `upsertKey`
+  that also names `_sync_source` or `_sync_source_package` matches rows, but
+  leaves `_sync_external_id` empty and marks no deletion: write
+  `deletePolicy: 'ignore'` on such a mapping (saving it says so).
+  Nothing else writes these columns: a write that
   names a `_sync_` column is refused with `400
   ERR_SYNC_PROVENANCE_WRITE_REFUSED`, a system-context one included, and so is
   a write whose `beforeInsert` or `beforeUpdate` hook assigns, changes or
@@ -423,7 +444,9 @@ export const OrdersPullJob = defineJob({
   object's definition cannot be read (the refusal says whether the object is not
   registered or the metadata read failed). A target that is not declared
   `managedBy: 'synced'` is refused too (`400`, `mapping_target_refused`), whichever
-  source the mapping has, before anything is read. A `synced`
+  source the mapping has, before anything is read. So is an object with an
+  `external` binding: a pull copies into the platform, never into another
+  system's database. A `synced`
   target that declares `systemFields: false` has none of these columns, and its
   rows are written without them.
   - **`_sync_source` and `_sync_source_package` go together**: the first is the
@@ -564,8 +587,8 @@ export const OrdersPullJob = defineJob({
     read position stored yet). A field no record carries is gone; a field left out
     of some records is ordinary data, and so is one sent as `null`. This is known
     only after the last page, so pages are held in memory until every mapped field
-    has been seen, usually on the first one. At most 10,000 records are held. Past
-    them the run logs one warning naming the field and reads on without keeping the
+    has been seen, usually on the first one. At most 10,000 records are held (a
+    first page larger than that is held whole). Past them the run logs one warning naming the field and reads on without keeping the
     pages. If a later record carries the field, the run reads the source a second
     time from its start and writes it then. A source that leaves out empty fields
     can cause that second read: have it send `null`. The field that fills `upsertKey` is not checked

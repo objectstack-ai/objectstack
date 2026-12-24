@@ -1023,6 +1023,18 @@ export {
 } from './validate-mapping-target-fields.js';
 export type { MappingTargetFieldFinding } from './validate-mapping-target-fields.js';
 
+// [#32062] A mapping that names a source, judged at save as `defineStack` judges
+// it at build: one function of the spec behind both.
+export {
+  validateSourcedMapping,
+  SOURCED_MAPPING_REFUSED,
+  SOURCED_MAPPING_NOT_EXACT,
+  SOURCED_MAPPING_RUN_REFUSED,
+  SOURCED_MAPPING_DELETIONS_UNMARKED,
+  SOURCED_MAPPING_OVERRIDE_NOT_PULLED,
+} from './validate-sourced-mapping.js';
+export type { SourcedMappingFindingReport } from './validate-sourced-mapping.js';
+
 // A mapping's `connectorSource.connector` must name a declared `connectors[]`
 // entry whose provider a pull reads through (rest or openapi).
 export {

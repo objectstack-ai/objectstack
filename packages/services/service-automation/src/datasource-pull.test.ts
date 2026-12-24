@@ -264,6 +264,8 @@ describe('[ADR-0153 D1] a datasourceSource pull, end to end (built-in read path)
 describe('[ADR-0153 D1, D3, D4] the binding is judged again before the first read', () => {
     const cases: Array<[string, { source?: Rec; target?: Rec; mapping?: Rec }, string, number, string]> = [
         ['a target that is not managedBy synced', { target: { ...TARGET, managedBy: undefined } }, 'VALIDATION_ERROR', 400, 'mapping_target_refused'],
+        // [#32062, ruling 7989063972] A stored mapping older than the build's and the door's refusal.
+        ['a target in another system\'s database', { target: { ...TARGET, external: { remoteName: 'copies' } } }, 'VALIDATION_ERROR', 400, 'mapping_target_refused'],
         ['a source with no external binding', { source: { ...SOURCE, external: undefined } }, 'VALIDATION_ERROR', 400, 'source_binding_invalid'],
         ['a columnMap that maps nothing onto id', {
             source: { ...SOURCE, external: { ...SOURCE.external, columnMap: { UPDATED_AT: 'updated_at', AMOUNT: 'amount' } } },
