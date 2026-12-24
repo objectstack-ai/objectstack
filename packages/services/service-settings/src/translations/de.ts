@@ -529,7 +529,7 @@ export const de: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Nutzt den /compat-Endpunkt, daher wird das Modell als provider/model geschrieben (z. B. openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). Hinweis: alibaba/qwen* wird von Cloudflare /compat NICHT unterstützt — für Qwen den Anbieter DashScope verwenden.',
+          description: 'Nutzt den /compat-Endpunkt, daher wird das Modell als provider/model geschrieben (z. B. openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Hinweis: alibaba/qwen* wird von Cloudflare /compat NICHT unterstützt — für Qwen den Anbieter DashScope verwenden.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',

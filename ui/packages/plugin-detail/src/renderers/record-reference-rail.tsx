@@ -66,13 +66,15 @@
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useRecordContext, useSafeFieldLabel, subscribeDataChanges, dataChangeMatches } from '@object-ui/react';
-import { cn, Card, CardHeader, CardTitle, CardContent, Badge, Skeleton, RelatedCountStore } from '@object-ui/components';
+import { cn, Card, CardHeader, CardTitle, CardContent, Badge, Skeleton, RelatedCountStore, WithheldFieldsNotice } from '@object-ui/components';
 import {
   composeParentScopeFilter,
   declaredNameField,
   isMultiValueRelationship,
   recordDisplayValueAt,
   servedObjectPluralLabel,
+  readWithheldFieldNames,
+  refersToWithheldField,
   type FieldContainerLike,
 } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -370,6 +372,11 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
   // Empty until a schema proves otherwise: the seam then compiles equality,
   // which is byte for byte the wire this rail has always sent.
   const [entryFields, setEntryFields] = React.useState<Record<string, FieldContainerLike>>({});
+  // objectstack#44330 — the names a DISABLED package withholds from each child
+  // object, keyed by object name, from the same schema read below. An entry
+  // whose relationship field is withheld shows the notice sentence instead of
+  // reading rows (the read would 400 on the withheld parent-scope field).
+  const [entryWithheld, setEntryWithheld] = React.useState<Record<string, readonly string[]>>({});
   // The CHILD objects' declared name fields (ADR-0079 `nameField`), keyed by
   // object name, from the same schema read — what names each related row
   // (objectui#12110 item 3). Absent for an object that declares none, and for
@@ -590,12 +597,16 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
       const fieldsFor = new Map<string, FieldContainerLike>();
       const nameFieldFor = new Map<string, string>();
       const objectNamesFor = new Map<string, { label?: unknown; pluralLabel?: unknown }>();
+      const withheldFor = new Map<string, ReadonlySet<string>>();
       if (typeof dataSource.getObjectSchema === 'function') {
         await Promise.all(
           Array.from(new Set(entries.map((e) => e.objectName))).map(async (name) => {
             try {
               const schema = await dataSource.getObjectSchema(name);
               fieldsFor.set(name, schema?.fields);
+              // objectstack#44330 — the names this child object withholds while
+              // a package that adds them is off.
+              withheldFor.set(name, readWithheldFieldNames(schema));
               // The same read names the rows (objectui#12110 item 3): the
               // schema's declared name field, which this rail used to drop
               // with everything else but `fields`.
@@ -613,6 +624,21 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
       setEntryFields(Object.fromEntries(fieldsFor));
       setEntryNameFields(Object.fromEntries(nameFieldFor));
       setEntryObjectNames(Object.fromEntries(objectNamesFor));
+      setEntryWithheld(Object.fromEntries(Array.from(withheldFor, ([k, v]) => [k, [...v]])));
+      // objectstack#44330 — an entry whose relationship field is withheld has
+      // no rows to read: clear its skeleton so its card can show the sentence,
+      // and keep it out of the fetch pool so the read never 400s on it.
+      const entryWithheldHere = (entry: ReferenceRailEntry) =>
+        refersToWithheldField(entry.relationshipField, withheldFor.get(entry.objectName) ?? new Set<string>());
+      if (entries.some(entryWithheldHere)) {
+        setStates((prev) => {
+          const next = { ...prev };
+          for (const entry of entries) {
+            if (entryWithheldHere(entry)) next[entry.objectName] = { loading: false, total: 0, items: [] };
+          }
+          return next;
+        });
+      }
       for (const entry of entries) {
         if (!isMultiValueRelationship(fieldsFor.get(entry.objectName), entry.relationshipField)) {
           continue;
@@ -632,7 +658,9 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
       // Concurrency-capped pool: drain the entries a few at a time instead of
       // firing all N at once, so the rail never floods the backend in a burst.
       const MAX_CONCURRENCY = 3;
-      const queue = [...entries];
+      // objectstack#44330 — a withheld-relationship entry is not read; its card
+      // shows the notice sentence instead.
+      const queue = entries.filter((e) => !entryWithheldHere(e));
       const runWorker = async () => {
         while (mountedRef.current) {
           const entry = queue.shift();
@@ -670,6 +698,12 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
       humanize(entry.objectName),
     );
 
+  // objectstack#44330 — an entry whose relationship field is withheld by a
+  // disabled package. Its card shows the notice sentence, so it is never folded
+  // away as "empty" below.
+  const isEntryWithheld = (e: ReferenceRailEntry): boolean =>
+    refersToWithheldField(e.relationshipField, new Set(entryWithheld[e.objectName] ?? []));
+
   // Stable partition: an entry is "empty" only once it has finished loading
   // with total === 0. While loading or on error, we render it so users
   // don't see flicker / disappearing cards.
@@ -677,7 +711,7 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
     entries
       .filter((e) => {
         const s = states[e.objectName];
-        return hideEmpty && s && !s.loading && !s.error && s.total === 0;
+        return hideEmpty && !isEntryWithheld(e) && s && !s.loading && !s.error && s.total === 0;
       })
       .map((e) => e.objectName),
   );
@@ -702,7 +736,10 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
         // `false` until a schema PROVES otherwise — a single-value entry and
         // an entry whose schema never resolved both keep today's link, href
         // byte for byte.
-        const suppressViewAll = isMultiValueRelationship(
+        // objectstack#44330 — the relationship this card is built around is
+        // withheld: no rows, no count, no "View All", just the sentence.
+        const entryWithheldHere = isEntryWithheld(entry);
+        const suppressViewAll = entryWithheldHere || isMultiValueRelationship(
           entryFields[key],
           entry.relationshipField,
         );
@@ -715,7 +752,7 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
                 {title}
               </CardTitle>
               <div className="flex items-center gap-2 shrink-0">
-                {!state.loading && (
+                {!state.loading && !entryWithheldHere && (
                   <Badge variant="secondary" className="tabular-nums">
                     {state.total}
                   </Badge>
@@ -732,7 +769,9 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
               </div>
             </CardHeader>
             <CardContent className="p-0">
-              {state.loading ? (
+              {entryWithheldHere ? (
+                <WithheldFieldsNotice fields={[entry.relationshipField.split('.')[0]]} />
+              ) : state.loading ? (
                 <div className="space-y-1.5 p-3">
                   <Skeleton className="h-3.5 w-4/5" />
                   <Skeleton className="h-3.5 w-3/5" />
