@@ -453,7 +453,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objects[] fields, fieldGroups, relatedLists, lifecycle',
     stack: { objects: [{ name: 'site_thing', fields: { title: { type: 'text' } } }] },
-    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'private-object-unit-owned-refused'],
+    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
   },
   {
     site: 'objects[].validations',
@@ -541,7 +541,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     ],
   },
   { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused'] },
-  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused'] },
+  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule'] },
   { site: 'data[] (a seed dataset)', stack: { data: [seed] }, entries: SEED },
   {
     site: 'manifest.data (a seed dataset the stack\'s own manifest declares)',

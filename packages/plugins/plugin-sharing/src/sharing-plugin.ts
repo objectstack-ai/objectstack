@@ -227,7 +227,8 @@ export interface SharingPluginOptions {
    * object with no owner field (`owner_id`): on an object that has an owner,
    * whatever its sharing model, it removes no row scoping, and a kernel whose
    * entries name an owned object registered at boot is refused
-   * (`bypass-objects.ts`).
+   * (`bypass-objects.ts`). The entry opens the object to external members as
+   * well: they need no row rule there.
    */
   bypassObjects?: string[];
   /**
