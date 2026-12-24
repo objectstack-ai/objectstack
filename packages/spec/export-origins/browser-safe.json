@@ -67,6 +67,7 @@
     "FlowDecisionEdgeBranch": "src/automation/flow-altitude.ts#FlowDecisionEdgeBranch (type)",
     "FlowScreenFieldLike": "src/system/i18n-resolver.ts#FlowScreenFieldLike (interface)",
     "FlowScreenFieldOptionLike": "src/system/i18n-resolver.ts#FlowScreenFieldOptionLike (interface)",
+    "IMPORT_REQUIRED_HEADER_MARK": "src/data/import-coercion.ts#IMPORT_REQUIRED_HEADER_MARK (const)",
     "INSTALL_MODES": "src/kernel/install-modes.ts#INSTALL_MODES (const)",
     "INSTANT_TYPES": "src/data/field-value-types.ts#INSTANT_TYPES (const)",
     "InjectedSystemColumnName": "src/data/injected-system-columns.ts#InjectedSystemColumnName (type)",
