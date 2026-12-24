@@ -792,3 +792,76 @@ for (const { dialect, config } of CELLS) {
     });
   });
 }
+
+/**
+ * Two calls of the submitter on a request that was sent back, on SQLite and,
+ * where `OS_TEST_POSTGRES_URL` is set, on PostgreSQL in a schema of its own.
+ *
+ * Held at its claim, the held call read the same row as the other: the stamp
+ * settles them. Held after its claim, the held resubmit has taken the request
+ * and has not opened the next round yet: the other call reads a row that
+ * still says `returned`, and it is the one that has to get 409.
+ */
+const RETURNED_SCHEMA = `returned_43129_${process.pid}_${Date.now().toString(36)}`;
+const RETURNED_CELLS: Array<{ dialect: string; config: () => DriverConfig }> = [
+  { dialect: 'sqlite', config: () => ({ client: 'better-sqlite3', connection: { filename: join(dir, 'returned.sqlite') }, useNullAsDefault: true }) },
+  { dialect: 'postgres', config: () => ({ client: 'pg', connection: PG_URL ?? '', searchPath: [RETURNED_SCHEMA] }) },
+];
+
+for (const { dialect, config } of RETURNED_CELLS) {
+  describe.skipIf(dialect === 'postgres' && !PG_URL)(`[#43129] two calls on a returned request · ${dialect}`, () => {
+    const schema = async (statement: string) => {
+      const admin = new SqlDriver({ client: 'pg', connection: PG_URL! });
+      await admin.connect();
+      try { await admin.execute(statement); } finally { await admin.disconnect(); }
+    };
+    let saved: { kernel: ObjectKernel; ql: ObjectQL; automation: AutomationEngine; svc: ApprovalService; gate: ReturnType<typeof gatedEngine> };
+    beforeAll(async () => {
+      saved = { kernel, ql, automation, svc, gate };
+      if (dialect === 'postgres') await schema(`CREATE SCHEMA "${RETURNED_SCHEMA}"`);
+      await boot(config());
+    }, 60_000);
+    afterAll(async () => {
+      await kernel.shutdown();
+      ({ kernel, ql, automation, svc, gate } = saved);
+      if (dialect === 'postgres') await schema(`DROP SCHEMA "${RETURNED_SCHEMA}" CASCADE`);
+    });
+    beforeEach(() => { gate.reset(); errors.length = 0; });
+
+    async function returned() {
+      const at = await opened('first_response');
+      await DOORS['ben sends back'](at.request);
+      return at;
+    }
+    const rounds = async (memo: string) =>
+      ((await ql.find('sys_approval_request', { where: { record_id: memo }, context: SYS })) as any[]).map((r) => r.status).sort();
+    const RESUBMITTED = { request: 'returned', run: 'paused', field: 'pending', timeline: ['resubmit', 'revise'] };
+    const RECALLED = { request: 'recalled', run: 'cancelled', field: 'recalled', timeline: ['recall', 'revise'] };
+    /** The resubmit's claim has landed; it is held at the next approval row it writes. */
+    const afterTheClaim = (w: Write) => w.op === 'insert' && w.object === 'sys_approval_action';
+
+    for (const [first, held, at, outcome, open] of [
+      ['the submitter resubmits', 'the submitter resubmits', undefined, RESUBMITTED, ['pending', 'returned']],
+      ['the submitter resubmits', 'the submitter recalls', undefined, RESUBMITTED, ['pending', 'returned']],
+      ['the submitter recalls', 'the submitter resubmits', undefined, RECALLED, ['recalled']],
+      ['the submitter resubmits', 'the submitter resubmits', afterTheClaim, RESUBMITTED, ['pending', 'returned']],
+      ['the submitter recalls', 'the submitter resubmits', afterTheClaim, RESUBMITTED, ['pending', 'returned']],
+    ] as const) {
+      const heldAt = at ? 'after its claim' : 'at its claim';
+      it(`${held} held ${heldAt}, ${first} meanwhile: one takes effect, the other gets 409`, async () => {
+        const req = await returned();
+        // Held after its claim: the held call is the one that took the request.
+        const answers = at
+          ? await meet(() => DOORS[held](req.request), () => DOORS[first](req.request), at)
+          : await meet(() => DOORS[held](req.request), () => DOORS[first](req.request));
+        const [winner, loser] = at ? [answers.held, answers.first] : [answers.first, answers.held];
+        expect({ winner: winner.ok, loser }).toEqual({
+          winner: true, loser: { ok: false, message: expect.stringMatching(/^INVALID_STATE: /) },
+        });
+        expect(await told(req)).toMatchObject(outcome);
+        expect(await rounds(req.memo)).toEqual([...open].sort());
+        expect(errors).toEqual([]);
+      });
+    }
+  });
+}
