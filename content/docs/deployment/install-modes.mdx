@@ -265,8 +265,8 @@ The copy is renamed by the same rules as duplicating a package:
   as a platform set, a set of another package and a set whose name lacks the
   package's prefix do. A duplicate does this in each item it renames; an
   item whose name it keeps goes on naming the sets it named. Where a
-  duplicate could not copy a set, it does not copy the items that name it either,
-  and lists them under `failed`.
+  duplicate could not copy a set, it does not copy the items it renames that
+  name that set either, and lists them under `failed`.
 - **Translations are named `acme_<locale>`**, with the object keys inside them
   renamed.
 - **A capability the package names with its prefix takes the new one.**

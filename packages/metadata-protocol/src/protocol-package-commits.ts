@@ -229,7 +229,7 @@ export class ProtocolPackageCommitsFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#duplicatePackage`; the method's docblock there is its contract. */
-    static async duplicatePackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'installPackage' | 'isArtifactBacked' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'restoreArtifactRegistryView' | 'saveMetaItem'>, request: {
+    static async duplicatePackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'installPackage' | 'isArtifactBacked' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'restoreArtifactRegistryView' | 'runMutationProjector' | 'saveMetaItem'>, request: {
             sourcePackageId: string;
             targetPackageId: string;
             targetName?: string;
@@ -760,11 +760,34 @@ export class ProtocolPackageCommitsFacet {
                     };
                     writtenCallers.push({
                         name: newName, source: { type: row.type, name: row.name }, calls,
-                        undo: () => undoBatchRowWrite(host, address, {
-                            ...(request.actor ? { actor: request.actor } : {}),
-                            source: 'protocol.duplicatePackage',
-                            message: `undo the copy of ${row.type}/${row.name}: ${calls.every((c) => c.via === 'set') ? 'a permission set' : 'a flow'} it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
-                        }),
+                        undo: async () => {
+                            let healError: BatchRowHealError | undefined;
+                            try {
+                                await undoBatchRowWrite(host, address, {
+                                    ...(request.actor ? { actor: request.actor } : {}),
+                                    source: 'protocol.duplicatePackage',
+                                    message: `undo the copy of ${row.type}/${row.name}: ${calls.every((c) => c.via === 'set') ? 'a permission set' : 'a flow'} it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
+                                });
+                            } catch (e) {
+                                if (!(e instanceof BatchRowHealError)) throw e;
+                                healError = e;
+                            }
+                            // [#44489] The save ran the mutation projector and the signal for this
+                            // address, and an undo rolls neither back: on an environment kernel the
+                            // security catalog serves a position or a set from the projector's echo
+                            // alone, and would go on resolving the copy. Told as a revert tells them.
+                            if (singular !== 'position' && singular !== 'permission') {
+                                if (healError) throw healError;
+                                return;
+                            }
+                            const event = {
+                                type: singular, name: newName, state: address.prevVersion === null ? 'deleted' as const : 'active' as const, organizationId: null,
+                            };
+                            const projection = await host.runMutationProjector({ ...event, ...projectorEventPackage(singular, request.targetPackageId) });
+                            host.emitMetadataMutation({ ...event, ...mutationEventPackage(request.targetPackageId) });
+                            if (healError) throw healError;
+                            if (projection && !projection.success) throw new BatchRowHealError(new Error(projection.error ?? 'the projector failed'));
+                        },
                     });
                 }
                 // [#32369] Read back BEFORE the row is answered copied: a read
