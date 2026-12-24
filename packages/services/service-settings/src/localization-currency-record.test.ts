@@ -355,6 +355,56 @@ describe('the lift', () => {
   });
 });
 
+describe('the stored row names the organization, whatever an app hook answers', () => {
+  const ORG_INVOICE = { ...INVOICE, name: 'fx_org_invoice', fields: { ...INVOICE.fields, organization_id: { type: 'text' } } };
+  const answers: Array<[string, (ctx: any) => void]> = [
+    ['assigns another row', (ctx) => { ctx.result = { ...ctx.result, organization_id: 'org_b' }; }],
+    ['edits the row in place', (ctx) => { ctx.result.organization_id = 'org_b'; }],
+    ['leaves the field out and edits the payload', (ctx) => { delete ctx.result.organization_id; ctx.input.data.organization_id = 'org_b'; }],
+    ['answers null and edits the payload', (ctx) => { ctx.result = null; ctx.input.data.organization_id = 'org_b'; }],
+  ];
+  const writes: Array<[string, Row]> = [
+    [EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 150, effective_date: '2026-01-01' }],
+    ['fx_org_invoice', { currency_code: 'USD', invoice_date: '2026-03-01', amount: 90 }],
+  ];
+
+  async function booted(db: Db) {
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    b.engine.registry.registerObject(ORG_INVOICE as any, 'test');
+    return b;
+  }
+
+  for (const [object, row] of writes) {
+    it.each(answers)(`a create of ${object}: a hook that %s leaves the record with the row's organization`, async (_what, answer) => {
+      for (const [organization, key] of [['org_a', 'organization:org_a'], [null, 'deployment']] as const) {
+        const db = database({ invoices: false });
+        const b = await booted(db);
+        b.engine.registerHook('afterInsert', async (ctx: any) => { answer(ctx); }, { object, priority: 1 } as never);
+        await b.engine.insert(object, { ...row, organization_id: organization }, SYS);
+        await expect.poll(() => db.records()).toBe(1);
+        expect(db.recordOf(key)).toBe('USD');
+        await b.kernel.shutdown();
+      }
+    });
+  }
+
+  it.each<[string, (ctx: any) => void]>([
+    ['assigns another row before the write', (ctx) => { ctx.previous = { ...ctx.previous, organization_id: 'org_b' }; }],
+    ['edits the row before the write in place', (ctx) => { ctx.previous.organization_id = 'org_b'; }],
+    ['leaves the field out', (ctx) => { delete ctx.previous.organization_id; }],
+  ])('a delete of the last rate: a hook that %s drops the record of its organization', async (_what, answer) => {
+    const db = database({ recorded: { 'organization:org_a': 'USD', 'organization:org_b': 'USD' }, rates: [['EUR', 0.9, 'org_a']], invoices: false });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    b.engine.registerHook('afterDelete', async (ctx: any) => { answer(ctx); }, { object: EXCHANGE_RATE_OBJECT, priority: 1 } as never);
+    await b.engine.delete(EXCHANGE_RATE_OBJECT, { where: { id: 'rate_EUR' }, context: { isSystem: true } } as never);
+    await expect.poll(() => db.recordOf('organization:org_a')).toBeUndefined();
+    expect(db.recordOf('organization:org_b')).toBe('USD');
+    await b.kernel.shutdown();
+  });
+});
+
 describe('an uninstall that ends the use lifts the record', () => {
   const FX_PACKAGE = 'com.example.fx';
   const FX_APP = { id: FX_PACKAGE, namespace: 'fx', objects: [INVOICE] };

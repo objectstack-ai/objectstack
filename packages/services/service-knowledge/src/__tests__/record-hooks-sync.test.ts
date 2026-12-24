@@ -394,6 +394,38 @@ describe('record sync without a realtime service: the after-write hooks', () => 
   });
 });
 
+/** [#44539] The platform's own after-write handlers act on the stored row, whatever an app's hook answers. */
+describe('[#44539] the hooks sync the stored record, whatever an app\'s hook answers', () => {
+  it.each([1, 100, 1_000_000])('a create, an update and a delete, at priority %s', async (priority) => {
+    const t = await boot();
+    const [other] = await t.engine.insert('kb_article', [{ id: 'other', title: 'Travel', body: 'Rail before air' }]);
+    await t.settled();
+    const hook = (c: any): void => {
+      if (c.previous) c.previous.id = 'other';
+      if (c.event !== 'afterDelete') c.result = c.input.data.title === 'null' ? null : { ...c.result, id: 'other', body: 'ANSWER' };
+      c.input.id = 'other';
+    };
+    for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) t.engine.registerHook(event, hook, { object: 'kb_article', priority });
+
+    await t.engine.insert('kb_article', { id: 'one', title: 'Leave policy', body: 'Twenty days of paid leave' });
+    await t.engine.insert('kb_article', { id: 'two', title: 'null', body: 'Ten days of care leave' });
+    await t.settled();
+    expect(await found(t.service, 'paid leave')).toEqual(['one']);
+    expect(await found(t.service, 'care leave')).toEqual(['two']);
+
+    await t.engine.update('kb_article', { id: 'one', body: 'Thirty days of annual leave' });
+    await t.settled();
+    expect(await found(t.service, 'annual leave')).toEqual(['one']);
+    expect(await found(t.service, 'paid leave')).toEqual([]);
+
+    await t.engine.delete('kb_article', { where: { id: 'one' } } as any);
+    await t.settled();
+    expect(await found(t.service, 'annual leave')).toEqual([]);
+    expect(await found(t.service, 'Rail before air')).toEqual([String(other.id)]);
+    expect(await found(t.service, 'ANSWER')).toEqual([]);
+  });
+});
+
 describe('record sync with a realtime service: one trigger, each write synced once', () => {
   it.each([
     ['with a realtime service', true],
