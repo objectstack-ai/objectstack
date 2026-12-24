@@ -260,9 +260,9 @@ describe('a re-sync leaves an unchanged flow registered and armed as it is', () 
         const { kernel, engine } = await boot([served], sched.trigger);
 
         sched.events.length = 0;
-        (served.nodes[1] as { config: { fields: { a: number } } }).config.fields.a = 2;
-        expect((engine.getHeldFlow('sweep')!.nodes[1] as { config: { fields: { a: number } } }).config.fields.a,
-            'control: the held body shares the edited value').toBe(2);
+        const fieldsOf = (flow: unknown) => (flow as { nodes: Array<{ config: { fields: { a: number } } }> }).nodes[1].config.fields;
+        fieldsOf(served).a = 2;
+        expect(fieldsOf(engine.getHeldFlow('sweep')).a, 'control: the held body shares the edited value').toBe(2);
         await reload(kernel);
         await flush();
         expect(sched.events).toEqual([{ op: 'stop', flow: 'sweep' }, { op: 'start', flow: 'sweep' }]);

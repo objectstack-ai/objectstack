@@ -1255,9 +1255,7 @@ export class AutomationEngine implements IAutomationService {
      *   warned once and served on {@link getFlowRegistration}. `keepUnchanged` answers the body already
      *   held, and leaves its trigger armed, when this registration would only repeat it.
      */
-    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed {
-        return this.catalog.registerFlow(name, definition, armedFrom, options);
-    }
+    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed { return this.catalog.registerFlow(name, definition, armedFrom, options); }
 
     /** [#41942] {@link registerFlow}'s verdict on a write door's body, registering nothing; contract: `FlowCatalogModule.judgeFlowWrite`. */
     judgeFlowWrite(name: string, definition: unknown): FlowParsed { return this.catalog.judgeFlowWrite(name, definition); }
