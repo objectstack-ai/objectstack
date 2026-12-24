@@ -1,0 +1,25 @@
+---
+'@objectstack/objectql': minor
+'@objectstack/metadata-protocol': minor
+'@objectstack/spec': minor
+---
+
+fix(objectql,metadata-protocol)!: a roll-up names no column the platform never returns
+
+Clause-②: yes (narrowing)
+Metadata-protocol: narrowed
+
+<!-- adr-0087: registered roll-up-over-unreturned-column-refused -->
+
+A `summary` field is served to everybody who reads its parent, so its `summaryOperations` name no column the platform never returns: a field declared `internal: true`, or a `secret` or `password` field.
+
+**BREAKING** for a `summary` field whose `relationshipField`, `field` or `filter` names such a column, on the child object or on one its `filter` reaches:
+
+- Saving the object or object extension (live or as a draft), publishing it and restoring it are refused `422 INVALID_METADATA` at `fields.FIELD.summaryOperations.KEY`, naming the column, and nothing is written. A package publish and a commit revert list it in their result's `failed`.
+- One that is stored already, or that a package ships in code, is not computed. The server logs one error that names the field, the column and the fix. Writes of the child object succeed, a parent record keeps the value it holds, and a new one gets none.
+
+Migration — FROM: `summaryOperations: { object: 'device', function: 'count', filter: { serial_hash: 'x' } }`, where `serial_hash` is `internal: true`. TO: `summaryOperations: { object: 'device', function: 'count', filter: { status: 'active' } }`. Fix: name a column that reads return, then publish the object; the next write of a child record that can move the roll-up computes its value. To drop a value a parent keeps, remove the field.
+
+Unchanged: every roll-up over ordinary columns, and a `filter` that asks only whether a `secret` or `password` field holds a value (`{ api_token: { $null: false } }`).
+
+New on the engine: `ObjectQL#summaryReadRefusal(parent, field, operations, declared?)` answers why a roll-up is not computed, or `undefined`.

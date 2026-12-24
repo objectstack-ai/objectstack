@@ -1,0 +1,99 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A roll-up names no column the platform never returns: what the metadata
+ * doors ask the engine, and how they answer.
+ *
+ * The judgement is the engine's (`ObjectQL#summaryReadRefusal`, pinned with a
+ * real engine in `@objectstack/objectql`'s `summary-read-guard.test.ts`), and
+ * the doors over HTTP are driven in dogfood
+ * (`rollup-readable-columns.dogfood.test.ts`). Pinned here is what is between
+ * the two: which bodies are asked about, which definition of the child the
+ * engine is handed, what a draft save leaves to its publish, and the envelope.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { summaryReadSaveRefusal } from './protocol-save-door-refusals.js';
+
+type Host = ThisParameterType<typeof summaryReadSaveRefusal>;
+
+const lines = (over: Record<string, unknown> = {}) => ({
+    type: 'summary', label: 'Lines', summaryOperations: { object: 'qa_line', function: 'count', filter: { code: 'x' }, ...over },
+});
+const deal = (fields: Record<string, unknown>) => ({ name: 'qa_deal', label: 'Deal', fields: { name: { type: 'text' }, ...fields } });
+
+/** An engine that refuses a filter on `code` when the child it is shown marks `code` internal. */
+function host(opts: { registered?: Record<string, unknown>; drafts?: string[]; judges?: boolean } = {}) {
+    const asked: Array<{ parent: string; field: string; child: unknown }> = [];
+    const registered = opts.registered ?? {};
+    const engine = {
+        registry: { getObject: (name: string) => registered[name] },
+        ...(opts.judges === false ? {} : {
+            summaryReadRefusal(parent: string, field: string, operations: { object: string }, declared?: ReadonlyMap<string, unknown>) {
+                const child = (declared?.get(operations.object) ?? registered[operations.object]) as { fields?: Record<string, { internal?: boolean }> } | undefined;
+                asked.push({ parent, field, child });
+                return child?.fields?.code?.internal ? { key: 'filter', message: `refused ${parent}.${field}` } : undefined;
+            },
+        }),
+    };
+    const self = {
+        engine,
+        listDrafts: async () => ({ drafts: (opts.drafts ?? []).map((name) => ({ name })) }),
+    } as unknown as Host;
+    const ask = (...args: Parameters<typeof summaryReadSaveRefusal>) => summaryReadSaveRefusal.call(self, ...args);
+    return { ask, asked };
+}
+
+const hiddenLine = { name: 'qa_line', fields: { code: { type: 'text', internal: true } } };
+const plainLine = { name: 'qa_line', fields: { code: { type: 'text' } } };
+
+describe('a roll-up names no column the platform never returns: the doors', () => {
+    it('answers 422 INVALID_METADATA with one finding per roll-up, at the key that names the column', async () => {
+        const { ask } = host({ registered: { qa_line: hiddenLine } });
+        const error = await ask('object', deal({ a: lines(), b: lines(), c: { type: 'number' } }), 'qa_deal');
+        expect(error).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        expect(error!.issues).toEqual([
+            { path: 'fields.a.summaryOperations.filter', message: 'refused qa_deal.a', code: 'custom' },
+            { path: 'fields.b.summaryOperations.filter', message: 'refused qa_deal.b', code: 'custom' },
+        ]);
+        expect(error!.message).toContain('object/qa_deal failed spec validation');
+    });
+
+    it('judges an extension under the object it extends', async () => {
+        const { ask, asked } = host({ registered: { qa_line: hiddenLine, qa_deal: deal({}) } });
+        const error = await ask('object_extension', { extend: 'qa_deal', fields: { n__c: lines() } }, 'qa_deal_ext');
+        expect(error!.issues[0]!.path).toBe('fields.n__c.summaryOperations.filter');
+        expect(asked).toEqual([expect.objectContaining({ parent: 'qa_deal', field: 'n__c' })]);
+    });
+
+    it('judges a child of the same batch as the batch writes it, over the fields it is served with', async () => {
+        const { ask, asked } = host({ registered: { qa_line: { ...plainLine, fields: { ...plainLine.fields, ext__c: { type: 'text' } } } } });
+        expect(await ask('object', deal({ a: lines() }), 'qa_deal', [hiddenLine])).toMatchObject({ code: 'INVALID_METADATA' });
+        expect((asked[0]!.child as { fields: object }).fields).toEqual({ code: { type: 'text', internal: true }, ext__c: { type: 'text' } });
+        // The other way round: the batch gives the column back to its readers.
+        const back = host({ registered: { qa_line: hiddenLine } });
+        expect(await back.ask('object', deal({ a: lines() }), 'qa_deal', [plainLine])).toBeUndefined();
+    });
+
+    it('judges a roll-up over the object itself on the body being saved', async () => {
+        const { ask } = host();
+        const own = { a: lines({ object: 'qa_deal' }), code: { type: 'text', internal: true } };
+        expect(await ask('object', deal(own), 'qa_deal', 'drafts')).toMatchObject({ code: 'INVALID_METADATA' });
+    });
+
+    it('leaves a draft over an object that is itself a draft to its publish, and no other', async () => {
+        const drafted = host({ registered: { qa_line: hiddenLine }, drafts: ['qa_line', 'qa_deal'] });
+        expect(await drafted.ask('object', deal({ a: lines() }), 'qa_deal', 'drafts')).toBeUndefined();
+        const other = host({ registered: { qa_line: hiddenLine }, drafts: ['qa_deal'] });
+        expect(await other.ask('object', deal({ a: lines() }), 'qa_deal', 'drafts')).toMatchObject({ code: 'INVALID_METADATA' });
+    });
+
+    it('asks nothing of a body with no roll-up, of another type, or of an engine without the judgement', async () => {
+        const { ask, asked } = host({ registered: { qa_line: hiddenLine } });
+        expect(await ask('object', deal({}), 'qa_deal')).toBeUndefined();
+        expect(await ask('view', deal({ a: lines() }), 'qa_deal')).toBeUndefined();
+        expect(await ask('object', null, 'qa_deal')).toBeUndefined();
+        expect(asked).toEqual([]);
+        expect(await host({ judges: false }).ask('object', deal({ a: lines() }), 'qa_deal')).toBeUndefined();
+    });
+});

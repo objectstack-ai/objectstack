@@ -161,6 +161,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:package-skill-tool-wildcard-refused': ['skills'],
   '19:placing-group-entry-and-total-columns-plain-child-field': ['objects', 'objectExtensions'],
   '19:publish-refuses-data-model-fields-that-save-and-do-not-work': ['objects', 'objectExtensions'],
+  '19:roll-up-over-unreturned-column-refused': ['objects', 'objectExtensions'],
   '19:publish-refuses-flows-that-save-and-do-not-run': ['flows'],
   '19:publish-refuses-kanban-gallery-grouping-by-a-dotted-path': ['views', 'viewItems', 'objects'],
   '19:publish-refuses-list-view-grouping-by-a-dotted-path': ['views', 'viewItems', 'objects'],

@@ -1,0 +1,93 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A roll-up names no column the platform never returns: the engine's answer,
+ * and its two indexes, with no driver in the path. What a write, a parent row
+ * and the log then show is pinned on the SQL driver in
+ * `packages/qa/dogfood/test/rollup-readable-columns.test.ts`.
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { ServiceObject } from '@objectstack/spec/data';
+import { ObjectQL } from './engine.js';
+
+const PKG = 'qa.rollup.columns';
+
+const line = {
+  name: 'qa_line',
+  label: 'Line',
+  fields: {
+    order: { type: 'lookup', reference: 'qa_order' },
+    amount: { type: 'number' },
+    code: { type: 'text', internal: true },
+    pin: { type: 'secret' },
+  },
+} as unknown as ServiceObject;
+const order = (summaryOperations: Record<string, Record<string, unknown>>) => ({
+  name: 'qa_order',
+  label: 'Order',
+  fields: {
+    title: { type: 'text' },
+    ...Object.fromEntries(Object.entries(summaryOperations).map(([name, ops]) => [name, { type: 'summary', summaryOperations: ops }])),
+  },
+}) as unknown as ServiceObject;
+
+const over = (ops: Record<string, unknown>) => ({ object: 'qa_line', function: 'count', ...ops });
+
+function engineOf(...objects: ServiceObject[]) {
+  const errors: string[] = [];
+  const quiet = () => undefined;
+  const engine = new ObjectQL({ logger: { debug: quiet, info: quiet, warn: quiet, error: (message: string) => { errors.push(message); } } });
+  for (const object of objects) engine.registry.registerObject(object, PKG);
+  const computed = (name = 'qa_order') => engine.getOwnedSummaryDescriptors(name).map((d) => d.summaryField);
+  return { engine, errors, computed };
+}
+
+describe('a roll-up names no column the platform never returns: the engine', () => {
+  it('leaves out the roll-ups that name one, keeps the others of the same parent and child, and names each once', () => {
+    const { computed, errors } = engineOf(line, order({
+      by_code: over({ filter: { code: 'x' } }),
+      all: over({}),
+      by_pin: over({ filter: { pin: 'x' } }),
+      with_pin: over({ filter: { pin: { $ne: null } } }),
+      keyed: over({ relationshipField: 'code' }),
+      total: over({ function: 'sum', field: 'amount' }),
+    }));
+    expect(computed()).toEqual(['all', 'with_pin', 'total']);
+    expect(errors.map((line) => line.split(' ')[1])).toEqual(['qa_order.by_code', 'qa_order.by_pin', 'qa_order.keyed']);
+  });
+
+  it('judges the parent reference it finds by itself as it judges a written one', () => {
+    const hidden = { ...line, fields: { ...line.fields, order: { type: 'lookup', reference: 'qa_order', internal: true } } } as unknown as ServiceObject;
+    const { computed, engine } = engineOf(hidden, order({ n: over({}) }));
+    expect(computed()).toEqual([]);
+    expect(engine.summaryReadRefusal('qa_order', 'n', over({}))).toMatchObject({ key: 'relationshipField', object: 'qa_line', field: 'order' });
+  });
+
+  it('judges a child when it is registered, not before', () => {
+    const { computed, engine, errors } = engineOf(order({ n: over({ relationshipField: 'order', filter: { code: 'x' } }) }));
+    expect(engine.summaryReadRefusal('qa_order', 'n', over({ filter: { code: 'x' } }))).toBeUndefined();
+    computed();
+    expect(errors).toEqual([]);
+    engine.registry.registerObject(line, PKG);
+    expect(computed()).toEqual([]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('judges the definition it is handed in place of the registered one', () => {
+    const { engine } = engineOf(line, order({}));
+    const operations = over({ filter: { amount: 1 } });
+    expect(engine.summaryReadRefusal('qa_order', 'n', operations)).toBeUndefined();
+    const declared = new Map<string, unknown>([['qa_line', { name: 'qa_line', fields: { amount: { type: 'number', internal: true } } }]]);
+    expect(engine.summaryReadRefusal('qa_order', 'n', operations, declared)).toMatchObject({ key: 'filter', field: 'amount' });
+  });
+
+  it('a registry that fails to answer is a failed read, not a refused roll-up', () => {
+    const { engine, computed } = engineOf(line, order({ n: over({ relationshipField: 'order' }) }));
+    const real = engine.registry.getObject.bind(engine.registry);
+    engine.registry.getObject = () => { throw new Error('registry unavailable'); };
+    expect(() => engine.summaryReadRefusal('qa_order', 'n', over({ relationshipField: 'order' }))).toThrow('registry unavailable');
+    engine.registry.getObject = real;
+    expect(computed()).toEqual(['n']);
+  });
+});

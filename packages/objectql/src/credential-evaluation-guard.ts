@@ -35,6 +35,12 @@
  * Unlike the aggregate guard — which has no legitimate caller at all — a
  * predicate has one, and that caller is the server.
  *
+ * {@link assertNoCredentialEvaluated} is the same judgement for EVERY caller,
+ * system included: the twin of `assertNoInternalFieldEvaluated`
+ * (`internal-field-evaluation-guard.ts`), for a query whose predicate an
+ * author wrote and the engine runs as system (a roll-up's `filter`,
+ * `summary-read-guard.ts`).
+ *
  * ## Positions
  *
  *  - `where` (after the array-form lowering, so `[field, op, value]` is the
@@ -48,7 +54,10 @@
  * A NESTED-RELATION condition (`{ <lookup>: { <related field>: … } }`) is not
  * walked here: the engine lowers it by reading the related object with the
  * caller's context (`ObjectQL.lowerRelationConditions`), and that read passes
- * through this guard against the related object's own fields.
+ * through this guard against the related object's own fields. A system
+ * caller's lowered read is judged by nothing, so
+ * {@link assertNoCredentialEvaluated} judges each site itself, found by the
+ * shared walk (`relationConditionSites`).
  *
  * The collector is {@link collectCredentialFields} — type-keyed and
  * exemption-free, the one the aggregate guard reads, so the two halves cannot
@@ -60,6 +69,7 @@
 
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
+import { relationConditionSites } from '@objectstack/core';
 import { collectCredentialFields } from './secret-fields.js';
 
 /** The slice of a read the guard judges. Every member is optional. */
@@ -200,6 +210,7 @@ function judge(
   schemaOf: (name: string) => unknown,
   prefix: string,
   depth: number,
+  relationSites = false,
 ): void {
   if (depth > CREDENTIAL_WALK_DEPTH) return;
   const schema = schemaOf(object);
@@ -223,14 +234,26 @@ function judge(
     }
   }
 
-  if (!isPlainRecord(query.expand)) return;
   const fields = (schema as { fields?: Record<string, { type?: string }> } | undefined)?.fields ?? {};
+  if (relationSites) {
+    const filters: Array<[string, unknown]> = [['where', query.where]];
+    if (Array.isArray(query.aggregations)) {
+      query.aggregations.forEach((agg, i) => filters.push([`aggregations[${i}].filter`, isPlainRecord(agg) ? agg.filter : undefined]));
+    }
+    for (const [slot, filter] of filters) {
+      for (const site of relationConditionSites(fields, filter)) {
+        judge(site.target, operation, { where: site.condition }, schemaOf, at(`${slot}.${site.field}`), depth + 1, true);
+      }
+    }
+  }
+
+  if (!isPlainRecord(query.expand)) return;
   for (const [rel, entry] of Object.entries(query.expand)) {
     if (!isPlainRecord(entry)) continue;
     const def = fields[rel];
     const target = def != null && REFERENCE_VALUE_TYPES.has(String(def.type)) ? referenceTargetOf(def) : undefined;
     if (!target) continue;
-    judge(target, operation, entry as CredentialEvaluationQuery, schemaOf, at(`expand.${rel}`), depth + 1);
+    judge(target, operation, entry as CredentialEvaluationQuery, schemaOf, at(`expand.${rel}`), depth + 1, relationSites);
   }
 }
 
@@ -252,4 +275,18 @@ export function rejectCredentialEvaluation(
 ): void {
   if (!query || context?.isSystem === true) return;
   judge(object, operation, query, schemaOf, '', 0);
+}
+
+/**
+ * The same refusal for EVERY caller, system included, with each
+ * nested-relation condition judged against the related object's own fields.
+ * See "Who it binds" and "Positions" in the module header.
+ */
+export function assertNoCredentialEvaluated(
+  object: string,
+  operation: string,
+  query: CredentialEvaluationQuery,
+  schemaOf: (name: string) => unknown,
+): void {
+  judge(object, operation, query, schemaOf, '', 0, true);
 }

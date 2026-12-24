@@ -430,7 +430,7 @@ const READERS: Record<string, Row> = {
   // [#44353] The stamps a recompute writes, held against what a grant depends on.
   'summary-batch-current-reads.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'summary-batch-current-reads.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
-  'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
+  'summary-read-guard.ts#summaryForeignKeyOf :: referenceCarrierOf()': {
     disposition: 'author-declared',
     why:
       "infers the foreign key of a roll-up an author declared, from the child's first relation to the " +
