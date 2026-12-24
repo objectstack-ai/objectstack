@@ -21,6 +21,6 @@ Still refused under the same id, because another reader sends the stored filter 
 - a view that a page of the same stack names anywhere but in a `list-view` block: another block's `dataSource`, a related list's `parentDataSource`, the page's own `record`, or the source of a page written as code;
 - a preset of `userFilters.tabs`, and a field of `userFilters.fields`.
 
-A view saved on its own is judged without the pages that name it. The preview of such a view in Studio shows the server's refusal instead of the records; the list itself opens.
+A view saved on its own is judged without the pages that name it.
 
 No list view that was accepted is refused.

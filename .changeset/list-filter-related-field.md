@@ -5,6 +5,7 @@
 '@object-ui/core': patch
 '@object-ui/i18n': patch
 '@object-ui/plugin-list': patch
+'@object-ui/plugin-view': patch
 ---
 
 feat(list): a list can be filtered by a field of the related record, such as "Account › Industry is Technology"
@@ -22,6 +23,8 @@ Two answers of the server have words of their own now. When more than 1,000 rela
 
 When a condition uses a related field that was deleted, or that the reader may not see, the list opens without that condition, says so, and marks it so it can be removed. Before, the list showed an error. A view's own filter that reaches a related record through an operator is now shown in words.
 
-`@object-ui/core` exports the functions that read and write such a condition: `relatedConditionRow`, `lowerRelatedConditions`, `relatedConditionPaths` and `omitRelatedConditions`.
+An `object-view`, which Studio's preview of a view is drawn by, sends such a condition the same way. It waits for the object's fields before it asks for the records; a view without such a condition asks as before.
+
+`@object-ui/core` exports the functions that read and write such a condition: `relatedConditionRow`, `lowerRelatedConditions`, `relatedConditionPaths`, `comparesDottedName` and `omitRelatedConditions`.
 
 The server's `400 INVALID_FILTER` for those two answers carries `details` beside its sentence: `reason` (`relation_filter_limit` or `relation_filter_unsupported`), `field`, the reference field the request named, and `limit`. `@objectstack/types` exports the reader, `relationFilterRefusal`. Code, status and sentence are unchanged. Nothing to migrate.

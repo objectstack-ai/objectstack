@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { ViewFilterRuleSchema } from '@objectstack/spec/ui';
 import { isFilterAST, parseFilterAST, VIEW_FILTER_OPERATORS } from '@objectstack/spec/browser-safe';
 import {
+  comparesDottedName,
   lowerRelatedConditions,
   omitRelatedConditions,
   relatedConditionPaths,
@@ -131,6 +132,14 @@ describe('leaving related conditions out', () => {
     expect(relatedConditionPaths(node)).toEqual(['account.industry', 'account.old', 'parent_order.total', 'account.region']);
     expect(relatedConditionPaths(['account', '=', { $in: ['a'] }])).toEqual([]);
     expect(relatedConditionPaths(undefined)).toEqual([]);
+  });
+
+  it('says whether a filter compares a dotted name, and a nested condition is none', () => {
+    expect(comparesDottedName(node)).toBe(true);
+    expect(comparesDottedName([['stage', '=', 'won'], ['or', ['a', '=', 1], ['account.owner.name', '=', 'x']]])).toBe(true);
+    expect(comparesDottedName(node.slice(0, -1))).toBe(false);
+    expect(comparesDottedName(['stage', '=', 'a.b'])).toBe(false);
+    expect(comparesDottedName(undefined)).toBe(false);
   });
 
   it('drops the named paths and keeps every other condition', () => {
