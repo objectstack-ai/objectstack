@@ -223,7 +223,7 @@ export function CommitTimeline({ open, onOpenChange, packageId, onReverted }: Co
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <>
-                        <Undo2 className="me-1 h-3.5 w-3.5" />
+                        <Undo2 className="mr-1 h-3.5 w-3.5" />
                         {t('preview.history.revertAction', { defaultValue: 'Revert' })}
                       </>
                     )}
