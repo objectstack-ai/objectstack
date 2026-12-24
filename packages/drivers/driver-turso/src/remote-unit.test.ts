@@ -10,7 +10,8 @@
 
 import type { ResultSet } from '@libsql/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RemoteUnit, RemoteUnitError, type RemoteUnitStream, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
+import { RemoteUnitPlaces } from './remote-unit-places.js';
+import { KEEP_PLACE_MS, RemoteUnit, RemoteUnitError, type RemoteUnitStream, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
 
 const EMPTY = { rows: [], columns: [], columnTypes: [], rowsAffected: 0 } as unknown as ResultSet;
 
@@ -35,7 +36,7 @@ function refusedAt(index: number, code = 'SQLITE_CONSTRAINT', message = 'UNIQUE 
 type Answer = 'ok' | Error | Promise<unknown>;
 
 /** A stream whose requests are answered by `answers`, in order, and with `ok` after them. */
-function bench(options?: ShortTransactionOptions, answers: Answer[] = []) {
+function bench(options?: ShortTransactionOptions, answers: Answer[] = [], places = new RemoteUnitPlaces()) {
   const sent: string[] = [];
   const warnings: string[] = [];
   let ended = 0;
@@ -60,6 +61,7 @@ function bench(options?: ShortTransactionOptions, answers: Answer[] = []) {
   const unit = new RemoteUnit({
     open: async () => { opened += 1; return stream; },
     warn: (message) => warnings.push(message),
+    takePlace: () => places.take(),
     onHandle: () => undefined,
     onEnd: () => { ended += 1; },
   }, options);
@@ -72,6 +74,8 @@ function bench(options?: ShortTransactionOptions, answers: Answer[] = []) {
     answerRollback: (answer: Answer) => { rollbackAnswer = answer; },
   };
 }
+
+type Bench = ReturnType<typeof bench>;
 
 function gate<T = 'ok'>() {
   let open!: (value: T) => void;
@@ -353,7 +357,7 @@ describe('[#44244] which errors end a short transaction', () => {
     const { unit, handle, run, sent, ends } = bench({}, ['ok', refusedAt(0, code, message)]);
     await run('a');
     const [error, waiting] = await Promise.all([refusal(run('b')), refusal(run('c'))]);
-    expect(error).toMatchObject({ reason: 'ended', code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect(error).toMatchObject({ reason: 'ended', code: 'ERR_TRANSACTION_ENDED', status: 409 });
     expect(error.cause).toMatchObject({ code });
     expect(waiting).toBe(error);
     // Nothing more is sent, not even to ask again.
@@ -363,13 +367,13 @@ describe('[#44244] which errors end a short transaction', () => {
     expect([sent.slice(2), ends()]).toEqual([['(close)'], 1]);
   });
 
-  it('an error with no place does: its caller gets it, and everyone after that is told', async () => {
+  it('a lost connection does: its caller and everyone after that is told, and the cause is kept', async () => {
     const lost = new TypeError('fetch failed');
     const { run, sent } = bench({}, ['ok', lost]);
     await run('a');
     const [error, waiting] = await Promise.all([refusal(run('b')), refusal(run('c'))]);
-    expect(error).toBe(lost);
-    expect(waiting).toMatchObject({ reason: 'transport', status: 503, cause: lost });
+    expect(waiting).toBe(error);
+    expect(error).toMatchObject({ reason: 'transport', code: 'ERR_TRANSACTION_ENDED', status: 409, cause: lost });
     expect(sent.slice(2)).toEqual(['ROLLBACK']);
   });
 
@@ -404,7 +408,7 @@ describe('[#44244] COMMIT and ROLLBACK of a short transaction', () => {
     const { unit, handle, run, sent } = bench({}, ['ok', answer]);
     await run('a');
     const error = await refusal(unit.commit(handle));
-    expect(error).toMatchObject({ reason: 'commit-unknown', code: 'TIMEOUT', status: 504 });
+    expect(error).toMatchObject({ reason: 'commit-unknown', code: 'ERR_TRANSACTION_OUTCOME_UNKNOWN', status: 500 });
     expect(await refusal(unit.rollback(handle))).toBe(error);
     expect(await refusal(run('b'))).toBe(error);
     expect(sent.slice(2)).toEqual(['(close)']);
@@ -454,7 +458,7 @@ describe('[#44244] the clock of a short transaction', () => {
     expect((await all).map((error) => error.reason)).toEqual(['cap', 'cap', 'cap']);
     expect(sent.slice(2)).toEqual(['ROLLBACK']);
     expect(warnings).toEqual([expect.stringMatching(/for 5000 ms in 2 request\(s\) and ended as "cap"/)]);
-    expect(await refusal(run('d'))).toMatchObject({ reason: 'cap', status: 503 });
+    expect(await refusal(run('d'))).toMatchObject({ reason: 'cap', code: 'ERR_TRANSACTION_TIME_LIMIT', status: 409 });
   });
 
   it('it is counted from the first answer, with no second writer and no statement under way', async () => {
@@ -505,7 +509,7 @@ describe('[#44244] the clock of a short transaction', () => {
     const { run, sent } = bench({ maxWaitMs: 300 }, [lock.promise]);
     const both = Promise.all([refusal(run('a')), refusal(run('b'))]);
     await vi.advanceTimersByTimeAsync(300);
-    expect((await both).map(({ reason, code, status }) => [reason, code, status])).toEqual([['wait', 'LOCK_CONFLICT', 409], ['wait', 'LOCK_CONFLICT', 409]]);
+    expect((await both).map(({ reason, code, status }) => [reason, code, status])).toEqual([['wait', 'ERR_TRANSACTION_BUSY', 409], ['wait', 'ERR_TRANSACTION_BUSY', 409]]);
     expect(sent).toHaveLength(1);
     lock.open('ok');
     await vi.advanceTimersByTimeAsync(0);
@@ -548,5 +552,87 @@ describe('[#44244] the clock of a short transaction', () => {
 
   it('refuses a limit that is no number of milliseconds', () => {
     for (const maxWaitMs of [0, -1, Number.NaN, '5' as never]) expect(() => bench({ maxWaitMs })).toThrow(RemoteUnitError);
+  });
+});
+
+describe('[#44542] an answer of the database that names no statement', () => {
+  it('ends the unit, and its caller gets that answer', async () => {
+    const parse = Object.assign(new Error('SQL_PARSE_ERROR: near "SELEC"'), { code: 'SQL_PARSE_ERROR' });
+    const { run, sent } = bench({}, ['ok', parse]);
+    await run('a');
+    expect(await refusal(run('b'))).toBe(parse);
+    expect(await refusal(run('c'))).toMatchObject({ reason: 'transport' });
+    expect(sent.slice(2)).toEqual(['ROLLBACK']);
+  });
+});
+
+describe('[#44542] the line of one process', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+
+  it('one unit at a time is at the database, first come, first served, and one that sends nothing takes no place', async () => {
+    const places = new RemoteUnitPlaces();
+    const [idle, a, b, c] = Array.from({ length: 4 }, () => bench({}, [], places)) as [Bench, Bench, Bench, Bench];
+    await a.run('a');
+    const later = [b.run('b'), c.run('c')];
+    await settle();
+    expect([idle.opened(), a.opened(), b.opened(), c.opened()]).toEqual([0, 1, 0, 0]);
+    await a.unit.commit(a.handle);
+    await later[0];
+    expect([b.opened(), c.opened()]).toEqual([1, 0]);
+    await b.unit.rollback(b.handle);
+    await later[1];
+    expect(c.sent).toEqual(['SAVEPOINT os_unit; c']);
+  });
+
+  it('the wait in it counts as waiting: busy after maxWaitMs, nothing sent, and the next one moves up', async () => {
+    const places = new RemoteUnitPlaces();
+    const a = bench({}, [], places);
+    const b = bench({ maxWaitMs: 300 }, [], places);
+    const c = bench({}, [], places);
+    await a.run('a');
+    const refused = refusal(b.run('b'));
+    const last = c.run('c');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await refused).toMatchObject({ reason: 'wait', code: 'ERR_TRANSACTION_BUSY', status: 409 });
+    expect(b.opened()).toBe(0);
+    await a.unit.commit(a.handle);
+    await last;
+    expect(c.opened()).toBe(1);
+  });
+
+  it('ten may wait; the next one is told at once', async () => {
+    const places = new RemoteUnitPlaces();
+    const units = Array.from({ length: 12 }, () => bench({ maxWaitMs: 60_000 }, [], places));
+    const runs = units.slice(0, 11).map(({ run }) => run('x'));
+    const error = await refusal(units[11]!.run('x'));
+    expect(error).toMatchObject({ reason: 'wait', code: 'ERR_TRANSACTION_BUSY', status: 409 });
+    expect(error.message).toContain('10 saves were already waiting');
+    for (const [i, { unit, handle }] of units.slice(0, 11).entries()) {
+      await runs[i];
+      await unit.commit(handle);
+    }
+    expect(units.map(({ opened }) => opened())).toEqual([...Array(11).fill(1), 0]);
+  });
+
+  it('a unit past its cap keeps its place until the lock is let go, and for ten seconds when no answer comes', async () => {
+    for (const [answered, waitMs] of [[true, 0], [false, KEEP_PLACE_MS]] as const) {
+      const places = new RemoteUnitPlaces();
+      const a = bench({ maxHoldMs: 100 }, [], places);
+      const b = bench({ maxWaitMs: 60_000 }, [], places);
+      const rollback = gate();
+      a.answerRollback(rollback.promise);
+      await a.run('a');
+      const next = b.run('b');
+      await vi.advanceTimersByTimeAsync(100);
+      expect([a.sent[1], b.opened()]).toEqual(['ROLLBACK', 0]);
+      if (answered) rollback.open('ok');
+      else {
+        await vi.advanceTimersByTimeAsync(waitMs - 1);
+        expect(b.opened()).toBe(0);
+      }
+      await vi.advanceTimersByTimeAsync(1);
+      await next;
+      expect(b.opened()).toBe(1);
+    }
   });
 });

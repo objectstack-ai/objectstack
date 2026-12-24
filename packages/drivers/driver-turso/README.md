@@ -161,6 +161,8 @@ table lists the ones that answer differently from local mode.
   reads that and does not call `beginTransaction()`: it runs the callback with
   no transaction and logs a warning once per datasource, or, called with
   `require: true`, throws `TransactionUnsupportedError` before the callback runs.
+  With [`shortTransactions: true`](#saves-of-an-app) three kinds of save run in a
+  short transaction instead.
 - **Aggregation.** `aggregate()` called on the driver directly also refuses,
   with the same code, a `groupBy` entry that has a `dateGranularity`, and an
   `aggregations` entry with a non-empty `filter`. `engine.aggregate()` never
@@ -191,10 +193,24 @@ meanwhile. That is why `beginTransaction()` stays refused, and why
 `engine.transaction()` does not use this door: collect the data first, and ⛔ never
 wait for a person or another service inside.
 
+##### Saves of an app
+
+`new TursoDriver({ url, authToken, shortTransactions: true })` lets the engine
+open one by itself, for `POST /batch`, for `POST /data/:object/batch` with
+`options.atomic`, and for `ctx.api.transaction()` in an action, hook or job. It is
+off by default: those batches are then refused with 501, and
+`ctx.api.transaction()` runs without a transaction. Everything else, such as
+sign-in, publishing an app or a plugin that calls `engine.transaction()`, stays as
+described above, and so do `updateMany` and `deleteMany` with `options.atomic`.
+A save waits at most 8 seconds for its turn. The option also bounds how many
+other writes wait at the database at once, so that reads still get through.
+
 - **Limits.** The transaction ends by itself 5 seconds after its first answer;
   `maxHoldMs` can shorten that. One that held the lock for more than a second is
   named in the log. `maxWaitMs` refuses the caller when the lock was not free in
   that time; without it there is no limit.
+- **One at a time.** The short transactions of one driver take turns before they
+  reach the database. Ten may wait; one more is refused at once with `wait`.
 - **What runs in it.** Every read and write of rows, record numbers included.
   `execute()` takes `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `WITH` and
   `VALUES`. Schema calls and any other raw statement are refused, and the
@@ -210,12 +226,12 @@ A refusal of the transaction itself is a `RemoteUnitError`. Its `reason` says wh
 
 | `reason` | `code` / `status` | Stored |
 |:---|:---|:---|
-| `cap`: it held the lock for too long | `SERVICE_UNAVAILABLE` / 503 | Nothing |
-| `wait`: the lock was not free within `maxWaitMs` | `LOCK_CONFLICT` / 409 | Nothing |
-| `ended`: it is over, or the database ended it | `SERVICE_UNAVAILABLE` / 503 | Nothing, unless the message says that it was committed |
-| `transport`: a request failed, and no answer shows that it is still open | `SERVICE_UNAVAILABLE` / 503 | Nothing |
+| `cap`: it held the lock for too long | `ERR_TRANSACTION_TIME_LIMIT` / 409 | Nothing |
+| `wait`: the lock was not free within `maxWaitMs`, or ten already waited | `ERR_TRANSACTION_BUSY` / 409 | Nothing |
+| `ended`: it is over, or the database ended it | `ERR_TRANSACTION_ENDED` / 409 | Nothing, unless the message says that it was committed |
+| `transport`: a request failed, and no answer shows that it is still open | `ERR_TRANSACTION_ENDED` / 409 | Nothing |
 | `not-in-a-unit`: this call cannot run in it | `INVALID_QUERY` / 400 | The transaction goes on |
-| `commit-unknown`: `COMMIT` was sent and its answer is missing | `TIMEOUT` / 504 | ⚠️ Not known. Look for the records before you save them again |
+| `commit-unknown`: `COMMIT` was sent and its answer is missing | `ERR_TRANSACTION_OUTCOME_UNKNOWN` / 500 | ⚠️ Not known. Look for the records before you save them again |
 
 `rollback()` after an unknown `COMMIT` throws the same error again.
 

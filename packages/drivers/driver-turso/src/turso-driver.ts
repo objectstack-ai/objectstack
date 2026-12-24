@@ -65,6 +65,8 @@ import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type Remote
 import { withExactIntegers } from './remote-exact-integers.js';
 import { runsInUnit } from './remote-statement-kind.js';
 import { RemoteUnit, RemoteUnitError, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
+import { RemoteUnitPlaces } from './remote-unit-places.js';
+import { waitingWriteLimit } from './remote-write-gate.js';
 import { planRelaxedColumnDefinition } from './remote-relax-not-null.js';
 import { probeRemoteBooleanColumns, type RemoteBooleanProbeColumn } from './remote-boolean-text-probe.js';
 // [ADR-0139 D3] The walk, the rewrite and the refusal for a `ReadableIds` leaf —
@@ -280,6 +282,18 @@ export interface TursoDriverConfig {
    * read with an integer past 2^53 as its own digits. Default: `'managed'`.
    */
   schemaMode?: SqlDriverConfig['schemaMode'];
+
+  /**
+   * [#44542] Let the engine open short write transactions on a remote database
+   * (ADR-0119 D4): for `POST /batch`, an atomic batch and
+   * `ctx.api.transaction`, which are refused or run without a transaction
+   * otherwise. Each ends by itself after 5 s, and every other write to the
+   * database waits while one is open. Default: `false`.
+   *
+   * It has no effect in local and replica mode, which have ordinary
+   * transactions.
+   */
+  shortTransactions?: boolean;
 }
 
 // ── Autonumber on the remote face ────────────────────────────────────────────
@@ -2004,6 +2018,11 @@ export class TursoDriver extends SqlDriver {
       // run knex against a real connection and honour `options.transaction`.
       transactionsUnsupported: this.transportMode === 'remote',
 
+      // [#44542] The one transaction this transport does have, for the three
+      // callers of ADR-0119 D4-R3 and only when it is switched on. It does not
+      // change the bit above: nothing else may open one.
+      ...(this.transportMode === 'remote' && this.tursoConfig.shortTransactions === true && { shortTransactions: true }),
+
       // [#33698] The remote transport compiles no measure filter: remote mode
       // delegates `aggregate()` to `RemoteTransport.aggregate`, which refuses a
       // per-aggregation `filter` (NOT_IMPLEMENTED / 501,
@@ -2176,6 +2195,9 @@ export class TursoDriver extends SqlDriver {
 
     if (mode === 'remote') {
       this.remoteTransport = new RemoteTransport();
+      // [#44542] Writes wait while a short transaction is open, here or in
+      // another process. They must not take every place a read could have.
+      if (config.shortTransactions === true) this.remoteTransport.boundWaitingWrites(waitingWriteLimit(config.concurrency));
 
       // The COLUMN half of the temporal seam (ADR-0053 D-A1). `toRemoteFilter`
       // below puts the comparand into storage form via `temporalFilterValue`;
@@ -4443,6 +4465,8 @@ export class TursoDriver extends SqlDriver {
     return super.rollback(transaction);
   }
 
+  /** [#44542] The line of this process's short transactions: one at a time is at the database. */
+  private readonly shortTransactionPlaces = new RemoteUnitPlaces();
   /** [#44244] The short transactions that are open now: `disconnect()` ends them. */
   private readonly openShortTransactions = new Set<RemoteUnit>();
   /** [#44244] What each handle of a short transaction stands for, its nested parts included. */
@@ -4485,6 +4509,7 @@ export class TursoDriver extends SqlDriver {
     const counterFault = await this.ensureRemoteSequencesTable(root).then(() => undefined, (error: unknown) => ({ error }));
     const unit = new RemoteUnit({
       open: () => root.openStream(),
+      takePlace: () => this.shortTransactionPlaces.take(),
       warn: (message) => this.logger.warn(message),
       onEnd: () => this.openShortTransactions.delete(unit),
       onHandle: (handle, owner) => {
