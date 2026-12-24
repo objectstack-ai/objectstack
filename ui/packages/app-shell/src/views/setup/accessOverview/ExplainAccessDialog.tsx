@@ -177,14 +177,16 @@ function isOrganizationWallOnly(filter: unknown): boolean {
  *  - `limits`: the layer names a set, or the published `readFilter` (read and
  *    export) holds more than the organization wall. A View All bypass does not
  *    change that: it is the filter the read runs under, the bypass included.
- *  - `mayLimit`: the layer narrows a write and names no set; a write's answer
- *    carries no filter to tell what narrowed it.
- *  - `none`: nothing narrows, or the organization wall alone does.
+ *  - `mayLimit`: the layer narrows an edit or a delete and names no set; their
+ *    answer carries no filter to tell what narrowed it.
+ *  - `none`: nothing narrows, or the organization wall alone does; and a create
+ *    with no set named, since "choose a specific record" cannot be followed for
+ *    a record that does not exist yet.
  */
 function rowRulesOf(d: ExplainDecision): 'limits' | 'mayLimit' | 'none' {
   const rls = layerOf(d, 'rls');
   if ((rls?.contributors ?? []).some((c) => c.kind === 'permission_set')) return 'limits';
-  if (rls?.verdict !== 'narrows') return 'none';
+  if (rls?.verdict !== 'narrows' || d.operation === 'create') return 'none';
   // The report publishes the filter for a read and an export only.
   if (d.operation !== 'read' && d.operation !== 'export') return 'mayLimit';
   return d.readFilter == null || isOrganizationWallOnly(d.readFilter) ? 'none' : 'limits';

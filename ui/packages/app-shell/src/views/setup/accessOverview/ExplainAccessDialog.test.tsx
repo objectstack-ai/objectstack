@@ -238,7 +238,7 @@ describe('[#42846] a row rule beside View All, and a narrowing the answer names 
   type Layer = ExplainDecision['layers'][number];
   /** The layers and filters the showcase answers, for a member of a set with a row rule and one with a bypass. */
   function answered(
-    operation: 'read' | 'update' | 'delete' | 'export',
+    operation: 'read' | 'create' | 'update' | 'delete' | 'export',
     over: { bypass?: string; rls: Layer['verdict']; names?: string[]; readFilter?: unknown; sharing?: Layer['verdict'] },
   ): ExplainDecision {
     const { readFilter: _seeded, ...d } = structuredClone(SEED.position);
@@ -302,6 +302,13 @@ describe('[#42846] a row rule beside View All, and a narrowing the answer names 
       /\. Sharing rules may open more and row rules may leave fewer; choose a specific record to check it all the way down\.$/,
     );
     expect(reach(answered('update', { bypass: 'deal_desk', rls: 'not_applicable' }))).toBe('能编辑哪些记录：全部（修改全部）。');
+  });
+
+  it('a create ends at the default: no advice to choose a record that does not exist yet', () => {
+    expect(reach(answered('create', { rls: 'narrows' }))).toBe('能创建哪些记录：按默认：所有人可编辑。');
+    expect(reach(answered('create', { bypass: 'deal_desk', rls: 'narrows' }), 'en')).toBe(
+      'Which records they can create: all of them (Modify All).',
+    );
   });
 });
 
