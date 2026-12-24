@@ -175,6 +175,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { headers: { 'content-type': 'application/json' } })));
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -408,10 +409,13 @@ describe('a part selected in the settings opens its own panel (objectstack#44476
     srv.base = structuredClone(PAGE);
     fireEvent.click(await open('dashboard'));
     const setTheme = (value: string) => fireEvent.change(screen.getByLabelText('Theme'), { target: { value } });
+    vi.useFakeTimers();
     setTheme('broken');
     press('open part');
     edit('Everyone');
-    await pastAutosave();
+    // Longer than the autosave's debounce.
+    await vi.advanceTimersByTimeAsync(1900);
+    vi.useRealTimers();
     expect(srv.saves).toEqual([]);
     fireEvent.click(within(screen.getByTestId('studio-bundle-editor-held')).getByRole('button'));
     expect(screen.queryByTestId('studio-bundle-editor-held')).toBeNull();
