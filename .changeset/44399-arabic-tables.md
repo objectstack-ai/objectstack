@@ -18,7 +18,7 @@ Metadata-protocol: none
 
 In the Arabic console:
 
-- The head of a table column stands over the column's text, the head of an amount column over its figures. They stood at the opposite end. This holds for lists, reports, pivot tables, time sheets, trees and the tables of Setup and Studio.
+- The head of a table column stands over the column's text, the head of an amount column over its figures. They stood at the opposite end. This holds for lists, pivot tables, time sheets, trees and most tables of Setup and Studio. Dashboard tables, dataset reports, the related lists of a record, the compact list and the other tables of Setup and Studio follow in a later change.
 - The check boxes, the first column and the row's actions stay in view when a wide table scrolls sideways, and the shadow that says "more columns this way" lies on the left, where they are. It lay over the check boxes.
 - Dragging the edge of a column outward makes it wider. It made it narrower.
 - A tab strip that does not fit fades at the end where more tabs wait.
