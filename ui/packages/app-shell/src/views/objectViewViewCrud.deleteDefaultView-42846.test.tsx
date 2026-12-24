@@ -20,9 +20,12 @@ vi.mock('../providers/MetadataProvider', async (importOriginal) => ({
   useMetadata: () => ({ apps: [] }),
 }));
 
-// The module reaches a dynamic `import('@objectstack/lint')`: pay its load at
-// collection, never inside a case's clocked window (`check:test-source-alias`).
+// The module reaches these by dynamic import: pay their load at collection,
+// never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import { listOpensOnView, useObjectViewViewCrud } from './objectViewViewCrud';
 
 type Args = Parameters<typeof useObjectViewViewCrud>[0];
