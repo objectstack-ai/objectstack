@@ -142,7 +142,7 @@ export function MasterDetailField({
         onClick={handleAdd}
         disabled={props.disabled}
       >
-        <Plus className="w-4 h-4 mr-2" />
+        <Plus className="w-4 h-4 me-2" />
         Add {config?.label || 'Record'}
       </Button>
     </div>

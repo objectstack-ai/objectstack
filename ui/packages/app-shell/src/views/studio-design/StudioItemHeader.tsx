@@ -817,8 +817,9 @@ export function StudioItemHeader({
       {note && (
         <p
           data-slot="item-note"
-          // Pulled up beside the title's row; under a row of buttons it keeps its distance.
-          className={cn('truncate pb-1 text-[11px] leading-4 text-muted-foreground', ownLine ? 'mt-1' : '-mt-1')}
+          // objectstack#42846 — always below the row above it: the item's tile is as
+          // tall as that row, so a line pulled up is drawn under the tile's edge.
+          className="mt-1 truncate pb-1 text-[11px] leading-4 text-muted-foreground"
         >
           {note}
         </p>

@@ -313,6 +313,7 @@
     "Logger": "src/contracts/logger.ts#Logger (interface)",
     "METADATA_READ_ADVISOR_SERVICE": "src/contracts/metadata-read-advisor.ts#METADATA_READ_ADVISOR_SERVICE (const)",
     "METADATA_ROUNDTRIP_CASES": "src/contracts/metadata-service-roundtrip-conformance.ts#METADATA_ROUNDTRIP_CASES (const)",
+    "MarkReadOptions": "src/contracts/notification-service.ts#MarkReadOptions (interface)",
     "MarkReadResult": "src/contracts/notification-service.ts#MarkReadResult (interface)",
     "MessageObservability": "src/contracts/ai-service.ts#MessageObservability (interface)",
     "MetadataExportOptions": "src/contracts/metadata-service.ts#MetadataExportOptions (interface)",

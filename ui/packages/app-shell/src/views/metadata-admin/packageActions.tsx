@@ -399,7 +399,7 @@ export function DuplicatePackageForm({
       />
       <div className="flex items-center gap-1.5">
         <Button size="sm" onClick={go} disabled={busy || !armed}>
-          <Copy className="mr-1.5 h-3.5 w-3.5" />
+          <Copy className="me-1.5 h-3.5 w-3.5" />
           {duplicating ? t('engine.packages.detail.duplicating', locale) : t('engine.packages.detail.duplicateGo', locale)}
         </Button>
         <Button size="sm" variant="outline" onClick={onCancel} disabled={busy}>
@@ -515,7 +515,7 @@ export function PackageDisableAccessSummary({
           <li key={`position:${p.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-position-${p.name}`}>
             <span className="min-w-0 break-words">
               {p.label}
-              {p.label !== p.name && <span className="ml-1 font-mono text-muted-foreground">{p.name}</span>}
+              {p.label !== p.name && <span className="ms-1 font-mono text-muted-foreground [unicode-bidi:isolate]">{p.name}</span>}
             </span>
             <span className="shrink-0 text-muted-foreground">{translateMetadataType('position', locale)}</span>
           </li>
@@ -524,7 +524,7 @@ export function PackageDisableAccessSummary({
           <li key={`permission:${s.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-permission-${s.name}`}>
             <span className="min-w-0 break-words">
               {s.label}
-              {s.label !== s.name && <span className="ml-1 font-mono text-muted-foreground">{s.name}</span>}
+              {s.label !== s.name && <span className="ms-1 font-mono text-muted-foreground [unicode-bidi:isolate]">{s.name}</span>}
             </span>
             <span className="shrink-0 text-muted-foreground">{translateMetadataType('permission', locale)}</span>
           </li>

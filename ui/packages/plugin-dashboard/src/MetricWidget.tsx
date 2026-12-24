@@ -529,9 +529,9 @@ export const MetricWidget = ({
                     deltaToneClass(shownTrend.direction, polarity),
                     (shownTrend.direction === 'neutral' || polarity === 'neutral') && "text-muted-foreground"
                   )}>
-                    {shownTrend.direction === 'up' && <ArrowUpIcon className="h-3 w-3 mr-1" />}
-                    {shownTrend.direction === 'down' && <ArrowDownIcon className="h-3 w-3 mr-1" />}
-                    {shownTrend.direction === 'neutral' && <MinusIcon className="h-3 w-3 mr-1" />}
+                    {shownTrend.direction === 'up' && <ArrowUpIcon className="h-3 w-3 me-1" />}
+                    {shownTrend.direction === 'down' && <ArrowDownIcon className="h-3 w-3 me-1" />}
+                    {shownTrend.direction === 'neutral' && <MinusIcon className="h-3 w-3 me-1" />}
                     {formatMetricDeltaPercent(shownTrend.value)}
                   </span>
                 )}
