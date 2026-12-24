@@ -13,6 +13,7 @@ import { defineStack } from '@objectstack/spec';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import {
   SOURCED_MAPPING_DELETIONS_UNMARKED,
+  SOURCED_MAPPING_NOT_EXACT,
   SOURCED_MAPPING_OVERRIDE_NOT_PULLED,
   SOURCED_MAPPING_REFUSED,
   SOURCED_MAPPING_RUN_REFUSED,
@@ -33,7 +34,7 @@ const federated = (name: string, more: Rec = {}, fields: Rec = {}) => ({
   external: { remoteName: 'orders', columnMap: { order_no: 'id' } },
   fields: {
     id: { type: 'text', label: 'Id' }, updated_at: { type: 'datetime', label: 'Updated' }, title: { type: 'text', label: 'Title' },
-    ver: { type: 'number', label: 'Ver', scale: 0 }, ...fields,
+    ver: { type: 'number', label: 'Ver', scale: 0 }, ratio: { type: 'number', label: 'Ratio' }, ...fields,
   },
   ...more,
 });
@@ -42,6 +43,10 @@ const objects = [
   target('sm_plain', { managedBy: undefined }), target('sm_bare', { systemFields: false }),
   federated('sm_src'), federated('sm_nokey', { external: { remoteName: 'orders' } }),
   federated('sm_numkey', {}, { id: { type: 'number', label: 'Id', scale: 0 } }),
+  federated('sm_fraction', {}, { id: { type: 'number', label: 'Id' } }),
+  federated('sm_widekey', {}, { id: { type: 'number', label: 'Id', scale: 0, precision: 18 } }),
+  federated('sm_datekey', {}, { id: { type: 'date', label: 'Id' } }),
+  target('sm_vercopy', { fields: { external_id: { type: 'text', label: 'X' }, src_ver: { type: 'number', label: 'V', scale: 0 } } }),
 ];
 const entries = [{ source: 'id', target: 'external_id' }, { source: 'updated_at', target: 'src_at' }];
 const base = { name: 'sm_pull', label: 'Pull', targetObject: 'sm_copy', mode: 'upsert', upsertKey: ['external_id'], fieldMapping: entries };
@@ -90,10 +95,9 @@ const REFUSED: Array<[string, Rec, RegExp]> = [
   ['a source that is the target', datasource({ targetObject: 'sm_src' }), /reads the object it writes/],
   ['a source object that is not federated', datasource({}, { object: 'sm_plain' }), /is not federated/],
   ['a source with no key', datasource({}, { object: 'sm_nokey' }), /source_key_missing/],
-  ['a key that is not exact', datasource({}, { object: 'sm_numkey' }), /source_key_not_exact/],
   ['a watermark that is no field', datasource({}, { watermark: { field: 'nope', start: 'x' } }), /is not a field of the source object/],
   ['a text watermark', datasource({}, { watermark: { field: 'title', start: 'x' } }), /cannot be halved on/],
-  ['a watermark that is not exact', datasource({}, { watermark: { field: 'ver', start: 0 } }), /watermark_not_exact/],
+  ['a number watermark that is no integer', datasource({}, { watermark: { field: 'ratio', start: 0 } }), /does not declare scale: 0/],
   ['a watermark nothing copies', datasource({ fieldMapping: [entries[0]] }), /watermark_field_unmapped/],
 ];
 
@@ -124,6 +128,23 @@ describe('what the door says and does not refuse', () => {
     const verdict = door(mapping);
     expect(verdict.errors).toEqual([]);
     expect(verdict.advisories).toEqual([expect.objectContaining({ rule: SOURCED_MAPPING_RUN_REFUSED, message: expect.stringMatching(sentence) })]);
+  });
+
+  const verEntries = [entries[0], { source: 'ver', target: 'src_ver' }];
+  it.each<[string, Rec, RegExp]>([
+    ['a number key of no precision', datasource({}, { object: 'sm_numkey' }), /source_key_not_exact/],
+    ['a number key of no scale', datasource({}, { object: 'sm_fraction' }), /source_key_not_exact/],
+    ['a number key too wide', datasource({}, { object: 'sm_widekey' }), /source_key_not_exact/],
+    ['a key of a type that is no key', datasource({}, { object: 'sm_datekey' }), /source_key_not_exact/],
+    ['an integer watermark of no precision', datasource({ targetObject: 'sm_vercopy', fieldMapping: verEntries }, { watermark: { field: 'ver', start: 0 } }), /watermark_not_exact/],
+  ])('%s: the build refuses, the door saves and warns', (_case, mapping, sentence) => {
+    expect(build(mapping)).toMatch(sentence);
+    expect(validateSourcedMapping({ objects, mappings: [mapping] })).toEqual([
+      expect.objectContaining({ severity: 'error', rule: SOURCED_MAPPING_REFUSED, message: expect.stringMatching(sentence) }),
+    ]);
+    const verdict = door(mapping);
+    expect(verdict.errors).toEqual([]);
+    expect(verdict.advisories).toEqual([expect.objectContaining({ rule: SOURCED_MAPPING_NOT_EXACT, message: expect.stringMatching(sentence) })]);
   });
 
   it.each([

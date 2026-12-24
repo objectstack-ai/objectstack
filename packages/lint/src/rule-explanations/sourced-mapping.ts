@@ -19,8 +19,22 @@ export const SOURCED_MAPPING_REFUSED_EXPLANATION: RuleExplanation = {
       'an exact integer one; its `watermark.field` is a `datetime`, a `date` or an exact integer; and an entry ' +
       'copies that field unchanged onto a target field of the same type.',
     'An exact integer is a `number` field with `scale: 0` and a `precision` of 15 or fewer digits. A number that ' +
-      'declares neither may still pull correctly while its values are small: a mapping already stored keeps ' +
-      'running, and its next save asks for the declaration.',
+      'declares neither may still pull correctly while its values are small, so only the build refuses it, and a ' +
+      'metadata door saves the mapping with the warning `sourced-mapping-not-exact`.',
+  ],
+};
+
+export const SOURCED_MAPPING_NOT_EXACT_EXPLANATION: RuleExplanation = {
+  rule: 'sourced-mapping-not-exact',
+  covers: 'why a pull declares the size of its number key',
+  paragraphs: [
+    'A warning at the metadata door only: the mapping is stored and its pulls run. The build refuses the same ' +
+      'declaration, as `sourced-mapping-refused`.',
+    'The `id` of the source object is a number that does not declare `scale: 0` and a `precision` of 15 or fewer ' +
+      'digits, or is of a type that is not a key; or the watermark is an integer that declares no such `precision`. ' +
+      'A larger integer can read back rounded. The run judges every value, copies the rows while each is exact, and ' +
+      'stops with `source_key_not_exact` or `watermark_not_exact` at the first that is not.',
+    'Declare `scale: 0` and the `precision` on the field of the source object, or key the source on a string column.',
   ],
 };
 

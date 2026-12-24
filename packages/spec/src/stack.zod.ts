@@ -5932,8 +5932,10 @@ function collectJobPullMappingErrors(config: ObjectStackDefinition): string[] {
  * stack's objects. The rules and their sentences are
  * {@link sourcedMappingFindings}'s (`data/sourced-mapping.ts`), which the
  * metadata door asks too, so a mapping saved at runtime is refused in the
- * words the build refuses it with. An object this stack does not define is a
- * refusal here and a notice at the door, which cannot see every package.
+ * words the build refuses it with. Two are a refusal here and a notice at the
+ * door: an object this stack does not define, since the door cannot see every
+ * package, and a number key or watermark not declared exact, which a run copies
+ * while its values are.
  */
 function collectSourcedMappingErrors(config: ObjectStackDefinition): string[] {
   const mappings = Array.isArray(config.mappings) ? config.mappings : [];
@@ -5944,7 +5946,7 @@ function collectSourcedMappingErrors(config: ObjectStackDefinition): string[] {
   }
   // A stack that declares no object judges no name against its objects.
   const judges = (kind: SourcedMappingFindingKind) =>
-    kind === 'refused' || (kind === 'unresolved' && objects.size > 0);
+    kind === 'refused' || kind === 'inexact' || (kind === 'unresolved' && objects.size > 0);
   return mappings.flatMap((m) =>
     sourcedMappingFindings(m, (name) => objects.get(name)).filter((f) => judges(f.kind)).map((f) => f.message));
 }

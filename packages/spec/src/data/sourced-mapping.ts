@@ -33,6 +33,10 @@ const isRecord = (v: unknown): v is Rec => v !== null && typeof v === 'object' &
  * How a caller answers a finding.
  *
  * - `refused`: no pull of the mapping could be honoured. Both callers refuse.
+ * - `inexact`: a key or an integer watermark whose declaration does not say
+ *   that every value reads back exactly. The build refuses; the door answers a
+ *   notice and saves, since the run judges each value, and copies such a
+ *   source correctly while its values are exact.
  * - `unresolved`: an object the caller cannot see. The build, which holds
  *   every object of the stack, refuses; the door answers a notice, since the
  *   object may be published later or sit in a package it does not see.
@@ -41,7 +45,7 @@ const isRecord = (v: unknown): v is Rec => v !== null && typeof v === 'object' &
  * - `unmarked`: every run writes its rows and marks no deletion, though the
  *   delete policy asks for it. Only the door says so.
  */
-export type SourcedMappingFindingKind = 'refused' | 'unresolved' | 'notice' | 'unmarked';
+export type SourcedMappingFindingKind = 'refused' | 'inexact' | 'unresolved' | 'notice' | 'unmarked';
 
 /** One finding of {@link sourcedMappingFindings}. */
 export interface SourcedMappingFinding {
@@ -187,6 +191,9 @@ function fieldOf(object: Readonly<Rec>, name: string): Rec | undefined {
  *  - **`watermark_field_unmapped`** (D3): a `fieldMapping` entry copies
  *    `watermark.field` unchanged (transform `none`) onto a target field of
  *    the same type, which the mark's range compares with `watermark.start`.
+ *
+ * The two `_not_exact` rules are `inexact`, not `refused`: the build refuses a
+ * mapping for them and the metadata door only says so.
  *
  * Three more are `notice`: a connector watermark no entry copies, an entry
  * that writes a `_sync_` column, and a target without those columns under a
@@ -357,7 +364,7 @@ export function sourcedMappingFindings(
       notExact = `its id field is of type '${idType}', and a key is a string or an integer`;
     }
     if (notExact !== undefined) {
-      refuse(objectPath,
+      add('inexact', objectPath,
         `${at}: source_key_not_exact — the key column '${keyColumn}' cannot be compared exactly: ${notExact}.`);
     }
   }
@@ -377,7 +384,7 @@ export function sourcedMappingFindings(
   if (wmType === 'number' && wmField.scale === 0) {
     const why = inexactIntegerReason(wmField);
     if (why !== undefined) {
-      refuse(watermarkPath, `${at}: watermark_not_exact — watermark.field '${wmName}' is an integer field that ${why}.`);
+      add('inexact', watermarkPath, `${at}: watermark_not_exact — watermark.field '${wmName}' is an integer field that ${why}.`);
     }
   } else if (wmType !== 'datetime' && wmType !== 'date') {
     refuse(watermarkPath,

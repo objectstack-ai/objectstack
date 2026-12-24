@@ -1028,6 +1028,7 @@ export type { MappingTargetFieldFinding } from './validate-mapping-target-fields
 export {
   validateSourcedMapping,
   SOURCED_MAPPING_REFUSED,
+  SOURCED_MAPPING_NOT_EXACT,
   SOURCED_MAPPING_RUN_REFUSED,
   SOURCED_MAPPING_DELETIONS_UNMARKED,
   SOURCED_MAPPING_OVERRIDE_NOT_PULLED,

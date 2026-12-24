@@ -286,11 +286,13 @@ export const OrdersPullJob = defineJob({
   that has an `external` binding, an `upsertKey` field that neither a
   `fieldMapping` entry nor the pull itself writes, one query parameter for both
   the watermark and the page, a source that is the target, and a federated source
-  whose key or watermark cannot be read exactly. An `id` or watermark field of type `number` declares `scale: 0` and a `precision` of
-  15 or fewer. What a write cannot see yet, such as a target object nobody has
-  published, comes back on the `200` as an advisory. A mapping stored before a
-  rule stays as it is until its next save, and saving the job that pulls it says
-  what is wrong with it.
+  with no key or no field to read it in windows on. An `id` of type `number`
+  and an integer watermark field declare `scale: 0` and a `precision` of 15 or
+  fewer: the build refuses a source that does not, and a write saves the mapping
+  with an advisory, since a run copies it until a value does not read back exactly. What a write cannot see yet,
+  such as a target object nobody has published, comes back on the `200` as an
+  advisory too. A mapping stored before a rule stays as it is until its next save,
+  and saving the job that pulls it says what is wrong with it.
 - **A customized packaged mapping does not change the package's pull.** A job of a
   package pulls through the mapping its package ships. To pull differently, save a
   mapping under its own name and a job that pulls it.

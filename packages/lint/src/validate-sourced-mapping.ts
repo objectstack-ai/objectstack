@@ -16,6 +16,10 @@
  *
  * - `sourced-mapping-refused` (`error`): no run could be honoured. Refused by
  *   the CLI commands and by the door.
+ * - `sourced-mapping-not-exact` (`warning`, door only): the key or an integer
+ *   watermark is not declared exact. The run judges each value, so a mapping
+ *   that copies correctly today stays editable. The CLI commands refuse it as
+ *   `sourced-mapping-refused`.
  * - `sourced-mapping-run-refused` (`warning`, door only): every run is refused
  *   as things stand, for a reason the door cannot settle or the build accepts.
  *   An object the snapshot does not hold is one: it may be published later,
@@ -44,6 +48,8 @@ import { validateMappingTargetFields } from './validate-mapping-target-fields.js
 
 /** A mapping with a source that no pull could honour. */
 export const SOURCED_MAPPING_REFUSED = 'sourced-mapping-refused';
+/** A mapping with a source whose key or integer watermark is not declared exact, saved all the same. */
+export const SOURCED_MAPPING_NOT_EXACT = 'sourced-mapping-not-exact';
 /** A mapping with a source whose every run is refused as things stand. */
 export const SOURCED_MAPPING_RUN_REFUSED = 'sourced-mapping-run-refused';
 /** A mapping with a source whose pulls mark no deletion, though its delete policy asks for it. */
@@ -107,7 +113,7 @@ export function validateSourcedMapping(
     const where = `mapping "${str(rec.name) || path}"`;
     for (const finding of sourcedMappingFindings(rec, (name) => objects.get(name))) {
       const at = `${path}${spell(finding.path)}`;
-      if (finding.kind === 'refused') {
+      if (finding.kind === 'refused' || (finding.kind === 'inexact' && !atDoor)) {
         out.push({
           severity: 'error',
           rule: SOURCED_MAPPING_REFUSED,
@@ -120,6 +126,18 @@ export function validateSourcedMapping(
       }
       // The build refuses an unresolved name itself, and accepts what is only a notice.
       if (!atDoor) continue;
+      if (finding.kind === 'inexact') {
+        out.push({
+          severity: 'warning',
+          rule: SOURCED_MAPPING_NOT_EXACT,
+          where,
+          path: at,
+          message: `${finding.message} The mapping is saved. A run copies its rows while every such value reads back ` +
+            'exactly, and stops at the first that does not. The build refuses this declaration.',
+          hint: 'Correct the field of the source object as the message says, or key the source on a string column',
+        });
+        continue;
+      }
       if (finding.kind === 'notice') {
         out.push({
           severity: 'warning',
