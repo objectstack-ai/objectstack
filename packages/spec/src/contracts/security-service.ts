@@ -100,7 +100,12 @@ export interface DelegableAdminScope {
   manageAssignments: boolean;
   /** Permission-set names the delegate may hand out. */
   assignablePermissionSets: string[];
-  /** Resolved subtree — root plus descendants when `includeSubtree`. */
+  /**
+   * Resolved subtree — root plus descendants when `includeSubtree` — of the
+   * units the scope gives in: a switched-off unit, and one reached only through
+   * it, is left out. Empty when the root is switched off or its name is not one
+   * unit of the organization.
+   */
   businessUnitIds: string[];
 }
 
@@ -114,7 +119,13 @@ export interface DelegableScope {
   isTenantAdmin: boolean;
   /** Every held `adminScope`, resolved. Empty for a tenant admin (nothing narrows them). */
   scopes: DelegableAdminScope[];
-  /** Union of subtrees where the caller may PLACE people (`manageAssignments`). */
+  /**
+   * Units where the caller may PLACE people. For a delegate, the union of the
+   * `businessUnitIds` of the scopes that carry `manageAssignments`, so a
+   * switched-off unit, and one reached only through it, is left out; the write
+   * gate still admits a removal there, which this report does not say. For a
+   * tenant or organization administrator, every unit of the organization.
+   */
   placeableBusinessUnitIds: string[];
   /** Positions the caller may assign — every set they distribute is allowlisted. */
   assignablePositions: string[];

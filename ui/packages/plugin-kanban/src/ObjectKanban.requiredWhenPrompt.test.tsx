@@ -330,3 +330,15 @@ describe('ObjectKanban — a drop that makes fields required collects them (#425
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
+
+describe('ObjectKanban — a unit field the drop makes required (objectstack#44586)', () => {
+  it('is asked for with the unit picker when a quantity points at it', async () => {
+    const def = objectDef(TEXT_WIN_REASON);
+    const winAmount = { type: 'number', unitConfig: { unitMode: 'record', unitField: 'win_reason' } };
+    await mountBoard(makeDataSource({ ...def, fields: { ...def.fields, win_amount: winAmount } }, vi.fn() as never));
+    await dropOn('closed_won');
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelector('[data-required-fields-field="win_reason"] button[role="combobox"]')).not.toBeNull();
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
+  });
+});
