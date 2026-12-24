@@ -24,6 +24,11 @@ These stacks passed `os validate` before and are refused now, because the contai
 
 `os verify` runs the same rules before it starts the app, so it refuses the last four as well.
 
+With `packages[]`, each package body is also judged by itself, with its own views and the objects of `packages[]`. So the four commands refuse two stacks that are right, as they already do when the container writes `object`. #45158 is the card for it; until it is done:
+
+- **A menu entry opens a list that a sibling package gives the same object**, and its own package gives that object a list too: `view-ref-nav-view-missing`, naming only the lists of the entry's own package. The `viewName` is right, so do not change it. Add `requiresObject` to the entry: FROM `{ type: 'object', objectName: 'pp_order', viewName: 'mine' }` TO `{ type: 'object', objectName: 'pp_order', viewName: 'mine', requiresObject: 'pp_order' }`. The commands then no longer check that entry's `viewName`. Or move the entry into an app of the package that declares the list.
+- **A list in a package body reads an object that only the top level declares**: `object-reference-unknown`. The name is right, so do not change it. Move the object into an entry of `packages[]`, or move the container to the `views` of the top level.
+
 A package built by an earlier release is not checked again when the server loads it. If it holds two containers for one object, the second one, which used to be dropped, now takes the object's name from the first, replaces a list of the same key and adds a second default list. Merge the two containers and build the package again.
 
 `os i18n check` and `os i18n extract` now count the labels of these views.
