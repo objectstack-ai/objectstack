@@ -3383,13 +3383,16 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    before anything runs against it: every record the seed drops, every
    reference field it drops from a written record and every marketplace install
    that comes up empty fails the run, and the seed line names the count (the
-   run's `[Seeder]` warnings name each record and why it was refused). A seed
+   run's `[Seeder]` warnings name each record and why it was refused). The
+   accounts the stack's `demoStaff` declares exist before the seed runs, as
+   under `os dev`, so a seed record can name one of these people. A seed
    still writing when the wait ends, or one that reports no outcome, fails the
    run too; a multi-tenant boot, which replays the seed per organization
    instead, is reported as not judged. Then, for each object, a record derived
    from its fields is created, read
    back and compared (CRUD round-trip fidelity), and a create, read or
-   fidelity failure fails the run. The boot connects the datasources the app
+   fidelity failure fails the run. What the app itself declares is not a
+   failure: see **What the app declares** below. The boot connects the datasources the app
    declares, as `os dev` does, but no stage below writes to an object on an
    external datasource, even one whose write gate is open
    (`external.allowWrites` on the datasource and `external.writable` on the
@@ -3590,6 +3593,21 @@ The config is the one `--app` names, or the auto-detected one — see
 |---|---|
 | `0` | Both stages passed: no gating author-time finding, and no runtime failure |
 | `1` | The author-time stage refused the stack (the runtime stage did not run), the runtime stage found failures, or the command could not run at all (no config found, a config that does not load, a boot failure) |
+
+**What the app declares.** A sample record that is refused or changed because
+the app says so is not a failure. The object's row names the reason:
+
+| The app declares | What `os verify` reports |
+|---|---|
+| `managedBy: 'engine-owned'`, `'append-only'` or another bucket whose create the server refuses; `enable.apiEnabled: false`; `enable.apiMethods` without `create` | `skipped`, with that declaration as the reason. The create is still sent: if it is admitted, or refused with any other answer, the run fails |
+| `requiredPermissions` on a field, and the signed-in administrator holds none of them | The field is not written and the row says so. When the field is required, the object is `skipped` |
+| `refusals` on a `beforeInsert` or `afterInsert` hook, and the create is refused with one of them | `needs-fixture`, naming the hook and the code |
+| A `beforeInsert` hook that changes a value before it is stored | `verified`, naming the value written and the value stored. If the store holds a value other than the one the hooks left, the run fails |
+
+A refusal the app does not declare fails the run, whatever its status code. So
+does a refusal declared under one of the platform's own error codes, because
+the answer cannot be told from the platform's: declare it under a code of your
+own.
 
 **`--json`.** stdout carries exactly one JSON document and nothing else, so
 `os verify --json > report.json` leaves a file `JSON.parse` reads whole. Every
