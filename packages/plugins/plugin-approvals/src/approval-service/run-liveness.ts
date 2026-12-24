@@ -529,8 +529,8 @@ export interface ReviseWindowSweepHost {
   runGone(runId: string): Promise<boolean>;
   /** The requests the sweep before found to have a run that was gone; what this one finds takes their place. */
   readonly goneBefore: Set<string>;
-  /** The sweep's close of a request whose run is dead (`ApprovalService.abandonForDeadRun`). */
-  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void>;
+  /** The sweep's close of a request whose run is dead (`ApprovalService.abandonForDeadRun`); whether it closed it. */
+  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<boolean>;
   readonly logger?: { warn?: (msg: string, meta?: Record<string, unknown>) => void };
 }
 
@@ -609,8 +609,7 @@ export async function releaseDeadReviseWindows(
       if (!ended && !(await nothingGoesOn(raw, runId, status))) continue;
       if ((await host.latestRequestIdOfRun(runId)) !== String(raw.id)) continue;
       if (ended && (stranded || await host.resubmitted(String(raw.id))) && !(await nothingGoesOn(raw, runId, status))) continue;
-      await host.abandonForDeadRun(raw, runId, ended ? status! : 'gone');
-      released++;
+      if (await host.abandonForDeadRun(raw, runId, ended ? status! : 'gone')) released++;
     } catch (err: any) {
       host.logger?.warn?.('[approvals] dead-run release failed for request', {
         request: raw?.id, error: err?.message ?? String(err),

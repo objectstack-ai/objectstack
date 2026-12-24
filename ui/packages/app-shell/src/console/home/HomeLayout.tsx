@@ -55,6 +55,8 @@ import { CONSOLE_FULL_HEIGHT } from '../../layout/chromeBannerHost.js';
 import { CommandPaletteProvider, useCommandPalette } from '../../context/CommandPaletteProvider.js';
 import { CommandPalette } from '../../chrome/CommandPalette.js';
 import { AppHeader } from '../../layout/AppHeader.js';
+import { ConnectionBanner } from '../../layout/ConnectionBanner.js';
+import { useAdapterConnectionState } from '../../layout/useAdapterConnectionState.js';
 import { CONSOLE_TOP_BAR } from '../../layout/consoleTopBar.js';
 import { useMetadata } from '../../providers/MetadataProvider.js';
 import { useAdapter } from '../../providers/AdapterProvider.js';
@@ -156,6 +158,7 @@ export function HomeLayout({ children, variant = 'home' }: HomeLayoutProps) {
   );
   const { apps } = useMetadata();
   const dataSource = useAdapter();
+  const connectionState = useAdapterConnectionState(dataSource);
   const navigate = useNavigate();
   // The drawer exists only when the server serves AI (or an explicit
   // `VITE_AI_BASE_URL` opt-in is set) — same runtime signal as the rest of the
@@ -206,9 +209,15 @@ export function HomeLayout({ children, variant = 'home' }: HomeLayoutProps) {
         header
       )}
       <div className="flex min-h-0 w-full flex-1">
-        <main className="flex-1 min-w-0 overflow-auto pb-20 sm:pb-0">
-          {children}
-        </main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* objectstack#44284 — the console's connection notice, above the
+              page's scroll box. This bar has no connection chip, so a phone's
+              banner names a lost connection too. */}
+          <ConnectionBanner state={connectionState} offlineInBar />
+          <main className="min-h-0 flex-1 overflow-auto pb-20 sm:pb-0">
+            {children}
+          </main>
+        </div>
         {chatDock.rail}
       </div>
       {chatDock.sheet}

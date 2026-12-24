@@ -353,6 +353,44 @@ describe('FlowSimulator', () => {
     expect(sim.state.steps.find((st) => st.nodeId === 'scr')?.status).toBe('ok');
   });
 
+  // objectstack#43807 — the engine's `screenWantsPause`, mirrored.
+  const confirmFlow = (screen: Record<string, unknown>, start: Record<string, unknown> = {}, flowType?: string) => {
+    const sim = new FlowSimulator(
+      [
+        { id: 's', type: 'start', config: start },
+        { id: 'scr', type: 'screen', config: screen },
+        { id: 'e', type: 'end' },
+      ],
+      [
+        { source: 's', target: 'scr' },
+        { source: 'scr', target: 'e' },
+      ],
+      undefined,
+      flowType,
+    );
+    sim.reset();
+    sim.runToEnd();
+    return sim;
+  };
+
+  it('pauses on a field-less screen with a title or text, as a person\'s run does (objectstack#43807)', () => {
+    expect(confirmFlow({ title: 'Please confirm' }).state.pausedReason).toBe('screen');
+    expect(confirmFlow({ description: '2 hours. Save?' }).state.pausedReason).toBe('screen');
+  });
+
+  it('skips that screen when `waitForInput` is false, or when the flow starts with no person behind it', () => {
+    expect(confirmFlow({ title: 'Please confirm', waitForInput: false }).state.status).toBe('done');
+    expect(confirmFlow({ title: 'Please confirm' }, { triggerType: 'record-updated', objectName: 'task' }).state.status).toBe('done');
+    expect(confirmFlow({ title: 'Please confirm' }, { schedule: { type: 'interval', interval: 60 } }).state.status).toBe('done');
+    expect(confirmFlow({ title: 'Please confirm' }, { triggerType: 'api' }).state.status).toBe('done');
+  });
+
+  it("reads a schedule or webhook flow by its own `type` when the start names no trigger, as the runtime does", () => {
+    expect(confirmFlow({ title: 'Please confirm' }, {}, 'schedule').state.status).toBe('done');
+    expect(confirmFlow({ title: 'Please confirm' }, {}, 'api').state.status).toBe('done');
+    expect(confirmFlow({ title: 'Please confirm' }, {}, 'screen').state.pausedReason).toBe('screen');
+  });
+
   it('applies assignment config (assignments map, literals as written) to variables', () => {
     const sim = new FlowSimulator(
       [
