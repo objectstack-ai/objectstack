@@ -121,6 +121,36 @@ describe('externalScopeInstallRefusals', () => {
         // The installed version's own extension is replaced by this one, which has none.
         expect(judge(artifact, 'isolated', held(APP))).toHaveLength(1);
     });
+
+    it('leaves out what a disabled package delivers: a re-install keeps it disabled, and the boot serves none of it', () => {
+        const extension = { extend: 'berth', fields: ORGANIZATION_ID };
+        const off = (disabled: string): ExternalScopeInstallRegistry => ({
+            getObjectContributors: () => [],
+            isPackageDisabled: (packageId) => packageId === disabled,
+        });
+        const single = { id: APP, objects: [external('berth')], objectExtensions: [extension] };
+        expect(judge(single, 'isolated', off(APP))).toEqual([['berth', 'objects[0].tenancy', undefined]]);
+        expect(judge(single, 'isolated', off('com.acme.other'))).toEqual([]);
+
+        const composed = {
+            manifest: { id: APP, version: '1.0.0' },
+            packages: [
+                { manifest: { id: 'com.acme.port-core', name: 'Port core', type: 'app', version: '1.0.0', objects: [external('berth')] } },
+                { manifest: { id: 'com.acme.port-tenant', name: 'Port tenant', type: 'module', version: '1.0.0', objectExtensions: [extension] } },
+            ],
+        };
+        expect(judge(composed, 'isolated', off('com.acme.other'))).toEqual([]);
+        expect(judge(composed, 'isolated', off('com.acme.port-tenant')))
+            .toEqual([['berth', 'packages[0].manifest.objects[0].tenancy', 'com.acme.port-core']]);
+    });
+
+    it('reads the last of several entries one package delivers for one object, as the registry holds it', () => {
+        const adds = { extend: 'berth', fields: ORGANIZATION_ID };
+        const later = { extend: 'berth', fields: { quay: { type: 'text' } } };
+        const artifact = (...objectExtensions: unknown[]) => ({ id: APP, objects: [external('berth')], objectExtensions });
+        expect(judge(artifact(adds, later))).toHaveLength(1);
+        expect(judge(artifact(later, adds))).toEqual([]);
+    });
 });
 
 type Handler = (c: any) => Promise<any>;

@@ -12,18 +12,22 @@
  * This door registered it and answered 200, every read of it answered no rows,
  * and the server refused its next start until somebody edited the package.
  *
- * ## One reading, the boot's
+ * ## The boot's reading
  *
  * The posture is read as the boot reads it (`bootTenancyPostureOf`), and the
  * finding is the save door's own (`findExternalObjectScopeGaps`), so the
  * sentence and the three ways out are one everywhere.
  *
- * The object is judged as the next boot will hold it: with the fields every
- * `objectExtensions` entry of the install adds, and those an extension from
- * another installed package adds. The save door folds the written package's own
+ * The object is judged as the next boot will hold it: with the fields the
+ * `objectExtensions` entries of the install add, and those an extension from
+ * another installed package adds. A disabled package extends nothing, and stays
+ * disabled through a re-install; of several entries of one package for one
+ * object, the registry holds the last. The save door folds the written package's own
  * extension only, because an author can still move the declaration onto the
  * object. An installed package cannot be edited here, so a package this
- * deployment would start with is not refused.
+ * deployment would start with is not refused. One host differs: where
+ * `platformGlobalObjects` lists the object, the boot asks nothing of it, and
+ * this step still asks for the statement.
  *
  * ## Which objects
  *
@@ -49,7 +53,7 @@ type Rec = Record<string, unknown>;
 const isRec = (value: unknown): value is Rec => value !== null && typeof value === 'object' && !Array.isArray(value);
 const arrayOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** The registry reads this step makes: the extensions of packages the install does not deliver. */
+/** The registry reads this step makes: the extensions of packages the install does not deliver, and which packages are off. */
 export interface ExternalScopeInstallRegistry {
     getObjectContributors?(fqn: string): ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }>;
     isPackageDisabled?(packageId?: string): boolean;
@@ -64,6 +68,11 @@ export interface ExternalScopeInstallRefusal {
     readonly message: string;
     readonly hint?: string;
     /** The delivered package the object belongs to, on a multi-package artifact only. */
+    readonly packageId?: string;
+}
+
+interface DeliveredExtension {
+    readonly entry: Rec;
     readonly packageId?: string;
 }
 
@@ -82,9 +91,9 @@ function flat(body: Rec): Rec {
 }
 
 /** What the install registers that this rule reads. */
-function deliveredObjects(artifact: Rec): { objects: DeliveredObject[]; extensions: unknown[]; packageIds: Set<string> } {
+function deliveredObjects(artifact: Rec): { objects: DeliveredObject[]; extensions: DeliveredExtension[]; packageIds: Set<string> } {
     const objects: DeliveredObject[] = [];
-    const extensions: unknown[] = [];
+    const extensions: DeliveredExtension[] = [];
     const packageIds = new Set<string>();
 
     // `registerApp` and `registerPlugin` take a list, or a map keyed by the object's name.
@@ -100,28 +109,30 @@ function deliveredObjects(artifact: Rec): { objects: DeliveredObject[]; extensio
             }
         }
     };
-    const walkBody = (body: Rec, prefix: string, packageId: string | undefined): void => {
-        pushAll(body.objects, `${prefix}objects`, packageId);
-        extensions.push(...arrayOf(body.objectExtensions));
+    const pushExtension = (entry: unknown, packageId: string | undefined): void => {
+        if (isRec(entry)) extensions.push({ entry, ...(packageId !== undefined ? { packageId } : {}) });
+    };
+    /** `id` is the body's package; a row names it (`named`) only where the artifact holds several. */
+    const walkBody = (body: Rec, prefix: string, id: string | undefined, named: boolean): void => {
+        if (id !== undefined) packageIds.add(id);
+        const owner = named ? id : undefined;
+        pushAll(body.objects, `${prefix}objects`, owner);
+        for (const entry of arrayOf(body.objectExtensions)) pushExtension(entry, id);
         arrayOf(body.plugins).forEach((plugin, p) => {
-            if (isRec(plugin)) pushAll(plugin.objects, `${prefix}plugins[${p}].objects`, packageId);
+            if (isRec(plugin)) pushAll(plugin.objects, `${prefix}plugins[${p}].objects`, owner);
         });
     };
 
     if (!Array.isArray(artifact.packages)) {
         const body = flat(artifact);
-        const id = artifactPackageId(body);
-        if (id !== undefined) packageIds.add(id);
-        walkBody(body, '', undefined);
+        walkBody(body, '', artifactPackageId(body), false);
         return { objects, extensions, packageIds };
     }
 
     artifact.packages.forEach((entry: unknown, n: number) => {
         if (!isRec(entry) || !isRec(entry.manifest)) return;
         const body = flat(entry.manifest);
-        const id = artifactPackageId(body);
-        if (id !== undefined) packageIds.add(id);
-        walkBody(body, `packages[${n}].manifest.`, id);
+        walkBody(body, `packages[${n}].manifest.`, artifactPackageId(body), true);
     });
     // An artifact the residual rule cannot read is refused by the steps after
     // this one, which read it through the same resolver.
@@ -129,7 +140,7 @@ function deliveredObjects(artifact: Rec): { objects: DeliveredObject[]; extensio
     try { residual = unclaimedTopLevel(artifact); } catch { residual = undefined; }
     if (residual?.ownerId !== undefined) packageIds.add(residual.ownerId);
     for (const { field, index, type, item } of residual?.items ?? []) {
-        if (type === 'object_extension') extensions.push(item);
+        if (type === 'object_extension') pushExtension(item, residual?.ownerId);
         if (type !== 'object' || !isRec(item) || typeof item.name !== 'string') continue;
         objects.push({
             object: item,
@@ -180,9 +191,11 @@ export function externalScopeInstallRefusals(
             if (registry?.isPackageDisabled?.(contribution.packageId)) continue;
             if (isRec(contribution.definition) && isRec(contribution.definition.fields)) Object.assign(added, contribution.definition.fields);
         }
-        for (const extension of delivered.extensions) {
-            if (isRec(extension) && extension.extend === name && isRec(extension.fields)) Object.assign(added, extension.fields);
+        const held = new Map<string | undefined, Rec>();
+        for (const { entry, packageId: from } of delivered.extensions) {
+            if (entry.extend === name && !registry?.isPackageDisabled?.(from)) held.set(from, entry);
         }
+        for (const { fields } of held.values()) if (isRec(fields)) Object.assign(added, fields);
         return judge(withFields(object, added)).map((finding) => ({
             ...(packageId !== undefined ? { packageId } : {}),
             rule: finding.rule,
