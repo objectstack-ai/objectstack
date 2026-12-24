@@ -63,7 +63,9 @@
  * while the server runs are reconciled by the write hooks, and an organization
  * created after boot is served by the same hooks (`addDeclaredRuleScope`). A
  * declared rule switched off or on through the activation ledger is reconciled
- * by the activation hook, in the request that flips it. A stored
+ * by the activation hook, in the request that flips it. A rule that names a day
+ * is reconciled again when an organization's time zone changes
+ * (`zone-change-recompute.ts`). A stored
  * `sys_sharing_rule` row that held a declared rule's name in an organization,
  * deleted or renamed, has the declared rule reconciled in that organization at
  * once ({@link reconcileDeclaredRuleReleasedByRow}).
@@ -212,6 +214,27 @@ async function readMarkers(engine: DeclaredRuleBackfillEngine): Promise<MarkerRo
 
 async function deleteMarker(engine: DeclaredRuleBackfillEngine, id: string): Promise<void> {
   await engine.delete(DECLARED_RULE_BACKFILL_OBJECT, { where: { id }, multi: true, context: SYSTEM_CTX });
+}
+
+/**
+ * Remove the recorded versions of the rules `names` holds, before a pass that
+ * runs outside a boot (`zone-change-recompute.ts`): until
+ * {@link recordDeclaredRuleVersion} writes one back, the next boot owes that
+ * rule its pass. Answers each removed version by its rule's name; a rule with
+ * none recorded is left out, since its pass is still the backfill's to finish.
+ */
+export async function withdrawDeclaredRuleVersions(
+  engine: DeclaredRuleBackfillEngine,
+  names: ReadonlySet<string>,
+): Promise<Map<string, string>> {
+  const withdrawn = new Map<string, string>();
+  if (names.size === 0) return withdrawn;
+  for (const marker of await readMarkers(engine)) {
+    if (!names.has(marker.rule)) continue;
+    await deleteMarker(engine, marker.id);
+    withdrawn.set(marker.rule, marker.version);
+  }
+  return withdrawn;
 }
 
 /**
@@ -387,7 +410,7 @@ export async function runDeclaredRuleBackfill(deps: {
         );
         continue;
       }
-      await recordVersion(engine, name, version);
+      await recordDeclaredRuleVersion(engine, name, version);
       report.completed.push(name);
     } catch (err: any) {
       report.failed.push(name);
@@ -416,7 +439,7 @@ export async function runDeclaredRuleBackfill(deps: {
 }
 
 /** Write `version` as `rule`'s completed version: one row per rule. */
-async function recordVersion(engine: DeclaredRuleBackfillEngine, rule: string, version: string): Promise<void> {
+export async function recordDeclaredRuleVersion(engine: DeclaredRuleBackfillEngine, rule: string, version: string): Promise<void> {
   const completedAt = new Date().toISOString();
   const rows = await engine.find(DECLARED_RULE_BACKFILL_OBJECT, {
     where: { rule }, fields: ['id'], limit: 1, context: SYSTEM_CTX,

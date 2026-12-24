@@ -32,6 +32,14 @@
  * - a rule that names a day has no place at all: its answer for a record moves
  *   with the day (the caller asks for no place).
  *
+ * ## A pass that confirms its grants
+ *
+ * A pass that wrote grants runs again to confirm them, after the commit when a
+ * transaction is open (`rule-pass-second-reading.ts`). The place belongs to its
+ * first run alone: the later ones read every record and write no place, so the
+ * row keeps what the first run reached. The row is finished when the last of
+ * them is done; a pass that stops or fails before that leaves the rule owed.
+ *
  * ## One row, several writers
  *
  * `pass` names the pass that may write its place. Whoever starts a pass or
@@ -82,8 +90,18 @@ export interface RulePassPlace {
 export interface RulePass extends RulePassPlace {
   /** Records that changed under the part of the pass an earlier process ran. */
   readonly recordsChangedBefore: number;
-  /** The pass reached its end. `stillOwed`: it has to run again, from the first record. */
+  /** A run that confirms this pass's grants failed: {@link finish} then changes nothing, and the rule stays owed. */
+  unconfirmed(): void;
+  /**
+   * The pass reached its end, the runs that confirm its grants included.
+   * `stillOwed`: it has to run again, from the first record.
+   */
   finish(stillOwed?: boolean): Promise<void>;
+}
+
+/** `pass` for a part of it that is no run over all the rule's records in order: it starts at the first and keeps no place. */
+export function withoutPlace(pass: RulePass | undefined): RulePass | undefined {
+  return pass && { ...pass, after: undefined, settled: async () => {} };
 }
 
 /** One rule's row, as the boot reads it. */
@@ -187,11 +205,25 @@ export class RulePassProgress {
     }
   }
 
-  /** `rule` is owed nothing: it was switched off, and its grants are about to go. Never throws. */
-  async release(rule: string): Promise<void> {
+  /** Which pass holds `rule`'s row now, for {@link release}; `undefined` when it has none, or cannot be read. Never throws. */
+  async holder(rule: string): Promise<string | undefined> {
+    try {
+      return (await this.read({ rule }))[0]?.pass;
+    } catch (err) {
+      this.warn(messageOf(err), rule);
+      return undefined;
+    }
+  }
+
+  /**
+   * `rule` is owed nothing: it was switched off, and its grants are about to go.
+   * Only while `holder` still holds the row: a pass begun or called for since it
+   * was read ({@link holder}) stands. Never throws.
+   */
+  async release(rule: string, holder: string): Promise<void> {
     try {
       await this.write(
-        { rule },
+        { rule, pass: holder },
         { owed: false, pass: randomUUID(), version: null, settled_through: null, records_changed: 0 },
       );
     } catch (err) {
@@ -232,6 +264,7 @@ export class RulePassProgress {
     const recordsChangedBefore = from?.recordsChanged ?? 0;
     let mine = true;
     let failed = false;
+    let confirmed = true;
     const put = async (data: Record<string, unknown>): Promise<void> => {
       if (!mine) return;
       try {
@@ -246,8 +279,12 @@ export class RulePassProgress {
       recordsChangedBefore,
       settled: (recordId, recordsChanged = 0) =>
         put({ settled_through: recordId, records_changed: recordsChangedBefore + recordsChanged }),
-      finish: (stillOwed = false) =>
-        put({ owed: stillOwed, version: null, settled_through: null, records_changed: 0, finished_at: new Date().toISOString() }),
+      unconfirmed: () => { confirmed = false; },
+      finish: async (stillOwed = false) => {
+        if (confirmed) {
+          await put({ owed: stillOwed, version: null, settled_through: null, records_changed: 0, finished_at: new Date().toISOString() });
+        }
+      },
     };
   }
 

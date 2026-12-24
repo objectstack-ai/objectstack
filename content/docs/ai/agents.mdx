@@ -6,8 +6,9 @@ description: What each edition runs, the platform chat agent (ask), how skills e
 
 Part of the [AI module](/docs/ai). In the **open edition**, agents, tools, and
 skills are **typed metadata**. You author **skills** (`defineSkill`) to extend
-the platform's chat agent `ask`, and tool records are optional
-(see below). A package may also declare [an agent of its own](#you-extend-the-platform-with-skills-and-with-agents-of-your-own)
+the platform's chat agent `ask`, and **tool records** (`defineTool`) to give it
+an action or a flow of your app ([below](#name-a-tool-record-or-the-action-itself)).
+A package may also declare [an agent of its own](#you-extend-the-platform-with-skills-and-with-agents-of-your-own)
 with `defineAgent`: a job on one record, not a chat agent. All of it comes from
 the open `@objectstack/spec/ai` package, and an
 external AI client (Claude, Cursor, a local model — any MCP client) reaches your
@@ -285,14 +286,30 @@ is no global fall-through, so a skill reaches an agent only when their surfaces
 match
 ([ADR-0064](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0064-tool-scoping-to-agent.md)).
 
-### A skill needs **no tool records** — name the Action
+### Name a tool record, or the Action itself
 
-Per [ADR-0109](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0109-ai-tool-authoring-model.md)
-the default path declares **zero** `defineTool` records. The runtime already
-materialises one tool per AI-exposed Action, so a skill names that tool
-directly. The Action is the same one your UI button runs, so
-permissions, validation and audit are identical whether a human clicks or the
-assistant calls:
+A skill names the tools it uses. For something your app does, there are two ways
+to have that tool ([ADR-0109](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0109-ai-tool-authoring-model.md)):
+
+- **A [tool record](/docs/ai/tools)** (`defineTool`) bound to an action or a flow
+  is the recommended way. It says what the model reads, which inputs it fills and
+  which calls a person confirms, and it is the only way to offer a flow directly.
+  It serves the in-product assistant only: no MCP client sees it, and an
+  open-source server runs none.
+- **The shorthand**: an Action that declares `ai.exposed` gets a tool with no
+  record. It is also what opens the Action to an AI connected over MCP.
+
+<Callout type="warn">
+**A record that binds an Action that deletes needs `requiresConfirmation: true`
+of its own**, unless the Action declares `ai.requiresConfirmation: true`. With
+neither, a record in the Action's own package runs the call without asking: it
+does not read `mode: 'delete'` or `variant: 'danger'` as a reason to ask. See
+[who confirms a call](/docs/ai/tools#who-confirms-a-call).
+</Callout>
+
+Either way the Action or flow is the one your app already runs, so permissions,
+validation and audit are identical whether a human clicks or the assistant
+calls. The shorthand looks like this:
 
 ```typescript
 import { defineAction } from '@objectstack/spec/ui';
@@ -311,7 +328,7 @@ export const ConvertLeadAction = defineAction({
   },
 });
 
-// 2. The skill names its materialised tool. No defineTool anywhere.
+// 2. The skill names the tool generated from it.
 export const LeadQualificationSkill = defineSkill({
   name: 'lead_qualification',
   label: 'Lead Qualification',
@@ -334,8 +351,8 @@ A skill your app ships names each of those tools, one entry per tool:
 (`ai-skill-tool-wildcard`) and lists the names to write in its place. Only the
 platform's own skills subscribe with `action_*`, to every exposed Action.
 
-Three things decide whether an Action's tool exists, and `os validate` checks
-all three (`ai-skill-tool-unresolved`):
+Three things decide whether an Action gets that generated tool, and `os validate`
+checks all three (`ai-skill-tool-unresolved`):
 
 | Requirement | Why |
 |---|---|
@@ -349,15 +366,14 @@ the skill's instructions *recommend* the button instead of calling it.
 
 The other tools a skill may name are the **platform** ones the runtime
 registers (`describe_object`, `query_records`, `aggregate_data`,
-`search_knowledge`, `visualize_data`, …). Between those and your Actions, most
-skills need nothing else: "analyse the pipeline", "draft this email" and "score
-this lead" are *reasoning* the model does with data — writing them as tool
-names is the most common authoring mistake, and produces an assistant that
-claims abilities it does not have.
+`search_knowledge`, `visualize_data`, …). Between those and the tools for your
+own actions and flows, most skills need nothing else: "analyse the pipeline",
+"draft this email" and "score this lead" are *reasoning* the model does with
+data — writing them as tool names is the most common authoring mistake, and
+produces an assistant that claims abilities it does not have.
 
-A `defineTool` record is an **optional refinement layer**, not a required step
-— reach for one only when the AI-facing surface must differ from the Action
-itself (a different LLM-facing description, fewer exposed parameters).
+[Tool records](/docs/ai/tools) has full examples of a record bound to an action
+and to a flow.
 
 ### A skill has two halves, and they run in different places
 
@@ -444,7 +460,7 @@ own `ask` record uses exactly these fields):
 | `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19 (#37712)** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
 | `skills` | Skill names to attach (the primary Agent → Skill → Tool capability model) |
 | `webSearch` | ☁️ Optional boolean, default `false`: let a run search the web through the model provider's own search tool. The model writes the queries from what the run reads (the record, and whatever its skills read) and the provider runs them as web searches, so that text leaves the model call; the results are public web text that enters the run and can change the reply. Switching it on gives a run that outbound channel, and the person who publishes the agent decides that. Whether a run can search is the deployment's AI settings and the provider the model resolves to, judged at run time: a run the environment cannot give a search is refused (`web_search_unavailable`) before the model is called, never run without it. A run record counts the searches (`webSearches`) and keeps no query and no result. The open-source framework runs no agent, so the key is saved and stays idle there; the hosted runtime that reads it has not shipped yet |
-| `tools` | **Removed in protocol 17 (#3894)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). This is **not** a rename: there is no key the value moves to. Declare each tool on a **skill** instead — a platform tool by its registered name, or `action_<object>__<action>` (`action_<action>` when top-level) for one of your own AI-exposed Actions — and attach that skill through `skills` (ADR-0064) |
+| `tools` | **Removed in protocol 17 (#3894)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). This is **not** a rename: there is no key the value moves to. Declare each tool on a **skill** instead — a platform tool by its registered name, a [tool record](/docs/ai/tools) by its `name`, or `action_<object>__<action>` (`action_<action>` when top-level) for one of your own AI-exposed Actions — and attach that skill through `skills` (ADR-0064) |
 | `knowledge` | **Removed in protocol 17 (#3896)** — the key is not on the type, so a `defineAgent({ … })` literal that sets it fails `tsc` as an excess property, and the strict schema refuses it at parse as an unknown key, naming the [upgrade guide](https://objectstack.ai/docs/protocol-upgrade). Declaring `sources` / `indexes` here never scoped retrieval: `search_knowledge` takes `sourceIds` from the LLM's own tool-call arguments, not from the agent record, so an author who “scoped” access here scoped nothing. This is **not** a rename: there is no key the value moves to — delete the block. Restrict retrieval at the knowledge-service / source level (per-source permissions), and describe intended grounding in `instructions` so the model asks for the right sources |
 
 There is no `type` field and no fixed agent "type" taxonomy — behaviour comes from
@@ -613,8 +629,9 @@ many credits one used on average. Nothing runs until you confirm.
   and the reason for each one that failed or was skipped.
 - **Stop** keeps the records not started yet from being run. What was written stays
   written, and the record running at that moment may still be written.
-- One batch runs at a time for each agent. A record whose turn does not come before the
-  batch's time runs out is skipped.
+- One batch runs at a time for each agent name. Agents of one name in two packages each
+  run on their own records and list their own batches, and take turns. A record whose turn
+  does not come before the batch's time runs out is skipped.
 
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid

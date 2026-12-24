@@ -126,6 +126,7 @@ export * from './settings-client.zod';
 
 // Runtime Services
 export * from './job.zod';
+export type { JobContext } from './job-context';
 export * from './worker.zod';
 export * from './notification.zod';
 export * from './translation.zod';

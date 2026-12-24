@@ -113,7 +113,7 @@ import {
 // path applies (#29888), shared, never copied. This face compiles every hosted
 // environment's reads, and a flat chain of one parent-record gate branch per
 // registered object passed the hosted libSQL server's depth limit of 100.
-import { joinBalancedGroup, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
+import { joinBalancedGroup, quoteSqliteIdentifier, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
 import { nanoid } from 'nanoid';
 import { asSingleStatementError } from './remote-batch-error.js';
 // Server-Timing `db`: every statement this transport sends is one round trip
@@ -137,6 +137,42 @@ const DEFAULT_ID_LENGTH = 16;
  * Columns created unconditionally by syncSchema — skip when iterating fields.
  */
 const BUILTIN_COLUMNS = new Set(['id', 'created_at', 'updated_at']);
+
+/** [#44245] The most rows one `bulkCreate` request carries: as many as `driver-sql` puts in one SQLite INSERT. */
+const MAX_ROWS_PER_INSERT_REQUEST = 500;
+
+/**
+ * [#44245] The most row text, in bytes, one `bulkCreate` request carries. A
+ * libSQL server refuses an ANSWER above 10 MB by default (`--max-response-size`,
+ * `RESPONSE_TOO_LARGE`, the transaction rolled back), and the stored rows are
+ * the answer. Measured on sqld 0.24.32: 9 MB of rows pass, 11 MB do not. The
+ * rest of the room is for what an answer adds to a row: column names and types,
+ * and the columns the caller left out.
+ */
+const MAX_BYTES_PER_INSERT_REQUEST = 4 * 1024 * 1024;
+
+/**
+ * [#44245] The requests a batch of rows needs, in order: one, unless it is past
+ * either bound above. A single row larger than the bound goes alone, as
+ * `create` sends it. Each request is stored whole or not at all, and the batch
+ * only as long as it is one request.
+ */
+export function insertRequests<T>(rows: T[]): T[][] {
+  const requests: T[][] = [];
+  let bytes = 0;
+  for (const row of rows) {
+    const size = Buffer.byteLength(JSON.stringify(row, (_key, value) => (typeof value === 'bigint' ? String(value) : value)) ?? '');
+    const open = requests[requests.length - 1];
+    if (open && open.length < MAX_ROWS_PER_INSERT_REQUEST && bytes + size <= MAX_BYTES_PER_INSERT_REQUEST) {
+      open.push(row);
+      bytes += size;
+    } else {
+      requests.push([row]);
+      bytes = size;
+    }
+  }
+  return requests;
+}
 
 /**
  * [#23847] ADR-0113's physical column constraint: does this field declare a
@@ -1783,7 +1819,13 @@ export class RemoteTransport {
 
   async create(object: string, data: Record<string, unknown>, table: string = object): Promise<Record<string, unknown>> {
     await this.ensureConnected();
+    const { toInsert, insert, readBack } = this.insertStatements(data, table);
+    const rows = this.mapRows(await this.sendRowWrite(insert, readBack));
+    return rows[0] || toInsert;
+  }
 
+  /** One row's INSERT, and the read of the stored row that answers its caller. */
+  private insertStatements(data: Record<string, unknown>, table: string): { toInsert: Record<string, unknown>; insert: InStatement; readBack: InStatement } {
     const { _id, ...rest } = data as any;
     const toInsert = { ...rest };
 
@@ -1800,12 +1842,8 @@ export class RemoteTransport {
     const sql = `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
 
     // Read the inserted row back, to return the complete record.
-    const result = await this.sendRowWrite(
-      { sql, args: values },
-      { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] },
-    );
-    const rows = this.mapRows(result);
-    return rows[0] || toInsert;
+    const readBack = { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] };
+    return { toInsert, insert: { sql, args: values }, readBack };
   }
 
   /**
@@ -1865,6 +1903,60 @@ export class RemoteTransport {
     );
     const rows = this.mapRows(result);
     return rows[0] ?? null;
+  }
+
+  /**
+   * [#44246] Change number columns of one row by an amount, with the bounds in
+   * the statement's own WHERE: the remote half of `IDataDriver.incrementById`.
+   * `sums` carries each column's `column + by` as `sqliteIncrementSumSql`
+   * writes it, used in SET and in both bounds, so the number judged is the
+   * number stored. `null` when the statement matched no row.
+   *
+   * The read-back travels in the same batch and goes by `id` alone: whether the
+   * row was written is the statement's own count, and a `set` that moves the
+   * row to another organization takes it out of `scope`.
+   */
+  async incrementById(
+    object: string,
+    id: string | number,
+    sums: ReadonlyArray<{ column: string; sql: string; args: number[]; min?: number; max?: number }>,
+    set: Record<string, unknown>,
+    where: unknown,
+    table: string = object,
+    scope?: RemoteTenantScope,
+  ): Promise<Record<string, unknown> | null> {
+    await this.ensureConnected();
+    const setColumns = Object.keys(set);
+    const assignments = [
+      ...setColumns.map((column) => `${quoteSqliteIdentifier(column)} = ?`),
+      ...sums.map(({ column, sql }) => `${quoteSqliteIdentifier(column)} = ${sql}`),
+    ];
+    const args: any[] = [...setColumns.map((column) => this.serializeValue(set[column])), ...sums.flatMap((sum) => sum.args)];
+    const byId = this.byIdWhereSQL(id, scope);
+    const conditions = [byId.sql];
+    args.push(...byId.args);
+    for (const { column, sql, args: sumArgs, min, max } of sums) {
+      // Without this, SQL writes NULL + 3 as NULL and counts the row as written.
+      conditions.push(`${quoteSqliteIdentifier(column)} IS NOT NULL`);
+      if (min !== undefined) { conditions.push(`${sql} >= ?`); args.push(...sumArgs, min); }
+      if (max !== undefined) { conditions.push(`${sql} <= ?`); args.push(...sumArgs, max); }
+    }
+    const extra = this.buildWhereSQL(object, where);
+    if (extra.whereClauses) { conditions.push(`(${extra.whereClauses})`); args.push(...extra.args); }
+    const target = this.tableSql(table);
+    let answers: ResultSet[];
+    try {
+      answers = await this.sendBatch([
+        { sql: `UPDATE ${target} SET ${assignments.join(', ')} WHERE ${conditions.join(' AND ')}`, args },
+        { sql: `SELECT * FROM ${target} WHERE "id" = ?`, args: [id] },
+      ], 'write');
+    } catch (error) {
+      throw asSingleStatementError(error);
+    }
+    if (answers[0]!.rowsAffected === 0) return null;
+    const row = this.mapRows(answers[1]!)[0];
+    if (!row) throw new Error(`incrementById('${object}'): the row was written but could not be read back. Do not read this as refused.`);
+    return row;
   }
 
   /**
@@ -2058,17 +2150,33 @@ export class RemoteTransport {
   // Bulk Operations
   // ===================================
 
+  /**
+   * [#44245] Store every row, or none, in ONE request: each row's INSERT and
+   * read-back as {@link create} sends them, all in one `'write'` batch, which is
+   * one transaction on the server. The stored rows come back in the order given,
+   * and a refused row's error is the one its INSERT gives when sent alone.
+   *
+   * One INSERT per row and not one for all: a column a row leaves out keeps its
+   * database default, which a shared column list would write as NULL.
+   *
+   * The caller keeps the batch within what one request may carry
+   * ({@link insertRequests}).
+   */
   async bulkCreate(
     object: string,
     dataArray: Record<string, unknown>[],
     table: string = object,
   ): Promise<Record<string, unknown>[]> {
-    const results: Record<string, unknown>[] = [];
-    for (const data of dataArray) {
-      const created = await this.create(object, data, table);
-      results.push(created);
+    if (dataArray.length === 0) return [];
+    await this.ensureConnected();
+    const rows = dataArray.map((data) => this.insertStatements(data, table));
+    let results: ResultSet[];
+    try {
+      results = await this.sendBatch(rows.flatMap(({ insert, readBack }) => [insert, readBack]), 'write');
+    } catch (error) {
+      throw asSingleStatementError(error);
     }
-    return results;
+    return rows.map(({ toInsert }, i) => this.mapRows(results[2 * i + 1]!)[0] || toInsert);
   }
 
   async bulkUpdate(

@@ -30,11 +30,8 @@
  * consumers now trust it.
  */
 
-/**
- * Objects contributed by packages IN THIS REPOSITORY, grouped by owning
- * package. Each group is the exact set that package registers.
- */
-export const PLATFORM_OBJECTS_BY_PACKAGE: Readonly<Record<string, readonly string[]>> = {
+/** The value of {@link PLATFORM_OBJECTS_BY_PACKAGE}, with each name kept literal for {@link PlatformObjectName}. */
+const OBJECTS_BY_PACKAGE = {
   /**
    * `@objectstack/cloud-connection` — the cloud binding credential every replica reads, registered only when several
    * replicas are declared over the Redis cluster driver; and the install-local door's record of the unmanaged copies it
@@ -180,7 +177,25 @@ export const PLATFORM_OBJECTS_BY_PACKAGE: Readonly<Record<string, readonly strin
   'service-realtime': ['sys_presence'],
   /** `@objectstack/service-storage` — file storage & upload sessions. */
   'service-storage': ['sys_file', 'sys_upload_session'],
-} as const;
+} as const satisfies Readonly<Record<string, readonly string[]>>;
+
+/**
+ * Objects contributed by packages IN THIS REPOSITORY, grouped by owning
+ * package. Each group is the exact set that package registers.
+ */
+export const PLATFORM_OBJECTS_BY_PACKAGE: Readonly<Record<string, readonly string[]>> = OBJECTS_BY_PACKAGE;
+
+/** The value of {@link CLOUD_PROVIDED_OBJECT_NAMES}, with each name kept literal for {@link PlatformObjectName}. */
+const CLOUD_OBJECTS = [
+  'sys_app',
+  'sys_environment',
+  'sys_environment_credential',
+  'sys_environment_member',
+  'sys_license',
+  'sys_package',
+  'sys_package_installation',
+  'sys_package_version',
+] as const;
 
 /**
  * Objects contributed by the CLOUD runtime (`@objectstack/service-tenant`,
@@ -192,16 +207,12 @@ export const PLATFORM_OBJECTS_BY_PACKAGE: Readonly<Record<string, readonly strin
  * fictional. They cannot be conformance-tested from this repo — the cloud repo
  * owns that half of the contract.
  */
-export const CLOUD_PROVIDED_OBJECT_NAMES: readonly string[] = [
-  'sys_app',
-  'sys_environment',
-  'sys_environment_credential',
-  'sys_environment_member',
-  'sys_license',
-  'sys_package',
-  'sys_package_installation',
-  'sys_package_version',
-];
+export const CLOUD_PROVIDED_OBJECT_NAMES: readonly string[] = CLOUD_OBJECTS;
+
+/** The name of an object the platform provides, as a literal type: the members of {@link PLATFORM_PROVIDED_OBJECT_NAMES}. */
+export type PlatformObjectName =
+  | (typeof OBJECTS_BY_PACKAGE)[keyof typeof OBJECTS_BY_PACKAGE][number]
+  | (typeof CLOUD_OBJECTS)[number];
 
 /**
  * Every platform-provided object name (this repo + cloud), for fast membership

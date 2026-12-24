@@ -599,8 +599,8 @@ export class ProtocolSaveFacet {
             const unbound = host.uninstalledNamedBaseRefusal(request);
             if (unbound) throw unbound;
             // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
-            // organization customization package takes positions and
-            // permission sets only. Registry reads only, before any store
+            // organization customization package takes positions,
+            // permission sets and views only. Registry reads only, before any store
             // read. See {@link organizationCustomizationTypeRefusal}.
             const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
             if (wrongType) throw wrongType;
@@ -2785,11 +2785,21 @@ export class ProtocolSaveFacet {
             // whole package is the door's to make, never this per-item save's.
             // Their write face is server-stated, never a caller's. The signal
             // never rides the cluster channel, so only the origin node announces.
+            //
+            // ⛔ Nor does the package move-in's save (`carriesDefinitionOver`),
+            // which runs inside the move's one transaction. The signal is
+            // awaited, and `ObjectQLPlugin` answers it with a schema sync on a
+            // connection of its own: on a store with one connection (SQLite)
+            // the sync waits for the transaction and the transaction for the
+            // sync, and no later request gets a connection either. It would
+            // also announce a write that can still roll back. The move's route
+            // announces once, after the move has committed.
             if (
                 mode === 'publish'
                 && singularTypeForRepo === 'position'
                 && request.writeFace !== 'package-duplicate'
                 && request.writeFace !== 'package-unmanaged-import'
+                && request.carriesDefinitionOver !== true
             ) {
                 await host.emitMetaItemPublished({
                     type: singularTypeForRepo,

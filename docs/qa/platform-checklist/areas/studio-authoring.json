@@ -3919,7 +3919,7 @@
       "title": "A package dashboard renders every widget type the spec declares — those Studio offers and those written through the API — and every global-filter type renders its control and re-scopes the widgets bound to it; Studio's two widget-type entries offer the same set",
       "since": "v18",
       "status": "active",
-      "revision": 9,
+      "revision": 11,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -3935,11 +3935,12 @@
       },
       "steps": [
         "open the dashboard in the running app's design mode (DashboardInPageEditor; Studio's Interfaces pillar, where this was read before, retired with #36502); read the Add-widget menu's type list and, on one widget, the Type picker's list. Re-measure on the first run whether the in-app editor offers the same lists, and record the difference if not",
-        "add one widget of every type the Add menu offers, bound to the dataset (a dimension and a measure each); the menu offers every ChartTypeSchema member since #26967, so for any type it does not list, record the missing type and write that widget into the same dashboard draft with PUT /api/v1/meta/dashboard/NAME?mode=draft&package=PKG (keep the Studio-authored widgets in the body)",
+        "add one widget of every type the Add menu offers, bound to the dataset (a dimension and a measure each); the menu offers every ChartTypeSchema member except five left out on purpose: gauge (Gauge), solid-gauge (Solid gauge) and bullet (Bullet chart), which draw a plain number today, column (Column chart), which draws what bar draws, and kpi (KPI), which shows the number metric shows (ui/packages/app-shell/src/views/metadata-admin/previews/widget-types.ts, the rows with offered: false). Write one widget of each of the five into the same dashboard draft with PUT /api/v1/meta/dashboard/NAME?mode=draft&package=PKG (keep the Studio-authored widgets in the body). Any other type the menu does not list is a finding: record it, and write it the same way",
         "global filters: add one filter of each type — text, select (with options or optionsFrom), date, number, lookup (with optionsFrom {object, valueField, labelField}: a lookup filter draws the same select control and, with no options or optionsFrom, offers no choices — ui/packages/plugin-dashboard/src/DashboardFilterBar.tsx) — and bind each to at least one widget through that widget's filter mapping; leave one widget unbound, which means filterBindings { NAME: false } for EVERY filter on it. A widget with no filterBindings entry is not unbound: it inherits each filter on that filter's own field (ui/packages/core/src/utils/dashboard-filters.ts resolveBoundField: an explicit binding, then targetWidgets, then the filter's field; read from source, not driven live)",
         "publish; open the board in the app; screenshot it settled",
         "change each filter on the rendered board in turn (a text or number filter commits only on Enter or when the input loses focus, ui/packages/plugin-dashboard/src/DashboardFilterBar.tsx TextFilter, so press Enter before reading the network); record which widgets re-query (network) and how their values change; reset",
-        "in Studio add a global filter with Add item and leave it incomplete: once with its Field empty, and once with the Field filled and Options From begun (an object chosen, its value and label fields not yet; the wave-4 shape, #29006, held since #29300); press Save, read the refusal and reload"
+        "in Studio add a global filter with Add item and leave it incomplete: once with its Field empty, and once with the Field filled and Options From begun (an object chosen, its value and label fields not yet; the wave-4 shape, #29006, held since #29300); press Save, read the refusal and reload",
+        "open the published board in design mode again: it now stores a gauge, a solid-gauge, a bullet, a column and a kpi widget. Note what each one shows, select each and read its Type picker, change the title of one of them, Save, then reload the board and read the five stored types with GET /api/v1/meta/dashboard/NAME"
       ],
       "acceptance": [
         {
@@ -3949,9 +3950,9 @@
           "evidence": "one line per type"
         },
         {
-          "clause": "Studio's Add-widget menu and the Type picker offer the same set of widget types",
+          "clause": "Studio's Add-widget menu and the Type picker offer the same set of widget types: every ChartTypeSchema member except gauge, solid-gauge, bullet, column and kpi",
           "oracle": "dom",
-          "verify": "after a screenshot confirms both rendered, the two lists compared",
+          "verify": "after a screenshot confirms both rendered, the two lists compared with each other and with ChartTypeSchema; the Type picker is read on a widget of an offered type",
           "evidence": "the two lists"
         },
         {
@@ -3971,13 +3972,19 @@
           "oracle": "network",
           "verify": "no dashboard PUT carries the incomplete filter. Four cases, each judged: (a) nothing is written before Save, so the edits made BEFORE Add item stay on the page with the held item and reach the server with the Save that completes it; (b) an edit made while the item is held is carried by the PUT that completes the item, answered 200 (its jsdom pin, InterfacesPillar.heldListItem-27459.test.tsx, retired with the Interfaces pillar in #36502: the held-item judgement itself stays pinned in metadataError.heldListItem-27459.test.ts); (c) a reload while the item is held raises the browser's leave-site prompt, and Leave then discards the held item and the edits kept with it, by design (studio-authoring.held-edit-leave-guard) — a reload with no prompt that loses an edit is a FAIL; (d) the wave-4 shape, a Field filled with Options From begun, is held like any incomplete item: no PUT carries it and a later edit still saves (#29006, fixed by #29300)",
           "evidence": "the trace + the post-reload read"
+        },
+        {
+          "clause": "a dashboard that already stores a gauge, solid-gauge, bullet, column or kpi widget still works: the widget shows its value, its Type picker shows its own type selected and offers none of the other four, and saving another change of the board publishes it with the stored types unchanged",
+          "oracle": "network",
+          "verify": "the Save's requests are answered 200; after the reload the five widgets show what was noted before, the new title reads, and the dashboard the server answers carries type gauge, solid-gauge, bullet, column and kpi as before",
+          "evidence": "the five Type lists, what each widget shows before and after, and the stored types read back"
         }
       ],
       "negative": [
         "a type that renders an empty or zero-height frame over multi-bucket data is a FAIL (single-datapoint)"
       ],
       "variants": [
-        "widget types (ChartTypeSchema, 20): bar, horizontal-bar, column, line, area, pie, donut, funnel, scatter, treemap, sankey, combo, gauge, solid-gauge, metric, kpi, bullet, radar, table, pivot — the Studio-less nine at 3fcafcd3: column, treemap, sankey, combo, gauge, solid-gauge, kpi, bullet, radar",
+        "widget types (ChartTypeSchema, 20): bar, horizontal-bar, column, line, area, pie, donut, funnel, scatter, treemap, sankey, combo, gauge, solid-gauge, metric, kpi, bullet, radar, table, pivot — Studio offers all but gauge, solid-gauge, bullet, column and kpi, which are written through the API",
         "global-filter types (GlobalFilterSchema.type, inline enum — not pinnable): text, select, date, number, lookup"
       ],
       "enumSource": {
@@ -4041,7 +4048,9 @@
           "ref": "#30129"
         },
         { "revision":  8, "date":  "2026-11-24", "change":  "steps[0] reads the widget lists in the running app's design mode, since Studio's Interfaces pillar retired with #36502 (marked for re-measure); acceptance[4](b)'s jsdom ref names the pin that retired with the pillar and the helper pin that stays. No clause changed", "ref":  "#36502" },
-        { "revision": 9, "date": "2026-12-22", "change": "steps[5], acceptance[4]: a dashboard is edited in design mode, where nothing is written before Save, so an incomplete filter blocks the Save and is never autosaved. QA record #42827 read all four cases. Not re-run", "ref": "#42853" }
+        { "revision": 9, "date": "2026-12-22", "change": "steps[5], acceptance[4]: a dashboard is edited in design mode, where nothing is written before Save, so an incomplete filter blocks the Save and is never autosaved. QA record #42827 read all four cases. Not re-run", "ref": "#42853" },
+        { "revision": 10, "date": "2026-12-24", "change": "steps[1], acceptance[1] and the variants row name the three types Studio leaves out on purpose since PR #44050 (#43810): gauge, solid-gauge and bullet. steps[6] and acceptance[5] are new: a dashboard that already stores one of them shows its value, saves and publishes with the type unchanged. Read from source (widget-types.ts widgetTypeChoices, read by both pickers), not re-run", "ref": "#39768" },
+        { "revision": 11, "date": "2026-12-24", "change": "steps[1], steps[6], acceptance[1], acceptance[5] and the variants row name two more types Studio leaves out on purpose: column, which draws what bar draws, and kpi, which shows the number metric shows. A dashboard that already stores one keeps it. Read from source (widget-types.ts) and from the rendered pickers, not re-run as a checklist run", "ref": "#44774" }
       ]
     },
     {

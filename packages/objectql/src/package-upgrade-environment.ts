@@ -38,7 +38,8 @@
  * - **The customer's access adjustments** (ADR-0168 D2, D4): the
  *   `object_extension` `sharingModel`, `position_extension` and
  *   `permission_extension` rows of each upgraded app's paired `.custom`
- *   package, each cell compared with the INCOMING version of the app and
+ *   package, each cell compared with the INCOMING version of the app, beside
+ *   the fields its objects carry from elsewhere (`fieldsBesideApp`), and
  *   classified by the one rule the access upgrade boot report reads after the
  *   upgrade (`classifyAccessAdjustments`, `@objectstack/core`). The installed
  *   version is the previous side: it gives each cell's value before the
@@ -70,6 +71,7 @@ import {
   appAccessSideOf,
   blankAsNullColumns,
   classifyAccessUpgradeAdjustments,
+  fieldsBesideApp,
   readAccessAdjustmentRows,
   blankStorageForm,
   resolveStackCollection,
@@ -80,6 +82,7 @@ import {
   type AccessAdjustmentRegistry,
   type AppAccessSide,
   type BlankAsNullReach,
+  type FieldsBesideApp,
   type TemporalComparandKind,
 } from '@objectstack/core';
 import {
@@ -748,20 +751,23 @@ function readAccessAdjustments(
   incoming: unknown,
   options: PlanPackageUpgradeOptions,
 ): AccessAdjustmentFinding[] | null {
-  const registry = engine.registry as (AccessAdjustmentRegistry & { getPackage?: (id: string) => { manifest?: unknown } | undefined }) | undefined;
+  const registry = engine.registry as AccessAdjustmentRegistry | undefined;
   if (typeof registry?.listItems !== 'function') return null;
   const before = packageBodiesById(installed);
   const after = packageBodiesById(incoming);
   const sides = new Map<string, AppAccessSide | undefined>();
-  const sideOfBody = (key: string, body: unknown): AppAccessSide | undefined => {
-    if (!sides.has(key)) sides.set(key, body === undefined ? undefined : appAccessSideOf(body));
+  const sideOfBody = (key: string, body: unknown, beside: () => FieldsBesideApp): AppAccessSide | undefined => {
+    if (!sides.has(key)) sides.set(key, body === undefined ? undefined : appAccessSideOf(body, beside()));
     return sides.get(key);
   };
   try {
-    const rows = readAccessAdjustmentRows(registry, new Set([...before.keys(), ...after.keys()]));
+    const bases = new Set([...before.keys(), ...after.keys()]);
+    // The upgrade replaces every package of the artifact at once: the incoming side reads them all from it.
+    const incomingBodies = new Map([...bases].map((id) => [id, after.get(id)] as const));
+    const rows = readAccessAdjustmentRows(registry, bases);
     return classifyAccessUpgradeAdjustments(rows, {
-      current: (base) => sideOfBody(`after\u0000${base}`, after.get(base)),
-      previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest),
+      current: (base) => sideOfBody(`after\u0000${base}`, after.get(base), () => fieldsBesideApp(registry, base, incomingBodies)),
+      previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest, () => fieldsBesideApp(registry, base)),
     });
   } catch (error) {
     options.warn?.('[planUpgrade] the access adjustments of an upgraded app could not be read; they are answered null, never none', {

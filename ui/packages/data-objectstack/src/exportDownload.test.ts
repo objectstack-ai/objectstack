@@ -233,6 +233,30 @@ describe('ObjectStackAdapter.exportDownload -- error envelope dialects', () => {
     });
   });
 
+  it('403 for a related column: the error names the column', async () => {
+    const ds = failWith(403, 'Forbidden', {
+      code: 'EXPORT_NOT_PERMITTED',
+      error: "Export is not permitted on object 'crm_account' for this user, so the column \"account.industry\" cannot be exported",
+      object: 'crm_account',
+      column: 'account.industry',
+    });
+
+    await expect(ds.exportDownload('crm_lead', { format: 'csv' })).rejects.toMatchObject({
+      code: 'EXPORT_NOT_PERMITTED', status: 403, column: 'account.industry',
+    });
+  });
+
+  it('400 for a column that is none: the error names it too', async () => {
+    const ds = failWith(400, 'Bad Request', {
+      success: false,
+      error: { code: 'INVALID_FIELD', message: 'The "fields" query parameter names "account.gone"', details: { column: 'account.gone' } },
+    });
+
+    await expect(ds.exportDownload('crm_lead', { format: 'csv' })).rejects.toMatchObject({
+      code: 'INVALID_FIELD', status: 400, column: 'account.gone',
+    });
+  });
+
   it('403 flat dialect: the status word is NOT what reaches the operator', async () => {
     const ds = failWith(403, 'Forbidden', {
       code: 'EXPORT_NOT_PERMITTED',

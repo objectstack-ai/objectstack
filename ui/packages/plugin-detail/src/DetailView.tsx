@@ -48,7 +48,7 @@ import { RecordMetaFooter } from './RecordMetaFooter';
 import { useRecordFieldList } from './recordFieldList';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { SchemaRenderer, SchemaErrorBoundary, toRenderableSchema, useSafeFieldLabel, useDataInvalidation, useInlineEdit, useRowPredicate, resolveApprovalLock, usePrintPage, useRecordContext, usePredicateScope } from '@object-ui/react';
-import { buildExpandFields, declaredNameField, getRecordDisplayName, formatTitleTemplate, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withoutDeniedFields } from '@object-ui/core';
+import { buildExpandFields, declaredNameField, declaresQuantityUnit, getRecordDisplayName, formatTitleTemplate, keepCurrencySymbolOrder, recordDelete, recordDisplayValueAt, resolveAffordance, toDisplayDate, userActionPredicates, withObjectUnitCode, withoutDeniedFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyPath } from '@object-ui/i18n';
 import type { DetailViewSchema, DataSource, ActionSchema, SchemaNode } from '@object-ui/types';
@@ -1532,15 +1532,26 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   // take `coerceToSafeValue` — this package's single answer to
                   // the same question, and byte-equal to what seven of them
                   // print in their own cell (objectui#8596).
-                  const chipField = enrichDetailField(
-                    { name: fieldName, label: sectionField?.label, type: ftype || 'text' },
-                    objField,
+                  //
+                  // A quantity or a unit code is the other thing the string
+                  // path cannot say (ADR-0158): the unit's name is read from
+                  // the unit table, and this record says whose unit it is. Its
+                  // cell draws it, as in the strip one band below, for a field
+                  // a quantity points at too.
+                  const chipField = withObjectUnitCode(
+                    enrichDetailField(
+                      { name: fieldName, label: sectionField?.label, type: ftype || 'text' },
+                      objField,
+                    ),
+                    fieldName,
+                    objectSchema?.fields,
                   );
+                  const chipDrawsUnit = declaresQuantityUnit(chipField);
                   const chipRendererType =
                     resolveCellRendererType(chipField as any) || ftype || 'text';
                   const stringPathFailed = display.includes('[object Object]');
                   const ChipCellRenderer =
-                    stringPathFailed && chipTakesCellRenderer(chipRendererType)
+                    (stringPathFailed || chipDrawsUnit) && chipTakesCellRenderer(chipRendererType)
                       ? getCellRenderer(chipRendererType)
                       : null;
                   if (stringPathFailed && !ChipCellRenderer) {
@@ -1552,7 +1563,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       <Badge
                         key={fieldName}
                         variant="secondary"
-                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15"
+                        className={cn(
+                          'text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15',
+                          // A unit's muted tone is for a white cell; on the tint it is the chip's own.
+                          chipDrawsUnit && '[&_span]:text-inherit',
+                        )}
                         data-summary-chip={fieldName}
                       >
                         {/* The chip carries no visible label, so the field name
@@ -1563,7 +1578,11 @@ export const DetailView: React.FC<DetailViewProps> = ({
                             show. Same accessible name, `field: value`, composed
                             from content instead. */}
                         <span className="sr-only">{`${chipLabel}: `}</span>
-                        <ChipCellRenderer value={val} field={chipField as any} />
+                        <ChipCellRenderer
+                          value={val}
+                          field={chipField as any}
+                          {...(chipDrawsUnit ? { dependentValues: data } : {})}
+                        />
                       </Badge>
                     );
                   }

@@ -156,7 +156,7 @@ concurrency:
 #     self-test half of a gate whose scan runs elsewhere). An alias is a copy
 #     only when it is the same command, and a copy is what this rule removes;
 #   * its job sets up no pnpm (an install-free job elsewhere, such as
-#     check-links.yml or fleet-patrols.yml's board-snapshot job, keeps it);
+#     check-links.yml or fleet-patrols.yml's required-set-patrol job, keeps it);
 #   * it predates this rule and its script has no alias yet. Those steps are
 #     not swept (#25919 「存量不横扫」); each gains an alias when its step is
 #     next rewired. Their comments say "invoked as `node` rather than through a
@@ -1505,11 +1505,11 @@ jobs:
         continue-on-error: true
         run: pnpm check:pm-issue-transfer
 
-      # Rationale: `scripts/pm/board-snapshot.mjs` header (#17390).
-      - name: Board-snapshot archiver self-test
-        id: board-snapshot-archiver-self-test
+      # Rationale: `scripts/pm/topic-board.mjs` header (#36740).
+      - name: Topic-board builder self-test
+        id: topic-board-self-test
         continue-on-error: true
-        run: pnpm check:pm-board-snapshot
+        run: pnpm check:pm-topic-board
 
       # Governed-merges audit self-test (#9495) — same family, same split as
       # the half-state sweeper above: the live sweep enumerates the governed
@@ -3416,7 +3416,6 @@ jobs:
           run_self_test node scripts/ci/nightly-tiers-card.mjs --self-test
           run_self_test node scripts/ci/docker-rolling-tags.mjs --self-test
           run_self_test node scripts/ci/publish-starter-marketplace.mjs --self-test
-          run_self_test bash scripts/ci/board-snapshot-r2-upload.selftest.sh
           # Not a moved body: the weekly queue-duration reading and its card
           # writer, whose write fires only on an OVER week on main (#35322).
           run_self_test node scripts/ci/queue-duration.mjs --self-test

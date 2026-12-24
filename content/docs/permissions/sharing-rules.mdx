@@ -466,7 +466,8 @@ rule withdraws it.
   revocation is visible in `sys_record_share` itself. `GET
   {basePath}/data/:object/:id/shares` is the fastest way to confirm a rule's
   access is really gone, and `POST {basePath}/sharing/rules/:idOrName/evaluate`
-  forces a reconcile on demand.
+  forces a reconcile on demand. When it answers that it could not confirm the
+  grants, send it again once the database answers.
 </Callout>
 
 ### Declared rules are read-only: clone one, then switch it off

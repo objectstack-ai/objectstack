@@ -2882,6 +2882,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/reference-sites-permission-sets-44489.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/search-clone-schema-conformance.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5863,6 +5868,16 @@
     },
     {
       "file": "packages/plugins/plugin-sharing/src/write-denial-user-copy.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/zone-change-recompute.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/zone-change-recompute.test.ts",
       "verb": "update",
       "pinned": 1
     },

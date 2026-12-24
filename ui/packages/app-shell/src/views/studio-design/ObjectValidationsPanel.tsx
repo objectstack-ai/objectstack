@@ -48,7 +48,7 @@
  * guard is non-empty (for `conditional`, its `then` rule's guard too). It is
  * listed and editable like any rule, marked as not saved, and the editor shows
  * the line the Data pillar uses for an edit it holds (objectui#11786,
- * `engine.studio.held.line`) plus that hold's input hint under the guard. The
+ * `engine.studio.held.lineExplicit`) plus that hold's input hint under the guard. The
  * first edit that gives it a guard writes it to the draft; from then on it is an
  * ordinary rule.
  *
@@ -1571,7 +1571,7 @@ export function ObjectValidationsPanel({
                 role="status"
                 className="rounded-md border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground"
               >
-                {tFormat('engine.studio.held.line', locale, {
+                {tFormat('engine.studio.held.lineExplicit', locale, {
                   clause: tFormat(MISSING_WORDING[selMissing].clause, locale, { rule: sel.label || sel.name || '' }),
                 })}
               </p>

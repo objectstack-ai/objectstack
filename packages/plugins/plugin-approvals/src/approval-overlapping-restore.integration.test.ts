@@ -486,6 +486,12 @@ class Sequence {
     return this.approvals.some((n) => n !== a && !n.noDecision && n.opened.at(-1)! > a.opened.at(-1)!);
   }
 
+  /** A newer approval was decided on the record and closed it: `a` opens no further request. */
+  private taken(a: Running): boolean {
+    return this.closes && ['approved', 'rejected'].includes(this.status)
+      && this.approvals.some((n) => n !== a && n.state === 'ended' && !n.due && !n.noDecision && n.opened[0] > a.opened[0]);
+  }
+
   /** The outcomes that are due, on a record that reads `now`; what it reads then. A door judges the newest first, and not the one it closed again. */
   private land(now: Values, but?: Running): Values {
     return this.approvals.filter((a) => a !== but).sort((x, y) => y.opened.at(-1)! - x.opened.at(-1)!).reduce((out, a) => this.landOne(a, out) ?? out, now);
@@ -608,10 +614,15 @@ class Sequence {
       await save({ stage: `s${(this.value += 100)}` });
     } else if (what === 'resubmit' || what === 'editAndResubmit') {
       if (what === 'editAndResubmit') await save(this.values());
-      await svc.resubmit(a!.request, { actorId: 'owner' } as any, as('owner'));
-      for (const c of this.changes) c.notSubmitted.delete(a!);
-      this.closeWindow(a!, await this.held());
-      await opened(a!);
+      const taken = this.taken(a!);
+      const refusal = await svc.resubmit(a!.request, { actorId: 'owner' } as any, as('owner')).then(() => undefined, (err) => err);
+      if (refusal && !taken) throw refusal;
+      expect(refusal === undefined, `${this.log.join(' | ')} | ${what}: refused`).toBe(!taken);
+      if (!taken) {
+        for (const c of this.changes) c.notSubmitted.delete(a!);
+        this.closeWindow(a!, await this.held());
+        await opened(a!);
+      }
     } else if (what === 'continue') {
       await automation.resume(a!.run, {} as any);
       await opened(a!);

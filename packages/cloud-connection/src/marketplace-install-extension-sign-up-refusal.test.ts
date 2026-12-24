@@ -10,7 +10,7 @@
  * What the judge calls a refusal, and that each one really stops a sign-up, is
  * pinned beside the judge and in the dogfood suite. This file pins that
  * the door asks it, with the owner the registry holds, the package's own hooks
- * and the engine's value check.
+ * the engine's value check and its rule check (#44447).
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -107,6 +107,9 @@ const people = (extension: Record<string, unknown>, rest: Record<string, unknown
     objectExtensions: [{ extend: 'sys_user', ...extension }], ...rest,
 });
 const field = (settings: Record<string, unknown>) => ({ fields: { people_code: { type: 'text', label: 'Code', ...settings } } });
+const rule = (source: string) => ({
+    type: 'script', name: 'people_rule', message: 'Give the person a code', condition: { dialect: 'cel', source },
+});
 
 function expectRefused(res: { payload: any; status: number }, packageId: string, findings: Array<[path: string, rule: string]>) {
     expect(res.status, JSON.stringify(res.payload)).toBe(422);
@@ -125,6 +128,8 @@ describe('install-local 2e\'\' — an extension that would stop people from sign
         ['a default its own field refuses', field({ type: 'number', min: 5, defaultValue: 1 }), 'objectExtensions[0].fields.people_code', 'default-refused'],
         ['a unique index over a platform column every new person shares',
             { indexes: [{ name: 'people_ix', fields: ['role'], unique: 'global' }] }, 'objectExtensions[0].indexes[0]', 'unique'],
+        ['a validation rule that asks for a value nobody gives at sign-up',
+            { ...field({}), validations: [rule('record.people_code == null')] }, 'objectExtensions[0].validations[0]', 'validation'],
     ])('refuses %s, and writes nothing', async (_what, extension, path, rule) => {
         const h = await mount();
         expectRefused(await h.install({ manifest: people(extension) }), PEOPLE, [[path, rule]]);
@@ -167,6 +172,17 @@ describe('install-local 2e\'\' — an extension that would stop people from sign
         expect(res.status, JSON.stringify(res.payload)).toBe(200);
         expect(h.warnings()).toEqual([]);
         expect(h.writes()).not.toEqual([]);
+    });
+
+    it('a validation rule that may refuse only some people installs, and the log names the rule and what it depends on', async () => {
+        const h = await mount();
+        const res = await h.install({
+            manifest: people({ ...field({}), validations: [rule("!record.email.endsWith('@acme.com')"), rule("record.people_code == 'bad'")] }),
+        });
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(h.warnings()).toHaveLength(1);
+        expect(h.warnings()[0]).toContain('objectExtensions[0].validations[0]');
+        expect(h.warnings()[0]).toContain("It depends on 'email'");
     });
 
     it('a field the package\'s own beforeInsert hook may fill installs, and the log names the field and the hook', async () => {
