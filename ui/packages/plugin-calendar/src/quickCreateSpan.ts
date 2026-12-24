@@ -53,9 +53,10 @@ export function daySpan(day: Date, allDay: boolean, timeZone: string | undefined
 }
 
 /**
- * Can a quick-create set the calendar's all-day field? Only a true/false field
- * the person may write takes the flag. With no field definitions served there
- * is nothing to judge it by, and the calendar's own binding is the answer.
+ * Can the calendar's all-day field hold a quick-create's flag? Only a
+ * true/false field that is not read-only takes it. With no field definitions
+ * served there is nothing to judge it by, and the calendar's own binding is the
+ * answer. Whether this person may write it is the caller's question.
  */
 export function canFlagAllDay(
   allDayField: string | undefined,
@@ -68,6 +69,16 @@ export function canFlagAllDay(
   return holdsFlag && !fieldStaticallyReadOnlyByHand(def);
 }
 
+/**
+ * The end a span writes. Every quick-create gesture stays inside one day, but
+ * its end may be the next midnight or, an hour from a late row, past it. A
+ * field that keeps only a day (`endIsDay`) would hold that next day and make the
+ * record two days long, so it holds the day of the gesture, which the start is on.
+ */
+export function quickCreateEnd(span: QuickCreateSpan, endIsDay: boolean): Date {
+  return endIsDay ? span.start : span.end;
+}
+
 /** Which of the two date fields hold a day only; `end` is undefined when the calendar binds no end field. */
 export interface QuickCreateDateFields {
   startIsDay: boolean;
@@ -77,7 +88,8 @@ export interface QuickCreateDateFields {
 /**
  * The dialog's date line: what the record will hold, never more. A field that
  * keeps only a day is named without a time, and with no end field bound no end
- * is named. `onDay` words a line that is one day and nothing else.
+ * is named. An end on another day than the start names that day. `onDay` words a
+ * line that is one day and nothing else.
  */
 export function quickCreateDateLine(
   span: QuickCreateSpan,
@@ -95,7 +107,9 @@ export function quickCreateDateLine(
   if (endIsDay === undefined) {
     return startIsDay ? words.onDay(dayOf(span.start)) : named(span.start, false);
   }
-  if (startIsDay && endIsDay && dayOf(span.start) === dayOf(span.end)) return words.onDay(dayOf(span.start));
-  if (!startIsDay && !endIsDay) return `${named(span.start, false)} – ${timeOf(span.end)}`;
-  return `${named(span.start, startIsDay)} – ${named(span.end, endIsDay)}`;
+  if (startIsDay && endIsDay) return words.onDay(dayOf(span.start));
+  const end = quickCreateEnd(span, endIsDay);
+  const sameDay = dayOf(span.start) === dayOf(end);
+  const endNamed = !startIsDay && !endIsDay && sameDay ? timeOf(end) : named(end, endIsDay);
+  return `${named(span.start, startIsDay)} – ${endNamed}`;
 }

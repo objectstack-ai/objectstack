@@ -407,6 +407,63 @@ describe.each(BROWSERS.filter(([, zone]) => !zone || DRIVEN))(
       expect(click('24:00')).toEqual(['2026-12-08T15:30:00.000Z', '2026-12-08T16:30:00.000Z']);
     });
 
+    /** A record calendar turned to its week view on the display zone's clock. */
+    const week = async (calendar: Record<string, unknown>, fields: Record<string, unknown> = {}) => {
+      enter(undefined, browser);
+      const ds = records([], calendar, {}, fields);
+      await waitFor(() => expect(cells().length).toBe(42));
+      declare(EAST);
+      fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
+      fireEvent.click(await screen.findByRole('option', { name: 'Week' }));
+      layOutColumns();
+      return ds;
+    };
+    const DAY = 'December 8, 2026';
+
+    it.each([
+      ['a click on the 23:00 row', '23:00', '23:00'],
+      ['a click on the 23:30 row', '23:30', '23:30'],
+      ['a drag to the foot of the column', '22:00', '24:00'],
+    ])('records: `date` fields hold the day clicked at both ends after %s (objectstack#44737)', async (_name, from, to) => {
+      const ds = await week({ startDateField: 'due_on', endDateField: 'done_on' }, { done_on: { type: 'date' } });
+      gesture(columnFor(DAY), [DAY, from], [DAY, to]);
+      const line = await said();
+      expect(line).toContain(`On ${DAY}`);
+      expect(line).not.toContain('December 9, 2026');
+      await submitTitle();
+      expect(await created(ds)).toEqual({ name: 'Retro', due_on: '2026-12-08', done_on: '2026-12-08' });
+    });
+
+    it('records: a `date` end beside a date-time start holds the day clicked, and the dialog names that day (objectstack#44737)', async () => {
+      const ds = await week({ endDateField: 'done_on' }, { done_on: { type: 'date' } });
+      gesture(columnFor(DAY), [DAY, '23:00'], [DAY, '23:00']);
+      expect(await said()).not.toContain('December 9, 2026');
+      await submitTitle();
+      expect(await created(ds)).toEqual({ name: 'Retro', starts_at: '2026-12-08T15:00:00.000Z', done_on: '2026-12-08' });
+    });
+
+    it('records: a span that ends after midnight names the next day (objectstack#44737)', async () => {
+      const ds = await week({ endDateField: 'ends_at' });
+      gesture(columnFor(DAY), [DAY, '23:30'], [DAY, '23:30']);
+      expect(await said()).toContain('December 8, 2026 · 11:30 PM – December 9, 2026 · 12:30 AM');
+      await submitTitle();
+      expect(await created(ds)).toEqual({
+        name: 'Retro',
+        starts_at: '2026-12-08T15:30:00.000Z',
+        ends_at: '2026-12-08T16:30:00.000Z',
+      });
+    });
+
+    it('records: one field bound as start and end takes the start, and the dialog names no end (objectstack#44737)', async () => {
+      const ds = await week({ endDateField: 'starts_at' });
+      gesture(columnFor(DAY), [DAY, '14:00'], [DAY, '16:00']);
+      const line = await said();
+      expect(line).toContain('December 8, 2026 · 2:00 PM');
+      expect(line).not.toContain('4:00 PM');
+      await submitTitle();
+      expect(await created(ds)).toEqual({ name: 'Retro', starts_at: '2026-12-08T06:00:00.000Z' });
+    });
+
     it('week: a drag over one row is that row (objectstack#44737)', () => {
       enter(EAST, browser);
       const g = grid('week', []);

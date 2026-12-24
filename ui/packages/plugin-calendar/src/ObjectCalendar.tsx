@@ -28,7 +28,7 @@ import { errorCodeIs } from '@object-ui/types';
 import { CalendarView, type CalendarViewEvent } from './CalendarView';
 import { isTailwindColorToken } from './eventColorToken';
 import { getVisibleDateRange, gridDayWall, instantOnGrid, wallDayText } from './visibleDays';
-import { canFlagAllDay, daySpan, quickCreateDateLine, type QuickCreateSpan } from './quickCreateSpan';
+import { canFlagAllDay, daySpan, quickCreateDateLine, quickCreateEnd, type QuickCreateSpan } from './quickCreateSpan';
 import {
   anchorDateFromResult,
   isCalendarRecordAnchor,
@@ -101,6 +101,7 @@ import {
   toDisplayDay,
   toDisplayWallClock,
   resolveAffordance,
+  resolveFieldAffordance,
   readWithheldFieldNames,
   refersToWithheldField,
   withoutWithheldFilterFields,
@@ -421,6 +422,11 @@ function isDateOnlyField(declaredType: unknown, stored: unknown): boolean {
     : typeof stored === 'string' && isRealCalendarDate(stored);
 }
 
+/** The end field a quick-create writes; one field bound as start and end holds the start. */
+function quickCreateEndField({ startDateField, endDateField }: ObjectCalendarConfig): string | undefined {
+  return endDateField === startDateField ? undefined : endDateField;
+}
+
 /**
  * The values a quick-create writes for its span, and the ones its hand-off to
  * the host's full create form pre-fills (objectui#12291): the start field, the
@@ -433,11 +439,13 @@ function quickCreateSpanValues(
   span: QuickCreateSpan,
   timeZone: string | undefined,
 ): Record<string, string | boolean> {
-  const { startDateField, endDateField, allDayField } = config;
-  const stored = (field: string, at: Date) => toStoredDateValue(at, fieldDefs?.[field]?.type, undefined, timeZone);
+  const { startDateField, allDayField } = config;
+  const endField = quickCreateEndField(config);
+  const typeOf = (field: string) => fieldDefs?.[field]?.type;
+  const stored = (field: string, at: Date) => toStoredDateValue(at, typeOf(field), undefined, timeZone);
   return {
     [startDateField]: stored(startDateField, span.start),
-    ...(endDateField ? { [endDateField]: stored(endDateField, span.end) } : {}),
+    ...(endField ? { [endField]: stored(endField, quickCreateEnd(span, isDateOnlyField(typeOf(endField), undefined))) } : {}),
     ...(span.allDay && allDayField ? { [allDayField]: true } : {}),
   };
 }
@@ -1526,6 +1534,7 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
 
   // What the dialog says it creates; empty when nothing names the object.
   const createdNoun = objectNoun(objectSchema, schema.objectName, labels);
+  const createdEndField = calendarConfig && quickCreateEndField(calendarConfig);
 
   // Read at render rather than inside the callback below: `tt` is a fresh
   // closure on every render, so taking IT as a dependency would rebuild
@@ -1533,8 +1542,13 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
   // when the language does.
   const titleRequiredMessage = tt('calendar.titleRequired', 'Title is required');
 
-  // A day clicked names no time, so it takes the default span (`daySpan`).
-  const flagsAllDay = canFlagAllDay(calendarConfig?.allDayField, new Map(quickCreateFieldEntries(objectSchema?.fields)));
+  // A day clicked names no time, so it takes the default span (`daySpan`). It is
+  // flagged all-day only where the caller may write that field on a create: the
+  // server refuses the whole insert for one field the caller may not write.
+  const allDayField = calendarConfig?.allDayField;
+  const flagsAllDay = !!allDayField
+    && canFlagAllDay(allDayField, new Map(quickCreateFieldEntries(objectSchema?.fields)))
+    && (!schema.objectName || resolveFieldAffordance('createFormFields', perms, schema.objectName, allDayField));
 
   const openQuickCreate = useCallback((span: QuickCreateSpan) => {
     if (!calendarConfig || !schema.objectName || !dataSource?.create) return;
@@ -1974,8 +1988,8 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
                 quickCreate.span,
                 {
                   startIsDay: isDateOnlyField(objectSchema?.fields?.[calendarConfig.startDateField]?.type, undefined),
-                  endIsDay: calendarConfig.endDateField
-                    ? isDateOnlyField(objectSchema?.fields?.[calendarConfig.endDateField]?.type, undefined)
+                  endIsDay: createdEndField
+                    ? isDateOnlyField(objectSchema?.fields?.[createdEndField]?.type, undefined)
                     : undefined,
                 },
                 dialogLocale,

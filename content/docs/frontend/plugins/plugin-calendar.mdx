@@ -91,11 +91,13 @@ click **Create**) to persist a new record via
 `dataSource.create(objectName, payload)`. The new record is inserted
 optimistically into the calendar so it appears immediately.
 
-A dragged range is written exactly as dragged. A clicked day names no time,
-so it takes a default: a `date` field holds that day, and a `datetime` field
-starts at 09:00 and ends at 10:00 in the display time zone. When the view
-binds an `allDayField` the calendar can set, the record is the whole day
-instead (00:00 to 23:59) with that field set to `true`.
+A `date` field holds the day clicked or dragged on, as start and as end, also
+when the hour picked runs to or past midnight. `datetime` fields hold a dragged
+range exactly as dragged. A clicked day names no time, so they take a default:
+09:00 to 10:00 in the display time zone. When the view binds an `allDayField`
+that is a true/false field, is not read-only and may be written by the caller,
+the record is the whole day instead (00:00 to 23:59) with that field set to
+`true`. When one field is bound as both start and end, it holds the start.
 
 The payload includes the configured `titleField`, `startDateField`,
 optional `endDateField`, plus auto-defaults
