@@ -36,6 +36,7 @@ import type {
   IHierarchyScopeResolver,
   IHttpRequest,
   IHttpServer,
+  IJobService,
   II18nService,
   IMetadataService,
   IObjectQLEngine,
@@ -110,6 +111,12 @@ import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
 import { bindPositionSwitchRecompute } from './position-switch-recompute.js';
+import {
+  PASSED_DATES_INTERVAL_MS,
+  PASSED_DATES_JOB_NAME,
+  PassedDateRecompute,
+  type PassedDateEngine,
+} from './passed-date-recompute.js';
 import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
@@ -476,7 +483,10 @@ export class SharingServicePlugin implements Plugin {
   private declaredRuleBackfill: Promise<DeclaredRuleBackfillReport | null> = Promise.resolve(null);
   /** What the declared-rule backfill's revoke half (before listening) left for its grant half. */
   private declaredRuleBackfillPlan: DeclaredRuleBackfillPlan | null = null;
-  /** Set by {@link destroy}: the backfill stops at its next organization or rule. */
+  /** The pass over membership and assignment dates that passed, and the job service it is scheduled on. */
+  private passedDates?: PassedDateRecompute;
+  private passedDatesJobs?: IJobService;
+  /** Set by {@link destroy}: the backfill stops at its next organization or rule, the pass at its next person. */
   private stopping = false;
 
   constructor(options: SharingPluginOptions = {}) {
@@ -872,7 +882,60 @@ export class SharingServicePlugin implements Plugin {
    */
   async destroy(): Promise<void> {
     this.stopping = true;
+    // The pass over passed dates likewise: it ends before its next person, and
+    // leaves its watermark where the next boot's run starts.
+    try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
+    await this.passedDates?.idle();
     await this.declaredRuleBackfill;
+  }
+
+  /**
+   * Schedule the pass that follows unit membership and position assignment
+   * dates as they pass (`passed-date-recompute.ts`), and run it once after the
+   * boot, so a date that passed while nothing ran does not wait for the first
+   * tick. The job service leader-elects each fire, so one node of a cluster
+   * runs it.
+   */
+  private async startPassedDateRecompute(engine: IObjectQLEngine, ctx: PluginContext): Promise<void> {
+    const ruleService = this.ruleService;
+    if (!ruleService) return;
+    const recompute = new PassedDateRecompute({
+      engine: engine as unknown as PassedDateEngine,
+      rules: ruleService,
+      // Said at the boot that could not read them (`resolveDeclaredRuleScopes`).
+      everyRuleListed: () => ruleService.declaredRuleScopesKnown,
+      queues: this.queues,
+      logger: ctx.logger as any,
+      shouldStop: () => this.stopping,
+    });
+    this.passedDates = recompute;
+    runAfterBoot(ctx, 'sharing: passed membership and assignment dates', async () => {
+      if (!this.stopping) await recompute.run();
+    });
+
+    let jobs: IJobService | undefined;
+    try { jobs = ctx.getService<IJobService>('job'); } catch { /* not composed — said below */ }
+    if (typeof jobs?.schedule !== 'function') {
+      ctx.logger.warn(
+        'SharingServicePlugin: no job service — when a unit membership or position assignment date passes, the sharing-rule '
+          + 'access and primary unit that follow from it change only at the next boot or the next write of the row. Compose '
+          + 'the job service (JobServicePlugin) to apply passed dates every few minutes.',
+      );
+      return;
+    }
+    try {
+      await jobs.schedule(PASSED_DATES_JOB_NAME, { type: 'interval', intervalMs: PASSED_DATES_INTERVAL_MS }, async () => {
+        await recompute.run();
+      });
+      this.passedDatesJobs = jobs;
+    } catch (err: any) {
+      ctx.logger.warn(
+        'SharingServicePlugin: the pass over passed membership and assignment dates could not be scheduled — the '
+          + 'sharing-rule access and primary unit that follow from a date change only at the next boot or the next write '
+          + 'of the row',
+        { error: err?.message },
+      );
+    }
   }
 
   async start(ctx: PluginContext): Promise<void> {
@@ -1197,6 +1260,10 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: sharing-rule subsystem not started', { error: err?.message });
       }
+
+      // A unit membership and a position assignment count within their dates,
+      // and a date passes with no write for the hooks above to answer.
+      await this.startPassedDateRecompute(engine, ctx);
 
       // ── Share-Link service (capability tokens) ────────────────
       //

@@ -4491,7 +4491,7 @@ describe('RecordDetailView.closedLock-37773', () => {
 
   const OBJECT_NAME = 'os_37773_invoice';
   const RECORD_ID = 'INV-1';
-  const CLOSED_SENTENCE = "This record is closed, so it can't be changed.";
+  const CLOSED_SENTENCE = "This record can't be changed or deleted in its current status.";
   // No `status` field: the reader may not see the state field.
   const OBJECTS = [{
     name: OBJECT_NAME,
@@ -4600,18 +4600,19 @@ describe('RecordDetailView.closedLock-37773', () => {
     __resetRecordApprovalsStore();
   });
 
-  it('a closed record: Edit greyed with the closed sentence, the Closed chip, no Delete — and no state field or value', async () => {
+  it('a closed record: Edit greyed with the closed sentence, the Locked chip, no Delete — and no state field or value', async () => {
     await mountPage({ locked: true, lockSource: 'record', lockReason: 'closed_state' });
     await waitFor(() => expect(headerEdit()).toBeDisabled());
     expect(editReason(headerEdit()!)).toContain(CLOSED_SENTENCE);
     const chip = await screen.findByTestId('record-closed-lock');
-    expect(chip).toHaveTextContent('Closed');
+    expect(chip).toHaveTextContent('Locked');
     expect(chip).toHaveAttribute('title', CLOSED_SENTENCE);
     // Not worded as an approval.
     expect(screen.queryByTestId('record-approval-tag')).toBeNull();
     expect(document.body.textContent).not.toMatch(/in approval/i);
-    // The page shows neither the state field nor its value.
-    expect(document.body.textContent).not.toMatch(/\bstatus\b|\bpaid\b/i);
+    // The page shows neither the state field nor its value. The sentence itself
+    // says "status", of any record, so it is read apart.
+    expect(document.body.textContent?.replaceAll(CLOSED_SENTENCE, '')).not.toMatch(/\bstatus\b|\bpaid\b/i);
     expect(await overflowItems()).not.toContain('Delete');
   });
 

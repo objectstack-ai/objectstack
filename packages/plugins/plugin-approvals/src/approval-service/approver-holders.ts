@@ -13,7 +13,9 @@
 // with the one system context the host hands it (`systemContext`), so the
 // service's declaration stays the only one.
 
-import { hasPlatformAdminStanding, resolveUserAuthzGrants } from '@objectstack/core';
+import {
+  hasPlatformAdminStanding, isUnitMembershipActive, resolveUserAuthzGrants, UNIT_MEMBERSHIP_DATE_COLUMNS,
+} from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
@@ -310,11 +312,16 @@ export class ApproverHolders {
    * go through {@link ApproverHolders.businessUnitOrgScope}; the MEMBER read goes through
    * {@link ApproverHolders.businessUnitMemberScope}. `organizationId` is the DIRECTORY
    * organization the approver resolves in (ADR-0105 D9), for both.
+   *
+   * A membership counts within its dates at `nowMs`: one that ended or has not
+   * begun is not asked, as if its row were deleted. An opened request keeps the
+   * approvers it was opened with.
    */
   async expandBusinessUnitUsers(
     businessUnitId: string,
     organizationId?: string | null,
     memberOf: string | null | undefined = organizationId,
+    nowMs = Date.now(),
   ): Promise<string[]> {
     if (!businessUnitId) return [];
     const inOrg = organizationId ? ` in organization '${organizationId}'` : '';
@@ -357,15 +364,20 @@ export class ApproverHolders {
     // answered `[]` on any failure: past the bound the slate silently lost the
     // rest, and a failed read logged as an unstaffed unit. A stack with no
     // `sys_business_unit_member` has no members.
-    const users = await this.readHoldersToCompletion(
+    const rows = await this.readRowsToCompletion(
       'sys_business_unit_member',
       // #14946: tenant-screened — {@link ApproverHolders.businessUnitMemberScope} is STRICT
       // on purpose and is not {@link ApproverHolders.businessUnitOrgScope}. The units above
       // proved their tenancy; these rows have not, and the
       // shared seeded unit id is exactly where other tenants' rows sit.
       this.businessUnitMemberScope({ business_unit_id: { $in: Array.from(seen) } }, organizationId),
+      ['user_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS],
       `the members of business unit '${businessUnitId}' and its descendant units${inOrg}`,
+      HOLDER_PAGE_ROWS,
     );
+    const users = [...new Set(
+      (rows ?? []).filter((row) => isUnitMembershipActive(row, nowMs)).map((row) => String(row?.user_id ?? '')).filter(Boolean),
+    )];
     return this.currentMembersAmong(users, memberOf, `business unit '${businessUnitId}'`);
   }
 
@@ -769,7 +781,7 @@ export class ApproverHolders {
    * [#29362, #29503] The `user_id`s of every `object` row matching `where`,
    * read to COMPLETION — or a refusal, never a shortened or an invented empty
    * slate. The one read behind the membership tier, the position assignments,
-   * the team members and the business-unit members (#29606).
+   * and the team members (#29606).
    *
    * Pages of {@link HOLDER_PAGE_ROWS} through the platform's one keyset walk
    * (`keysetWalk`, `@objectstack/types`), ordered by `id`, so a group held past

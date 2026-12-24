@@ -1367,6 +1367,25 @@ export interface RunListResult {
     hasMore: boolean;
 }
 
+/** A pull that started: every check ahead of the first read passed, and it now runs in the background. */
+export interface SyncRunStarted {
+    /** The pull's `sys_sync_run` row: its status, its counts and, when it failed, why. */
+    runId: string;
+}
+
+/** Whether this deployment runs package-authored work on a schedule. */
+export interface ScheduledWorkState {
+    enabled: boolean;
+    /** Why not, in one sentence for the operator; absent when it does. Consumers render it and never parse it. */
+    reason?: string;
+    /**
+     * `true` when the HOST turned scheduled work off for this kernel, for a
+     * reason of its own (a plan, say), and not the deployment's own switch.
+     * Then nobody starts a pull job by hand either; `reason` is the host's.
+     */
+    hostDisabled?: true;
+}
+
 /**
  * [ADR-0153 D4] What {@link IAutomationService.purgeSyncedRows} is asked to
  * remove: the rows one mapping wrote into one `synced` object, in one
@@ -1926,9 +1945,9 @@ export interface FlowDryRunReadStep extends FlowDryRunStepBase {
  *    named user. `'allowed'` says that check admits the write, never that the
  *    write would succeed.
  *  - `'not_judged'`: every delete (the check has no delete arm), and every
- *    write when no object-level check is installed. `canWriteObject` is a
- *    method of `@objectstack/plugin-security`'s service, not of
- *    `ISecurityService`, so a kernel without that plugin has none. ⛔
+ *    write when no object-level check is installed. `canWriteObject` is an
+ *    optional member of `ISecurityService`, so a kernel with no `security`
+ *    service has none, and neither has one whose service omits it. ⛔
  *    `'not_judged'` never means allowed.
  *
  * Never reported, for any operation, whatever the answer: the refusals that
@@ -2145,8 +2164,9 @@ export interface IAutomationService {
      *  - A definition {@link registerFlow} would refuse under the definition's
      *    own `name`: throws what {@link registerFlow} throws for it. Nothing is
      *    registered.
-     *  - A `tenantId` naming an organization the named user is not a member
-     *    of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
+     *  - The named user's grants, needed but not readable (Admission, below),
+     *    then a `tenantId` naming an organization the named user is not a
+     *    member of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
      *    `refusal`, and no steps.
      *  - Then the start condition. A start node whose `condition` does not hold
      *    for the supplied `record` / `previous` answers
@@ -2219,8 +2239,16 @@ export interface IAutomationService {
      *    run starts with no action in hand, so no AI opt-in stands.
      *  - A named user missing any capability the definition's
      *    `requiredPermissions` names is refused.
-     *  - Each refusal is `code: 'PERMISSION_DENIED'` with the message the
+     *  - Each refusal above is `code: 'PERMISSION_DENIED'` with the message the
      *    by-name start answers for the same rule.
+     *  - When the call needs the named user's grants (`options.tenantId`, a
+     *    definition declaring `runAs: 'system'`, or one naming
+     *    `requiredPermissions`) and they could not be read, none of those
+     *    questions can be judged, so the dry run is refused under the same
+     *    `PERMISSION_DENIED` code with one message in all three cases, "The
+     *    named user's grants could not be read, so the dry run did not
+     *    start.", and never with a missing capability or membership as the
+     *    reason.
      *
      * **Writes: simulated, never made.**
      *  - `create_record`, `update_record` and `delete_record` write nothing, and
@@ -2528,6 +2556,29 @@ export interface IAutomationService {
     pullConnectorSource?(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult>;
 
     /**
+     * Start {@link pullConnectorSource} and answer once nothing ahead of the
+     * first read of the source can refuse it; the pull goes on in the
+     * background and its `sys_sync_run` row says how it ends. Rejects as
+     * `pullConnectorSource` does, `409 RESOURCE_CONFLICT` included when a pull
+     * or a purge of the mapping is running, and with `503 SERVICE_UNAVAILABLE`
+     * where no run record is served, or while the server stops: there would be
+     * no run to answer with. `requestedBy` is who asked, for the record; it
+     * grants nothing.
+     *
+     * Optional: absent on an implementation that serves no pull.
+     */
+    startConnectorSourcePull?(request: ConnectorSourcePullRequest & { requestedBy?: string }): Promise<SyncRunStarted>;
+
+    /**
+     * Whether this deployment runs package-authored scheduled work, read now
+     * from the policy the engine binds time-triggered flows by. A surface that
+     * creates scheduled work says it before the person saves.
+     *
+     * Optional: absent on an implementation that cannot say.
+     */
+    getScheduledWorkState?(): ScheduledWorkState;
+
+    /**
      * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced` object,
      * in one organization, for good: no recycle bin holds a copy. Drops the
      * mapping's read position, so its next pull reads from the start.
@@ -2767,7 +2818,10 @@ export interface IAutomationService {
      *
      * **Optional, and its absence refuses.** A door cannot judge a run whose
      * organization it cannot read, so with a service that omits this member
-     * only the system and a platform administrator are admitted there.
+     * it admits only a caller the rule does not bound: the system, a platform
+     * administrator, or a context built in process that carries no membership
+     * set. Every person a door authenticates carries one, so every other
+     * person is refused, and the server log names the missing member.
      */
     suspendedRunOrganization?(runId: string): Promise<{ organizationId: string | null } | null>;
 

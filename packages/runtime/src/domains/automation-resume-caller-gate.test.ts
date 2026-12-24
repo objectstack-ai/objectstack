@@ -49,6 +49,8 @@ import '@objectstack/metadata';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { flowSlotView } from '../flow-slot-view.js';
 import { AUTOMATION_RUN_OBJECT } from './automation.js';
 
 /** The run as the engine records it (`buildRunTrigger`): started by `u1`. */
@@ -541,6 +543,14 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         }
     }
 
+    it('a run whose organization cannot be read: the refusal\'s cause is in the log, and not in the answer', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { resumed } = await answers('granting', new Error('store down'), () => starter(['org_a']));
+        expect(textOf(resumed)).not.toContain('store down');
+        expect(warn.mock.calls.filter(([, meta]) => (meta as { error?: string } | undefined)?.error === 'store down')).toHaveLength(2);
+        warn.mockRestore();
+    });
+
     for (const [who, organization, ctx] of [
         ['a current member who started it', IN_A, () => starter(['org_b', 'org_a'])],
         ['a member of some organization, on a run that names none', OF_NONE, () => starter(['org_b'])],
@@ -593,11 +603,28 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
     });
 
     it('a service that cannot say a run\'s organization: nobody the rule bounds is admitted; the system and a platform administrator are', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         for (const memberOf of [['org_a'], []]) {
+            warn.mockClear();
             const h = makeDispatcher('granting');
             expect(statusOf((await resumeAs(h, starter(memberOf))).response)).toBe(403);
             expect(h.resume).not.toHaveBeenCalled();
+            const screen = await h.dispatcher.handleAutomation(SCREEN_PATH, 'GET', undefined, starter(memberOf), undefined);
+            expect([codeOf(screen.response), statusOf(screen.response)]).toEqual(['PERMISSION_DENIED', 403]);
+            // The log names the missing member, once for the service and not once per request.
+            const named = warn.mock.calls.filter(([message]) => String(message).includes('does not implement suspendedRunOrganization'));
+            expect(named).toHaveLength(1);
         }
+        // An addressed flow asks through a view built per request: still once for the service behind them.
+        warn.mockClear();
+        const service = { executeSlot: vi.fn(), getFlowSlot: vi.fn(), toggleFlowSlot: vi.fn(), flowSlotKey: vi.fn() };
+        for (let i = 0; i < 2; i++) {
+            const view = flowSlotView(service, 'com.example.a', 'ask');
+            expect(view).toBeDefined();
+            expect(await admitsPausedRunOrganization(view, 'run_1', starter(['org_a']).executionContext)).toBe(false);
+        }
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
         for (const ctx of [SYSTEM_CTX(), starter([], { posture: 'PLATFORM_ADMIN' })]) {
             expect(statusOf((await resumeAs(makeDispatcher('refusing'), ctx)).response)).toBe(200);
         }

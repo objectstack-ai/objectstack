@@ -378,14 +378,14 @@ describe('an update whose every caller-supplied key is dropped is a no-op', () =
       expect(stub.storeFor(PARENT).get('p1')).toMatchObject({ line_count: 99, updated_at: T_SEED, updated_by: SEEDER });
     });
 
-    it('control, by-id: a surviving field still recomputes the parent', async () => {
-      await objectql.update(LINE, { id: 'l1', score: 5, label: 'x' }, asEditor() as any);
+    it('control, by-id: a surviving field the roll-up reads still recomputes the parent', async () => {
+      await objectql.update(LINE, { id: 'l1', score: 5, project: 'p1' }, asEditor() as any);
       expect(stub.writesTo(PARENT).length).toBeGreaterThan(0);
       expect(stub.storeFor(PARENT).get('p1')?.line_count).toBe(2);
     });
 
-    it('control, predicate: a surviving field still recomputes the parent', async () => {
-      await objectql.update(LINE, { score: 5, label: 'x' }, lineMulti() as any);
+    it('control, predicate: a surviving field the roll-up reads still recomputes the parent', async () => {
+      await objectql.update(LINE, { score: 5, project: 'p1' }, lineMulti() as any);
       expect(stub.writesTo(PARENT).length).toBeGreaterThan(0);
       expect(stub.storeFor(PARENT).get('p1')?.line_count).toBe(2);
     });

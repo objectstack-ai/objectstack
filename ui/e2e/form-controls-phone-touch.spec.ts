@@ -127,7 +127,7 @@ const CLS = {
   filterRecordClear: grab(FILTER, /const LOOKUP_CLEAR_CLASS =\s*"([^"]+)"/, ['absolute', 'h-3.5']),
   filterRemove: grab(FILTER, /className="([^"]+)"\s*onClick=\{\(\) => removeCondition/, ['h-9', 'w-9']),
   selectTrigger: grab('packages/components/src/ui/select.tsx', /"(flex h-10 w-full items-center justify-between [^"]+)"/, ['h-10']),
-  dateBox: grab(`${WIDGETS}/date-picker/DatePickerField.tsx`, /cn\(PHONE_TOUCH_HEIGHT, '([^']+)', domProps\.className\)/, ['pr-24', 'sm:pr-16']),
+  dateBox: grab(`${WIDGETS}/date-picker/DatePickerField.tsx`, /cn\(PHONE_TOUCH_HEIGHT, '([^']+)', domProps\.className\)/, ['pe-24', 'sm:pe-16']),
 };
 
 /**
