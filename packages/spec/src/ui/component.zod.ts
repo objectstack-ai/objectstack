@@ -2729,8 +2729,9 @@ function totalFieldWithoutAmountFieldRefusal(surface: string, keptColumn: string
  * nothing derives them (the entry auto-detects the FK and derives the
  * columns; this panel queries `{ [relationshipField]: parentId }` and draws
  * only the authored `columns`), and `childObject` is optional because the
- * component-level `dataSource` binding can supply it instead. `title` is a
- * plain string because the panel draws it as a React child.
+ * component-level `dataSource` binding can supply it instead. `title` is an
+ * {@link I18nLabelSchema}, as `record:related_list.title` is (#44946): the
+ * panel resolves it with `pickLocalized` against the session language.
  */
 export const RecordLineItemsProps = lazySchema(() => strictObject({
   surface: 'this `record:line_items`',
@@ -2786,8 +2787,8 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
     .describe("Numeric child column summed for the running total and for the `totalField` rollup; an empty string is refused. Required with `totalField`: no column is summed for its name, so a panel with no `amountField` draws no running total and saves no parent total"),
   totalField: z.string().optional()
     .describe('Parent field to receive the rolled-up sum on save. Requires `amountField`, the child column summed: `totalField` alone is refused'),
-  title: z.string().optional()
-    .describe('Panel title. A literal string rendered as-is in every locale (no inline locale map — the panel renders it as a React child); renderer default: the localized "Line Items"'),
+  title: I18nLabelSchema.optional()
+    .describe('Panel title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized); renderer default: the localized "Line Items"'),
   readonly: z.boolean().optional()
     .describe('Render the grid read-only: cells locked, no Save button, and no adding or removing lines (renderer default: editable)'),
   minRows: z.number().optional().describe('Minimum number of rows'),
