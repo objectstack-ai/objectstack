@@ -87,7 +87,11 @@ describe('CurrencyField adornment — USD is byte-identical at the display-local
   it('`ar` draws `US$` in the symbol\'s own order, with no mark in the text (objectstack#43900)', () => {
     const { container } = renderField({ currency: 'USD' }, { locale: 'ar' });
     expect(adornment(container)).toBe('US$');
-    expect(container.querySelector('div.relative > span')).toHaveAttribute('dir', 'auto');
+    // Isolated by an element INSIDE the placed span: a direction on the span
+    // itself would turn its `start-3` with the symbol, not with the page.
+    const placed = container.querySelector('div.relative > span');
+    expect(placed).not.toHaveAttribute('dir');
+    expect(placed?.querySelector('bdi')).toHaveTextContent('US$');
   });
 
   it('the tenant default currency reaches the adornment too (ADR-0053)', () => {
@@ -95,15 +99,15 @@ describe('CurrencyField adornment — USD is byte-identical at the display-local
     expect(adornment(container)).toBe('$');
   });
 
-  it('a field with NO currency still renders no adornment and no left padding', () => {
+  it('a field with NO currency still renders no adornment and no start padding', () => {
     const { container } = renderField({});
     expect(adornment(container)).toBeNull();
-    expect(container.querySelector('input')).not.toHaveClass('pl-8');
+    expect(container.querySelector('input')).not.toHaveClass('ps-8');
   });
 
-  it('a field WITH a currency still gets the left padding that clears the adornment', () => {
+  it('a field WITH a currency still gets the start padding that clears the adornment', () => {
     const { container } = renderField({ currency: 'USD' });
-    expect(container.querySelector('input')).toHaveClass('pl-8');
+    expect(container.querySelector('input')).toHaveClass('ps-8');
   });
 });
 
@@ -206,12 +210,12 @@ describe('currencySymbol() — neither a bad code nor a bad locale may escape as
 
 /**
  * objectstack#36678 — the input's left inset clears the symbol, whatever its
- * width. A fixed `pl-8` was sized for `$`; zh-CN renders USD as `US$`, en-US
+ * width. A fixed `ps-8` was sized for `$`; zh-CN renders USD as `US$`, en-US
  * renders CAD as `CA$` and CHF as `CHF`, and each sat on the amount's leading
  * digit (`150000` read as `US$50000`).
  *
  * jsdom has no layout, so these pins give the adornment the box a browser
- * gives it: the symbol starts at `left-3` (12px) inside the wrapper and is as
+ * gives it: the symbol starts at `start-3` (12px) inside the wrapper and is as
  * wide as the table below says (text-sm, measured in Chromium).
  */
 const SYMBOL_PX: Record<string, number> = { $: 8, 'US$': 27, 'CA$': 26, CHF: 27 };
@@ -225,7 +229,7 @@ function layOut(): void {
   });
 }
 
-/** The rem the input reserves on its left, read off its ladder class. */
+/** The rem the input reserves at its start, read off its ladder class. */
 const reservedRem = (input: Element | null): number =>
   INSET_LADDER.find((r) => input?.classList.contains(r.className))?.rem ?? 0;
 
@@ -243,13 +247,13 @@ describe('CurrencyField adornment — the input reserves at least the symbol\'s 
     const input = container.querySelector('input');
     // Past the symbol's right edge — the old fixed 2rem stopped short of it.
     expect(reservedRem(input) * 16).toBeGreaterThan(SYMBOL_LEFT_PX + SYMBOL_PX[symbol]);
-    expect(input).not.toHaveClass('pl-8');
+    expect(input).not.toHaveClass('ps-8');
   });
 
   it('`$` keeps exactly the inset it always had', () => {
     layOut();
     const { container } = renderField({ currency: 'USD' }, { locale: 'en-US' });
-    expect(container.querySelector('input')).toHaveClass('pl-8');
+    expect(container.querySelector('input')).toHaveClass('ps-8');
   });
 
   it('before layout (no width to read) a wide symbol is still given room by its length', () => {
@@ -266,13 +270,32 @@ describe('CurrencyField adornment — the input reserves at least the symbol\'s 
       </LocalizationProvider>
     );
     const { container, rerender } = render(field('USD'));
-    expect(container.querySelector('input')).toHaveClass('pl-8');
+    expect(container.querySelector('input')).toHaveClass('ps-8');
     rerender(field('CHF'));
     expect(reservedRem(container.querySelector('input')) * 16).toBeGreaterThan(SYMBOL_LEFT_PX + SYMBOL_PX.CHF);
   });
 
+  it('in a right-to-left page the symbol is measured from the right (objectstack#44399)', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const width = this.tagName === 'SPAN' ? SYMBOL_PX[this.textContent ?? ''] ?? 0 : 300;
+      const right = this.tagName === 'SPAN' ? 300 - SYMBOL_LEFT_PX : 300;
+      return { x: right - width, y: 0, left: right - width, top: 0, width, height: 20, right, bottom: 20, toJSON: () => ({}) } as DOMRect;
+    });
+    const { container } = render(
+      <div style={{ direction: 'rtl' }}>
+        <LocalizationProvider value={{ locale: 'ar' }}>
+          <CurrencyField value={150000} onChange={vi.fn()} field={{ type: 'currency', currency: 'USD' } as any} />
+        </LocalizationProvider>
+      </div>,
+    );
+    const input = container.querySelector('input');
+    // Clear of the symbol, and not the widest rung a left-hand reading asks for.
+    expect(reservedRem(input) * 16).toBeGreaterThan(SYMBOL_LEFT_PX + SYMBOL_PX['US$']);
+    expect(reservedRem(input)).toBeLessThan(4);
+  });
+
   it('a symbol wider than every rung gets the widest rung, never the floor', () => {
-    expect(pickInsetClass(100, 'pl-8')).toBe(INSET_LADDER[INSET_LADDER.length - 1].className);
-    expect(pickInsetClass(1, 'pl-8')).toBe('pl-8');
+    expect(pickInsetClass(100, 'ps-8')).toBe(INSET_LADDER[INSET_LADDER.length - 1].className);
+    expect(pickInsetClass(1, 'ps-8')).toBe('ps-8');
   });
 });
