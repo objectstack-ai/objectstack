@@ -883,6 +883,23 @@ describe('a scheduled job follows the same write rules as the app\'s other code'
     expect(runs.get(cases[0].name)!.executionContext).not.toBe(runs.get(cases[1].name)!.executionContext);
   }, 30000);
 
+  it('inside ctx.api.transaction the same: the governed write is refused, and the transaction keeps nothing', async () => {
+    const engine = await bootWithHistory();
+    const { runs } = await runJobs(engine, [{
+      name: 'qa_in_transaction',
+      body: `await ctx.api.transaction(async (trx) => {
+          await trx.object('qa_note').insert({ id: 'note_trx', title: 'x' });
+          await trx.object('sys_member').insert(${JSON.stringify(ROWS.sys_member('born'))});
+        });`,
+      capabilities: ['api.read', 'api.write', 'api.transaction'],
+      handler: async () => undefined,
+    }], 'body', 'trigger');
+    const { error } = runs.get('qa_in_transaction')!;
+    expect(rootRefusal(error).code).toBe('PERMISSION_DENIED');
+    expect(await stored(engine, 'sys_member', 'born')).toBe(null);
+    expect(await stored(engine, 'qa_note', 'note_trx')).toBe(null);
+  }, 30000);
+
   it("an app-authored hook set off by a job's write is judged as the job's: its governed write is refused, and the job's write with it", async () => {
     const engine = await bootWithHistory();
     bindHooksToEngine(engine, [{

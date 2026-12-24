@@ -127,10 +127,11 @@ const STARTS: ReadonlyArray<{ seam: string; pattern: RegExp; prefilter: readonly
   },
   {
     seam: "a job's declared pull",
-    pattern: /\bpullConnectorSource\(\{/g,
-    prefilter: ['pullConnectorSource('],
+    pattern: /\b(?:pullConnectorSource|startConnectorSourcePull)\(\{/g,
+    prefilter: ['pullConnectorSource(', 'startConnectorSourcePull('],
     rows: {
-      'packages/runtime/src/app-artifact-handlers.ts': [1, "the job binder's `pull` form, under `jobExecutionContext`"],
+      'packages/runtime/src/app-artifact-handlers.ts': [1, "`pullJobRun`, the run both schedulers of a pull job hand the job service (the job binder, and `StoredPullJobsPlugin`), under `jobExecutionContext`"],
+      'packages/runtime/src/pull-job-start.ts': [1, "a pull job a person starts now, under the same `jobExecutionContext`"],
     },
   },
   {
@@ -140,6 +141,7 @@ const STARTS: ReadonlyArray<{ seam: string; pattern: RegExp; prefilter: readonly
     rows: {
       'packages/runtime/src/app-artifact-handlers.ts': [2, "the `pull`'s `context` and the `handler`'s `executionContext`"],
       'packages/runtime/src/job-execution-context.ts': [1, 'its declaration'],
+      'packages/runtime/src/pull-job-start.ts': [1, "the `context` of a pull a person starts now"],
       'packages/runtime/src/sandbox/body-runner.ts': [1, "the `body`'s `ctx.api`"],
     },
   },

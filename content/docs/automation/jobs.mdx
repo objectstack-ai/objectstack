@@ -798,7 +798,7 @@ as the app's other code (an [action body](/docs/ui/actions), a
 [hook](/docs/automation/hooks) and a [flow](/docs/automation/flows) that run as
 system). The rules hold for every write of a `body` and of a `pull`, and for every write
 a `handler` makes with the `executionContext` it is handed (its `ql` is the raw
-engine, so [pass it on each call](#what-the-handler-is-given)), whether the clock
+engine, so [pass that context on each call](#what-the-handler-is-given)), whether the clock
 or a person started the run. Two kinds of write are refused with
 `403 PERMISSION_DENIED`:
 
@@ -809,14 +809,20 @@ or a person started the run. Two kinds of write are refused with
 | An update, delete, transfer, restore or purge of an object declared `managedBy: 'append-only'`, such as `sys_audit_log`, and a delete of a record that a row of one references | Keep a value the job has to change on an object of your own, and retire a referenced record (mark it inactive) instead of deleting it. From a `body`, send mail with `ctx.email.send` (capability `email.send`) and add a timeline entry with `ctx.activity.append` (capability `activity.append`). |
 
 In a `body` or a `handler` a refused write throws, so unless the job catches it the
-run is recorded `failed`, with the reason, and the job's `retryPolicy` applies. A
-`pull` meets the rules in two ways. It writes only an object declared
-`managedBy: 'synced'`, so a mapping that targets one of the objects above is refused
-before the source is read, and the run is recorded `failed`. When a pulled row sets
-off a refused write (in a hook on the target, for example), that row is refused and the
-pull goes on: the run is recorded `degraded`, with the counts as its reason, and is
-not retried. Reads are not judged, and
-neither is a write to any other object.
+run is recorded `failed`, with the reason, and the job's `retryPolicy` applies.
+
+A `pull` writes only an object declared `managedBy: 'synced'`, so a mapping that
+targets one of the objects above is refused before the source is read, and the run is
+recorded `failed`. A pull can still set off a refused write, in a hook on the target for
+example:
+
+- **Set off by a row it writes**: that row is refused and the pull goes on. The run is
+  recorded `degraded`, with the counts as its reason, and is not retried.
+- **Set off by its mark on a row the source deleted, or by clearing that mark**: the
+  pull stops there, and the rows it already wrote stay. The run is recorded `failed`,
+  and the `retryPolicy` applies to a scheduled run.
+
+Reads are not judged, and neither is a write to any other object.
 
 `defineJob`, `defineStack` and `os validate` also refuse a job whose `body` names a
 write to one of the four `sys_` objects above, at `body.source`, so you learn it

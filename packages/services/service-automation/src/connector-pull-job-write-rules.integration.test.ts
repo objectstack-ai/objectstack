@@ -18,7 +18,13 @@
  *    pull into any other is refused before the source is read;
  *  - a write its row sets off (an app's hook on the target) is judged as the
  *    job's: refused, and the pulled row with it. The import runner counts the
- *    row and the pull goes on, so the pull resolves with `errors`.
+ *    row and the pull goes on, so the pull resolves with `errors`;
+ *  - its mark on a row the source deleted is a write of the pull too, and no
+ *    import row: a refused write that the mark sets off stops the pull.
+ *
+ * The last two are also driven through a hook registered in code, which marks
+ * nothing itself, so what the store holds depends on the context the pull was
+ * handed and carried, and on no sentence.
  *
  * The real stack: ObjectKernel, ObjectQLPlugin on better-sqlite3 `:memory:`,
  * the identity objects, the real SecurityPlugin, and the real `rest` connector
@@ -43,13 +49,17 @@ const SYS = { isSystem: true } as const;
 const APP = 'com.example.pull_rules';
 
 const text = (label: string) => ({ label, type: 'text' as const });
-const mapping = (name: string, targetObject: string) => ({
+const synced = (name: string, label: string) => ({
+  name, label, managedBy: 'synced', sharingModel: 'public_read_write',
+  fields: { external_id: text('External id'), name: text('Name') },
+});
+const mapping = (name: string, targetObject: string, path = '/contacts', source: Record<string, unknown> = { deletePolicy: 'ignore' }) => ({
   name,
   targetObject,
   fieldMapping: [{ source: 'id', target: 'external_id' }, { source: 'name', target: 'name' }],
   mode: 'upsert',
   upsertKey: ['external_id'],
-  connectorSource: { connector: 'pull_rules_api', action: 'request', input: { method: 'GET', path: '/contacts' }, deletePolicy: 'ignore' },
+  connectorSource: { connector: 'pull_rules_api', action: 'request', input: { method: 'GET', path }, ...source },
 });
 
 describe("a job's pull follows the same write rules as the app's other code", () => {
@@ -58,12 +68,18 @@ describe("a job's pull follows the same write rules as the app's other code", ()
   let server: Server;
   let calls = 0;
   let org = '';
+  /** What the source holds, by path. */
+  const held: Record<string, Array<{ id: string; name: string }>> = {
+    '/contacts': [{ id: 'c1', name: 'Ada' }, { id: 'c2', name: 'Grace' }],
+    '/accounts': [{ id: 'a1', name: 'Acme' }],
+    '/vendors': [{ id: 'v1', name: 'Initech' }, { id: 'v2', name: 'Umbrella' }],
+  };
 
   beforeAll(async () => {
-    server = createServer((_req, res) => {
+    server = createServer((req, res) => {
       calls++;
       res.writeHead(200, { 'content-type': 'application/json' })
-        .end(JSON.stringify([{ id: 'c1', name: 'Ada' }, { id: 'c2', name: 'Grace' }]));
+        .end(JSON.stringify(held[String(req.url).split('?')[0]]));
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     const { port } = server.address() as AddressInfo;
@@ -80,15 +96,17 @@ describe("a job's pull follows the same write rules as the app's other code", ()
       async init(ctx: PluginContext) {
         ctx.getService<{ register(m: unknown): void }>('manifest').register({
           id: APP, name: 'Pull rules', version: '1.0.0', type: 'app', namespace: 'pull_rules',
-          objects: [{
-            name: 'pull_rules_contact', label: 'Contact', managedBy: 'synced', sharingModel: 'public_read_write',
-            fields: { external_id: text('External id'), name: text('Name') },
-          }],
+          objects: [synced('pull_rules_contact', 'Contact'), synced('pull_rules_account', 'Account'), synced('pull_rules_vendor', 'Vendor')],
           connectors: [{
             name: 'pull_rules_api', label: 'Contacts', type: 'api', provider: 'rest',
             providerConfig: { baseUrl: `http://127.0.0.1:${port}` },
           }],
-          mappings: [mapping('pull_rules_contacts', 'pull_rules_contact'), mapping('pull_rules_members', 'sys_member')],
+          mappings: [
+            mapping('pull_rules_contacts', 'pull_rules_contact'), mapping('pull_rules_members', 'sys_member'),
+            mapping('pull_rules_accounts', 'pull_rules_account', '/accounts'),
+            // One page is the whole source, so a row it no longer sends is marked deleted.
+            mapping('pull_rules_vendors', 'pull_rules_vendor', '/vendors', { paging: { style: 'none' } }),
+          ],
         });
       },
     });
@@ -101,7 +119,9 @@ describe("a job's pull follows the same write rules as the app's other code", ()
 
     ql = kernel.getService<ObjectQL>('objectql');
     org = String((await ql.find('sys_organization', { context: SYS }))[0].id);
-    await ql.insert('sys_user', { id: 'usr_pulled', name: 'Pulled', email: 'pulled@example.test' }, { context: SYS });
+    for (const id of ['pulled', 'account', 'vendor']) {
+      await ql.insert('sys_user', { id: `usr_${id}`, name: id, email: `${id}@example.test` }, { context: SYS });
+    }
     // The app's own hook on the target: the first contact also asks for a membership.
     bindHooksToEngine(ql, [{
       name: 'pull_rules_membership', object: 'pull_rules_contact', events: ['afterInsert'],
@@ -110,6 +130,14 @@ describe("a job's pull follows the same write rules as the app's other code", ()
         await hook.api.object('sys_member').insert({ id: 'mem_pulled', user_id: 'usr_pulled', organization_id: org, role: 'member' });
       },
     } as never], { packageId: APP });
+    // Hooks registered in code: they pass on the context of the write that set them off.
+    ql.registerHook('afterInsert', async (hook: any) => {
+      await hook.api.object('sys_member').insert({ id: 'mem_account', user_id: 'usr_account', organization_id: org, role: 'member' });
+    }, { object: 'pull_rules_account', packageId: 'sys:test' });
+    ql.registerHook('afterUpdate', async (hook: any) => {
+      if (!hook.input?.data?._sync_deleted_at) return;
+      await hook.api.object('sys_member').insert({ id: 'mem_vendor', user_id: 'usr_vendor', organization_id: org, role: 'member' });
+    }, { object: 'pull_rules_vendor', packageId: 'sys:test' });
   }, 60_000);
 
   afterAll(async () => {
@@ -138,6 +166,23 @@ describe("a job's pull follows the same write rules as the app's other code", ()
     expect(await ql.find('sys_member', { where: { id: 'mem_pulled' }, context: SYS })).toEqual([]);
     const contacts = await ql.find('pull_rules_contact', { context: SYS });
     expect(contacts.map((c: any) => c.external_id)).toEqual(['c2']);
+  });
+
+  it('the same through a hook registered in code: the store holds no governed row, and the pulled row is counted as refused', async () => {
+    const result = await pull('pull_rules_accounts');
+
+    expect({ created: result.summary.created, errors: result.summary.errors }).toEqual({ created: 0, errors: 1 });
+    expect(await ql.find('sys_member', { where: { id: 'mem_account' }, context: SYS })).toEqual([]);
+  });
+
+  it("a governed write the pull's delete mark sets off is refused, and stops the pull: the rows it wrote stay", async () => {
+    expect((await pull('pull_rules_vendors')).summary).toMatchObject({ created: 2, errors: 0 });
+    held['/vendors'] = [{ id: 'v2', name: 'Umbrella' }, { id: 'v3', name: 'Hooli' }];
+
+    await expect(pull('pull_rules_vendors')).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(await ql.find('sys_member', { where: { id: 'mem_vendor' }, context: SYS })).toEqual([]);
+    const vendors = await ql.find('pull_rules_vendor', { context: SYS, orderBy: [{ field: 'external_id', order: 'asc' }] });
+    expect(vendors.map((v: any) => v.external_id)).toEqual(['v1', 'v2', 'v3']);
   });
 
   it('a mapping that targets one of those objects is refused before the source is read', async () => {
