@@ -1023,6 +1023,7 @@ const fr = {
     groupingUnstoredRemove: "Retirer du regroupement",
     draftOnlyQueryDropped: "Non filtré ni trié par {{fields}} : ce champ n’existe que dans le brouillon jusqu’à la publication.",
     withheldFieldsLeftOut: "Non affiché, filtré, trié ni groupé par {{fields}} : le paquet qui ajoute ce champ est désactivé. Il revient lorsque le paquet est réactivé.",
+    relatedConditionLeftOut: 'Un champ de ce filtre n’est pas disponible. La liste est affichée sans cette condition.',
     inlineEditShort: "Édition en ligne",
     inlineEditLabel: "Modifier les enregistrements en ligne (cliquez sur une cellule pour modifier)",
     // The list's Options menu.
@@ -5973,6 +5974,13 @@ const fr = {
       between: 'entre',
       before: 'avant',
       after: 'après',
+    },
+    related: {
+      leavesOutEmpty: 'Les enregistrements dont « {{lookup}} » est vide ne sont pas affichés.',
+      onlyEmpty: 'Afficher seulement les enregistrements dont « {{lookup}} » est vide',
+      gone: 'Champ non disponible',
+      goneValue: 'non appliqué',
+      goneHint: 'Ce champ n’est pas disponible, la liste ignore donc cette condition. Vous pouvez la supprimer.',
     },
     sort: {
       advanced: 'Tous les niveaux de tri',

@@ -1023,6 +1023,7 @@ const pt = {
     groupingUnstoredRemove: "Remover do agrupamento",
     draftOnlyQueryDropped: "Sem filtrar nem ordenar por {{fields}}: existe apenas no rascunho até você publicar.",
     withheldFieldsLeftOut: "Sem exibir, filtrar, ordenar nem agrupar por {{fields}}: o pacote que o adiciona está desativado. Ele volta quando o pacote for ativado.",
+    relatedConditionLeftOut: 'Um campo deste filtro não está disponível. A lista é exibida sem essa condição.',
     inlineEditShort: "Edição em linha",
     inlineEditLabel: "Editar registros em linha (clique em uma célula para editar)",
     // The list's Options menu.
@@ -5972,6 +5973,13 @@ const pt = {
       between: 'entre',
       before: 'antes de',
       after: 'depois de',
+    },
+    related: {
+      leavesOutEmpty: 'Os registros com “{{lookup}}” vazio não são exibidos.',
+      onlyEmpty: 'Mostrar só os registros com “{{lookup}}” vazio',
+      gone: 'Campo não disponível',
+      goneValue: 'não aplicado',
+      goneHint: 'Este campo não está disponível, por isso a lista ignora esta condição. Você pode removê-la.',
     },
     sort: {
       advanced: 'Todos os níveis de ordenação',

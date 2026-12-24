@@ -22,8 +22,9 @@
  * picks a field, as the filter and sort panels use it.
  *
  * With `relatedFields` a lookup's row opens to the fields of the record it
- * points at, and one click adds one through `onAdd`. A search lists the ones it
- * finds under a heading of their own, whether or not their lookup is open.
+ * points at, and one click takes one through `onAdd`, or `onPick` in a list
+ * that only picks. A search lists the ones it finds under a heading of their
+ * own, whether or not their lookup is open.
  *
  * Keyboard: the search box keeps focus; ArrowUp / ArrowDown move the active
  * row and Enter picks it. On a grip handle, ArrowUp / ArrowDown move that
@@ -82,9 +83,9 @@ export interface RelatedFieldGroup {
   /** The related fields are still being read: the row opens, and says so. */
   pending?: boolean;
   /**
-   * What `onAdd` can add: `value` is the column (`account.industry`), `label`
-   * its full header, which a search result shows, `shortLabel` the name under
-   * the open lookup.
+   * What a click takes: `value` is the path (`account.industry`), `label` its
+   * full name, which a search result shows, `shortLabel` the name under the
+   * open lookup.
    */
   fields: ReadonlyArray<FieldListItem & { shortLabel: string }>;
 }
@@ -110,7 +111,7 @@ export interface FieldListProps {
   addable?: ReadonlyArray<string>;
   /** One click on an addable row adds it. */
   onAdd?: (name: string) => void;
-  /** The fields of related records that can be added, by lookup. Read only beside `onAdd`. */
+  /** The fields of related records that can be added (`onAdd`) or picked (`onPick`), by lookup. */
   relatedFields?: ReadonlyArray<RelatedFieldGroup>;
   /** Overrides the search box's placeholder and accessible name. */
   searchPlaceholder?: string;
@@ -260,20 +261,21 @@ export function FieldList({
   const [openLookups, setOpenLookups] = React.useState<ReadonlySet<string>>(() => new Set());
   // A lookup with nothing left to add has no row of its own to open.
   const groups = new Map(
-    (onAdd ? relatedFields : NO_RELATED_FIELDS)
+    (onAdd || onPick ? relatedFields : NO_RELATED_FIELDS)
       .filter((g) => g.pending || g.fields.length > 0)
       .map((g) => [g.lookup, g] as const),
   );
   const openGroup = (name: string) => (!q && openLookups.has(name) ? groups.get(name) : undefined);
   const relatedMatches = q ? [...groups.values()].flatMap((g) => g.fields.filter((f) => matches(f, q))) : [];
-  // A manager list (Options → Fields) carries buttons in its rows, so it is a
-  // list of rows rather than a listbox of options.
-  const managing = !!(onOrderChange || onHide || onShow || onAdd);
+  // A manager list (Options → Fields) carries buttons in its rows, as a lookup
+  // that opens does, so it is a list of rows rather than a listbox of options.
+  const managing = !!(onOrderChange || onHide || onShow || onAdd || groups.size > 0);
   const reorderable = !!onOrderChange && !q && sections.shown.length > 1;
 
   const actionOf = (section: Section, field: FieldListItem): (() => void) | undefined => {
     if (field.disabled) return undefined;
-    if (section === 'addable' || section === 'related') return onAdd ? () => onAdd(field.value) : undefined;
+    if (onAdd && (section === 'addable' || section === 'related')) return () => onAdd(field.value);
+    if (section === 'addable') return undefined;
     if (section === 'hidden' && onShow) return () => onShow(field.value);
     return onPick ? () => onPick(field) : undefined;
   };
@@ -351,7 +353,7 @@ export function FieldList({
         {managing && section === 'hidden' && onShow && (
           <EyeOff className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
-        {(section === 'addable' || section === 'related') && <Plus className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        {onAdd && (section === 'addable' || section === 'related') && <Plus className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </>
     );
     // 44 px below `sm` (WCAG 2.5.5), as the row's own buttons and the search are (objectstack#43935).
@@ -364,7 +366,7 @@ export function FieldList({
     );
     const actionLabel =
       section === 'addable' || section === 'related'
-        ? t('listConditions.fieldList.add', { label })
+        ? onAdd ? t('listConditions.fieldList.add', { label }) : label
         : section === 'hidden' && onShow
           ? t('listConditions.fieldList.show', { label })
           : undefined;

@@ -1329,6 +1329,7 @@ const en = {
     groupingUnstoredRemove: 'Remove from grouping',
     draftOnlyQueryDropped: 'Not filtered or sorted by {{fields}}: it exists only in the draft until you publish.',
     withheldFieldsLeftOut: 'Not shown, filtered, sorted or grouped by {{fields}}: the package that adds it is disabled. It comes back when the package is enabled.',
+    relatedConditionLeftOut: 'A field in this filter is not available. The list is shown without that condition.',
     inlineEditShort: 'Edit inline',
     inlineEditLabel: 'Edit records inline (click a cell to edit)',
     // The list's Options menu.
@@ -6643,6 +6644,13 @@ const en = {
       between: 'between',
       before: 'before',
       after: 'after',
+    },
+    related: {
+      leavesOutEmpty: 'Records with no {{lookup}} are left out.',
+      onlyEmpty: 'Show only records with no {{lookup}}',
+      gone: 'Field not available',
+      goneValue: 'not applied',
+      goneHint: 'This field is not available, so the list leaves this condition out. You can remove it.',
     },
     sort: {
       advanced: 'All sort levels',

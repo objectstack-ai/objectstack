@@ -1005,6 +1005,7 @@ const de = {
     groupingUnstoredRemove: "Aus Gruppierung entfernen",
     draftOnlyQueryDropped: "Nicht nach {{fields}} gefiltert oder sortiert: Das Feld existiert bis zur Veröffentlichung nur im Entwurf.",
     withheldFieldsLeftOut: "Nicht angezeigt, gefiltert, sortiert oder gruppiert nach {{fields}}: Das Paket, das das Feld hinzufügt, ist deaktiviert. Es kehrt zurück, sobald das Paket aktiviert wird.",
+    relatedConditionLeftOut: 'Ein Feld in diesem Filter ist nicht verfügbar. Die Liste wird ohne diese Bedingung angezeigt.',
     inlineEditShort: "Inline bearbeiten",
     inlineEditLabel: "Datensätze inline bearbeiten (Zelle anklicken zum Bearbeiten)",
     // The list's Options menu.
@@ -5828,6 +5829,13 @@ const de = {
       between: 'zwischen',
       before: 'vor',
       after: 'nach',
+    },
+    related: {
+      leavesOutEmpty: 'Datensätze, bei denen „{{lookup}}“ leer ist, werden nicht angezeigt.',
+      onlyEmpty: 'Nur Datensätze anzeigen, bei denen „{{lookup}}“ leer ist',
+      gone: 'Feld nicht verfügbar',
+      goneValue: 'nicht angewendet',
+      goneHint: 'Dieses Feld ist nicht verfügbar, daher lässt die Liste diese Bedingung aus. Sie können sie entfernen.',
     },
     sort: {
       advanced: 'Alle Sortierebenen',

@@ -1028,6 +1028,7 @@ const es = {
     groupingUnstoredRemove: "Quitar de la agrupación",
     draftOnlyQueryDropped: "Sin filtrar ni ordenar por {{fields}}: solo existe en el borrador hasta que publiques.",
     withheldFieldsLeftOut: "Sin mostrar, filtrar, ordenar ni agrupar por {{fields}}: el paquete que lo añade está desactivado. Vuelve cuando se activa el paquete.",
+    relatedConditionLeftOut: 'Un campo de este filtro no está disponible. La lista se muestra sin esa condición.',
     inlineEditShort: "Edición en línea",
     inlineEditLabel: "Editar registros en línea (haga clic en una celda para editar)",
     // The list's Options menu.
@@ -5977,6 +5978,13 @@ const es = {
       between: 'entre',
       before: 'antes de',
       after: 'después de',
+    },
+    related: {
+      leavesOutEmpty: 'No se muestran los registros con «{{lookup}}» vacío.',
+      onlyEmpty: 'Mostrar solo los registros con «{{lookup}}» vacío',
+      gone: 'Campo no disponible',
+      goneValue: 'no se aplica',
+      goneHint: 'Este campo no está disponible, así que la lista omite esta condición. Puede quitarla.',
     },
     sort: {
       advanced: 'Todos los niveles de orden',

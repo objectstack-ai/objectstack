@@ -1005,6 +1005,7 @@ const ko = {
     groupingUnstoredRemove: "그룹화에서 제거",
     draftOnlyQueryDropped: "{{fields}} 기준 필터와 정렬이 적용되지 않았습니다. 초안에만 있으며 게시 후 적용됩니다.",
     withheldFieldsLeftOut: "{{fields}} 기준 표시, 필터, 정렬, 그룹화가 적용되지 않았습니다. 이 필드를 추가하는 패키지가 비활성화되어 있습니다. 패키지를 활성화하면 다시 나타납니다.",
+    relatedConditionLeftOut: '이 필터의 필드 하나를 사용할 수 없습니다. 해당 조건 없이 목록을 표시합니다.',
     inlineEditShort: "인라인 편집",
     inlineEditLabel: "레코드를 인라인으로 편집(셀을 클릭하여 편집)",
     // The list's Options menu.
@@ -5827,6 +5828,13 @@ const ko = {
       between: '사이',
       before: '이전',
       after: '이후',
+    },
+    related: {
+      leavesOutEmpty: '{{lookup}} 값이 없는 레코드는 표시되지 않습니다.',
+      onlyEmpty: '{{lookup}} 값이 없는 레코드만 보기',
+      gone: '사용할 수 없는 필드',
+      goneValue: '적용되지 않음',
+      goneHint: '이 필드를 사용할 수 없어 목록에 이 조건을 적용하지 않았습니다. 조건을 제거할 수 있습니다.',
     },
     sort: {
       advanced: '모든 정렬 단계',

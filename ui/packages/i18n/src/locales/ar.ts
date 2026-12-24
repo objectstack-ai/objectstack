@@ -1086,6 +1086,7 @@ const ar = {
     groupingUnstoredRemove: "إزالة من التجميع",
     draftOnlyQueryDropped: "لم تتم التصفية أو الفرز حسب {{fields}}: هذا الحقل موجود في المسودة فقط حتى النشر.",
     withheldFieldsLeftOut: "لا يتم العرض أو التصفية أو الفرز أو التجميع حسب {{fields}}: الحزمة التي تضيف هذا الحقل معطلة. سيعود عند تفعيل الحزمة.",
+    relatedConditionLeftOut: 'أحد حقول عامل التصفية هذا غير متاح. تُعرض القائمة من دون هذا الشرط.',
     inlineEditShort: "تحرير مضمّن",
     inlineEditLabel: "حرّر السجلات مباشرة (انقر خلية للتحرير)",
     // The list's Options menu.
@@ -6422,6 +6423,13 @@ const ar = {
       between: 'بين',
       before: 'قبل',
       after: 'بعد',
+    },
+    related: {
+      leavesOutEmpty: 'لا تظهر السجلات التي يكون فيها الحقل «{{lookup}}» فارغًا.',
+      onlyEmpty: 'عرض السجلات التي يكون فيها الحقل «{{lookup}}» فارغًا فقط',
+      gone: 'الحقل غير متاح',
+      goneValue: 'غير مطبّق',
+      goneHint: 'هذا الحقل غير متاح، لذلك تتجاهل القائمة هذا الشرط. يمكنك إزالته.',
     },
     sort: {
       advanced: 'كل مستويات الفرز',

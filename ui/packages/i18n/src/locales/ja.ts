@@ -1005,6 +1005,7 @@ const ja = {
     groupingUnstoredRemove: "グループ化から削除",
     draftOnlyQueryDropped: "{{fields}} での絞り込みと並べ替えは行われていません。下書きにのみ存在し、公開後に有効になります。",
     withheldFieldsLeftOut: "{{fields}} は表示、絞り込み、並べ替え、グループ化されていません。この項目を追加するパッケージが無効になっています。パッケージを有効にすると戻ります。",
+    relatedConditionLeftOut: 'このフィルターの項目の一つは利用できません。その条件なしでリストを表示しています。',
     inlineEditShort: "インライン編集",
     inlineEditLabel: "レコードをインラインで編集(セルをクリックして編集)",
     // The list's Options menu.
@@ -5830,6 +5831,13 @@ const ja = {
       between: '範囲内',
       before: 'より前',
       after: 'より後',
+    },
+    related: {
+      leavesOutEmpty: '{{lookup}}が空のレコードは表示されません。',
+      onlyEmpty: '{{lookup}}が空のレコードだけを表示',
+      gone: '利用できない項目',
+      goneValue: '適用されていません',
+      goneHint: 'この項目は利用できないため、この条件は適用されていません。削除できます。',
     },
     sort: {
       advanced: 'すべての並べ替えレベル',

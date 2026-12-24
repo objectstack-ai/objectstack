@@ -1023,6 +1023,7 @@ const zh = {
     groupingUnstoredRemove: '从分组中移除',
     draftOnlyQueryDropped: '未按{{fields}}筛选或排序：它仅存在于草稿中，发布后才生效。',
     withheldFieldsLeftOut: '未显示 {{fields}}，也未按其筛选、排序或分组：添加该字段的软件包已停用，启用后即恢复。',
+    relatedConditionLeftOut: '筛选条件用到的一个字段不可用，列表没有按这个条件筛选。',
     inlineEditShort: '行内编辑',
     inlineEditLabel: '行内编辑记录(点击单元格进行编辑)',
     // The list's Options menu.
@@ -5866,6 +5867,13 @@ const zh = {
       between: '介于',
       before: '早于',
       after: '晚于',
+    },
+    related: {
+      leavesOutEmpty: '没有{{lookup}}的记录不会列出。',
+      onlyEmpty: '只看没有{{lookup}}的记录',
+      gone: '字段不可用',
+      goneValue: '未生效',
+      goneHint: '这个字段不可用，列表没有按这个条件筛选。可以移除它。',
     },
     sort: {
       advanced: '全部排序级别',
