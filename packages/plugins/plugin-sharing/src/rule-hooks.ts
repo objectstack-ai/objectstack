@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { storedHookRow } from '@objectstack/core';
 import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
@@ -349,7 +350,8 @@ export function bindRuleHooks(
 
     engine.registerHook('afterInsert', async (ctx: any) => {
       try {
-        const data = ctx?.result ?? ctx?.input?.data ?? {};
+        // The record as stored, whatever an app's hook answered.
+        const data = storedHookRow(ctx).result ?? ctx?.input?.data ?? {};
         const id = String((data as any)?.id ?? ctx?.input?.id ?? '');
         if (!id) return;
         await recomputeRow(id);

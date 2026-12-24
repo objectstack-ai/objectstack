@@ -5,7 +5,8 @@
  * of reach of the hooks that dispatch runs. What an audit entry makes of it is
  * pinned on a real driver in plugin-audit
  * (`audit-stored-values.integration.test.ts`); this file holds the module's own
- * contract.
+ * contract. The reader and the list the engines add their lookups to live in
+ * `@objectstack/core` (`stored-hook-row.test.ts` there).
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -123,53 +124,17 @@ describe('[#44439] storedHookRow', () => {
     });
   });
 
-  describe('the list of lookups the copies of this module share', () => {
-    const SLOT = Symbol.for('objectstack.objectql.storedHookRowLookups');
-    const another = async (): Promise<typeof import('./hook-stored-row.js')> => {
-      vi.resetModules();
-      return import('./hook-stored-row.js');
-    };
-    const dispatched = (keep: typeof keepStoredHookRow): HookContext => {
+  it('another copy of this module in the process answers for its own dispatches (the package\'s two entries, ESM and CJS)', async () => {
+    vi.resetModules();
+    const other = await import('./hook-stored-row.js');
+    expect(other.keepStoredHookRow).not.toBe(keepStoredHookRow);
+    for (const keep of [keepStoredHookRow, other.keepStoredHookRow]) {
       const context = ctx({ result: { id: '1' } });
       keep('afterInsert', context);
       (context as any).result = { id: 'ANSWER' };
-      return context;
-    };
-
-    it('is read through another copy, both ways (the package\'s two entries, ESM and CJS)', async () => {
-      const other = await another();
-      expect(other.storedHookRow).not.toBe(storedHookRow);
-      expect(other.storedHookRow(dispatched(keepStoredHookRow)).result).toEqual({ id: '1' });
-      expect(storedHookRow(dispatched(other.keepStoredHookRow)).result).toEqual({ id: '1' });
-    });
-
-    it('one copy cannot replace or drop another\'s lookup', async () => {
-      const list = (globalThis as any)[SLOT];
-      expect(Object.getOwnPropertyDescriptor(globalThis, SLOT)).toMatchObject({ writable: false, configurable: false });
-      expect(Reflect.set(globalThis, SLOT, [])).toBe(false);
-      expect(Reflect.deleteProperty(globalThis, SLOT)).toBe(false);
-      expect(Reflect.set(list, 'find', () => undefined)).toBe(false);
-      expect(Reflect.ownKeys(list).sort()).toEqual(['add', 'find']);
-      expect((await another()).storedHookRow(dispatched(keepStoredHookRow)).result).toEqual({ id: '1' });
-    });
-
-    it('a slot another release made in another form breaks neither: it stays, and each copy answers for its own dispatches', async () => {
-      const real = Symbol.for;
-      const probe = Symbol('a slot of another release');
-      const foreign: unknown[] = [() => undefined];
-      (globalThis as any)[probe] = foreign;
-      const redirected = vi.spyOn(Symbol, 'for').mockImplementation((key) => (real(key) === SLOT ? probe : real(key)));
-      try {
-        const other = await another();
-        expect((globalThis as any)[probe]).toBe(foreign);
-        expect(foreign).toHaveLength(1);
-        expect(other.storedHookRow(dispatched(other.keepStoredHookRow)).result).toEqual({ id: '1' });
-        expect(other.storedHookRow(ctx({ result: 'its own' })).result).toBe('its own');
-      } finally {
-        redirected.mockRestore();
-        delete (globalThis as any)[probe];
-      }
-    });
+      expect(storedHookRow(context).result).toEqual({ id: '1' });
+      expect(other.storedHookRow(context).result).toEqual({ id: '1' });
+    }
   });
 
   it('a context no engine dispatched answers its own members', () => {

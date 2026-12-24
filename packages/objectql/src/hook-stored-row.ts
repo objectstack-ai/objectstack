@@ -8,8 +8,8 @@
  * it in place. It may do so at any priority, so no order of hooks gives a later
  * handler the row as stored. And `ctx.previous` is the engine's own row, one
  * object for both phases of a write, so an edit a `before*` handler makes to it
- * is still there after the write. An audit entry records the stored values, so
- * its writer reads them here and not off the context.
+ * is still there after the write. So a platform handler that records or decides
+ * from the row reads it through {@link storedHookRow} and not off the context.
  *
  * ## What is kept, and when
  *
@@ -41,39 +41,18 @@
  * ## Why nothing an app holds reaches the copy
  *
  * The copies are deep and live in a map private to this module, not on the
- * context, and {@link storedHookRow} answers a fresh copy to each caller. A
+ * context, and {@link storedHookRow} (`@objectstack/core`, which holds the list
+ * this module adds its lookup to) answers a fresh copy to each caller. A
  * value of a driver's own class (an id or number type) is the exception: it has
  * no general copy and is kept by reference.
- *
- * ## More than one copy of this module in a process
- *
- * `index` and `core` are bundled apart, each as ESM and as CJS, and a reader
- * (plugin-audit imports `core`) is usually not in the bundle the engine is in.
- * So every copy of the module adds its own lookup to a list under a registered
- * symbol, and a read asks each of them. The maps themselves are never listed,
- * and the list can only be added to: one copy of the module cannot replace
- * another's lookup.
  */
 
 import type { HookContext } from '@objectstack/spec/data';
-import { temporalComparandKind, temporalStorageForm } from '@objectstack/core';
+import { addStoredHookRowLookup, temporalComparandKind, temporalStorageForm } from '@objectstack/core';
+import type { StoredHookRow } from '@objectstack/core';
 
-/**
- * A write's two sides as stored: `result` is what the write answered before any
- * handler ran, `previous` the pre-image. A value of a driver's own class (an id
- * or number type) is the driver's object itself, not a copy.
- */
-export interface StoredHookRow {
-  /**
-   * Create, update by id: the row the driver answered, `null` where it answered none.
-   * Bulk update: COMPOSED, the pre-image under the payload; the row is not read back.
-   * Delete: the driver's answer, `undefined` on a bulk delete.
-   * A read of one record: that record.
-   */
-  readonly result: unknown;
-  /** Update / delete: the row before the write. `undefined` on a create and on a read. */
-  readonly previous: unknown;
-}
+export { storedHookRow } from '@objectstack/core';
+export type { StoredHookRow } from '@objectstack/core';
 
 const BEFORE_WITH_PRE_IMAGE: ReadonlySet<string> = new Set(['beforeUpdate', 'beforeDelete']);
 const AFTER_WITH_PRE_IMAGE: ReadonlySet<string> = new Set(['afterUpdate', 'afterDelete']);
@@ -212,73 +191,7 @@ export function keepPredicateRow(
   kept.set(afterContext, { result, previous, ahead: true });
 }
 
-type StoredHookRowLookup = (context: object) => StoredHookRow | undefined;
-
-/** The lookups of every copy of this module in the process. It can be added to and asked, nothing else. */
-interface StoredHookRowLookups {
-  add(lookup: StoredHookRowLookup): void;
-  /** What the first lookup that knows `context` answers. */
-  find(context: object): StoredHookRow | undefined;
-}
-
-const LOOKUPS_SLOT = Symbol.for('objectstack.objectql.storedHookRowLookups');
-
-/**
- * The process's list, made by the first copy of the module that loads. The slot
- * is neither writable nor configurable and the list is held in the two closures.
- *
- * `add` and `find` are the contract between releases of this package. A slot that
- * holds anything else is left as it is, and this copy then answers for its own
- * dispatches alone.
- */
-function processLookups(): StoredHookRowLookups {
-  const present = (globalThis as Record<symbol, unknown>)[LOOKUPS_SLOT] as Partial<StoredHookRowLookups> | undefined;
-  if (typeof present?.add === 'function' && typeof present.find === 'function') return present as StoredHookRowLookups;
-  const list: StoredHookRowLookup[] = [];
-  const made: StoredHookRowLookups = Object.freeze({
-    add: (lookup: StoredHookRowLookup) => { list.push(lookup); },
-    find: (context: object) => {
-      for (const lookup of list) {
-        const row = lookup(context);
-        if (row) return row;
-      }
-      return undefined;
-    },
-  });
-  if (present === undefined) {
-    Object.defineProperty(globalThis, LOOKUPS_SLOT, { value: made, writable: false, configurable: false, enumerable: false });
-  }
-  return made;
-}
-
-const ownLookup: StoredHookRowLookup = (context) => {
+addStoredHookRowLookup((context) => {
   const row = kept.get(context);
   return row && { result: copyRow(row.result), previous: copyRow(row.previous) };
-};
-
-const lookups = processLookups();
-lookups.add(ownLookup);
-
-/**
- * The stored row and the pre-image of the `after*` dispatch of a write that
- * `context` belongs to, whatever a hook did to `ctx.result` or `ctx.previous`.
- * For an `after*` handler that records or decides; one that only hands the
- * answer on reads `ctx.result`.
- *
- * What it does not promise:
- *
- *  - A bulk update's `result` is composed (the pre-image under the payload), not
- *    read back from the database.
- *  - A read of ONE record is kept as well. A LIST read is not, nor is any
- *    `before*` event, a context the engine did not dispatch (a handler called
- *    directly) or one no handler matched: there it answers the context's own
- *    two members, as the hooks left them.
- *  - A value of a driver's own class (an id or number type) is kept by
- *    reference, so an edit inside one is seen here.
- *
- * Otherwise the caller owns what it gets: each read of a kept row is a fresh copy.
- */
-export function storedHookRow(context: HookContext): StoredHookRow {
-  return ownLookup(context) ?? lookups.find(context)
-    ?? { result: context?.result, previous: (context as { previous?: unknown } | undefined)?.previous };
-}
+});
