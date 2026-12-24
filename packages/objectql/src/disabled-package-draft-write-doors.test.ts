@@ -525,9 +525,11 @@ describe('[#42953] the publish-mode save naming no package never writes a publis
             await expectSaveRefusal(d, 'Enable the package');
             // The remedy it states: the same save is no longer refused as hidden.
             d.engine.registry.enablePackage(OFF);
-            // This fixture's `view`, `action` and `flow` then fail their own content check, as in the publish above.
+            // This fixture's `view`, `action` and `flow` then fail their own content check, as in the publish above,
+            // and its two positions of one name are two definitions of it (ADR-0150 D7).
             const again = await d.put().then(() => 'saved', (error: any) => error.code);
-            expect(again).toBe(['view', 'action', 'flow'].includes(type) ? 'INVALID_METADATA' : 'saved');
+            expect(again).toBe(['view', 'action', 'flow'].includes(type) ? 'INVALID_METADATA'
+                : type === 'position' ? 'NAMESPACE_CONFLICT' : 'saved');
         }
     });
 
@@ -553,10 +555,20 @@ describe('[#42953] the publish-mode save naming no package never writes a publis
         }
     });
 
-    it.each(['skill', 'position', 'doc'])('CONTROL: %s, an enabled package\'s row beside it takes the save, the hidden one stays', async (type) => {
+    it.each(['skill', 'doc'])('CONTROL: %s, an enabled package\'s row beside it takes the save, the hidden one stays', async (type) => {
         const d = await arrange(type, [live, ['liveOn', 'active', ON]]);
         await d.put();
         expect(d.stored()).toEqual([`active:liveOff@${OFF}`, `active:new@${ON}`]);
+    });
+
+    // [ADR-0150 D7] A position's name has one definition, and a disabled package still holds its own.
+    it('position, an enabled package\'s row beside it: the save is refused naming the holder, both rows unchanged', async () => {
+        const d = await arrange('position', [live, ['liveOn', 'active', ON]]);
+        const before = d.stored();
+        const error = await refused(() => d.put());
+        expect(error).toMatchObject({ status: 422, code: 'NAMESPACE_CONFLICT' });
+        expect(error.message).toContain(OFF);
+        expect(d.stored()).toEqual(before);
     });
 
     it.each(['skill', 'position', 'doc', 'capability'])('CONTROL: %s, the environment\'s own row alone, or the package enabled again: written as before', async (type) => {

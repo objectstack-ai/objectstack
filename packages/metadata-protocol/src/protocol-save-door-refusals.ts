@@ -365,6 +365,7 @@ export function registryPackageHoldersOf(registry: unknown, name: string, catalo
  * its own beside a package's: it carries its own `permissionSets`, so it is
  * never read as that package's. Another package's position is changed through
  * a `position_extension` adjustment, never by a second definition of its name.
+ * A disabled package still holds its name: enabling it again serves it.
  *
  * A `permission` set's name was its identity across the whole deployment (Q4 =
  * A on #15196, record 6050490870). [ADR-0150 D2/D9, #31698] It is now one name
@@ -449,6 +450,13 @@ export async function permissionSetNameCollisionRefusal(
     const position = singularType === 'position';
     // One name per deployment, whatever the namespaces (ADR-0150 D7 for a position).
     const oneName = capability || position;
+    // A position a package ships in code is sealed: the store refuses every
+    // publish and restore onto it (`NOT_OVERRIDABLE` or `ITEM_LOCKED`, 403),
+    // and that refusal answers, as the save door's own seal does before this.
+    if (position && verb !== 'save') {
+        const registry = this.engine?.registry as { getArtifactItem?: (type: string, name: string) => unknown } | undefined;
+        if (typeof registry?.getArtifactItem === 'function' && registry.getArtifactItem('position', name) !== undefined) return undefined;
+    }
     // [#35157] A capability is ONE name per deployment: a grant and a
     // requirement match it by string, whichever package declared it, so no
     // namespace scopes it. And the platform floor is absolute (ADR-0090 D5

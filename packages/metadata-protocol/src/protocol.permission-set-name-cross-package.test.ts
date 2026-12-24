@@ -744,6 +744,27 @@ describe('a position\'s name has one definition', () => {
         });
     });
 
+    it('a publish and a restore over a position a package ships in code keep the sealed item\'s refusal', async () => {
+        const h = makeProtocol();
+        await seed(h, null);
+        await save(h, undefined);
+        await h.protocol.deleteMetaItem({ type: 'position', name: POSITION });
+        const version = h.historyRows.find((row) => row.name === POSITION && typeof row.metadata === 'string')!.version;
+        await save(h, OWNER_A, { mode: 'draft' });
+        h.claim(POSITION, OWNER_B, 'position');
+        h.engine.registry.getArtifactItem = (type: string, name: string) =>
+            (type === 'position' && name === POSITION ? { ...position(), _packageId: OWNER_B } : undefined);
+
+        for (const write of [
+            () => h.protocol.publishMetaItem({ type: 'position', name: POSITION, packageId: OWNER_A }),
+            () => h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: version }),
+        ]) {
+            const { error } = await attempt(write);
+            expect([error?.code, error?.status], error?.message).toEqual(['NOT_OVERRIDABLE', 403]);
+        }
+        expect(storedPositions(h).map(({ state }) => state)).toEqual(['draft']);
+    });
+
     it('CONTROL: the holder edits its own position, naming its package or none, and a free name saves', async () => {
         const h = makeProtocol();
         await save(h, OWNER_B);
