@@ -42,8 +42,8 @@ export const ASSIGNMENT_RULE_NAME_PATTERN = '^[a-z][a-z0-9_]*$';
  * ## Titled by the display label
  *
  * The record's title (`nameField`) is `label`, as on `sys_queue` and
- * `sys_sharing_rule`. The API name stays the rule's identity and is shown in
- * the list and on the record page.
+ * `sys_sharing_rule`. The API name stays the rule's identity and is the last
+ * column of the list, a field on the record page, and a search target.
  *
  * ## Validated on save
  *
@@ -89,7 +89,7 @@ export const SysAssignmentRule = ObjectSchema.create({
       name: 'by_object',
       label: 'By Object',
       data: { provider: 'object', object: 'sys_assignment_rule' },
-      columns: ['object_name', 'sort_order', 'label', 'name', 'recipient_type', 'recipient_id', 'strategy', 'active'],
+      columns: ['object_name', 'sort_order', 'label', 'recipient_type', 'recipient_id', 'strategy', 'active', 'name'],
       // The evaluation order: one object's rules together, in the order the
       // engine tries them.
       sort: [{ field: 'object_name', order: 'asc' }, { field: 'sort_order', order: 'asc' }, { field: 'name', order: 'asc' }],

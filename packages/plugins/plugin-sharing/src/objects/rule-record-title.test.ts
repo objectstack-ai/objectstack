@@ -2,8 +2,8 @@
 
 /**
  * A sharing rule and an assignment rule are titled by the label an
- * administrator typed, and their API name stays findable: it is a list column
- * and a search target.
+ * administrator typed, and their API name stays findable: it is a search
+ * target and a column of one list view.
  *
  * The shipped definitions run through a real `ObjectQL` over a real
  * `SqlDriver` (better-sqlite3 `:memory:`), so the title is read off the
@@ -107,10 +107,11 @@ describe.each(RULES)('$def.name is titled by its display label', ({ def, row }) 
     }
   });
 
-  it('every list view shows the label and the API name', () => {
+  it('every list view shows the label, and at least one shows the API name', () => {
     const views = Object.values(def.listViews ?? {}) as Array<{ columns?: unknown[] }>;
     expect(views.length).toBeGreaterThan(0);
-    for (const view of views) expect(view.columns).toEqual(expect.arrayContaining(['label', 'name']));
+    for (const view of views) expect(view.columns).toContain('label');
+    expect(views.some((view) => view.columns?.includes('name'))).toBe(true);
   });
 });
 
