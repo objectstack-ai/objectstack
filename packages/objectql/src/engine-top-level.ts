@@ -3694,6 +3694,9 @@ export function evaluateFormulaField(
  */
 export type HookHandler = (context: HookContext) => Promise<void> | void;
 
+/** [#44353] The filters and field names a hook decides access by, or `undefined` for anything ({@link HookEntry.accessReads}). */
+export type HookAccessReads = readonly unknown[] | undefined;
+
 /**
  * Per-object hook entry with priority support
  */
@@ -3771,6 +3774,12 @@ export interface HookEntry {
    * {@link ObjectQL.dispatchUnscopedMultiWriteHooks}.
    */
   dispatchUnscopedMultiWrite?: boolean;
+  /**
+   * [#44353] What this hook's effect on who may reach a record depends on; see
+   * `IObjectQLEngine.registerHook`. Absent: anything the written row holds.
+   * Read by `summary-batch-current-reads.ts` alone.
+   */
+  accessReads?: () => HookAccessReads | Promise<HookAccessReads>;
   /**
    * Original metadata-form `Hook` definition this entry was bound from
    * (when registered via `bindHooksToEngine`). Pure code-paths that call

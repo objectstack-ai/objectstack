@@ -732,9 +732,9 @@ export class ObjectQL implements IObjectQLEngine {
      * `beforeDelete` registrations only.
      */
     dispatchUnscopedMultiWrite?: boolean;
-    /** Original metadata Hook definition (set by `bindHooksToEngine`). */
+    accessReads?: HookEntry['accessReads'];
+    /** The metadata Hook definition and its stable name (set by `bindHooksToEngine`). */
     meta?: any;
-    /** Stable name from metadata (set by `bindHooksToEngine`). */
     hookName?: string;
   }): void {
     // [#29986 codemod] The body moved to `engine-hooks-and-functions.ts` (see `HooksAndFunctionsHost`).

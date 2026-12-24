@@ -80,6 +80,7 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { writeMatchedRows } from './predicate-write-rows.js';
+import { copyPayload, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
@@ -2565,8 +2566,10 @@ export class UpdateFacet {
                // a payload that can move none of them.
                if (!noOpUpdate) summaryKeys = summaryKeysOf(hookContext.input.data);
                if (summaryKeys.length > 0) {
+                   // [#44539] The rows are the ones the hooks were handed: their keys as
+                   // stored, in objects no hook holds.
                    const previous = priorRowsRead
-                     ? ((await readPriorRows()) ?? [])
+                     ? summaryKeyRows(((await readPriorRows()) ?? []).map(storedMatchedRow), summaryKeys)
                      : (((await driver.find(object, { ...ast, fields: summaryKeys }, driverOptions)) ?? []) as Record<string, unknown>[]);
                    const payload = hookContext.input.data as Record<string, unknown>;
                    summaryRows = { previous, next: previous.map((row) => ({ ...row, ...payload })) };
@@ -2637,6 +2640,12 @@ export class UpdateFacet {
              ? result.map((r) => coerceBooleanFields(updateSchema as any, r as any))
              : coerceBooleanFields(updateSchema as any, result as any);
            if (priorRecord) hookContext.previous = coerceBooleanFields(updateSchema as any, priorRecord as any);
+           // [#44539] What the event says of the write, taken before a hook can change it.
+           const publishes = Boolean(this.realtimeService) && !noOpUpdate && !isPredicateWrite;
+           const writtenId = hookContext.input.id;
+           const writtenData = publishes && this.hasHooksFor('afterUpdate', object)
+             ? copyPayload(hookContext.input.data)
+             : hookContext.input.data;
            // [#34746] A no-op changed no record, so no `afterUpdate` runs.
            if (noOpUpdate) {
              // Nothing to dispatch.
@@ -2687,6 +2696,8 @@ export class UpdateFacet {
              });
            }
 
+           // [#44539] The record as stored: a hook above may have edited the row the driver answered.
+           const storedRow = !isPredicateWrite && (publishes || summaryKeys.length > 0) ? storedAnswer(hookContext, result) as any : result;
            // Roll-up: recompute parent summaries; pass priorRecord too so a child
            // that moved to a different parent updates BOTH old and new parent.
            // [#26950] A predicate write passes its matched rows, old and new.
@@ -2695,8 +2706,8 @@ export class UpdateFacet {
            const summaryFailures = summaryKeys.length === 0
              ? []
              : await this.recomputeSummaries(
-                 object, summaryKeyRows(summaryRows ? summaryRows.next : result, summaryKeys),
-                 summaryKeyRows(summaryRows ? summaryRows.previous : priorRecord, summaryKeys), opCtx.context,
+                 object, summaryKeyRows(summaryRows ? summaryRows.next : storedRow, summaryKeys),
+                 summaryKeyRows(summaryRows ? summaryRows.previous : priorRecord && storedPreImage(hookContext, priorRecord), summaryKeys), opCtx.context,
                );
 
            // Publish the update event under whichever contract this write can
@@ -2714,15 +2725,15 @@ export class UpdateFacet {
                  tenantLayer0Verdict: opCtx.tenantLayer0Verdict,
                });
              } else {
-               const resultId = (typeof result === 'object' && result && 'id' in result) ? (result as any).id : undefined;
+               const resultId = (typeof storedRow === 'object' && storedRow && 'id' in storedRow) ? storedRow.id : undefined;
                await this.publishDataEvent('updated', object, {
-                 recordId: hookContext.input.id ?? resultId,
-                 changes: hookContext.input.data,
-                 after: result,
+                 recordId: writtenId ?? resultId,
+                 changes: writtenData,
+                 after: storedRow,
                  // [#14970] The POST-state's organization, not the pre-image's:
                  // an update that moves a row between organizations must label
                  // the event with where the row is NOW.
-                 organizationRow: result,
+                 organizationRow: storedRow,
                  context: opCtx.context,
                });
              }
