@@ -169,8 +169,8 @@ import { zodIssuesToFields } from '@objectstack/spec/api';
 // Map a ZodError onto an AppError carrying field-level errors.
 //
 // Do NOT hand-roll this mapping, and do not reach for a top-level code here: a
-// per-field `code` is a `FieldErrorCode` naming the CONSTRAINT the value violated
-//, and Zod's own issue codes are Zod's API rather than the wire's.
+// per-field `code` is a `FieldErrorCode` naming the CONSTRAINT the value violated,
+// and Zod's own issue codes are Zod's API rather than the wire's.
 // `zodIssuesToFields` does the translation the platform's own routes use —
 // `too_small` becomes `min_length` / `min_value` / `min_items` depending on what
 // was too small, and a MISSING property becomes `required` instead of the
