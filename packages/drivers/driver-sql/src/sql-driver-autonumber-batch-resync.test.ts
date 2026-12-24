@@ -209,29 +209,19 @@ describe('[#6943] batch and upsert re-seed a stale autonumber counter', () => {
     expect(await rowCount()).toBe(before);
   });
 
-  it('leaves the caller-transaction path exactly as it was', async () => {
+  it('inside a caller transaction the numbers are looked up before the write, so the batch lands (#44558)', async () => {
     await driver.initObjects([CRM_CASE]);
     await driver.create('crm_case', { organization_id: 'orgA', title: 'warm' });
     await bypassInsert('orgA', 2, 2);
 
-    const before = await lastValue('orgA');
-    const caught = await knex()
-      .transaction(async (trx: any) => {
-        await driver.bulkCreate(
-          'crm_case',
-          [{ organization_id: 'orgA', title: 't1' }, { organization_id: 'orgA', title: 't2' }],
-          { transaction: trx } as any,
-        );
-      })
-      .then(() => undefined, (e: unknown) => e);
-
-    // Still refused, and nothing burned: the sequence UPDATE shares the
-    // caller's transaction and rolls back with the refused INSERT. On Postgres
-    // a constraint failure aborts the transaction outright, so a retry issued
-    // on it could not succeed — the caller owns that retry.
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toMatch(/UNIQUE constraint failed|duplicate key value/);
-    expect(await lastValue('orgA')).toBe(before);
+    const created = await knex().transaction((trx: any) =>
+      driver.bulkCreate(
+        'crm_case',
+        [{ organization_id: 'orgA', title: 't1' }, { organization_id: 'orgA', title: 't2' }],
+        { transaction: trx } as any,
+      ));
+    expect(created.map((r) => r.case_number)).toEqual(['CASE-00003', 'CASE-00004']);
+    expect(await lastValue('orgA')).toBe(4);
   });
 
   it('leaves a batch with no autonumber field completely untouched', async () => {
@@ -299,21 +289,15 @@ describe('[#6943] batch and upsert re-seed a stale autonumber counter', () => {
     expect(await lastValue('orgA')).toBe(1);
   });
 
-  it('upsert: leaves the caller-transaction path exactly as it was', async () => {
+  it('upsert: inside a caller transaction the number is looked up before the write (#44558)', async () => {
     await driver.initObjects([CRM_CASE]);
     await driver.create('crm_case', { organization_id: 'orgA', title: 'warm' });
     await bypassInsert('orgA', 2, 2);
 
-    const before = await lastValue('orgA');
-    const caught = await knex()
-      .transaction(async (trx: any) => {
-        await driver.upsert('crm_case', { organization_id: 'orgA', title: 'in-trx' }, undefined, { transaction: trx } as any);
-      })
-      .then(() => undefined, (e: unknown) => e);
-
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toMatch(/UNIQUE constraint failed|duplicate key value/);
-    expect(await lastValue('orgA')).toBe(before);
+    const upserted = await knex().transaction((trx: any) =>
+      driver.upsert('crm_case', { organization_id: 'orgA', title: 'in-trx' }, undefined, { transaction: trx } as any));
+    expect(upserted.case_number).toBe('CASE-00003');
+    expect(await lastValue('orgA')).toBe(3);
   });
 
   it('upsert: still merges onto an existing row rather than inserting a second', async () => {
