@@ -452,6 +452,9 @@ export class FlowCatalogModule {
      * ({@link ExtensionsModule.keepFlowTrigger}), and the default a package
      * declares for a flow a stored override replaces
      * (`AutomationEngine#refreshPackagedFlowDefaults`, run by every re-sync).
+     *
+     * The flows that call this one are not re-judged for it: nothing their gate
+     * reads of it moved, and a re-sync asks each one's own gate in its turn.
      */
     private heldUnchanged(key: string, checksum: string | undefined, parsed: FlowParsed, arm: FlowContender): FlowParsed | undefined {
         const held = this.flows.get(key);
@@ -496,7 +499,6 @@ export class FlowCatalogModule {
         if (unchanged) {
             this.endFlowRefusal(name, key);
             this.keepFlowTrigger(key);
-            this.rejudgeSubflowCallers(key);
             return unchanged;
         }
 

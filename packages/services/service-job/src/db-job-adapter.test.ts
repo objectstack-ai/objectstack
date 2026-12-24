@@ -712,6 +712,16 @@ describe('DbJobAdapter — an unchanged schedule leaves its sys_job row unwritte
     expect(row()?.active).toBe(true);
   });
 
+  it('a cancel whose row write failed still makes the next schedule write the row', async () => {
+    const { adapter, update, row } = build();
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    update.mockRejectedValueOnce(new Error('database is locked'));
+    await adapter.cancel(NAME);
+    expect(row()?.active).toBe(true);
+    await adapter.schedule(NAME, NIGHTLY, async () => {});
+    expect(update, 'the failed disarm, then the arming').toHaveBeenCalledTimes(2);
+  });
+
   it('a row an earlier kernel left armed is written, so its silence is counted once', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-21T08:00:00.000Z'));

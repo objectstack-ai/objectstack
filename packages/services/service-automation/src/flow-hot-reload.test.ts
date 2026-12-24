@@ -257,10 +257,12 @@ describe('a re-sync leaves an unchanged flow registered and armed as it is', () 
     it('sees a definition edited in place, though the held body reads the edit too', async () => {
         const sched = answeringScheduleTrigger();
         const served = scheduledFlow('sweep', 'user', 1000);
-        const { kernel } = await boot([served], sched.trigger);
+        const { kernel, engine } = await boot([served], sched.trigger);
 
         sched.events.length = 0;
-        (served.nodes[1] as { config: { fields: unknown } }).config.fields = { a: 2 };
+        (served.nodes[1] as { config: { fields: { a: number } } }).config.fields.a = 2;
+        expect((engine.getHeldFlow('sweep')!.nodes[1] as { config: { fields: { a: number } } }).config.fields.a,
+            'control: the held body shares the edited value').toBe(2);
         await reload(kernel);
         await flush();
         expect(sched.events).toEqual([{ op: 'stop', flow: 'sweep' }, { op: 'start', flow: 'sweep' }]);
@@ -275,6 +277,18 @@ describe('a re-sync leaves an unchanged flow registered and armed as it is', () 
         proto.setFlows([stamped('1.1.0')]);
         await reload(kernel);
         expect((engine.getHeldFlow('sweep') as { _packageVersion?: string })._packageVersion).toBe('1.1.0');
+        await kernel.shutdown();
+    });
+
+    it('registers again a body that reads the same and now comes from another source', async () => {
+        const { kernel, engine } = await boot([], answeringScheduleTrigger().trigger);
+        const body = () => ({ ...scheduledFlow('sweep', 'user', 1000), _packageId: 'com.qa.app' });
+        const shipped = { source: 'package', packageId: 'com.qa.app', holder: 'com.qa.app' } as const;
+        const held = engine.registerFlow('sweep', body(), shipped, { keepUnchanged: true });
+        expect(engine.registerFlow('sweep', body(), { ...shipped }, { keepUnchanged: true }), 'control: the same source').toBe(held);
+
+        const override = { source: 'override', packageId: 'com.qa.app.custom', holder: 'com.qa.app' } as const;
+        expect(engine.registerFlow('sweep', body(), override, { keepUnchanged: true })).not.toBe(held);
         await kernel.shutdown();
     });
 
