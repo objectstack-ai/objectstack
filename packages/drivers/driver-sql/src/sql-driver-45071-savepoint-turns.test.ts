@@ -123,6 +123,55 @@ for (const cell of DIALECT_CELLS) {
         expect(await ids()).toEqual(['before']);
       });
 
+      it('a savepoint inside one that let others in lets nobody in itself', async () => {
+        let beside!: Promise<unknown>;
+        await trx.transaction(async (sp) => {
+          await insert('mine', sp);
+          await outside(() => insert('let in'));
+          await caught(sp.transaction(async (inner) => {
+            await insert('undone', inner);
+            beside = outside(() => insert('beside'));
+            await insert('taken again', inner);
+          }));
+        });
+        await beside;
+        await driver.commit(trx);
+        expect(await ids()).toEqual(['beside', 'let in', 'mine']);
+      });
+
+      it('code of a savepoint that names the outer handle waits for a savepoint inside it', async () => {
+        await trx.transaction(async (sp) => {
+          await insert('mine', sp);
+          await Promise.all([
+            caught(sp.transaction(async (inner) => { await insert('undone', inner); await insert('taken again', inner); })),
+            insert('by the outer handle', trx),
+          ]);
+        });
+        await driver.commit(trx);
+        expect(await ids()).toEqual(['by the outer handle', 'mine']);
+      });
+
+      it('a write let in while a savepoint is open inside another is missed when the inner one fails', async () => {
+        await caught(trx.transaction(async (sp) => {
+          await caught(sp.transaction(async (inner) => {
+            await outside(() => insert('beside'));
+            await insert('taken again', inner);
+          }));
+        }));
+        expect(await caught(driver.commit(trx))).toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
+        expect(await ids()).toEqual([]);
+      });
+
+      it.runIf(c.id !== 'sqlite')('the time a savepoint waits to be opened does not count as quiet', async () => {
+        const slow = trx.raw(c.id === 'pg' ? 'select pg_sleep(1.5)' : 'select sleep(1.5)').then(() => {});
+        // Until it is on its way: asked for at once, the savepoint would go first and hold it back.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const failing = caught(trx.transaction(async (sp) => { await insert('mine', sp); await insert('taken again', sp); }));
+        await Promise.all([slow, failing, insert('beside')]);
+        await driver.commit(trx);
+        expect(await ids()).toEqual(['beside']);
+      });
+
       it('a call on the open savepoint\'s own handle goes on while others wait, savepoints it opens itself included', async () => {
         const order: string[] = [];
         let beside!: Promise<unknown>;
