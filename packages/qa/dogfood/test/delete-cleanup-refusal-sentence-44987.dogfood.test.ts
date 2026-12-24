@@ -14,8 +14,11 @@
 //  - The deleter holds no grant on either object. The answer names the object
 //    by its label all the same, as `DELETE_RESTRICTED` does, and names no
 //    record, count or API name.
+//  - `clr_visit` also carries a metadata hook that updates the same rows by a
+//    filter while the clean-up runs. The sandbox hands its refusal on without
+//    `developerMessage`, so the diagnosis is in the log alone.
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
@@ -26,6 +29,7 @@ import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plug
 const ACCOUNT = 'clr_account';
 const QUOTE = 'clr_quote';
 const ORDER = 'clr_order';
+const VISIT = 'clr_visit';
 const SYS = { context: { isSystem: true } } as const;
 
 const Account = ObjectSchema.create({
@@ -58,6 +62,16 @@ const Order = ObjectSchema.create({
     then: { name: 'no_orders', type: 'script', severity: 'error', message: 'No orders on a closed account.', condition: 'record.name != null' },
   }],
 } as any);
+const Visit = ObjectSchema.create({
+  ...Quote,
+  name: VISIT,
+  label: 'Visit',
+  pluralLabel: 'Visits',
+  validations: [{
+    name: 'closed_account_visits', type: 'script', severity: 'error',
+    message: 'Visits on a closed account are frozen.', condition: "record.account.status == 'closed'",
+  }],
+} as any);
 
 const fixtureStack = defineStack({
   manifest: {
@@ -68,8 +82,18 @@ const fixtureStack = defineStack({
     name: 'Delete clean-up refusal fixture',
     description: 'Two objects whose rules read through the lookup a delete clears.',
   },
-  objects: [Account, Quote, Order],
-  translations: [{ 'zh-CN': { objects: { [QUOTE]: { label: '报价单' }, [ORDER]: { label: '销售订单' } } } }],
+  objects: [Account, Quote, Order, Visit],
+  hooks: [{
+    name: 'clr_visit_rename_siblings',
+    object: VISIT,
+    events: ['beforeUpdate'],
+    body: {
+      language: 'js',
+      source: `if (ctx.input.account === null) await ctx.api.object('${VISIT}').update({ name: 'renamed' }, { where: { name: 'V-1' }, multi: true });`,
+      capabilities: ['api.write'],
+    },
+  }],
+  translations: [{ 'zh-CN': { objects: { [QUOTE]: { label: '报价单' }, [ORDER]: { label: '销售订单' }, [VISIT]: { label: '拜访' } } } }],
 } as never);
 
 const deleterSet = PermissionSetSchema.parse({
@@ -79,7 +103,7 @@ const deleterSet = PermissionSetSchema.parse({
 });
 
 /** The Console prints it; every value it must not carry. */
-const DEVELOPER_WORDS = [ACCOUNT, QUOTE, ORDER, 'closed_account', 'deleteBehavior', 'validation rule', 'record.'];
+const DEVELOPER_WORDS = [ACCOUNT, QUOTE, ORDER, VISIT, 'closed_account', 'deleteBehavior', 'validation rule', 'record.'];
 
 describe('[#44987] a delete refused while it clears references, over HTTP', () => {
   let stack: VerifyStack;
@@ -112,19 +136,20 @@ describe('[#44987] a delete refused while it clears references, over HTTP', () =
     ql = await stack.kernel.getServiceAsync('objectql');
     await stack.signIn();
     token = await stack.signUp('clr-deleter@verify.test');
-    for (const key of ['quoted', 'ordered', 'free']) {
+    for (const key of ['quoted', 'ordered', 'visited', 'free']) {
       const made = await call('POST', `/data/${ACCOUNT}`, { name: key, status: 'open' });
       expect(made.status, JSON.stringify(made.body)).toBe(201);
       id[key] = String(made.body?.id ?? made.body?.record?.id);
     }
     await ql.insert(QUOTE, { name: 'Q-1', account: id.quoted }, SYS);
     await ql.insert(ORDER, { name: 'O-1', account: id.ordered }, SYS);
+    await ql.insert(VISIT, { name: 'V-1', account: id.visited }, SYS);
   }, 240_000);
 
   afterAll(async () => { await stack?.stop?.(); });
 
   it('the premise: the deleter may read neither referencing object', async () => {
-    for (const object of [QUOTE, ORDER]) expect((await call('GET', `/data/${object}`)).status).toBe(403);
+    for (const object of [QUOTE, ORDER, VISIT]) expect((await call('GET', `/data/${object}`)).status).toBe(403);
   });
 
   it.each([
@@ -143,6 +168,27 @@ describe('[#44987] a delete refused while it clears references, over HTTP', () =
       expect(body.developerMessage).toContain(`\`deleteBehavior\` on ${object}.account`);
     }
     expect(await ql.findOne(ACCOUNT, { where: { id: id[key] }, ...SYS })).toBeTruthy();
+  });
+
+  it('refused inside an app\'s metadata hook: the same sentence to read, the diagnosis in the log', async () => {
+    const warn = vi.spyOn(ql.logger, 'warn');
+    try {
+      const { status, body } = await call('DELETE', `/data/${ACCOUNT}/${id.visited}`, undefined, 'zh-CN');
+      expect({ status, code: body.code }, JSON.stringify(body)).toEqual({ status: 400, code: 'VALIDATION_FAILED' });
+      expect(body.error).toBe(sentence('zh-CN', '拜访'));
+      readsAsAPerson(body.error);
+      expect(body).not.toHaveProperty('developerMessage');
+      const carrying = warn.mock.calls.filter((line) => JSON.stringify(line).includes('`deleteBehavior`'));
+      expect(carrying.map((line) => [line[0], (line[1] as any).object])).toEqual([['Update operation failed', VISIT]]);
+      const meta = carrying[0][1] as any;
+      expect(meta.reason).toBe(body.error);
+      expect(meta.developerMessage).toContain(`Cannot delete ${ACCOUNT} (${id.visited})`);
+      expect(meta.developerMessage).toContain(`validation rule 'closed_account_visits' on ${VISIT}`);
+      expect(meta.developerMessage).toContain(`\`deleteBehavior\` on ${VISIT}.account`);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(await ql.findOne(ACCOUNT, { where: { id: id.visited }, ...SYS })).toBeTruthy();
   });
 
   it('deleteMany with a refused row: that row reads the same sentence, the other is deleted', async () => {

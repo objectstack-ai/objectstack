@@ -707,10 +707,13 @@ describe('#20006 — a cascade reference clear refused by a traversing rule says
       expect(err.fields).toHaveLength(1);
       expect(err.fields[0]).not.toHaveProperty('developerMessage');
       expect(err.developerMessage).toBe(diagnosis);
-      // One line of the log carries it: the delete's own.
+      // The log carries it on the refused clear's own line and on the delete's.
       const carrying = warn.mock.calls.filter((call) => JSON.stringify(call).includes('the delete clears'));
-      expect(carrying.map((call) => call[0])).toEqual(['Delete operation failed']);
-      expect((carrying[0][1] as any).developerMessage).toBe(diagnosis);
+      expect(carrying.map((call) => [call[0], (call[1] as any).developerMessage])).toEqual([
+        ['Update operation failed', diagnosis],
+        ['Delete operation failed', diagnosis],
+      ]);
+      expect((carrying[0][1] as any).reason).toBe(err.message);
     }
   });
 
