@@ -313,7 +313,7 @@ describe('an object\'s own predicates over an injected column get the declared f
 // the build is the one place asked. The twin of each column is declared under
 // another name with the same type, and the two findings are compared whole.
 describe('a sharing rule\'s condition over an injected column gets the declared field\'s verdict at the build', () => {
-  const synced = { ...account, managedBy: 'synced', sharingModel: 'read' };
+  const synced = { ...account, managedBy: 'synced', sharingModel: 'public_read' };
   const datetime = (label: string) => ({ type: 'datetime', label });
   const text = (label: string) => ({ type: 'text', label });
   const TWINS: Record<string, [name: string, def: Rec]> = {
