@@ -443,7 +443,7 @@ export const zhHant: PlatformTranslationData = {
         title_generation_enabled: { label: '自動為對話產生摘要標題', help: '開啟後，助理首次回覆後會讓 LLM 產生一個簡短標題。關閉可節省 token，或將標題留空，由使用者手動為對話命名。' },
         title_max_length: { label: '標題最大長度（字元）', help: '產生標題的硬性上限。超過的部分會在伺服器端截斷。' },
         temperature: { label: '溫度', help: '0 = 確定性，2 = 高度發散。內建助理在變更此項之前使用 0.2。自帶溫度的 Agent 或請求仍用自己的值。部分模型會忽略此設定，主要是先推理再回答的模型。' },
-        max_tokens: { label: '最大輸出 token 數', help: '模型單次呼叫最多輸出的 token 數，思考過程也計算在內。設得過低，回答會被截斷。留空則使用模型自身的上限。智慧體或請求自帶上限時，仍用自己的值。' },
+        max_tokens: { label: '最大輸出 token 數', help: '模型單次呼叫最多輸出的 token 數，思考過程也計算在內。設得過低，回答會被截斷。留空則使用模型自身的上限。自帶上限的 Agent 或請求仍用自己的值。' },
         request_timeout_ms: { label: '請求逾時（毫秒）',
           help: '單次呼叫模型最長等待多久，逾時即停止。一次回答可能包含多次呼叫。留空則使用 AI 服務自身的時限。' },
         default_model: { label: '預設模型', help: '預設提供者的模型之一。留空則使用其第一個模型。' },
