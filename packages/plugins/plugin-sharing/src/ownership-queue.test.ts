@@ -1256,3 +1256,49 @@ describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object q
     });
   });
 });
+
+// ─── [#44539] The recompute reads the stored row (real engine) ───────────────
+
+describe('[#44539] queue-recipient recompute acts on the stored rows, whatever an app\'s hook answers (real engine)', () => {
+  const open: ObjectQL[] = [];
+  afterEach(async () => {
+    while (open.length) await open.pop()?.destroy();
+  });
+
+  it.each([1, 100, 1_000_000])('member rows and activation-ledger rows, at priority %s', async (priority) => {
+    const engine = new ObjectQL();
+    open.push(engine);
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as never, true);
+    await engine.init();
+    const plain = (name: string, fields: Record<string, unknown>) => ({ name, label: name, tenancy: { enabled: false }, fields });
+    const text = { type: 'text' };
+    engine.registry.registerObject(plain('sys_queue_member', { queue: text }) as never, 'test');
+    engine.registry.registerObject(plain(METADATA_ACTIVATION_TABLE, { metadata_type: text, name: text, active: { type: 'boolean' } }) as never, 'test');
+    await engine.syncSchemas();
+
+    const asked: string[][] = [];
+    bindQueueRecipientRecompute(engine as never, {
+      listEveryRule: async ({ recipientIds }: RuleSelection) => { asked.push([...(recipientIds ?? [])].sort()); return []; },
+      revokeRuleGrantsForRetiredRecipients: async () => 0,
+      evaluateRule: async () => ({}),
+    } as never);
+    const hook = (c: any): void => {
+      const said = { queue: 'answer', name: 'answer', metadata_type: 'answer' };
+      if (c.event !== 'afterDelete') c.result = { ...c.result, ...said };
+      if (c.previous) Object.assign(c.previous, said);
+    };
+    for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) {
+      for (const object of ['sys_queue_member', METADATA_ACTIVATION_TABLE]) engine.registerHook(event, hook, { object, priority });
+    }
+
+    await engine.insert('sys_queue_member', { id: 'm', queue: 'tier1' });
+    await engine.update('sys_queue_member', { id: 'm', queue: 'tier2' });
+    await engine.delete('sys_queue_member', { where: { id: 'm' } });
+    expect(asked.splice(0)).toEqual([['tier1'], ['tier1', 'tier2'], ['tier2']]);
+
+    await engine.insert(METADATA_ACTIVATION_TABLE, { id: 'a', metadata_type: 'queue', name: 'tier1', active: true });
+    await engine.update(METADATA_ACTIVATION_TABLE, { id: 'a', active: false });
+    await engine.delete(METADATA_ACTIVATION_TABLE, { where: { id: 'a' } });
+    expect(asked).toEqual([['tier1'], ['tier1'], ['tier1']]);
+  });
+});

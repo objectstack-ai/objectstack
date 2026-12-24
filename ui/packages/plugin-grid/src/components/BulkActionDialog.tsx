@@ -41,6 +41,7 @@ import {
 } from './bulkParamToField';
 import { unresolvedFieldOf } from '../resolveBulkActions';
 import { bulkConfirmText } from './bulkConfirmText';
+import { BulkAggregateMessage } from './BulkAggregateMessage';
 
 /**
  * The name the confirm step lists an affected record by (objectui#13107).
@@ -333,9 +334,15 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   const handleRun = useCallback(async () => {
     if (!def) return;
     setStep('running');
-    await run(def, rows, values);
+    const finished = await run(def, rows, values);
+    // The action's own result dialog was the whole report of this run, as it
+    // is on one record, and the person has closed it: nothing is left to show.
+    if (finished.aggregateReport?.kind === 'resultDialog' && !finished.aggregateReport.perRow) {
+      onClose(finished);
+      return;
+    }
     setStep('result');
-  }, [def, rows, values, run]);
+  }, [def, rows, values, run, onClose]);
 
   const downloadErrors = useCallback(() => {
     if (!result?.errors?.length) return;
@@ -410,6 +417,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   // and neither are rows a per-record dispatch answered with a refusal, nor
   // rows whose per-record run paused at a screen (objectstack#36931).
   const unconfirmedIds = new Set(result?.aggregateUnconfirmed ?? []);
+  const aggregateMessage = result?.aggregateReport?.kind === 'message' ? result.aggregateReport : undefined;
   const refusedRows = result?.refused ?? [];
   const refusedIds = new Set(refusedRows.map(r => r.id));
   const pausedRows = result?.paused ?? [];
@@ -622,7 +630,12 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           </div>
         )}
 
-        {step === 'result' && result && !result.aggregateRejection && !result.aggregateUnreadable && (
+        {step === 'result' && aggregateMessage && !aggregateMessage.perRow && (
+          <BulkAggregateMessage report={aggregateMessage} perRow={false} />
+        )}
+
+        {step === 'result' && result && !result.aggregateRejection && !result.aggregateUnreadable
+          && !(aggregateMessage && !aggregateMessage.perRow) && (
           <div className="space-y-3 text-sm">
             <div className="flex items-center gap-2">
               {result.failed === 0 && unconfirmedCount === 0 && refusedRows.length === 0 && pausedRows.length === 0 ? (
@@ -643,6 +656,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                 {unconfirmedCount > 0 && t('grid.bulk.resultNotConfirmed', { count: unconfirmedCount, defaultValue: ` · Not confirmed ${unconfirmedCount}` })}
               </span>
             </div>
+            {aggregateMessage && <BulkAggregateMessage report={aggregateMessage} perRow />}
             {succeededPreview.length > 0 && (
               <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
                 <ul
