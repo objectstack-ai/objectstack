@@ -6170,8 +6170,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   /**
    * GET `/api/v1/data/:object/export` with the given query, or POST that query
    * as a JSON body when it is too long for an address, and answer the body as a
-   * Blob. A failure throws an `Error` that carries the server's `status`
-   * and its ADR-0112 `code`. The one request path {@link exportDownload} and
+   * Blob. A failure throws an `Error` that carries the server's `status`, its
+   * ADR-0112 `code` and the `column` it names. The one request path {@link exportDownload} and
    * {@link downloadImportTemplate} share.
    */
   private async fetchExportBlob(
@@ -6198,6 +6198,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const err = new Error(envelope.message ?? res.statusText) as any;
       err.status = res.status;
       err.code = envelope.code;
+      // The column an export was refused for, when it was one: beside the code
+      // in a permission or exposure refusal, in `details` in an `INVALID_FIELD`.
+      const column = errorBody?.column ?? errorBody?.error?.details?.column;
+      if (typeof column === 'string') err.column = column;
       Object.assign(err, envelope.retry);
       throw err;
     }
