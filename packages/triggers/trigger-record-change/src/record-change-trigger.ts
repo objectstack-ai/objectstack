@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { HookContext } from '@objectstack/spec/data';
 import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
-import { isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf } from '@objectstack/core';
+import { isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf, storedHookRow } from '@objectstack/core';
 
 import { decoupleFromEngineState } from './decouple-flow-record.js';
 
@@ -607,9 +607,12 @@ export class RecordChangeTrigger implements FlowTrigger {
 
     /**
      * Build the flow execution context from an ObjectQL hook context. The new
-     * record comes from `ctx.result` (after-hooks) or falls back to the
-     * mutation input payload, layered over the prior row; the old record from
-     * `ctx.previous`, which the engine binds ahead of every dispatch.
+     * record is the row the write stored (after-hooks) or falls back to the
+     * mutation input payload, layered over the prior row; the old record is the
+     * pre-image the engine binds ahead of every dispatch. Both are read through
+     * `storedHookRow`: on an after-hook they are the row as stored and the row
+     * before the write, whatever an app's hook did to `ctx.result` or
+     * `ctx.previous`, and on a before-hook the context's own members.
      *
      * Async because the seeded `record` is hydrated with read-time computed
      * fields (see {@link hydrateComputedFields}) via a data-engine re-read,
@@ -639,7 +642,8 @@ export class RecordChangeTrigger implements FlowTrigger {
         // contract (PD #12). before/afterDelete carry no payload at all and fall
         // through to `previous` below.
         const input = (ctx.input ?? {}) as { data?: Record<string, unknown>; id?: unknown };
-        const after = ctx.result as Record<string, unknown> | undefined;
+        const stored = storedHookRow(ctx);
+        const after = stored.result as Record<string, unknown> | undefined;
         // `ctx.previous` is the ONE key the pre-image arrives under, and the ENGINE
         // is its single producer: it binds `previous` before dispatching the hook on
         // every write shape — by-id update (`engine.ts:7010`, immediately ahead of
@@ -656,12 +660,14 @@ export class RecordChangeTrigger implements FlowTrigger {
         // the second de-facto contract a consumer-side `??` fossilizes. A future
         // producer of `__previous` is therefore ignored by design; the way to hand
         // this consumer a pre-image is to bind the declared `ctx.previous`.
-        const previous = ctx.previous as Record<string, unknown> | undefined;
+        const previous = stored.previous as Record<string, unknown> | undefined;
         const priorBase = previous && typeof previous === 'object' ? previous : undefined;
 
         const object = binding.object ?? ctx.object;
 
-        const inputData = input.data && typeof input.data === 'object' ? input.data : undefined;
+        // A delete has no payload: what is there is an app hook's own, not the record's.
+        const carriesPayload = !ctx.event?.endsWith('Delete') && input.data && typeof input.data === 'object';
+        const inputData = carriesPayload ? input.data : undefined;
         // #4953 (services half) — the prior row is now the BASE layer, not just
         // the before-hook fallback: a field this write's payload/after-row
         // doesn't mention still needs its REAL persisted value (from `previous`)
@@ -681,6 +687,8 @@ export class RecordChangeTrigger implements FlowTrigger {
                   // wins for every field it DOES return (id, DB-computed values).
                   { ...(priorBase ?? {}), ...(inputData ?? {}), ...after }
                 : { ...(priorBase ?? {}), ...(inputData ?? {}) };
+        // An app's after-hook may have put another `id` into `ctx.input.data`.
+        if (ctx.event?.startsWith('after') && priorBase?.id != null) record.id = priorBase.id;
 
         const session = (ctx.session ?? {}) as { userId?: string; organizationId?: string; locale?: string };
 
@@ -719,8 +727,8 @@ export class RecordChangeTrigger implements FlowTrigger {
         const groundTruth = isInsertEvent || priorBase !== undefined;
         const fields = groundTruth ? this.engine.getObject?.(object)?.fields : undefined;
         if (fields) materializeDeclaredFields(hydrated, fields);
-        // COPIED before materialising, never mutated in place: `previous` here
-        // is the engine's shared `ctx.previous` — the SAME HookContext reference
+        // COPIED before materialising, never mutated in place: on a before-hook
+        // `previous` is the engine's shared `ctx.previous` — the SAME HookContext reference
         // is handed to every OTHER flow binding on this write (see the class doc
         // on `hydrationCache`), so writing into it would leak materialised
         // `null`s into bindings that haven't run yet. Same rule
