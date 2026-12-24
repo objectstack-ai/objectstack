@@ -1511,20 +1511,19 @@ async function memoisedDefaultOrganizationId(ql: any): Promise<string | undefine
   // arrival — the safe direction.
   const gen = writes.gen;
   const transaction = openTransactionOf(ql);
-  for (const holder of transaction ? [transaction, ql] : [ql]) {
-    const hit = defaultOrganizationMemo.get(holder);
-    if (hit && hit.writes === writes && hit.gen === gen && hit.expiresAt > Date.now()) return hit.value;
-  }
+  const holder = memoHolderOf(ql, transaction, writes);
+  const hit = defaultOrganizationMemo.get(holder);
+  if (hit && hit.writes === writes && hit.gen === gen && hit.expiresAt > Date.now()) return hit.value;
   // [#42463] A miss while the same read is on the wire under the same stamps
   // joins it: a burst of requests after the memo lapsed pays one read, not one
   // per request. An outage rejects every joiner and memoises nothing.
   const inFlight = defaultOrganizationFlights.get(ql);
-  if (!transaction && inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
+  if (transaction === undefined && inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
   const promise = readDefaultOrganizationId(ql).then((value) => {
-    defaultOrganizationMemo.set(transaction ?? ql, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
+    defaultOrganizationMemo.set(holder, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
     return value;
   });
-  if (transaction) return promise;
+  if (transaction !== undefined) return promise;
   const flight: DefaultOrganizationFlight = { promise, writes, gen };
   defaultOrganizationFlights.set(ql, flight);
   try {
@@ -3751,6 +3750,8 @@ const ENGINE_READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 
 interface WatchedWriteState {
   /** Advanced after each watched write settles, and on every non-`write` epoch bump. Compared, never interpreted. */
   gen: number;
+  /** The open transactions that made one of those moves: what such a one reads may roll back ({@link memoHolderOf}). */
+  readonly writers: WeakSet<object>;
 }
 
 /**
@@ -3801,7 +3802,14 @@ function watchedWriteState(
     // Not memoized: probing is cheap and a double's shape is static anyway.
     return undefined;
   }
-  const state: WatchedWriteState = { gen: 0 };
+  const state: WatchedWriteState = { gen: 0, writers: new WeakSet() };
+  const moved = (): void => {
+    state.gen += 1;
+    const transaction = openTransactionOf(ql);
+    if (isWeakKey(transaction)) state.writers.add(transaction);
+  };
+  // What the transaction open now wrote before this was wired is not known.
+  moved();
   try {
     (register as (
       fn: (ctx: { object?: unknown; operation?: unknown }, next: () => Promise<void>) => Promise<void>,
@@ -3817,7 +3825,7 @@ function watchedWriteState(
       try {
         await next();
       } finally {
-        state.gen += 1;
+        moved();
       }
     });
     // A local `write` bump is the middleware's to judge, with object precision;
@@ -3827,7 +3835,7 @@ function watchedWriteState(
     (epoch.subscribe as (listener: (epoch: number, reason: string) => void) => unknown).call(
       epoch,
       (_epoch, reason) => {
-        if (reason !== 'write') state.gen += 1;
+        if (reason !== 'write') moved();
       },
     );
   } catch {
@@ -4018,13 +4026,12 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   const writesGen = writes?.gen;
   const settingsState = localizationSettingsState(settings);
   const transaction = openTransactionOf(ql);
+  const holder = memoHolderOf(ql, transaction, writes);
 
   if (cacheable) {
-    for (const holder of transaction ? [transaction, ql] : [ql]) {
-      const hit = localizationCache.get(holder)?.get(cacheKey);
-      if (hit && hit.expiresAt > Date.now() && localizationEntryIsLive(hit, writes, settingsState)) {
-        return hit.value;
-      }
+    const hit = localizationCache.get(holder)?.get(cacheKey);
+    if (hit && hit.expiresAt > Date.now() && localizationEntryIsLive(hit, writes, settingsState)) {
+      return hit.value;
     }
   }
 
@@ -4033,10 +4040,9 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
   // pays one settings read between them. Only where a success could be
   // cached: with the TTL at `0`, or on a `ql` without the write seams, every
   // call still resolves on its own (the byte-identical uncached path). A caller
-  // inside a transaction does too, and keeps the answer to that transaction
-  // ({@link openTransactionOf}).
-  if (!cacheable || writes === undefined || ttlMs <= 0 || transaction) {
-    return resolveAndStoreLocalization(input, transaction ?? ql, cacheKey, ttlMs, writes, writesGen, settingsState);
+  // inside a transaction does too ({@link openTransactionOf}).
+  if (!cacheable || writes === undefined || ttlMs <= 0 || transaction !== undefined) {
+    return resolveAndStoreLocalization(input, holder, cacheKey, ttlMs, writes, writesGen, settingsState);
   }
   const flights = localizationFlights.get(ql) ?? new Map<string, LocalizationFlight>();
   localizationFlights.set(ql, flights);
@@ -4087,7 +4093,7 @@ const localizationFlights = new WeakMap<object, Map<string, LocalizationFlight>>
 
 /**
  * The miss path of {@link resolveLocalizationContext}: resolve, then record the
- * answer under `holder`, the `ql` or the transaction the caller is inside.
+ * answer under `holder` ({@link memoHolderOf}).
  */
 async function resolveAndStoreLocalization(
   input: ResolveLocalizationInput,
@@ -4149,15 +4155,27 @@ async function resolveAndStoreLocalization(
  * Such a caller joins no read in flight and shares none of its own: a read
  * started outside may be waiting for the connection the transaction holds, a
  * pool of one in SQLite, and joining it would leave each waiting for the other.
- * What it reads may be a row the transaction wrote and then rolls back, so the
- * answer is remembered under the transaction, which ends with it, and never for
- * `ql`'s other callers. The handle is the key; one that cannot be a key is
- * answered with a new object, so nothing is remembered.
  */
-function openTransactionOf(ql: any): object | undefined {
-  const transaction: unknown = typeof ql?.txStore?.getStore === 'function' ? ql.txStore.getStore()?.transaction : undefined;
-  if (transaction === undefined) return undefined;
-  return (typeof transaction === 'object' && transaction !== null) || typeof transaction === 'function' ? transaction : {};
+function openTransactionOf(ql: any): unknown {
+  return typeof ql?.txStore?.getStore === 'function' ? ql.txStore.getStore()?.transaction : undefined;
+}
+
+const isWeakKey = (value: unknown): value is object =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function';
+
+/**
+ * [#44419] What an answer is remembered under. A transaction that wrote a row
+ * the answer comes from reads its own copy, which a rollback takes back with no
+ * event, so its answers are kept under its handle and end with it; it takes
+ * none of `ql`'s either, which another caller read without that write. Every
+ * other transaction reads what a caller outside reads, and shares the memo with
+ * it: a system write runs in a transaction of its own, and would otherwise read
+ * the settings once each. A handle that cannot be a key remembers nothing.
+ */
+function memoHolderOf(ql: object, transaction: unknown, writes: WatchedWriteState | undefined): object {
+  if (transaction === undefined) return ql;
+  if (!isWeakKey(transaction)) return {};
+  return writes === undefined || writes.writers.has(transaction) ? transaction : ql;
 }
 
 /**

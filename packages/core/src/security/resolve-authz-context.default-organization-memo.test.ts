@@ -354,14 +354,18 @@ describe('[#44419] a resolution inside an open transaction', () => {
     expect((await Promise.all([outside, inside])).map((r) => r.standing)).toEqual([true, true]);
   });
 
-  it('⭐ remembers the answer for that transaction alone: a rollback leaves none of it', async () => {
+  it('⭐ remembers what a transaction that wrote reads for it alone: a rollback leaves none of it', async () => {
     const tables = tablesOf('org_a', [{ id: 'org_a', slug: 'default' }]);
     const e = makeEngineQl(tables);
-    let unit: { transaction?: unknown } | undefined = { transaction: {} };
+    let unit: { transaction?: unknown } | undefined;
     e.ql.txStore = { getStore: () => unit };
     const [stored] = tables.sys_organization;
-    // Inside: the organization was replaced, and the answer is read once.
-    tables.sys_organization[0] = { id: 'org_b', slug: 'default' };
+    expect(await e.resolve()).toEqual({ reads: [BY_SLUG], standing: true });
+    // A transaction that wrote nothing shares what was read outside it.
+    unit = { transaction: {} };
+    expect(await e.resolve()).toEqual({ reads: [], standing: true });
+    // Inside: the organization is replaced, and the answer is read once.
+    await e.write('sys_organization', 'update', () => { tables.sys_organization[0] = { id: 'org_b', slug: 'default' }; });
     expect(await e.resolve()).toEqual({ reads: [BY_SLUG], standing: false });
     expect(await e.resolve()).toEqual({ reads: [], standing: false });
     // It rolls back, and nothing says so.
