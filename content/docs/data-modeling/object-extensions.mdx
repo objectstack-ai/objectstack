@@ -705,7 +705,8 @@ employee_code: { type: 'text', label: 'Employee code', required: true, defaultVa
 Where the same package declares a `beforeInsert` hook on that object, a missing or empty value is a
 warning that names the field and the hook, because the hook may fill it. The same goes for a
 validation rule over a field you add. A hook that code registers when the server starts is on
-no declaration, so these doors cannot see it: give the field a default too.
+no declaration, and a hook of another package is not on yours, so these doors cannot see either:
+give the field a default too.
 
 A validation rule that refuses that row and also reads something that differs between new rows is
 a warning, because it may be there to decide who can sign up. The object's own fields, such as
@@ -745,9 +746,13 @@ names both:
   `ALTER TABLE … DROP CONSTRAINT`.
 
 The server tries validation rules when it starts, with the fields and hooks of every package
-together. A package installed while the server runs has its settings judged at once. Its rules are
-judged by the install door, over the package's own fields; a rule that refuses every new row only
-because of what another package brings is found at the next start.
+together, on the four objects a sign-up writes: `sys_user`, `sys_account`, `sys_session` and
+`sys_member`. On any other of these objects, such as `sys_organization`, it ignores no rule: one that
+refuses every new row stays in force until the package is fixed.
+
+A package installed while the server runs has its settings judged at once. Its rules are judged by
+the install door, over the package's own fields; a rule that refuses every new row only because of
+what another package brings is found at the next start, on those four objects.
 
 A `beforeInsert` hook your code registers is visible to a running server, so there the field is
 served as written, with a warning. For
