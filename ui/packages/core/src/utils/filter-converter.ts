@@ -1850,6 +1850,20 @@ export function relatedConditionPaths(node: unknown): string[] {
 }
 
 /**
+ * Whether a lowered filter compares a dotted name. Until the listed object's
+ * fields are known nobody can say what such a name is, and no request can carry
+ * the one that is a path: a view with one waits for the fields before it asks.
+ */
+export function comparesDottedName(node: unknown): boolean {
+  let found = false;
+  mapComparisons(node, (comparison) => {
+    found ||= typeof comparison[0] === 'string' && comparison[0].includes('.');
+    return comparison;
+  });
+  return found;
+}
+
+/**
  * A lowered filter without its comparisons on the `paths` that
  * {@link relatedConditionPaths} named, or `undefined` when nothing is left. A
  * condition on several fields of one related record keeps the others.
