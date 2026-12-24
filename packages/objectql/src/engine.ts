@@ -2647,7 +2647,7 @@ export class ObjectQL implements IObjectQLEngine {
     context: ExecutionContext | undefined,
     recordId: unknown,
     serving?: HomeAmountServing,
-  ): Promise<void> {
+  ): Promise<Record<string, unknown>> {
     // [#29986 codemod] The body moved to `engine-references-and-master-detail.ts`, its docblock with it (see `ReferencesAndMasterDetailHost`).
     return ReferencesAndMasterDetailFacet.projectHomeAmountsOntoPatch.call(referencesAndMasterDetailHost.of(this), object, plan, prior, patch, context, recordId, serving);
   }

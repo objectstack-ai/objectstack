@@ -237,18 +237,20 @@ export class ReferencesAndMasterDetailFacet {
    * only the declarations the patch touches ({@link homeAmountsTouched}),
    * computed over the stored row with the patch laid over it. Shared by the
    * write and its `validate()` preview, so a dry run refuses what the write
-   * refuses.
+   * refuses. Answers what it converted, empty when the patch touches none.
    */
-  static async projectHomeAmountsOntoPatch(this: Pick<ReferencesAndMasterDetailHost, 'homeAmountServing'>, object: string, plan: readonly HomeAmountPlanEntry[], prior: Record<string, unknown> | null | undefined, patch: Record<string, unknown>, context: ExecutionContext | undefined, recordId: unknown, serving: HomeAmountServing = this.homeAmountServing(context)): Promise<void> {
+  static async projectHomeAmountsOntoPatch(this: Pick<ReferencesAndMasterDetailHost, 'homeAmountServing'>, object: string, plan: readonly HomeAmountPlanEntry[], prior: Record<string, unknown> | null | undefined, patch: Record<string, unknown>, context: ExecutionContext | undefined, recordId: unknown, serving: HomeAmountServing = this.homeAmountServing(context)): Promise<Record<string, unknown>> {
     const touched = homeAmountsTouched(plan, patch);
-    if (touched.length === 0) return;
+    if (touched.length === 0) return {};
     const image = { ...(prior ?? {}), ...patch };
-    Object.assign(patch, await projectHomeAmounts(touched, image, serving, {
+    const projected = await projectHomeAmounts(touched, image, serving, {
       object,
       operation: 'update',
       organizationId: ObjectQL.homeAmountOrganizationOf(image, context),
       recordId,
-    }));
+    });
+    Object.assign(patch, projected);
+    return projected;
   }
 
   /**
