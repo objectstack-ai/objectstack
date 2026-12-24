@@ -53,6 +53,10 @@ export {
   // the ADR-0021 `include` clause its `runtimeFilter` really is subject to) and
   // `options.sortBy` against what the widget selects.
   WIDGET_FILTER_FIELD_UNKNOWN,
+  // [#44429] A widget's own filter, or a dashboard filter's effective field, on a
+  // field computed on read (`formula`), which has no column.
+  WIDGET_FILTER_FIELD_VIRTUAL,
+  DASHBOARD_FILTER_FIELD_VIRTUAL,
   WIDGET_FILTER_FIELD_NOT_INCLUDED,
   WIDGET_SORTBY_UNSELECTED,
 } from './validate-widget-bindings.js';
@@ -982,6 +986,8 @@ export type { ReportDateRangeFinding } from './validate-report-date-range.js';
 export {
   validateReportRuntimeFilters,
   REPORT_FILTER_FIELD_UNKNOWN,
+  // [#44429] A key naming a field computed on read, which has no column.
+  REPORT_FILTER_FIELD_VIRTUAL,
 } from './validate-report-runtime-filter.js';
 export type { ReportRuntimeFilterFinding } from './validate-report-runtime-filter.js';
 
@@ -1011,6 +1017,8 @@ export {
   DATASET_FIELD_UNKNOWN,
   DATASET_FIELD_NOT_INCLUDED,
   DATASET_FILTER_FIELD_UNKNOWN,
+  // [#44429] A filter key naming a field computed on read, which has no column.
+  DATASET_FILTER_FIELD_VIRTUAL,
 } from './validate-dataset-references.js';
 export type { DatasetRefFinding, DatasetRefSeverity } from './validate-dataset-references.js';
 

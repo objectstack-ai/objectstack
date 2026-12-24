@@ -169,6 +169,17 @@ function isCapabilityType(type: string): boolean {
 const FLOW_EXECUTOR_KEYS = ['type', 'actionType'] as const;
 
 /**
+ * [#44489] The properties a producer declares a target for (`.meta({ xReference })`,
+ * the index's `declared` sites). The declaration speaks for the type that makes
+ * it and no other: a position's `permissionSets` names permission sets, while a
+ * flow step's `config.fields.permissionSet` is a record value and a page
+ * component's `properties.permissionSet` the component's own word.
+ */
+const DECLARED_REFERENCE_PROPERTIES: ReadonlySet<string> = new Set(
+    [...REFERENCE_SITES.byTarget.values()].flat().filter((site) => site.declared).map((site) => site.property),
+);
+
+/**
  * [#38644] ⭐ THE SITE MAP IS THE DERIVED INDEX, EVERY TARGET OF IT: a
  * property → the ONE metadata type it names, read off `REFERENCE_SITES.byTarget`
  * whole — `objectName` → `object`, `flowName` → `flow`, `dashboardName` →
@@ -185,7 +196,9 @@ const FLOW_EXECUTOR_KEYS = ['type', 'actionType'] as const;
  *    object's own `fields` record among them);
  *  - a property the index lists under two targets: one value cannot be
  *    renamed as two types, so it is renamed as neither here — and is read off
- *    the ITEM'S OWN TYPE instead ({@link REFERENCE_PROPERTY_TARGETS_BY_TYPE}).
+ *    the ITEM'S OWN TYPE instead ({@link REFERENCE_PROPERTY_TARGETS_BY_TYPE});
+ *  - [#44489] a property whose target its producer declares
+ *    ({@link DECLARED_REFERENCE_PROPERTIES}): read off the item's own type too.
  */
 const REFERENCE_PROPERTY_TARGETS: ReadonlyMap<string, string> = (() => {
     const targetsOf = new Map<string, Set<string>>();
@@ -200,7 +213,8 @@ const REFERENCE_PROPERTY_TARGETS: ReadonlyMap<string, string> = (() => {
     const out = new Map<string, string>();
     for (const [property, targets] of targetsOf) {
         const [only] = targets;
-        if (targets.size === 1 && only !== undefined && !unanswerable.has(only)) out.set(property, only);
+        if (targets.size === 1 && only !== undefined && !unanswerable.has(only)
+            && !DECLARED_REFERENCE_PROPERTIES.has(property)) out.set(property, only);
     }
     return out;
 })();
@@ -208,14 +222,17 @@ const REFERENCE_PROPERTY_TARGETS: ReadonlyMap<string, string> = (() => {
 /**
  * [#38945] A property the index lists under TWO targets, resolved by the type
  * of the item being copied: source type → property → the one target that type's
- * own sites give it. Today exactly one property: `pages` names `page` items on
+ * own sites give it. Today one such property: `pages` names `page` items on
  * a translation (its `pages` keys) and `doc` items on a book (a group's
  * `pages`, declared so by the producer's `xReference: 'doc'`). The property-wide
  * map above must drop it, or a book's doc pins would be renamed as pages; read
  * by the item's type, each copy renames its own pins as what they name.
  *
- * Only properties ambiguous across the whole index land here, so a property
- * with one target keeps its "wherever it occurs, in any item" reach exactly as
+ * [#44489] A property whose target a producer declares is resolved here as well,
+ * whatever number of targets it has: the declaration is that type's own.
+ *
+ * Only these properties land here, so a property the naming rule gives one
+ * target keeps its "wherever it occurs, in any item" reach exactly as
  * before; and a type whose own sites still give a property two targets, or
  * none, renames it as nothing — the exclusion above, narrowed to that type.
  */
@@ -234,7 +251,7 @@ const REFERENCE_PROPERTY_TARGETS_BY_TYPE: ReadonlyMap<string, ReadonlyMap<string
     const out = new Map<string, Map<string, string>>();
     for (const [fromType, props] of byType) {
         for (const [property, targets] of props) {
-            if ((targetsOf.get(property)?.size ?? 0) < 2) continue;
+            if ((targetsOf.get(property)?.size ?? 0) < 2 && !DECLARED_REFERENCE_PROPERTIES.has(property)) continue;
             const [only] = targets;
             if (targets.size !== 1 || only === undefined || unanswerable.has(only)) continue;
             const own = out.get(fromType) ?? new Map<string, string>();
@@ -255,8 +272,8 @@ type ReferenceSiteNoun = string;
  * exactly what the rename rewrote as a flow name, never a second list.
  *
  * In order: a property of the derived index ({@link REFERENCE_PROPERTY_TARGETS}),
- * or, for a property it lists under two targets, the one target the copied
- * item's own type gives it ({@link REFERENCE_PROPERTY_TARGETS_BY_TYPE}, read
+ * or, for a property it lists under two targets or a producer declares, the one
+ * target the copied item's own type gives it ({@link REFERENCE_PROPERTY_TARGETS_BY_TYPE}, read
  * only when `itemType` is passed); then the `name` of an entry under a site (`inherited`), which names what the
  * site names; then the two hand-written flow sites.
  *
@@ -331,6 +348,31 @@ export function flowReferencesOf(item: unknown): FlowReference[] {
         }
     };
     walk(item, undefined, '');
+    return out;
+}
+
+/**
+ * [#44489] Every permission set an item of `type` names at a site its schema
+ * declares ({@link DECLARED_REFERENCE_PROPERTIES}), and where: a position's
+ * `permissionSets`, a delegate's allowlist, a book's audience. Pure; names are
+ * reported as spelled, whatever sets exist. `duplicatePackage` reads it on each
+ * source body to take back a copy that names a set the copy did not write.
+ */
+export function permissionSetReferencesOf(type: string, item: unknown): Array<{ set: string; at: string }> {
+    const targets = REFERENCE_PROPERTY_TARGETS_BY_TYPE.get(pluralToSingular(String(type)));
+    const out: Array<{ set: string; at: string }> = [];
+    const walk = (v: unknown, named: boolean, at: string): void => {
+        if (typeof v === 'string') {
+            if (named) out.push({ set: v, at });
+        } else if (Array.isArray(v)) {
+            v.forEach((element, i) => walk(element, named, `${at}[${i}]`));
+        } else if (v && typeof v === 'object') {
+            for (const [k, val] of Object.entries(v)) {
+                walk(val, DECLARED_REFERENCE_PROPERTIES.has(k) && targets?.get(k) === 'permission', at ? `${at}.${k}` : k);
+            }
+        }
+    };
+    if (targets) walk(item, false, '');
     return out;
 }
 
@@ -716,10 +758,14 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     // `flowReferencesOf` reads too (the hand-written flow sites included) —
     // with the renames it applies.
     // [#38945] The type of the item `rewrite` is walking, so a property the
-    // index lists under two targets resolves by that type's own sites.
+    // index lists under two targets, or a producer declares, resolves by that
+    // type's own sites.
     let rewritingType: string | undefined;
+    // [#44489] Whether that item keeps the permission sets it names at a declared site.
+    let keepsDeclaredSets = false;
     const siteOf = (node: Record<string, unknown>, key: string, inherited: ReferenceSiteRename | undefined): ReferenceSiteRename | undefined => {
         const noun = referenceSiteAt(node, key, inherited?.noun, rewritingType);
+        if (keepsDeclaredSets && noun === 'permission' && DECLARED_REFERENCE_PROPERTIES.has(key)) return undefined;
         return noun === undefined ? undefined : siteFor(noun);
     };
 
@@ -958,8 +1004,13 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
             const named = new Set<string>();
             capabilitiesNamed = named;
             rewritingType = singular;
+            // [#44489] A duplicate rewrites the declared permission sets of an
+            // item it renames; an item whose name it keeps is left as it was.
+            // The import, whose source is not installed, rewrites both.
+            keepsDeclaredSets = input.sourceStaysInstalled === true && copyName(type, name) === name;
             const rewritten = deepRewrite(item, collisions);
             rewritingType = undefined;
+            keepsDeclaredSets = false;
             capabilitiesNamed = undefined;
             const sharedNamed = [...named].find((cap) => sharedCapabilities.has(cap));
             if (sharedNamed !== undefined) {

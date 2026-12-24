@@ -52,7 +52,7 @@ export * from './override-declaration.zod';
 export * from './protection-field-keys';
 export * from './customization-package';
 // [ADR-0146 D3, amended 2026-12-09] The deployment's one organization
-// customization package: its fixed id, namespace, name and the two types it takes.
+// customization package: its fixed id, namespace, name and the types it takes.
 export * from './organization-customization-package';
 // The read path's OWN annotations (`_diagnostics`, `_draft`) — the underscore
 // keys that, unlike the protection envelope above, must never survive back into

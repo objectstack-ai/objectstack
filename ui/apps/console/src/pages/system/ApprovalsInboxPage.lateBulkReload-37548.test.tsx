@@ -178,7 +178,7 @@ async function quiet() {
 /** The pending tab's badge count, or `null` when it shows none. */
 function badgeCount(): string | null {
   const tab = screen.getByRole('tab', { name: /My Pending/ });
-  return tab.querySelector('.ml-2')?.textContent ?? null;
+  return tab.querySelector('.ms-2')?.textContent ?? null;
 }
 
 beforeEach(() => {

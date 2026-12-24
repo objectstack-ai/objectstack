@@ -297,7 +297,7 @@ function FlowRunsPageBody() {
               <CardDescription>{t('console.developer.flowRuns.flowDescription', { defaultValue: 'Select a flow definition to test' })}</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={loadFlows} disabled={flowsLoading}>
-              <RefreshCw className={`h-3.5 w-3.5 mr-2 ${flowsLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 me-2 ${flowsLoading ? 'animate-spin' : ''}`} />
               {t('common.refresh', { defaultValue: 'Refresh' })}
             </Button>
           </div>
@@ -489,7 +489,7 @@ function FlowTestRunner({
         ))}
         <div className="pt-1">
           <Button onClick={handleRun} disabled={running} size="sm">
-            {running ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> : <Play className="h-3.5 w-3.5 mr-2" />}
+            {running ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" /> : <Play className="h-3.5 w-3.5 me-2" />}
             {running
               ? t('console.developer.flowRuns.running', { defaultValue: 'Running…' })
               : t('console.developer.flowRuns.runFlow', { defaultValue: 'Run Flow' })}
@@ -628,7 +628,7 @@ function FlowRunsPanel({
               <CardDescription className="font-mono text-xs">{flowName}</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={loadRuns} disabled={loading}>
-              {loading ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-2" />}
+              {loading ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 me-2" />}
               {t('common.refresh', { defaultValue: 'Refresh' })}
             </Button>
           </div>
@@ -659,7 +659,7 @@ function FlowRunsPanel({
                   <TableHead>{t('console.developer.flowRuns.columnRun', { defaultValue: 'Run' })}</TableHead>
                   <TableHead>{t('console.developer.flowRuns.columnStatus', { defaultValue: 'Status' })}</TableHead>
                   <TableHead>{t('console.developer.flowRuns.columnStarted', { defaultValue: 'Started' })}</TableHead>
-                  <TableHead className="text-right">{t('console.developer.flowRuns.columnDuration', { defaultValue: 'Duration' })}</TableHead>
+                  <TableHead className="text-end">{t('console.developer.flowRuns.columnDuration', { defaultValue: 'Duration' })}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -672,7 +672,7 @@ function FlowRunsPanel({
                     <TableCell className="font-mono text-xs">{r.id.slice(0, 12)}…</TableCell>
                     <TableCell><StatusBadge status={r.status} /></TableCell>
                     <TableCell className="text-xs text-muted-foreground">{fmtDate(r.startedAt, displayLocale)}</TableCell>
-                    <TableCell className="text-right font-mono text-xs">
+                    <TableCell className="text-end font-mono text-xs">
                       {typeof r.durationMs === 'number' ? `${r.durationMs} ms` : '—'}
                     </TableCell>
                   </TableRow>
@@ -725,7 +725,7 @@ function FlowRunsPanel({
                         )}
                         <StatusBadge status={step.status} />
                         {typeof step.durationMs === 'number' && (
-                          <Badge variant="secondary" className="text-[10px] font-mono ml-auto">
+                          <Badge variant="secondary" className="text-[10px] font-mono ms-auto">
                             {step.durationMs} ms
                           </Badge>
                         )}
