@@ -1769,7 +1769,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       interface: {
         label: "Interface (pages de liste)",
-        description: "Mode interface (parité avec Airtable) : la page définit directement sa propre surface de données — colonnes, filtres, visualisations et barre d’outils — sans hériter d’une vue distincte."
+        description: "Mode interface : la page définit directement sa propre surface de données — colonnes, filtres, visualisations et barre d’outils — sans hériter d’une vue distincte."
       },
       advanced: {
         label: "Avancé",
@@ -3732,8 +3732,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "Déclencheur en arrière-plan",
+        description: "Exécute l’agent de lui-même lorsqu’un enregistrement de son objet de réécriture est créé ou mis à jour."
       },
       access: {
         label: "Sécurité",
@@ -3741,13 +3741,13 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "Nom",
-        helpText: "Identifiant unique (snake_case)"
-      },
       label: {
         label: "Libellé",
         helpText: "Nom d’affichage (par ex. « Assistant commercial »)"
+      },
+      name: {
+        label: "Nom",
+        helpText: "Identifiant unique (snake_case)"
       },
       role: {
         label: "Rôle",
@@ -3819,8 +3819,21 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "Déclencheur",
+        helpText: "Quand l’agent s’exécute en arrière-plan. Nécessite une cible de réécriture. Une modification qui ne touche que les champs de réécriture ne lance jamais d’exécution. Ne fonctionne que si le déploiement fournit un exécuteur en arrière-plan."
+      },
+      "trigger.on": {
+        label: "Exécuter lorsque",
+        helpText: "La modification d’un enregistrement de l’objet de réécriture qui lance une exécution.",
+        options: {
+          create: "Un enregistrement est créé",
+          update: "Un enregistrement est mis à jour",
+          write: "Un enregistrement est créé ou mis à jour"
+        }
+      },
+      "trigger.condition": {
+        label: "Condition",
+        helpText: "Facultatif. Une expression CEL qui doit être vraie pour lancer une exécution : record est l’enregistrement tel qu’il est sauvegardé, previous l’enregistrement avant la modification (p. ex. record.status == 'open'). Laissez vide pour exécuter à chaque modification de ce type."
       },
       guardrails: {
         label: "Garde-fous",

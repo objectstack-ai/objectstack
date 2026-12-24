@@ -21,7 +21,8 @@
  * module's resume fills and the run module reads and clears (#40798: shared
  * with other processes through the cluster KV when attached), and
  * {@link EngineCollaborators.firstRuns}, which the run module fills and the
- * suspension module's up-bubble waits on.
+ * suspension module's up-bubble waits on, with
+ * {@link EngineCollaborators.firstRunMarks}, which says the same to other processes.
  *
  * The module imports nothing from `engine.ts`. `index.ts` re-exports nothing
  * from this module.
@@ -40,6 +41,7 @@ import type {
 import type { RefusalI18nService } from './engine-signals.js';
 import { AdvancingRuns, bindAdvancingRuns } from './advancing-run-registry.js';
 import { ResumeGate } from './late-branch-watch.js';
+import { ParentRunMarks } from './parent-run-mark.js';
 import type { AutomationEngineOptions } from './engine-run-log.js';
 import { resolveMaxRecordChangeChainDepth } from './record-change-chain.js';
 
@@ -95,6 +97,9 @@ export class EngineCollaborators {
      */
     readonly firstRuns: ResumeGate = new ResumeGate();
 
+    /** The same runs with their marks in the store, for a nested run answered in another process (./parent-run-mark.ts). */
+    readonly firstRunMarks: ParentRunMarks;
+
     /** The longest record-change chain a run may be part of; see {@link AutomationEngineOptions.maxRecordChangeChainDepth}. */
     readonly maxRecordChangeChainDepth: number;
 
@@ -108,6 +113,7 @@ export class EngineCollaborators {
     constructor(readonly logger: Logger, engine?: object, options?: Pick<AutomationEngineOptions, 'maxRecordChangeChainDepth'>) {
         this.maxRecordChangeChainDepth = resolveMaxRecordChangeChainDepth(options?.maxRecordChangeChainDepth);
         this.advancingRuns = new AdvancingRuns(logger);
+        this.firstRunMarks = new ParentRunMarks(logger);
         if (engine) bindAdvancingRuns(engine, this.advancingRuns);
     }
 }

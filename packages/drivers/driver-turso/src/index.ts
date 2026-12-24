@@ -37,6 +37,9 @@ import { TursoDriver } from './turso-driver.js';
 export { TursoDriver, type TursoDriverConfig, type TursoTransportMode } from './turso-driver.js';
 export { RemoteTransport, type FilterColumnSqlResolver } from './remote-transport.js';
 
+// [#44244] What a caller of `TursoDriver.beginShortTransaction` handles.
+export { RemoteUnitError, type RemoteUnitReason, type ShortTransaction, type ShortTransactionOptions } from './remote-unit.js';
+
 // The remote canonical temporal backfill (#5770 / cloud#1005) — the remote-mode
 // exit from the unindexable read-side repair. `TursoDriver` runs it after every
 // remote schema sync; these are exported so an operator can drive a large table

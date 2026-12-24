@@ -67,7 +67,7 @@ describe('RemediationOverlay — a wrong password reads in the user’s language
     refusal = coded('INVALID_PASSWORD', 'Invalid password');
     renderWith(FORCED, 'fr');
     submit(FR);
-    expect(await screen.findByText('Le mot de passe saisi est incorrect. Vérifiez-le et réessayez.')).toBeTruthy();
+    expect(await screen.findByText('Le mot de passe actuel est incorrect. Vérifiez-le et réessayez.')).toBeTruthy();
     expect(screen.queryByText('Invalid password')).toBeNull();
   });
 

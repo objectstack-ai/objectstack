@@ -117,7 +117,7 @@ for an anonymous request, the day is the UTC day.
 So `{ created_at: { $gte: '2026-01-01', $lte: '2026-03-31' } }` includes
 everything recorded *on* March 31st, not just the instant it began. Without
 that rule a dashboard window ending "today" silently dropped every row created
-after midnight (#3777). Pass a full ISO timestamp when you want an exact
+after midnight. Pass a full ISO timestamp when you want an exact
 instant, or the UTC day — only the day-granular *string* carries whole-day intent:
 
 ```typescript
@@ -275,8 +275,7 @@ unique column of their own, on top of whatever `orderBy` you gave, because a
 sort key like `status` does not identify a row and no backend promises equal
 keys keep the same arrangement between two queries. Without that, page 2 repeats
 a row page 1 already showed and skips one nobody ever sees — every page full,
-every row real, the two halves of the symptom several screens apart
-(objectui#3106, #4363).
+every row real, the two halves of the symptom several screens apart.
 
 The guarantee attaches to `limit`/`offset`, so it costs nothing on the reads
 that do not paginate: a query with neither is returned in whatever order the
@@ -285,7 +284,7 @@ backend chooses, exactly as before.
 
 ### Keyset Pagination — a `where` predicate on the sort key
 
-`query.cursor` was **removed in `@objectstack/spec` 17** (#4286): nothing on the server
+`query.cursor` was **removed in `@objectstack/spec` 17**: nothing on the server
 ever read it, so a cursor query silently returned the same first page every time. The
 key is tombstoned and `QueryBuilder.cursor()` was removed with it. Express the keyset
 directly — seek past the last row instead of offsetting:
@@ -440,7 +439,7 @@ Store the part you count in a field of its own, or count the rows with `count`. 
 <Callout type="warn">
 **Removed in 17.** `array_agg` and `string_agg` were declared here and compiled by no SQL
 backend, which left "what can this backend actually compute" unpredictable to the author.
-Both were retired (#6188, ADR-0049 enforce-or-remove): a query carrying either is now
+Both were retired: a query carrying either is now
 refused at parse with a prescription. There is no replacement in the query vocabulary —
 read the rows with an ordinary `fields` query and shape them in the caller, or materialise
 the roll-up as a stored field. Run `os migrate meta --from 16` to list the mechanical
@@ -476,7 +475,7 @@ legitimate field-less form and passes. Internal callers reaching
 ```
 
 <Callout type="info">
-`having` is **enforced since #4286** (ADR-0049 enforce-or-remove, resolved to enforce): the
+`having` is **enforced**: the
 engine applies it itself AFTER aggregation, identically on the native-driver path and the
 in-memory fallback, and the REST `findData()` aggregate branch forwards it. Its namespace is
 the **aggregated row's own columns** — aggregation aliases (`order_count`) and groupBy
@@ -490,8 +489,8 @@ come later behind a driver capability flag without changing these semantics.
 ## Joins — removed
 
 <Callout type="warn">
-`query.joins` was **removed in `@objectstack/spec` 17** (#4286, ADR-0049
-enforce-or-remove): no driver's `find()` ever executed a join — the SQL, in-memory, and
+`query.joins` was **removed in `@objectstack/spec` 17**:
+no driver's `find()` ever executed a join — the SQL, in-memory, and
 MongoDB drivers all ignored the array, so it only ever declared a capability that did
 not run. The key is tombstoned: authoring it is a `tsc` error, and a query carrying it
 (even `joins: []`) fails to parse with the upgrade prescription. The
@@ -517,7 +516,7 @@ Use `expand` for related records, one related column included. A dotted `fields`
 ## Full-Text Search
 
 `search` takes the query text; the server resolves which fields to search from object
-metadata (ADR-0061). Pass `searchFields` to narrow that set — it is intersected with what
+metadata. Pass `searchFields` to narrow that set — it is intersected with what
 the object allows, so it can only narrow, never widen. When the object allows nothing —
 no `searchableFields` entry names a stored field, and the default search scans none
 (`internal: true` fields never count) — a non-blank `search` is refused with
@@ -557,9 +556,9 @@ The structured form is equivalent and carries the experimental knobs below — `
 
 <Callout type="warn">
 Only `query` and `fields` are implemented. The engine expands `search` into a driver-agnostic
-`$and`-of-`$or`-of-`$icontains` filter (ADR-0061) — `fuzzy`, `operator`, `boost`, `minScore`,
+`$and`-of-`$or`-of-`$icontains` filter — `fuzzy`, `operator`, `boost`, `minScore`,
 `language`, and `highlight` are accepted by `QuerySchema` but read nowhere in
-`expandSearchToFilter()` / `normalizeSearch()`, so they have no effect; since #4286 their
+`expandSearchToFilter()` / `normalizeSearch()`, so they have no effect; their
 `.describe()` markers say so. Multiple search terms are always AND-ed regardless of
 `operator`.
 </Callout>
@@ -614,8 +613,8 @@ with CJK names are also found by typing their **full pinyin** or **initials**: s
 `zhangwei` or `zw` matches a record named `张伟`, alongside the normal CJK and latin
 matching. This is transparent to queries and clients — the platform maintains a hidden
 `__search` companion column derived from each object's display/name field and ORs it into
-the expanded filter; `fields` semantics, `searchableFields`, and drivers are unchanged
-(ADR-0098). Relevance ranking and typo tolerance remain Tier-2 (native FTS) and are not
+the expanded filter; `fields` semantics, `searchableFields`, and drivers are unchanged.
+Relevance ranking and typo tolerance remain Tier-2 (native FTS) and are not
 part of this.
 
 **Coverage** — every object with a resolvable display/name field gets the companion,
@@ -634,7 +633,7 @@ by `@objectstack/plugin-pinyin-search`) recomputes the column on demand.
 ## Window Functions — removed from the request surface
 
 <Callout type="warn">
-`query.windowFunctions` was **removed in `@objectstack/spec` 17** (#4286):
+`query.windowFunctions` was **removed in `@objectstack/spec` 17**:
 `ObjectQL.find()` / `.aggregate()` and the `POST /api/v1/data/:object/query` route never
 routed it anywhere, so sending it had no effect. The key is tombstoned — a query carrying
 it fails to parse with the upgrade prescription — and the
@@ -664,7 +663,7 @@ tenant-scoped only when the caller supplies it — the example above omits it, s
 across every tenant. That is the driver layer's documented contract (seed scripts and
 cross-org tooling depend on the unscoped path), but it is a decision to make deliberately.
 
-Until #6792 the door ignored `options.tenantId` even when you *did* pass it and returned
+Earlier releases ignored `options.tenantId` even when you *did* pass it and returned
 every tenant's rows regardless. It now routes through the driver's `applyTenantScope`
 chokepoint like every other read.
 </Callout>
@@ -678,7 +677,7 @@ report/dashboard metadata.
 
 ### Distinct Records — removed flag, three live spellings
 
-The top-level `query.distinct` flag was **removed in `@objectstack/spec` 17** (#4286):
+The top-level `query.distinct` flag was **removed in `@objectstack/spec` 17**:
 no driver's `find()` ever applied it, and its only observable effect was mis-wired —
 it silently suppressed the REST list count while still returning duplicate rows (the
 count is truthful again). The key is tombstoned and `QueryBuilder.distinct()` was
