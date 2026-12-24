@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { ObjectSchema, isComposedReadableIds } from '@objectstack/spec/data';
+import { lintSummaryRollups } from '@objectstack/lint';
 import { mapDataError } from '@objectstack/types';
 import { ValidationError } from './validation/record-validator.js';
 
@@ -2624,5 +2625,76 @@ describe('[#44239] deferSummaryRecompute({ readsCurrent }): what reads a roll-up
     });
     expect(answer).not.toBe(1);
     expect(storeFor('inv').get(inv).line_total).toBe(1);
+  });
+});
+
+// [#44748] The registry gives every business object lookups of its own, such as
+// `created_by`, and puts them before the authored fields. A roll-up that names no
+// `relationshipField` follows the child's authored link to the parent, and one of
+// those columns only when the child has no authored link.
+describe('[#44748] a roll-up onto an object the platform\'s own columns point at', () => {
+  const lookup = (reference: string, extra: Record<string, unknown> = {}) => ({ type: 'lookup', reference, ...extra });
+  const system = { context: { isSystem: true } } as any;
+
+  /** The count on `ann` and on `admin` once one `badge` row is stored, and the child column the count is taken over. */
+  async function countOf(parent: string, childFields: Record<string, unknown>, row: Record<string, unknown>, relationshipField?: string) {
+    const engine = new ObjectQL();
+    const { driver, storeFor } = makeDriver();
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: parent,
+      managedBy: 'better-auth',
+      fields: {
+        name: { type: 'text' },
+        badge_count: { type: 'summary', summaryOperations: { object: 'badge', function: 'count', ...(relationshipField ? { relationshipField } : {}) } },
+      },
+    } as any);
+    engine.registry.registerObject({ name: 'badge', fields: childFields } as any);
+    await engine.insert(parent, { id: 'ann', name: 'Ann' }, system);
+    await engine.insert(parent, { id: 'admin', name: 'Admin' }, system);
+    await engine.insert('badge', { created_by: 'admin', ...row }, system);
+    const [descriptor] = (engine as any).getSummaryDescriptors('badge');
+    return { through: descriptor?.fkField, ann: storeFor(parent).get('ann').badge_count, admin: storeFor(parent).get('admin').badge_count };
+  }
+
+  it.each([
+    ['a lookup to Users', 'sys_user', { person: lookup('sys_user') }, { person: 'ann' }, 'person'],
+    ['a master_detail to Users', 'sys_user', { person: { type: 'master_detail', reference: 'sys_user' } }, { person: 'ann' }, 'person'],
+    ['a user field', 'sys_user', { person: { type: 'user' } }, { person: 'ann' }, 'person'],
+    ['an authored owner_id', 'sys_user', { owner_id: lookup('sys_user', { label: 'Rep' }) }, { owner_id: 'ann' }, 'owner_id'],
+    ['a lookup beside a relabelled created_by', 'sys_user', { created_by: lookup('sys_user', { label: 'Author' }), person: lookup('sys_user') }, { person: 'ann' }, 'person'],
+    ['a lookup declared after a user field', 'sys_user', { reviewer: { type: 'user' }, person: lookup('sys_user') }, { reviewer: 'admin', person: 'ann' }, 'person'],
+    ['a user field beside one that holds several people', 'sys_user', { people: { type: 'user', multiple: true }, person: { type: 'user' } }, { people: ['admin'], person: 'ann' }, 'person'],
+    ['the first of two lookups to Users', 'sys_user', { person: lookup('sys_user'), reviewer: lookup('sys_user') }, { person: 'ann', reviewer: 'admin' }, 'person'],
+    ['a user field declared after a lookup that holds several people', 'sys_user', { watchers: lookup('sys_user', { multiple: true }), person: { type: 'user' } }, { watchers: ['admin', 'ann'], person: 'ann' }, 'person'],
+    ['a lookup beside a relabelled organization_id', 'sys_organization', { organization_id: lookup('sys_organization', { label: 'Company' }), client: lookup('sys_organization') }, { organization_id: 'admin', client: 'ann' }, 'client'],
+    ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_business_unit_id: 'admin' }, 'unit'],
+    ['a lookup to organizations', 'sys_organization', { client: lookup('sys_organization') }, { client: 'ann', organization_id: 'admin' }, 'client'],
+  ])('counts through %s, not through the platform\'s column', async (_what, parent, fields, row, through) => {
+    expect(await countOf(parent, fields, row)).toEqual({ through, ann: 1, admin: 0 });
+  });
+
+  it('counts through the platform\'s column when relationshipField names it', async () => {
+    expect(await countOf('sys_user', { person: lookup('sys_user') }, { person: 'ann' }, 'created_by'))
+      .toEqual({ through: 'created_by', ann: 0, admin: 1 });
+  });
+
+  // A label put on an audit column moves it among the authored fields, after the ones the platform adds.
+  it.each([
+    ['nothing of its own', { title: { type: 'text' } }],
+    ['a relabelled created_by', { created_by: lookup('sys_user', { label: 'Author' }) }],
+    ['a lookup that holds several people', { watchers: lookup('sys_user', { multiple: true }) }, { watchers: ['ann', 'admin'] }],
+    ['a relabelled updated_by', { updated_by: lookup('sys_user', { label: 'Editor' }) }],
+    ['both, updated_by first', { updated_by: lookup('sys_user', { label: 'Editor' }), created_by: lookup('sys_user', { label: 'Author' }) }],
+  ])('a child with no authored link, declaring %s, counts through the column the publish check names', async (_what, fields, row: Record<string, unknown> = {}) => {
+    const { through, admin } = await countOf('sys_user', fields, row);
+    expect({ through, admin }).toEqual({ through: 'created_by', admin: 1 });
+    const summary = { type: 'summary', label: 'Badges', summaryOperations: { object: 'badge', function: 'count' } };
+    const [finding, ...rest] = lintSummaryRollups([
+      { name: 'sys_user', label: 'User', fields: { badge_count: summary } }, { name: 'badge', label: 'Badge', fields },
+    ]);
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ severity: 'warning', rule: 'rollup/platform-column-as-parent-reference', fix: expect.stringContaining(`relationshipField: '${through}'`) });
   });
 });

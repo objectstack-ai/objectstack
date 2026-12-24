@@ -113,6 +113,7 @@ const fr = {
       undoPartial_one: "{{count}} ligne n'a pas été annulée. Annuler à nouveau ne réessaie que cette ligne.",
       undoPartial_many: "{{count}} de lignes n'ont pas été annulées. Annuler à nouveau ne réessaie que ces lignes.",
       undoPartial_other: "{{count}} lignes n'ont pas été annulées. Annuler à nouveau ne réessaie que ces lignes.",
+      undoUnrecorded: "L'importation a été annulée autant que possible. Elle a été interrompue pendant l'écriture des lignes {{from}} à {{to}} du fichier : les enregistrements de ces lignes peuvent encore contenir les valeurs importées. Vérifiez-les.",
       jobStatus: {
         pending: "En attente",
         running: "En cours",

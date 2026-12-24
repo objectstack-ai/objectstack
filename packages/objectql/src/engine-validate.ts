@@ -42,7 +42,7 @@
  * exist.
  */
 
-import { withContextTimezone } from './context-timezone.js';
+import { withOperationTimezone } from './context-timezone.js';
 import { RAW_FILE_VALUES_CONTEXT_KEY } from '@objectstack/spec/data';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -172,14 +172,13 @@ export async function validate(
 ): Promise<ValidateDataResponse> {
   object = this.resolveObjectName(object);
   // [ADR-0053 D-D1 item 16] A context built without a zone is completed here as
-  // the write's middleware chain completes it, a system operation excepted. No
-  // chain runs in a preview, and all below reads `options.context`: a default's
-  // or a rule's `today()` names the day the write names.
-  const isSystem = options?.context?.isSystem;
-  if (options?.context && !isSystem) {
-    options = { ...options, context: await withContextTimezone(this.facade, options.context) };
-  }
+  // the write's middleware chain completes it, a system operation where its
+  // object names a day. No chain runs in a preview, and all below reads
+  // `options.context`: a default's or a rule's `today()` names the day the write names.
   const mode = options?.mode ?? 'insert';
+  if (options?.context) {
+    options = { ...options, context: await withOperationTimezone(this.facade, { object, operation: mode, context: options.context }) };
+  }
   const schemaForValidation = this._registry.getObject(object);
 
   // [#4633] `insert()` resolves `defaultValue`s and seeds owned roll-up
@@ -329,7 +328,7 @@ export async function validate(
   const collectTaken = (i: number, before: Record<string, unknown>, after: Record<string, unknown>): void => {
     recordTaken(i, Object.keys(before).filter((k) => !(k in after)));
   };
-  if (!isSystem) {
+  if (!options?.context?.isSystem) {
     const preserveAudit = options?.context?.preserveAudit === true;
     if (mode === 'insert') {
       for (let i = 0; i < rows.length; i++) {

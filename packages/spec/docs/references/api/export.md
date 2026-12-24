@@ -180,9 +180,10 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
-| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back (undo log captured, terminal state, not yet reverted) |
-| **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows. |
-| **error** | `string` | optional | Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, one sentence pointing at the job's `results`, which carry each row's reason |
+| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
+| **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
+| **error** | `string` | optional | Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, one sentence pointing at the job's `results`, which carry each row's reason, or, when the job was interrupted, how far it got |
+| **code** | `string` | optional | Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: `IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job that failed for another reason, or did not fail |
 | **startedAt** | `string` | optional | Processing start timestamp (ISO 8601) |
 | **completedAt** | `string` | optional | Completion timestamp (ISO 8601) |
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
@@ -208,9 +209,10 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
-| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back (undo log captured, terminal state, not yet reverted) |
-| **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows. |
-| **error** | `string` | optional | Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, one sentence pointing at the job's `results`, which carry each row's reason |
+| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
+| **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
+| **error** | `string` | optional | Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, one sentence pointing at the job's `results`, which carry each row's reason, or, when the job was interrupted, how far it got |
+| **code** | `string` | optional | Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: `IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job that failed for another reason, or did not fail |
 | **startedAt** | `string` | optional | Processing start timestamp (ISO 8601) |
 | **completedAt** | `string` | optional | Completion timestamp (ISO 8601) |
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
@@ -266,7 +268,7 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
 | **completedAt** | `string` | optional | Completion timestamp (ISO 8601) |
 | **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back |
-| **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows. |
+| **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
 
 
 ---
@@ -551,7 +553,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
 | **completedAt** | `string` | optional | Completion timestamp (ISO 8601) |
 | **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back |
-| **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows. |
+| **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
 
 
 ---
@@ -562,13 +564,14 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **success** | `boolean` | ✅ | Whether every row was reverted. False when any row is listed in `failures`: the undo did not complete, and the job is not stamped reverted. |
+| **success** | `boolean` | ✅ | Whether every row was reverted. False when any row is listed in `failures` or `unrecorded` is set: the undo did not complete, or cannot tell, and the job is not stamped reverted. |
 | **jobId** | `string` | ✅ | Import job id |
 | **object** | `string` | ✅ | Target object name |
 | **deleted** | `integer` | ✅ | Created records deleted |
 | **restored** | `integer` | ✅ | Updated records restored to pre-import values |
 | **failed** | `integer` | ✅ | Rows the undo did not revert: one per entry in `failures` |
 | **failures** | `{ id: string; action: Enum<'delete' \| 'restore'>; code: string; error: string }[]` | ✅ | One entry per row the undo did not revert, in the order the undo tried them (deletes first). For every caller but the system principal the reversal writes run under the object's hooks, record-change triggers and `state_machine` rule, so a row one of them refuses is listed here, as is a write that failed for any other reason. The job keeps these rows, each with its entry, in its undo log and stays undoable: undoing it again retries only them. Empty when every row was reverted. |
+| **unrecorded** | `{ fromRow: integer; toRow: integer }` | optional | Set when the worker of the job went away (`IMPORT_JOB_INTERRUPTED`, or a cancelled job) while it was changing existing records, or creating records under ids of its own file: the rows that were being written then. What they wrote may be missing from the undo log, so records they name may still hold the imported values, and some of these rows may have been reverted or never reached. Undoing again does not reach them. |
 
 ### Nested Shape: `UndoImportJobResponse.failures[number]`
 
@@ -578,6 +581,13 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **action** | `Enum<'delete' \| 'restore'>` | ✅ | The reversal that did not happen: `delete` for a record the import created, `restore` for one it updated |
 | **code** | `string` | ✅ | Error code the write was refused or failed with, as the single-record write door answers it |
 | **error** | `string` | ✅ | Human-readable message: a refusing hook or validation rule's own sentence, or the door's withheld-fault sentence |
+
+### Nested Shape: `UndoImportJobResponse.unrecorded`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **fromRow** | `integer` | ✅ | First of these rows, counted from 1 |
+| **toRow** | `integer` | ✅ | Last of these rows |
 
 
 ---

@@ -107,6 +107,7 @@ const ko = {
       undoPartial: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
       undoPartial_one: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
       undoPartial_other: "{{count}}개 행을 되돌리지 못했습니다. 다시 되돌리면 이 행만 다시 시도합니다.",
+      undoUnrecorded: "가져오기를 가능한 범위에서 되돌렸습니다. 파일의 {{from}}~{{to}}행을 쓰는 중에 가져오기가 중단되어, 이 행의 레코드에는 가져온 값이 남아 있을 수 있습니다. 확인해 주세요.",
       jobStatus: {
         pending: "대기 중",
         running: "실행 중",

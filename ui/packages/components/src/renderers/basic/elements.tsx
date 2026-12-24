@@ -44,6 +44,7 @@ import {
   useAdapter,
   useAction,
   useActionTextLocalizer,
+  useRecordActionHold,
   useDataInvalidation,
   useElementDataSource,
   useFilterScope,
@@ -66,6 +67,7 @@ import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
 import { hostElementProps, usePressHandlers } from './as-trigger';
+import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from '../action/disabled-reason';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useAddressedPageAction } from './page-action-address';
 
@@ -494,29 +496,36 @@ function ElementButtonRenderer({ schema, ...hostProps }: { schema: any; [key: st
     () => runPayload(addressPayload && { ...addressPayload }),
     [runPayload, addressPayload],
   );
-  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled, runAddressed);
+  // On a record page the button's action waits while the page holds unsaved
+  // changes or a save is under way (objectstack#44855).
+  const held = useDisabledReason(false, undefined, useRecordActionHold()(declaredAction));
+  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled && !held, runAddressed);
 
   // This button may be the trigger of a menu, popover, tooltip or hover card:
   // what that block puts on its trigger goes on the element drawn here.
   const { onClick: hostClick, ...elementProps } = hostElementProps(hostProps);
-  const pressHandlers = usePressHandlers(declaredAction && !props.disabled ? handleClick : undefined, hostClick);
+  const pressHandlers = usePressHandlers(declaredAction && !props.disabled && !held ? handleClick : undefined, hostClick);
+  // The button's own `aria` stands over what a host put on its trigger.
+  const ariaProps: Record<string, unknown> = { ...elementProps, ...resolveInlineAriaProps(props.aria, locale) };
 
-  return (
+  const button = (
     <Button
       {...elementProps}
       type="button"
       variant={variant}
       size={size}
-      disabled={props.disabled || running}
+      disabled={props.disabled || held !== undefined || running}
       className={cn(schema?.className)}
       {...pressHandlers}
       {...resolveInlineAriaProps(props.aria, locale)}
+      aria-describedby={describedByWithReason(ariaProps['aria-describedby'], held)}
     >
       {iconPosition === 'left' && icon}
       {label}
       {iconPosition === 'right' && icon}
     </Button>
   );
+  return <DisabledReasonTrigger reason={held}>{button}</DisabledReasonTrigger>;
 }
 
 ComponentRegistry.register('button', ElementButtonRenderer, {

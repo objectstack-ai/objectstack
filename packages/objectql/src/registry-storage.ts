@@ -32,7 +32,7 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
-import { parseFQN } from './registry-top-level.js';
+import { parseFQN, withReadableSlotKeys } from './registry-top-level.js';
 import type { ObjectContributor } from './registry-top-level.js';
 import type { SchemaRegistry } from './registry.js';
 
@@ -60,7 +60,7 @@ export class StorageFacet {
   /** The body of `SchemaRegistry#log`; the method's docblock there is its contract. */
   static log(this: Pick<StorageHost, '_logLevel'>, msg: string): void {
     if (this._logLevel === 'silent' || this._logLevel === 'error' || this._logLevel === 'warn') return;
-    console.log(msg);
+    console.log(withReadableSlotKeys(msg));
   }
 
   /**
