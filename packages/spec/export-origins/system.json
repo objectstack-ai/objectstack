@@ -865,6 +865,7 @@
     "isPullOnlyJob": "src/system/job.zod.ts#isPullOnlyJob (function)",
     "itemOwnerPackageId": "src/system/item-translate-options.ts#itemOwnerPackageId (function)",
     "itemTranslateOptions": "src/system/item-translate-options.ts#itemTranslateOptions (function)",
+    "jobForm": "src/system/job.metadata-form.ts#jobForm (const)",
     "minioStorageExample": "src/system/object-storage.zod.ts#minioStorageExample (const)",
     "normalizeSupportedLocales": "src/system/i18n-resolver.ts#normalizeSupportedLocales (function)",
     "objectFieldLabelKey": "src/system/i18n-resolver.ts#objectFieldLabelKey (function)",

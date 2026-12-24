@@ -73,6 +73,7 @@ import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOptio
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
 import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
 import type { SchemaIssueDetail } from './i18n.js';
+import { expressionSource, writeExpressionSource } from './inspectors/expression-envelope.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
 import { describeIssuePath, issuePathHead, issuePathRest, splitRowIssues, useIssuePrefixRegister } from './issuePath.js';
 
@@ -537,6 +538,53 @@ function repeaterRowSchema(items: JsonSchema | undefined, row: unknown): JsonSch
   } as JsonSchema;
 }
 
+/**
+ * The schema a `composite` row's sub-rows are read from (objectstack#44830).
+ *
+ * A composite over a union (a job's `schedule`, a connector's `auth`) declares
+ * no `properties` of its own, so each sub-row the form lists had no schema, and
+ * a text or number box fell to the JSON editor. The value picks its member: the
+ * members whose pinned keys (`type`, then `grant` or `scheme`) agree with it,
+ * scored as {@link resolveUnionBranch} scores them.
+ *
+ *  - A key the members pin to different values is drawn as a choice of all of
+ *    them, whether or not one value names one member (two `oauth2` members
+ *    differ in `grant`).
+ *  - A key only another member declares keeps that member's schema, so a value
+ *    left over from the previous choice is still shown in its own control.
+ *
+ * Any other schema is returned as it is.
+ */
+function compositeSchema(schema: JsonSchema, value: Record<string, unknown>): JsonSchema {
+  const members = schema.properties === undefined ? unionMembers(schema) : undefined;
+  if (!members) return schema;
+  const propsOf = (m: JsonSchema) => (m.properties ?? {}) as Record<string, JsonSchema>;
+  const agreeing = members.filter((m) =>
+    Object.entries(propsOf(m)).every(([key, node]) => {
+      const pin = pinnedValue(node);
+      return !pin || value[key] === undefined || pin.value === value[key];
+    }),
+  );
+  const resolved = resolveUnionBranch(
+    { ...schema, anyOf: undefined, oneOf: agreeing.length > 0 ? agreeing : members } as JsonSchema,
+    value,
+  ) as JsonSchema;
+  const properties: Record<string, JsonSchema> = {};
+  for (const m of members) {
+    for (const [key, node] of Object.entries(propsOf(m))) properties[key] ??= node;
+  }
+  Object.assign(properties, propsOf(resolved));
+  for (const [key, node] of Object.entries(properties)) {
+    const declaring = members.filter((m) => key in propsOf(m));
+    const pins = declaring.map((m) => pinnedValue(propsOf(m)[key]));
+    const values = [...new Set(pins.map((pin) => pin?.value))];
+    if (values.length < 2 || pins.some((pin) => !pin)) continue;
+    const { const: _const, ...rest } = node;
+    properties[key] = { ...rest, enum: values } as JsonSchema;
+  }
+  return { ...resolved, properties } as JsonSchema;
+}
+
 /** Whether any property of a row schema holds an array, in any union arm. */
 function hasListColumn(rowSchema: JsonSchema): boolean {
   return Object.values((rowSchema.properties ?? {}) as Record<string, JsonSchema>).some((column) =>
@@ -927,7 +975,7 @@ export type FieldFace =
    * its text box then writes a number literal as that number, and any other
    * text as the string it is.
    */
-  | { kind: 'scalar'; effective: JsonSchema; numberLiteral?: 'number' | 'integer' };
+  | { kind: 'scalar'; effective: JsonSchema; numberLiteral?: 'number' | 'integer'; expressionText?: boolean };
 
 /**
  * The numeric member of a TEXT-OR-NUMBER key, or `undefined` when the schema is
@@ -966,6 +1014,21 @@ function textOrNumberValue(text: string, numeric: 'number' | 'integer'): string 
   const n = Number(text);
   if (Number.isFinite(n) && String(n) === text && (numeric === 'number' || Number.isInteger(n))) return n;
   return text;
+}
+
+/**
+ * True for a slot that takes an expression as text and stores it as the
+ * `{ dialect, source }` envelope (a job's cron expression). A form row that
+ * declares a text box over one edits the envelope's `source`.
+ */
+function isExpressionTextSlot(fieldSpec: FormFieldSpec | undefined, schema: JsonSchema | undefined): boolean {
+  if (!schema || inferWidget(fieldSpec, undefined) !== 'text' || !admitsString(schema)) return false;
+  return Boolean(
+    unionMembers(schema)?.some((arm) => {
+      const props = arm.properties as Record<string, unknown> | undefined;
+      return Boolean(props && 'dialect' in props && 'source' in props);
+    }),
+  );
 }
 
 /**
@@ -1017,6 +1080,11 @@ export function resolveFieldFace({
       kind: 'record',
       itemSchema: (schema?.additionalProperties as JsonSchema | undefined) ?? {},
     };
+  }
+
+  if (isExpressionTextSlot(fieldSpec, schema)) {
+    const { anyOf: _anyOf, oneOf: _oneOf, ...rest } = schema as JsonSchema;
+    return { kind: 'scalar', effective: { ...rest, type: 'string' }, expressionText: true };
   }
 
   const effective = resolveUnionBranch(schema, value) ?? schema ?? {};
@@ -2986,9 +3054,18 @@ function FieldControl({
     // A text-or-number key shows a stored number as its digits, and writes a
     // number literal back as a number (objectstack#41949).
     const numberLiteral = face.numberLiteral;
-    const text = numberLiteral && typeof value === 'number' ? String(value) : ((value as string | undefined) ?? '');
+    // An expression slot shows its envelope's `source`, and an edit keeps the
+    // envelope's `dialect` and `meta` (the pair `CodeWidget` reads and writes by).
+    const expressionText = face.expressionText;
+    const text = expressionText
+      ? expressionSource(value)
+      : numberLiteral && typeof value === 'number' ? String(value) : ((value as string | undefined) ?? '');
     const writeText = (next: string) =>
-      onChange(numberLiteral ? textOrNumberValue(next, numberLiteral) : next || undefined);
+      onChange(
+        expressionText
+          ? writeExpressionSource(value, next)
+          : numberLiteral ? textOrNumberValue(next, numberLiteral) : next || undefined,
+      );
     // The form row's declared `placeholder` (the spec's `FormField.placeholder`,
     // served localized) greys in behind an empty box. It is never a value:
     // nothing is written until the author types (objectstack#41697).
@@ -3228,6 +3305,7 @@ function CompositeField({
     ? (value as Record<string, unknown>)
     : {};
   const specs = fields.map(normaliseField);
+  const valueSchema = compositeSchema(schema, obj);
 
   // A sub-row's `visibleWhen` reads THIS composite's value as `data`, as a
   // repeater row's reads its row (objectstack#41535: an agent's older
@@ -3235,7 +3313,7 @@ function CompositeField({
   // is the top level's ({@link rowGate}): a row holding a value is never
   // hidden.
   const rows = specs.map((spec) => {
-    const subSchema = pickSubSchema(schema, 'composite', spec.field);
+    const subSchema = pickSubSchema(valueSchema, 'composite', spec.field);
     const gate = rowGate(readVisibility(spec), obj, hostScope, obj[spec.field], subSchema);
     if (gate === 'hidden') return null;
     return (
@@ -3252,7 +3330,7 @@ function CompositeField({
         widgetContext={widgetContext}
         formData={obj}
         inactiveRetained={gate === 'retained'}
-        onChange={(v) => onChange(compositeWith(obj, spec.field, v, schema))}
+        onChange={(v) => onChange(compositeWith(obj, spec.field, v, valueSchema))}
       />
     );
   });

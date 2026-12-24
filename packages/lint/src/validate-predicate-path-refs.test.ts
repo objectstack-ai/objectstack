@@ -754,7 +754,11 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 95 today, an ADDITION of ONE: #41535 shows the agent form's older
     // single `writeBack.field` row only while it holds a value
     // (`data.field != null`), beside the new `writeBack.fields` rows.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(95);
+    // It is 99 today, an ADDITION of FOUR: #44830 declares the job form, whose
+    // schedule rows are each shown for their own kind (`data.type == 'cron'`
+    // twice, `'interval'` and `'once'`). They reach the literal-comparison
+    // census below.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(99);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -898,7 +902,8 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 71 today: #41414 (19.1) removed the field form's `inlineTitle` row,
     // gated on `data.type == 'master_detail'` (the `relatedListTitle` row's
     // `in` gate was never counted here).
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(71);
+    // It is 75 today: the job form's four schedule rows (#44830).
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(75);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);
