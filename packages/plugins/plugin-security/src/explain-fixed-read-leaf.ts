@@ -10,10 +10,11 @@
  * process and publishes it as the sharing layer's `rowFilter`. A leaf is a
  * set the database holds ("the records of X shared with this user", or with one
  * of these business units), so the pass asks it ONE question per explanation:
- * which of the record ids it judges does the leaf's fixed inner read hold? That is one indexed read
- * under the leaf's own fixed predicate (`fixedInnerReadOf`), keyed by those
- * ids, the read `checkEdit` makes for one (`{@link FixedReadLeafRecordResolver}`,
- * wired by the plugin). ⛔ No predicate restated by hand.
+ * which of the record ids it judges does the leaf's fixed inner read hold? That
+ * is one indexed read under the leaf's own fixed predicate (`fixedInnerReadOf`),
+ * keyed by those ids, the read `checkEdit` makes for one
+ * (`{@link FixedReadLeafRecordResolver}`, wired by the plugin). ⛔ No predicate
+ * restated by hand.
  *
  * Each leaf is then replaced, in a copy of the filter, by what it holds of the
  * judged record: `[recordId]` when a grant admits it, and nothing otherwise.
