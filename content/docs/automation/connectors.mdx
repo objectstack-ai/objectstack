@@ -721,12 +721,13 @@ a rotating refresh token is never spent twice.
 
   **In the Console**, **Setup → Integrations & Developer → Connector Connections** drives
   these calls; the entry is shown to holders of `manage_connector_connections`.
-  It lists each `authorization_code` instance with the organization's status,
-  the reason the server recorded and, for a `degraded` instance, the server's
-  reason beside the connection that caused it. **Connect** and **Reconnect**
-  open the vendor's sign-in in its own window, detached from the page, and the
-  page shows the new status once the callback has stored it; **Disconnect**
-  revokes after a confirmation.
+  It lists each `authorization_code` instance with the organization's status.
+  A connection to reconnect, a credential to check and a `degraded` instance
+  each say what to do in the reader's language, with the server's own reason
+  behind **Details**; an instance that only waits for its first connection
+  shows no reason. **Connect** and **Reconnect** open the vendor's sign-in in
+  its own window, detached from the page, and the page shows the new status
+  once the callback has stored it; **Disconnect** revokes after a confirmation.
 
   `GET …/:name/connection` answers the organization's status
   (`not_connected`, `connected`, `reconnect_required`), never a token, and,
