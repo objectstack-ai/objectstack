@@ -2,7 +2,7 @@
 
 /**
  * [ADR-0015 §10] The gate-local `external-object-organization-scope-undeclared`
- * rule, on the pure gate: under a walled posture in force, an external object
+ * rule, on the pure gate: under a walled posture, an external object
  * that states no organization scope is refused at the publish, and each
  * negation of that sentence is a legitimate write. The doors themselves (save,
  * publish, restore, import, and the restart after them) are pinned on a booted
@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { externalOrganizationScopeIsUndeclared } from '@objectstack/core';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { evaluateRuntimeAuthoringGate } from './runtime-authoring-gate.js';
-import { EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED as RULE } from './external-object-scope-gaps.js';
+import { bootTenancyPostureOf, EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED as RULE } from './external-object-scope-gaps.js';
 
 const external = (extra: Record<string, unknown> = {}) => ({
     name: 'erp_customer',
@@ -27,14 +27,14 @@ const external = (extra: Record<string, unknown> = {}) => ({
 
 const judge = (body: unknown, extra: Partial<Parameters<typeof evaluateRuntimeAuthoringGate>[0]> = {}) =>
     evaluateRuntimeAuthoringGate({
-        type: 'object', name: 'erp_customer', state: 'active', body, tenancyPostureInForce: 'isolated', ...extra,
+        type: 'object', name: 'erp_customer', state: 'active', body, bootTenancyPosture: 'isolated', ...extra,
     });
 
 type Refusal = Error & { code: string; status: number; issues: Array<Record<string, unknown>>; rulesRun: string[] };
 
 describe('an external object that states no organization scope, under a walled posture', () => {
     it.each<TenancyPosture>(['isolated', 'group'])('is refused under %s, located, with the three declarations', (posture) => {
-        const error = judge(external(), { tenancyPostureInForce: posture }).error as Refusal;
+        const error = judge(external(), { bootTenancyPosture: posture }).error as Refusal;
         expect(error).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
         expect(error.issues).toHaveLength(1);
         expect(error.issues[0]).toMatchObject({ severity: 'error', rule: RULE, where: 'object "erp_customer"', path: 'tenancy' });
@@ -72,10 +72,12 @@ describe('every other write is judged as before', () => {
     });
 
     it.each<[string, TenancyPosture | undefined]>([
-        ['the `single` posture in force', 'single'],
-        ['no tenancy service', undefined],
-    ])('%s owes no declaration, whatever posture was requested', (_label, posture) => {
-        expect(judge(external(), { tenancyPostureInForce: posture, orgWallEnforced: true }).error).toBeNull();
+        ['the `single` posture', 'single'],
+        ['a host with no service registry', undefined],
+    ])('%s owes no declaration, whatever the other posture inputs say', (_label, posture) => {
+        expect(judge(external(), {
+            bootTenancyPosture: posture, orgWallEnforced: true, tenancyPostureInForce: 'isolated',
+        }).error).toBeNull();
     });
 
     it('a draft is let through: publishing it is what is refused', () => {
@@ -87,5 +89,34 @@ describe('every other write is judged as before', () => {
         expect(judge(external(), {
             pending: { objectExtensions: [{ extend: 'erp_customer', fields: organizationId }] },
         }).error).toBeNull();
+    });
+});
+
+describe('the posture is read off the services as the boot reads it', () => {
+    const services = (entries: Record<string, unknown>) => new Map(Object.entries(entries));
+
+    it.each<[string, Record<string, unknown>, TenancyPosture]>([
+        ['the posture the `tenancy` service names', { tenancy: { posture: 'group' } }, 'group'],
+        ['a named posture over `isolationActive`', { tenancy: { posture: 'single', isolationActive: true } }, 'single'],
+        ['a `tenancy` service that names none, isolation active', { tenancy: { isolationActive: true } }, 'isolated'],
+        ['a `tenancy` service that names none, isolation not active', { tenancy: {}, 'org-scoping': {} }, 'single'],
+        ['no `tenancy` service, `org-scoping` registered', { 'org-scoping': {} }, 'isolated'],
+        ['neither service', {}, 'single'],
+    ])('%s', (_label, entries, posture) => {
+        expect(bootTenancyPostureOf(services(entries))).toBe(posture);
+    });
+
+    it('a `tenancy` service that cannot be read counts as absent, as at the boot', () => {
+        const unreadable = {
+            get: (name: string) => {
+                if (name === 'tenancy') throw new Error('not ready');
+                return {};
+            },
+        };
+        expect(bootTenancyPostureOf(unreadable)).toBe('isolated');
+    });
+
+    it('no service registry answers nothing', () => {
+        expect(bootTenancyPostureOf(undefined)).toBeUndefined();
     });
 });

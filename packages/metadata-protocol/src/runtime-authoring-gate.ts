@@ -1500,19 +1500,24 @@ export function evaluateRuntimeAuthoringGate(args: {
      * [#21476] The tenancy posture IN FORCE — what the `tenancy` service reports
      * (`anonymousFormIntakePosture`), the value the anonymous form doors and the
      * engine read. Absent ⇒ no tenancy service, so no wall to judge against.
-     * [ADR-0015 §10] It also arms the refusal of an external object that states
-     * no organization scope ({@link findExternalObjectScopeGaps}), because the
-     * boot refusal that rule answers for reads the same service.
      *
      * ⛔ Deliberately NOT {@link orgWallEnforced}, and the two are not to be
      * merged. That input is the REQUESTED posture (#6155 Q3=A names
      * `postureEnforcesWall(resolveTenancyPosture())` verbatim), read fail-closed,
-     * and it arms the #6285 refusal. This one feeds the two rules that must
-     * agree with a reader of the posture in force (the form doors, the boot): on
-     * a degraded walled deployment the two differ, and each is the input its
-     * rule names.
+     * and it arms a refusal. This one feeds an advisory that must agree with
+     * what the doors do, and the doors read the posture in force: on a degraded
+     * walled deployment the two differ, and each is the input its rule names.
      */
     tenancyPostureInForce?: TenancyPosture;
+    /**
+     * [ADR-0015 §10] The tenancy posture the boot refuses an undeclared external
+     * object by, read off the services as the boot reads it
+     * (`bootTenancyPostureOf`). A fact only the host holds, of the #6285
+     * kind. It arms {@link findExternalObjectScopeGaps}, which must agree with
+     * the boot and not with the form doors {@link tenancyPostureInForce} speaks
+     * for. Absent (a host without a service registry), nothing is judged.
+     */
+    bootTenancyPosture?: TenancyPosture;
     /**
      * [#20158] The host engine's judge-only filter admission
      * (`IObjectQLEngine.judgeFilter`, #19995 ruling C), BOUND to that engine.
@@ -1895,9 +1900,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         type: args.type,
         name: args.name,
         body: judgedBody,
-        ...(args.tenancyPostureInForce !== undefined
-            ? { tenancyPostureInForce: args.tenancyPostureInForce }
-            : {}),
+        ...(args.bootTenancyPosture !== undefined ? { bootTenancyPosture: args.bootTenancyPosture } : {}),
     });
     const localIssues = [
         ...flowCycleGaps,
@@ -1971,7 +1974,7 @@ export function evaluateRuntimeAuthoringGate(args: {
             : []),
         ...(pageSourceFindings !== null ? [HTML_PAGE_SOURCE_COMPILE, PAGE_REQUIRES_DISAGREES_WITH_SOURCE] : []),
         ...(args.type === 'object' && args.packagedRuleCopyRefusal !== undefined ? [VALIDATION_RULE_COPY_CHANGED] : []),
-        ...(judgesExternalObjectScope(args.type, args.tenancyPostureInForce)
+        ...(judgesExternalObjectScope(args.type, args.bootTenancyPosture)
             ? [EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED]
             : []),
     ];
