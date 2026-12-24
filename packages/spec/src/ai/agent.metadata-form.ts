@@ -18,8 +18,9 @@ export const agentForm = defineMetadataForm({
       description: 'How users see and reference this agent.',
       columns: 2,
       fields: [
-        { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },
+        // The display name first: Studio's create form derives the identifier from it.
         { field: 'label', required: true, colSpan: 1, helpText: 'Display name (e.g., "Sales Assistant")' },
+        { field: 'name', required: true, colSpan: 1, helpText: 'Unique identifier (snake_case)' },
         // `required: false`: the key carries a default (`AGENT_DEFAULT_ROLE`),
         // so the served JSON Schema lists it as required, and the row would
         // draw a required star beside help text that says it is optional.
@@ -115,7 +116,31 @@ export const agentForm = defineMetadataForm({
       label: 'Background trigger',
       description: 'Run the agent by itself when a record of its write-back object is created or updated.',
       fields: [
-        { field: 'trigger', type: 'composite', helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner." },
+        // The rows are declared, not left to the composite's schema walk: an
+        // undeclared row reads its raw key and its zod describe text, which no
+        // translation catalog names. The options are AGENT_TRIGGER_EVENTS.
+        {
+          field: 'trigger',
+          type: 'composite',
+          helpText: 'When the agent runs in the background. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner.',
+          fields: [
+            {
+              field: 'on',
+              label: 'Run when',
+              options: [
+                { value: 'create', label: 'A record is created' },
+                { value: 'update', label: 'A record is updated' },
+                { value: 'write', label: 'A record is created or updated' },
+              ],
+              helpText: 'The change to a record of the write-back object that starts a run.',
+            },
+            {
+              field: 'condition',
+              label: 'Condition',
+              helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change.",
+            },
+          ],
+        },
       ],
     },
     {

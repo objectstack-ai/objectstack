@@ -615,8 +615,7 @@ serving 500s. Before setting `replicas > 1`, read the multi-node note below.
 <Callout type="info">
 A replica **does** recover on its own once the database returns — client
 libraries re-establish connections without help (the MongoDB driver's topology
-monitor; knex/pg opening a fresh connection per acquire, verified in
-[#3759](https://github.com/objectstack-ai/objectstack/issues/3759)). So a
+monitor; knex/pg opening a fresh connection per acquire). So a
 transient outage — a failover, a maintenance window — needs no restart: the
 readiness probe drains the replica while the database is away and re-admits it
 afterwards. Restart only when the process is genuinely stuck, and note that a

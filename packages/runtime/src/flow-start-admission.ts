@@ -515,7 +515,10 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  *    answers the screen ahead of its pause. Marked
  *    {@link FlowDeclaredRecordRead.screenField}, because it holds only for a
  *    key the door states its caller answered with. An object form draws no
- *    `fields`, so it declares none;
+ *    `fields`, so it declares none. Like the input's own `objectName`, it
+ *    holds even where a `loop` or `map` later binds the name: what can answer
+ *    the screen is the value the caller started the flow with, so it is read
+ *    as every other screen answer is;
  *  - a `subflow` node with a literal `flowName` that hands the input on to a
  *    callee input, or a `map` node that hands it on as it is or per item (a
  *    callee input taking the iterator variable of a `collection` that is the
@@ -527,8 +530,10 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  * name ({@link handedOnVariable}). A read computed from the input, or from a
  * value the flow derived, declares nothing here: the definition does not say
  * which object such a value addresses, so it is not judged. Nor is a name a
- * `loop` or `map` node binds as its item or index variable: that binding
- * replaces the start's value in the run's variables.
+ * `loop` or `map` node binds as its item or index variable, in every place but
+ * the two above that read the caller's own value (the declaration and a
+ * screen's `lookup` field): that binding replaces the start's value in the
+ * run's variables.
  *
  * Read through the automation service's own `getFlow`, the probe
  * {@link flowStartRefusal} reads; a service that cannot be asked, or a flow it
@@ -603,10 +608,15 @@ async function declaredReadsOf(
             add(variable.name, { object: variable.objectName, many: false });
         }
     }
+    // Every declared input, before any is withdrawn below: a screen's `lookup`
+    // field of an input's name can be answered by the caller's own value, so a
+    // later binding of that name does not withdraw this read (ruling 8018850428).
+    const declaredInputs: ReadonlySet<string> = new Set(inputs);
     const graphs = collectFlowGraphs(flow);
     // A `loop` or `map` node binds its item (and index) variable over the run's
     // own variables, so once it runs that name no longer holds the start's
-    // value: such a name is not read as a start input anywhere in the flow.
+    // value: such a name is not read as a start input in the flow, except by a
+    // screen's `lookup` field, which reads `declaredInputs`.
     for (const graph of graphs) {
         for (const node of graph.nodes) {
             const type = String(node.type);
@@ -618,7 +628,7 @@ async function declaredReadsOf(
             if (index !== undefined) inputs.delete(index);
         }
     }
-    if (inputs.size === 0) return reads;
+    if (declaredInputs.size === 0) return reads;
     const inputOf = (slot: unknown): string | undefined => {
         const name = handedOnVariable(slot);
         return name !== undefined && inputs.has(name) ? name : undefined;
@@ -651,7 +661,7 @@ async function declaredReadsOf(
                         if (field?.type !== 'lookup') continue;
                         const name = literalString(field, 'name');
                         const reference = literalString(field, 'reference');
-                        if (name !== undefined && reference !== undefined && inputs.has(name)) add(name, { object: reference, many: false, screenField: true });
+                        if (name !== undefined && reference !== undefined && declaredInputs.has(name)) add(name, { object: reference, many: false, screenField: true });
                     }
                 } else if (type === 'subflow' || type === 'map') {
                     const calleeName = literalString(config, 'flowName');
