@@ -2375,15 +2375,15 @@ function git(args, cwd) {
 }
 
 /**
- * What one `scan()` has already read of its repository: every path at a rev and the
- * blobs fetched so far. Null outside a scan, where every read asks git afresh.
+ * What one `scan()` or `assertInputs()` has already read of its repository: every path
+ * at a rev and the blobs fetched so far. Null outside them: every read asks git afresh.
  *
  * Most of a scan's git children used to ask for the same tree again, or for a path that
  * tree does not hold. `--self-test` scans one fixture repository per case, so that cost
  * was paid hundreds of times and could outlast the merge queue's limit for one self-test.
  *
- * Scoped to ONE synchronous scan on purpose: `HEAD` names another commit after a
- * fixture commits again, and a scope that ends with the scan cannot carry an answer
+ * Scoped to ONE synchronous call on purpose: `HEAD` names another commit after a
+ * fixture commits again, and a scope that ends with the call cannot carry an answer
  * from one tree, or one fixture, into the next.
  */
 let revReads = null;
@@ -2394,7 +2394,7 @@ function withRevReads(cwd, fn) {
   try { return fn(); } finally { revReads = outer; }
 }
 
-/** The running scan's reads, or null when none is running over `cwd`. */
+/** The running call's reads, or null when none is running over `cwd`. */
 const readsFor = (cwd) => (revReads?.cwd === cwd ? revReads : null);
 
 /**
@@ -2414,7 +2414,7 @@ function pathsAt(rev, cwd, under = null) {
 }
 
 /**
- * Does the running scan's listing already prove that `path` is not at `rev`? Only for a
+ * Does the running call's listing already prove that `path` is not at `rev`? Only for a
  * plainly spelled path that names neither a file nor a directory there: `ls-tree`
  * quotes any other spelling and git resolves a leading `./`, so those still ask git.
  */
@@ -2422,6 +2422,10 @@ function provenAbsent(rev, path, cwd) {
   if (!readsFor(cwd) || !/^(?!\.\.?\/)[\w@.-]+(?:\/[\w@.-]+)*$/.test(path)) return false;
   try { return !pathsAt(rev, cwd).some((p) => p === path || p.startsWith(`${path}/`)); } catch { return false; }
 }
+
+/** Is there a file at `path` at a rev? The listing answers for a scan; else git is asked. */
+const existsAt = (rev, path, cwd) =>
+  (readsFor(cwd) && pathsAt(rev, cwd).includes(path)) || showOrNull(rev, path, cwd) !== null;
 
 /** File contents at a rev, or `null` when the path does not exist there. */
 function showOrNull(rev, path, cwd) {
@@ -2765,6 +2769,10 @@ export function backfillReasonFaults(why, major) {
  * @returns {string[]} problems
  */
 export function assertInputs({ cwd, head, witness = generatedWitness }) {
+  return withRevReads(cwd, () => assertInputsOnce({ cwd, head, witness }));
+}
+
+function assertInputsOnce({ cwd, head, witness }) {
   const problems = [];
 
   // (1) the subject matter's DIRECTORY is readable at all. Its POPULATION is
@@ -5533,7 +5541,7 @@ export function sourceEntryAt(rev, cwd, pkgName, pkgs, kit, subpath = '.', noEnt
   const dir = info.file.slice(0, -'package.json'.length);
   if (subpath !== '.') return subpathSourceEntry(rev, cwd, pkgName, manifest, dir, subpath, kit);
   const declared = kit.resolveTypesEntry(manifest, '.').entry?.replace(/^\.\//, '') ?? null;
-  const present = SOURCE_ENTRY_NAMES.map((name) => `${dir}${name}`).filter((p) => showOrNull(rev, p, cwd) !== null);
+  const present = SOURCE_ENTRY_NAMES.map((name) => `${dir}${name}`).filter((p) => existsAt(rev, p, cwd));
   if (declared !== null && TSUP_DTS_ENTRY_RE.test(declared) && present.length > 1) {
     return {
       refusal: `the published entry of \`${pkgName}\` is AMBIGUOUS at ${rev.slice(0, 12)}: its \`exports\` map names \`${declared}\`,\n` +
@@ -5589,7 +5597,7 @@ function subpathSourceEntry(rev, cwd, pkgName, manifest, dir, subpath, kit) {
   const m = SUBPATH_DTS_ENTRY_RE.exec(declaredEntry);
   const stem = m ? m[1] : null;
   const names = stem === null ? [] : [`src/${stem}.ts`, `src/${stem}.tsx`];
-  const present = names.map((name) => `${dir}${name}`).filter((p) => showOrNull(rev, p, cwd) !== null);
+  const present = names.map((name) => `${dir}${name}`).filter((p) => existsAt(rev, p, cwd));
   if (present.length > 1) {
     return {
       refusal: `the \`${subpath}\` entry of \`${pkgName}\` is AMBIGUOUS at ${short}: its \`exports\` key names \`${declaredEntry}\`,\n` +
@@ -6734,11 +6742,13 @@ function scanOnce({ cwd, base, head }) {
   // `AMR`, not `AM`: see "Which diff rows are judged" in the header (#7045). An
   // `R` row is how a declared-breaking changeset used to arrive unseen.
   const out = git(['diff', '--name-status', '--diff-filter=AMR', from, head, '--', '.changeset/*.md'], cwd);
-  // One batched read of what every scan needs: both revs' ledger sources and workspace
-  // file, and the text of each changeset the diff names. `showOrNull` answers from it.
-  const always = [MIGRATION_LEDGER_TEMPLATE, ...LEDGER_SOURCES, WORKSPACE_FILE];
-  const named = out.split('\n').flatMap((line) => line.split('\t').slice(1));
-  readBlobs([from, head].flatMap((rev) => [...always, ...named].map((path) => `${rev}:${path}`)), cwd);
+  // One batched read of what a scan needs: both revs' ledger sources, workspace file and
+  // package manifests, and the text of each changeset the diff names. The readers below
+  // answer from it. A manifest costs a few KB here and a child of its own later.
+  const wanted = new Set([MIGRATION_LEDGER_TEMPLATE, ...LEDGER_SOURCES, WORKSPACE_FILE]);
+  for (const line of out.split('\n')) for (const path of line.split('\t').slice(1)) wanted.add(path);
+  const isWanted = (path) => wanted.has(path) || (path.endsWith('/package.json') && !path.includes('node_modules/'));
+  readBlobs([from, head].flatMap((rev) => pathsAt(rev, cwd).filter(isWanted).map((path) => `${rev}:${path}`)), cwd);
 
   const headLedger = ledgerAt(head, cwd);
   const baseLedger = ledgerAt(from, cwd);
@@ -7572,7 +7582,7 @@ function selfTest() {
   // signed and starts no background maintenance, whatever the machine's git config says.
   const emptyRepo = mkdtempSync(join(tmpdir(), 'adr0087-empty-'));
   git(['init', '-q', '-b', 'main', '--template='], emptyRepo);
-  for (const [key, value] of [['user.email', 't@t'], ['user.name', 't'], ['commit.gpgsign', 'false'], ['maintenance.auto', 'false']]) {
+  for (const [key, value] of [['user.email', 't@t'], ['user.name', 't'], ['commit.gpgsign', 'false'], ['maintenance.auto', 'false'], ['core.abbrev', '40']]) {
     git(['config', key, value], emptyRepo);
   }
 
@@ -7598,8 +7608,8 @@ function selfTest() {
     }
     for (const [rel, text] of Object.entries(baseFiles)) w(rel, text);
     git(['add', '-A'], dir);
-    git(['commit', '-qm', 'base'], dir);
-    const base = git(['rev-parse', 'HEAD'], dir).trim();
+    // `core.abbrev` 40 makes the commit's own line name the full sha: `[main (root-commit) <sha>] base`.
+    const base = / ([0-9a-f]{40})\]/.exec(git(['commit', '-m', 'base'], dir))[1];
 
     if (headIds) w(LEDGER_SOURCES[0], REG(headIds));
     for (const [rel, text] of Object.entries(files)) {
