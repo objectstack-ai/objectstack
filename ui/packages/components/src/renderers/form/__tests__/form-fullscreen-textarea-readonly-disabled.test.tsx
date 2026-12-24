@@ -65,6 +65,8 @@ import { I18nProvider } from '@object-ui/i18n';
 // Module scope, not `beforeAll` — the cold transform must not be billed to
 // `hookTimeout`. See object-ui/no-dynamic-import-in-test-hook (objectui#3010).
 import '../../../renderers';
+// The renderers load it on demand inside a render; loaded here, no test's clock pays for it.
+import '@object-ui/react-runtime';
 
 function renderForm(schema: Record<string, any>, extraProps: Record<string, any> = {}) {
   const Form = ComponentRegistry.get('form')!;
