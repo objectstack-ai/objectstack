@@ -288,8 +288,9 @@ export function bindRuleHooks(
     /**
      * The unbounded branch: revoke now, re-grant later. Ordered so that the
      * process can die between the two and still be safe — the grants are
-     * already gone, and the `kernel:bootstrapped` backfill re-grants on the
-     * next start.
+     * already gone, and the rules are recorded as owed a pass
+     * (`rule-pass-progress.ts`), which the next start runs: a stored rule's
+     * before it listens, a declared rule's grants after.
      */
     const revokeThenQueueRegrant = async (reason: string): Promise<void> => {
       await service.revokeRuleGrantsForObject(objectName);

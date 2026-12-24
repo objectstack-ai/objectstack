@@ -74,8 +74,8 @@
  *    is exactly the fan-out that must not sit on a write path. It is queued as
  *    a full `evaluateRule` pass, serialized behind every other queued
  *    re-grant. Under-granting for the length of that queue is the wobble the
- *    ruling already accepts, and `kernel:bootstrapped`'s backfill repairs a
- *    re-grant lost to a crash.
+ *    ruling already accepts, and the next boot runs one lost to a crash: the
+ *    rule is recorded as owed it before it is queued (`rule-pass-progress.ts`).
  *
  * ## What this costs on a bulk BU write, stated rather than hidden
  *
@@ -176,6 +176,7 @@ export type QueueReadsBusinessUnits = (rule: SharingRuleRow) => Promise<boolean>
 export interface BuTreeRecomputeRuleService {
   listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
   revokeRuleGrantsForRetiredRecipients(rule: SharingRuleRow): Promise<number>;
+  oweWholePass?(ruleIds: readonly string[]): Promise<void>;
   evaluateRule(idOrName: string, context: any): Promise<unknown>;
 }
 
@@ -248,13 +249,16 @@ export function bindBusinessUnitTreeRecompute(
   /**
    * Queue the re-grant half for one rule, at most one pass outstanding.
    *
-   * Never awaited by the caller: this is the half whose cost scales with
-   * (matched records × recipients), and a write path must not carry it.
+   * The pass is never awaited by the caller: this is the half whose cost scales
+   * with (matched records × recipients), and a write path must not carry it.
    */
-  const queueRegrant = (rule: SharingRuleRow): void => {
+  const queueRegrant = async (rule: SharingRuleRow): Promise<void> => {
     const ruleId = String(rule.id);
     if (pendingRegrants.has(ruleId)) return;
     pendingRegrants.add(ruleId);
+    // Recorded with this write, so a process that stops before the queued pass
+    // ran leaves the next boot the work.
+    await service.oweWholePass?.([ruleId]);
     ruleRegrantQueue.enqueue(
       async () => {
         // Released first: a BU write landing during this pass must be able to
@@ -309,7 +313,7 @@ export function bindBusinessUnitTreeRecompute(
           );
         }
         // Restoration half — queued, coalesced, never awaited.
-        queueRegrant(rule);
+        await queueRegrant(rule);
       }
     } catch (err: any) {
       // A hook must not fail an operator's write.

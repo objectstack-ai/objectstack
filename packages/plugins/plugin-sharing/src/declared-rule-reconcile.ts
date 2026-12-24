@@ -69,6 +69,12 @@
  * pages are read until an empty one, never until a short one (an `afterFind`
  * hook may drop rows from a page that is not the last).
  *
+ * ## Going on from a stopped pass
+ *
+ * With a place (`rule-pass-progress.ts`) the GRANT half starts after the last
+ * record a stopped pass settled, and says after each group how far it is, until
+ * an organization fails. The REVOKE half always reads every grant.
+ *
  * ## Failures
  *
  * - A failed READ (a page, a fresh read) ends the pass with that error and
@@ -100,6 +106,7 @@ import {
 } from '@objectstack/spec/data';
 import { resolveTenantFieldName } from '@objectstack/objectql';
 import { normalizeStoredAccessLevel } from './access-level.js';
+import type { RulePassPlace } from './rule-pass-progress.js';
 import { accessLevelRank as rank } from './share-grant-row.js';
 
 /** Rows per page of every read. A page size, never a cap. */
@@ -154,6 +161,11 @@ export interface DeclaredRuleReconcilePort {
   reportCriteriaRefused?(rule: SharingRuleRow, err: unknown): void;
   /** Asked between pages and between organizations; `true` ends the pass with {@link DeclaredRuleReconcileStopped}. */
   shouldStop?(): boolean;
+  /**
+   * Where the grant half starts, and where it says how far it came
+   * (`rule-pass-progress.ts`). Absent: from the first record, and nowhere.
+   */
+  place?: RulePassPlace;
   /**
    * Rows per keyset page. Absent in production, which reads at
    * {@link DECLARED_RULE_RECONCILE_PAGE}; a test sets it so a fixture of a few
@@ -673,24 +685,32 @@ class DeclaredRuleReadFailed extends Error {
   }
 }
 
+/**
+ * The tenant column of the object `projections` share, when one pass across
+ * their organizations applies: each is served in an organization, and the engine
+ * describes an object that has the column. `null` otherwise.
+ */
+export function tenantColumnAcross(
+  getSchema: DeclaredRuleReconcilePort['getSchema'],
+  projections: readonly SharingRuleRow[],
+): string | null {
+  if (projections.length === 0 || typeof getSchema !== 'function') return null;
+  if (projections.some((p) => typeof p.organization_id !== 'string' || p.organization_id === '')) return null;
+  const schema = getSchema(projections[0].object_name);
+  return (schema ? resolveTenantFieldName(schema) : null) || null;
+}
+
 export async function reconcileDeclaredRuleAcrossOrganizations(
   port: DeclaredRuleReconcilePort,
   projections: readonly SharingRuleRow[],
   options: { half?: DeclaredRuleReconcileHalf } = {},
 ): Promise<DeclaredRuleReconcileResult | null> {
   const half = options.half ?? 'both';
-  const first = projections[0];
-  if (!first) return null;
-  const byOrganization = new Map<string, SharingRuleRow>();
-  for (const projection of projections) {
-    const organization = projection.organization_id;
-    if (typeof organization !== 'string' || organization === '') return null;
-    byOrganization.set(organization, projection);
-  }
-  if (typeof port.getSchema !== 'function') return null;
-  const schema = port.getSchema(first.object_name);
-  const tenantColumn = schema ? resolveTenantFieldName(schema) : null;
+  const tenantColumn = tenantColumnAcross(port.getSchema, projections);
   if (!tenantColumn) return null;
+  const first = projections[0];
+  const byOrganization = new Map<string, SharingRuleRow>();
+  for (const projection of projections) byOrganization.set(String(projection.organization_id), projection);
 
   const failed = new Map<string, unknown>();
   const result: DeclaredRuleReconcileResult = {
@@ -910,10 +930,21 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
     return users.size + [...wide.values()].reduce((sum, size) => sum + size, 0);
   }
 
+  /**
+   * Every record up to `recordId` is settled. Not said any more once an
+   * organization failed: its records from there on are not settled, and the pass
+   * that goes on has to reach them.
+   */
+  async function settledThrough(recordId: string): Promise<void> {
+    if (failed.size === 0) await port.place?.settled(recordId, result.changedDuringPass);
+  }
+
   async function grantHalf(): Promise<void> {
-    // Every record the rule matches, page by page.
+    // Every record the rule matches, page by page, after the place a stopped pass reached.
+    const after = port.place?.after;
+    const filter = after === undefined ? sweepFilter : { $and: [sweepFilter, { id: { $gt: after } }] };
     try {
-      for await (const page of keysetPages(port, first.object_name, sweepFilter, recordFields)) {
+      for await (const page of keysetPages(port, first.object_name, filter, recordFields)) {
         const snapshot = new Map(page.map((row) => [String(row.id), signature(row)]));
         const owes = [...(await owed(page)).values()];
         result.expandedUsers += recipientsOnPage(owes);
@@ -923,7 +954,11 @@ export async function reconcileDeclaredRuleAcrossOrganizations(
           result.matchedRecords += fresh.length;
           const now = new Map(fresh.map((row) => [String(row.id), signature(row)]));
           for (const id of ids) if (now.get(id) !== snapshot.get(id)) result.changedDuringPass += 1;
+          await settledThrough(ids[ids.length - 1]!);
         }
+        // The records after the last group are owed to nobody.
+        const last = page[page.length - 1]?.id;
+        if (last != null && last !== '' && String(last) !== owes[owes.length - 1]?.recordId) await settledThrough(String(last));
       }
     } catch (err) {
       if (err instanceof DeclaredRuleReconcileStopped || err instanceof DeclaredRuleReadFailed) throw err;

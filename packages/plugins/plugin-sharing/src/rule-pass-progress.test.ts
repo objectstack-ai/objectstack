@@ -1,0 +1,481 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A whole-rule pass keeps its place, on a real stack: `ObjectKernel` with
+ * `ObjectQLPlugin` over a better-sqlite3 FILE, so each case can stop one kernel
+ * and boot the next on the same data.
+ *
+ * What is pinned: a boot goes on from the record the stopped pass had settled,
+ * and reads the rule whole again in the background; the walk that takes access
+ * away always reads every grant; whatever could make the records before the
+ * place wrong (a bulk write, a changed rule, a switched-off rule, another pass)
+ * resets it; a rule that names a day has none; a rule an app declares gets back
+ * the grants a bulk write took when the process stopped before its re-grant;
+ * and keeping the place never fails a pass.
+ */
+
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
+import { SysLifecycleState } from '@objectstack/platform-objects/system';
+import { SharingServicePlugin } from './sharing-plugin.js';
+import type { SharingRuleService } from './sharing-rule-service.js';
+import { ruleRegrantQueue } from './rule-hooks.js';
+import { DECLARED_RULE_RECONCILE_PAGE as PAGE } from './declared-rule-reconcile.js';
+import { RulePassProgress, SHARING_RULE_PASS_OBJECT, inPassOrder } from './rule-pass-progress.js';
+
+const TASK = 'qa_place_task';
+const DECLARED = 'qa_place_assignee';
+const STORED = 'srule_place';
+const ORG = 'org_place';
+const READER = 'usr_reader';
+const ASSIGNEE = 'usr_assignee';
+const SYSTEM_CTX = { isSystem: true } as const;
+const sys = (extra: Record<string, unknown> = {}) => ({ ...extra, context: SYSTEM_CTX }) as never;
+/** Two pages and a bit, so a pass has a place to stop at between them. */
+const RECORDS = 2 * PAGE + 20;
+const taskId = (i: number) => `tsk_${String(i).padStart(5, '0')}`;
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+interface Booted {
+  kernel: ObjectKernel;
+  ql: ObjectQL;
+  driver: SqlDriver;
+  sharing?: SharingServicePlugin;
+  rules?: SharingRuleService;
+  /** The pages of tasks the write walks read, by the id each starts after (`null`: the first). */
+  taskPages: Array<string | null>;
+  warnings: string[];
+}
+
+interface BootOptions {
+  sharing?: boolean;
+  declared?: boolean;
+  condition?: string;
+  /** Whom the declared rule shares with (default: each task's assignee). */
+  sharedWith?: { type: string; value: string };
+  /** The database stops answering reads of tasks after this id. */
+  failAfter?: string;
+}
+
+/** The id a page of tasks starts after; `undefined` for any other read. */
+function pageStart(object: string, query: string): string | null | undefined {
+  if (object !== TASK || query.includes('"$in"') || !query.includes('"limit":1000')) return undefined;
+  const starts = [...query.matchAll(/"\$gt":"(tsk_\d+)"/g)].map((m) => m[1]!).sort();
+  return starts.at(-1) ?? null;
+}
+
+async function boot(file: string, opts: BootOptions = {}): Promise<Booted> {
+  const taskPages: Booted['taskPages'] = [];
+  const warnings: string[] = [];
+  let driver!: SqlDriver;
+  const kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
+  await kernel.use({
+    name: 'test.place.driver', type: 'standard', version: '1.0.0',
+    async init(ctx: PluginContext) {
+      const warn = ctx.logger.warn.bind(ctx.logger);
+      ctx.logger.warn = ((message: string, ...rest: unknown[]) => { warnings.push(String(message)); warn(message, ...(rest as [])); }) as never;
+      driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
+      const find = driver.find.bind(driver);
+      driver.find = (async (object: string, query: unknown, options?: unknown) => {
+        const start = pageStart(object, JSON.stringify(query));
+        if (start !== undefined) {
+          if (opts.failAfter !== undefined && start !== null && start >= opts.failAfter) throw new Error('the database is gone');
+          taskPages.push(start);
+        }
+        return find(object, query as never, options as never);
+      }) as typeof driver.find;
+      ctx.registerService('driver.default', driver);
+    },
+  } as Plugin);
+  await kernel.use(new ObjectQLPlugin());
+  await kernel.use({
+    name: 'test.place.package', type: 'standard', version: '1.0.0',
+    dependencies: ['com.objectstack.engine.objectql'],
+    async init(ctx: PluginContext) {
+      ctx.registerService('tenancy', { posture: 'isolated' });
+      ctx.getService<ObjectQL>('objectql').setTenancyPostureProvider(() => 'isolated');
+      ctx.getService<{ register(m: unknown): unknown }>('manifest').register({
+        id: 'test.rule-pass-progress', namespace: 'qa_place', version: '1.0.0', type: 'plugin', name: 'Rule pass progress',
+        objects: [SysUser, SysMember, SysOrganization, SysLifecycleState, {
+          name: TASK, label: 'Task', sharingModel: 'private',
+          fields: {
+            title: { type: 'text', label: 'Title' },
+            due_on: { type: 'date', label: 'Due' },
+            owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner' },
+            assignee_id: { type: 'lookup', reference: 'sys_user', label: 'Assignee' },
+            organization_id: { type: 'lookup', reference: 'sys_organization', label: 'Organization' },
+          },
+        }],
+        sharingRules: opts.declared ? [{
+          name: DECLARED, label: 'Assignee', object: TASK, type: 'criteria',
+          condition: opts.condition ?? 'record.assignee_id != null',
+          sharedWith: opts.sharedWith ?? { type: 'field', value: 'assignee_id' }, accessLevel: 'edit',
+        }] : [],
+      });
+    },
+  } as Plugin);
+  const sharing = opts.sharing === false ? undefined : new SharingServicePlugin({ registerShareLinkRoutes: false });
+  if (sharing) await kernel.use(sharing);
+  await kernel.bootstrap();
+  const ql = kernel.getService<ObjectQL>('objectql');
+  const rules = sharing ? kernel.getService<SharingRuleService>('sharingRules') : undefined;
+  return { kernel, ql, driver, sharing, rules, taskPages, warnings };
+}
+
+/** Boot, wait for what the boot left to the background, run `body`, stop. */
+async function during<T>(file: string, opts: BootOptions, body: (b: Booted) => Promise<T>): Promise<T> {
+  const booted = await boot(file, opts);
+  try {
+    if (booted.sharing) await booted.sharing.declaredRuleBackfillSettled();
+    return await body(booted);
+  } finally {
+    await Promise.race([booted.kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
+  }
+}
+
+const storedRule = {
+  id: STORED, name: 'tasks_for_reader', label: 'Tasks for the reader', object_name: TASK, organization_id: ORG,
+  criteria_json: JSON.stringify({ assignee_id: ASSIGNEE }), recipient_type: 'user', recipient_id: READER,
+  access_level: 'read', active: true,
+};
+
+/** One organization, its people, `RECORDS` tasks no hook ever saw and, with `stored`, one stored rule over them. */
+async function seed(options: { stored?: boolean } = {}): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'os-rule-place-'));
+  dirs.push(dir);
+  const file = join(dir, 'place.db');
+  await during(file, {}, async ({ ql }) => {
+    await ql.insert('sys_organization', { id: ORG, name: ORG, slug: 'org-place' }, sys());
+    for (const id of [READER, ASSIGNEE, 'usr_owner']) {
+      await ql.insert('sys_user', { id, name: id, email: `${id}@place.test`, email_verified: true }, sys());
+      await ql.insert('sys_member', { id: `mem_${id}`, user_id: id, organization_id: ORG, role: 'member' }, sys());
+    }
+    if (options.stored) await ql.insert('sys_sharing_rule', storedRule, sys());
+  });
+  await during(file, { sharing: false }, async ({ driver }) => {
+    for (let from = 0; from < RECORDS; from += 100) {
+      await driver.bulkCreate(TASK, Array.from({ length: Math.min(100, RECORDS - from) }, (_, i) => ({
+        id: taskId(from + i), title: 't', owner_id: 'usr_owner', assignee_id: ASSIGNEE, organization_id: ORG,
+      })) as never);
+    }
+  });
+  return file;
+}
+
+const granted = async (ql: ObjectQL, rule: string): Promise<Set<string>> => new Set(
+  ((await ql.find('sys_record_share', sys({ where: { source: 'rule', source_id: rule }, fields: ['id', 'record_id'], limit: 20_000 }))) as any[])
+    .map((g) => String(g.record_id)),
+);
+const place = async (ql: ObjectQL, rule: string): Promise<any> =>
+  ((await ql.find(SHARING_RULE_PASS_OBJECT, sys({ where: { rule }, limit: 5 }))) as any[])[0];
+const rewriteEveryTask = (ql: ObjectQL): Promise<unknown> =>
+  ql.update(TASK, { title: 'bulk' }, sys({ where: { title: { $ne: 'none' } }, multi: true }));
+
+/** The process stops before a queued re-grant runs: the queue drops it, and nothing waits for it any more. */
+const loseQueuedRegrants = () =>
+  vi.spyOn(ruleRegrantQueue, 'enqueue').mockImplementation((_task, onError) => onError?.(new Error('the process stopped')));
+
+/** Settles once the background pass of a resumed rule, which starts at the first record, has finished. */
+const background = async (b: Booted, rule: string): Promise<void> => {
+  await vi.waitFor(async () => {
+    expect(b.taskPages).toContain(null);
+    expect((await place(b.ql, rule)).owed).toBeFalsy();
+  }, { timeout: 30_000, interval: 50 });
+};
+
+describe('a stored rule\'s pass at boot goes on from where it stopped', () => {
+  it('settles the rest first, then reads the rule whole in the background; the next boot starts at the first record', async () => {
+    const file = await seed({ stored: true });
+    await during(file, { failAfter: taskId(PAGE - 1) }, async ({ ql }) => {
+      expect(await place(ql, STORED)).toMatchObject({ settled_through: taskId(PAGE - 1) });
+      expect((await granted(ql, STORED)).size).toBe(PAGE);
+      // A record before the place loses its grant, and one after it has a
+      // grant nobody owes: the first is the background's, the second the boot's.
+      await ql.delete('sys_record_share', sys({ where: { source_id: STORED, record_id: taskId(3) }, multi: true }));
+      await ql.insert('sys_record_share', {
+        object_name: TASK, record_id: taskId(5), recipient_type: 'user', recipient_id: 'usr_owner',
+        access_level: 'read', source: 'rule', source_id: STORED, organization_id: ORG,
+      }, sys());
+    });
+
+    const evaluated = vi.spyOn(RulePassProgress.prototype, 'begin');
+    await during(file, {}, async (b) => {
+      await background(b, STORED);
+      // The boot's pass read the pages after the place, then the background's read them all.
+      expect(b.taskPages[0]).toBe(taskId(PAGE - 1));
+      expect(b.taskPages.indexOf(null)).toBeGreaterThan(1);
+      expect(evaluated).toHaveBeenCalledTimes(2);
+      expect(await granted(b.ql, STORED)).toEqual(new Set(Array.from({ length: RECORDS }, (_, i) => taskId(i))));
+      const strays = await b.ql.find('sys_record_share', sys({ where: { source_id: STORED, recipient_id: 'usr_owner' } }));
+      expect(strays).toHaveLength(0);
+    });
+    evaluated.mockRestore();
+
+    await during(file, {}, async ({ taskPages, ql }) => {
+      expect(taskPages[0]).toBeNull();
+      expect(await place(ql, STORED)).toMatchObject({ settled_through: null });
+    });
+  }, 120_000);
+
+  it('does not use a place reached for the rule as it was before', async () => {
+    const file = await seed({ stored: true });
+    await during(file, { failAfter: taskId(PAGE - 1) }, async () => undefined);
+    // Changed where no hook runs: only the version tells the place is stale.
+    await during(file, { sharing: false }, async ({ driver }) => {
+      await driver.execute('update sys_sharing_rule set recipient_id = ? where id = ?', ['usr_owner', STORED]);
+    });
+    await during(file, {}, async ({ ql, taskPages }) => {
+      expect(taskPages[0]).toBeNull();
+      const grants = await ql.find('sys_record_share', sys({ where: { source_id: STORED, recipient_id: 'usr_owner' }, fields: ['id'], limit: 20_000 }));
+      expect(grants).toHaveLength(RECORDS);
+      expect(await granted(ql, STORED)).toHaveProperty('size', RECORDS);
+    });
+  }, 120_000);
+
+  it('switching the rule off drops the place, so switching it on again starts at the first record', async () => {
+    const file = await seed({ stored: true });
+    await during(file, { failAfter: taskId(PAGE - 1) }, async ({ ql }) => {
+      await ql.update('sys_sharing_rule', { id: STORED, active: false }, sys());
+      await vi.waitFor(async () => expect((await granted(ql, STORED)).size).toBe(0), { timeout: 20_000 });
+      expect(await place(ql, STORED)).toMatchObject({ settled_through: null, version: null });
+      expect((await place(ql, STORED)).owed).toBeFalsy();
+    });
+  }, 120_000);
+});
+
+describe('a rule an app declares', () => {
+  it('gets back the grants a bulk write took when the process stopped before the re-grant', async () => {
+    const file = await seed();
+    await during(file, { declared: true }, async ({ ql }) => {
+      expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
+      const lost = loseQueuedRegrants();
+      await rewriteEveryTask(ql);
+      expect(lost).toHaveBeenCalledTimes(1);
+      lost.mockRestore();
+      expect((await granted(ql, DECLARED)).size).toBe(0);
+    });
+    await during(file, { declared: true }, async ({ ql, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [DECLARED], current: [] });
+      expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
+    });
+    await during(file, { declared: true }, async ({ taskPages, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [], current: [DECLARED] });
+      expect(taskPages).toEqual([]);
+    });
+  }, 120_000);
+
+  it('goes on from the place its grant half reached, and records its version at the end', async () => {
+    const file = await seed();
+    await during(file, { declared: true, failAfter: taskId(PAGE - 1) }, async ({ ql, sharing }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ failed: [DECLARED] });
+      expect(await place(ql, DECLARED)).toMatchObject({ settled_through: taskId(PAGE - 1) });
+    });
+    await during(file, { declared: true }, async ({ ql, sharing, taskPages }) => {
+      expect(await sharing!.declaredRuleBackfillSettled()).toMatchObject({ completed: [DECLARED] });
+      expect(taskPages[0]).toBe(taskId(PAGE - 1));
+      expect(taskPages).not.toContain(null);
+      expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
+    });
+  }, 120_000);
+
+  it('a bulk write after the place starts the pass at the first record', async () => {
+    const file = await seed();
+    await during(file, { declared: true, failAfter: taskId(PAGE - 1) }, async ({ ql }) => {
+      expect((await granted(ql, DECLARED)).size).toBe(PAGE);
+      const lost = loseQueuedRegrants();
+      await rewriteEveryTask(ql);
+      lost.mockRestore();
+      expect((await granted(ql, DECLARED)).size).toBe(0);
+      expect(await place(ql, DECLARED)).toMatchObject({ settled_through: null });
+    });
+    await during(file, { declared: true }, async ({ ql, taskPages }) => {
+      expect(taskPages[0]).toBeNull();
+      expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
+    });
+  }, 120_000);
+
+  it('keeps no place for a condition that names a day', async () => {
+    const file = await seed();
+    const condition = 'record.assignee_id != null && record.title > "2020-01-01"';
+    await during(file, { declared: true, condition, failAfter: taskId(PAGE - 1) }, async ({ ql }) => {
+      expect((await granted(ql, DECLARED)).size).toBe(PAGE);
+      expect(await place(ql, DECLARED)).toMatchObject({ settled_through: null });
+      expect((await place(ql, DECLARED)).owed).toBeTruthy();
+    });
+    await during(file, { declared: true, condition }, async ({ ql, taskPages }) => {
+      expect(taskPages[0]).toBeNull();
+      expect((await granted(ql, DECLARED)).size).toBe(RECORDS);
+    });
+  }, 120_000);
+});
+
+describe('a rule shared with a business unit', () => {
+  const UNIT = 'bu_place';
+  const shared = { declared: true, sharedWith: { type: 'business_unit', value: UNIT } } as const;
+  const joins = (ql: ObjectQL, user: string, extra: Record<string, unknown> = {}) => ql.insert('sys_business_unit_member', {
+    id: `bum_${user}`, business_unit_id: UNIT, user_id: user, organization_id: ORG, ...extra,
+  }, sys());
+  const heldBy = async (ql: ObjectQL, user: string): Promise<number> => (await ql.find('sys_record_share', sys({
+    where: { source_id: DECLARED, recipient_id: user }, fields: ['id'], limit: 20_000,
+  }))).length;
+
+  it('reaches a person who joined just before the process stopped', async () => {
+    const file = await seed();
+    await during(file, shared, async ({ ql }) => {
+      await ql.insert('sys_business_unit', { id: UNIT, name: UNIT, organization_id: ORG, active: true }, sys());
+      await joins(ql, READER);
+      await ruleRegrantQueue.whenIdle();
+      expect(await heldBy(ql, READER)).toBe(RECORDS);
+      const lost = loseQueuedRegrants();
+      await joins(ql, ASSIGNEE);
+      expect(lost).toHaveBeenCalled();
+      lost.mockRestore();
+      expect(await heldBy(ql, ASSIGNEE)).toBe(0);
+    });
+    await during(file, shared, async ({ ql }) => {
+      expect(await heldBy(ql, ASSIGNEE)).toBe(RECORDS);
+      expect(await heldBy(ql, READER)).toBe(RECORDS);
+    });
+  }, 120_000);
+
+  it('reaches a person whose membership began while nothing ran, on the records before the place too', async () => {
+    const file = await seed();
+    const begins = Date.now() + 6_000;
+    await during(file, shared, async ({ ql, rules }) => {
+      await ql.insert('sys_business_unit', { id: UNIT, name: UNIT, organization_id: ORG, active: true }, sys());
+      await joins(ql, READER);
+      await joins(ql, ASSIGNEE, { effective_from: new Date(begins).toISOString() });
+      await ruleRegrantQueue.whenIdle();
+      await vi.waitFor(async () => expect(await ql.find('sys_lifecycle_state', sys({ where: { id: 'sharing_passed_dates' } }))).toHaveLength(1), { timeout: 5_000 });
+      // The rule stands at the end of its first page, with the person not in the unit yet.
+      await ql.delete('sys_record_share', sys({ where: { source_id: DECLARED, record_id: { $gt: taskId(PAGE - 1) } }, multi: true }));
+      const version = vi.fn();
+      const begin = RulePassProgress.prototype.begin;
+      const spy = vi.spyOn(RulePassProgress.prototype, 'begin').mockImplementation(async function (this: RulePassProgress, r, v, o) {
+        version(v);
+        const pass = await begin.call(this, r, v, o);
+        return pass && { ...pass, settled: async (id: string) => { await pass.settled(id); throw new Error('the process stops'); } };
+      });
+      await expect(rules!.evaluateRule(DECLARED, SYSTEM_CTX as never)).rejects.toThrow('the process stops');
+      spy.mockRestore();
+      expect(await place(ql, DECLARED)).toMatchObject({ settled_through: taskId(PAGE - 1), version: version.mock.calls[0]![0] });
+      expect(await heldBy(ql, ASSIGNEE)).toBe(0);
+    });
+    await new Promise((r) => setTimeout(r, Math.max(0, begins - Date.now()) + 50));
+    await during(file, shared, async ({ ql, taskPages }) => {
+      expect(taskPages[0]).toBe(taskId(PAGE - 1));
+      await vi.waitFor(async () => expect(await heldBy(ql, ASSIGNEE)).toBe(RECORDS), { timeout: 30_000, interval: 100 });
+      expect(await heldBy(ql, READER)).toBe(RECORDS);
+    });
+  }, 120_000);
+});
+
+/** The one table, as the engine answers it: `$in` and equality, a count for a predicate update. */
+function table() {
+  const rows: any[] = [];
+  const matches = (row: any, where: any = {}) => Object.entries(where).every(([k, v]: [string, any]) => (v?.$in ? v.$in.includes(row[k]) : row[k] === v));
+  return {
+    rows,
+    find: async (_o: string, q: any) => rows.filter((r) => matches(r, q.where)).map((r) => ({ ...r })),
+    insert: async (_o: string, data: any) => {
+      if (rows.some((r) => r.rule === data.rule)) throw new Error('unique');
+      rows.push({ id: `row_${rows.length}`, ...data });
+    },
+    update: async (_o: string, data: any, q: any) => {
+      const hit = rows.filter((r) => matches(r, q.where));
+      for (const r of hit) Object.assign(r, data);
+      return hit.length;
+    },
+    delete: async (_o: string, q: any) => {
+      for (const r of rows.filter((x) => matches(x, q.where))) rows.splice(rows.indexOf(r), 1);
+    },
+  };
+}
+
+describe('the row', () => {
+  it('is written by the pass that holds it: one that was overtaken, or reset, writes no place', async () => {
+    const engine = table();
+    const passes = new RulePassProgress(engine);
+    const first = (await passes.begin('r', 'v'))!;
+    await first.settled('a');
+    const second = (await passes.begin('r', 'v', { resume: true }))!;
+    expect(second.after).toBe('a');
+    await first.settled('z');
+    await first.finish();
+    expect(engine.rows[0]).toMatchObject({ owed: true, settled_through: 'a' });
+    await second.settled('b');
+    await passes.owe(['r']);
+    await second.settled('c');
+    await second.finish();
+    expect(engine.rows[0]).toMatchObject({ owed: true, settled_through: null });
+    expect((await passes.begin('r', 'v', { resume: true }))!.after).toBeUndefined();
+  });
+
+  it('is read again when a write resets it while a pass takes it', async () => {
+    const engine = table();
+    const passes = new RulePassProgress(engine);
+    await (await passes.begin('r', 'v'))!.settled('a');
+    const find = engine.find;
+    engine.find = async (o, q) => {
+      const answer = await find(o, q);
+      engine.find = find;
+      await passes.owe(['r']);
+      return answer;
+    };
+    const pass = (await passes.begin('r', 'v', { resume: true }))!;
+    expect(pass.after).toBeUndefined();
+    expect(engine.rows[0]).toMatchObject({ settled_through: null });
+  });
+
+  it('carries the records that changed before the place, and asks for another pass when some did', async () => {
+    const engine = table();
+    const passes = new RulePassProgress(engine);
+    await (await passes.begin('r', 'v'))!.settled('a', 2);
+    const pass = (await passes.begin('r', 'v', { resume: true }))!;
+    expect(pass.recordsChangedBefore).toBe(2);
+    await pass.settled('b', 1);
+    expect(engine.rows[0]).toMatchObject({ records_changed: 3 });
+    await pass.finish(true);
+    expect(engine.rows[0]).toMatchObject({ owed: true, settled_through: null, records_changed: 0 });
+  });
+
+  it('never fails the pass: a store that refuses every write is reported, not thrown', async () => {
+    const engine = table();
+    const warn = vi.fn();
+    const passes = new RulePassProgress(engine, { warn });
+    const pass = (await passes.begin('r', 'v'))!;
+    engine.update = async () => { throw new Error('read only'); };
+    await pass.settled('a');
+    await pass.settled('b');
+    await pass.finish();
+    expect(warn).toHaveBeenCalledTimes(1);
+    await passes.owe(['r']);
+    await passes.release('r');
+    expect(await passes.begin('r', 'v')).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(4);
+  });
+
+  it('owe adds no row, because it runs in the transaction of the write that calls for the pass', async () => {
+    const engine = table();
+    const warn = vi.fn();
+    await new RulePassProgress(engine, { warn }).owe(['r']);
+    expect(engine.rows).toHaveLength(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('orders a boot: owed first, then never finished, then finished longest ago', () => {
+    const row = (rule: string, owed: boolean, finishedAt: number | null) => [rule, { rule, owed, finishedAt }] as const;
+    const rows = new Map([row('new', false, 30), row('old', false, 10), row('owed', true, 40)]);
+    expect(inPassOrder(['new', 'old', 'never', 'owed', 'never2'], (r) => r, rows)).toEqual(['owed', 'never', 'never2', 'old', 'new']);
+  });
+});

@@ -43,7 +43,8 @@
  * A member row names a SET of people, not one user, so this module recomputes
  * the way the business-unit module does: the revocation half synchronously
  * (`revokeRuleGrantsForRetiredRecipients`) and the re-grant half on the shared
- * re-grant queue, coalesced per rule. ⛔ The recipient never confers
+ * re-grant queue, coalesced per rule, and recorded as owed so the next boot
+ * runs one lost to a stop (`rule-pass-progress.ts`). ⛔ The recipient never confers
  * sitting-record access — that is the access path's (`SharingService`), read
  * per request, and needs no recompute at all.
  */
@@ -205,6 +206,7 @@ export interface QueueRecipientRuleService {
     options?: { onFailedLedgerRead?: FailedLedgerReadAnswer },
   ): Promise<number>;
   evaluateRule(idOrName: string, context: any, options?: { onFailedLedgerRead?: FailedLedgerReadAnswer }): Promise<unknown>;
+  oweWholePass?(ruleIds: readonly string[]): Promise<void>;
 }
 
 /**
@@ -275,6 +277,9 @@ export async function recomputeRuleRecipients(
     const waiting = pendingQueueRegrants.get(ruleId);
     pendingQueueRegrants.set(ruleId, waiting === 'refuse' ? waiting : options.onFailedLedgerRead ?? waiting);
     if (queued) continue;
+    // Recorded with this write, so a process that stops before the queued pass
+    // ran leaves the next boot the work.
+    await service.oweWholePass?.([ruleId]);
     ruleRegrantQueue.enqueue(
       async () => {
         const onFailedLedgerRead = pendingQueueRegrants.get(ruleId);

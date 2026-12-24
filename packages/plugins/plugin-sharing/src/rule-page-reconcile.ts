@@ -22,6 +22,10 @@
  * Withdrawals come first, so a grant that cannot be written never keeps a
  * stale one standing.
  *
+ * With a place (`rule-pass-progress.ts`) the WRITE walk starts after the last
+ * record a stopped pass settled, and says after each group how far it is. The
+ * WITHDRAW walk always reads every grant.
+ *
  * ## Failures
  *
  * A read that fails ends the pass with its error and nothing is revoked on the
@@ -39,6 +43,7 @@ import {
   type DeclaredRuleGrantOutcome,
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
+import type { RulePassPlace } from './rule-pass-progress.js';
 import { isOneRowAt, rowsByGrant } from './share-grant-row.js';
 
 const GRANT_OBJECT = 'sys_record_share';
@@ -69,9 +74,12 @@ export interface RulePageReconcilePort {
    * criteria can never be read? Reports either answer; `false` ends the pass.
    */
   criteriaRefused(err: unknown, fields: string[]): boolean;
+  /** Where the write walk starts, and where it says how far it came. Absent: from the first record, and nowhere. */
+  place?: RulePassPlace;
 }
 
 export interface RulePageReconcileResult {
+  /** The matching records this pass read; one that went on from a place read those after it. */
   matchedRecords: number;
   /** Distinct recipients: the rule-wide expansion, or for a `field` rule the users its matched records name. */
   expandedUsers: number;
@@ -161,7 +169,8 @@ export async function reconcileRuleInPages(
 
   async function write(): Promise<void> {
     const named = new Set<string>();
-    for await (const page of matching(criteria)) {
+    const after = port.place?.after;
+    for await (const page of matching(after === undefined ? criteria : { $and: [criteria, { id: { $gt: after } }] })) {
       const wanted = page
         .filter((row) => row.id != null && String(row.id) !== '')
         .map((row) => ({ recordId: String(row.id), recipients: ofRow(row) }));
@@ -169,7 +178,11 @@ export async function reconcileRuleInPages(
       if (!everyone) for (const { recipients } of wanted) for (const user of recipients) named.add(user);
       for (const group of pairGroups(wanted.filter((w) => w.recipients.size > 0), (w) => w.recipients.size)) {
         await writeGroup(group);
+        await port.place?.settled(group[group.length - 1]!.recordId);
       }
+      // The records after the last group are shared with nobody.
+      const last = wanted[wanted.length - 1];
+      if (last?.recipients.size === 0) await port.place?.settled(last.recordId);
     }
     result.expandedUsers = everyone?.size ?? named.size;
   }
