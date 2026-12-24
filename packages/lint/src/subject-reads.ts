@@ -24,8 +24,9 @@
  * ⛔ Read a collection through {@link subjectCollection} only where each entry is
  * judged from its own body. A rule that also looks a name up in the same
  * collection reads it again, plainly, for that; the plain read is what is
- * recorded then. `item-lint.example-apps.test.ts` in `@objectstack/cli` runs
- * every rule both ways over the example apps, faults planted.
+ * recorded then. `item-lint.test.ts` in `@objectstack/cli` runs every rule both
+ * ways over a small app with faults planted, and a finding only the lone item
+ * has is a failure there.
  */
 
 type AnyRec = Record<string, unknown>;

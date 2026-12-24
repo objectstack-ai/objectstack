@@ -2,9 +2,10 @@
 
 /**
  * [#34777] `judgeItemAlone` — the classification `os lint --item` runs: a rule-table
- * entry that read only the item's own collection judges the item and its
- * findings are reported; one that read any other stack key is named, with the
- * keys it read, and its findings are dropped.
+ * entry that resolves against nothing but the item judges it and its findings
+ * are reported; one that resolves against any other stack key is named, with the
+ * keys it read, and its findings are dropped. [#44108] An entry with parts is
+ * classified part by part.
  *
  * Measured on two real table entries, chosen for what they read, not for a
  * hand-kept list: `validateTitleFormatRetired` reads `objects` and nothing else
@@ -15,7 +16,9 @@
 
 import { describe, it, expect } from 'vitest';
 import { authoringRulesFor } from '@objectstack/lint';
-import { judgeItemAlone, resolveItemType, itemLintTypes } from './item-lint.js';
+import { normalizeStackInput } from '@objectstack/spec';
+import { SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { judgeItemAlone, resolveItemType, itemLintTypes, siblingsOf } from './item-lint.js';
 
 /** An object carrying a retired `titleFormat` and a formula that does not parse. */
 const OBJECT = {
@@ -86,5 +89,145 @@ describe('[#34777] judgeItemAlone — what a rule reads decides whether it judge
       'naming/namespace-prefix',
       'i18n coverage',
     ]);
+  });
+});
+
+/** What every shared rule says of a stack, by rule id, as `os lint` runs them. */
+const wholeRun = (stack: Record<string, unknown>) => authoringRulesFor('lint').flatMap((rule) => [...rule.run(stack, {})]);
+const idsOf = (findings: readonly { rule: string }[]) => findings.map((f) => f.rule);
+
+/** A whole app, normalized as `judgeItemAlone` normalizes an item. */
+const judgeableStack = (stack: Record<string, unknown>) =>
+  normalizeStackInput(structuredClone(stack)) as Record<string, unknown>;
+
+const BULK = (confirmText: string) => ({ type: 'grid', label: 'All', columns: ['title'], bulkActionDefs: [{ name: 'go', label: 'Go', confirmText }] });
+
+describe('[#44108] judgeItemAlone — an entry with parts gives the verdict of the parts that need only the item', () => {
+  it('a view: the pass over its own bulk action copy judges, the rest of the entry is named', () => {
+    const result = judgeItemAlone({ name: 'invoice_views', list: BULK('Do {{ nope }}?') }, 'view', 'views');
+    expect(idsOf(result.findings)).toContain('expression-invalid');
+    expect(result.judgedParts.map((p) => p.rule)).toContain('validateStackExpressions');
+    expect(result.judged).not.toContain('validateStackExpressions');
+    expect(result.notJudged.find((n) => n.rule === 'validateStackExpressions')!.reads).toContain('objects');
+  });
+
+  it('an app: a suite member that reads only the app judges, a member that resolves against another collection is named with it', () => {
+    const app = { name: 'sales', label: 'Sales', navigation: [{ id: 'n', type: 'dashboard', label: 'Board', dashboardName: 'board' }] };
+    const result = judgeItemAlone(app, 'app', 'apps');
+    const suite = result.notJudged.find((n) => n.rule === 'validateReferenceIntegrity')!;
+    expect(suite.parts!.find((p) => p.part === 'validateNavTargetRefs')!.reads).toEqual(expect.arrayContaining(['apps', 'dashboards']));
+    const judgedMembers = result.judgedParts.filter((p) => p.rule === 'validateReferenceIntegrity').map((p) => p.part);
+    expect(judgedMembers.length).toBeGreaterThan(0);
+    expect(judgedMembers.filter((member) => suite.parts!.some((p) => p.part === member))).toEqual([]);
+  });
+
+  it('a rule that walks many collections judges the item in one of them', () => {
+    const board = { name: 'board', label: 'Board', widgets: [{ id: 'w', type: 'metric', dataset: 'd', values: ['v'], filter: { owner: '{bogus_token}' } }] };
+    const result = judgeItemAlone(board, 'dashboard', 'dashboards');
+    expect(idsOf(result.findings)).toContain('filter-token-unknown');
+    expect(result.judged).toContain('validateFilterTokens');
+  });
+});
+
+describe('[#44108] judgeItemAlone — no finding is made up from an item alone', () => {
+  // Each run of the table over the one-item stack DOES raise the id: the name
+  // resolves to nothing there. In its app it may resolve.
+  it.each([
+    ['app', { name: 'sales', label: 'Sales', navigation: [{ id: 'n', type: 'dashboard', label: 'B', dashboardName: 'board' }] }, 'nav-target-unresolved'],
+    ['dashboard', { name: 'board', label: 'B', widgets: [{ id: 'w', type: 'metric', dataset: 'd', values: ['v'] }] }, 'widget-dataset-unknown'],
+    ['object', { name: 'line', label: 'L', fields: { inv: { type: 'lookup', label: 'I', reference: 'invoice' } } }, 'object-reference-unknown'],
+    ['object', { name: 'line', label: 'L', requiredPermissions: ['close_books'], fields: { t: { type: 'text', label: 'T' } } }, 'capability-reference-unknown'],
+    ['flow', { name: 'f', label: 'F', type: 'autolaunched', nodes: [{ id: 's', type: 'start', label: 'S', config: { objectName: 'invoice', triggerType: 'record-after-create' } }], edges: [] }, 'flow-trigger-unknown-object'],
+  ])('%s: a reference to the rest of the app is not judged (%#)', (type, item, rule) => {
+    const result = judgeItemAlone(item, type, SINGULAR_TO_PLURAL[type]);
+    expect(idsOf(wholeRun(result.stack))).toContain(rule);
+    expect(idsOf(result.findings)).not.toContain(rule);
+  });
+
+  it('an object that reads another object is not judged by a rule that reads objects alone', () => {
+    const tree = (object?: string) => ({
+      name: 'invoice', label: 'Invoice', fields: { title: { type: 'text', label: 'T' } },
+      listViews: { t: { type: 'tree', label: 'T', columns: ['title'], ...(object ? { data: { provider: 'object', object } } : {}) } },
+    });
+    const other = judgeItemAlone(tree('account'), 'object', 'objects');
+    expect(other.notJudged.find((n) => n.rule === 'validateFunctionalCompleteness')).toEqual({
+      rule: 'validateFunctionalCompleteness', reads: ['objects'], otherItems: true,
+    });
+    expect(judgeItemAlone(tree(), 'object', 'objects').judged).toContain('validateFunctionalCompleteness');
+  });
+
+  it('siblingsOf: one other item per name the item mentions, which refers back to it', () => {
+    const [sibling, ...rest] = siblingsOf({ name: 'line', label: 'A line', fields: { inv: { reference: 'invoice' } } });
+    expect(rest).toEqual([]);
+    expect(sibling).toEqual({ name: 'invoice', label: 'A line', fields: { inv: { reference: 'line' } } });
+  });
+
+  // The declaration at each read (`subjectCollection`) is what lets a rule be
+  // judged here; this holds it to what the rule does in an app, over the whole
+  // table, with a fault planted at every place an item has one to plant.
+  it('whatever is reported of an item, the whole app reports of it too', { timeout: 60_000 }, () => {
+    const APP: Record<string, any> = {
+      objects: [
+        { name: 'account', label: 'Account', sharingModel: 'private', fields: { title: { type: 'text', label: 'Title' }, parent: { type: 'lookup', label: 'Parent', reference: 'account' } } },
+        {
+          name: 'invoice', label: 'Invoice', sharingModel: 'private',
+          fields: { title: { type: 'text', label: 'Title' }, account: { type: 'lookup', label: 'Account', reference: 'account' }, status: { type: 'select', label: 'Status', options: [{ label: 'Open', value: 'open', color: 'red' }] } },
+          validations: [{ name: 'code', type: 'format', field: 'title', regex: '^A', message: 'No' }],
+          actions: [{ name: 'close', label: 'Close', type: 'script', body: { language: 'js', source: 'return 1;', capabilities: [] } }],
+          listViews: { all: { type: 'grid', label: 'All', columns: ['title'], filter: { status: 'open' } } },
+        },
+      ],
+      objectExtensions: [{ extend: 'invoice', fields: { note: { type: 'text', label: 'Note' } } }],
+      views: [{ name: 'invoice_views', objectName: 'invoice', list: BULK('Do it?') }],
+      actions: [{ name: 'purge', label: 'Purge', objectName: 'invoice', type: 'script', locations: ['record_page'], body: { language: 'js', source: 'return 2;', capabilities: [] } }],
+      hooks: [{ name: 'stamp', object: 'invoice', events: ['beforeInsert'], body: { language: 'js', source: 'ctx.input.title = "x";', capabilities: [] } }],
+      datasets: [{ name: 'invoices', label: 'Invoices', object: 'invoice', dimensions: [{ name: 'status', label: 'Status', field: 'status' }], measures: [{ name: 'n', label: 'N', aggregate: 'count' }] }],
+      dashboards: [{ name: 'board', label: 'Board', widgets: [{ id: 'w', type: 'metric', title: 'W', dataset: 'invoices', values: ['n'], filter: { status: 'open' } }] }],
+      apps: [{ name: 'sales', label: 'Sales', navigation: [{ id: 'n', type: 'object', label: 'Invoices', objectName: 'invoice', visible: 'true' }] }],
+      permissions: [{ name: 'clerk', label: 'Clerk', objects: { invoice: { allowRead: true } } }],
+      flows: [{ name: 'f', label: 'F', type: 'autolaunched', nodes: [{ id: 's', type: 'start', label: 'S' }, { id: 'e', type: 'end', label: 'E' }], edges: [{ id: 'a', source: 's', target: 'e', condition: 'true' }] }],
+    };
+    const FAULTS = ['{bogus_token}', 'role_x', '1 +', '[', { $or: [] }, undefined];
+    const leaves = (node: unknown, at: string[] = []): string[][] =>
+      node && typeof node === 'object'
+        ? Object.entries(node).flatMap(([key, child]) => [[...at, key], ...leaves(child, [...at, key])])
+        : [];
+    const saidOf = (f: { severity: string; rule: string; message: string; hint: string }) => JSON.stringify([f.severity, f.rule, f.message, f.hint]);
+
+    const reported = new Set<string>();
+    const madeUp: string[] = [];
+    for (const [stackKey, items] of Object.entries(APP)) {
+      if (stackKey === 'objectExtensions') continue;
+      const type = Object.keys(SINGULAR_TO_PLURAL).find((t) => SINGULAR_TO_PLURAL[t] === stackKey)!;
+      items.forEach((item: any, i: number) => {
+        for (const path of leaves(item)) {
+          if (path.length === 1 && path[0] === 'name') continue;
+          for (const fault of FAULTS) {
+            const faulty = structuredClone(item);
+            const owner = path.slice(0, -1).reduce((node: any, key) => node[key], faulty);
+            // A value is replaced by its own kind: several rules throw on a list
+            // or a reference that is of another, in a project run as well.
+            const kindOf = (value: unknown) => (Array.isArray(value) ? 'list' : value && typeof value === 'object' ? 'record' : 'scalar');
+            if (fault !== undefined && kindOf(owner[path.at(-1)!]) !== kindOf(fault)) continue;
+            if (fault === undefined && Array.isArray(owner)) owner.splice(Number(path.at(-1)), 1);
+            else if (fault === undefined) delete owner[path.at(-1)!];
+            else owner[path.at(-1)!] = structuredClone(fault);
+            const result = judgeItemAlone(faulty, type, stackKey);
+            if (result.findings.length === 0) continue;
+            const app = judgeableStack({ ...APP, [stackKey]: items.map((other: any, j: number) => (j === i ? faulty : other)) });
+            const said = new Set(wholeRun(app).map(saidOf));
+            for (const f of result.findings) {
+              reported.add(f.rule);
+              if (!said.has(saidOf(f))) madeUp.push(`${type} ${path.join('.')} ${JSON.stringify(fault)}: ${f.rule} ${f.message}`);
+            }
+          }
+        }
+      });
+    }
+    expect(madeUp).toEqual([]);
+    // Not vacuous: rules of several families did report.
+    for (const rule of ['filter-token-unknown', 'filter-empty-combinator', 'security-role-word', 'expression-invalid', 'visibility-predicate-syntax', 'validation-rule-regex-uncompilable']) {
+      expect([...reported]).toContain(rule);
+    }
   });
 });

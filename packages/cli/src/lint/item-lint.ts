@@ -50,8 +50,8 @@
  *
  *  - It is of the code path the entry took on THIS item. A part that would read
  *    another collection for some other item is judged here if it did not.
- *  - It trusts the rule on what it calls a walk. `item-lint.example-apps.test.ts`
- *    holds that to the example apps: no finding here that the whole app lacks.
+ *  - It trusts the rule on what it calls a walk. `item-lint.test.ts` plants faults
+ *    through a small app and holds every finding here to one the whole app has.
  *  - It is conservative the other way: an entry that builds its index of the
  *    objects before it looks at the item is named as not judged, although some of
  *    its checks need no index.
