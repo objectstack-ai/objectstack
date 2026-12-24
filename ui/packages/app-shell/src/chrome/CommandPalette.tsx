@@ -805,15 +805,15 @@ function CommandPaletteBody(
                   onSelect={() => leaveTo(item.href)}
                 >
                   {objectName ? (
-                    <ObjectIconTile glyph={Icon} color={color} className="mr-2" />
+                    <ObjectIconTile glyph={Icon} color={color} className="me-2" />
                   ) : (
-                    <Icon className="mr-2 h-4 w-4" />
+                    <Icon className="me-2 h-4 w-4" />
                   )}
                   <span className="truncate">{recentLabel(item)}</span>
                   {type && (
                     <span
                       data-testid="palette-recent-type"
-                      className="ml-auto max-w-[45%] truncate text-xs text-muted-foreground"
+                      className="ms-auto max-w-[45%] truncate text-xs text-muted-foreground"
                     >
                       {type}
                     </span>
@@ -853,10 +853,10 @@ function CommandPaletteBody(
                   value={recordHitValue(hit)}
                   onSelect={() => leaveTo(`${recordHitBaseUrl(hit.objectName)}/${hit.objectName}/record/${hit.recordId}`)}
                 >
-                  <ObjectIconTile glyph={Icon} color={group.color} className="mr-2" />
+                  <ObjectIconTile glyph={Icon} color={group.color} className="me-2" />
                   <span className="truncate">{hit.display}</span>
                   {hit.subtitle && (
-                    <span className="ml-auto max-w-[45%] truncate text-xs text-muted-foreground">
+                    <span className="ms-auto max-w-[45%] truncate text-xs text-muted-foreground">
                       {hit.subtitle}
                     </span>
                   )}
@@ -879,7 +879,7 @@ function CommandPaletteBody(
                     value={`object ${navLabel(item)} ${item.objectName}`}
                     onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                   >
-                    <ObjectIconTile glyph={Icon} color={color} className="mr-2" />
+                    <ObjectIconTile glyph={Icon} color={color} className="me-2" />
                     {navEntryText(item)}
                   </CommandItem>
                 );
@@ -897,7 +897,7 @@ function CommandPaletteBody(
                   value={`dashboard ${navLabel(item)} ${item.dashboardName}`}
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
-                  <LayoutDashboard className="mr-2 h-4 w-4" />
+                  <LayoutDashboard className="me-2 h-4 w-4" />
                   {navEntryText(item)}
                 </CommandItem>
               ))}
@@ -914,7 +914,7 @@ function CommandPaletteBody(
                   value={`page ${navLabel(item)} ${item.pageName}`}
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
-                  <FileText className="mr-2 h-4 w-4" />
+                  <FileText className="me-2 h-4 w-4" />
                   {navEntryText(item)}
                 </CommandItem>
               ))}
@@ -932,7 +932,7 @@ function CommandPaletteBody(
                   value={`${item.type} ${navLabel(item)} ${item.type === 'component' ? item.componentRef : ''} ${item.id}`}
                   onSelect={() => openNavEntry(item)}
                 >
-                  <Icon className="mr-2 h-4 w-4" />
+                  <Icon className="me-2 h-4 w-4" />
                   {navEntryText(item)}
                 </CommandItem>
               );
@@ -950,7 +950,7 @@ function CommandPaletteBody(
                   value={`report ${navLabel(item)} ${item.reportName ?? ''}`}
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
-                  <BarChart3 className="mr-2 h-4 w-4" />
+                  <BarChart3 className="me-2 h-4 w-4" />
                   {navEntryText(item)}
                 </CommandItem>
               ))}
@@ -960,7 +960,7 @@ function CommandPaletteBody(
                 value={`report ${entry.label} ${entry.name}`}
                 onSelect={() => leaveTo(`${baseUrl}/report/${encodeURIComponent(entry.name)}`)}
               >
-                <BarChart3 className="mr-2 h-4 w-4" />
+                <BarChart3 className="me-2 h-4 w-4" />
                 <span>{entry.label}</span>
               </CommandItem>
             ))}
@@ -1028,10 +1028,10 @@ function CommandPaletteBody(
                       onSelect={() => runCommand(() => confirmUnsavedLeave(() => onAppChange(appAddressSegment(apps, app) ?? app.name)))}
                     >
                       {/* objectstack#36157 — the app's own mark, as the switcher draws it. */}
-                      <AppMark app={app} size="sm" className="mr-2" />
+                      <AppMark app={app} size="sm" className="me-2" />
                       <span>{resolveKeyedI18nLabel(app.label, t)}</span>
                       {isSameApp(app, activeApp) && (
-                        <span className="ml-auto text-xs text-muted-foreground">{t('console.commandPalette.current')}</span>
+                        <span className="ms-auto text-xs text-muted-foreground">{t('console.commandPalette.current')}</span>
                       )}
                     </CommandItem>
                   );
@@ -1059,7 +1059,7 @@ function CommandPaletteBody(
             <CommandGroup heading={t('console.commandPalette.preferences')}>
               {themeCommands.map(({ value, theme, Icon }) => (
                 <CommandItem key={value} value={value} onSelect={() => runCommand(() => setTheme(theme))}>
-                  <Icon className="mr-2 h-4 w-4" />
+                  <Icon className="me-2 h-4 w-4" />
                   <span>{themeLabel[theme]}</span>
                 </CommandItem>
               ))}
@@ -1083,7 +1083,7 @@ function CommandPaletteBody(
                   <ObjectIconTile
                     glyph={getIcon(typeof target.def.icon === 'string' ? target.def.icon : undefined)}
                     color={typeof target.def.color === 'string' ? target.def.color : undefined}
-                    className="mr-2"
+                    className="me-2"
                   />
                   <span className="truncate">{label}</span>
                 </CommandItem>
@@ -1096,7 +1096,7 @@ function CommandPaletteBody(
                     leaveTo(paletteCreateHref(baseUrl, target.objectName, { field: target.prefillField!, value: query }))
                   }
                 >
-                  <Plus className="mr-2 h-4 w-4" />
+                  <Plus className="me-2 h-4 w-4" />
                   <span className="truncate">
                     {t('console.commandPalette.createAs', {
                       query,
@@ -1120,7 +1120,7 @@ function CommandPaletteBody(
                 value={FULL_SEARCH_VALUE}
                 onSelect={() => leaveTo(`${baseUrl}/search`)}
               >
-                <Search className="mr-2 h-4 w-4" />
+                <Search className="me-2 h-4 w-4" />
                 <span>{fullSearchLabel}</span>
               </CommandItem>
             </CommandGroup>
@@ -1390,10 +1390,10 @@ function StudioPaletteItem({
 }) {
   return (
     <CommandItem value={`${kind} ${entry.label} ${entry.name} ${entry.key}`} onSelect={onOpen}>
-      <Icon className="mr-2 h-4 w-4" />
+      <Icon className="me-2 h-4 w-4" />
       <span className="truncate">{entry.label}</span>
       {entry.packageName && (
-        <span className="ml-auto max-w-[45%] truncate text-xs text-muted-foreground">{entry.packageName}</span>
+        <span className="ms-auto max-w-[45%] truncate text-xs text-muted-foreground">{entry.packageName}</span>
       )}
     </CommandItem>
   );
