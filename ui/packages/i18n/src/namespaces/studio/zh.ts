@@ -2771,7 +2771,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.data.addFieldApiNameNotDerived': '显示名里没有可用来生成 API 名称的英文字母，请手动填写（小写字母、数字和下划线）。',
   'engine.studio.data.addFieldApiNameTaken': '已有字段名为 {name}，请填写其他 API 名称。',
   'engine.studio.data.editFieldProps': '编辑字段属性',
-  'engine.studio.data.columnMenu': '排序与隐藏',
+  'engine.studio.data.columnMenu': '排序、筛选与隐藏',
   'engine.studio.data.draftObjectTitle': '未发布的新对象',
   'engine.studio.data.draftObjectHint':
     '「记录」网格查询真实数据,而这个对象发布前还没有数据表。请先在「表单 · 布局」里设计字段与分组,然后到「概览 › 待发布」发布 — 发布后这里就是它的实时数据网格。',

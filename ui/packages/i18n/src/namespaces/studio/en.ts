@@ -3078,7 +3078,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.addFieldApiNameNotDerived': 'The label has no Latin letters to make an API name from. Type one: lowercase letters, digits and underscores.',
   'engine.studio.data.addFieldApiNameTaken': 'Another field is already named {name}. Type a different API name.',
   'engine.studio.data.editFieldProps': 'Edit field properties',
-  'engine.studio.data.columnMenu': 'Sort and hide',
+  'engine.studio.data.columnMenu': 'Sort, filter and hide',
   'engine.studio.data.draftObjectTitle': 'Unpublished new object',
   'engine.studio.data.draftObjectHint':
     'The Records grid queries real data, but this object has no table until it’s published. Design fields and groups in “Form · Layout” first, then publish it from Overview › Pending — after publishing, this becomes its live data grid.',
