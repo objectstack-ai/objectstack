@@ -1,5 +1,6 @@
 ---
 '@objectstack/runtime': patch
+'@objectstack/spec': patch
 ---
 
 fix(runtime)!: switching on a webhook that names no trigger is refused
