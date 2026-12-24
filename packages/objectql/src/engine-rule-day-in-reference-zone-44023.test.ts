@@ -387,6 +387,7 @@ describe.each([
   /** Every context the organization's zone was asked for. */
   let asked: any[];
   const person = { userId: 'u1', positions: [], permissions: [] } as any;
+  const system = { isSystem: true, positions: [], permissions: [] } as any;
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
@@ -429,8 +430,10 @@ describe.each([
   };
 
   it.each(SURFACES)('names the organization\'s day, as the write does: $what', async (surface) => {
-    expect(await answers(surface, person)).toEqual({ preview: !past, write: !past });
-    expect(person, 'the caller\'s context is not written to').not.toHaveProperty('timezone');
+    for (const context of [person, system]) {
+      expect(await answers(surface, context), context.isSystem ? 'system' : 'person').toEqual({ preview: !past, write: !past });
+      expect(context, 'the caller\'s context is not written to').not.toHaveProperty('timezone');
+    }
   });
 
   // On the UTC calendar each case is the opposite one.
@@ -444,8 +447,9 @@ describe.each([
     }
   });
 
-  it('asks for no zone for the system', async () => {
-    await engine.validate('ruled', { day: DAY }, { context: { ...person, userId: undefined, isSystem: true } });
+  it('asks for no zone for the system on an object that names no day (#44419)', async () => {
+    engine.registry.registerObject({ name: 'dayless', fields: { day, note: text } } as any);
+    await engine.validate('dayless', { day: DAY }, { context: system });
     expect(asked).toEqual([]);
   });
 });

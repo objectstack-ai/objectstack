@@ -33,6 +33,7 @@ export * from './DndContext.js';
 export * from './AppShellContext.js';
 export * from './RecordContext.js';
 export * from './InlineEditContext.js';
+export * from './RecordChangesContext.js';
 export * from './DiscussionContext.js';
 export * from './DrillNavigationContext.js';
 export * from './HostNavigationContext.js';
