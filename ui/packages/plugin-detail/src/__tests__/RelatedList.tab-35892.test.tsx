@@ -286,8 +286,8 @@ describe('the related tab is the child object\'s full list (objectstack#35892)',
       const dialog = await screen.findByRole('alertdialog');
       return { title: within(dialog).getByRole('heading').textContent, body: dialog.querySelector('p')?.textContent };
     };
-    async function mount(ds: ReturnType<typeof servedDataSource>) {
-      const view = render(<Tab dataSource={ds as never} onRowDelete={vi.fn()} />);
+    async function mount(ds: ReturnType<typeof servedDataSource>, onRowDelete: (row: any) => Promise<void> | void = vi.fn()) {
+      const view = render(<Tab dataSource={ds as never} onRowDelete={onRowDelete} />);
       await waitFor(() => expect(grid()?.schema.data.items).toHaveLength(12));
       return view;
     }
@@ -321,6 +321,49 @@ describe('the related tab is the child object\'s full list (objectstack#35892)',
       view.rerender(<Tab dataSource={ds as never} parentId="O-2" onRowDelete={vi.fn()} />);
       await act(async () => { answer(); });
       expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    /** Every open dialog, the ones a later one hides from assistive technology included. */
+    const openDialogs = () => document.querySelectorAll('[role="alertdialog"]');
+
+    it('only the last question opens when a second one is asked while the labels are read, and it deletes its own rows alone', async () => {
+      let answer!: () => void;
+      const ds = servedDataSource(['quote_line'], new Promise<void>((resolve) => { answer = resolve; }));
+      const onRowDelete = vi.fn(async (_row: any) => undefined);
+      await mount(ds, onRowDelete);
+      act(() => grid().props.onDelete(ROWS[4]));
+      act(ask['the selected rows'].run);
+      await waitFor(() => expect(ds.getObjectSchema).toHaveBeenCalledWith('quote_line'));
+      expect(openDialogs()).toHaveLength(0);
+      await act(async () => { answer(); });
+      expect(openDialogs()).toHaveLength(1);
+      expect((await question()).title).toBe(ask['the selected rows'].title);
+      await act(async () => { fireEvent.click(document.querySelector('[data-related-bulk-delete-confirm]')!); });
+      await waitFor(() => expect(onRowDelete).toHaveBeenCalledTimes(2));
+      expect(onRowDelete.mock.calls.map(([row]) => row.id)).toEqual(['q1', 'q2']);
+      expect(openDialogs()).toHaveLength(0);
+    });
+
+    it('a question that opens at once, having no names to read, drops the one still waiting', async () => {
+      let answer!: () => void;
+      const waiting = servedDataSource(['quote_line'], new Promise<void>((resolve) => { answer = resolve; }));
+      const onRowDelete = vi.fn();
+      const view = await mount(waiting, onRowDelete);
+      act(() => grid().props.onDelete(ROWS[4]));
+      await waitFor(() => expect(waiting.getObjectSchema).toHaveBeenCalledWith('quote_line'));
+      // The same list, its definition read again: no child object goes with a row any more.
+      const none = {
+        ...dataSourceFor(),
+        getObjectSchema: vi.fn(async (name: string) => attachCascadeDeleteObjects({ name, label: 'Offer', fields: FIELDS }, [])),
+      };
+      view.rerender(<Tab dataSource={none as never} onRowDelete={onRowDelete} />);
+      await waitFor(() => expect(none.getObjectSchema).toHaveBeenCalledWith('quote'));
+      await act(async () => {});
+      act(ask['the selected rows'].run);
+      expect(openDialogs()).toHaveLength(1);
+      await act(async () => { answer(); });
+      expect(openDialogs()).toHaveLength(1);
+      expect(await question()).toEqual({ title: 'Delete 2 Offer records?', body: 'Delete 2 selected records?' });
     });
   });
 

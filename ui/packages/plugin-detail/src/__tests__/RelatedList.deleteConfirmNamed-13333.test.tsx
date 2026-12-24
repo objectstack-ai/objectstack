@@ -4,9 +4,10 @@
  *
  * objectui#13333 — the related list's row Delete names the row in its title by
  * the ONE ADR-0079 resolver (`getRecordDisplayName`) over the list's object
- * schema, the object list's own question (`recordDelete.confirmCopy`). A grant row (a user's permission-set assignment) declares a
- * `nameField` formula that names the grant and its user, so the title says
- * which grant goes and from whom.
+ * schema, the object list's own question (`recordDelete.confirmCopy`). A grant
+ * row (a user's permission-set assignment) declares a `nameField` formula that
+ * names the grant and its user, so the title says which grant goes and from
+ * whom.
  *
  * The data-table is captured rather than rendered (as
  * `RelatedList.rowactions.test.tsx` does): the case drives the row Delete the

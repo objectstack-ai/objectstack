@@ -75,8 +75,9 @@ export interface RelatedDeleteCopyInput {
  * read; with nothing to name it opens at once. The list served with the child's
  * definition is the one answer: where none is served the question says nothing
  * of children, as in the object list. A question asked on a list that has
- * changed since (`listKey`) never opens. `copy` is the last question asked; it
- * stays through the dialog's closing animation.
+ * changed since (`listKey`) never opens, nor does one a later question replaced
+ * while it waited: only the last question opens. `copy` is the last question
+ * asked; it stays through the dialog's closing animation.
  */
 export function useRelatedDeleteCopy(input: RelatedDeleteCopyInput): {
   /** Stable across renders: the row handlers built on it are memo dependencies. */
@@ -91,9 +92,11 @@ export function useRelatedDeleteCopy(input: RelatedDeleteCopyInput): {
   React.useLayoutEffect(() => {
     latestRef.current = latest;
   });
+  const askCountRef = React.useRef(0);
 
   const ask = React.useCallback((target: RecordDeleteConfirmTarget, open: () => void): void => {
     const { objectName, schemaReady, dataSource, listKey } = latestRef.current;
+    const turn = (askCountRef.current += 1);
     const labelOf = (name: string, schema: unknown): string =>
       servedObjectLabel(
         { name, label: (schema as { label?: unknown } | null | undefined)?.label },
@@ -114,7 +117,7 @@ export function useRelatedDeleteCopy(input: RelatedDeleteCopyInput): {
       const objectDef = schemaReady || !objectName ? latestRef.current.objectSchema : await readSchema(dataSource, objectName);
       const names = readCascadeDeleteObjects(objectDef) ?? [];
       const labels = await Promise.all(names.map(async (name) => labelOf(name, await readSchema(dataSource, name))));
-      if (latestRef.current.listKey === listKey) openWith(objectDef, labels);
+      if (askCountRef.current === turn && latestRef.current.listKey === listKey) openWith(objectDef, labels);
     })();
   }, []);
 
