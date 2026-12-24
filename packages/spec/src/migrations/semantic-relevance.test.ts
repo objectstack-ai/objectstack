@@ -187,6 +187,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:tool-record-object-less-action-record-key-refused': ['tools'],
   '19:tool-record-binding-target-checked': ['tools'],
   '19:injected-column-field-type-judged': ['objects', 'objectExtensions', 'flows', 'hooks', 'actions'],
+  '19:sharing-rule-condition-injected-column-type-judged': ['sharingRules'],
   '19:injected-lookup-hop-judged': ['objects', 'objectExtensions'],
   '19:object-extension-field-rules-judged': ['objectExtensions'],
   '19:object-extension-placing-group-judged-at-save': ['objectExtensions'],
