@@ -25,8 +25,10 @@
  * `undefined` as absent, so it cannot tell a clear from a missing key.
  */
 
-// Pay the dynamic `@objectstack/lint` load at collection, never inside a case's clocked window.
+// Pay these dynamic loads at collection, never inside a case's clocked window.
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
