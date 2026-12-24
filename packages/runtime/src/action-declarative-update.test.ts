@@ -337,6 +337,17 @@ describe('#15079 point 4 — the write is `{ ...patch, ...params }`, a param of 
         expect(action.patch).toEqual(declared());
     });
 
+    it('a `patch` written in code keeps a function and an instance of a class as they are, and a date is copied', () => {
+        class Token { constructor(readonly hex: string) {} }
+        const patch = { at: new Date(0), nested: { token: new Token('ab'), format: () => 'x' } };
+        const written: any = declarativeUpdateWrite({ patch }, undefined);
+        expect(written).toEqual(patch);
+        expect(written.at).not.toBe(patch.at);
+        expect(written.nested).not.toBe(patch.nested);
+        expect(written.nested.token).toBe(patch.nested.token);
+        expect(written.nested.format).toBe(patch.nested.format);
+    });
+
     it('the wire cannot widen the write bag — an undeclared param is refused by ADR-0104 D2', async () => {
         const rig = makeRig();
         const res = await dispatchRest(OWNER, rig, `/${OBJECT}/triage_case/${RECORD_ID}`, {

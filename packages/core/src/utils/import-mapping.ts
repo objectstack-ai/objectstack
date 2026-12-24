@@ -179,8 +179,19 @@ export interface ApplyMappingOptions {
     nullValues?: string[];
 }
 
-/** A value the mapping declares, as one row takes it. It is JSON off the artifact; a primitive needs no copy. */
-const ownCopy = (value: unknown): unknown => (typeof value === 'object' ? structuredClone(value) : value);
+/**
+ * A value the mapping declares, as one row takes it: objects, arrays and dates
+ * are copied, and every other value (a primitive, a function or an instance of
+ * a class in a mapping written in code) is taken as it is.
+ */
+function ownCopy(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(ownCopy);
+    if (value instanceof Date) return new Date(value.getTime());
+    if (typeof value !== 'object' || value === null) return value;
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, ownCopy(member)]));
+}
 
 type CompoundPart = { field: string; part: string };
 
@@ -317,6 +328,7 @@ export function assembleFieldKeyedParts(
  *
  * Each row gets its own copy of a mapping's value: an object or array a
  * `constant` or a `valueMap` declares is copied for every row that takes it.
+ * A cell the `valueMap` does not list itself passes through unchanged.
  */
 export function applyMappingToRows(
     rows: Array<Record<string, unknown>>,
@@ -372,7 +384,7 @@ export function applyMappingToRows(
                 case 'map': {
                     const raw = cell(row, first(entry.source));
                     const valueMap = entry.params?.valueMap ?? {};
-                    write(first(entry.target), typeof raw === 'string' && raw in valueMap ? ownCopy(valueMap[raw]) : raw);
+                    write(first(entry.target), typeof raw === 'string' && Object.prototype.hasOwnProperty.call(valueMap, raw) ? ownCopy(valueMap[raw]) : raw);
                     break;
                 }
                 case 'split': {

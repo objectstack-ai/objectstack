@@ -5389,6 +5389,20 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
 }
 
 /**
+ * A value an action's `patch` declares, as one run writes it: objects, arrays
+ * and dates are copied, and every other value (a primitive, a function or an
+ * instance of a class in an action written in code) is taken as it is.
+ */
+function ownCopy(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(ownCopy);
+    if (value instanceof Date) return new Date(value.getTime());
+    if (typeof value !== 'object' || value === null) return value;
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, ownCopy(member)]));
+}
+
+/**
  * [#15079] The write bag of a declarative update: `{ ...patch, ...params }`.
  *
  * Contract point 4, and the precedence is the whole content of it — the static
@@ -5409,7 +5423,7 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
 export function declarativeUpdateWrite(action: any, params: Record<string, unknown> | undefined): Record<string, unknown> {
     const patch = action?.patch;
     const base: Record<string, unknown> =
-        patch && typeof patch === 'object' && !Array.isArray(patch) ? structuredClone(patch) : {};
+        patch && typeof patch === 'object' && !Array.isArray(patch) ? ownCopy({ ...patch }) as Record<string, unknown> : {};
     return { ...base, ...(params && typeof params === 'object' ? params : {}) };
 }
 
