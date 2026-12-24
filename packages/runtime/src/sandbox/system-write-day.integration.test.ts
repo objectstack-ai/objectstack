@@ -22,6 +22,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQL, ObjectQLPlugin, bindHooksToEngine } from '@objectstack/objectql';
 import { SysOrganization } from '@objectstack/platform-objects/identity';
 import { SysPlatformSetting, SysPlatformSettingAudit, SysSetting, SysSettingAudit } from '@objectstack/platform-objects/system';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SettingsService, builtinSettingsManifests } from '@objectstack/service-settings';
 import { build, type Options } from 'tsup';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +34,7 @@ import { QuickJSScriptRunner } from './quickjs-runner.js';
 const EAST = 'Pacific/Kiritimati'; // UTC+14
 const WEST = 'Pacific/Pago_Pago'; // UTC-11
 const ORG = 'org_day_a';
+const ctx = (context: Record<string, unknown>) => context as unknown as ExecutionContext;
 const cel = (source: string) => ({ dialect: 'cel', source });
 
 const DOC = {
@@ -109,9 +111,9 @@ describe('the day a system write names', () => {
 
   const setZone = (timezone: string, organizationId = ORG): Promise<unknown> =>
     settings.set('localization', 'timezone', timezone, { tenantId: organizationId });
-  const person = () => ({ userId: 'u_1', tenantId: ORG });
-  const system = () => ({ isSystem: true, tenantId: ORG });
-  const read = async (title: string): Promise<any> => engine.findOne('day_doc', { where: { title }, context: system() } as any);
+  const person = () => ctx({ userId: 'u_1', tenantId: ORG });
+  const system = () => ctx({ isSystem: true, tenantId: ORG });
+  const read = async (title: string): Promise<any> => engine.findOne('day_doc', { where: { title }, context: system() });
   /** The day of each of the four places, one spelling. */
   const days = (row: any) => ({
     default: row.day, date: String(row.due).slice(0, 10), formula: row.shown,
@@ -123,8 +125,8 @@ describe('the day a system write names', () => {
     await setZone(zone);
     const expected = all(dayIn(zone));
 
-    expect(days(await engine.insert('day_doc', { title: 'person' }, { context: person() } as any))).toEqual(expected);
-    expect(days(await engine.insert('day_doc', { title: 'system' }, { context: system() } as any))).toEqual(expected);
+    expect(days(await engine.insert('day_doc', { title: 'person' }, { context: person() }))).toEqual(expected);
+    expect(days(await engine.insert('day_doc', { title: 'system' }, { context: system() }))).toEqual(expected);
     expect(days(await read('system'))).toEqual(expected);
 
     await jobBodyRunnerFactory(new QuickJSScriptRunner(), {
@@ -139,7 +141,7 @@ describe('the day a system write names', () => {
       name: 'day_hook', object: 'day_plain', events: ['afterInsert'],
       handler: async (ctx: any) => { await ctx.api.object('day_doc').insert({ title: 'hook' }); },
     } as any], { packageId: 'day' });
-    await engine.insert('day_plain', { title: 'x' }, { context: system() } as any);
+    await engine.insert('day_plain', { title: 'x' }, { context: system() });
     expect(days(await read('hook'))).toEqual(expected);
   }, 60_000);
 
@@ -152,26 +154,26 @@ describe('the day a system write names', () => {
       handler: async () => { fired.push('fired'); },
     } as any], { packageId: 'day' });
     for (const context of [person(), system()]) {
-      await expect(engine.insert('day_ruled', { on: today }, { context } as any)).resolves.toBeDefined();
-      await expect(engine.insert('day_ruled', { on: '2020-01-01' }, { context } as any)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
-      await engine.insert('day_plain', { title: 'x' }, { context } as any);
+      await expect(engine.insert('day_ruled', { on: today }, { context })).resolves.toBeDefined();
+      await expect(engine.insert('day_ruled', { on: '2020-01-01' }, { context })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+      await engine.insert('day_plain', { title: 'x' }, { context });
     }
     expect(fired).toEqual(['fired', 'fired']);
   }, 30_000);
 
   it('stays UTC for an anonymous write, and keeps a zone the context names', async () => {
     await setZone(WEST);
-    expect(days(await engine.insert('day_doc', { title: 'a' }, { context: { tenantId: ORG } } as any))).toEqual(all(dayIn('UTC')));
-    expect(days(await engine.insert('day_doc', { title: 'b' }, { context: { ...system(), timezone: EAST } } as any))).toEqual(all(dayIn(EAST)));
+    expect(days(await engine.insert('day_doc', { title: 'a' }, { context: ctx({ tenantId: ORG }) }))).toEqual(all(dayIn('UTC')));
+    expect(days(await engine.insert('day_doc', { title: 'b' }, { context: ctx({ ...system(), timezone: EAST }) }))).toEqual(all(dayIn(EAST)));
   });
 
   it('reads no setting where the object names no day, and one for many writes where it does', async () => {
     await setZone(WEST);
     const reads = vi.spyOn(settings, 'getMany');
-    await engine.insert('day_plain', { title: 'x' }, { context: system() } as any);
-    await engine.find('day_plain', { context: system() } as any);
+    await engine.insert('day_plain', { title: 'x' }, { context: system() });
+    await engine.find('day_plain', { context: system() });
     expect(reads).toHaveBeenCalledTimes(0);
-    for (let i = 0; i < 3; i++) await engine.insert('day_doc', { title: `n${i}` }, { context: system() } as any);
+    for (let i = 0; i < 3; i++) await engine.insert('day_doc', { title: `n${i}` }, { context: system() });
     expect(reads).toHaveBeenCalledTimes(1);
   });
 
@@ -182,16 +184,16 @@ describe('the day a system write names', () => {
       name: 'day_every', object: '*', events: ['afterFind'],
       handler: async (ctx: any) => { if (ctx.object !== 'day_doc') { during.push(ctx.object); await ctx.api.object('day_doc').find({}); } },
     } as any], { packageId: 'day' });
-    expect(days(await engine.insert('day_doc', { title: 'x' }, { context: system() } as any))).toEqual(all(dayIn(WEST)));
+    expect(days(await engine.insert('day_doc', { title: 'x' }, { context: system() }))).toEqual(all(dayIn(WEST)));
     expect(during).toContain('sys_setting');
     await setZone(EAST, 'org_day_b');
-    const other = { isSystem: true, tenantId: 'org_day_b' };
-    expect(days(await engine.insert('day_doc', { title: 'y' }, { context: other } as any))).toEqual(all(dayIn(EAST)));
+    const other = ctx({ isSystem: true, tenantId: 'org_day_b' });
+    expect(days(await engine.insert('day_doc', { title: 'y' }, { context: other }))).toEqual(all(dayIn(EAST)));
   }, 10_000);
 
   it('is read inside the transaction a system write stands in', async () => {
     await setZone(WEST);
-    const row = await engine.transaction((context: any) => engine.insert('day_doc', { title: 'tx' }, { context } as any), system() as any);
+    const row = await engine.transaction((context: any) => engine.insert('day_doc', { title: 'tx' }, { context }), system());
     expect(days(row)).toEqual(all(dayIn(WEST)));
   });
 });
