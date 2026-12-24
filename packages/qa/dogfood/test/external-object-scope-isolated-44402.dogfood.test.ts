@@ -79,7 +79,7 @@ async function doorsOf(stack: VerifyStack) {
     saveDraft: (body: { name: string }) => call('PUT', item(body.name, '', '&mode=draft'), body),
     publish: (name: string) => call('POST', item(name, '/publish'), {}),
     remove: (name: string) => call('DELETE', item(name)),
-    rollback: (name: string, toVersion: number) => call('POST', item(name, '/rollback'), { toVersion }),
+    rollback: (name: string, toVersion: number) => call('POST', `/meta/object/${name}/rollback`, { toVersion }),
     /** What the registered object states; `undefined` when none is registered. */
     scope: (name: string) => {
       const object = engine.registry.getObject(name);
@@ -91,8 +91,8 @@ async function doorsOf(stack: VerifyStack) {
 /** The gate's 422, with this rule's finding naming the three declarations. */
 function expectRefused(answer: Answer): void {
   expect(answer.status, JSON.stringify(answer.json)).toBe(422);
-  expect(answer.json?.error?.code).toBe('INVALID_METADATA');
-  const issues: any[] = answer.json?.error?.details?.issues ?? [];
+  expect(answer.json?.code).toBe('INVALID_METADATA');
+  const issues: any[] = answer.json?.issues ?? [];
   expect(issues.map((issue) => issue.rule)).toEqual([RULE]);
   for (const declaration of DECLARATIONS) expect(issues[0].hint).toContain(declaration);
 }
