@@ -597,7 +597,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     readObjectScope,
     activeApp,
     shellReadsOnly ? '' : appSubPath,
-    location.search,
+    // objectstack#44390 — the route's scope is the same with a record form
+    // open over it as without one.
+    withoutRecordFormParams(location.search),
     hostRoutePaths,
     (pageName) => {
       // objectstack#28645 — the bundle's page when it holds this package's;
@@ -664,11 +666,14 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // objectstack#33112 — and so does a drawer open over a record page, whose
   // levels live in its component state rather than the URL: they report here.
   const [recordPageDrawersOpen, setRecordPageDrawersOpen] = useState<RecordPageDrawersOpen>(NO_RECORD_PAGE_DRAWERS_OPEN);
-  const drawerReadsRegistry =
-    !!objectScope && (searchParamsHasRecordDrawer(location.search) || recordPageDrawersOpen.size > 0);
-  const drawerRegistrySettled = useLazyMetadataSettled(drawerReadsRegistry ? 'object' : '', ensureType, getTypeStatus);
+  // objectstack#44390 — and so does the record form (`?form=`), on every
+  // route: only the form waits for the registry (`recordFormShown`, below).
+  const overlayReadsRegistry =
+    searchParamsHasRecordForm(location.search) ||
+    (!!objectScope && (searchParamsHasRecordDrawer(location.search) || recordPageDrawersOpen.size > 0));
+  const overlayRegistrySettled = useLazyMetadataSettled(overlayReadsRegistry ? 'object' : '', ensureType, getTypeStatus);
   const scopeObjects: any[] | undefined = objectScope?.objects;
-  const registryObjects: any[] | undefined = drawerReadsRegistry && drawerRegistrySettled ? metadata.objects : undefined;
+  const registryObjects: any[] | undefined = overlayReadsRegistry && overlayRegistrySettled ? metadata.objects : undefined;
   const scopeWithRegistry = useMemo(
     () => (scopeObjects && registryObjects ? joinRegistryToScope(scopeObjects, registryObjects) : undefined),
     [scopeObjects, registryObjects],
@@ -688,15 +693,14 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // page list), and waits for that read rather than for the `page` bucket.
   const recordRoute = recordPageRouteRecord(appSubPath, hostRoutePaths);
   const recordPagesSettled = recordRoute && readRecordPages ? readRecordPages(recordRoute.objectName).settled : undefined;
-  const routeReadsKey = [
-    ...routeReads.filter(
+  const routeReadsKey = routeReads
+    .filter(
       (type) =>
         (type !== 'object' || readsWholeRegistry) &&
         !(type === 'page' && (pageRouteReadsBundle || recordPagesSettled !== undefined)) &&
         !(type === 'dashboard' && dashboardRouteReadsBundle),
-    ),
-    ...(searchParamsHasRecordForm(location.search) && !routeReads.includes('object') ? ['object'] : []),
-  ].join(',');
+    )
+    .join(',');
   const bucketsSettled = useLazyMetadataSettled(routeReadsKey, ensureType, getTypeStatus);
   // objectstack#39926 — the reads above decide WHETHER the slot waits; what
   // it draws while it waits comes from the URL alone. objectstack#39928 — the
@@ -1199,7 +1203,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     }, { replace: true });
   }, [genericCreateClosed, perms.isLoaded, setSearchParams]);
   const recordFormShown = useRecordFormOpensOverDrawers(
-    isDialogOpen && !!formObjectDef && !genericCreateClosed && routeReadsSettled && routeSlotShown,
+    isDialogOpen && !!formObjectDef && !genericCreateClosed && overlayRegistrySettled && routeReadsSettled && routeSlotShown,
     recordDrawersOpening,
   );
   // objectstack#37444: the record form mounts the first time it opens, not with
@@ -2531,6 +2535,13 @@ function RouteNotFound() {
 function searchParamsHasRecordForm(search: string): boolean {
   const sp = new URLSearchParams(search);
   return sp.has(RECORD_FORM_PARAM) || sp.has(RECORD_FORM_OBJECT_PARAM);
+}
+
+/** The query without the record-form overlay's params: what the route under the form reads. */
+function withoutRecordFormParams(search: string): string {
+  const sp = new URLSearchParams(search);
+  for (const param of [RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM]) sp.delete(param);
+  return sp.toString();
 }
 
 /**
