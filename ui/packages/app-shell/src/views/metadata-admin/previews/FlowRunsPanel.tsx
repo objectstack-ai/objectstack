@@ -25,11 +25,11 @@ import { useDisplayLocale } from '@object-ui/i18n';
 import { actionErrorDetail, formatDateTimeStamp } from '@object-ui/core';
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock, Loader2, PauseCircle, RefreshCw, SkipForward } from 'lucide-react';
 import { EmptyDescription, cn } from '@object-ui/components';
-import { collectFlowGraphs, type ExecutionStatus, type ExecutionStepLog } from '@objectstack/spec/automation';
-import { apiBase } from './useFlowNodePalette.js';
+import { collectFlowGraphs, recordChangeTriggerHookEvents, type ExecutionStatus, type ExecutionStepLog } from '@objectstack/spec/automation';
+import { apiBase, useFlowNodePalette } from './useFlowNodePalette.js';
 import { t as tr, tFormat, translateFlowMeta, translateNodeLabel } from '../i18n.js';
 import { fieldsForNodeType, localizeFlowFields } from '../inspectors/flow-node-config.js';
-import { NODE_PALETTE, defaultNodeLabel, flowNodeDisplayName } from './flow-canvas-parts.js';
+import { NODE_PALETTE, defaultNodeLabel, flowNodeDisplayName, type PaletteItem } from './flow-canvas-parts.js';
 import { consoleApiFetch } from '../metadataClientFactory.js';
 import { flowDoorPath } from '../../studio-design/packages-io.js';
 
@@ -308,25 +308,39 @@ function stepStatusLabel(status: string, locale?: string): string {
 }
 
 /**
- * A node type by the name the add-node palette gives it, and the Start node,
- * which the palette does not offer, by its own. Any other type keeps its code
- * unless the designer has a translated name for it.
+ * A node type by the name its card has on the canvas; a type the client does
+ * not list (`map`, a plugin's own) by the name the add-node menu shows, which
+ * is the one the engine's descriptor carries (`palette`). A type no descriptor
+ * names keeps its code.
  */
-function nodeTypeLabel(type: string, locale?: string): string {
-  const named = type === 'start' || NODE_PALETTE.some((p) => p.type === type);
-  return named ? defaultNodeLabel(type, locale) : translateNodeLabel(type, locale);
+function nodeTypeLabel(type: string, palette: readonly PaletteItem[], locale?: string): string {
+  const listed = type === 'start' || NODE_PALETTE.some((p) => p.type === type);
+  return listed ? defaultNodeLabel(type, locale) : translateNodeLabel(type, locale, palette.find((p) => p.type === type)?.label);
 }
+
+/** Words for the record triggers the Start node binds but does not offer, by the hook events the spec reads from the token. */
+const UNLISTED_RECORD_TRIGGER_KEY: Record<string, string> = {
+  beforeInsert: 'engine.flowRuns.trigger.beforeCreate',
+  beforeDelete: 'engine.flowRuns.trigger.beforeDelete',
+  'beforeInsert,beforeUpdate': 'engine.flowRuns.trigger.beforeWrite',
+};
 
 /**
  * What started the run, in words: the flow header's word for the trigger kind,
- * else the Start node's own option for it (`record-after-create`). Any other
- * value reads as it came.
+ * else the Start node's own option for it (`record-after-create`). A record
+ * token is matched by the hook events it binds, so `insert` reads as `create`.
+ * Any other value reads as it came.
  */
 function triggerLabel(type: string, locale?: string): string {
   const kind = translateFlowMeta('type', type, locale);
   if (kind !== type) return kind;
+  if (type === 'record_change') return tr('engine.flowRuns.trigger.recordChange', locale);
   const options = localizeFlowFields('start', fieldsForNodeType('start'), locale).find((f) => f.id === 'triggerType')?.options;
-  return options?.find((o) => o.value === type)?.label ?? type;
+  const events = String(recordChangeTriggerHookEvents(type));
+  const option = options?.find((o) => o.value === type || (events && String(recordChangeTriggerHookEvents(o.value)) === events));
+  if (option) return option.label;
+  const key = UNLISTED_RECORD_TRIGGER_KEY[events];
+  return key ? tr(key, locale) : type;
 }
 
 /** Resolve a run status to its icon, tone and localized label. Unknown statuses
@@ -378,7 +392,7 @@ function fmtDuration(ms?: number): string | null {
   return `${Math.round(ms / 60_000)}m`;
 }
 
-function StepRow({ step, depth = 0, locale, names }: { step: RunStep; depth?: number; locale?: string; names: NodeNames }) {
+function StepRow({ step, depth = 0, locale, names, palette }: { step: RunStep; depth?: number; locale?: string; names: NodeNames; palette: readonly PaletteItem[] }) {
   const cls =
     step.status === 'success'
       ? 'text-emerald-600 dark:text-emerald-400'
@@ -387,7 +401,7 @@ function StepRow({ step, depth = 0, locale, names }: { step: RunStep; depth?: nu
         : 'text-muted-foreground';
   const stepErr = errorText(step.error);
   const name = names.get(step.nodeId) ?? step.nodeId;
-  const type = step.nodeType ? nodeTypeLabel(step.nodeType, locale) : '';
+  const type = step.nodeType ? nodeTypeLabel(step.nodeType, palette, locale) : '';
   // objectstack-ai/objectstack#3407: advisory warnings are amber and never recolor the status — a step
   // that legally stripped a write is still a `success`, just not silent. The
   // status badge keeps its tone; the ⚠ marker and the amber sub-lines below
@@ -447,11 +461,11 @@ function RegionHeader({ label, depth }: { label: string; depth: number }) {
 
 /** Render a step and, nested beneath it, its structured-region body steps —
  *  grouped by iteration / branch / handler (objectstack-ai/objectstack#1505). Recurses for nested regions. */
-function StepNode({ node, depth, locale, names }: { node: StepTreeNode; depth: number; locale?: string; names: NodeNames }) {
+function StepNode({ node, depth, locale, names, palette }: { node: StepTreeNode; depth: number; locale?: string; names: NodeNames; palette: readonly PaletteItem[] }) {
   const groups = node.children.length > 0 ? groupChildren(node.children, locale) : [];
   return (
     <>
-      <StepRow step={node.step} depth={depth} locale={locale} names={names} />
+      <StepRow step={node.step} depth={depth} locale={locale} names={names} palette={palette} />
       {groups.map((g, gi) => (
         <React.Fragment key={gi}>
           {g.label != null && <RegionHeader label={g.label} depth={depth + 1} />}
@@ -462,6 +476,7 @@ function StepNode({ node, depth, locale, names }: { node: StepTreeNode; depth: n
               depth={g.label != null ? depth + 2 : depth + 1}
               locale={locale}
               names={names}
+              palette={palette}
             />
           ))}
         </React.Fragment>
@@ -470,7 +485,7 @@ function StepNode({ node, depth, locale, names }: { node: StepTreeNode; depth: n
   );
 }
 
-function RunRow({ run, locale, names }: { run: FlowRun; locale?: string; names: NodeNames }) {
+function RunRow({ run, locale, names, palette }: { run: FlowRun; locale?: string; names: NodeNames; palette: readonly PaletteItem[] }) {
   const displayLocale = useDisplayLocale();
   const [open, setOpen] = React.useState(false);
   const meta = statusMeta(run.status, locale);
@@ -513,13 +528,25 @@ function RunRow({ run, locale, names }: { run: FlowRun; locale?: string; names: 
           ) : (
             <ul>
               {buildStepTree(steps).map((node, i) => (
-                <StepNode key={`${node.step.nodeId}#${i}`} node={node} depth={0} locale={locale} names={names} />
+                <StepNode key={`${node.step.nodeId}#${i}`} node={node} depth={0} locale={locale} names={names} palette={palette} />
               ))}
             </ul>
           )}
         </div>
       )}
     </li>
+  );
+}
+
+/** The listed runs. Asks for the palette here, so a panel with no run to show asks the engine for no names. */
+function RunList({ runs, locale, names }: { runs: FlowRun[]; locale?: string; names: NodeNames }) {
+  const palette = useFlowNodePalette();
+  return (
+    <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
+      {runs.map((r) => (
+        <RunRow key={r.id} run={r} locale={locale} names={names} palette={palette} />
+      ))}
+    </ul>
   );
 }
 
@@ -615,11 +642,7 @@ export function FlowRunsPanel({
       ) : state === 'ready' && runs.length === 0 ? (
         <EmptyDescription className="text-xs italic">{tr('engine.flowRuns.empty', locale)}</EmptyDescription>
       ) : (
-        <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
-          {runs.map((r) => (
-            <RunRow key={r.id} run={r} locale={locale} names={names} />
-          ))}
-        </ul>
+        <RunList runs={runs} locale={locale} names={names} />
       )}
     </div>
   );

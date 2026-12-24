@@ -73,6 +73,18 @@ describe('HistoryPanel reads the server’s own notes in the reader’s language
     expect(await shownNotes(own, 'en-US')).toEqual(asWritten);
   });
 
+  it('the server’s words on an operation it does not write them on are a person’s', async () => {
+    const own: Array<[string, string]> = [
+      ['publish', 'revert to version 7'],
+      ['publish', 'Rolled back to version 12'],
+      ['publish', 'revert commit cmt_01HX'],
+      ['revert', "publish app package 'com.acme.crm'"],
+    ];
+    const asWritten = own.map(([, message]) => message);
+    expect(await shownNotes(own, 'zh-CN')).toEqual(asWritten);
+    expect(await shownNotes(own, 'en-US')).toEqual(asWritten);
+  });
+
   it('a host that names no locale gets the session’s language, badge and note', async () => {
     render(
       <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>

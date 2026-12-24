@@ -475,14 +475,15 @@ function shownOp(event: HistoryEvent, earlier: HistoryEvent | undefined): string
  * none, each by the exact text it stores (`metadata-protocol`'s publish,
  * package publish, rollback and publish-undo doors, and the rollback of
  * `metadata`'s database loader), and the words that stand for it here. Rows
- * already stored carry them, so they are read, never migrated. Each pattern
- * holds the whole note: a sentence a person wrote around the same words is
- * theirs, and is shown as written.
+ * already stored carry them, so they are read, never migrated. Each stands
+ * with the one operation the server writes it on, and its pattern holds the
+ * whole note: the same words on another operation, or inside a longer
+ * sentence, are a person's, and are shown as written.
  */
-const SERVER_NOTES: ReadonlyArray<readonly [stored: RegExp, key: string]> = [
-  [/^publish app package '[^']+'$/, 'engine.edit.historyNote.withPackage'],
-  [/^(?:revert to|Rolled back to) version (?<version>\d+)$/, 'engine.edit.historyNote.rolledBack'],
-  [/^revert commit \S+$/, 'engine.studio.overview.history.undone'],
+const SERVER_NOTES: ReadonlyArray<readonly [op: string, stored: RegExp, key: string]> = [
+  ['publish', /^publish app package '[^']+'$/, 'engine.edit.historyNote.withPackage'],
+  ['revert', /^(?:revert to|Rolled back to) version (?<version>\d+)$/, 'engine.edit.historyNote.rolledBack'],
+  ['revert', /^revert commit \S+$/, 'engine.studio.overview.history.undone'],
 ];
 
 /** The server's note on a single publish; older rows quote the draft's content hash, served keyed or withheld. */
@@ -498,8 +499,8 @@ const PUBLISH_NOTE = /^publish draft(?: \(hash (?:\(withheld\)|(?:hmac-)?sha256:
 function shownNote(message: unknown, op: string | undefined, locale?: string): string | null {
   if (typeof message !== 'string' || message.trim() === '') return null;
   if (op === 'publish' && PUBLISH_NOTE.test(message)) return null;
-  for (const [stored, key] of SERVER_NOTES) {
-    const match = stored.exec(message);
+  for (const [writtenOn, stored, key] of SERVER_NOTES) {
+    const match = op === writtenOn ? stored.exec(message) : null;
     if (match) return tFormat(key, locale, match.groups ?? {});
   }
   return message;

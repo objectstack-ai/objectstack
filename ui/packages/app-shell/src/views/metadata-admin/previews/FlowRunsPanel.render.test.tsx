@@ -305,6 +305,30 @@ describe('FlowRunsPanel — statuses, node types and triggers in words (objectst
     }
   });
 
+  it('a type only the engine lists reads by its descriptor’s name, in Chinese by the designer’s own where it has one', async () => {
+    const actions = [
+      { type: 'map', name: 'Map' },
+      { type: 'save_notice', name: 'Save notice' },
+      { type: 'approval_revise', name: 'Revise Window' },
+      { type: 'acme_sms_blast', name: 'Send a text message' },
+    ];
+    const runs = [{ id: 'r1', status: 'completed', steps: steps(...actions.map(({ type }): [string, string] => ['success', type])) }];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown) => new Response(JSON.stringify({ success: true, data: String(url).endsWith('/automation/actions') ? { actions } : { runs } }), { status: 200 })),
+    );
+    for (const [locale, names] of [
+      ['en-US', ['Map', 'Save notice', 'Revise Window', 'Send a text message']],
+      ['zh-CN', ['逐项映射', '保存提示', '修订窗口', 'Send a text message']],
+    ] as const) {
+      const { unmount } = render(<FlowRunsPanel flowName="follow_up" published locale={locale} />);
+      fireEvent.click(await screen.findByRole('button', { expanded: false }));
+      expect(await screen.findByText('Send a text message')).toBeTruthy();
+      for (const name of names) expect(screen.getByText(name)).toBeTruthy();
+      unmount();
+    }
+  });
+
   it('a step that already reads as its type does not say it twice', async () => {
     const run = { status: 'completed', steps: [{ nodeId: 'make', nodeType: 'create_record', status: 'success' }] };
     const text = await panelText(run, 'zh-CN', [{ id: 'make', type: 'create_record' }]);
@@ -330,6 +354,17 @@ describe('FlowRunsPanel — statuses, node types and triggers in words (objectst
     expect(await line('record-after-create', 'zh-CN')).toContain('触发方式：记录创建后');
     expect(await line('schedule', 'zh-CN')).toContain('触发方式：定时');
     expect(await line('record-after-create', 'en-US')).toContain('trigger: Record created');
+    for (const [type, zh, en] of [
+      ['record-before-create', '记录创建前', 'Record before create'],
+      ['record-before-insert', '记录创建前', 'Record before create'],
+      ['record-before-write', '记录创建或更新前', 'Record before create or update'],
+      ['record-before-delete', '记录删除前', 'Record before delete'],
+      ['record-after-insert', '记录创建后', 'Record created'],
+      ['record_change', '记录变更', 'Record changed'],
+    ]) {
+      expect(await line(type, 'zh-CN'), type).toContain(`触发方式：${zh}`);
+      expect(await line(type, 'en-US'), type).toContain(`trigger: ${en}`);
+    }
     expect(await line('acme.event', 'zh-CN')).toContain('触发方式：acme.event');
   });
 });

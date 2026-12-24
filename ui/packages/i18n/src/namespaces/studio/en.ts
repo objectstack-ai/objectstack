@@ -5209,6 +5209,10 @@ const STUDIO_EN: Record<string, string> = {
   // appended after a ` · ` separator when the run carries one).
   'engine.flowRuns.runId': 'run {id}',
   'engine.flowRuns.trigger': 'trigger: {type}',
+  'engine.flowRuns.trigger.recordChange': 'Record changed',
+  'engine.flowRuns.trigger.beforeCreate': 'Record before create',
+  'engine.flowRuns.trigger.beforeDelete': 'Record before delete',
+  'engine.flowRuns.trigger.beforeWrite': 'Record before create or update',
   // Flow debug simulator (FlowSimulatorPanel).
   'engine.flowSim.run': 'Run',
   'engine.flowSim.step': 'Step',

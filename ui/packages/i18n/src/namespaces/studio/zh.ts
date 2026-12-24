@@ -4714,6 +4714,10 @@ const STUDIO_ZH: Record<string, string> = {
   // objectui#10862, slice 4.
   'engine.flowRuns.runId': '运行 {id}',
   'engine.flowRuns.trigger': '触发方式：{type}',
+  'engine.flowRuns.trigger.recordChange': '记录变更',
+  'engine.flowRuns.trigger.beforeCreate': '记录创建前',
+  'engine.flowRuns.trigger.beforeDelete': '记录删除前',
+  'engine.flowRuns.trigger.beforeWrite': '记录创建或更新前',
   // Flow debug simulator.
   'engine.flowSim.run': '运行',
   'engine.flowSim.step': '单步',
