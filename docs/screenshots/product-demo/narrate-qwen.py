@@ -25,7 +25,10 @@ from qwen_tts import Qwen3TTSModel
 # Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice at 0c0e3051f131929182e2c023b9537f8b1c68adfe
 MODEL_SHA256 = '38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137'
 STYLE = '用产品介绍的语气，清楚、自然、不夸张，语速适中。'
-SAY = {'ObjectOS': 'Object O S'}  # what the captions write: what the voice reads
+SAY = {  # what the captions write: what the voice reads
+    'ObjectOS': 'Object O S',
+    '赢单': '迎单',  # the same sound; the model misreads 赢, as 赔 or 负
+}
 PAD = 0.06  # seconds kept before the first sound and after the last
 LEVEL, CEILING = 0.1, 0.89  # RMS while speaking, and the highest peak, as shares of full scale
 
