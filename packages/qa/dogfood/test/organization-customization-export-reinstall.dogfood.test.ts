@@ -9,7 +9,7 @@
 //
 // ## Why a real export
 //
-// The export writes no `type` and no `scope`, and carries its items beside
+// The export writes the keys of the package's record, and carries its items beside
 // the manifest keys. A hand-built body cannot prove that the install door's
 // manifest judge accepts what the export door really writes (L2 N4 on #41683),
 // so the body here is the source's own export, unchanged.
@@ -256,12 +256,12 @@ describe('dogfood: the organization customization package\'s export installs int
     expect(JSON.stringify(wrongType.body)).toContain('takes positions and permission sets only');
   });
 
-  it('source: the export carries the package\'s id and namespace, no type, and both items', () => {
+  it('source: the export carries the package\'s id and namespace, its type, and both items', () => {
     expect(exported.status, JSON.stringify(exported.body)).toBe(200);
     const manifest = exported.body?.data;
     expect(manifest?.id).toBe(ORG);
     expect(manifest?.namespace).toBe('org_customization');
-    expect(manifest?.type).toBeUndefined();
+    expect(manifest?.type).toBe('module');
     expect((manifest?.permissions ?? []).map((p: any) => p.name)).toContain(SET);
     expect((manifest?.positions ?? []).map((p: any) => p.name)).toContain(POSITION);
   });

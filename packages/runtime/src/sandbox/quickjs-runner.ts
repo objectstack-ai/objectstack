@@ -191,6 +191,12 @@ class HostCalls extends Set<QuickJSDeferredPromise> {
 
 export class QuickJSScriptRunner implements ScriptRunner {
   private opts: Required<QuickJSScriptRunnerOptions>;
+  /**
+   * The bodies already told that their `ctx.api.transaction` opened none: once
+   * each, since a hook may run for every record of a large write. A job on its
+   * worker thread has a runner of its own, so it is told once per run.
+   */
+  private readonly toldNoTransaction = new Set<string>();
 
   constructor(opts: QuickJSScriptRunnerOptions = {}) {
     // Precedence for the per-invocation timeout default: an explicit constructor
@@ -985,6 +991,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
       let inTransaction = false;
       if (typeof begin === 'function') {
         const r = (await (begin as () => Promise<{ ctx: unknown; handle: unknown; owned?: boolean } | null>).call(apiTx)) ?? null;
+        // [#44521] The run ended while this waited for a connection, so its
+        // teardown found nothing open: give the connection back here.
+        if (r && !vm.alive) {
+          const rollback = apiTx?.rollbackTransaction;
+          if (r.owned !== false && typeof rollback === 'function') {
+            await (rollback as (h: unknown) => Promise<void>).call(apiTx, r.handle);
+          }
+          return;
+        }
         if (r) {
           inTransaction = true;
           txState.api = r.ctx as Record<string, unknown>;
@@ -1004,7 +1019,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // it asked, so the error names it by role.
       if (require && !inTransaction) throw new TransactionUnsupportedError('<default datasource>');
       // Without `require`: driver without tx support → degrade to
-      // non-transactional execution, same as ScopedContext.transaction().
+      // non-transactional execution, same as ScopedContext.transaction(), and
+      // said in the log as that one says it (#44521).
+      const body = `${origin.kind} '${origin.name}'`;
+      if (!inTransaction && !this.toldNoTransaction.has(body)) {
+        this.toldNoTransaction.add(body);
+        ctx.log?.warn(
+          'ctx.api.transaction opened no transaction: the default datasource has none to give. Each write in the ' +
+            'callback is stored as it runs, and a later throw does not take it back. Pass { require: true } to refuse instead.',
+        );
+      }
       txState.open = true;
       // The `owned` the sugar hands its callback: `true` only when this call
       // opened a transaction. NOT `txState.owned`, which stays `true` on the

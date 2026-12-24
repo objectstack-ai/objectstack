@@ -270,7 +270,7 @@ export function AppSwitcher({
             <span className="flex-1 truncate">
               {t('layout.appSwitcher.backToHome', { defaultValue: 'Back to app start page' })}
             </span>
-            <kbd className="pointer-events-none ml-auto font-mono text-xs text-muted-foreground">
+            <kbd className="pointer-events-none ms-auto font-mono text-xs text-muted-foreground">
               {shortcutKeycaps(GO_HOME_SHORTCUT.chord).join('')}
             </kbd>
           </Link>

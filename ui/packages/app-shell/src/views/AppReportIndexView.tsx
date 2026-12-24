@@ -262,7 +262,7 @@ export function AppReportIndexView() {
             </div>
             <div className="relative w-full sm:max-w-xs">
               <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden
               />
               <Input
@@ -271,7 +271,7 @@ export function AppReportIndexView() {
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={t('console.reportIndex.searchPlaceholder', { defaultValue: 'Search reports…' })}
                 aria-label={t('console.reportIndex.searchLabel', { defaultValue: 'Search reports' })}
-                className="pl-8"
+                className="ps-8"
                 data-testid="report-index-search"
               />
             </div>

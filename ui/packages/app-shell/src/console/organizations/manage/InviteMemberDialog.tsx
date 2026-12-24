@@ -348,7 +348,7 @@ export function InviteMemberDialog({
                 {t('common.cancel', { defaultValue: 'Cancel' })}
               </Button>
               <Button type="submit" disabled={isSubmitting || !email.trim()} data-testid="invite-submit">
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                 {t('organization.invitations.sendInvite', { defaultValue: 'Send invite' })}
               </Button>
             </DialogFooter>
