@@ -75,6 +75,8 @@ export interface SyncLeasesInit {
     /** The deployment's lock, resolved at each use: the cluster service's, else this process's. */
     lock: () => ILock;
     warn: Logger['warn'];
+    /** Default {@link SYNC_LEASE_MS}. */
+    ttlMs?: number;
     /**
      * The organization the engine files a write under that names none (under
      * `single`, the one there is), so that a run that names it and one that does
@@ -107,7 +109,12 @@ export class SyncLeaseLostError extends Error {
 
 /** The leases of one server's sync runs. A lock that does not answer rejects: no run may start on a guess. */
 export class SyncLeases {
-    constructor(private readonly init: SyncLeasesInit) {}
+    /** How long a lease outlives a server that stopped renewing it. */
+    readonly ttlMs: number;
+
+    constructor(private readonly init: SyncLeasesInit) {
+        this.ttlMs = init.ttlMs ?? SYNC_LEASE_MS;
+    }
 
     /** Hold the run lease of `scope` until released; `null` when another run holds it. */
     async run(scope: SyncRunLeaseScope): Promise<HeldLease | null> {
@@ -166,6 +173,6 @@ export class SyncLeases {
         + "The lock's own answer is in this record's meta.",
         describeThrownForLog(cause),
     )): Promise<HeldLease | null> {
-        return holdLease(this.init.lock(), key, { ttlMs: SYNC_LEASE_MS, waitMs, onLost });
+        return holdLease(this.init.lock(), key, { ttlMs: this.ttlMs, waitMs, onLost });
     }
 }

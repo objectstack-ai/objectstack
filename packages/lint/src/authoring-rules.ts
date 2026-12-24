@@ -1679,7 +1679,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // loading and serving; only their next save is judged.
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['page'],
-    run: (stack) => validateComponentTypes(stack),
+    run: (stack, ctx) => validateComponentTypes(stack, ctx.sduiManifest),
   },
   // #22158, card ① of the ruling of record on #8346 (letter B′): a page that
   // declares `print` is a document, and every block in it must come from the
