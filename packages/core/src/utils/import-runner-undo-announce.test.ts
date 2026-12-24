@@ -14,15 +14,18 @@ type CreateManyArgs = Parameters<NonNullable<ImportProtocolLike['createManyData'
 
 const metaMap = new Map<string, ExportFieldMeta>([['name', { name: 'name', type: 'text' }]]);
 
-async function run(captureUndo: boolean) {
+async function run(captureUndo: boolean, rows: Array<Record<string, unknown>> = ['a', 'b', 'c'].map((name) => ({ name }))) {
   const events: string[] = [];
+  const announced: string[] = [];
+  const nameOf = new Map<string, string>();
   const undoLog: ImportUndoLog = { created: [], updated: [] };
   const protocol: ImportProtocolLike = {
     findData: async () => [],
     createData: async () => { throw new Error('the batch path is the one under test'); },
     updateData: async () => ({}),
     createManyData: async (args: CreateManyArgs) => {
-      events.push(`write ${args.records.map((r) => r.id).join()}`);
+      for (const r of args.records) nameOf.set(String(r.id), String(r.name));
+      events.push(`write ${args.records.map((r) => r.name).join()}`);
       return { records: args.records };
     },
   };
@@ -37,24 +40,33 @@ async function run(captureUndo: boolean) {
     trimWhitespace: true,
     createMissingOptions: false,
     skipBlankMatchKey: false,
-    rows: ['a', 'b', 'c'].map((id) => ({ id, name: id })),
+    rows,
     progressEvery: 2,
     captureUndo,
     undoLog,
     onBeforeCreate: async (ids) => {
       await Promise.resolve();
-      events.push(`announce ${ids.join()} after ${undoLog.created.length}`);
+      announced.push(...ids);
+      events.push(`announce ${ids.length} after ${undoLog.created.length}`);
     },
   });
-  return { events, undoLog, summary };
+  return { events, undoLog, summary, announced: announced.map((id) => nameOf.get(id)) };
 }
 
 describe('runImport undo log handed in by the caller', () => {
   it('names each batch before writing it, and fills the log as the batches are answered', async () => {
-    const { events, undoLog, summary } = await run(true);
-    expect(events).toEqual(['announce a,b after 0', 'write a,b', 'announce c after 2', 'write c']);
-    expect(undoLog.created).toEqual(['a', 'b', 'c']);
+    const { events, undoLog, summary, announced } = await run(true);
+    expect(events).toEqual(['announce 2 after 0', 'write a,b', 'announce 1 after 2', 'write c']);
+    expect(announced).toEqual(['a', 'b', 'c']);
+    expect(undoLog.created).toHaveLength(3);
     expect(summary.undoLog).toBe(undoLog);
+  });
+
+  it('does not name an id the row supplied: it may be a record from before the import', async () => {
+    const { events, undoLog, announced } = await run(true, [{ id: 'theirs', name: 'a' }, { name: 'b' }, { id: 'also', name: 'c' }]);
+    expect(events).toEqual(['announce 1 after 0', 'write a,b', 'write c']);
+    expect(announced).toEqual(['b']);
+    expect(undoLog.created).toHaveLength(3);
   });
 
   it('announces nothing when no undo log is kept', async () => {

@@ -321,7 +321,9 @@ export interface RunImportOptions {
    * Called with the ids of a batch of new records before any of them is
    * written, when `captureUndo` is set. A caller that stores them can undo a
    * batch whose answer it never saw. Not every id becomes a record: a refused
-   * row creates none.
+   * row creates none. An id the row itself supplied is not named: it may be the
+   * id of a record that was there before the import, which an undo must not
+   * delete.
    */
   onBeforeCreate?: (ids: string[]) => void | Promise<void>;
   /**
@@ -1554,10 +1556,11 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // Pre-assign ids once per row (framework#3173) — the closures below see
     // the same row objects on every retry attempt, so the ids are stable. An
     // id the user supplied explicitly is respected.
+    const minted: string[] = [];
     for (const b of batch) {
-      if (b.data.id == null || b.data.id === '') b.data.id = randomUUID();
+      if (b.data.id == null || b.data.id === '') minted.push(b.data.id = randomUUID());
     }
-    if (collectUndo && onBeforeCreate) await onBeforeCreate(batch.map((b) => String(b.data.id)));
+    if (collectUndo && onBeforeCreate && minted.length > 0) await onBeforeCreate(minted);
     // [#22183] Each row's kept option values, keyed by the row object itself
     // (the same objects `bulkWrite` hands the closures), so every write call
     // below carries the values of exactly the rows it writes.
