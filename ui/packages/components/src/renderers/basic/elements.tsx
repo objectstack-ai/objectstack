@@ -44,6 +44,7 @@ import {
   useAdapter,
   useAction,
   useActionTextLocalizer,
+  useRecordActionHold,
   useDataInvalidation,
   useElementDataSource,
   useFilterScope,
@@ -65,6 +66,7 @@ import { LazyIcon } from '../../lib/lazy-icon';
 import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
+import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from '../action/disabled-reason';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useAddressedPageAction } from './page-action-address';
 
@@ -493,23 +495,29 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
     () => runPayload(addressPayload && { ...addressPayload }),
     [runPayload, addressPayload],
   );
-  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled, runAddressed);
+  // On a record page the button's action waits while the page holds unsaved
+  // changes or a save is under way (objectstack#44855).
+  const held = useDisabledReason(false, undefined, useRecordActionHold()(declaredAction));
+  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled && !held, runAddressed);
 
-  return (
+  const ariaProps = resolveInlineAriaProps(props.aria, locale);
+  const button = (
     <Button
       type="button"
       variant={variant}
       size={size}
-      disabled={props.disabled || running}
+      disabled={props.disabled || held !== undefined || running}
       className={cn(schema?.className)}
       onClick={declaredAction ? handleClick : undefined}
-      {...resolveInlineAriaProps(props.aria, locale)}
+      {...ariaProps}
+      aria-describedby={describedByWithReason(ariaProps['aria-describedby'], held)}
     >
       {iconPosition === 'left' && icon}
       {label}
       {iconPosition === 'right' && icon}
     </Button>
   );
+  return <DisabledReasonTrigger reason={held}>{button}</DisabledReasonTrigger>;
 }
 
 ComponentRegistry.register('button', ElementButtonRenderer, {
