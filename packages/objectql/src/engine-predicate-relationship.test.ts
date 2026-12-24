@@ -714,6 +714,43 @@ describe('#20006 — a cascade reference clear refused by a traversing rule says
     }
   });
 
+  // [#44987] A predicate update names the row it refuses, out of the caught
+  // error's entries. A hook on the referencing object that issues one during
+  // the clean-up is judged on that same row, and the refusal it hands back
+  // still has both texts: the row's id is on the author's.
+  it('keeps both texts when a hook\'s predicate update of the same row is what refuses the clean-up', async () => {
+    const { engine, d } = await boot([readsCleared]);
+    engine.registry.registerObject({ ...(engine.registry.getObject('crm_deal') as any), label: 'Deal' }, 'test-package');
+    let issued = 0;
+    engine.registerHook('beforeUpdate', async (ctx: any) => {
+      if (issued++ > 0) return;
+      await ctx.api.object('crm_deal').update({ amount: 60 }, { where: { account: 'acc_1' }, multi: true });
+    }, { object: 'crm_deal' });
+    const warn = vi.spyOn((engine as any).logger, 'warn');
+    const err: any = await engine
+      .delete('crm_account', { where: { id: 'acc_1' }, context: { isSystem: true } } as any)
+      .then(() => null, (e: unknown) => e);
+    expect(issued).toBeGreaterThan(1); // the hook's own write reached the hooks too
+    expect(err?.code).toBe('VALIDATION_FAILED');
+    expect(err.message).toBe(BUILTIN_OPERATION_MESSAGES.en.delete_cleanup_refused.replace('{{dependentObject}}', 'Deal'));
+    expect(err.fields.map((f: any) => [f.message, 'developerMessage' in f])).toEqual([[err.message, false]]);
+    expect(err.developerMessage).toContain('Cannot delete crm_account (acc_1)');
+    expect(err.developerMessage).toContain("validation rule 'closed_account_frozen' on crm_deal");
+    expect(err.developerMessage).toMatch(/ \(record deal_1\)$/);
+    const line = warn.mock.calls.find((call) => call[0] === 'Delete operation failed');
+    expect((line?.[1] as any).developerMessage).toBe(err.developerMessage);
+    expect(d.storeFor('crm_account').has('acc_1')).toBe(true);
+  });
+
+  it('names an object whose label equals its API name, as `DELETE_RESTRICTED` does', async () => {
+    const { engine } = await boot([readsCleared]);
+    engine.registry.registerObject({ ...(engine.registry.getObject('crm_deal') as any), label: 'crm_deal' }, 'test-package');
+    const err: any = await engine
+      .delete('crm_account', { where: { id: 'acc_1' }, context: { isSystem: true } } as any)
+      .then(() => null, (e: unknown) => e);
+    expect(err?.message).toBe(BUILTIN_OPERATION_MESSAGES.en.delete_cleanup_refused.replace('{{dependentObject}}', 'crm_deal'));
+  });
+
   it('ACCEPTS the same delete once the rule is guarded as the refusal prescribes', async () => {
     const { err, accountStored, deal } = await deleteAccount([guarded(readsCleared)]);
     expect(err).toBe(null);

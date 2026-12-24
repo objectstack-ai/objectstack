@@ -6,7 +6,7 @@
 
 fix(objectql): a delete refused while it clears references answers one sentence for the reader, in their language
 
-Clause-②: yes
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Deleting a record clears the lookups that point at it. When a validation rule on a referencing record reads through a reference, it cannot be judged on that write, and the delete is refused. The answer's `error`, which the Console shows as it is, was the diagnosis written for the app's author, always in English. It is now a sentence from the operation message catalog, in the caller's language, naming the referencing object by its label: "This record cannot be deleted because Quote records still depend on it. Contact your administrator." A refused row of a bulk delete reads the same sentence.

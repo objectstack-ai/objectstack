@@ -294,8 +294,24 @@ export class ValidationError extends Error {
     super((split ? [...new Set(said)] : said).join('; ') || 'Validation failed');
     this.name = 'ValidationError';
     this.fields = split ? fields.map(({ developerMessage: _lifted, ...entry }) => entry) : fields;
-    if (split) this.developerMessage = fields.map((f, i) => f.developerMessage ?? said[i]).join('; ');
+    if (split) {
+      this.developerMessage = fields.map((f, i) => f.developerMessage ?? said[i]).join('; ');
+      authoredEntries.set(this, fields);
+    }
   }
+}
+
+/** [#44987] What {@link authoredEntriesOf} answers, for an error that lifted a `developerMessage`. */
+const authoredEntries = new WeakMap<ValidationError, readonly FieldValidationError[]>();
+
+/**
+ * [#44987] The entries `err` was built from, each still carrying its own
+ * `developerMessage`. ⛔ A site that builds a second {@link ValidationError}
+ * out of a caught one starts here, never from `err.fields`: those entries no
+ * longer hold the author's text, and the new error would have none.
+ */
+export function authoredEntriesOf(err: ValidationError): readonly FieldValidationError[] {
+  return authoredEntries.get(err) ?? err.fields;
 }
 
 type Mode = 'insert' | 'update';

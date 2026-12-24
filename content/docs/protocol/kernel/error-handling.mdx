@@ -464,8 +464,9 @@ a **top-level sibling** of `code`; on a Hono door the same array is `error.detai
 and optionally `label`, `constraint`, `value`, `options`.
 
 ⚠️ `fields` is always present on this arm, and is `[]` when the thrown error carried none.
-The top-level `error` string is the field messages joined with `; ` — show it verbatim in
-a toast, and use `fields` to annotate inputs.
+The top-level `error` string is the field messages joined with `; ` (two rules refusing one
+delete with the sentence below say it once) — show it verbatim in a toast, and use `fields` to
+annotate inputs.
 
 `developerMessage` is on this arm for one refusal: a **delete** that clears the references to
 the record, where a validation rule on a referencing record reads through a reference and so

@@ -248,6 +248,7 @@ import { isEmptyForRequired, recordAdvisoryHit } from '@objectstack/core';
 // `addressKey: 'id'`).
 import { SystemFieldName, renderOperationMessage, scalarOverridesPackagedBase } from '@objectstack/spec/system';
 import { objectDisplayLabel } from '../engine-validation-messages.js';
+import { nameRowInRefusal } from './name-row-in-refusal.js';
 import Ajv, { type ValidateFunction } from 'ajv';
 // #5029 — `format` is NOT built into ajv 8; it ships in this separate package.
 // See the `const ajv` note below for why the runtime registers it.
@@ -2012,7 +2013,7 @@ export function stripReadonlyWhenFieldsMulti(
         } catch (err) {
           // Name the row, as the bulk validation refusal does (`engine.ts`).
           if (err instanceof ValidationError && row?.id != null) {
-            throw new ValidationError(err.fields.map((f) => ({ ...f, message: `${f.message} (record ${String(row.id)})` })));
+            throw nameRowInRefusal(err, row.id);
           }
           throw err;
         }
@@ -5090,10 +5091,12 @@ function referentialClearRefusal(
     ? `Guard the rule on \`${field}\` being set: ${referenceGuardRepair(field)}. Or change${deleteBehavior}`
     : `Change${deleteBehavior}`;
   const dependentObject = objectDisplayLabel(referencingObject, cause.referencingObjectLabel, messages ?? {});
+  // A label equal to the API name is a label, and is named (as `DELETE_RESTRICTED` names it).
+  const unlabeled = dependentObject === referencingObject && !cause.referencingObjectLabel?.trim();
   return {
     ...fault,
     message: renderOperationMessage(
-      dependentObject === referencingObject
+      unlabeled
         ? { messageKey: 'delete_cleanup_refused_opaque' }
         : { messageKey: 'delete_cleanup_refused', params: { dependentObject } },
       { locale: messages?.locale, translate: messages?.translate },

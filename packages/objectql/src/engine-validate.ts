@@ -48,7 +48,7 @@ import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ValidateDataIssue, ValidateDataResponse } from '@objectstack/spec/api';
 import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
-import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStringValues, ValidationError, valueShapeStrictEffective, mediaStrictEffective } from './validation/record-validator.js';
+import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStringValues, ValidationError, authoredEntriesOf, valueShapeStrictEffective, mediaStrictEffective } from './validation/record-validator.js';
 import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
@@ -634,7 +634,7 @@ export async function validate(
         if (!appMayFill) throw e;
         const refusal = e as { amountField?: string; quantityField?: string };
         const found = e instanceof ValidationError
-          ? e.fields
+          ? authoredEntriesOf(e)
           : e instanceof RecordCurrencyCodeRequiredError || isUnitCodeRefusal(e) ? [e] : [];
         // A code read off the parent record is no field of this row for a hook to fill.
         const isFillable = (f: { field: string; code: string }) =>

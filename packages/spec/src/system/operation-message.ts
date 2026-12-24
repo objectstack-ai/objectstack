@@ -730,9 +730,9 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     delete_restricted_required_opaque:
       '该{{object}}正被{{dependentObject}}记录通过「{{field}}」引用，且该字段为必填、无法清空，请先删除或改派这些记录。',
     delete_cleanup_refused:
-      '该记录仍被{{dependentObject}}记录依赖，无法删除，请联系管理员。',
+      '仍有{{dependentObject}}记录关联到该记录，无法删除，请联系管理员。',
     delete_cleanup_refused_opaque:
-      '该记录仍被其他记录依赖，无法删除，请联系管理员。',
+      '仍有其他记录关联到该记录，无法删除，请联系管理员。',
     duplicate_record: '已存在相同值的记录',
     duplicate_record_field: '已存在相同{{field}}的记录',
     duplicate_record_fields: '已存在{{fields}}均相同的记录',

@@ -9,6 +9,7 @@ import {
   referentialClearBinding,
 } from './rule-validator.js';
 import { ValidationError } from './record-validator.js';
+import { nameRowInRefusal } from './name-row-in-refusal.js';
 
 // [#10126] Pay the first transform of these dist-resolved workspace deps at MODULE
 // LOAD, not inside a clocked `it()` body.
@@ -458,6 +459,19 @@ describe('#20006 — the reference-cleanup binding changes a text, never a verdi
 
   it('CONTROL: a refusal that splits nothing carries no `developerMessage`', () => {
     expect('developerMessage' in new ValidationError([{ field: 'a', code: 'required', message: 'a is required' }])).toBe(false);
+  });
+
+  it('names the row on the author\'s text of a split entry, and on the message of every other', () => {
+    const plain = { field: 'a', code: 'required' as const, message: 'A is required.' };
+    const split = { field: '_record', code: 'rule_violation' as const, message: 'Ask an administrator.', developerMessage: 'Rule b faulted' };
+    const both = nameRowInRefusal(new ValidationError([split, plain]), 'r1');
+    expect(both.message).toBe('Ask an administrator.; A is required. (record r1)');
+    expect(both.developerMessage).toBe('Rule b faulted (record r1); A is required. (record r1)');
+    // Named again one write further out, neither text is lost.
+    expect(nameRowInRefusal(both, 'r2').developerMessage).toBe('Rule b faulted (record r1) (record r2); A is required. (record r1) (record r2)');
+    const one = nameRowInRefusal(new ValidationError([plain]), 'r1');
+    expect(one.message).toBe('A is required. (record r1)');
+    expect('developerMessage' in one).toBe(false);
   });
 
   it('CONTROL: a plain empty binding carries no cleanup — the generic text', () => {
