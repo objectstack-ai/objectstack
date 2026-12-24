@@ -1136,6 +1136,8 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
+export { validateDeciderWriteUngranted, FLOW_DECIDER_WRITE_UNGRANTED } from './validate-decider-write-ungranted.js';
+export type { DeciderWriteUngrantedFinding, DeciderWriteUngrantedSeverity } from './validate-decider-write-ungranted.js';
 export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
 export type {
   CallerWriteUngrantedFinding,

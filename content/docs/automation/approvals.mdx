@@ -25,6 +25,8 @@ A flow declares `runAs`, and for approvals this is the decision that keeps it sa
 
 In Studio, open the flow and, with no step selected, set **Run as** in the Configuration panel. **User** is `runAs: 'user'` and **System** is `runAs: 'system'`.
 
+When you save the flow, or a permission set, the platform warns about a step that writes something the person it runs as may not write, and names the step and the person (`flow-decider-write-ungranted`). It is a warning, not a refusal: a permission set granted directly to a person is not visible to the check.
+
 A run that resolves **no** triggering user has nothing to scope to, so under the default `runAs: 'user'` its data operations are **refused** — declare `system` to make the elevation explicit and intended. `os lint` rejects the shapes it can prove at authoring time (`flow-runas-unscoped`, covering schedule / time-relative / api triggers), and the engine warns at run setup before refusing.
 
 This is **not** a schedule-only concern, and for approvals it is the common case: the approvals service mirrors a decision back onto the target record with a **system** write, which carries no user. Any record-change flow bound to that object then runs with no triggering user — so a flow left at the default `runAs: 'user'` is refused. Nothing can flag that at authoring time (whether a given write carries a user is only knowable at run time), so declare `runAs: 'system'` on record-change flows that react to approval outcomes.
