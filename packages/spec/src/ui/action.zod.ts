@@ -3112,7 +3112,8 @@ function refuseUndeclaredLiteralActionRefusalCode(
  * the handle or on a name the body bound it to — at every door that parses an
  * action, one issue per object at `body.source`. An expression (L1) body
  * performs no IO, and reads of the four objects stay legal, as at run time.
- * `HookSchema` carries the same check for a `runAs: 'system'` hook.
+ * `HookSchema` carries the same check for a `runAs: 'system'` hook, and
+ * `JobSchema` for a job.
  */
 function refuseIdentityAssignmentBodyWrite(
   data: { type?: string; body?: { language?: string; source?: unknown } },

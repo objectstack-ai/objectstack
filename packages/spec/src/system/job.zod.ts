@@ -15,6 +15,10 @@ import { isValueDomainMember } from '../shared/value-domain.zod';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { HookBodyCapability, ScriptBodySchema } from '../data/hook-body.zod';
 import { handlerFunction, MEMORY_LIMIT_ONLY_IN_BODY, refuseHandlerFunctionContradictions } from '../data/handler-function';
+import {
+  identityAssignmentBodyWriteRefusal,
+  identityAssignmentWritesNamedIn,
+} from '../identity/identity-assignment-body-writes';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { ScheduleOrganizationSchema } from '../automation/schedule-organization.zod';
 import { bannedKeys, requiredOneOf } from '../shared/refinement-projection';
@@ -287,6 +291,31 @@ const JOB_RETRY_POLICY_NO_ATTEMPTS =
   + 'Run `os migrate meta --from 16` to list the mechanical edits for existing sources; `--write` applies '
   + 'the ones it can prove, and you apply the rest by hand.';
 
+/**
+ * App-authored automation does not use elevation to write the four
+ * identity-assignment objects, and a job always runs as system
+ * (`jobExecutionContext`, runtime). The data middleware refuses the write at
+ * run time (`flow-system-identity-write-refusal.ts`, plugin-security); this
+ * refuses the job whose sandboxed JS `body` names one — a write method on
+ * `ctx.api.object('<object>')`, called on the handle or on a name the body
+ * bound it to — at every door that parses a job, one issue per object at
+ * `body.source`. Reads of the four objects stay legal, as at run time.
+ * `ActionSchema` and `HookSchema` carry the same check.
+ *
+ * On the job, not on the `body` slot: `JobSchema.shape.body` answers one
+ * question, whether the runtime can bind the body, and that answer is the
+ * job binder's (`judgeJobBody`, `@objectstack/runtime`).
+ */
+function refuseIdentityAssignmentBodyWrite(
+  data: { body?: { language?: string; source?: unknown } },
+  ctx: z.core.$RefinementCtx,
+): void {
+  if (data.body?.language !== 'js' || typeof data.body.source !== 'string') return;
+  for (const object of identityAssignmentWritesNamedIn(data.body.source)) {
+    ctx.addIssue({ code: 'custom', path: ['body', 'source'], message: identityAssignmentBodyWriteRefusal(object, 'job') });
+  }
+}
+
 export const JobSchema = lazySchema(() => strictObject({
   surface: 'this job',
   history:
@@ -357,6 +386,17 @@ export const JobSchema = lazySchema(() => strictObject({
    * {@link timeoutMs}; the body's own `timeoutMs` is refused on a job
    * ({@link JOB_BODY_TIMEOUT_REFUSED}).
    *
+   * A job runs as system and follows the same write rules as the app's other
+   * code. Its writes to `sys_user_position`, `sys_user_permission_set`,
+   * `sys_invitation` and `sys_member`, and its change or delete of an
+   * append-only object's rows, are refused at run time with
+   * `PERMISSION_DENIED`: in a `body`, in a `pull`, and in a `handler` for the
+   * writes it makes with the `executionContext` it is handed. The refinement on
+   * {@link JobSchema} refuses a `body` whose `source` names such an identity
+   * write. A person makes the grant (for example from a flow whose `runAs` is
+   * `'user'`, which an action of `type: 'flow'` runs as the invoking user);
+   * invitations and memberships change through the organization endpoints.
+   *
    * Written by `objectstack build` from a {@link handler} function, or by hand
    * as data. The build does not mint it from the function a `handler` NAMES:
    * `defineStack` parses `functions` through `z.function()`,
@@ -378,7 +418,9 @@ export const JobSchema = lazySchema(() => strictObject({
       + "Its time limit is the job's `timeoutMs` (see there): long-running work declares a `timeoutMs` that covers it, or splits into bounded runs that each finish within it. "
       + "Every door that brings an artifact in schedules a job's `body` — the boot, and `os package install` on install and on every restart — while a `handler` is code that travels only in the artifact's runtime module and runs only on a boot that loads it (a config, or `os start --artifact`); `os package install` therefore refuses an enabled job with no `body`. "
       + 'A `pull` is data too, so an enabled `pull` job is judged by its `pull` instead: it installs when the `pull` binds (it names a mapping the package declares, with a `connectorSource`) and is refused when it does not, as is a job whose `body` the declaration refuses. '
-      + 'Refused beside `pull`.',
+      + 'Refused beside `pull`. '
+      + 'A job runs as system and follows the same write rules as the app\'s other code, whichever form it runs: in a `body` and a `pull` for every write, and in a `handler` for every write made with the `executionContext` it is handed (its `ql` is the raw engine, so it passes that as each call\'s `context`). Its governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED, and a job whose body names such a write is refused where the job is parsed; have a person make a grant, for example from a flow whose runAs is `user` that an action of type `flow` runs as the invoking user, and change invitations and memberships through the organization endpoints. '
+      + "Its update, transfer, delete, purge or restore of an object declared managedBy: 'append-only' is refused with PERMISSION_DENIED; an insert is not judged by this rule.",
   ),
   /**
    * Job Pull — the declarative run form (ruling Q1-B on the connector-sync
@@ -465,7 +507,8 @@ export const JobSchema = lazySchema(() => strictObject({
     message: JOB_RETRY_POLICY_NO_ATTEMPTS,
     path: ['retryPolicy', 'maxRetries'],
   })
-// [#13718] The function form of `handler`: what may stand beside it.
+  .superRefine(refuseIdentityAssignmentBodyWrite)
+  // [#13718] The function form of `handler`: what may stand beside it.
   .superRefine(refuseHandlerFunctionContradictions('job')));
 
 export type Job = z.input<typeof JobSchema>;

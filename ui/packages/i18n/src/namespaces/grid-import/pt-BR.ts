@@ -68,6 +68,7 @@ const pt = {
       validateHint: "Verificar cada linha no servidor antes de importar.",
       validatePassed: "Todas as {{ok}} linhas são válidas.",
       validateFailed: "{{ok}} válidas, {{errors}} com erros.",
+      validateAppMayFill: "O aplicativo pode preencher estes campos vazios ao salvar: {{fields}}. Uma linha em que algum continue vazio não é importada.",
       errorRowPrefix: "Linha {{row}}: ",
       referenceNotFound: "Nenhum registro corresponde a \"{{value}}\"",
       referenceAmbiguous: "\"{{value}}\" corresponde a mais de um registro — use um valor único ou o id do registro",
