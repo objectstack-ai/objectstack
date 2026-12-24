@@ -262,7 +262,8 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
           await knex.transaction(async (transaction) => {
             for (const [door, run] of doors) {
               await refusalOf(() => run({ transaction }));
-              expect((await driver.find('ext_field', { where: { code: 'r1' } }, { transaction })).map((r) => r.beta), door).toEqual(['b-1']);
+              const next = await driver.find('ext_field', { where: { code: 'r1' } }, { transaction });
+              expect(next.map((r) => r.beta), door).toEqual(['b-1']);
             }
             await driver.updateMany('ext_field', { where: { code: 'r1' } }, { beta: 'after' }, { transaction });
           });
