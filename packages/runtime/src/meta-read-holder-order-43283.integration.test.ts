@@ -6,9 +6,10 @@
  *
  * Package `crm` ships X in code. Package `hr`, of another namespace, stores its
  * own item X. The environment stores its own customization of X, a row bound
- * to no package. The registry holds hr's stored row only when that row was
+ * to no package. The registry held hr's stored row only when that row was
  * hydrated before crm registered (`shipped last`), so a judgment counting the
- * registry's holders alone moved with the order.
+ * registry's holders alone moved with the order. Since #44110 it holds that
+ * row in both orders.
  *
  * ## FROM (`main` 6abe06bf over this file's composition, `dashboard` and `report`)
  *
@@ -190,8 +191,8 @@ describe('[#43283] crm ships X, hr stores its own X, the environment stores its 
           for (const order of ORDERS) {
             it(`${type} · ${kernel} · ${name} · disabled: ${disabled.map(short).join(' and ') || 'none'} · ${order}`, async () => {
               const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled });
-              // The premise the order moves: the registry holds hr's row only when crm registered last.
-              expect(p.holders()).toEqual(order === 'shipped first' ? [CRM] : [CRM, HR]);
+              // [#44110] The registry holds hr's row in both orders. Until then it held it only when crm registered last.
+              expect(p.holders()).toEqual([CRM, HR]);
 
               const addresses = [undefined, CRM, HR];
               const answers: string[] = [];

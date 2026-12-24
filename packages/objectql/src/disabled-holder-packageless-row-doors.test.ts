@@ -248,8 +248,8 @@ describe('[#33401, review#2 S3] a package-less save and delete while every holde
     });
 });
 
-describe('[#33401, review#2 S5] an enabled package holding the name through an unhydrated stored row keeps main\'s answers', () => {
-    it.each([['the by-name read first', false], ['the list first', true]] as const)('%s: the package-less row is served and listed; `_env` still refuses, marked', async (_order, listFirst) => {
+describe('[#33401, review#2 S5] an enabled package holding the name through an unhydrated stored row keeps the package-less row served', () => {
+    it.each([['the by-name read first', false], ['the list first', true]] as const)('%s: the package-less row is served and listed, beside that package\'s own; `_env` still refuses, marked', async (_order, listFirst) => {
         const stores: Stores = new Map();
         const { engine, protocol } = await boot(stores, true);
         await seedPackagelessRow(protocol, template('fr-FR', 'ENV fr'));
@@ -259,7 +259,9 @@ describe('[#33401, review#2 S5] an enabled package holding the name through an u
             metadata: JSON.stringify(template('en-US', 'OTHER en')), organization_id: null, environment_id: null,
         });
         engine.registry.disablePackage(PKG);
-        const lists = { list: ['fr-FR:ENV fr'], execution: ['fr-FR:ENV fr'] };
+        // [#44110] `OTHER`'s own template is an item, so both lists carry it too, as the by-name read below serves it.
+        const all = ['en-US:OTHER en', 'fr-FR:ENV fr'];
+        const lists = { list: all, execution: all };
         if (listFirst) expect(await listed(protocol)).toEqual(lists);
         expect(await subjectAt(protocol, 'fr-FR')).toBe('ENV fr');
         expect(await subjectAt(protocol)).toBe('OTHER en');

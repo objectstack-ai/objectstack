@@ -200,6 +200,34 @@ export function isNameHolderRow(
     return !overridesShippedItem(engine, singular, packageId, name, shippers ?? ownItemShippersOf(engine, singular, name));
 }
 
+/**
+ * [#44110] `items`, a list of one type, with each package's own `dashboard`,
+ * `report` or `email_template` placed after the shipped items of its name, and
+ * every other item where it was. A reader that takes the first item of a name
+ * (an app that holds none of its own, say) so keeps the shipped one it got
+ * before the own item was listed, whichever package registered first.
+ */
+export function shippedItemsFirst<T>(engine: unknown, type: string, items: T[]): T[] {
+    if (!isNameHolderType(type) || isOwnPackageItemType(type)) return items;
+    const stampOf = (item: T) => (item ?? {}) as { name?: unknown; _packageId?: unknown };
+    const last = new Map<unknown, number>();
+    items.forEach((item, index) => last.set(stampOf(item).name, index));
+    const own = (item: T): boolean => {
+        const { name, _packageId } = stampOf(item);
+        return isNameHolderRow(engine, type, name, { package_id: _packageId, metadata: item });
+    };
+    const held = new Map<unknown, T[]>();
+    const placed: T[] = [];
+    items.forEach((item, index) => {
+        const { name } = stampOf(item);
+        const end = last.get(name) === index;
+        if ((!end || held.has(name)) && own(item)) held.set(name, [...(held.get(name) ?? []), item]);
+        else placed.push(item);
+        if (end) placed.push(...(held.get(name) ?? []));
+    });
+    return placed;
+}
+
 /** {@link isOwnPackageItem} for a stored `sys_metadata` row: its `package_id` column and its body. */
 export function isOwnPackageItemRow(
     engine: unknown,
