@@ -18,6 +18,7 @@
 
 import {
   AGGREGATE_FIELD_TYPE_COMPATIBILITY,
+  AUDIT_PROVENANCE_FIELDS,
   BOOLEAN_VALUE_TYPES,
   NUMERIC_VALUE_TYPES,
   REFERENCE_VALUE_TYPES,
@@ -27,13 +28,16 @@ import {
   fieldGroupsPlaceRelationship,
   readFieldGroupMembership,
   isGroupPlaceableRelationship,
+  isMultiValueField,
   deriveInlineRowFormFields,
   masterDetailRequiredOmitted,
   referenceCarrierOf,
   resolveEffectiveApiMethods,
+  resolveInjectedColumnProvenance,
   type AggregationFunction,
 } from '@objectstack/spec/data';
 import { VALUE_DOMAIN_FIELD_NAMES, type ValueDomain } from '@objectstack/spec/shared';
+import { SystemObjectName } from '@objectstack/spec/system';
 import { injectedColumnDefsFor } from './system-fields.js';
 import { servedFieldGroupsByObject } from './object-graph.js';
 
@@ -941,8 +945,10 @@ function acceptedChildTypesOf(fn: AggregationFunction): string {
  * ({@link ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE}): does the roll-up have a
  * column to match a child row to its parent by? `ObjectQL.buildSummaryIndex`
  * (`engine-summaries-and-expansion.ts`) takes `summaryOperations.relationshipField`
- * when it is written, and otherwise the first `lookup` / `master_detail` field
- * of the child whose `reference` names the parent. With neither, the index
+ * when it is written, and otherwise the first authored `lookup` / `master_detail`
+ * field of the child whose `reference` names the parent, then, for a roll-up on
+ * Users, the first authored `user` field, and last a column the platform adds
+ * (`summary-relation.ts`). With none of them, the index
  * build `continue`s past the summary with nothing logged: it is never seeded
  * and never recomputed, so it reads 0 / null on every parent while every child
  * write reports success. Refused at `error`, mirroring that scan exactly — the
@@ -954,6 +960,11 @@ function acceptedChildTypesOf(fn: AggregationFunction): string {
  * parent id, so it is never recomputed and reads the same. One naming a field
  * that exists is not second-guessed (a text column holding the parent id
  * matches by equality all the same).
+ *
+ * A roll-up left with only the platform's column is computed, through a link
+ * the author never wrote: on Users, the records a person CREATED. That is
+ * {@link ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE}, a warning, because a count
+ * of created records can be what is meant; naming the column says so (#44748).
  *
  * ## Silence, never a guess
  *
@@ -977,6 +988,15 @@ export function lintSummaryRollups(objects: any[]): LocatedLintIssue[] {
  * {@link lintSummaryRollups}, "The child's reference back to the parent").
  */
 const ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE = 'rollup/child-without-parent-reference';
+
+/**
+ * The rule id for a roll-up that names no `relationshipField` and whose child
+ * points at the parent only through a column the platform adds.
+ */
+const ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE = 'rollup/platform-column-as-parent-reference';
+
+/** Platform columns under any label: the platform writes them, whoever declares them. */
+const AUDIT_COLUMNS: ReadonlySet<string> = new Set(AUDIT_PROVENANCE_FIELDS);
 
 /**
  * Does the engine's foreign-key scan take this child field as the parent's
@@ -1056,10 +1076,31 @@ export function summaryRollupFindings(
           });
         }
       } else {
-        const hasForeignKey =
-          childFields.some((f) => pointsBackTo(f.def, obj.name)) ||
-          [...injected.values()].some((def) => pointsBackTo(def, obj.name));
-        if (!hasForeignKey) {
+        const served = { ...child, fields: Object.fromEntries(childFields.map((f) => [f.name, f.def])) };
+        const authored = childFields.filter(
+          (f) => !AUDIT_COLUMNS.has(f.name) && resolveInjectedColumnProvenance(served, f.name) === 'author',
+        );
+        const hasAuthoredLink =
+          authored.some((f) => pointsBackTo(f.def, obj.name)) ||
+          (obj.name === SystemObjectName.USER && authored.some((f) => f.def?.type === 'user' && !isMultiValueField(f.def)));
+        const platformColumn = hasAuthoredLink
+          ? undefined
+          : [...childFields.map((f) => [f.name, f.def] as const), ...injected].find(([, def]) => pointsBackTo(def, obj.name))?.[0];
+        if (platformColumn !== undefined) {
+          issues.push({
+            severity: 'warning',
+            rule: ROLLUP_PLATFORM_COLUMN_AS_PARENT_REFERENCE,
+            where: fieldWhere(obj, fieldName),
+            message:
+              `summary field "${obj.name}.${fieldName}" rolls up ${childName}, whose only link to ${obj.name} is ` +
+              `'${platformColumn}', a column the platform adds: each ${obj.name} totals the ${childName} records whose ` +
+              `${platformColumn} is that record`,
+            path: `${fieldPath}.summaryOperations`,
+            fix:
+              `Add a field to ${childName} that points to ${obj.name} and name it in summaryOperations.relationshipField. ` +
+              `If '${platformColumn}' is what you mean, name that: relationshipField: '${platformColumn}'.`,
+          });
+        } else if (!hasAuthoredLink) {
           issues.push({
             severity: 'error',
             rule: ROLLUP_CHILD_WITHOUT_PARENT_REFERENCE,

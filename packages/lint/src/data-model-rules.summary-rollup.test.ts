@@ -21,6 +21,7 @@
 // "can every backend give one answer" vs "does that answer fit the column this
 // roll-up is stored into".
 import { describe, expect, it } from 'vitest';
+import { injectedSystemColumnDefs } from '@objectstack/spec/data';
 import {
   BOOLEAN_VALUE_TYPES,
   FieldType,
@@ -437,5 +438,52 @@ describe('rollup/child-without-parent-reference', () => {
     expect(rulesOf(refused.errors)).toContain(CHILD_WITHOUT_PARENT_REFERENCE);
     const passed = runRuntimeAuthoringRules({ type: 'object', item: ORDER(), context: { objects: [ORDER_LINE(ORDER_FK)] } });
     expect(rulesOf(passed.errors)).not.toContain(CHILD_WITHOUT_PARENT_REFERENCE);
+  });
+});
+
+// #44748: the engine takes the platform's own column only when the child has no authored link.
+describe('rollup/platform-column-as-parent-reference', () => {
+  const PLATFORM_COLUMN = 'rollup/platform-column-as-parent-reference';
+  const parentOf = (name: string, relationshipField?: string): AnyRec => ({
+    name,
+    label: 'Parent',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      lines: { type: 'summary', label: 'Lines', summaryOperations: { object: 'order_line', function: 'count', ...(relationshipField ? { relationshipField } : {}) } },
+    },
+  });
+  const lookup = (reference: string, rest: AnyRec = {}): AnyRec => ({ type: 'lookup', label: 'Link', reference, ...rest });
+
+  it.each([
+    ['sys_user', 'created_by'],
+    ['sys_business_unit', 'owning_business_unit_id'],
+    ['sys_organization', 'organization_id'],
+  ])('warns when the only link to %s is the platform\'s %s', (parent, column) => {
+    const findings = lintSummaryRollups([parentOf(parent), ORDER_LINE()]);
+    expect(findings).toEqual([expect.objectContaining({ rule: PLATFORM_COLUMN, severity: 'warning', path: 'objects[0].fields.lines.summaryOperations' })]);
+    expect(findings[0]!.fix).toContain(`relationshipField: '${column}'`);
+  });
+
+  it('warns at the publish door too, where the child arrives with the injected columns, and refuses nothing', () => {
+    const verdict = runRuntimeAuthoringRules({
+      type: 'object', item: parentOf('sys_user'), context: { objects: [ORDER_LINE({ created_by: injectedSystemColumnDefs({ name: 'order_line' }).created_by })] },
+    });
+    expect(rulesOf(verdict.advisories)).toContain(PLATFORM_COLUMN);
+    expect(rulesOf(verdict.errors)).toEqual([]);
+  });
+
+  it('a relabelled created_by, or a user field that holds several people, is no authored link', () => {
+    for (const fields of [{ created_by: lookup('sys_user', { label: 'Author' }) }, { people: { type: 'user', label: 'People', multiple: true } }]) {
+      expect(rulesOf(lintSummaryRollups([parentOf('sys_user'), ORDER_LINE(fields)]))).toEqual([PLATFORM_COLUMN]);
+    }
+  });
+
+  it('is silent when the author wrote a link, or named the column', () => {
+    for (const fields of [
+      { person: lookup('sys_user') },
+      { person: { type: 'user', label: 'Person' } },
+      { owner_id: lookup('sys_user', { label: 'Rep' }) },
+    ]) expect(lintSummaryRollups([parentOf('sys_user'), ORDER_LINE(fields)])).toEqual([]);
+    expect(lintSummaryRollups([parentOf('sys_user', 'created_by'), ORDER_LINE()])).toEqual([]);
   });
 });
