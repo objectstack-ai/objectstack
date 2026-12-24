@@ -91,7 +91,7 @@ import {
   type PackageUpgradePlan,
   type PackageUpgradeSide,
 } from '@objectstack/metadata-core';
-import { FILE_REFERENCE_TYPES, isMaskedOnReadFieldType, isVirtualSearchField } from '@objectstack/spec/data';
+import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, isMaskedOnReadFieldType, isVirtualSearchField } from '@objectstack/spec/data';
 import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { METADATA_ARRAY_KEYS, registersManifestAsApp, resolveMetadataItemName } from './engine-top-level.js';
@@ -276,8 +276,6 @@ export interface PlanPackageUpgradeOptions {
 export const EDITED_KEYS_SHOWN = 20;
 
 const SYSTEM_READ = { context: { isSystem: true } } as const;
-/** Columns a seed names by a natural key that the write resolves to an id. */
-const REFERENCE_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'user']);
 
 type Bag = Record<string, any>;
 const isBag = (value: unknown): value is Bag => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -440,7 +438,8 @@ function comparandsOf(definition: unknown): Comparands {
       isVirtualSearchField({ type } as Parameters<typeof isVirtualSearchField>[0])
       || isMaskedOnReadFieldType(type, object?.managedBy)
       || FILE_REFERENCE_TYPES.has(type)
-      || REFERENCE_TYPES.has(type)
+      // A seed names these by a natural key that the write resolves to an id.
+      || REFERENCE_VALUE_TYPES.has(type)
     ) skipped.add(name);
   }
   return { temporal, blankAsNull: blankAsNullColumns(object as Parameters<typeof blankAsNullColumns>[0]), skipped };

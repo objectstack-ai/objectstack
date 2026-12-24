@@ -287,6 +287,69 @@ describe('PackageExportManifestSchema.withheldMaps names each map the export wit
   });
 });
 
+describe('PackageExportManifestSchema.leftOut names what the package holds and the export does not carry (#43792)', () => {
+  const identity = { id: 'com.example.crm', name: 'example-crm', version: '2.1.0' };
+
+  it('parses an export that lists left-out items and PRESERVES the list, beside the seeds and translations it carries', () => {
+    const manifest = {
+      ...identity,
+      data: [{ object: 'crm_stage', externalId: 'code', records: [{ code: 'won' }] }],
+      translations: [{ 'zh-CN': { objects: { crm_stage: { label: '阶段' } } } }],
+      leftOut: [
+        { type: 'datasource', count: 2, names: ['crm_dw', 'crm_erp'], reason: 'connection_details' },
+        { type: 'external_catalog', count: 1, reason: 'database_snapshot' },
+        { type: 'functions', count: 1, names: ['syncDeals'], reason: 'code' },
+        { type: 'email', count: 1, reason: 'deployment_settings' },
+      ],
+    };
+    const result = PackageExportManifestSchema.safeParse(manifest);
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    if (result.success) expect(result.data).toEqual(manifest);
+  });
+
+  it('[#43950] declares the manifest keys an install reads, and adds none the package did not declare', () => {
+    const manifest = {
+      ...identity,
+      type: 'app',
+      scope: 'project',
+      description: 'Deals',
+      defaultDatasource: 'crm_store',
+      engines: { protocol: '^18' },
+      engine: { objectstack: '>=3.0.0' },
+      installModes: ['managed', 'unmanaged'],
+      i18n: { defaultLocale: 'en', supportedLocales: ['en'] },
+      contributes: { kinds: [{ id: 'crm.kind' }] },
+      navigationContributions: [{ app: 'sales', priority: 200, items: [] }],
+    };
+    const result = PackageExportManifestSchema.safeParse(manifest);
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    // The manifest's own defaults (`scope`, `defaultDatasource`) are not stamped onto an answer.
+    if (result.success) expect(result.data).toEqual(manifest);
+    expect(PackageExportManifestSchema.parse(identity)).toEqual(identity);
+  });
+
+  it('is optional: an export that left nothing out, or one from before the key, still parses', () => {
+    expect(PackageExportManifestSchema.safeParse(identity).success).toBe(true);
+  });
+
+  it('describes every reason, and what absence means, and names no tracker id', () => {
+    const list = PackageExportManifestSchema.shape.leftOut;
+    const reason = list.unwrap().element.shape.reason;
+    for (const option of reason.options) expect(reason.description, option).toContain(`\`${option}\``);
+    expect(list.description).toContain('when the exporter predates this key');
+    expect(`${list.description} ${reason.description}`).not.toMatch(/#\d{3,}/);
+  });
+
+  it.each([
+    ['a reason outside the vocabulary', { type: 'datasource', count: 1, reason: 'because' }],
+    ['a count of none: an entry names something', { type: 'datasource', count: 0, reason: 'connection_details' }],
+    ['an entry with no type', { count: 1, reason: 'connection_details' }],
+    ['a setting of what was left out', { type: 'datasource', count: 1, reason: 'connection_details', config: { host: 'db.internal' } }],
+  ])('refuses %s', (_label, entry) => {
+    expect(PackageExportManifestSchema.safeParse({ ...identity, leftOut: [entry] }).success).toBe(false);
+  });
+});
+
 describe('PackageExportBundleSchema declares the whole-deployment export as composed per-package exports (#28914)', () => {
   /**
    * The bundle the card's done criteria name: a base, its `.custom` pair and a
@@ -510,6 +573,8 @@ describe('DuplicatePackageResponseSchema declares the duplicate body', () => {
       copied: [{ type: 'form', name: 'crm_copy_lead.contact' }],
       notes: [
         { type: 'form', name: 'crm_copy_lead.contact', label: { en: 'Contact us', 'zh-CN': '联系我们' }, code: 'form_public_link_removed', publicLink: '/forms/contact' },
+        { type: 'webhook', name: 'crm_copy_notify', label: 'Notify', code: 'webhook_switched_off' },
+        { type: 'flow', name: 'crm_copy_remind', label: 'Remind', code: 'flow_switched_off' },
       ],
     };
     expect(DuplicatePackageResponseSchema.parse(noted)).toEqual(noted);

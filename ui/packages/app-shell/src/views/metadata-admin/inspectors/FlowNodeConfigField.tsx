@@ -37,7 +37,10 @@ import { isMultiValueField } from '@objectstack/spec/browser-safe';
 import { FlowKeyValueField, type FlowKeyValueFieldProps, type ValueChoices } from './FlowKeyValueField.js';
 import { choiceOptionsOf } from './OptionValueField.js';
 import { FlowExprIssue } from './FlowExprIssue.js';
+import { expressionSource } from './expression-envelope.js';
+import { useServerHoldAt } from '../draftVerdict.js';
 import { FlowFieldHelp } from './FlowFieldHelp.js';
+import { FlowVariableNameInput, FlowVariableNameNote, isFlowVariableNameField } from './FlowVariableNameInput.js';
 import {
   isEditableValueEnvelope,
   isRecordFieldValueSlot,
@@ -738,7 +741,18 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
       ? findUnknownRefs(value, scopeRole, scopeRoots(scopeGroups.flatMap((g) => g.refs)))
       : [];
 
+  // objectstack#43487 — the start condition's path in the body the page's
+  // served verdict judged. The condition builder shows the refusal itself; the
+  // plain input, drawn where the trigger binds no record, has it shown below.
+  const steps = context?.draft.nodes;
+  const startIndex =
+    field.id === 'condition' && context?.node?.type === 'start' && Array.isArray(steps) ? steps.indexOf(context.node) : -1;
+  const conditionVerdictPath = startIndex >= 0 ? `nodes.${startIndex}.${field.path.join('.')}` : undefined;
+  const conditionHeld = useServerHoldAt(conditionVerdictPath, conditionVerdictPath ? expressionSource(value) : '');
+  const conditionRefusals = asConditionBuilder ? [] : conditionHeld;
+
   const secretId = React.useId();
+  const variableNameId = React.useId();
   const control = (() => {
     if (valueSlot) {
       return (
@@ -770,6 +784,9 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           // objectui#11789 — one verdict: the scope note this field renders
           // below replaces the raw editor's "Valid CEL", never sits under it.
           scopeIssue={unknownRefs.length > 0}
+          // objectstack#43487 — the start condition the publish refused: the
+          // builder shows the server's sentence in place of "Valid CEL".
+          verdictPath={conditionVerdictPath}
           // A subject reads by its field label, its CEL spelling beside it
           // (`ux-conventions.labels-over-machine-names`).
           labelSubjects
@@ -835,6 +852,8 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           // as refused, and the declared keys no sibling field types are
           // suggested in the key cell.
           ...(field.acceptedKeys ? acceptedKeyProps(field.acceptedKeys, field.omitKeys, locale) : {}),
+          // objectstack#43647 — an assignment's keys are the variables it sets.
+          keysNameVariables: context?.node?.type === 'assignment' && field.path.join('.') === 'config.assignments',
         };
         // objectui#11788 — a record node's field-value map: its keys are fields
         // of the node's own target object, so the key cell lists them. The
@@ -1116,7 +1135,31 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
         );
       case 'expression':
       case 'text':
-      default:
+      default: {
+        // objectstack#43647 — a key that names a variable takes a name, not a text.
+        if (field.kind === 'text' && isFlowVariableNameField(field.path)) {
+          const name = value != null ? String(value) : '';
+          return (
+            <div className="space-y-1">
+              <Label htmlFor={variableNameId} className="text-xs text-muted-foreground">
+                {field.label}
+                {required && <RequiredMarker />}
+              </Label>
+              <FlowVariableNameInput
+                dotted
+                id={variableNameId}
+                aria-describedby={`${variableNameId}-note`}
+                aria-required={required ? true : undefined}
+                value={name}
+                onValueChange={(v) => onCommit(v)}
+                placeholder={field.placeholder}
+                disabled={disabled}
+                className="h-8 font-mono text-xs"
+              />
+              <FlowVariableNameNote dotted id={`${variableNameId}-note`} name={name} locale={locale} />
+            </div>
+          );
+        }
         return (
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">
@@ -1135,6 +1178,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
             />
           </div>
         );
+      }
     }
   })();
 
@@ -1193,11 +1237,17 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           {field.unsetNotice}
         </p>
       )}
-      {exprIssue && (
+      {/* As on a connection: a refusal that already quotes the check is not drawn twice. */}
+      {exprIssue && !conditionHeld.some((e) => e.message.includes(exprIssue.message)) && (
         <p className="text-[11px] leading-snug text-destructive" role="alert">
           {exprIssue.message}
         </p>
       )}
+      {conditionRefusals.map((e, i) => (
+        <p key={i} className="text-2xs leading-snug text-destructive" role="alert" data-testid="flow-condition-server-error">
+          {e.message}
+        </p>
+      ))}
       {!exprIssue && unknownRefs.length > 0 && (
         <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400" role="note">
           {describeUnknownRefs(unknownRefs, locale)}

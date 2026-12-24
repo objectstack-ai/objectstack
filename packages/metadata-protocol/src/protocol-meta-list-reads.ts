@@ -38,7 +38,7 @@ import {
 } from './protocol-authoring-refusals.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { formRequestScope, inFormRequestScope, readEffectiveFormList, servedViewItemAnswer, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
+import { declinedFormWithdrawals, formRequestScope, inFormRequestScope, readEffectiveFormList, servedViewItemAnswer, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
 import { getMetaItem, refuseAmbiguousBareDocRead } from './protocol-meta-item-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { mergePackageAwareOverlay, servedViewExpansion, withoutServedRowName } from './protocol-overlay-merge.js';
@@ -172,7 +172,7 @@ export async function getMetaItemsForExecution(host: FormReadHost, request: { ty
 }
 
 /** The body of `ObjectStackProtocolImplementation#getMetaItemsPerPackage`; the method's docblock there is its contract. */
-export async function getMetaItemsPerPackage(host: Pick<ProtocolHost, 'readActiveOverlayRows' | 'readFlattenedMetaItems'>, request: { type: string; packageId?: string; previewDrafts?: boolean }) {
+export async function getMetaItemsPerPackage(host: FormReadHost & Pick<ProtocolHost, 'declinesStoredRow' | 'getServicesRegistry' | 'shippedArtifactsOf'>, request: { type: string; packageId?: string; previewDrafts?: boolean }) {
     // The same #4432 fold {@link getMetaItems} applies, for the same reason.
     // Inside a form request's reading (`readInFormRequest`), through its scope.
     const scoped = inFormRequestScope(host);
@@ -184,7 +184,12 @@ export async function getMetaItemsPerPackage(host: Pick<ProtocolHost, 'readActiv
     // here as the projection of its per-package `view` item
     // ({@link withProjectedPerPackageForms}).
     const views = await scoped.readFlattenedMetaItems({ ...canonical, type: 'view' }, 'served', 'per-package');
-    return { ...answer, items: withProjectedPerPackageForms(answer.items, views.items) };
+    const items = withProjectedPerPackageForms(answer.items, views.items);
+    // [#43916, ADR-0159 D6 rules 4, 6 and 11] The layer naming no package is the
+    // public form doors' withdrawal layer: it also holds each stored row the
+    // reads decline that closes the form of its name ({@link declinedFormWithdrawals}).
+    // A layer scoped to a package (the export's) lists that package's items alone.
+    return { ...answer, items: canonical.packageId === undefined ? [...items, ...(await declinedFormWithdrawals(scoped))] : items };
 }
 
 /**
@@ -1274,6 +1279,16 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         if (a !== undefined && typeof itemName === 'string' && typeof itemPackageId === 'string'
             && (a as { _packageId?: unknown })._packageId !== itemPackageId
             && isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
+            a = undefined;
+        }
+        // [#43741] …and in a list read by package, a DRAFT of that package
+        // keeps its own stamp, whatever the type: another package that ships
+        // the name lends it no package, version, provenance or lock, as in
+        // the by-name preview. `POST /email/render` asks the publish verdict
+        // at this stamp, so a borrowed one answered another draft's verdict.
+        if (a !== undefined && packageId && (it as { _draft?: unknown } | null)?._draft === true
+            && (it as { _packageId?: unknown })._packageId === packageId
+            && (a as { _packageId?: unknown })._packageId !== packageId) {
             a = undefined;
         }
         let itemLock: ItemLock | undefined;

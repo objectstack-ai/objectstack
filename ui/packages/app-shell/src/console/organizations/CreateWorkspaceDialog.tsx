@@ -337,7 +337,7 @@ export function CreateWorkspaceDialog({
             <DialogDescription>
               {t('workspace.createDescription', {
                 defaultValue:
-                  "An organization is your team's shared space. Creating it also sets up its environment, where your team's apps and data live.",
+                  "An organization is your team's shared space. Creating it also sets up its system, where your team's apps and data live.",
               })}
             </DialogDescription>
           </DialogHeader>
@@ -419,7 +419,7 @@ export function CreateWorkspaceDialog({
               disabled={isSubmitting || !name.trim() || !slug.trim()}
               data-testid="workspace-create-submit"
             >
-              {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {t('workspace.createButton', { defaultValue: 'Create organization' })}
             </Button>
           </DialogFooter>

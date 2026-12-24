@@ -290,6 +290,17 @@
  * callers it is written for. A server that serves no findings still gets the
  * catalog's sentence, with no field marked.
  *
+ * ## A record the person cannot read (objectstack#43185)
+ *
+ * `404 RECORD_NOT_FOUND` on a resume names a record this step's answer carries,
+ * and the run is still paused on it. A flat screen keeps its values and Submit,
+ * so another record can be picked. An `object-form` step does not: its record
+ * is saved already and there is no other to pick, so a second Save would only
+ * write a duplicate and be refused again. Submit is withdrawn there, and the
+ * dialog says the record was saved (`flowRunner.savedRecordHidden`): the
+ * server's sentence, "does not exist, or you do not have access", reads as a
+ * failed save to the person who just made it.
+ *
  * A terminal refusal (a `refused` end, or a node failing after the resume
  * consumed the suspension) withdraws Submit as the sections above say: the
  * run is over, and only a new run, or an operator's `restore-suspension`, can
@@ -402,7 +413,7 @@ import {
 import { notifyDataChanged, useObjectTranslation, useSafeFieldLabel } from '@object-ui/react';
 import type { TranslateFn } from '@object-ui/i18n';
 import { UploadingScopeProvider, useUploadingScope } from '@object-ui/fields';
-import type { ActionCopyTemplate } from '@object-ui/core';
+import { announceActionWrite, type ActionCopyTemplate } from '@object-ui/core';
 import {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   resolveBundleLocale,
@@ -563,9 +574,10 @@ export interface ScreenFlowState extends Pick<AutomationResult, 'flowLabel'> {
 
 /**
  * A refused resume, held so the dialog can show it beside the input that
- * produced it. `retryable` is `interpretFlowResponse`'s verdict, forwarded
- * unchanged: `false` means the suspension is gone and no resubmit of this run
- * can succeed, so the submit affordance is withdrawn (see the header note).
+ * produced it. `retryable` is `interpretFlowResponse`'s verdict, `true` too for
+ * a flat screen's `recordNotFound` (objectstack#43185): `false` means no
+ * resubmit of this step can succeed, so the submit affordance is withdrawn (see
+ * the header note).
  */
 interface ResumeError {
   message: string;
@@ -840,6 +852,8 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // No answer at all: the server may have finished the resume anyway.
       if (await reconcileWithRun()) return;
       throw err;
+    } finally {
+      announceActionWrite();
     }
     const json = await res.json().catch(() => null);
     // Shared with the two flow-LAUNCH handlers (useConsoleActionRuntime,
@@ -857,17 +871,27 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // "Retryable" is a claim about THIS screen; a gateway's answer, or an
       // engine refusal of fields the run's screen does not declare, may mean
       // the run has already left it (objectstack#36831 — see the header).
-      if (outcome.retryable && await reconcileWithRun()) return;
+      // A record the answer names that the person cannot read: a flat screen
+      // may name another; a form's record is saved already (see the header).
+      const savedRecordHidden = outcome.recordNotFound === true && savedRecord;
+      const retryable = outcome.retryable || (outcome.recordNotFound === true && !savedRecord);
+      if (retryable && await reconcileWithRun()) return;
       // The engine refused THIS screen's values (objectstack#37526 — see the
       // header): each finding goes under its field, in this language, by the
       // label shown, and the banner is the catalog's sentence, never the
       // engine's, which names the screen's declared fields.
-      const message = outcome.screenInput ? placeScreenInputRefusal(outcome.screenInput) : outcome.error;
+      const message = outcome.screenInput
+        ? placeScreenInputRefusal(outcome.screenInput)
+        : savedRecordHidden
+          ? t('flowRunner.savedRecordHidden', {
+              defaultValue: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",
+            })
+          : outcome.error;
       // Two carriers on purpose (`c40f3b8ca`): the toast is the console's
       // viewport-fixed failure idiom; the inline Alert stays in the dialog,
       // above the scrolling body, with the values that caused it.
       toast.error(message);
-      setResumeError({ message, retryable: outcome.retryable });
+      setResumeError({ message, retryable });
       return;
     }
     setResumeError(null);

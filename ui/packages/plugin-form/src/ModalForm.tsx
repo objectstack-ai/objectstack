@@ -92,7 +92,7 @@ import {
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
-import { focusFirstEditableField, useInitialFieldFocus } from './initialFieldFocus';
+import { focusFirstEditableField, useRecordFormFocus } from './initialFieldFocus';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
 import { FormDirtyReportContext } from './formDirtyReport';
 import { useModalFormMaximized } from './modalMaximize';
@@ -531,8 +531,9 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
 
   // objectui#13130 — the dialog opens on its first editable field, not on its
   // Close button: the body loads after the content mounts, so Radix's own
-  // first-tabbable pick found only Close. See `initialFieldFocus.ts`.
-  const initialFieldFocus = useInitialFieldFocus(schema.focusField);
+  // first-tabbable pick found only Close. Closed, it gives focus back to the
+  // control that opened it (objectstack#44279). See `initialFieldFocus.ts`.
+  const formFocus = useRecordFormFocus(isOpen, schema.focusField);
 
   // What the dialog's LAYOUT reads (objectstack#42904): the form's own schema
   // read once it has landed, and until then the definition the host handed in.
@@ -1528,8 +1529,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       <Dialog open={isOpen} onOpenChange={handleDialogOpenChange}>
         <MobileDialogContent
           showCloseButton={showCloseButton}
-          onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
-          onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
+          onOpenAutoFocus={formFocus.onOpenAutoFocus}
+          onCloseAutoFocus={formFocus.onCloseAutoFocus}
           className={cn(mdSizeClass, 'flex flex-col overflow-hidden p-0 sm:p-0', heightClass, className, schema.className)}
           data-maximized={maximized ? '' : undefined}
         >
@@ -1601,8 +1602,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       <MobileDialogContent
         ref={contentRef}
         showCloseButton={showCloseButton}
-        onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
-        onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
+        onOpenAutoFocus={formFocus.onOpenAutoFocus}
+        onCloseAutoFocus={formFocus.onCloseAutoFocus}
         onKeyDown={handleContentKeyDown}
         className={cn(sizeClass, 'flex flex-col overflow-hidden p-0 sm:p-0', heightClass, className, schema.className)}
         data-maximized={maximized ? '' : undefined}
@@ -1664,7 +1665,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               {/* 「Create more」 (objectstack-ai/objectstack#35980): at the
                   footer's start, away from the buttons. */}
               {createMoreOffered && showSubmit && (
-                <label className="flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground sm:mr-auto sm:min-h-0">
+                <label className="flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground sm:me-auto sm:min-h-0">
                   <Switch
                     checked={createMore}
                     onCheckedChange={setCreateMore}
@@ -1707,14 +1708,14 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
                   aria-keyshortcuts="Meta+Enter Control+Enter"
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {uploadGate.uploading ? uploadGate.busyLabel : submitLabel}
                   {/* The save shortcut's keycaps (objectstack-ai/objectstack#35980);
                       the phone sheet has no keyboard to show them for. */}
                   <kbd
                     aria-hidden="true"
                     data-testid="modal-form-submit-shortcut"
-                    className="ml-2 hidden rounded border border-current/25 px-1 font-sans text-xs leading-4 opacity-75 sm:inline"
+                    className="ms-2 hidden [unicode-bidi:isolate] rounded border border-current/25 px-1 font-sans text-xs leading-4 opacity-75 sm:inline"
                   >
                     {submitShortcutLabel()}
                   </kbd>

@@ -57,6 +57,16 @@ export function syncSourceColumns(source: SyncSource): Rec {
     return { [SYNC_SOURCE]: source.mapping, [SYNC_SOURCE_PACKAGE]: source.package };
 }
 
+/** The rows that name the mapping `mapping` and no package, whoever wrote them: last written before the column existed. */
+export function rowsWithoutPackage(mapping: string): Rec {
+    return { [SYNC_SOURCE]: mapping, [SYNC_SOURCE_PACKAGE]: { $null: true } };
+}
+
+/** The rows that name no mapping, so belong to none: pulled before rows were stamped, or not written by a pull. */
+export function rowsWithoutSource(): Rec {
+    return { [SYNC_SOURCE]: { $null: true } };
+}
+
 /** Of `runIds`, the ones whose run record says this mapping's holder ran them (`SyncRunHandle.ownRuns`). */
 export type OwnSyncRuns = (runIds: readonly string[]) => Promise<ReadonlySet<string>>;
 

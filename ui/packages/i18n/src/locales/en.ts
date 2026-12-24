@@ -52,7 +52,7 @@ const en = {
       manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
-      setup_write: 'Save changes to tenant/Setup settings pages.',
+      setup_write: 'Save changes to tenant/Setup settings pages, and remove the rows a data sync wrote.',
       studio_access: 'Enter the App Studio metadata-design surfaces.',
       manage_sharing: 'Administer record sharing: author and evaluate sharing rules, and manage per-record shares beyond one’s own records.',
       view_all_audit_log: 'Read every compliance-ledger (sys_audit_log) row the holder’s ledger grant and row scope reach, past the parent-record read gate: rows about deleted records, ended sessions and records the holder cannot open. Under an organization wall an organization reader’s row scope is the rows about its organization (tenant_id); a platform administrator reads every row, deployment-level rows included. Under the single tenancy posture too, where no wall is enforced, deployment-level rows (no tenant_id) are served only to the platform administrator. Field-level security still narrows each row’s before/after snapshots.',
@@ -231,10 +231,13 @@ const en = {
     // handler for an undoable success toast.
     failed: 'Action failed',
     parallelFailed: 'One or more parallel actions failed',
+    // A link action whose address reads a field of the page's record, pressed
+    // while that record is still being read: nothing opens (objectstack#44417).
+    recordStillLoading: 'This record is still loading. Try again in a moment.',
     // A `type: 'api'` action whose backing service this deployment does not
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
-    serviceUnavailable: 'This action needs a service that is not available in this environment. Contact your administrator.',
+    serviceUnavailable: 'This action needs a service that is not available in this system. Contact your administrator.',
     // objectstack#42539 — a print button on a deployment that cannot print to
     // a file (no print service, or no engine): the console opens the record's
     // print page instead and says this.
@@ -298,8 +301,8 @@ const en = {
     // A save answered "environment starting, not executed" (objectstack#43218):
     // nothing was written and the form keeps every value. The second line is
     // for a surface that saves an edit by itself and draws no Save button.
-    environmentStarting: 'The environment is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
-    environmentStartingNoButton: 'The environment is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
+    environmentStarting: 'The system is starting up, so this save was not submitted. Everything you entered is still here. Click "{{button}}" again in a moment.',
+    environmentStartingNoButton: 'The system is starting up, so this save was not submitted. What you entered is still here. Try again in a moment.',
     // The banner an edit form shows when its record read is refused: a
     // denial, a not-found (which row-level security answers for a hidden row,
     // so the line never tells the two apart), and any other failure.
@@ -521,6 +524,9 @@ const en = {
       copy: 'Copy value',
       show: 'Show QR code',
       hide: 'Hide QR code',
+      alt: 'QR code',
+      tooLong: 'This value is too long for a QR code.',
+      failed: 'The QR code could not be drawn. Hide it and show it again to retry.',
     },
     relativeDate: {
       overdue: 'Overdue {{count}}d',
@@ -665,9 +671,9 @@ const en = {
       loadFailed: 'The list could not be loaded. You can still type the name.',
       notFound: '{{name}} (not found)',
       holderPackage: '{{item}} · package {{package}}',
-      holderEnvironment: '{{item}} · defined in this environment',
+      holderEnvironment: '{{item}} · defined in this system',
       holderUnresolved: '{{name}} (several packages provide it; none named)',
-      holderNeedsPackage: 'This form names a permission set by its name only. Where several packages provide a set of one name, only the one defined in this environment can be picked here.',
+      holderNeedsPackage: 'This form names a permission set by its name only. Where several packages provide a set of one name, only the one defined in this system can be picked here.',
     },
     preferenceOption: {
       allTopics: 'All topics ({{value}})',
@@ -1001,7 +1007,7 @@ const en = {
       viewOff: 'Editing in the list is turned off for this view.',
       objectReadOnly: 'These records can\'t be edited here.',
       noPermission: 'You don\'t have permission to edit these records.',
-      closedLocked: 'This record is closed, so it can\'t be changed.',
+      closedLocked: 'This record can\'t be changed or deleted in its current status.',
       approvalLocked: 'This record is locked while it\'s in approval.',
       checking: 'Checking whether this record can be edited…',
       noRecordPermission: 'You don\'t have permission to edit this record.',
@@ -1052,6 +1058,11 @@ const en = {
     yes: 'Yes',
     no: 'No',
     systemFields: 'System',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: 'No access',
+      sortUnsupported: 'Sorting by a related field isn\'t supported yet',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -1270,6 +1281,7 @@ const en = {
     loadErrorUnknownFieldMessage: 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
     loadErrorApiDisabledTitle: 'This object isn’t available through the API',
     loadErrorApiDisabledMessage: 'This page can’t load its records because the object is not exposed through the API. That is a setting on the object itself, not a permission — an administrator has to enable API access for it before this page can work.',
+    refreshFailed: 'Couldn\u2019t refresh these records. They may be out of date.',
     retry: 'Retry',
     managedBy: {
       system: {
@@ -1693,8 +1705,8 @@ const en = {
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
-    lockedClosed: 'Closed',
-    lockedClosedTooltip: 'This record is closed, so it can\'t be changed.',
+    lockedClosed: 'Locked',
+    lockedClosedTooltip: 'This record can\'t be changed or deleted in its current status.',
     bodyTableRow: 'Row {{row}}',
     bodyTablesReadOnlyBulk: 'These line tables stay read-only while you edit: saving them together with the record needs bulk writes enabled on their objects. The record\'s own fields can still be edited and saved.',
     discardInlineEditsMessage: 'You have unsaved changes to this record\'s fields. Discard them to edit the whole record, or keep editing and save them first.',
@@ -2004,6 +2016,8 @@ const en = {
     impersonatedActor: '{{admin}} on behalf of {{user}}',
     agentActor: 'AI employee {{agent}} (as {{user}})',
     agentRun: 'run {{run}}',
+    connectedAppActor: '{{app}} (as {{user}})',
+    connectedApp: 'Connected app',
     unknownUser: 'Unknown',
     // Record meta footer (audit provenance). `created`/`updated` are the
     // actor-less variants — "Created by · 5m ago" dangles when created_by
@@ -2304,6 +2318,7 @@ const en = {
         placeholder: 'Choose a field',
         addLayer: 'Add another layer',
         removeLayer: 'Remove this layer',
+        hideZeroRows: 'Hide rows where every number is 0',
       },
       chart: {
         label: 'Chart',
@@ -2531,6 +2546,34 @@ const en = {
         last_90_days: 'Last 90 days',
         next_30_days: 'Next 30 days',
       },
+      bound: {
+        tomorrow: 'Tomorrow',
+        now: 'Now',
+        week_start: 'Start of this week',
+        week_end: 'End of this week',
+        month_start: 'Start of this month',
+        month_end: 'End of this month',
+        quarter_start: 'Start of this quarter',
+        quarter_end: 'End of this quarter',
+        year_start: 'Start of this year',
+        year_end: 'End of this year',
+        last_week_start: 'Start of last week',
+        last_week_end: 'End of last week',
+        last_month_start: 'Start of last month',
+        last_month_end: 'End of last month',
+        last_quarter_start: 'Start of last quarter',
+        last_quarter_end: 'End of last quarter',
+        last_year_start: 'Start of last year',
+        last_year_end: 'End of last year',
+        next_week_start: 'Start of next week',
+        next_week_end: 'End of next week',
+        next_month_start: 'Start of next month',
+        next_month_end: 'End of next month',
+        next_quarter_start: 'Start of next quarter',
+        next_quarter_end: 'End of next quarter',
+        next_year_start: 'Start of next year',
+        next_year_end: 'End of next year',
+      },
     },
   },
   appDesigner: {
@@ -2729,7 +2772,8 @@ const en = {
     savedViewsRefused: 'The server refused this request, so this list is empty because it could not be read — not because this object has no saved views. Sign in again, or ask an administrator for access.',
     savedViewsUnreadable: 'This list is empty because it could not be read, not because this object has no saved views. Try again, and report this if it keeps happening.',
     initializing: 'Opening your console…',
-    wakingEnvironment: 'Waking up your environment — the first open can take about half a minute…',
+    wakingEnvironment: 'Waking up your system — the first open can take about half a minute…',
+    environmentUnreachable: 'The system cannot be reached right now',
     skipToContent: 'Skip to content',
     search: 'Search…',
     breadcrumb: {
@@ -2836,7 +2880,7 @@ const en = {
       // ones — and deferred them to this card, which converts the screen whole.
       cryptoRefusalTitle: 'This deployment cannot encrypt secrets',
       platformManagedTitle: 'Managed by the platform',
-      platformManagedBody: 'The hosting platform provides and configures this for this environment, so it is not set here.',
+      platformManagedBody: 'The hosting platform provides and configures this for this system, so it is not set here.',
       notFoundTitle: 'This settings page does not exist',
       notFoundBody: 'No settings page is named “{{namespace}}”. Check the address, or open the page from the System Settings menu.',
       aiProviderManaged: 'The AI provider, its model and credentials are managed by the platform.',
@@ -3014,8 +3058,8 @@ const en = {
     error: {
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
-      notAnswering: 'Waited {{seconds}} seconds, and the environment is still not answering.',
-      notAnsweringStatus: 'Waited {{seconds}} seconds, and the environment is still not answering (HTTP {{status}}).',
+      notAnswering: 'Waited {{seconds}} seconds, and the system is still not answering.',
+      notAnsweringStatus: 'Waited {{seconds}} seconds, and the system is still not answering (HTTP {{status}}).',
       refusedStatus: 'The server refused the request (HTTP {{status}}).',
       unreadable: 'The server’s answer could not be read.',
     },
@@ -3045,6 +3089,7 @@ const en = {
       groups: {
         general: 'General',
         navigation: 'Navigation',
+        record: 'This record',
         aiChat: 'AI assistant',
       },
       openCommandPalette: 'Open command palette',
@@ -3055,6 +3100,9 @@ const en = {
       toggleChatsList: 'Toggle conversations list',
       goHome: 'Back to home',
       toggleRelated: 'Show / hide the right column',
+      editRecord: 'Edit the record',
+      newTask: 'New task about the record',
+      newNote: 'New note about the record',
     },
     reportIndex: {
       title: 'Reports',
@@ -3074,7 +3122,7 @@ const en = {
     },
     commandPalette: {
       title: 'Command palette',
-      placeholder: 'Type a command or search…',
+      placeholder: 'Search, or type what you want to do…',
       noResults: 'No results found.',
       searching: 'Searching…',
       records: 'Records',
@@ -3102,6 +3150,14 @@ const en = {
       enterApplyTheme: 'Apply theme',
       enterOpen: 'Open',
       currentPage: 'Current page',
+      // The groups at the top: what the page behind the palette offers
+      // (objectstack#43809). `{{n}}`, not `{{count}}`: no plural family.
+      thisRecord: 'This record',
+      currentView: 'Current view',
+      selectedRows: 'Selected ({{n}})',
+      onSelectedRows: 'on {{n}} selected',
+      selectionChip: '{{n}} {{object}} selected',
+      moveHint: 'Select',
       formerName: 'Formerly {{keyword}}',
       navActions: 'Run an action',
       runsMarker: 'Runs',
@@ -3150,9 +3206,9 @@ const en = {
         // environment's credits by source and by member. Credits, never tokens.
         detailsOpen: 'Usage this month',
         detailsTitle: 'AI credits this month',
-        detailsDescription: 'What this environment used since the monthly grant, in credits.',
-        detailsOrgTotal: 'Your organization used {{credits}} in all, across its environments.',
-        detailsTotal: 'Used in this environment',
+        detailsDescription: 'What this system used since the monthly grant, in credits.',
+        detailsOrgTotal: 'Your organization used {{credits}} in all.',
+        detailsTotal: 'Used in this system',
         detailsBySource: 'By source',
         detailsSearchCount: 'Searches: {{count}}',
         detailsByMember: 'By member',
@@ -3506,6 +3562,10 @@ const en = {
         truncated: 'Not every user field was counted; this AI service account may hold more.',
         report: 'Handed over {{updated}}, {{failed}} could not be moved, {{remaining}} still held.',
       },
+    },
+    // objectstack#43870 — what the ban dialog says on an AI service-account row, in place of the action's own description.
+    banDialog: {
+      agentDescription: 'Ban this AI service account? Its API keys are refused at once and until it is resumed. After this ban, only a platform administrator can resume it, and its accountable owner must be an active member of its organization. The same keys then work again.',
     },
     // objectstack#35403 — the Change Owner action, its dialog and its bulk report.
     changeOwner: {
@@ -3947,9 +4007,9 @@ const en = {
         networkNotAllowed: "This system does not allow sign-in from your network. Connect from an allowed network (for example your organization's office network or VPN), or ask your administrator.",
         // objectstack#32992 — `access_denied`: the identity provider refused the
         // signed-in account for this environment, with its two ways on.
-        ssoAccessDenied: "The account you signed in with does not have access to this environment. Sign in with an account that has access, or ask an administrator of this environment's organization to add you as a member.",
-        ssoAccessDeniedNotMember: "The account you signed in with is not a member of this environment's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.",
-        ssoAccessDeniedInvitationPending: "You have been invited to this environment's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.",
+        ssoAccessDenied: "The account you signed in with does not have access to this system. Sign in with an account that has access, or ask an administrator of this system's organization to add you as a member.",
+        ssoAccessDeniedNotMember: "The account you signed in with is not a member of this system's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.",
+        ssoAccessDeniedInvitationPending: "You have been invited to this system's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.",
         ssoSwitchAccount: "Switch account",
         ssoBackToConsole: "Back to console",
         ssoSwitchAccountHint: "Switch account opens your sign-in service in a new tab and signs you out there. Then sign in here again with an account that has access.",
@@ -3993,6 +4053,8 @@ const en = {
         serviceUnavailable: "Sign-in is temporarily unavailable because of a problem on the server. Wait a moment and try again. If it keeps happening, contact your administrator.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
+        // objectstack#42983 — too few kinds of character for the server's complexity rule.
+        passwordTooSimple: "This password is too simple. Choose one that mixes uppercase letters, lowercase letters, digits and symbols.",
         // objectstack#43177 — a default (development seed) password, chosen for an account or used to sign in.
         defaultPasswordChoice: "This is a default password meant for development only, so this system does not accept it. Choose a different password.",
         defaultPasswordSignIn: "This is a default password meant for development only, so it cannot be used to sign in here. The person who runs this server can set a new password with the command \"os user set-password\".",
@@ -4422,7 +4484,7 @@ const en = {
     switch: 'Switch organization',
     createTitle: 'Create an organization',
     // objectstack#39869 item 2: say that creating it also sets up its environment.
-    createDescription: 'An organization is your team\'s shared space. Creating it also sets up its environment, where your team\'s apps and data live.',
+    createDescription: 'An organization is your team\'s shared space. Creating it also sets up its system, where your team\'s apps and data live.',
     createButton: 'Create organization',
     nameLabel: 'Organization name',
     namePlaceholder: 'e.g., Acme Inc',
@@ -4631,7 +4693,7 @@ const en = {
       builtinMoves: 'A built-in tab can be moved, not hidden or renamed.',
       sourceBase: 'Original package',
       sourcePackage: 'From {{name}}',
-      sourceEnvironment: 'This environment',
+      sourceEnvironment: 'This system',
     },
     object: {
       notListed: 'This object\'s package is not listed, so its layout cannot be saved.',
@@ -5022,7 +5084,7 @@ const en = {
     reportNotFound: 'Report Not Found',
     reportNotFoundDescription: 'The report "{{name}}" could not be found. It may have been removed or renamed.',
     noAppsConfigured: 'No Apps Configured',
-    noAppsConfiguredDescription: 'No applications have been registered. Create your first app or visit System Settings to configure your environment.',
+    noAppsConfiguredDescription: 'No applications have been registered. Create your first app or visit System Settings to configure your system.',
     appNotAvailable: 'App not available',
     appNotAvailableDescription: 'This app is not available — try again in a moment.',
     appNotFound: "This app can't be opened",
@@ -5184,6 +5246,9 @@ const en = {
         translation: '{{count}} translations',
         translation_one: '{{count}} translation',
         translation_other: '{{count}} translations',
+        job: '{{count}} background jobs',
+        job_one: '{{count}} background job',
+        job_other: '{{count}} background jobs',
         mapping: '{{count}} field mappings',
         mapping_one: '{{count}} field mapping',
         mapping_other: '{{count}} field mappings',
@@ -5703,7 +5768,7 @@ const en = {
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
   // is the seed, an IANA id printed verbatim.
   cloudWorkspaceTimezoneNotice: {
-    seeded: 'The environment timezone was set to {{zone}} from your browser when the environment was created. You can change it in Setup → Company Settings → Language & Region.',
+    seeded: 'The system timezone was set to {{zone}} from your browser when the system was created. You can change it in Setup → Company Settings → Language & Region.',
   },
   // objectstack#30120 — the deployment notice: what a production deployment
   // keeps on its own disk because nobody set OS_DATABASE_URL, OS_AUTH_SECRET or
@@ -6002,6 +6067,10 @@ const en = {
       label: 'Stopped',
       note: 'Changes already made are not undone.',
     },
+    // The line above the first message the assistant sees directly.
+    conversationWindow: {
+      start: 'The assistant sees the conversation from here on, and looks up earlier parts when needed',
+    },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
       aiAsks: 'AI asks:',
@@ -6025,6 +6094,7 @@ const en = {
       query_dataset: 'Query by a metric',
       query_records: 'Look up the records',
       read_package_doc: 'Read the app guide',
+      search_conversation: 'Look back in this conversation',
       search_knowledge: 'Search the knowledge base',
       search_package_docs: 'Search the app guides',
       visualize_data: 'Chart the data',
@@ -6120,13 +6190,13 @@ const en = {
     turnCreditExhausted: 'The AI credits ran out during this answer, so it was cut short.',
   },
   environment: {
-    setUpProduction: 'Set up your production environment',
+    setUpProduction: 'Set up your system',
     // Capacity dialog (EnvironmentEntitlementDialog). It must read in the
     // user's language — cloud#959.
     entitlement: {
-      productionLimitTitle: 'You already have your production environment',
+      productionLimitTitle: 'Your organization already has a system',
       productionLimitBody:
-        'Each organization includes exactly one production environment. Create a separate organization for another, or contact us about an Enterprise arrangement.',
+        'Each organization has exactly one system. Create a separate organization for another, or contact us about an Enterprise arrangement.',
       contactSalesCta: 'Contact sales',
     },
   },
@@ -6155,7 +6225,7 @@ const en = {
       organization: 'Organization',
       approvedBy: 'Approved by',
       runtimeId: 'Runtime ID',
-      environment: 'Environment',
+      environment: 'System',
       since: 'Since',
       privatePackages: 'Your organization\'s private packages now appear in the Marketplace under “Your organization”.',
       disconnect: 'Disconnect',
@@ -6197,7 +6267,7 @@ const en = {
     install: {
         // ADR-0141 D2 — the install refusal DEPENDENCY_MISSING, one line per unmet entry.
         dependencyMissing: {
-          heading: 'Install refused: a dependency this package declares is not satisfied in this environment, so nothing was installed.',
+          heading: 'Install refused: a dependency this package declares is not satisfied in this system, so nothing was installed.',
           absent: 'Install {{dependency}} {{range}} first.',
           outOfRange: 'Install {{dependency}} {{range}} first. Version {{installedVersion}} is installed.',
           unreadableRange: '{{packageId}} declares {{dependency}} with the version range {{range}}, which cannot be read. Fix the range and republish the package.',
@@ -6548,6 +6618,9 @@ const en = {
       hidden: 'Hidden fields',
       empty: 'No field matches',
       addable: 'Not in the view yet',
+      related: 'Fields of related records',
+      openRelated: 'Fields of {{label}}',
+      relatedLoading: 'Loading fields…',
       add: 'Add {{label}}',
       show: 'Show {{label}}',
       hide: 'Hide {{label}}',
@@ -6766,6 +6839,9 @@ const en = {
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',
     // ...or the run waits on no screen any more, so Submit is withdrawn.
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
+    // An `object-form` step's record was saved, and the person cannot read it
+    // (objectstack#43185): the run stays on this step, and Save is withdrawn.
+    savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",
     // The engine refused this step's values (objectstack#37526): the banner,
     // beside a message under each field it names. The engine's own sentence
     // names API field names and is never shown.
@@ -6958,61 +7034,6 @@ const en = {
     connectionsHint: 'A connector that signs in to its vendor with OAuth is connected in',
     connectionsLink: 'Connector connections',
   },
-  // Setup → Integrations: Connector connections (ADR-0143 D5).
-  connectorConnections: {
-    title: 'Connector connections',
-    subtitle: 'Sign in once to each vendor your connectors call on this organization\'s behalf. The platform renews access by itself; reconnect when a vendor stops accepting the grant.',
-    refresh: 'Refresh',
-    dismiss: 'Dismiss',
-    colConnector: 'Connector',
-    colConnection: 'Connection',
-    colDetails: 'Details',
-    colActions: 'Actions',
-    statusConnected: 'Connected',
-    statusReconnect: 'Reconnect required',
-    statusNotConnected: 'Not connected',
-    instanceDegraded: 'Degraded',
-    connectedBy: 'Connected {{at}} by {{user}}',
-    connectedAt: 'Connected {{at}}',
-    scopes: 'Scopes: {{scopes}}',
-    tokenExpires: 'Access token renews by {{at}}',
-    waiting: 'Finish signing in in the window that opened.',
-    connect: 'Connect',
-    reconnect: 'Reconnect',
-    disconnect: 'Disconnect',
-    connected: 'Connected {{name}}.',
-    disconnected: 'Disconnected {{name}}.',
-    expired: 'The sign-in for {{name}} was not completed in time. Connect again.',
-    popupBlocked: 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.',
-    disconnectTitle: 'Disconnect {{name}}?',
-    disconnectBody: 'The connection is removed here and the connector stops calling the vendor for this organization until it is connected again. The grant stays valid at the vendor until it expires or is revoked there.',
-    disconnectConfirm: 'Disconnect',
-    cancel: 'Cancel',
-    loadFailed: 'Could not load connector connections.',
-    retry: 'Try again',
-    emptyTitle: 'No connector needs connecting',
-    emptyBody: 'None of the installed apps has a connector that an administrator signs in to with OAuth.',
-    clientKeptWithSecret: 'OAuth client {{clientId}}, secret stored',
-    clientKept: 'OAuth client {{clientId}}, no secret',
-    clientTitle: 'OAuth client for {{name}}',
-    clientIntro: 'This connector signs in with an OAuth client your organization registers with the vendor for this deployment, using the redirect URI below. Enter the client\'s ID, and its secret if the vendor issued one, then continue to the vendor\'s sign-in.',
-    clientStored: 'Stored client: {{clientId}}',
-    clientStoredSecret: 'A client secret is stored with it. It is never shown.',
-    clientStoredNoSecret: 'No client secret is stored with it.',
-    clientResend: 'Replacing it sends a new client: enter its client ID, and its secret if the vendor issued one.',
-    clientId: 'Client ID',
-    clientSecret: 'Client secret',
-    clientSecretHint: 'Leave it empty for a public client. The secret is stored encrypted with the connection and never shown again.',
-    clientContinue: 'Continue to sign-in',
-    redirectUriLabel: 'Redirect URI',
-    redirectUriCopy: 'Copy',
-    redirectUriCopied: 'Copied',
-    redirectUriHint: 'Register this exact URI with the vendor\'s OAuth client before you continue.',
-    redirectUriMissing: 'This deployment has no fixed public address, so it has no redirect URI and a connect is refused. Set OS_BASE_URL (or OS_AUTH_URL) on the server.',
-    clientKeepHint: 'Reconnecting keeps this client and its stored secret; nothing is entered here.',
-    clientKeep: 'Keep the stored client',
-    clientReplace: 'Replace the stored client',
-  },
   // Setup → People & organization: Position Members and Permission Set
   // Grants (ADR-0146 D7; renamed with their Setup entries, #39204 / #40782).
   setupAssignments: {
@@ -7021,7 +7042,7 @@ const en = {
     positionsList: 'Positions',
     positionsFilter: 'Filter positions',
     positionsEmptyTitle: 'No positions',
-    positionsEmptyBody: 'No position is defined in this environment yet.',
+    positionsEmptyBody: 'No position is defined in this system yet.',
     positionsPick: 'Pick a position to see its holders.',
     positionsLoadFailed: 'Could not read the positions.',
     setsTitle: 'Permission Set Grants',
@@ -7029,12 +7050,12 @@ const en = {
     setsList: 'Permission sets',
     setsFilter: 'Filter permission sets',
     setsEmptyTitle: 'No permission sets',
-    setsEmptyBody: 'No permission set is defined in this environment yet.',
+    setsEmptyBody: 'No permission set is defined in this system yet.',
     setsPick: 'Pick a permission set to see its users.',
     setsLoadFailed: 'Could not read the permission sets.',
     // objectstack#32537 — a permission set more than one package holds is listed once per holder.
     setsHolderPackage: 'Package {{package}}',
-    setsHolderEnvironment: 'This environment’s own set',
+    setsHolderEnvironment: 'This system’s own set',
     noMatch: 'Nothing matches the filter.',
     notFound: '"{{name}}" is not in this list.',
     retry: 'Try again',
@@ -7147,6 +7168,9 @@ const en = {
       // or read and failed.
       apiRefused: 'This component’s API data source is refused',
       apiUnreadable: 'This component’s API data source could not be read',
+      // objectstack#43572 — what the user of a published page reads where a
+      // block of an unknown type stands.
+      unavailable: 'This part of the page can’t be shown.',
     },
     // objectui#12910 — `element:metadata_viewer` (the ```metadata doc fence).
     // A `{{name}}`-style slot that the renderer draws as a `<code>` chip is
@@ -7222,53 +7246,6 @@ const en = {
     push: "Push",
     slack: "Slack",
   },
-  // framework ADR-0166 D5 — the account app's Linked Accounts page
-  // (`account:linked_accounts`): the person's own ways of signing in.
-  linkedAccounts: {
-    title: "Linked Accounts",
-    subtitle: "The ways you can sign in to this system",
-    loading: "Loading your sign-in methods…",
-    loadFailed: "Could not read your sign-in methods. Reload the page to try again.",
-    yoursTitle: "Your sign-in methods",
-    yoursHint: "Each of these signs you in as {{name}} ({{email}}).",
-    password: "Password",
-    passwordSet: "Set",
-    passwordHint: "Sign in with {{email}} and your password",
-    passwordNotUnlinkable: "Not a linked account, so it can't be unlinked",
-    linkedBadge: "Linked",
-    linkedOn: "Linked on {{date}}",
-    linked: "Linked",
-    lastWayIn: "This is your only way to sign in right now, so it can't be unlinked. Link another method first, then unlink this one.",
-    unlink: "Unlink",
-    noneLinked: "You haven't linked any other sign-in method yet.",
-    offeredTitle: "Sign-in methods you can link",
-    offeredHint: "Other ways this system offers. Linking takes you to that service to confirm, then brings you back here.",
-    offeredBadge: "Available",
-    notLinked: "Not linked",
-    link: "Link",
-    noneOffered: "This system offers no other sign-in method to link.",
-    footer: "Once you unlink a method, it can no longer sign you in to your account. You can link it again at any time. Your password isn't managed here.",
-    confirmTitle: "Link {{provider}}?",
-    confirmBody: "You just signed in with {{provider}}, but it isn't linked to an account on this system yet. Choose “Link {{provider}}” to go to {{provider}} and confirm; after that, {{provider}} signs you in as {{name}} ({{email}}).",
-    confirmNotYou: "Didn't start this yourself? Choose “Not now” and nothing changes.",
-    confirmLink: "Link {{provider}}",
-    confirmDismiss: "Not now",
-    chooseTitle: "Continue after signing in: link a sign-in method",
-    chooseBody: "The method you just signed in with isn't linked to your account yet. Find it under “Sign-in methods you can link” below and choose Link.",
-    unknownTitle: "No link was started",
-    unknownBody: "The sign-in method asked for before you signed in isn't available on this system, so no link was started. To link one, choose a sign-in method below.",
-    refusedTitle: "{{provider}} was not linked",
-    refusedTitleGeneric: "The sign-in method was not linked",
-    linkFailed: "Linking {{provider}} could not be started. Try again.",
-    unlinkFailed: "{{provider}} could not be unlinked. Reload the page and try again.",
-    unlinkTitle: "Unlink {{provider}}?",
-    unlinkBody: "After this, {{provider}} can no longer sign you in as {{name}} ({{email}}). You can link it again at any time.",
-    cancel: "Cancel",
-    signInAgainTitle: "Sign in again",
-    signInAgainBody: "For your security, unlinking needs a recent sign-in. Sign in again and you'll come back to this page; then choose Unlink once more.",
-    signInAgainNothingChanged: "{{provider}} is still linked. Nothing has changed.",
-    signInAgain: "Sign in again",
-  },
   notificationSettings: {
     title: "Notification Settings",
     subtitle: "Choose which notifications reach you, and on which channels",
@@ -7313,52 +7290,6 @@ const en = {
     linked: "Connected to {{workspace}} as {{slackUser}}.",
     linkedAt: "Connected {{at}}",
     disconnect: "Disconnect",
-  },
-  publicFormsSetup: {
-    title: "Public forms",
-    subtitle: "Forms anyone can fill in without signing in, such as a contact form on your website. Each submission becomes a record.",
-    notAllowed: "Only system administrators can manage public forms.",
-    designHint: "Switch a form off to stop taking submissions; its address then opens nothing. Forms are designed in App Studio.",
-    refresh: "Refresh",
-    emptyTitle: "No public forms yet",
-    emptyBody: "Public forms are designed in App Studio. Once an app has one, it is listed here.",
-    loadFailed: "Couldn't load the public forms. Refresh to try again.",
-    columnName: "Name",
-    columnObject: "Creates a record of",
-    columnAddress: "Address",
-    columnStatus: "Status",
-    columnActions: "Actions",
-    on: "On",
-    off: "Off",
-    switchOnLabel: "Switch {{name}} on",
-    switchOffLabel: "Switch {{name}} off",
-    copy: "Copy address",
-    copied: "Address copied",
-    clipboardUnavailable: "Clipboard unavailable",
-    open: "Open in a new tab",
-    switchedOn: "{{name}} is on: visitors can fill it in.",
-    switchedOff: "{{name}} is off: its address no longer opens.",
-    pendingDraft: "{{name}} has unpublished changes in App Studio. Publish or discard them there first.",
-    switchFailed: "Couldn't switch {{name}}: {{message}}",
-    refusalNoPackage: "the app this form belongs to could not be found.",
-    refusalNoVersion: "the app this form belongs to declares no version, so its customization cannot be saved.",
-    refusalLoadFailed: "the form could not be read.",
-    refusalShippedOff: "its app ships it switched off, so it cannot be switched on here.",
-    refusalForbidden: "you don't have permission to change app configuration.",
-    refusalServer: "the server refused the change. Try again, or ask an administrator.",
-    refusalAddressTaken: "the form “{{holder}}” already uses the same address. Give one of the two forms another address in App Studio.",
-    refusalAddressTakenUnknown: "another form already uses the same address. Give one of the two forms another address in App Studio.",
-    switchedOnEarlierVersion: "{{name}} is on. It stays on the app's earlier version {{version}}, which this environment customized; to take the app's current form, restore the original in App Studio.",
-    noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
-    shippedOff: "Off (switched off by its app)",
-    statusUnknown: "Unknown (couldn't read its app's version of this form)",
-    afterSubmit: "After submit: {{owner}} · {{notify}}",
-    afterSubmitNoRule: "no assignment rule",
-    afterSubmitRules: "assigned by {{names}}",
-    afterSubmitNoFlow: "no notification flow",
-    afterSubmitFlows: "notified by {{names}}",
-    afterSubmitUnreadable: "After submit: couldn't be read",
-    afterSubmitHowTo: "How to set up",
   },
   slackSetup: {
     title: "Slack direct messages",

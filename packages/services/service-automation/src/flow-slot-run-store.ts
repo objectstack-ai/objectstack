@@ -22,8 +22,10 @@
  * store's answer.
  */
 
+import type { ServedOrganizations } from '@objectstack/core';
 import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine.js';
 import { bindCalledRunMarks, calledRunMarksOf } from './called-run-mark.js';
+import type { ParksSuspensionIfAbsent } from './suspension-park-if-absent.js';
 
 /** How the view maps a key to the stored pair and back. */
 export interface FlowSlotRunCoordinates {
@@ -51,12 +53,24 @@ function fromStored<T extends { flowName: string; flowPackage?: string; flowChec
  * gains, loses or replaces later is the view's too.
  */
 export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlotRunCoordinates): SuspendedRunStore {
+    const newestOfSlot = async <T extends SuspendedRun | RunRecord>(key: string, limit: number, rowsIn: (window: number) => Promise<T[]>): Promise<T[]> => {
+        for (let window = limit; ; window *= 2) {
+            const rows = await rowsIn(window);
+            const mine = rows.map((record) => fromStored(record, coordinates)).filter((record) => record.flowName === key);
+            if (mine.length >= limit || rows.length < window || !(window > 0)) return mine.slice(0, limit);
+        }
+    };
     const read = <T extends SuspendedRun | RunRecord>(record: T | null): T | null =>
         record ? fromStored(record, coordinates) : record;
     const nameOf = (key: string): string => coordinates.stored(key, undefined).flowName;
-    const views: Partial<Record<keyof SuspendedRunStore, (store: SuspendedRunStore) => unknown>> = {
+    type Viewed = SuspendedRunStore & Partial<ParksSuspensionIfAbsent>;
+    const views: Partial<Record<keyof Viewed, (store: Viewed) => unknown>> = {
         save: (store) => (run: SuspendedRun) => store.save(toStored(run, coordinates)),
+        // [#43798] The only-if-absent park writes the row `save` writes, so it is handed the stored pair too.
+        parkIfAbsent: (store) => (run: SuspendedRun) => store.parkIfAbsent!(toStored(run, coordinates)),
         load: (store) => async (runId: string) => read(await store.load(runId)),
+        loadMany: (store) => async (runIds: readonly string[]) =>
+            (await store.loadMany!(runIds)).map((run) => fromStored(run, coordinates)),
         list: (store) => async () => (await store.list()).map((run) => fromStored(run, coordinates)),
         listByFlow: (store) => async (keys: readonly string[]) => {
             const wanted = new Set(keys);
@@ -68,19 +82,18 @@ export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlot
         recordTerminal: (store) => (record: RunRecord) => store.recordTerminal!(toStored(record, coordinates)),
         // [N2] The store's window is by name and the slot filter runs after it: widen the window until the
         // slot's `limit` rows are in it or the store has no more, so another slot's newer rows hide none.
-        listHistory: (store) => async (key: string, limit: number) => {
-            for (let window = limit; ; window *= 2) {
-                const rows = await store.listHistory!(nameOf(key), window);
-                const mine = rows.map((record) => fromStored(record, coordinates)).filter((record) => record.flowName === key);
-                if (mine.length >= limit || rows.length < window || !(window > 0)) return mine.slice(0, limit);
-            }
-        },
+        listHistory: (store) => (key: string, limit: number, organizations?: ServedOrganizations) =>
+            newestOfSlot(key, limit, (window) => organizations === undefined
+                ? store.listHistory!(nameOf(key), window)
+                : store.listHistory!(nameOf(key), window, organizations)),
+        listPausedWithin: (store) => (key: string, limit: number, organizations: ServedOrganizations) =>
+            newestOfSlot(key, limit, (window) => store.listPausedWithin!(nameOf(key), window, organizations)),
         loadTerminal: (store) => async (runId: string) => read(await store.loadTerminal!(runId)),
     };
     const view = new Proxy(inner, {
         get(target, property, receiver) {
             const value = Reflect.get(target, property, receiver);
-            const member = views[property as keyof SuspendedRunStore];
+            const member = views[property as keyof Viewed];
             if (member === undefined || typeof value !== 'function') {
                 return typeof value === 'function' ? value.bind(target) : value;
             }

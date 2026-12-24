@@ -959,6 +959,117 @@ export type RecordUpdateStartsResponse = z.input<typeof RecordUpdateStartsRespon
 /** Post-parse shape of {@link RecordUpdateStartsResponse} — defaults applied, transforms run (ADR-0122). */
 export type RecordUpdateStartsResponseParsed = z.infer<typeof RecordUpdateStartsResponseSchema>;
 
+/**
+ * Request body for purging the rows one mapping wrote into a `synced` object
+ * (ADR-0153 D4), in the caller's current organization.
+ *
+ * `mapping` with exactly one of `package` and `withoutPackage`, or `withoutSource`
+ * alone for the rows that name no mapping. The body names no organization: a
+ * key that would is refused like any other unknown key. Needs the
+ * `setup.write` capability, held by the person asking; a caller acting for
+ * someone else is refused.
+ *
+ * ⚠️ The rows are removed for good. No recycle bin holds a copy and nothing
+ * undoes a purge; the next pull of the mapping writes the source's rows again.
+ *
+ * @example POST /api/v1/automation/_sync-purge
+ * { object: 'erp_order', mapping: 'orders_pull', package: 'com.example.erp' }
+ */
+export const PurgeSyncedRowsRequestSchema = lazySchema(() => z.union([
+  z.object({
+    object: z.string().min(1).describe('Machine name of the `synced` object the rows are in.'),
+    mapping: z.string().min(1).describe('Name of the mapping whose rows are removed, as the rows\' `_sync_source` column holds it. The mapping need not exist any more.'),
+    package: z.string({
+      error: 'Name the package that holds the mapping, or `_env` for a mapping the environment holds. For the rows that name no package, send `withoutPackage: true` instead.',
+    }).min(1).describe(
+      'The package that holds the mapping, as the rows\' `_sync_source_package` column names it: a package id, or `_env` for a mapping the environment holds. The package need not be installed any more.',
+    ),
+  }).strict(),
+  z.object({
+    object: z.string().min(1).describe('Machine name of the `synced` object the rows are in.'),
+    mapping: z.string().min(1).describe('Name of the mapping, as the rows\' `_sync_source` column holds it.'),
+    withoutPackage: z.literal(true).describe(
+      'Removes every row of the mapping\'s name whose `_sync_source_package` is empty, whichever package\'s mapping wrote it. Only rows last written before that column existed have it empty.',
+    ),
+  }).strict(),
+  z.object({
+    object: z.string().min(1).describe('Machine name of the `synced` object the rows are in.'),
+    withoutSource: z.literal(true).describe(
+      'Removes every row whose `_sync_source` is empty, so it belongs to no mapping: a row pulled before the platform stamped rows, or one a script or another system write created. A pull brings back only what its source still sends.',
+    ),
+  }).strict(),
+]));
+export type PurgeSyncedRowsRequest = z.input<typeof PurgeSyncedRowsRequestSchema>;
+export type PurgeSyncedRowsRequestParsed = z.infer<typeof PurgeSyncedRowsRequestSchema>;
+
+/**
+ * Response of the purge: `202`, the purge has started and removes the rows in
+ * the background. Its progress and its end are the `sys_sync_run` record
+ * `data.runId`. A purge that cannot start answers an error and removed nothing.
+ */
+export const PurgeSyncedRowsResponseSchema = lazySchema(() => BaseResponseSchema.extend({
+  data: z.object({
+    runId: z.string().describe('Id of the `sys_sync_run` record that says how the purge goes: `status`, `purged_count` and, when it stopped, `failure`.'),
+    object: z.string().describe('The object the rows are removed from.'),
+    mapping: z.string().nullable().describe('The mapping whose rows are removed; null when the rows that name no mapping are.'),
+    package: z.string().nullable().describe('The package that holds it, or `_env` for the environment; null when the rows with no package or no source are removed.'),
+    rows: z.number().int().describe('Rows found to remove.'),
+    left: z.number().int().describe('Rows that stay because they name the mapping but no package, and no run record says which one wrote them.'),
+    withoutSource: z.number().int().describe('Rows of the object that stay because they name no mapping; `withoutSource: true` removes them. 0 when that was asked for.'),
+    jobs: z.array(z.object({
+      name: z.string().describe('The job\'s machine name.'),
+      packageId: z.string().optional().describe('The package that declares the job.'),
+    })).describe('Jobs that still pull the mapping, and so write its rows again at their next run.'),
+    message: z.string().describe('What was started, in words: that it cannot be undone, and, when rows stay, how to remove them.'),
+  }),
+}));
+export type PurgeSyncedRowsResponse = z.input<typeof PurgeSyncedRowsResponseSchema>;
+/** Post-parse shape of {@link PurgeSyncedRowsResponse} — defaults applied, transforms run (ADR-0122). */
+export type PurgeSyncedRowsResponseParsed = z.infer<typeof PurgeSyncedRowsResponseSchema>;
+
+/**
+ * Request body for starting one pull job now (ADR-0153 D7), outside its
+ * schedule. The job is addressed by its package and its name; what it pulls and
+ * the organization it runs in are the job's own, so a key that would name
+ * either is refused like any other unknown key. Needs the `setup.write`
+ * capability, held by the person asking, in the organization the job runs in.
+ *
+ * @example POST /api/v1/automation/_sync-run
+ * { package: 'com.example.erp', job: 'orders_pull_hourly' }
+ */
+export const RunPullJobRequestSchema = lazySchema(() => z.object({
+  package: z.string({
+    error: 'Name the package that holds the job, or `_env` for a job the environment holds.',
+  }).min(1).describe('The package that holds the job: a package id, or `_env` for a job the environment holds.'),
+  job: z.string().min(1).describe('Machine name of a job that declares a `pull`.'),
+}).strict());
+export type RunPullJobRequest = z.input<typeof RunPullJobRequestSchema>;
+export type RunPullJobRequestParsed = z.infer<typeof RunPullJobRequestSchema>;
+
+/**
+ * Response of a started pull: `202`. Every check that comes before the first
+ * read of the source has passed, and the pull goes on in the background. How it
+ * goes and how it ends is the `sys_sync_run` record `data.runId`. A pull that
+ * cannot start answers an error: nothing was read from the source and no synced
+ * row was written. A refusal that comes after the run was opened, such as a
+ * mapping that is gone or a connector that is not registered, leaves a `failed`
+ * run record; one that comes before it, such as a refused caller or job, leaves
+ * none. A `409` for a pull or a purge in the way can be either.
+ */
+export const RunPullJobResponseSchema = lazySchema(() => BaseResponseSchema.extend({
+  data: z.object({
+    runId: z.string().describe('Id of the `sys_sync_run` record that says how the pull goes: `status`, the counts and, when it failed, `failure`.'),
+    package: z.string().describe('The package that holds the job, or `_env` for the environment.'),
+    job: z.string().describe('The job that was started.'),
+    mapping: z.string().describe('The mapping it pulls.'),
+    scheduled: z.boolean().describe('Whether this deployment also runs jobs on their schedule. When false, this job runs only when somebody starts it.'),
+    message: z.string().describe('What was started, in words, and that nothing runs on a schedule here when that is so.'),
+  }),
+}));
+export type RunPullJobResponse = z.input<typeof RunPullJobResponseSchema>;
+/** Post-parse shape of {@link RunPullJobResponse} — defaults applied, transforms run (ADR-0122). */
+export type RunPullJobResponseParsed = z.infer<typeof RunPullJobResponseSchema>;
+
 // ==========================================
 // 11. Automation API Error Codes
 // ==========================================
@@ -1033,6 +1144,18 @@ export const AutomationApiContracts = {
     path: '/api/v1/automation/_record-starts',
     input: RecordUpdateStartsRequestSchema,
     output: RecordUpdateStartsResponseSchema,
+  },
+  purgeSyncedRows: {
+    method: 'POST' as const,
+    path: '/api/v1/automation/_sync-purge',
+    input: PurgeSyncedRowsRequestSchema,
+    output: PurgeSyncedRowsResponseSchema,
+  },
+  runPullJob: {
+    method: 'POST' as const,
+    path: '/api/v1/automation/_sync-run',
+    input: RunPullJobRequestSchema,
+    output: RunPullJobResponseSchema,
   },
   listRuns: {
     method: 'GET' as const,

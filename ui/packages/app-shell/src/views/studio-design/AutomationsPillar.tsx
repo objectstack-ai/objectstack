@@ -37,6 +37,7 @@ import { FLOW_DESIGNER_TOOL_TABS, useFlowDesignerTab } from './flowDesignerTabs.
 import { useStudioItemDraftStatus } from './studioItemDraftStatus.js';
 import { useFlowItemMenu, flowCloneNoticeText, type FlowCopied } from './FlowItemMoreMenu.js';
 import { FlowLedgerSwitch } from './FlowLedgerSwitch.js';
+import { isFlowSwitchedOn, readFlowRuntimeRows } from './FlowOffMark.js';
 import { requestFlowToggle, useFlowLedgerWalledReadOnly } from '../setup/packagedFlowLedger.js';
 import { activationReading } from '../setup/packagedFlows.js';
 import { StudioEmptyState } from './StudioEmptyState.js';
@@ -46,7 +47,6 @@ import {
   type FlowCopiedStrip,
   type FlowRailState,
   flowRailStates,
-  type FlowRuntimeState,
   pairIdOf,
   readFlowCopiedArrival,
   readFlowRegistrations,
@@ -83,6 +83,7 @@ import {
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { isPublishConflictKeptEditing, readDraftForSave, useDraftSaveGuard, loadDraftPinSchemas } from '../metadata-admin/DraftConflictDialog.js';
 import {
+  DraftVerdictBodyContext,
   DraftVerdictContext,
   draftEnvelopeDiagnostics,
   editedItemDiagnostics,
@@ -90,6 +91,7 @@ import {
   type ServerDiagnostics,
 } from '../metadata-admin/draftVerdict.js';
 import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import { publishSavedItem, publishedPinOfLayers, useStudioSaveEntry, type StudioSaveResult } from './studioSaveBar.js';
 import {
   flowHeldEdit,
@@ -97,8 +99,10 @@ import {
   plainRefusal,
   publishFailureOf,
   publishRefusal,
+  type StudioHeld,
   type StudioRefusal,
 } from './metadataError.js';
+import { refusedSaveOf, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
 import {
   loadPackageLessSurfaces,
   loadPackageSurfaces,
@@ -123,6 +127,7 @@ import {
   type FlowProblemTally,
 } from '../metadata-admin/previews/FlowPreview.js';
 import { InspectorShellHostProvider } from '../metadata-admin/inspectors/_shared.js';
+import { edgeKey, type FlowDesignerEdge } from '../metadata-admin/previews/flow-canvas-layout.js';
 import { useFlowLabelTranslations } from '../metadata-admin/previews/flow-label-translations.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
 import { StudioPairItemChip, withPairItems } from './StudioRailCustomizations.js';
@@ -137,12 +142,6 @@ import {
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
 import { toast } from 'sonner';
-import { createAuthenticatedFetch } from '@object-ui/auth';
-
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
-function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
-}
 
 /**
  * objectstack#34818 — the names of the flows that have a published version in
@@ -369,15 +368,27 @@ export function AutomationsPillar({
   // draft's (what its publish will refuse), else the layered read's. Taken off
   // each read, never computed here; the inspectors read it at their paths.
   const [flowVerdict, setFlowVerdict] = React.useState<ServerDiagnostics | undefined>(undefined);
+  // objectstack#43487 — what the last refused Save's publish said of the flow it
+  // judged: its draft was taken back, so no draft read carries it. While the
+  // start condition or the connection's condition it names reads as judged, it
+  // leads the served verdict and holds the next Save.
+  const [refusedSave, setRefusedSave] = React.useState<RefusedSave | null>(null);
+  const refusalStanding = React.useMemo(() => standingRefusal(refusedSave, draft), [refusedSave, draft]);
+  const shownVerdict = React.useMemo((): ServerDiagnostics | undefined => {
+    const standing = refusalStanding?.verdict.errors ?? [];
+    if (standing.length === 0) return flowVerdict;
+    const named = new Set(standing.map((e) => e.path));
+    return { ...flowVerdict, valid: false, errors: [...standing, ...(flowVerdict?.errors ?? []).filter((e) => !named.has(e.path))] };
+  }, [refusalStanding, flowVerdict]);
   // objectstack#27799 — and the flow's Problems list reads that same verdict,
   // so it never calls a flow valid that its publish refuses.
   const flowPreviewDiagnostics = React.useMemo(
     () =>
-      verdictPreviewEntries(flowVerdict).map((entry) => ({
+      verdictPreviewEntries(shownVerdict).map((entry) => ({
         ...entry,
         message: translateValidationMessage(entry.message, locale),
       })),
-    [flowVerdict, locale],
+    [shownVerdict, locale],
   );
   const flowVerdictSeq = React.useRef(0);
   // objectstack#28570 — read at the package the draft was saved at (a customized flow's pair).
@@ -464,18 +475,11 @@ export function AutomationsPillar({
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const res = await authFetch('/api/v1/automation/_status', { credentials: 'include', headers: { Accept: 'application/json' } });
-        if (!res.ok) return;
-        const payload = (await res.json().catch(() => null)) as { data?: { flows?: FlowRuntimeState[] }; flows?: FlowRuntimeState[] } | null;
-        const list = payload?.data?.flows ?? payload?.flows ?? [];
-        if (cancelled || !Array.isArray(list)) return;
-        // objectstack#42773 — of two packages' flows of one name, this scope's.
-        setFlowStatus(flowRailStates(list, railPairId === null ? [railPackageId] : [railPackageId, railPairId]));
-        setFlowStatusRead(true);
-      } catch {
-        /* offline / older backend → no dots */
-      }
+      const list = await readFlowRuntimeRows();
+      if (cancelled || list === null) return;
+      // objectstack#42773 — of two packages' flows of one name, this scope's.
+      setFlowStatus(flowRailStates(list, railPairId === null ? [railPackageId] : [railPackageId, railPairId]));
+      setFlowStatusRead(true);
     })();
     return () => {
       cancelled = true;
@@ -627,6 +631,7 @@ export function AutomationsPillar({
         flowStoredRef.current = draftBody ?? baseline;
         setDraftFor(`flow:${openFlow.name}`);
         flowVerdictSeq.current += 1;
+        setRefusedSave(null);
         setFlowVerdict(
           editedItemDiagnostics({
             hasDraft: !!draftBody,
@@ -752,15 +757,18 @@ export function AutomationsPillar({
         if (live.draftDiscarded) recordFlowRead('flow', current.name, target.packageId, { ifNoneMatch: '*' });
         // objectstack#26858 — what the pending draft now says, or the live flow's verdict.
         rereadFlowVerdict(current.name, target.packageId);
+        const failure = publishFailureOf('flow', current.name, live.error);
+        setRefusedSave(refusedSaveOf(failure, body));
         // The published flow moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? flowSaveRefusal(live.error, target.body, locale)
-          : publishRefusal(publishFailureOf('flow', current.name, live.error), 'flow', target.body, locale);
+          : publishRefusal(failure, 'flow', target.body, locale);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
       // Live: no draft is left, so the next save asserts none.
       setHasDraft(false);
+      setRefusedSave(null);
       recordFlowRead('flow', current.name, target.packageId, { ifNoneMatch: '*' });
       flowStoredRef.current = body;
       // The engine's row for the flow is read again: the publish armed or disarmed it.
@@ -791,8 +799,25 @@ export function AutomationsPillar({
   );
   // objectui#11272 — the buffer is the open flow's own once its load installed it.
   const flowLoaded = current !== null && draftFor === `flow:${current.name}`;
+  // objectstack#43487 — then a condition the last Save's publish refused, until
+  // it or what it is judged against changes. It names the start step as the
+  // canvas does, and a connection by its label, else the flow's.
+  const flowRefusedHeld = React.useMemo((): StudioHeld | null => {
+    const [list, index] = (autoDirty ? refusalStanding?.verdict.errors?.[0]?.path.split('.') : undefined) ?? [];
+    const at = Number(index);
+    const entry = (draft[list ?? ''] as FlowDesignerEdge[] | undefined)?.[at];
+    if (!entry || !current) return null;
+    const target = list === 'edges' ? { kind: 'edge', id: edgeKey(entry, at) } : { kind: 'node', id: String(entry.id) };
+    const item =
+      list === 'edges'
+        ? entry.label?.trim() || flowLabels?.flowLabel || current.label || current.name
+        : flowSelectionHeading(draft, target, locale, flowLabels).title;
+    return { clause: tFormat('engine.studio.held.inspectorInvalid', locale, { item }), target };
+  }, [autoDirty, refusalStanding, draft, current, flowLabels, locale]);
   // Only the open flow's own buffer is held (objectui#11272).
-  const flowHeld = flowLoaded ? flowIncomplete : null;
+  const flowHeld = flowLoaded ? (flowIncomplete ?? flowRefusedHeld) : null;
+  // One fault, one strip: while the refusal's own strip is up, it says it.
+  const flowHeldShown = error && flowHeld === flowRefusedHeld ? null : flowHeld;
   // objectstack#36511 — what opening another flow (or a new one) would drop.
   const flowUnsaved = flowLoaded && autoDirty;
   useStudioSaveEntry(
@@ -806,6 +831,7 @@ export function AutomationsPillar({
           cancel: () => {
             setAutoDirty(false);
             setError(null);
+            setRefusedSave(null);
             reloadFlowDraft();
           },
         }
@@ -852,12 +878,6 @@ export function AutomationsPillar({
     locale,
   );
 
-  // Enable/disable persists via the flow's deployment `status` (active = on,
-  // obsolete = off). objectstack#36511 — the switch is live at once, as an
-  // installed app's ledger switch is: it writes the status onto the flow as
-  // the server holds it, never onto an edit Save has not sent, and publishes
-  // that one flow. The edits on the page keep the new status and stay unsaved.
-  const flowEnabled = draft.status !== 'obsolete' && draft.status !== 'invalid';
   // The flow the draft on screen belongs to — read by the toggle's rollback
   // below, so a refusal that lands after the author opened another flow never
   // rewrites that other flow's draft.
@@ -865,6 +885,11 @@ export function AutomationsPillar({
   React.useEffect(() => {
     draftFlowRef.current = current?.name ?? null;
   }, [current]);
+  // Enable/disable persists via the flow's deployment `status` (active = on,
+  // obsolete = off). objectstack#36511 — the switch is live at once, as an
+  // installed app's ledger switch is: it writes the status onto the flow as
+  // the server holds it, never onto an edit Save has not sent, and publishes
+  // that one flow. The edits on the page keep the new status and stay unsaved.
   const toggleEnabled = React.useCallback(async () => {
     // Guarded in addition to being disabled (objectui#11124): a read-only
     // package refuses the save, so the flip would only be rolled back.
@@ -874,7 +899,7 @@ export function AutomationsPillar({
     if (draftFor !== `flow:${current.name}`) return;
     const flowName = current.name;
     const prevStatus = draft.status;
-    const next = !(draft.status !== 'obsolete' && draft.status !== 'invalid');
+    const next = !isFlowSwitchedOn(draft.status);
     const nextStatus = next ? 'active' : 'obsolete';
     const stored = { ...flowStoredRef.current, status: nextStatus };
     const hadDraft = hasDraft;
@@ -1039,6 +1064,8 @@ export function AutomationsPillar({
   const ledgerRow =
     readOnly && current && flowStatusRead ? flowStatus[current.name] : undefined;
   const ledgerOn = ledgerRow?.enabled;
+  // The list's mark decides with the same function (`FlowOffMark`, objectstack#44357).
+  const flowEnabled = isFlowSwitchedOn(draft.status, ledgerRow);
   const ledgerWalled = useFlowLedgerWalledReadOnly();
   const ledgerWalledReason = ledgerWalled ? t('engine.studio.auto.ledger.walled', locale) : undefined;
   const [ledgerBusy, setLedgerBusy] = React.useState(false);
@@ -1048,7 +1075,7 @@ export function AutomationsPillar({
     setError(null);
     setLedgerBusy(true);
     // Never throws: a failed request comes back as an outcome.
-    const outcome = await requestFlowToggle(flow.name, !ledgerOn, {
+    const outcome = await requestFlowToggle({ name: flow.name, packageId }, !ledgerOn, {
       http: (status) => tFormat('engine.studio.auto.ledger.toggleFailedHttp', locale, { status }),
       network: t('engine.studio.auto.ledger.toggleFailed', locale),
     });
@@ -1067,7 +1094,7 @@ export function AutomationsPillar({
         label: flow.label || flow.name,
       }),
     );
-  }, [current, ledgerOn, ledgerWalled, locale]);
+  }, [current, packageId, ledgerOn, ledgerWalled, locale]);
   // objectui#12725 — the surface's right slot hosts the Configuration
   // (`useStudioRightSlot`); `null` under an injected `aiSlot`, where the
   // aside beside the canvas (or, on a folded
@@ -1111,7 +1138,8 @@ export function AutomationsPillar({
   const configBodyEl =
     selection && inspector && current && flowLoaded ? (
       // objectstack#26858 — the inspectors read the served verdict at their paths.
-      <DraftVerdictContext.Provider value={flowVerdict}>
+      <DraftVerdictContext.Provider value={shownVerdict}>
+      <DraftVerdictBodyContext.Provider value={refusalStanding?.judged}>
       <div ref={configBodyRef} className="contents">
         {React.createElement(inspector, {
           type: 'flow',
@@ -1129,6 +1157,7 @@ export function AutomationsPillar({
           locale,
         })}
       </div>
+      </DraftVerdictBodyContext.Provider>
       </DraftVerdictContext.Provider>
     ) : designersUnregistered ? (
       <div className="flex flex-col items-center gap-2 px-2 py-10 text-center text-xs text-muted-foreground">
@@ -1156,7 +1185,7 @@ export function AutomationsPillar({
   const flowSwitchEl =
     current && flowLoaded && ledgerRow ? (
       <FlowLedgerSwitch
-        checked={ledgerRow.enabled}
+        checked={flowEnabled}
         reading={activationReading(ledgerRow)}
         notRunningReason={ledgerRow.reason}
         busy={ledgerBusy}
@@ -1205,7 +1234,8 @@ export function AutomationsPillar({
               role="switch"
               aria-checked={flowEnabled}
               onClick={() => {
-                if (!saving) void toggleEnabled();
+                // objectstack#43060 — a finding on the switch's draft waits for its publish.
+                if (!saving) void withAdvisoriesHeldPerItem(toggleEnabled);
               }}
               disabled={inert}
               aria-disabled={busy || undefined}
@@ -1527,7 +1557,7 @@ export function AutomationsPillar({
                 </div>
               </div>
             )}
-            {(error || flowHeld || flowAiDraft) && (
+            {(error || flowHeldShown || flowAiDraft) && (
               <div className="shrink-0 space-y-2 px-6 pb-1 pt-3">
                 {flowAiDraft && (
                   <StudioAiDraftNotice
@@ -1552,13 +1582,13 @@ export function AutomationsPillar({
                     className="shrink-0 px-3 py-2 text-xs"
                   />
                 )}
-                {flowHeld && (
+                {flowHeldShown && (
                   <StudioHeldNotice
-                    held={flowHeld}
+                    held={flowHeldShown}
                     locale={locale}
                     // objectui#11786 — no "Show me" while that step is the one open.
                     onShow={
-                      selection?.kind === flowHeld.target.kind && selection.id === flowHeld.target.id
+                      selection?.kind === flowHeldShown.target.kind && selection.id === flowHeldShown.target.id
                         ? undefined
                         : (target) => setSelection({ kind: target.kind, id: target.id })
                     }

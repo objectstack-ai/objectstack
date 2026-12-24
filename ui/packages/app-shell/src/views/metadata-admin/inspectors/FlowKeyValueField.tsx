@@ -66,6 +66,7 @@ import {
 } from './OptionValueField.js';
 import { useMetadataLocale } from '../i18n.js';
 import { FlowExprIssue } from './FlowExprIssue.js';
+import { FlowVariableNameInput, FlowVariableNameNote } from './FlowVariableNameInput.js';
 import {
   ASSIGNMENT_ARRAY_FORM_PRESCRIPTION,
   isBlankExpressionRefusal,
@@ -350,6 +351,12 @@ export interface FlowKeyValueFieldProps {
    * refused key is marked, never dropped. Omitted, no key is judged.
    */
   keyRefusal?: (key: string) => string | null;
+  /**
+   * objectstack#43647: each key names a flow variable (an assignment's
+   * targets), so its box takes only the characters of a readable name and says
+   * so under it.
+   */
+  keysNameVariables?: boolean;
 }
 
 /**
@@ -389,6 +396,7 @@ export function FlowKeyValueField({
   valueMode,
   valueRefusal = valueEnvelopeRefusal,
   keyRefusal,
+  keysNameVariables,
   choicesOf,
 }: FlowKeyValueFieldProps) {
   const locale = useMetadataLocale();
@@ -530,6 +538,21 @@ export function FlowKeyValueField({
                       className={cn(unsavedReason && 'border-destructive')}
                     />
                   </div>
+                ) : keysNameVariables ? (
+                  <FlowVariableNameInput
+                    dotted
+                    value={row.key}
+                    onValueChange={(key) => setRowField(row.id, { key })}
+                    onBlur={flushShown}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                    placeholder={keyLabel}
+                    disabled={disabled}
+                    aria-invalid={unsavedReason ? true : undefined}
+                    aria-describedby={keyIssue ? `${issueId} ${issueId}-name` : `${issueId}-name`}
+                    className={cn('h-8 min-w-0 flex-1 font-mono text-xs', unsavedReason && 'border-destructive')}
+                  />
                 ) : (
                   <Input
                     list={suggestsKeys ? keyListId : undefined}
@@ -559,6 +582,7 @@ export function FlowKeyValueField({
                   <X className="h-3.5 w-3.5" />
                 </Button>
               </div>
+              {keysNameVariables && <FlowVariableNameNote dotted id={`${issueId}-name`} name={row.key} locale={locale} />}
               {keyIssue && (
                 <p
                   id={issueId}
@@ -657,7 +681,7 @@ export function FlowKeyValueField({
         onClick={addRow}
         disabled={disabled}
       >
-        <Plus className="mr-1 h-3.5 w-3.5" />
+        <Plus className="me-1 h-3.5 w-3.5" />
         {addLabel}
       </Button>
       {suggestsKeys && keyOptions && !pickKeys && (

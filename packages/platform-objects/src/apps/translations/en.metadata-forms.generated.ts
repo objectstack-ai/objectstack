@@ -1541,7 +1541,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Field"
       },
       "sort.order": {
-        label: "Direction"
+        label: "Direction",
+        options: {
+          asc: "Ascending",
+          desc: "Descending"
+        }
       },
       searchableFields: {
         label: "Searchable Fields",
@@ -1870,7 +1874,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Field"
       },
       "interfaceConfig.sort.order": {
-        label: "Direction"
+        label: "Direction",
+        options: {
+          asc: "Ascending",
+          desc: "Descending"
+        }
       },
       "interfaceConfig.levels": {
         label: "Levels",
@@ -2955,7 +2963,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Sort By"
       },
       "order.direction": {
-        label: "Direction"
+        label: "Direction",
+        options: {
+          asc: "Ascending",
+          desc: "Descending"
+        }
+      },
+      hideZeroRows: {
+        label: "Hide Zero Rows",
+        helpText: "Leave out the rows whose every number is 0. Totals stay the same."
       },
       drilldown: {
         label: "Drilldown",
@@ -2995,6 +3011,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Sort Order"
+      },
+      "blocks.hideZeroRows": {
+        label: "Hide Zero Rows",
+        helpText: "Leave out the rows of this block whose every number is 0. Totals stay the same."
       },
       runtimeFilter: {
         label: "Runtime Filter",

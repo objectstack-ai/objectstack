@@ -108,7 +108,7 @@ The write's caller sees them too. A create, an update or a clone whose record tr
 }
 ```
 
-Only the hits of that one write are listed: a record a hook or a flow writes while handling it reports its own hits to its own caller, not into this answer. The validate-only preview (`validateData`, and an import's dry run) appends the same entries to each accepted row's `warnings`, after any value-shape findings the deployment admits. A rule whose condition could not be evaluated is not a hit: it is reported in the server log only.
+Only the hits of that one write are listed: a record a hook or a flow writes while handling it reports its own hits to its own caller, not into this answer. The validate-only preview (`validateData`, and an import's dry run) appends the same entries to each accepted row's `warnings`, after any value-shape findings the deployment admits and any blank field [a hook of the app may still fill](/docs/data-modeling/import-mappings). A row lists no advisory hits when it is accepted with a blank that a condition makes required: a field its `requiredWhen` requires, or a `required` field its `visibleWhen` shows. A rule whose condition could not be evaluated is not a hit: it is reported in the server log only.
 
 ## Validation Types
 

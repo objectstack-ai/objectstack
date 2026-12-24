@@ -1541,7 +1541,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "字段"
       },
       "sort.order": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       searchableFields: {
         label: "可搜索字段",
@@ -1870,7 +1874,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "字段"
       },
       "interfaceConfig.sort.order": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
       },
       "interfaceConfig.levels": {
         label: "层级",
@@ -2955,7 +2963,15 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "排序依据"
       },
       "order.direction": {
-        label: "排序方向"
+        label: "排序方向",
+        options: {
+          asc: "升序",
+          desc: "降序"
+        }
+      },
+      hideZeroRows: {
+        label: "不列全为 0 的行",
+        helpText: "一行里所有数字都是 0 时不列出这一行，合计不变"
       },
       drilldown: {
         label: "下钻",
@@ -2995,6 +3011,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideZeroRows": {
+        label: "不列全为 0 的行",
+        helpText: "此分块的一行里所有数字都是 0 时不列出这一行，合计不变"
       },
       runtimeFilter: {
         label: "运行时筛选",

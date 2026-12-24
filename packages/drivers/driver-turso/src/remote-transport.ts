@@ -115,10 +115,18 @@ import {
 // registered object passed the hosted libSQL server's depth limit of 100.
 import { joinBalancedGroup, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
 import { nanoid } from 'nanoid';
+import { asSingleStatementError } from './remote-batch-error.js';
 // Server-Timing `db`: every statement this transport sends is one round trip
 // knex never sees, so it is counted here, into the same ambient collector and
 // under the same mark `SqlDriver.installQueryTiming()` feeds on the local face.
 import { currentPerfTiming, perfNow } from '@objectstack/observability';
+
+/**
+ * [#43735] The key the engine hands each sorted option field's codes down on,
+ * in the order they are declared. A read sorted by such a field ranks by them,
+ * as `SqlDriver`'s does (`sql-driver-option-order.ts`, which says why).
+ */
+const OPTION_ORDER_DIRECTIVE: unique symbol = Symbol.for('objectstack.driver.find.optionOrder');
 
 /**
  * Default ID length for auto-generated IDs.
@@ -1790,13 +1798,12 @@ export class RemoteTransport {
     const values = columns.map((col) => this.serializeValue(toInsert[col]));
 
     const sql = `INSERT INTO ${this.tableSql(table)} (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`;
-    await this.sendStatement({ sql, args: values });
 
-    // Fetch the inserted row to return complete record
-    const result = await this.sendStatement({
-      sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`,
-      args: [toInsert.id],
-    });
+    // Read the inserted row back, to return the complete record.
+    const result = await this.sendRowWrite(
+      { sql, args: values },
+      { sql: `SELECT * FROM ${this.tableSql(table)} WHERE "id" = ?`, args: [toInsert.id] },
+    );
     const rows = this.mapRows(result);
     return rows[0] || toInsert;
   }
@@ -1851,13 +1858,11 @@ export class RemoteTransport {
     // (`null`), the local face's answer for it.
     const byId = this.byIdWhereSQL(id, scope);
     const sql = `UPDATE ${this.tableSql(table)} SET ${setClauses} WHERE ${byId.sql}`;
-    await this.sendStatement({ sql, args: [...values, ...byId.args] });
 
-    // Fetch updated row
-    const result = await this.sendStatement({
-      sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${byId.sql}`,
-      args: [...byId.args],
-    });
+    const result = await this.sendRowWrite(
+      { sql, args: [...values, ...byId.args] },
+      { sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${byId.sql}`, args: [...byId.args] },
+    );
     const rows = this.mapRows(result);
     return rows[0] ?? null;
   }
@@ -1937,19 +1942,7 @@ export class RemoteTransport {
       sql += ` DO NOTHING`;
     }
 
-    try {
-      await this.sendStatement({ sql, args: values });
-    } catch (e) {
-      // [#8413] SQLite requires an `ON CONFLICT` target to be backed by a
-      // PRIMARY KEY or UNIQUE index, and answers a bare `SqliteError`
-      // (`code: 'SQLITE_ERROR'`, no `status`) when it is not — not an ADR-0112
-      // envelope, so a caller could not branch on it and `mapDataError` shipped
-      // it as `{ "error": "<message>" }` with no code at all.
-      if (isUnbackedConflictTargetError(e)) throw refuseUnbackedConflictTarget(object, mergeKeys, e);
-      throw e;
-    }
-
-    // Fetch the row the statement landed on, by the identity it MATCHED on:
+    // Read back the row the statement landed on, by the identity it MATCHED on:
     // the conflict-key values. [#21166] Reading it back by the payload's `id`
     // answers the wrong row once `id` is insert-only: a merge on a business
     // key keeps the stored row's `id`, so the payload's `id` (or the nanoid
@@ -1969,10 +1962,23 @@ export class RemoteTransport {
     // alone.
     const fenceSql = fence ? ` AND "${fence.column}" = ?` : '';
     const fenceArgs = fence ? [this.serializeValue(fence.value)] : [];
-    const result = await this.sendStatement({
+    const readBack: InStatement = {
       sql: `SELECT * FROM ${this.tableSql(table)} WHERE ${keyColumns.map((k) => `"${k}" = ?`).join(' AND ')}${fenceSql}`,
       args: [...keyColumns.map((k) => this.serializeValue(toUpsert[k])), ...fenceArgs],
-    });
+    };
+
+    let result: ResultSet;
+    try {
+      result = await this.sendRowWrite({ sql, args: values }, readBack);
+    } catch (e) {
+      // [#8413] SQLite requires an `ON CONFLICT` target to be backed by a
+      // PRIMARY KEY or UNIQUE index, and answers a bare `SqliteError`
+      // (`code: 'SQLITE_ERROR'`, no `status`) when it is not — not an ADR-0112
+      // envelope, so a caller could not branch on it and `mapDataError` shipped
+      // it as `{ "error": "<message>" }` with no code at all.
+      if (isUnbackedConflictTargetError(e)) throw refuseUnbackedConflictTarget(object, mergeKeys, e);
+      throw e;
+    }
     const rows = this.mapRows(result);
     if (fence) return rows[0] ?? null;
     return rows[0] || toUpsert;
@@ -2475,6 +2481,34 @@ export class RemoteTransport {
         const first = statements.length > 0 ? RemoteTransport.statementShape(statements[0]!) : '';
         timing.recordDetail('db', `batch(${statements.length}): ${first}`, dur);
       }
+    }
+  }
+
+  /**
+   * [#44126] Send a row write and the read that answers its caller in ONE round
+   * trip, and give the read's result.
+   *
+   * The two statements are the ones {@link create}, {@link update} and
+   * {@link upsert} always sent, in the same order; they used to be two round
+   * trips. A batch and not `RETURNING *`, because the read-back answers cases
+   * that a returned row does not: a column an AFTER trigger fills, a row an
+   * `ON CONFLICT … DO NOTHING` left alone, an update that moves the row out of
+   * its own scope (a miss).
+   *
+   * As a `'write'` batch the two are one transaction on the server: no other
+   * writer comes between them, and a refused write leaves nothing behind. The
+   * write takes the database's write lock at the `BEGIN` instead of at its own
+   * first page, and holds it for the read by key as well.
+   *
+   * A refusal reaches the caller as the error the statement gives when it is
+   * sent alone ({@link asSingleStatementError}).
+   */
+  private async sendRowWrite(write: InStatement, readBack: InStatement): Promise<ResultSet> {
+    try {
+      const [, row] = await this.sendBatch([write, readBack], 'write');
+      return row!;
+    } catch (error) {
+      throw asSingleStatementError(error);
     }
   }
 
@@ -3178,9 +3212,21 @@ export class RemoteTransport {
 
     // ORDER BY
     if (query.orderBy && Array.isArray(query.orderBy)) {
+      const optionOrder = (query as Record<symbol, unknown>)[OPTION_ORDER_DIRECTIVE] as ReadonlyMap<string, readonly string[]> | undefined;
       const orderParts = query.orderBy
         .filter((item: any) => item.field)
-        .map((item: any) => `"${this.mapSortField(item.field)}" ${(item.order || 'asc').toUpperCase()}`);
+        .map((item: any) => {
+          const column = `"${this.mapSortField(item.field)}"`;
+          const direction = (item.order || 'asc').toUpperCase();
+          const codes = optionOrder?.get(item.field);
+          if (codes === undefined) return `${column} ${direction}`;
+          // Always ascending: `desc` reverses the listed positions, so an
+          // unlisted value, then NULL, stay last. The column is the next key.
+          const last = codes.length - 1;
+          const arms = codes.map((_, i) => `WHEN ? THEN ${direction === 'DESC' ? last - i : i}`).join(' ');
+          allArgs.push(...codes);
+          return `CASE ${column} ${arms} ELSE CASE WHEN ${column} IS NULL THEN ${last + 2} ELSE ${last + 1} END END, ${column} ${direction}`;
+        });
       if (orderParts.length > 0) {
         sql += ` ORDER BY ${orderParts.join(', ')}`;
       }

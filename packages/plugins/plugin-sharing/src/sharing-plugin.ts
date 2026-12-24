@@ -36,6 +36,7 @@ import type {
   IHierarchyScopeResolver,
   IHttpRequest,
   IHttpServer,
+  IJobService,
   II18nService,
   IMetadataService,
   IObjectQLEngine,
@@ -101,6 +102,7 @@ import {
   bindRuleCriteriaGuard,
   bindRuleObjectEnforcementGuard,
   bindRuleRecipientGuard,
+  bindRuleReferenceGuard,
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
@@ -110,6 +112,13 @@ import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
 import { bindPositionSwitchRecompute } from './position-switch-recompute.js';
+import {
+  PASSED_DATES_INTERVAL_MS,
+  PASSED_DATES_JOB_NAME,
+  PassedDateRecompute,
+  passedDatesJobOutcome,
+  type PassedDateEngine,
+} from './passed-date-recompute.js';
 import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
@@ -118,6 +127,7 @@ import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstac
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
 import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
+import { reportPrivateObjectsWithoutReadableOwner } from './private-object-owner-report.js';
 import { reconcileAdjustedDefaultVisibilityAtBoot, type AdjustedVisibilityRegistry } from './adjusted-default-visibility-reconcile.js';
 import { OwnedObjectBypassError } from './bypass-objects.js';
 
@@ -218,7 +228,8 @@ export interface SharingPluginOptions {
    * object with no owner field (`owner_id`): on an object that has an owner,
    * whatever its sharing model, it removes no row scoping, and a kernel whose
    * entries name an owned object registered at boot is refused
-   * (`bypass-objects.ts`).
+   * (`bypass-objects.ts`). The entry opens the object to external members as
+   * well: they need no row rule there.
    */
   bypassObjects?: string[];
   /**
@@ -475,7 +486,10 @@ export class SharingServicePlugin implements Plugin {
   private declaredRuleBackfill: Promise<DeclaredRuleBackfillReport | null> = Promise.resolve(null);
   /** What the declared-rule backfill's revoke half (before listening) left for its grant half. */
   private declaredRuleBackfillPlan: DeclaredRuleBackfillPlan | null = null;
-  /** Set by {@link destroy}: the backfill stops at its next organization or rule. */
+  /** The pass over membership and assignment dates that passed, and the job service it is scheduled on. */
+  private passedDates?: PassedDateRecompute;
+  private passedDatesJobs?: IJobService;
+  /** Set by {@link destroy}: the backfill stops at its next organization or rule, the pass at its next person. */
   private stopping = false;
 
   constructor(options: SharingPluginOptions = {}) {
@@ -871,7 +885,60 @@ export class SharingServicePlugin implements Plugin {
    */
   async destroy(): Promise<void> {
     this.stopping = true;
+    // The pass over passed dates likewise: it ends before its next person, and
+    // leaves its watermark where the next boot's run starts.
+    try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
+    await this.passedDates?.idle();
     await this.declaredRuleBackfill;
+  }
+
+  /**
+   * Schedule the pass that follows unit membership and position assignment
+   * dates as they pass (`passed-date-recompute.ts`), and run it once after the
+   * boot, so a date that passed while nothing ran does not wait for the first
+   * tick. The job service leader-elects each fire, so one node of a cluster
+   * runs it.
+   */
+  private async startPassedDateRecompute(engine: IObjectQLEngine, ctx: PluginContext): Promise<void> {
+    const ruleService = this.ruleService;
+    if (!ruleService) return;
+    const recompute = new PassedDateRecompute({
+      engine: engine as unknown as PassedDateEngine,
+      rules: ruleService,
+      // Said at the boot that could not read them (`resolveDeclaredRuleScopes`).
+      everyRuleListed: () => ruleService.declaredRuleScopesKnown,
+      queues: this.queues,
+      logger: ctx.logger as any,
+      shouldStop: () => this.stopping,
+    });
+    this.passedDates = recompute;
+    runAfterBoot(ctx, 'sharing: passed membership and assignment dates', async () => {
+      if (!this.stopping) await recompute.run();
+    });
+
+    let jobs: IJobService | undefined;
+    try { jobs = ctx.getService<IJobService>('job'); } catch { /* not composed — said below */ }
+    if (typeof jobs?.schedule !== 'function') {
+      ctx.logger.warn(
+        'SharingServicePlugin: no job service — when a unit membership or position assignment date passes, the sharing-rule '
+          + 'access and primary unit that follow from it change only at the next boot or the next write of the row. Compose '
+          + 'the job service (JobServicePlugin) to apply passed dates every few minutes.',
+      );
+      return;
+    }
+    try {
+      await jobs.schedule(PASSED_DATES_JOB_NAME, { type: 'interval', intervalMs: PASSED_DATES_INTERVAL_MS }, async () => (
+        passedDatesJobOutcome(await recompute.run())
+      ));
+      this.passedDatesJobs = jobs;
+    } catch (err: any) {
+      ctx.logger.warn(
+        'SharingServicePlugin: the pass over passed membership and assignment dates could not be scheduled — the '
+          + 'sharing-rule access and primary unit that follow from a date change only at the next boot or the next write '
+          + 'of the row',
+        { error: err?.message },
+      );
+    }
   }
 
   async start(ctx: PluginContext): Promise<void> {
@@ -1169,6 +1236,11 @@ export class SharingServicePlugin implements Plugin {
           // verdict, #33912): it would save and grant no one access.
           if (this.service) bindRuleRecipientGuard(engine, this.service);
 
+          // [#42847] …and so must the refusal of any other reference that names
+          // nothing: an unknown object, position, team, business unit, queue,
+          // recipient field or criteria field (`defineRule`'s own verdict).
+          if (this.service) bindRuleReferenceGuard(engine, this.service);
+
           // [ADR-0131 D6 regime C] …and so must the refusal of a row, new or
           // renamed, that takes a declared rule's name: `defineRule` makes it
           // for its own callers. A declared rule is customised by a clone
@@ -1196,6 +1268,10 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: sharing-rule subsystem not started', { error: err?.message });
       }
+
+      // A unit membership and a position assignment count within their dates,
+      // and a date passes with no write for the hooks above to answer.
+      await this.startPassedDateRecompute(engine, ctx);
 
       // ── Share-Link service (capability tokens) ────────────────
       //
@@ -1434,6 +1510,18 @@ export class SharingServicePlugin implements Plugin {
         reportPrimaryRecordArmAtBoot(this.engine as any, ctx.logger as any);
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: the primary-record read report (kernel:bootstrapped) failed', { error: err?.message });
+      }
+    });
+
+    // [ADR-0117 D1] The stored or installed private objects whose owner the
+    // platform cannot read yet, named once. A report: it refuses nothing. See
+    // `private-object-owner-report.ts`.
+    ctx.hook('kernel:bootstrapped', async () => {
+      if (!this.service) return;
+      try {
+        reportPrivateObjectsWithoutReadableOwner(this.engine as any, ctx.logger as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: the private-object owner report (kernel:bootstrapped) failed', { error: err?.message });
       }
     });
 

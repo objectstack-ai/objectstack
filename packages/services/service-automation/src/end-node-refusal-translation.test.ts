@@ -296,7 +296,11 @@ describe('[#43800] a flow whose package declares no source language keeps its au
     });
 
     it('CONTROL: a package that declares one walks to the fallback, as before', async () => {
-        expect(await refusalIn('en', 'zh-CN')).toBe('已拒绝:Acme Corp 是已确认的重复记录');
+        expect(await refusalIn('fr', 'zh-CN')).toBe('已拒绝:Acme Corp 是已确认的重复记录');
+    });
+
+    it.each(['en', 'en-GB'])('[#43803] a run in the source language, %s, reads the authored template before the fallback language', async (locale) => {
+        expect(await refusalIn(locale, 'en')).toBe(AUTHORED_FILLED);
     });
 
     it('a flow no package ships reads as authored', async () => {

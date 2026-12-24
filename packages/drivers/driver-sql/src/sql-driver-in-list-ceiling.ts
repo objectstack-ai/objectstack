@@ -24,13 +24,23 @@
  *   but whose parameters together exceed the ceiling still reaches the server
  *   and is answered by its error: this module sees one list, not the statement.
  *
+ * ## MySQL: a list a double would blur
+ *
+ * [#43363] On MySQL a list of two or more members with a numeral text of 16 or
+ * more significant digits ({@link listNeedsExactEqualities}) is emitted as a
+ * disjunction of single equalities, `(col = ? OR col = ? …)`, and `$nin` as its
+ * negation, `NOT (col = ? OR …)`. MySQL compares such an IN list against a
+ * `decimal` column as doubles and matches the neighbouring value; each single
+ * equality compares exactly, over a `decimal`, `bigint` or text column alike.
+ *
  * ## What stays as it was
  *
- * Every other dialect, and every list within the ceiling, is emitted exactly as
- * before: one `whereIn` / `whereNotIn`, byte-identical SQL. Neither ceiling was
+ * Every other dialect, and every other list within the ceiling, is emitted
+ * exactly as before: one `whereIn` / `whereNotIn`, byte-identical SQL. Neither ceiling was
  * measured against a live server here; both are the vendors' documented limits.
  */
 
+import { listNeedsExactEqualities } from './exact-integer-read.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
 
 /** The most expressions Oracle accepts in one IN list (ORA-01795). */
@@ -43,6 +53,23 @@ export const MSSQL_MAX_REQUEST_PARAMETERS = 2_100;
 export interface InListDialect {
   readonly isOracle: boolean;
   readonly isMssql: boolean;
+  /** [#43363] MySQL, whose IN list over a `decimal` column compares as doubles. */
+  readonly isMysql: boolean;
+}
+
+/** Whether `list` is compiled as single equalities on this datasource ([#43363]). */
+function comparesMemberByMember(dialect: InListDialect, list: unknown): list is unknown[] {
+  return dialect.isMysql && listNeedsExactEqualities(list);
+}
+
+/**
+ * `(field = m1 OR field = m2 …)` into the group `qb`: the member-for-member
+ * definition of `field IN (m1, m2 …)`. The operator is written out because the
+ * two-argument `orWhere(field, null)` would emit `IS NULL`, which no IN list
+ * means; `= NULL` is unknown, as the list member is.
+ */
+function equalities(qb: any, field: string, list: readonly unknown[]): void {
+  for (const member of list) qb.orWhere(field, '=', member);
 }
 
 /** `list` cut into consecutive runs of at most `size` members, in order. */
@@ -88,6 +115,10 @@ export function assertInListWithinRequestCeiling(
  * disjunction of lists that each fit.
  */
 export function emitInList(builder: any, logicalOp: 'and' | 'or', field: string, list: unknown, dialect: InListDialect): void {
+  if (comparesMemberByMember(dialect, list)) {
+    builder[logicalOp === 'or' ? 'orWhere' : 'where']((qb: any) => equalities(qb, field, list));
+    return;
+  }
   if (!splitsOnOracle(dialect, list)) {
     builder[logicalOp === 'or' ? 'orWhereIn' : 'whereIn'](field, list);
     return;
@@ -104,6 +135,10 @@ export function emitInList(builder: any, logicalOp: 'and' | 'or', field: string,
  * parenthesised conjunction of lists that each fit.
  */
 export function emitNotInValueTest(qb: any, field: string, list: unknown, dialect: InListDialect): void {
+  if (comparesMemberByMember(dialect, list)) {
+    qb.orWhereNot((inner: any) => equalities(inner, field, list));
+    return;
+  }
   if (!splitsOnOracle(dialect, list)) {
     qb.orWhereNotIn(field, list);
     return;

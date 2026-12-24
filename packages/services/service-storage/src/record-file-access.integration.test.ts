@@ -778,14 +778,14 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
       const before = await openLinkRows();
       const r = await refusalOf(files.createUploadLinkAs('claim', id, { field: 'policy' }, OWNER as never));
       expect(r).toMatchObject({ code: 'RECORD_LOCKED', status: 409 });
-      expect(r?.message).toContain('the record is closed, so no file can be added to it');
-      expect(r?.message).not.toContain('approval');
+      expect(r?.message).toContain('no file can be added to the record in its current status');
+      expect(r?.message).not.toMatch(/closed|approval/i);
       expect(await openLinkRows()).toBe(before);
       // Closed and held at once: the closed-state sentence, as the read orders the reasons.
       locked.add(id);
       try {
         const both = await refusalOf(files.createUploadLinkAs('claim', id, { field: 'policy' }, OWNER as never));
-        expect(both?.message).toContain('the record is closed');
+        expect(both?.message).toContain('no file can be added to the record in its current status');
       } finally {
         locked.delete(id);
       }

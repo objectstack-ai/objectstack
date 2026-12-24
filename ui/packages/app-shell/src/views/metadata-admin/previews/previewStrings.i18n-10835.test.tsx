@@ -61,6 +61,13 @@ vi.mock('@object-ui/plugin-dashboard', async (importOriginal) => {
 // `React.lazy` factory resolves at once instead of racing the test's wait
 // window (AGENTS.md, flaky-test discipline).
 import '@object-ui/plugin-dashboard';
+// The previews reach these by a dynamic import; paying their first loads
+// here, at collection, keeps them out of a clocked case
+// (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 // The Debug run's paused screen mounts `ScreenPreview`, which reads both.
 vi.mock('../../../providers/AdapterProvider', () => ({
@@ -327,7 +334,14 @@ const SCREEN_INPUT_FLOW = linear(
   { id: 'form', type: 'screen', label: 'Form', config: { fields: [{ name: 'discount', label: 'Discount', type: 'number' }] } },
   END,
 );
-const SCREEN_NO_INPUT_FLOW = linear(START, { id: 'info', type: 'screen', label: 'Info', config: { title: 'Thanks' } }, END);
+// `waitForInput: false` is the author's own pass-through: since objectstack#43807
+// a screen with only text stops on a person's run (the Debug run is one), so
+// the note this pin reads needs the screen told to pass.
+const SCREEN_NO_INPUT_FLOW = linear(
+  START,
+  { id: 'info', type: 'screen', label: 'Info', config: { title: 'Thanks', waitForInput: false } },
+  END,
+);
 const SCREEN_SCOPE_FLOW = linear(
   START,
   {

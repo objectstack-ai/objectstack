@@ -537,8 +537,8 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
       },
     },
     waitForInput: {
-      label: '等待输入',
-      help: '即使没有字段也暂停以展示此页面(消息 / 确认)。无字段且关闭此项则为服务端直通。',
+      label: '停下来等用户确认',
+      help: '默认开启。关闭后，只有文字的页面会直接跳过，用户看不到。',
     },
     objectName: { label: '对象表单', help: '渲染该对象完整的新建 / 编辑表单(含主从),而非扁平字段列表。' },
     idVariable: { label: '保存记录变量', help: '仅对象表单:绑定到已保存记录 id 的变量,供后续步骤使用。' },
@@ -672,6 +672,10 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
     // objectui#11968 — keyed `actionUrl`, the key the contract declares and both
     // forms now write; the `url` spelling is the converted alias.
     actionUrl: { label: '链接 URL', help: '显式的点击跳转 URL;覆盖默认值。会渲染 {{ }} 占位。' },
+    dedupKey: {
+      label: '防重复标识',
+      help: '避免这一步重复发送同一条通知：以后运行时，这里得出的内容相同就不再发送，收件人变了也一样。请写上能区分新通知的内容，例如日期或状态。不填则每次运行都发送。',
+    },
     payload: { label: '附加数据', help: '随通知一起保存的额外数据，供模板使用。一般不用填写。' },
     // The engine-published descriptor's `template` / `templateData` carry no
     // title and a developer-length description; these rows say what the author

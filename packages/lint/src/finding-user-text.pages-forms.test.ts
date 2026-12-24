@@ -30,6 +30,7 @@ import { validateSortableFields } from './validate-sortable-fields.js';
 import {
   PAGE_FIELD_UNKNOWN,
   PAGE_FIELD_UNPROVISIONED,
+  PAGE_SECTION_COUNT_NOT_MULTI_VALUE,
   PAGE_SECTION_GROUP_UNKNOWN,
   validatePageFieldBindings,
 } from './validate-page-field-bindings.js';
@@ -91,6 +92,15 @@ const visibilityCase = (label: string, stack: AnyRec, params: Record<string, str
 const sortCase = (label: string, page: AnyRec): Case =>
   ({ label, rule: PAGE_FIELD_UNPROVISIONED, stack: sortPage(page), params: SORT_PARAMS, run: (s) => validateSortableFields(s as never) });
 
+/** [#44030] A page block's own advisories, on a page of `object` holding `component`. */
+const blockCase = (label: string, rule: string, object: AnyRec, component: AnyRec, params: Record<string, string>): Case => ({
+  label, rule, params,
+  stack: { objects: [object], pages: [{ name: 'customer_page', type: 'record', object: object.name, regions: [{ name: 'main', components: [component] }] }] },
+  run: (s) => validatePageFieldBindings(s as never, { runtimeWriteType: 'page' }),
+});
+const countedSection = (field: string): AnyRec =>
+  ({ type: 'record:details', properties: { sections: [{ label: '{{ count }} items', fields: ['name'], count: { field } }] } });
+
 /**
  * One stack per advisory push site the publish door reaches, and per way into
  * it: both of the form rule's sites (and both section buckets, and the bare
@@ -150,6 +160,20 @@ const CASES: readonly Case[] = [
       parentDataSource: { object: 'showcase_ext_customer', sort: UNSTORED_SORT },
     } },
   ] }] }),
+  blockCase('block setting naming a field the object does not have', PAGE_FIELD_UNKNOWN, CONTRACT,
+    { type: 'object-kanban', properties: { objectName: 'contract', groupBy: 'ghost_field' } },
+    { page: 'customer_page', block: 'object-kanban', object: 'contract', field: 'ghost_field' }),
+  blockCase('block column the external table may not store', PAGE_FIELD_UNPROVISIONED, EXTERNAL,
+    { type: 'object-grid', properties: { objectName: 'showcase_ext_customer', columns: ['name', 'created_at'] } },
+    { ...SORT_PARAMS, block: 'object-grid' }),
+  blockCase('details section naming an undeclared group', PAGE_SECTION_GROUP_UNKNOWN, CONTRACT,
+    { type: 'record:details', properties: { sections: [{ group: 'money' }] } },
+    { page: 'customer_page', object: 'contract', group: 'money' }),
+  // The two on a section heading's count: errors at `os validate`, advice at the page save.
+  blockCase('section heading counting a field the object does not have', PAGE_FIELD_UNKNOWN, CONTRACT, countedSection('ghost_field'),
+    { page: 'customer_page', block: 'record:details', object: 'contract', field: 'ghost_field' }),
+  blockCase('section heading counting a field that holds one value', PAGE_SECTION_COUNT_NOT_MULTI_VALUE, CONTRACT, countedSection('status'),
+    { page: 'customer_page', block: 'record:details', object: 'contract', field: 'status' }),
 ];
 
 /** The one finding of `rule` the case's stack produces. */
@@ -166,7 +190,7 @@ const namesOf = (params: Record<string, string>): string[] =>
 const DOOR_RULES = {
   form: [FORM_FIELD_UNKNOWN, FORM_SECTION_GROUP_UNKNOWN],
   visibility: [VISIBILITY_ROOT_MISLAYERED],
-  pageFields: [PAGE_FIELD_UNPROVISIONED],
+  pageFields: [PAGE_FIELD_UNPROVISIONED, PAGE_FIELD_UNKNOWN, PAGE_SECTION_GROUP_UNKNOWN, PAGE_SECTION_COUNT_NOT_MULTI_VALUE],
 };
 
 describe('form, visibility and page-sort advisories user text · the catalogs', () => {
@@ -197,14 +221,17 @@ describe('form, visibility and page-sort advisories user text · the catalogs', 
       'form-section-group-unknown',
       'visibility-root-mislayered',
       'page-field-unprovisioned',
+      'page-field-unknown',
+      'page-section-group-unknown',
+      'page-section-count-not-multi-value',
     ]);
   });
 
   it('the advisory ids the door never returns have no sentence, and stay on the English message', () => {
     for (const rule of [
       REACT_PAGE_SOURCE_UNPARSEABLE, REACT_PROP_DEPRECATED, 'react-prop-typo', REACT_CHART_AGGREGATE_INVALID,
-      REACT_CHART_FIELD_UNPROVISIONED, NAV_OBJECT_UNGRANTED, NAV_TARGET_UNRESOLVED, PAGE_FIELD_UNKNOWN,
-      PAGE_SECTION_GROUP_UNKNOWN, TRANSLATION_OPTION_KEY_UNKNOWN, TRANSLATION_SECTION_NAME_MISSING,
+      REACT_CHART_FIELD_UNPROVISIONED, NAV_OBJECT_UNGRANTED, NAV_TARGET_UNRESOLVED,
+      TRANSLATION_OPTION_KEY_UNKNOWN, TRANSLATION_SECTION_NAME_MISSING,
     ]) {
       expect(FINDING_USER_TEXT_CATALOG[rule], rule).toBeUndefined();
     }
@@ -264,16 +291,15 @@ describe('form, visibility and page-sort advisories user text · rendered from t
   });
 
   it('gives no sentence where the id is not advice the door returns', () => {
-    // The page-field-bindings rule's own sites of the provenance id, and its
-    // section-group id: judged only on a flow write, whose snapshot has no pages.
-    const bound = validatePageFieldBindings({
-      objects: [EXTERNAL, CONTRACT],
-      pages: [{ name: 'p', type: 'record', object: 'contract', regions: [{ name: 'main', components: [
-        { type: 'record:details', properties: { objectName: 'contract', sections: [{ label: 'S', group: 'money', fields: ['name'] }] } },
+    // A page block whose read breaks: a refusal, not advice.
+    const refused = validatePageFieldBindings({
+      objects: [CONTRACT],
+      pages: [{ name: 'p', type: 'app', regions: [{ name: 'main', components: [
+        { type: 'object-grid', properties: { objectName: 'contract', columns: ['ghost_field'] } },
       ] }] }],
     } as never);
-    expect(bound.map((f) => f.rule)).toContain(PAGE_SECTION_GROUP_UNKNOWN);
-    for (const f of bound) expect((f as Finding).userTextParams, f.rule).toBeUndefined();
+    expect(refused.map((f) => [f.rule, f.severity])).toEqual([[PAGE_FIELD_UNKNOWN, 'error']]);
+    expect((refused[0] as Finding).userTextParams).toBeUndefined();
     // The navigation advisories.
     const nav = [
       ...validateNavAccess({ objects: [CONTRACT], permissions: [{ name: 'ps', objects: {} }],
@@ -387,5 +413,19 @@ describe('page and form advisories user text · names by stored label, falling b
     const finding = one(validateSortableFields(stack as never), PAGE_FIELD_UNPROVISIONED);
     expect(finding.userTextParams).toEqual({ page: '客户列表', object: '外部客户', field: 'created_at' });
     expect(findingUserMessage(finding, ['zh-CN'])).toContain('页面“客户列表”');
+  });
+
+  it('[#44030] a page write returns a block advisory in the author\'s language, naming the block and the labels', () => {
+    const page = {
+      name: 'board', label: '合同看板', type: 'app',
+      regions: [{ name: 'main', components: [{ type: 'object-kanban', properties: { objectName: 'contract', groupBy: 'ghost_field' } }] }],
+    };
+    const result = runRuntimeAuthoringRules({ type: 'page', item: page, context: { objects: [LABELLED_CONTRACT] } });
+    const finding = one(result.advisories, PAGE_FIELD_UNKNOWN);
+    expect(finding.userTextParams).toEqual({ page: '合同看板', block: 'object-kanban', object: '合同', field: 'ghost_field' });
+    expect(findingUserMessage(finding, ['zh-CN'])).toBe(
+      '页面“合同看板”上的区块“object-kanban”用到了字段“ghost_field”，但对象“合同”没有这个字段，'
+        + '因此这项设置不起作用。请更正字段名称，或在“合同”中添加该字段。',
+    );
   });
 });

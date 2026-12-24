@@ -287,7 +287,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "E-Mail der Führungskraft",
-            helpText: "Optional. Die E-Mail-Adresse der Führungskraft dieser Person, ein Benutzer dieser Umgebung."
+            helpText: "Optional. Die E-Mail-Adresse der Führungskraft dieser Person, ein Benutzer dieses Systems."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Organisation verlassen",
-        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihre Umgebungen und Mitglieder.",
+        confirmText: "Diese Organisation verlassen? Sie verlieren den Zugriff auf ihr System und ihre Mitglieder.",
         successMessage: "Sie haben die Organisation verlassen"
       }
     },
@@ -1323,7 +1323,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Aktiv",
-        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter."
+        help: "Deaktivieren, um die Einheit stillzulegen: Freigaben und anderer Zugriff, der dieser Einheit oder einer übergeordneten Einheit gewährt wurde, erreichen dann weder ihre Mitglieder noch die Einheiten darunter. Personen in übergeordneten Einheiten, die Datensatzzugriff nach Einheit haben, sehen die Datensätze ihrer Mitglieder weiterhin."
       },
       effective_from: {
         label: "Gültig ab",
@@ -1401,10 +1401,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Wenn der Benutzer mehreren Geschäftseinheiten angehört, kennzeichnet dies die maßgebliche für Berichte."
       },
       effective_from: {
-        label: "Gültig ab"
+        label: "Gültig ab",
+        help: "Ab wann diese Mitgliedschaft zählt. Vorher gibt sie nichts: keinen Datensatzzugriff nach Einheit, keine mit der Einheit geteilten Datensätze, keinen Platz in den Warteschlangen oder Genehmigungsschritten der Einheit. Leer lassen, wenn sie bereits zählt."
       },
       effective_to: {
-        label: "Gültig bis"
+        label: "Gültig bis",
+        help: "Ab wann diese Mitgliedschaft nicht mehr zählt. Von da an gibt sie nichts mehr: keinen Datensatzzugriff nach Einheit, keine mit der Einheit geteilten Datensätze, keinen Platz in den Warteschlangen oder neuen Genehmigungsanfragen der Einheit. Durch eine Regel geteilte Datensätze folgen innerhalb weniger Minuten, und eine bereits eröffnete Anfrage bleibt bei ihrem Genehmiger. Übergeben Sie zuerst die Datensätze der Person: Sie gehören dann nicht mehr zur Einheit."
       },
       created_at: {
         label: "Erstellt am"
@@ -1784,7 +1786,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Name",
-        help: "Der Name der Kalenderansicht beim Erstellen des Links; Kalender-Apps zeigen ihn als Namen des Kalenders an."
+        help: "Der Name der Kalenderansicht in der Sprache der Person, der dieser Link gehört; Kalender-Apps zeigen ihn als Namen des Kalenders an."
       },
       object_name: {
         label: "Objekt",
@@ -3617,6 +3619,92 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "Konto-E-Mail",
+    pluralLabel: "Konto-E-Mails",
+    description: "Protokoll ausgehender Konto-E-Mails: E-Mails zu Bestätigung, Passwortzurücksetzung und Anmeldung, die eine Person und keine Organisation betreffen",
+    fields: {
+      id: {
+        label: "E-Mail-ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Vom Transport vergebene Message-ID nach RFC 5322"
+      },
+      from_address: {
+        label: "Von"
+      },
+      to_addresses: {
+        label: "An",
+        help: "Durch Kommas getrennte Empfängeradressen"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Bcc"
+      },
+      reply_to: {
+        label: "Antwort an"
+      },
+      subject: {
+        label: "Betreff"
+      },
+      body_text: {
+        label: "Inhalt (Text)"
+      },
+      body_html: {
+        label: "Inhalt (HTML)"
+      },
+      headers_json: {
+        label: "Header (JSON)",
+        help: "Benutzerdefinierte Header, die beim Senden mit der Nachricht übergeben wurden, als JSON-Objekt Name → Wert. Wird in beiden Zustellmodi geschrieben (es ist ebenso Prüfnachweis wie Zustelleingabe). Fehlt bei Zeilen, die vor Einführung dieser Spalte geschrieben wurden; diese gelten als „keine benutzerdefinierten Header“. Wird nie über den allgemeinen Datenpfad zurückgegeben – Header sind der übliche Ort für Anmeldedaten; die Zustellpfade lesen sie über den privilegierten Zugriff der Engine."
+      },
+      attachments_json: {
+        label: "Anhänge (JSON)",
+        help: "Anhänge als JSON-Array von { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Inhalte bis zum Budget von plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, insgesamt 256 KiB Rohdaten – im ungünstigsten Fall ~350 KB Base64) stehen als Base64 in `inline`; größere Inhalte gehen an die Dateispeicher-Funktion, und das Element trägt stattdessen `storageKey`, sodass die Zeile in jedem Fall begrenzt bleibt. filename/contentType/size/hash sind DAUERHAFTER Prüfnachweis; Inhalte außerhalb der Zeile sind ein Zustellartefakt und werden eine Kulanzfrist nach Erreichen eines Endzustands der Zeile gelöscht; dann wird `storageKey` durch `contentReclaimedAt` ersetzt."
+      },
+      status: {
+        label: "Status",
+        help: "Lebenszyklusstatus – queued, wenn die Nachricht zum Versand übergeben wird, vor dem ersten Zustellversuch",
+        options: {
+          queued: "in Warteschlange",
+          sent: "gesendet",
+          logged: "nur protokolliert (nicht zugestellt)",
+          failed: "fehlgeschlagen"
+        }
+      },
+      error: {
+        label: "Fehler",
+        help: "Warum die Nachricht fehlgeschlagen ist – ein Transportfehler oder die Validierung, die sie vor der Zustellung abgelehnt hat."
+      },
+      attempt_count: {
+        label: "Versuche",
+        help: "Anzahl der vom Dienst durchgeführten Zustellversuche"
+      },
+      sent_at: {
+        label: "Gesendet am",
+        help: "Wird gesetzt, wenn der Status zu „sent“ wechselt"
+      },
+      related_object: {
+        label: "Zugehöriges Objekt",
+        help: "Objektname des zugehörigen Datensatzes (z. B. lead, opportunity)"
+      },
+      related_id: {
+        label: "Zugehöriger Datensatz",
+        help: "Datensatz-ID innerhalb von related_object"
+      },
+      sent_by: {
+        label: "Gesendet von"
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
+  },
   sys_email_template: {
     label: "E-Mail-Vorlage",
     pluralLabel: "E-Mail-Vorlagen",
@@ -4656,6 +4744,243 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "Aktualisiert am"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "Migrationsprotokolleintrag",
+    pluralLabel: "Migrationsprotokoll",
+    description: "Nur ergänzbare Aufzeichnung der Migrationsläufe: welche Blöcke übernommen, welche kompensiert wurden und wo ein abgebrochener Lauf stehen blieb.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "Ausführungs-ID",
+        help: "Kennzeichnet einen Lauf eines Plans. Jede Zeile ist durch (run_id, seq) eindeutig."
+      },
+      seq: {
+        label: "Laufende Nummer",
+        help: "Innerhalb eines Laufs ab 0 aufsteigende Nummer. Sie bestimmt die Reihenfolge: created_at kann bei grober Uhrauflösung gleich sein und abweichen, deshalb sortiert die Wiederherstellung nie danach."
+      },
+      kind: {
+        label: "Art",
+        help: "Art des Ereignisses. Siehe MIGRATION_JOURNAL_KINDS in @objectstack/spec/system.",
+        options: {
+          run_started: "Lauf gestartet",
+          chunk_started: "Block gestartet",
+          chunk_done: "Block abgeschlossen",
+          compensated: "Kompensiert",
+          run_done: "Lauf abgeschlossen",
+          run_failed: "Lauf fehlgeschlagen"
+        }
+      },
+      migration_id: {
+        label: "Migrations-ID",
+        help: "Die benannte Migration, zu der dieser Lauf gehört, falls vorhanden; verweist auf sys_migration.id."
+      },
+      plan_hash: {
+        label: "Plan-Hash",
+        help: "Bei „Lauf gestartet“: Hash der Planstruktur. Eine Fortsetzung mit abweichendem Plan-Hash wird abgelehnt, denn ein geänderter Plan würde mit dem alten Protokoll Blockgrenzen anwenden, die das Protokoll nie beschrieben hat."
+      },
+      chunk_index: {
+        label: "Blocknummer",
+        help: "Bei „Block gestartet“, „Block abgeschlossen“ und „Kompensiert“: die im gesamten Lauf gezählte Blocknummer."
+      },
+      attempt: {
+        label: "Versuch",
+        help: "Der Versuch, der dieses Ereignis erzeugt hat. Ein Wert über 1 bedeutet, dass ein früheres Ergebnis unbekannt war und der Callback vor dem erneuten Schreiben anhand des natürlichen Schlüssels nachprüfen sollte."
+      },
+      detail: {
+        label: "Details (JSON)",
+        help: "JSON-Inhalt: der Blockplan bei „Lauf gestartet“, der Fehler bei „Lauf fehlgeschlagen“ oder bei einer fehlgeschlagenen Kompensation."
+      },
+      created_at: {
+        label: "Erstellt am",
+        help: "Uhrzeit für Menschen, die die Aufzeichnung lesen. Die Reihenfolge bestimmt nie dieser Wert, sondern seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Neueste"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Metadaten-Aktivierung",
+    pluralLabel: "Metadaten-Aktivierungen",
+    description: "Aktivierungsverzeichnis für Metadatenelemente: eine Zeile je Element, dessen Aktivierung gegenüber dem Standard geändert wurde. Keine Zeile bedeutet den Standard, also aktiv. Elemente aus Paketen sowie in diesem System angelegte Positionen und Berechtigungssätze werden hier erfasst.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Metadatentyp",
+        help: "Registrierungstyp des Elements ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Name",
+        help: "Der technische Name des Elements."
+      },
+      package_id: {
+        label: "Paket",
+        help: "Das Paket, das das Element liefert. Leer, wenn kein Paket es liefert, das Element also in diesem System angelegt wurde."
+      },
+      active: {
+        label: "Aktiv",
+        help: "Gibt an, ob das Element in diesem Geltungsbereich aktiv ist."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Vertrauenswürdiger Schlüssel",
+    pluralLabel: "Vertrauenswürdige Schlüssel",
+    description: "Öffentliche Schlüssel von Herausgebern, deren Signaturen auf Plugin-Artefakten diese Umgebung akzeptiert. Nur öffentliche Schlüssel; geschrieben von `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "Schlüssel-ID",
+        help: "Die Schlüssel-ID, die eine Signatur nennt (`ed25519:KEYID:SIG`, gesetzt mit `os plugin sign --key-id`). In der Umgebung eindeutig und nie wiederverwendet, auch nicht bei widerrufenen Zeilen."
+      },
+      public_key: {
+        label: "Öffentlicher Schlüssel",
+        help: "Der öffentliche Ed25519-Schlüssel, SPKI PEM. Niemals ein privater Schlüssel."
+      },
+      fingerprint: {
+        label: "Fingerabdruck",
+        help: "sha256 der SPKI-DER-Bytes des Schlüssels: `sha256:` und 64 hexadezimale Ziffern in Kleinbuchstaben."
+      },
+      source: {
+        label: "Quelle",
+        help: "Herkunft des Schlüssels. `local`: auf diesem Host mit `os plugin trust add` hinzugefügt. `platform` und `cloud` sind für Schlüssel reserviert, die aus der Signaturkette des Marketplace zwischengespeichert werden; bisher schreibt sie nichts.",
+        options: {
+          local: "Lokal",
+          platform: "Plattform",
+          cloud: "Cloud"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "Aktive Schlüssel (`active`) prüfen Plugin-Signaturen; ein widerrufener Schlüssel (`revoked`) wird namentlich abgelehnt und nie wieder aktiviert.",
+        options: {
+          active: "Aktiv",
+          revoked: "Widerrufen"
+        }
+      },
+      added_by: {
+        label: "Hinzugefügt von",
+        help: "Wer den Schlüssel hinzugefügt hat: bei einem `local`-Schlüssel das Betriebssystemkonto, das `os plugin trust add` ausgeführt hat."
+      },
+      added_at: {
+        label: "Hinzugefügt am",
+        help: "Wann der Schlüssel dieser Umgebung hinzugefügt wurde."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    },
+    _views: {
+      all: {
+        label: "Alle vertrauenswürdigen Schlüssel"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "Lebenszyklusstatus",
+    pluralLabel: "Lebenszyklusstatus",
+    description: "Uhrenstand der regelmäßigen Läufe: bis zu welchem Zeitpunkt jeder Lauf seine Arbeit auf diesem Datenspeicher erledigt hat. Eine Zeile je Uhr.",
+    fields: {
+      id: {
+        label: "Uhr-ID",
+        help: "Festgelegte Uhr-ID. `lifecycle` ist die Lebenszyklus-Bereinigung von ObjectQL, `sharing_passed_dates` der Lauf, der die Daten von Mitgliedschaften in Geschäftseinheiten und von Positionszuweisungen anwendet, sobald sie verstrichen sind. Eine Zeile je Uhr."
+      },
+      last_swept_at: {
+        label: "Letzte Bereinigung",
+        help: "`lifecycle`: wann die Bereinigung auf diesem Datenspeicher zuletzt ohne Richtlinienfehler abgeschlossen wurde; bei einem Datenspeicher, den der Prozess leer angelegt hat, der Zeitpunkt, an dem er leer vorgefunden wurde, da dort keine Zeile älter sein kann. `sharing_passed_dates`: der Zeitpunkt, bis zu dem jedes verstrichene Datum angewendet wurde."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Papierkorb-Eintrag",
+    pluralLabel: "Papierkorb",
+    description: "Ein Eintrag je Löschvorgang: die gelöschten Zeilen, aufbewahrt bis zum Ablauf der Löschfrist, damit sie mit ihren ursprünglichen IDs wiederhergestellt werden können.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID des Eintrags. Ein Eintrag je Löschvorgang."
+      },
+      object_name: {
+        label: "Objekt",
+        help: "Das Objekt, auf das der Löschvorgang zielte: das des Hauptdatensatzes der Löschkaskade."
+      },
+      record_id: {
+        label: "Datensatz-ID",
+        help: "Die ID des Datensatzes, auf den der Löschvorgang zielte; sie bleibt bei der Wiederherstellung unverändert."
+      },
+      record_count: {
+        label: "Zeilen",
+        help: "Anzahl der Zeilen in der Momentaufnahme: der Hauptdatensatz und seine kaskadierend gelöschten Detaildatensätze."
+      },
+      snapshot: {
+        label: "Momentaufnahme",
+        help: "Die Löschkaskade zum Zeitpunkt des Löschens: zuerst der Hauptdatensatz, dann seine Detaildatensätze in Kaskadenreihenfolge, dazu die set_null-Verweise, die das Löschen geleert hat. Verweise des Geheimniskanals sind ausgelassen."
+      },
+      deleted_by: {
+        label: "Gelöscht von",
+        help: "Wer die Zeilen gelöscht hat. Eine Person stellt die Einträge wieder her, die sie selbst gelöscht hat."
+      },
+      deleted_at: {
+        label: "Gelöscht am",
+        help: "Beginn des Löschvorgangs, vor dem Durchlaufen der Kaskade: der Zeitpunkt, an dem die Erfassung begann, nicht der, an dem der Eintrag geschrieben wurde."
+      },
+      retention_days: {
+        label: "Aufbewahrung (Tage)",
+        help: "Die beim Löschen ermittelte Aufbewahrungsdauer in Tagen, sonst der konfigurierte Standardwert: eine positive ganze Zahl."
+      },
+      purge_after: {
+        label: "Endgültige Löschung ab",
+        help: "Frist für die endgültige Löschung, beim Löschen als deleted_at plus retention_days eingetragen. Kein Eintrag wird vorher endgültig gelöscht."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Die Organisation, deren Datensatz der Eintrag enthält. Wird die Organisation gelöscht, werden auch ihre Einträge gelöscht."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Übernommener Seed-Schlüssel",
+    pluralLabel: "Übernommene Seed-Schlüssel",
+    description: "Welche deklarierten Seed-Zeilen in dieser Organisation angekommen sind, eine Zeile je Seed-Schlüssel: Ein erneuter Seed-Lauf fügt einen erfassten Schlüssel nicht wieder ein, wenn seine Zeile nicht mehr vorhanden ist.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objekt",
+        help: "Das mit Seed-Daten befüllte Objekt, zu dem der Schlüssel gehört."
+      },
+      seed_key: {
+        label: "Seed-Schlüssel",
+        help: "Der natürliche Schlüssel der Seed-Zeile: die Namen der externalId-Felder ihres Datasets mit den Werten, über die die Zeile zugeordnet wurde, als JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Die Organisation, in der die Seed-Zeile angekommen ist. Wird die Organisation gelöscht, werden auch ihre Zeilen gelöscht."
+      },
+      created_at: {
+        label: "Übernommen am",
+        help: "Wann der Seed-Loader den Schlüssel in dieser Organisation zum ersten Mal erfasst hat."
       }
     }
   },

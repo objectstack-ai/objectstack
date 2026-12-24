@@ -703,7 +703,12 @@ export interface RegisterObjectToolsOptions {
 /** One declared input parameter of a business action, LLM-facing. */
 export interface McpActionParamSummary {
   name: string;
-  type?: 'string' | 'number' | 'boolean' | 'array';
+  /**
+   * The JSON type of the value to send. `'object'` is only ever a flow input:
+   * a flow action that declares no params lists its flow's inputs. What an
+   * array or an object holds is not described.
+   */
+  type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
   required?: boolean;
   description?: string;
   /** Allowed values, when the param (or its backing field) is an enum. */
@@ -747,6 +752,16 @@ export interface McpActionSummary {
   /** True when the action is destructive / an author flagged it for confirmation. */
   requiresConfirmation?: boolean;
   /**
+   * The conditions the action declares that only hide (`visible`) or grey
+   * (`disabled`) its button. `run_action` does not check them, so it runs the
+   * action on a record the button would be hidden or greyed for. An agent
+   * reads the record and decides, or asks its user, before running the action
+   * on such a record. Only the names are listed: a condition can read fields
+   * the caller is not shown. Absent when the action declares no such
+   * condition; a plain `true` / `false` is not one.
+   */
+  displayOnlyConditions?: Array<'visible' | 'disabled'>;
+  /**
    * True when the action's author opted it into the AI surface
    * (`ai: { exposed: true, description }`, ADR-0011), as the bridge read it off
    * the declaration. With `allowSystemObjects` off, an action on a `sys_*`
@@ -778,9 +793,10 @@ export interface McpActionSummary {
    * it; `code` is the error code `run_action` answers with (`UNAUTHENTICATED`
    * for the credential, `ACTION_CONFIRMATION_REQUIRED` for the account,
    * `PERMISSION_DENIED` for the membership role and the edit permission,
-   * `RESOURCE_CONFLICT` for the deployment), `reason` the sentence that says
-   * why, including what would let the action run or where the change is made
-   * instead. Absent when the action can be run.
+   * `RESOURCE_CONFLICT` for the deployment, `ACTION_DISABLED` for an action an
+   * administrator turned off), `reason` the sentence that says why, including
+   * what would let the action run or where the change is made instead. Absent
+   * when the action can be run.
    */
   unavailable?: McpActionUnavailable;
 }
@@ -5581,14 +5597,15 @@ export function registerActionTools(
       // An action's `visible` / `disabled` condition is display-only: no door
       // that runs the action reads it, so an agent must not take a hidden
       // button for a refusal (the lint advisory `action-visible-only-guard`
-      // tells the author the same). The object's validations and hooks, or the
+      // tells the author the same). `displayOnlyConditions` says it on the row
+      // of an action that declares one. The object's validations and hooks, or the
       // action's own body, are what refuse a call on a record's state.
       description:
-        'List the business actions you can invoke (those exposed to AI that your permissions ' +
-        'allow), with what run_action needs. A name on several objects gets a row per object: pass the row\'s ' +
-        'face as actionName. A row with "unavailable" would be refused: tell the user unavailable.reason instead ' +
-        'of calling it. An action\'s visible / disabled condition only hides or greys its button: ' +
-        'run_action does not check it. Validations (describe_object), hooks or the action itself refuse a record\'s state.',
+        'List the AI-exposed business actions your permissions allow, with what run_action needs. A name on ' +
+        'several objects gets a row each: pass its face as actionName. A row with unavailable is ' +
+        'refused: tell the user unavailable.reason instead of calling it. A visible / disabled condition only ' +
+        'hides or greys its button: run_action does not check it, so if displayOnlyConditions names one, read ' +
+        'the record first. Validations (describe_object), hooks or the action itself refuse a record\'s state.',
       inputSchema: strictToolInput({ surface: 'this list_actions call' }, {}),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },

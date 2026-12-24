@@ -225,6 +225,7 @@ describe('「Header buttons」 under the design mode (objectstack#36366)', () =>
       '{"record":{"pinned":[],"more":["log_call","convert","mark_won","clone"]}}',
     );
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await flush();
     expect(screen.getByTestId('header-pins').textContent).toBe('{"record":{"pinned":["log_call"]}}');
     expect(written).toEqual([]);
@@ -281,6 +282,7 @@ describe('the row menus preview the staged arrangement too (objectstack#36820)',
     toggle('convert');
     expect(gridReads()).not.toBe('none');
     fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     await flush();
     expect(gridReads()).toBe('none');
   });

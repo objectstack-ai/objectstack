@@ -14,8 +14,21 @@
  *    (`action-execution.ts`);
  *  - a declared endpoint of `type: 'flow'` (`endpoint-executor.ts`).
  *
- * Four rules, asked in this order through ONE entry, {@link flowStartRefusal}:
+ * Its rules, asked in this order through ONE entry, {@link flowStartRefusal}:
  *
+ *  0. **Who starts a flow is a member of an organization** (the maintainer's
+ *     ruling of 2026-12-23): a person who holds no current membership in any
+ *     organization starts no flow by name. It is the by-name doors' alone: a
+ *     flow its own trigger starts names no caller to judge here. The reading of membership is the one every
+ *     service door shares (`isOutsideEveryOrganization`, `@objectstack/core`):
+ *     a member of any organization, the system principal, a caller at platform
+ *     standing and a guest, who names no user, are not judged by it. It reads
+ *     the caller alone and never the flow, and its refusal says nothing of the
+ *     name. So that no answer about the name comes first, each door also asks
+ *     it ({@link membershipStartRefusal}) before it resolves the name: ahead of
+ *     the existence probe's `404` and a shared name's `409`. An endpoint that
+ *     needs no sign-in serves such a caller as the guest it serves signed out
+ *     ({@link servesSignedInCallerAsGuest}).
  *  1. **The elevated self-triggered rule** (the maintainer's ruling, letter B at
  *     the trigger door, extended to every door that starts a flow by name by
  *     letter A): a caller that is not the system principal may not start a flow
@@ -139,7 +152,8 @@
  * answers first at the action door, and a declared endpoint's policy chain
  * (`authRequired`, `rateLimit`) still runs before its executor. This check
  * runs after the door's existence probe (an unknown name keeps its `404`) and
- * before dispatch, so a refused start runs nothing.
+ * before dispatch, so a refused start runs nothing. Rule 0 alone is asked before
+ * that probe too, because it is not about the flow.
  */
 
 import type { FlowParsed } from '@objectstack/spec/automation';
@@ -162,6 +176,7 @@ import {
     aiAccountElevatedStartRefusal,
     appAutomationElevationOf,
     isAiServiceAccount,
+    isOutsideEveryOrganization,
     requiredPermissionsStartRefusal,
     type FlowStartPermissionRefusal,
 } from '@objectstack/core';
@@ -205,6 +220,47 @@ export const ELEVATED_START_REFUSAL = Object.freeze({
         'This caller may not start this flow. A flow that runs on its own trigger starts there, '
         + "or as a sub-flow from a parent flow's `subflow` node.",
 } as const);
+
+/**
+ * The refusal rule 0 answers, one text at every door: the same code and status
+ * as the other permission refusals, and a message that names the rule and the
+ * two ways out, and nothing of the flow asked for, not even whether it exists.
+ */
+export const MEMBERSHIP_START_REFUSAL = Object.freeze({
+    code: 'PERMISSION_DENIED',
+    status: 403,
+    message:
+        'Only a member of an organization may start a flow, and this caller is a member of none. '
+        + 'Ask an administrator for a membership, or use an endpoint that needs no sign-in.',
+} as const);
+
+/**
+ * Rule 0, for a door to ask before it resolves the name it was given: the
+ * refusal of a person who is a member of no organization, or `null`. It reads
+ * the server-built execution context alone. {@link flowStartRefusal} asks it
+ * first as well, so a door that resolves nothing needs no second call.
+ */
+export function membershipStartRefusal(executionContext: unknown): FlowStartPermissionRefusal | null {
+    return isOutsideEveryOrganization(executionContext) ? MEMBERSHIP_START_REFUSAL : null;
+}
+
+/**
+ * Whether a declared endpoint serves this signed-in caller as the guest it
+ * serves a signed-out one: the endpoint starts a flow and needs no sign-in
+ * (`authRequired: false`), and the caller is a person rule 0 refuses. Whoever
+ * may start the flow signed out may start it signed in, and the run is the
+ * guest's. ⛔ Never an AI service account: it is no person, its starts are
+ * judged by rules of their own (2 and 2b), and it is refused by rule 0 here.
+ */
+export function servesSignedInCallerAsGuest(
+    endpoint: { type?: unknown; authRequired?: unknown },
+    executionContext: unknown,
+): boolean {
+    return endpoint.type === 'flow'
+        && endpoint.authRequired === false
+        && isOutsideEveryOrganization(executionContext)
+        && !isAiServiceAccount(executionContext as Parameters<typeof isAiServiceAccount>[0]);
+}
 
 /**
  * The refusal rule 2b answers: the action door's own (`428
@@ -370,6 +426,12 @@ export async function flowRunsElevated(automation: unknown, flowName: string): P
 export interface FlowDeclaredRecordRead {
     object: string;
     many: boolean;
+    /**
+     * [#43185] `true` when what reads the id is a screen's `lookup` field: the
+     * read holds only for a value the start answers that screen with, which
+     * every door states (`screenAnswers`, `refuseUnreadableFlowStartRecords`).
+     */
+    screenField?: true;
 }
 
 /**
@@ -448,6 +510,12 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  *    `objectName` whose `filter.id` is the input (one id), or whose
  *    `filter.id.$eq` / `filter.id.$in` is (one id / a list of ids);
  *  - a `screen` node with a literal `objectName` whose `recordId` is the input;
+ *  - a `screen` node's `type: 'lookup'` field of the input's own name, read
+ *    from the field's `reference` object (one id). A start that carries it
+ *    answers the screen ahead of its pause. Marked
+ *    {@link FlowDeclaredRecordRead.screenField}, because it holds only for a
+ *    key the door states its caller answered with. An object form draws no
+ *    `fields`, so it declares none;
  *  - a `subflow` node with a literal `flowName` that hands the input on to a
  *    callee input, or a `map` node that hands it on as it is or per item (a
  *    callee input taking the iterator variable of a `collection` that is the
@@ -520,7 +588,7 @@ async function declaredReadsOf(
     const inputs = new Set<string>();
     const add = (input: string, read: FlowDeclaredRecordRead): void => {
         const list = reads.get(input) ?? [];
-        if (!list.some((r) => r.object === read.object && r.many === read.many)) list.push(read);
+        if (!list.some((r) => r.object === read.object && r.many === read.many && r.screenField === read.screenField)) list.push(read);
         reads.set(input, list);
     };
     for (const variable of Array.isArray(flow.variables) ? flow.variables : []) {
@@ -577,6 +645,14 @@ async function declaredReadsOf(
                     const object = literalString(config, 'objectName');
                     const input = inputOf(config.recordId);
                     if (object !== undefined && input !== undefined) add(input, { object, many: false });
+                    if (object !== undefined) continue;
+                    for (const raw of Array.isArray(config.fields) ? config.fields : []) {
+                        const field = recordOf(raw);
+                        if (field?.type !== 'lookup') continue;
+                        const name = literalString(field, 'name');
+                        const reference = literalString(field, 'reference');
+                        if (name !== undefined && reference !== undefined && inputs.has(name)) add(name, { object: reference, many: false, screenField: true });
+                    }
                 } else if (type === 'subflow' || type === 'map') {
                     const calleeName = literalString(config, 'flowName');
                     const handed = recordOf(config.input);
@@ -601,7 +677,7 @@ async function declaredReadsOf(
                             // One id read per item makes the input a list of ids;
                             // a list read per item (a list of lists) states no row.
                             if (perItem && read.many) continue;
-                            add(input, { object: read.object, many: perItem || read.many });
+                            add(input, { ...read, many: perItem || read.many });
                         }
                     }
                 }
@@ -616,7 +692,8 @@ async function declaredReadsOf(
 /**
  * THE CHECK every door that starts a flow by name asks: the refusal it
  * answers for this caller starting `flowName`, or `null` when the start is
- * admitted. Rule 1 ({@link isElevatedSelfTriggered}) answers first, then rule 2
+ * admitted. Rule 0 ({@link membershipStartRefusal}) answers first, before the
+ * definition is read, then rule 1 ({@link isElevatedSelfTriggered}), then rule 2
  * (an AI service account at an elevated flow, {@link FlowStartDoor}), then
  * rule 2b (an AI service account at a flow a confirmation-gated action
  * targets, {@link FlowStartDoor.actionDeclarations}), then rule 3 (the flow's
@@ -664,6 +741,9 @@ export async function flowStartRefusal(
     door: FlowStartDoor,
 ): Promise<FlowStartRefusal | null> {
     if (executionContext?.isSystem === true) return null;
+    // Rule 0 reads the caller alone, so it answers before the definition is read.
+    const outside = membershipStartRefusal(executionContext);
+    if (outside) return outside;
     const svc = automation as { getFlow?: (name: string) => Promise<unknown> } | null | undefined;
     // Rules 1, 2 and 3 read the definition; a service without `getFlow`, or a
     // definition the probe does not return, cannot be asked them.
@@ -705,8 +785,8 @@ export async function flowStartRefusal(
  * caller is the system principal — `isSystem: true`, never set on inbound
  * HTTP — that names no user, no principal kind, no `guest` position and no
  * flow run, and carries no app-automation elevation mark (an app's hook or
- * action body elevated for its caller is that caller's, not the system's, and
- * a flow run's own context is that run's); `{}` for every other caller. ONE
+ * action body elevated for its caller is that caller's, not the system's, an
+ * app's job is the app's, and a flow run's own context is that run's); `{}` for every other caller. ONE
  * reading, asked by the trigger and declared-endpoint doors
  * (`buildAutomationContext`) and the action door (`dispatchFlowAction`).
  * Nothing in the request is read: the mark comes from the server-built

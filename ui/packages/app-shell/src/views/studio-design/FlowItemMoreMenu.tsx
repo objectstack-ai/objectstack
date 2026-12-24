@@ -221,7 +221,7 @@ export function useFlowItemMenu({ name, packageId, label, locale, disabled, onDe
             aria-describedby={newSimilar.blocked !== null ? reasonId : undefined}
             onSelect={openNewSimilar}
           >
-            <Copy className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+            <Copy className="me-2 h-3.5 w-3.5" aria-hidden="true" />
             {t('engine.studio.auto.newSimilar.action', locale)}
           </DropdownMenuItem>
         )}
@@ -231,7 +231,7 @@ export function useFlowItemMenu({ name, packageId, label, locale, disabled, onDe
           <p
             id={reasonId}
             data-testid="auto-item-new-similar-reason"
-            className="max-w-64 pb-1.5 pl-10 pr-2 text-xs leading-snug text-muted-foreground"
+            className="max-w-64 pb-1.5 ps-10 pe-2 text-xs leading-snug text-muted-foreground"
           >
             {newSimilar.blocked}
           </p>
@@ -243,7 +243,7 @@ export function useFlowItemMenu({ name, packageId, label, locale, disabled, onDe
             className="text-destructive focus:text-destructive"
             onSelect={() => setConfirming(true)}
           >
-            <Trash2 className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+            <Trash2 className="me-2 h-3.5 w-3.5" aria-hidden="true" />
             {t('engine.studio.auto.deleteFlow', locale)}
           </DropdownMenuItem>
         )}
@@ -322,7 +322,7 @@ export function useFlowItemMenu({ name, packageId, label, locale, disabled, onDe
                 disabled={!copyValid || !!copy?.busy}
                 onClick={() => copy && void submit(copy)}
               >
-                {copy?.busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden="true" />}
+                {copy?.busy && <Loader2 className="me-1 h-4 w-4 animate-spin" aria-hidden="true" />}
                 {t('engine.studio.auto.newSimilar.submit', locale)}
               </Button>
             </DialogFooter>

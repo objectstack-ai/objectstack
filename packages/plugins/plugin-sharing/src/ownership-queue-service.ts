@@ -259,6 +259,8 @@ interface ExpansionPass {
   refuseLedger: boolean;
   positionActive: Map<string, boolean>;
   expansions: Map<string, Promise<string[]>>;
+  /** Business-unit holder checks already answered for one person in this pass, by specification. */
+  unitChecks: Map<string, Promise<boolean>>;
 }
 
 function newPass(
@@ -266,7 +268,7 @@ function newPass(
   onFailedRead: OwnershipQueueFailedReadAnswer = 'nobody',
   onFailedLedgerRead: FailedLedgerReadAnswer = 'on',
 ): ExpansionPass {
-  return { purpose, refuse: onFailedRead === 'refuse', refuseLedger: onFailedLedgerRead === 'refuse', positionActive: new Map(), expansions: new Map() };
+  return { purpose, refuse: onFailedRead === 'refuse', refuseLedger: onFailedLedgerRead === 'refuse', positionActive: new Map(), expansions: new Map(), unitChecks: new Map() };
 }
 
 export class OwnershipQueueService implements IOwnershipQueueService {
@@ -704,8 +706,8 @@ export class OwnershipQueueService implements IOwnershipQueueService {
 
   /**
    * Does any specification reach `userId`? The user-scoped twin of
-   * {@link expandSpecs}: a position or a team is answered by an indexed
-   * holder check rather than a full expansion, the reason
+   * {@link expandSpecs}: a position, a team or a business unit is answered by
+   * an indexed holder check rather than a full expansion, the reason
    * `PositionGraphService.holdsPosition` exists.
    *
    * [#29604] Under `onFailedRead: 'refuse'` a specification whose read fails
@@ -755,15 +757,29 @@ export class OwnershipQueueService implements IOwnershipQueueService {
         const positions = new PositionGraphService({ engine, organizationId });
         return this.holderCheck(spec, pass, () => positions.holdsPosition(userId, spec.value, organizationId ?? undefined));
       }
+      case 'business_unit':
+      case 'unit_and_subordinates': {
+        // Answered once per pass: many queues may name one unit.
+        const key = `${spec.type}::${spec.value}::${userId}`;
+        let pending = pass.unitChecks.get(key);
+        if (!pending) {
+          const units = new BusinessUnitGraphService({ engine, organizationId });
+          const width = spec.type === 'business_unit' ? 'unit' : 'subtree';
+          pending = this.holderCheck(spec, pass, () => units.reachesUser(spec.value, userId, width));
+          pass.unitChecks.set(key, pending);
+        }
+        return pending;
+      }
       default:
         return (await this.expandSpec(spec, organizationId, pass)).includes(userId);
     }
   }
 
   /**
-   * [#29503] A team or position holder check, answered in the posture the
+   * [#29503] A team, position or business-unit holder check, answered in the posture the
    * call asked for (module header). The checks themselves (`teamHasMember`,
-   * `PositionGraphService.holdsPosition`) refuse a failed read instead of
+   * `PositionGraphService.holdsPosition`, `BusinessUnitGraphService.reachesUser`)
+   * refuse a failed read instead of
    * answering `false`. Under `onFailedRead: 'nobody'` that specification
    * contributes nobody, logged once — the same answer {@link expandSpec} gives
    * the expansion, so the two twins cannot disagree. Under `'refuse'` (#29604)

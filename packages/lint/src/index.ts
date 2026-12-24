@@ -495,6 +495,7 @@ export {
   validateSecurityRoleWord,
   SECURITY_OWD_UNSET,
   SECURITY_OWD_ALIAS,
+  SECURITY_PRIVATE_NO_READABLE_OWNER,
   SECURITY_WILDCARD_VAMA,
   SECURITY_MODIFY_ALL_DELETE_WITHHELD,
   SECURITY_ANCHOR_HIGH_PRIVILEGE,
@@ -857,6 +858,14 @@ export {
   type UnregisteredNotifyChannel,
   type NotifyChannelEntry,
 } from './validate-flow-notify-channels.js';
+export {
+  validateFlowVariableNames,
+  flowVariableNameSites,
+  unreadableFlowVariableNameSites,
+  FLOW_VARIABLE_NAME_UNREADABLE,
+  type FlowVariableNameFinding,
+  type FlowVariableNameSite,
+} from './validate-flow-variable-names.js';
 export type { FlowNodeExecutorFinding } from './validate-flow-node-executors.js';
 export {
   validateInertObjectDeclarations,
@@ -1013,6 +1022,18 @@ export {
   MAPPING_TARGET_FIELD_UNKNOWN,
 } from './validate-mapping-target-fields.js';
 export type { MappingTargetFieldFinding } from './validate-mapping-target-fields.js';
+
+// [#32062] A mapping that names a source, judged at save as `defineStack` judges
+// it at build: one function of the spec behind both.
+export {
+  validateSourcedMapping,
+  SOURCED_MAPPING_REFUSED,
+  SOURCED_MAPPING_NOT_EXACT,
+  SOURCED_MAPPING_RUN_REFUSED,
+  SOURCED_MAPPING_DELETIONS_UNMARKED,
+  SOURCED_MAPPING_OVERRIDE_NOT_PULLED,
+} from './validate-sourced-mapping.js';
+export type { SourcedMappingFindingReport } from './validate-sourced-mapping.js';
 
 // A mapping's `connectorSource.connector` must name a declared `connectors[]`
 // entry whose provider a pull reads through (rest or openapi).
@@ -1559,11 +1580,18 @@ export type {
   AuthoringRule,
   AuthoringRuleContext,
   AuthoringRuleInputTier,
+  AuthoringRulePart,
   AuthoringRuleRun,
   AuthoringRuleTier,
   AuthoringSeverity,
   AuthoringSurface,
 } from './authoring-rules.js';
+
+// Which stack keys a rule reads, and whether it judges their entries or
+// resolves against them: how `os lint --item` tells the rules that can judge
+// one item alone. See `subject-reads.ts`.
+export { EVERY_STACK_KEY, recordStackReads } from './subject-reads.js';
+export type { RecordingStack } from './subject-reads.js';
 
 // A finding's USER-FACING sentence in the request's language (ruling record
 // 6819749037), rendered from the producers' own catalogs under the locale

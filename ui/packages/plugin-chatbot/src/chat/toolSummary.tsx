@@ -424,7 +424,7 @@ export function ToolPhaseSummary({
               ? t('chatbot.phase.collapse', { defaultValue: 'Hide steps' })
               : t('chatbot.phase.expand', { defaultValue: 'Show steps' })
           }
-          className="ml-auto inline-flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-muted hover:text-foreground"
+          className="ms-auto inline-flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-muted hover:text-foreground"
           data-testid="tool-phase-toggle"
         >
           <ChevronDown className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} />

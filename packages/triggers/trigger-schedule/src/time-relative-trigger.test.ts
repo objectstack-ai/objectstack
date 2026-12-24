@@ -15,7 +15,7 @@ import {
 } from './index.js';
 import { TimeRelativeTriggerPlugin } from './time-relative-plugin.js';
 import { timeRelativeDispatchKey } from './time-relative-trigger.js';
-import { withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
+import { PER_RECORD_POLICY, withScheduledWorkOff, withScheduledWorkOn } from './deployment-switch.test-support.js';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 
 // ─── Test doubles ───────────────────────────────────────────────────
@@ -52,7 +52,7 @@ interface FindCall {
     objectName: string;
     where: Record<string, unknown>;
     limit?: number;
-    context?: { isSystem?: boolean; tenantId?: string };
+    context?: { isSystem?: boolean; tenantId?: string; timezone?: string };
 }
 
 /**
@@ -110,7 +110,10 @@ function tenantScopedDataEngine(rows: Row[], knownObjects: string[] = ['contract
     return { engine, calls };
 }
 
-/** Minimal where matcher: temporal range on the date field + scalar equality. */
+/**
+ * Minimal where matcher: temporal range on the date field + scalar equality.
+ * A bare day is a UTC day here, and as a `$lte` it holds the whole day.
+ */
 function matches(row: Row, where: Record<string, unknown>): boolean {
     for (const [key, cond] of Object.entries(where)) {
         if (key.startsWith('$')) throw new Error(`fake driver: unsupported operator ${key}`);
@@ -119,7 +122,8 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
             const c = cond as Record<string, unknown>;
             const t = typeof val === 'string' || val instanceof Date ? Date.parse(String(val)) : NaN;
             if ('$gte' in c && !(t >= Date.parse(String(c.$gte)))) return false;
-            if ('$lte' in c && !(t <= Date.parse(String(c.$lte)))) return false;
+            const dayEnd = /^\d{4}-\d{2}-\d{2}$/.test(String(c.$lte)) ? 86_399_999 : 0;
+            if ('$lte' in c && !(t <= Date.parse(String(c.$lte)) + dayEnd)) return false;
         } else if (val !== cond) {
             return false;
         }
@@ -162,25 +166,25 @@ describe('computeDateWindows', () => {
 
     it('withinDays > 0 → one window [startOfToday, endOf(today+N)]', () => {
         const w = computeDateWindows({ object: 'c', dateField: 'd', withinDays: 60 }, now);
-        expect(w).toEqual([{ gte: '2026-07-18T00:00:00.000Z', lte: '2026-09-16T23:59:59.999Z' }]);
+        expect(w).toEqual([{ gte: '2026-07-18', lte: '2026-09-16' }]);
     });
 
     it('withinDays === 0 → just today', () => {
         const w = computeDateWindows({ object: 'c', dateField: 'd', withinDays: 0 }, now);
-        expect(w).toEqual([{ gte: '2026-07-18T00:00:00.000Z', lte: '2026-07-18T23:59:59.999Z' }]);
+        expect(w).toEqual([{ gte: '2026-07-18', lte: '2026-07-18' }]);
     });
 
     it('withinDays < 0 → overdue lookback [startOf(today-|N|), endOfToday]', () => {
         const w = computeDateWindows({ object: 'c', dateField: 'd', withinDays: -14 }, now);
-        expect(w).toEqual([{ gte: '2026-07-04T00:00:00.000Z', lte: '2026-07-18T23:59:59.999Z' }]);
+        expect(w).toEqual([{ gte: '2026-07-04', lte: '2026-07-18' }]);
     });
 
     it('offsetDays → one single-day window per offset', () => {
         const w = computeDateWindows({ object: 'c', dateField: 'd', offsetDays: [60, 30, 7] }, now);
         expect(w).toEqual([
-            { gte: '2026-09-16T00:00:00.000Z', lte: '2026-09-16T23:59:59.999Z' },
-            { gte: '2026-08-17T00:00:00.000Z', lte: '2026-08-17T23:59:59.999Z' },
-            { gte: '2026-07-25T00:00:00.000Z', lte: '2026-07-25T23:59:59.999Z' },
+            { gte: '2026-09-16', lte: '2026-09-16' },
+            { gte: '2026-08-17', lte: '2026-08-17' },
+            { gte: '2026-07-25', lte: '2026-07-25' },
         ]);
     });
 
@@ -192,7 +196,7 @@ describe('computeDateWindows', () => {
 });
 
 describe('buildWindowWhere', () => {
-    const window = { gte: '2026-07-18T00:00:00.000Z', lte: '2026-09-16T23:59:59.999Z' };
+    const window = { gte: '2026-07-18', lte: '2026-09-16' };
 
     it('ANDs the static filter with the date range', () => {
         const where = buildWindowWhere(
@@ -285,7 +289,7 @@ describe('TimeRelativeTrigger', () => {
         expect(calls[0].context).toEqual({ isSystem: true, tenantId: TEST_ORG });
         expect(calls[0].where).toEqual({
             status: 'active',
-            end_date: { $gte: '2026-07-18T00:00:00.000Z', $lte: '2026-09-16T23:59:59.999Z' },
+            end_date: { $gte: '2026-07-18', $lte: '2026-09-16' },
         });
     });
 
@@ -1349,8 +1353,8 @@ describe('TimeRelativeTrigger — switched ON under `single` (#17396)', () => {
  * host mounts is the real engine, which has `getSchema`. The degradation case
  * is pinned separately, last.
  */
-describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
-    withScheduledWorkOn('group');
+describe('TimeRelativeTrigger — a host policy with per-record ownership (#18378)', () => {
+    const OPTIONS = { scheduledWorkPolicy: PER_RECORD_POLICY };
 
     const DESC = { object: 'contracts', dateField: 'end_date', withinDays: 60 };
     const orgLess = () => binding(DESC, { organization: undefined, config: { timeRelative: DESC } });
@@ -1389,6 +1393,8 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             () => groupDataEngine([]).engine,
             silentLogger(),
             NOW,
+            undefined,
+            OPTIONS,
         );
         expect(() => trigger.start(orgLess(), async () => {})).not.toThrow();
         expect(job.jobs.size).toBe(1);
@@ -1399,7 +1405,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
         // changes ownership of the WRITES, not the reach of the reads.
         const job = fakeJobService();
         const data = groupDataEngine(twoPlants());
-        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW, undefined, OPTIONS);
 
         trigger.start(orgLess(), async () => {});
         await flush();
@@ -1415,7 +1421,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
     it('⇒ each launched run acts as ITS OWN swept record’s organization', async () => {
         const job = fakeJobService();
         const data = groupDataEngine(twoPlants());
-        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(orgLess(), async (ctx) => void seen.push(ctx));
@@ -1449,7 +1455,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             getSchema: (name: string) =>
                 name === 'contracts' ? { name, fields: { id: {}, end_date: {}, organization_id: {} } } : undefined,
         } as TimeRelativeDataEngine;
-        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(binding(DESC, { organization: PLANT_A, config: { timeRelative: DESC } }), async (ctx) =>
@@ -1472,7 +1478,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             { id: 'orphan', end_date: '2026-07-25T00:00:00.000Z' },
             { id: 'b1', end_date: '2026-07-26T00:00:00.000Z', organization_id: PLANT_B },
         ]);
-        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => data.engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(orgLess(), async (ctx) => void seen.push(ctx));
@@ -1503,7 +1509,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
                     ? { name, tenancy: { enabled: false }, fields: { id: {}, end_date: {}, organization_id: {} } }
                     : undefined,
         } as TimeRelativeDataEngine;
-        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(orgLess(), async (ctx) => void seen.push(ctx));
@@ -1550,7 +1556,7 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
                       }
                     : undefined,
         } as TimeRelativeDataEngine;
-        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW);
+        const trigger = new TimeRelativeTrigger(() => job.service, () => engine, silentLogger(), NOW, undefined, OPTIONS);
         const seen: AutomationContext[] = [];
 
         trigger.start(orgLess(), async (ctx) => void seen.push(ctx));
@@ -1569,6 +1575,8 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             () => groupDataEngine([]).engine,
             { info: (m: string) => void infos.push(String(m)), warn: () => {}, debug: () => {} },
             NOW,
+            undefined,
+            OPTIONS,
         );
 
         trigger.start(orgLess(), async () => {});
@@ -1595,6 +1603,8 @@ describe('TimeRelativeTrigger — switched ON under `group` (#18378)', () => {
             () => data.engine,
             { info: () => {}, warn: (m: string) => void warns.push(String(m)), debug: () => {} },
             NOW,
+            undefined,
+            OPTIONS,
         );
         const seen: AutomationContext[] = [];
 

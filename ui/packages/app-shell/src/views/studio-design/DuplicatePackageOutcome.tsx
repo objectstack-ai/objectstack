@@ -2,8 +2,9 @@
 
 /**
  * What a duplicate did, in the Duplicate dialog once the server has answered
- * (objectstack#43598): the copy exists, what it does not carry over, what was
- * not copied, and the way to the copy.
+ * (objectstack#43598): the copy exists, what it does not carry over, which of
+ * its webhooks (objectstack#43631) and of its flows (objectstack#43947) are
+ * switched off, what was not copied, and the way to the copy.
  *
  * Drawn for every answer, a partial one too: the server writes the copy's
  * package before its items, so whatever failed, there is a package to open.
@@ -14,13 +15,27 @@ import * as React from 'react';
 import type { DuplicatePackageResponse } from '@objectstack/spec/api';
 import { Button } from '@object-ui/components';
 import { pickLocalized } from '@object-ui/i18n';
-import { t, tFormat } from '../metadata-admin/i18n.js';
+import { t, tFormat, translateMetadataType } from '../metadata-admin/i18n.js';
+import { studioMenuGroupLabel } from './studioMenuGroupLabel.js';
 
-/** The copied forms whose public link stayed with the original, by the title a reader knows them by. */
-function formsWithoutLink(answer: DuplicatePackageResponse, locale: string): string[] {
+type NoteCode = NonNullable<DuplicatePackageResponse['notes']>[number]['code'];
+
+/** The copied items the answer notes under `code`, each by the title a reader knows it by, as one list. */
+function notedItems(answer: DuplicatePackageResponse, code: NoteCode, locale: string): string {
   return (answer.notes ?? [])
-    .filter((note) => note.code === 'form_public_link_removed')
-    .map((note) => pickLocalized(note.label, locale) || note.name);
+    .filter((note) => note.code === code)
+    .map((note) => pickLocalized(note.label, locale) || note.name)
+    .join(t('engine.studio.packageMenu.duplicateListSeparator', locale));
+}
+
+/** Where the copy lists its webhooks, in the words of the Studio menu: the menu has no entry of their own for them. */
+function webhookPlace(locale: string): string {
+  return `${t('engine.studio.menu.advanced', locale)} › ${t('engine.studio.menu.allTypes', locale)}`;
+}
+
+/** Where the copy lists its flows, as the Studio menu names it: the group, then the type. */
+function flowPlace(locale: string): string {
+  return `${studioMenuGroupLabel('automation', locale)} › ${translateMetadataType('flow', locale)}`;
 }
 
 export function DuplicatePackageOutcome({
@@ -37,7 +52,9 @@ export function DuplicatePackageOutcome({
   onClose: () => void;
   locale: string;
 }): React.ReactElement {
-  const forms = formsWithoutLink(answer, locale);
+  const forms = notedItems(answer, 'form_public_link_removed', locale);
+  const webhooks = notedItems(answer, 'webhook_switched_off', locale);
+  const flows = notedItems(answer, 'flow_switched_off', locale);
   const headline =
     answer.failedCount > 0
       ? tFormat('engine.studio.packageMenu.duplicatePartial', locale, { name, count: answer.failedCount })
@@ -59,11 +76,19 @@ export function DuplicatePackageOutcome({
           ))}
         </ul>
       )}
-      {forms.length > 0 && (
+      {forms && (
         <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-links">
-          {tFormat('engine.studio.packageMenu.duplicateLinksRemoved', locale, {
-            forms: forms.join(t('engine.studio.packageMenu.duplicateFormSeparator', locale)),
-          })}
+          {tFormat('engine.studio.packageMenu.duplicateLinksRemoved', locale, { forms })}
+        </p>
+      )}
+      {webhooks && (
+        <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-webhooks">
+          {tFormat('engine.studio.packageMenu.duplicateWebhooksOff', locale, { webhooks, place: webhookPlace(locale) })}
+        </p>
+      )}
+      {flows && (
+        <p className="text-muted-foreground" data-testid="studio-package-menu-duplicate-flows">
+          {tFormat('engine.studio.packageMenu.duplicateFlowsOff', locale, { flows, place: flowPlace(locale) })}
         </p>
       )}
       <div className="flex items-center gap-1.5">

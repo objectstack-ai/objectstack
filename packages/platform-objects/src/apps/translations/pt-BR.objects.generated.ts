@@ -287,7 +287,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "E-mail do gestor",
-            helpText: "Opcional. O endereço de e-mail do gestor desta pessoa, um usuário deste ambiente."
+            helpText: "Opcional. O endereço de e-mail do gestor desta pessoa, um usuário deste sistema."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Sair da organização",
-        confirmText: "Sair desta organização? Você perderá o acesso aos ambientes e membros dela.",
+        confirmText: "Sair desta organização? Você perderá o acesso ao sistema e aos membros dela.",
         successMessage: "Você saiu da organização"
       }
     },
@@ -1323,7 +1323,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Ativa",
-        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela."
+        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima que têm acesso a registros por unidade continuam vendo os dos membros dela."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1401,10 +1401,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Quando o usuário está em várias unidades de negócios, isto marca a unidade canônica para relatórios."
       },
       effective_from: {
-        label: "Vigente desde"
+        label: "Vigente desde",
+        help: "Quando esta participação começa a contar. Antes dessa data ela não dá nada: nem acesso a registros por unidade, nem registros compartilhados com a unidade, nem lugar nas filas ou etapas de aprovação da unidade. Deixe em branco se ela já conta."
       },
       effective_to: {
-        label: "Vigente até"
+        label: "Vigente até",
+        help: "Quando esta participação deixa de contar. A partir daí ela não dá mais nada: nem acesso a registros por unidade, nem registros compartilhados com a unidade, nem lugar nas filas ou em novas solicitações de aprovação da unidade. Os registros compartilhados por uma regra acompanham em alguns minutos, e uma solicitação já aberta continua com o aprovador dela. Transfira antes os registros da pessoa: eles deixam de ser da unidade."
       },
       created_at: {
         label: "Criado em"
@@ -1784,7 +1786,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Nome",
-        help: "O nome da visualização de calendário quando o link foi criado; os aplicativos de calendário o mostram como nome do calendário."
+        help: "O nome da visualização de calendário no idioma da pessoa a quem este link pertence; os aplicativos de calendário o mostram como nome do calendário."
       },
       object_name: {
         label: "Objeto",
@@ -3617,6 +3619,92 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "E-mail de conta",
+    pluralLabel: "E-mails de conta",
+    description: "Log de e-mails de conta enviados: e-mails de verificação, redefinição de senha e login sobre uma pessoa, não sobre uma organização",
+    fields: {
+      id: {
+        label: "ID do e-mail"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "Message-ID RFC-5322 atribuído pelo transporte"
+      },
+      from_address: {
+        label: "De"
+      },
+      to_addresses: {
+        label: "Para",
+        help: "Endereços dos destinatários separados por vírgula"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Cco"
+      },
+      reply_to: {
+        label: "Reply-To"
+      },
+      subject: {
+        label: "Assunto"
+      },
+      body_text: {
+        label: "Corpo (texto)"
+      },
+      body_html: {
+        label: "Corpo (HTML)"
+      },
+      headers_json: {
+        label: "Cabeçalhos (JSON)",
+        help: "Cabeçalhos personalizados fornecidos com a mensagem quando ela foi enviada, como um objeto JSON de nome → valor. Gravado nos dois modos de entrega (é evidência de auditoria tanto quanto entrada de entrega). Ausente nas linhas gravadas antes de esta coluna existir, que são lidas como \"sem cabeçalhos personalizados\". Nunca é retornado pelo caminho de dados genérico — os cabeçalhos são o lugar comum para uma credencial; os caminhos de entrega o recuperam pelo acessor privilegiado do mecanismo."
+      },
+      attachments_json: {
+        label: "Anexos (JSON)",
+        help: "Anexos como um array JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. O conteúdo até o limite do plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB brutos no total — ~350 KB de base64 no pior caso) fica em base64 em `inline`; conteúdo maior vai para a capacidade de armazenamento de arquivos e o elemento traz `storageKey` em seu lugar, de modo que a linha permanece limitada de qualquer forma. filename/contentType/size/hash são evidência de auditoria PERMANENTE; o conteúdo fora da linha é um artefato de entrega e é excluído após um período de carência depois que a linha atinge um estado terminal, quando `storageKey` é substituído por `contentReclaimedAt`."
+      },
+      status: {
+        label: "Status",
+        help: "Estado do ciclo de vida — na fila quando a mensagem é enviada para envio, antes da primeira tentativa de entrega",
+        options: {
+          queued: "na fila",
+          sent: "enviado",
+          logged: "apenas registrado (não entregue)",
+          failed: "falhou"
+        }
+      },
+      error: {
+        label: "Erro",
+        help: "Por que a mensagem falhou — um erro de transporte, ou a validação que a recusou antes da entrega."
+      },
+      attempt_count: {
+        label: "Tentativas",
+        help: "Número de tentativas de entrega realizadas pelo serviço"
+      },
+      sent_at: {
+        label: "Enviado em",
+        help: "Definido quando o status muda para \"sent\""
+      },
+      related_object: {
+        label: "Objeto relacionado",
+        help: "Nome do objeto do registro relacionado (por exemplo lead, opportunity)"
+      },
+      related_id: {
+        label: "Registro relacionado",
+        help: "ID do registro dentro de related_object"
+      },
+      sent_by: {
+        label: "Enviado por"
+      },
+      created_at: {
+        label: "Criado em"
+      },
+      updated_at: {
+        label: "Atualizado em"
+      }
+    }
+  },
   sys_email_template: {
     label: "Modelo de e-mail",
     pluralLabel: "Modelos de e-mail",
@@ -4656,6 +4744,243 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "Atualizado em"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "Entrada do diário de migração",
+    pluralLabel: "Diário de migração",
+    description: "Registro somente de acréscimo das execuções de migração: quais blocos foram confirmados, quais foram compensados e onde uma execução interrompida parou.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "ID da execução",
+        help: "Identifica uma execução de um plano. Cada linha é única por (run_id, seq)."
+      },
+      seq: {
+        label: "Nº de sequência",
+        help: "Número crescente dentro de cada execução, a partir de 0. É ele que define a ordem: created_at pode coincidir quando o relógio é pouco preciso e pode se desviar, por isso a recuperação nunca ordena por ele."
+      },
+      kind: {
+        label: "Tipo",
+        help: "Tipo de evento. Consulte MIGRATION_JOURNAL_KINDS em @objectstack/spec/system.",
+        options: {
+          run_started: "Execução iniciada",
+          chunk_started: "Bloco iniciado",
+          chunk_done: "Bloco concluído",
+          compensated: "Compensado",
+          run_done: "Execução concluída",
+          run_failed: "Falha na execução"
+        }
+      },
+      migration_id: {
+        label: "ID da migração",
+        help: "A migração nomeada à qual esta execução pertence, quando houver; vincula-se a sys_migration.id."
+      },
+      plan_hash: {
+        label: "Hash do plano",
+        help: "Em “Execução iniciada”: hash da estrutura do plano. Uma retomada com hash diferente é recusada, pois retomar um plano alterado com um diário antigo aplicaria limites de bloco que o diário nunca descreveu."
+      },
+      chunk_index: {
+        label: "Índice do bloco",
+        help: "Em “Bloco iniciado”, “Bloco concluído” e “Compensado”: o índice do bloco em toda a execução."
+      },
+      attempt: {
+        label: "Tentativa",
+        help: "A tentativa que produziu este evento. Um valor maior que 1 significa que um resultado anterior era desconhecido e que o callback precisou verificar pela chave natural antes de gravar de novo."
+      },
+      detail: {
+        label: "Detalhe (JSON)",
+        help: "Conteúdo JSON: o plano de blocos em “Execução iniciada”, o erro em “Falha na execução” ou em uma compensação que falhou."
+      },
+      created_at: {
+        label: "Criado em",
+        help: "Horário do relógio, para quem lê o registro. Nunca define a ordem: quem define é seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recentes"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Ativação de metadados",
+    pluralLabel: "Ativações de metadados",
+    description: "Registro de ativação dos itens de metadados: uma linha por item cuja ativação foi alterada em relação ao padrão. Sem linha, vale o padrão: ativo. São registrados aqui tanto os itens de pacotes quanto os cargos e conjuntos de permissões criados neste sistema.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Tipo de metadado",
+        help: "Tipo de registro do item ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Nome",
+        help: "O nome técnico do item."
+      },
+      package_id: {
+        label: "Pacote",
+        help: "O pacote que fornece o item. Vazio quando nenhum pacote o fornece, ou seja, quando foi criado neste sistema."
+      },
+      active: {
+        label: "Ativo",
+        help: "Indica se o item está ativo neste escopo."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Chave confiável",
+    pluralLabel: "Chaves confiáveis",
+    description: "Chaves públicas de editores cuja assinatura este ambiente aceita em artefatos de plugin. Somente chaves públicas; gravadas por `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "ID da chave",
+        help: "O ID da chave indicado por uma assinatura (`ed25519:KEYID:SIG`, definido com `os plugin sign --key-id`). Único no ambiente e nunca reutilizado, inclusive nas linhas revogadas."
+      },
+      public_key: {
+        label: "Chave pública",
+        help: "A chave pública Ed25519, em SPKI PEM. Nunca uma chave privada."
+      },
+      fingerprint: {
+        label: "Impressão digital",
+        help: "sha256 dos bytes SPKI DER da chave: `sha256:` e 64 dígitos hexadecimais minúsculos."
+      },
+      source: {
+        label: "Origem",
+        help: "Origem da chave. `local`: adicionada neste host com `os plugin trust add`. `platform` e `cloud` são reservados para chaves armazenadas em cache a partir da cadeia de assinatura do marketplace; nada as grava ainda.",
+        options: {
+          local: "Local",
+          platform: "Plataforma",
+          cloud: "Nuvem"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "Chaves ativas (`active`) verificam assinaturas de plugins; uma chave revogada (`revoked`) é recusada pelo nome e nunca é reativada.",
+        options: {
+          active: "Ativa",
+          revoked: "Revogada"
+        }
+      },
+      added_by: {
+        label: "Adicionada por",
+        help: "Quem adicionou a chave: para uma chave `local`, a conta do sistema operacional que executou `os plugin trust add`."
+      },
+      added_at: {
+        label: "Adicionada em",
+        help: "Quando a chave foi adicionada a este ambiente."
+      },
+      created_at: {
+        label: "Criado em"
+      },
+      updated_at: {
+        label: "Atualizado em"
+      }
+    },
+    _views: {
+      all: {
+        label: "Todas as chaves confiáveis"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "Estado do ciclo de vida",
+    pluralLabel: "Estados do ciclo de vida",
+    description: "Estado do relógio dos processos periódicos: até que momento cada um fez seu trabalho neste armazenamento de dados. Uma linha por relógio.",
+    fields: {
+      id: {
+        label: "ID do relógio",
+        help: "ID de relógio definido. `lifecycle` é a limpeza do ciclo de vida do ObjectQL e `sharing_passed_dates`, o processo que aplica as datas das participações em unidades e das atribuições de cargo quando elas passam. Uma linha por relógio."
+      },
+      last_swept_at: {
+        label: "Última limpeza",
+        help: "`lifecycle`: quando a limpeza foi concluída pela última vez sem erro de política neste armazenamento de dados; em um armazenamento que o processo criou vazio, o momento em que ele foi encontrado vazio, já que nenhuma linha nele pode ser mais antiga. `sharing_passed_dates`: o instante até o qual toda data passada foi aplicada."
+      },
+      created_at: {
+        label: "Criado em"
+      },
+      updated_at: {
+        label: "Atualizado em"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Entrada da lixeira",
+    pluralLabel: "Lixeira",
+    description: "Uma entrada por operação de exclusão: as linhas excluídas, mantidas até o prazo de expurgo para que possam ser restauradas com os IDs originais.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "ID da entrada. Uma entrada por operação de exclusão."
+      },
+      object_name: {
+        label: "Objeto",
+        help: "O objeto alvo da exclusão: o do registro principal do conjunto em cascata."
+      },
+      record_id: {
+        label: "ID do registro",
+        help: "O ID do registro alvo da exclusão; permanece o mesmo após a restauração."
+      },
+      record_count: {
+        label: "Linhas",
+        help: "Quantas linhas o instantâneo contém: o registro principal e seus detalhes excluídos em cascata."
+      },
+      snapshot: {
+        label: "Instantâneo",
+        help: "O conjunto em cascata como estava no momento da exclusão: primeiro o registro principal, depois seus detalhes na ordem da cascata, mais as referências set_null que a exclusão esvaziou. As referências do canal de segredos são omitidas."
+      },
+      deleted_by: {
+        label: "Excluído por",
+        help: "Quem excluiu as linhas. Cada pessoa restaura as entradas que excluiu."
+      },
+      deleted_at: {
+        label: "Excluído em",
+        help: "Quando a operação de exclusão começou, antes de percorrer a cascata: o instante em que a captura foi aberta, não o instante em que a entrada foi gravada."
+      },
+      retention_days: {
+        label: "Retenção (dias)",
+        help: "Os dias de retenção determinados no momento da exclusão ou, na falta deles, o padrão configurado: um número inteiro positivo."
+      },
+      purge_after: {
+        label: "Expurgar após",
+        help: "O prazo de expurgo, definido na exclusão como deleted_at mais retention_days. Nenhuma entrada é expurgada antes dele."
+      },
+      organization_id: {
+        label: "Organização",
+        help: "A organização à qual pertence o registro contido na entrada. Excluir a organização exclui suas entradas."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Chave de seed carregada",
+    pluralLabel: "Chaves de seed carregadas",
+    description: "Quais linhas de seed declaradas foram carregadas nesta organização, uma linha por chave de seed: ao repetir o seed, uma chave registrada não é inserida de novo depois que sua linha deixa de existir.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Objeto",
+        help: "O objeto com dados de seed ao qual a chave pertence."
+      },
+      seed_key: {
+        label: "Chave de seed",
+        help: "A chave natural da linha de seed: os nomes dos campos externalId do seu conjunto de dados com os valores usados para localizar a linha, em JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organização",
+        help: "A organização em que a linha de seed foi carregada. Excluir a organização exclui suas linhas."
+      },
+      created_at: {
+        label: "Carregada em",
+        help: "Quando o carregador de seed registrou esta chave pela primeira vez nesta organização."
       }
     }
   },

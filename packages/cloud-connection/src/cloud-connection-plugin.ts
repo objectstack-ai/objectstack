@@ -174,6 +174,7 @@ import {
     type ConnectionCredentialLedger,
 } from './connection-credential-ledger.js';
 import { SysCloudBindingCredential } from './sys-cloud-binding-credential.object.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import { declaresMultiNode } from '@objectstack/service-cluster';
 import { createCloudBinding } from './cloud-binding.js';
 import { CLOUD_BINDING_SERVICE, type ICloudBindingService } from '@objectstack/spec/contracts';
@@ -718,6 +719,7 @@ export class CloudConnectionPlugin implements Plugin {
             );
             return this.ledger;
         }
+        contributeObjectTranslations(ctx);
         ctx.logger?.info?.(
             '[CloudConnectionPlugin] several replicas are declared over the Redis cluster driver: the cloud binding '
                 + 'credential is kept in the shared database (sys_cloud_binding_credential), '
@@ -1878,6 +1880,11 @@ export class CloudConnectionPlugin implements Plugin {
                         installationId: String(data.installationId ?? ''),
                         version: String(data.version ?? 'installed'),
                         withSampleData: data.withSampleData === true,
+                        // [#43811] The addresses the app answers without a
+                        // sign-in, as the control plane sent them. `null` is
+                        // "not read" and stays `null`; with no key sent, none
+                        // is made up here.
+                        ...(data.openAddresses !== undefined ? { openAddresses: data.openAddresses } : {}),
                     } });
                 } catch (err: any) {
                     ctx.logger?.warn?.(`[CloudConnectionPlugin] installation probe failed: ${String(err?.message ?? err)}`);

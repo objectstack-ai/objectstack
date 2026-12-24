@@ -14,13 +14,13 @@
 // Each door reads the walled-catalog verdict (`walledCatalogWriteVerdict`,
 // `@objectstack/metadata-core`) the metadata save door reads, after the
 // federation family's capability rule and before the federation service is
-// looked up. Pinned here under `group`, the posture where every organization
-// shares the environment's catalog: an organization's administrator, holding
+// looked up. Pinned here under `isolated`, where every organization shares the
+// environment's catalog: an organization's administrator, holding
 // both federation capabilities inside that organization and below the platform
 // operator, is refused at each door with `403 PERMISSION_DENIED` and the save
 // door's own sentence for the type written, and nothing is saved. CONTROLS: the
-// platform operator imports at both doors and refreshes the catalog under the
-// same wall; and under `single` the same kind of administrator, who is not the
+// platform operator passes that verdict at both doors and refreshes the catalog
+// under the same wall; and under `single` the same kind of administrator, who is not the
 // platform operator, does each as before.
 //
 // The status and the sentence are the save door's. The code is this family's
@@ -157,7 +157,7 @@ async function mintAgentToken(
   return String(tj.access_token);
 }
 
-async function boot(posture: 'group' | 'single'): Promise<Harness> {
+async function boot(posture: 'isolated' | 'single'): Promise<Harness> {
   const walled = posture !== 'single';
   if (walled) process.env.OS_TENANCY_POSTURE = posture;
   else delete process.env.OS_TENANCY_POSTURE;
@@ -203,8 +203,8 @@ async function boot(posture: 'group' | 'single'): Promise<Harness> {
 }
 
 /** The REST import's answer: status, `error.code`, `error.message` and whether a definition came back. */
-async function importOverRest(h: Harness, token: string, remote: string, name: string) {
-  const res = await h.stack.apiAs(token, 'POST', importPath(remote), { name });
+async function importOverRest(h: Harness, token: string, remote: string, name: string, opts: Record<string, unknown> = {}) {
+  const res = await h.stack.apiAs(token, 'POST', importPath(remote), { name, ...opts });
   const json: any = await res.json().catch(() => ({}));
   return { status: res.status, code: json?.error?.code, message: String(json?.error?.message ?? ''), data: json?.data, json };
 }
@@ -280,11 +280,11 @@ async function storedStatus(h: Harness, name: string): Promise<number> {
  */
 const SLOW_CASE_LIMIT_MS = 60_000;
 
-describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are writes to the environment\'s catalog, and they are the platform operator\'s at every door', () => {
+describe('[ADR-0131 D12 items 7–8] isolated: an import and a catalog refresh are writes to the environment\'s catalog, and they are the platform operator\'s at every door', () => {
   let h: Harness;
   const previous = snapshotEnv();
 
-  beforeAll(async () => { h = await boot('group'); }, 180_000);
+  beforeAll(async () => { h = await boot('isolated'); }, 180_000);
   afterAll(async () => {
     await h?.stack?.stop?.();
     restoreEnv(previous);
@@ -292,7 +292,7 @@ describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are 
 
   it('guard the guard: a real walled posture; A holds both federation capabilities in org A and is not the platform operator', async () => {
     const tenancy = await h.stack.kernel.getServiceAsync<{ posture: string; degraded: boolean }>('tenancy');
-    expect(tenancy.posture).toBe('group');
+    expect(tenancy.posture).toBe('isolated');
     expect(tenancy.degraded).toBe(false);
     const a = await resolveUserAuthzGrants(h.ql as never, h.userA, { tenantId: h.orgA });
     expect(a.systemPermissions).toEqual(expect.arrayContaining(IMPORTER_CAPABILITIES));
@@ -303,7 +303,7 @@ describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are 
     const name = 'showcase_custom_wall_rest_cust';
     const imported = await importOverRest(h, h.tokA, 'customers', name);
     expect({ status: imported.status, code: imported.code }, JSON.stringify(imported.json)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
-    expect(imported.message).toContain('\'group\' tenancy posture');
+    expect(imported.message).toContain('\'isolated\' tenancy posture');
     expect(imported.message).toContain('ADR-0131 D3, D12 items 7–8, D11');
     expect(imported.data, 'a refused import answers no definition').toBeUndefined();
 
@@ -335,7 +335,7 @@ describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are 
 
     const refreshed = await refreshOverRest(h, h.tokA);
     expect({ status: refreshed.status, code: refreshed.code }, JSON.stringify(refreshed.json)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
-    expect(refreshed.message).toContain('\'group\' tenancy posture');
+    expect(refreshed.message).toContain('\'isolated\' tenancy posture');
     expect(refreshed.message).toContain('ADR-0131 D3, D12 items 7–8, D11');
     expect(refreshed.data, 'a refused refresh answers no snapshot').toBeUndefined();
 
@@ -358,18 +358,24 @@ describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are 
     expect(await catalogStored(h)).toBe(true);
   });
 
-  it('control: the platform operator imports at both doors under the same wall, and each object is saved', async () => {
+  it('control: the platform operator passes the catalog verdict at both doors under the same wall', async () => {
+    // Under a wall an external object states its organization scope (ADR-0015
+    // §10). A REST import states it with the remote column that carries it.
     const restName = 'showcase_custom_wall_op_rest';
-    const rest = await importOverRest(h, h.operator, 'customers', restName);
+    const rest = await importOverRest(h, h.operator, 'customers', restName, { rename: { region: 'organization_id' } });
     expect(rest.status, JSON.stringify(rest.json)).toBe(201);
     expect(rest.data?.object?.name).toBe(restName);
     expect(await storedStatus(h, restName)).toBe(200);
 
+    // The MCP tool takes no such option, and `orders` carries no organization
+    // column, so the operator's import passes the catalog verdict and is then
+    // refused for the scope it does not state: never with A's 403.
     const mcpName = 'showcase_custom_wall_op_mcp';
     const mcp = await importOverMcp(h, h.agentOperator, 'orders', mcpName);
-    expect(mcp.isError, JSON.stringify(mcp)).toBe(false);
-    expect(mcp.object?.name).toBe(mcpName);
-    expect(await storedStatus(h, mcpName)).toBe(200);
+    expect(mcp.isError, JSON.stringify(mcp)).toBe(true);
+    expect({ code: mcp.error?.code, status: mcp.error?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+    expect(mcp.error?.message).toContain('`tenancy: { enabled: false }`');
+    expect(await storedStatus(h, mcpName)).toBe(404);
   }, SLOW_CASE_LIMIT_MS);
 });
 

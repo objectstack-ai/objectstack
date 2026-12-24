@@ -83,7 +83,7 @@ const zh = {
         reseedAgain: '重新加载示例数据',
         purgeSampleData: '清除示例数据',
         purgeConfirm: '删除此应用预置的示例记录？用户添加的记录不会被删除，它们依赖的示例记录会保留。如果添加的记录只是关联到被删除的示例记录，该关联会被清空。',
-        purgeConfirmCloud: '删除此应用预置的示例记录？用户在示例记录下添加的记录可能会随之一起删除。',
+        purgeConfirmCloud: '删除此应用的示例数据？您添加的记录会保留，它们所属的示例记录也会保留。',
         purgeSuccess: '已删除 {{count}} 条示例记录。',
         purgeSuccess_one: '已删除 {{count}} 条示例记录。',
         purgeSuccess_other: '已删除 {{count}} 条示例记录。',
@@ -116,7 +116,7 @@ const zh = {
         purgeKept_other: '{{count}} 条示例记录被保留，因为用户添加的记录依赖它们。',
         sampleDataBannerTitle: '"{{name}}" 中有示例数据。',
         sampleDataBannerMessage: '这些数据用于查看应用效果，正式使用前可以清除。',
-        reseedQueued: '示例数据将在下次访问该环境时重新加载。',
+        reseedQueued: '示例数据将在下次打开系统时重新加载。',
         reseedLocalSuccess: '已重新加载示例数据：新增 {{inserted}} 条，更新 {{updated}} 条。',
         reseedPartialErrors: '（有 {{count}} 条记录写入失败）',
         reseedPartialErrors_one: '（有 {{count}} 条记录写入失败）',
@@ -140,15 +140,15 @@ const zh = {
       },
       install: {
         dialogTitle: '安装{{name}}',
-        dialogDescCurrent: '安装到当前环境（{{host}}）。',
-        dialogDescPicker: '选择要将此应用安装到的环境。需要先登录 ObjectOS Cloud。',
-        environment: '环境',
-        environmentPlaceholder: '选择一个环境',
+        dialogDescCurrent: '安装到本系统（{{host}}）。',
+        dialogDescPicker: '选择要安装此应用的系统。需要先登录 ObjectOS Cloud。',
+        environment: '系统',
+        environmentPlaceholder: '选择系统',
         includeSampleData: '包含示例数据',
-        noEnvs: '当前组织没有可用的环境。',
-        noPermission: '你没有权限在任何环境中安装应用。仅组织所有者和管理员可以安装 — 请联系你的组织管理员。',
+        noEnvs: '当前组织没有可用的系统。',
+        noPermission: '你没有安装应用的权限。仅组织所有者和管理员可以安装 — 请联系你的组织管理员。',
         signInFirst: '请先登录 ObjectOS Cloud，然后点击下方"在云端打开"。',
-        success: '安装成功。打开环境即可看到新应用。',
+        success: '安装成功。打开系统即可看到新应用。',
         localSuccess: '已将 v{{version}} 安装到本运行时。"{{name}}" 已出现在应用切换器中。',
         localLoadsAtRestart: '已将 v{{version}} 安装到本运行时。"{{name}}" 将在运行时下次重启时加载，在此之前不会出现在应用切换器中。',
         localManifestConflict: '{{message}}\n提示：本地已有应用占用此 manifest_id，请先从 objectstack.config.ts 中移除。',
@@ -159,7 +159,7 @@ const zh = {
         deploying: '正在部署应用…',
         deployed: '应用已部署完成。',
         openApp: '打开{{name}}',
-        deployTimeout: '安装已记录，但当前环境尚未提供该应用。它可能仍在部署中，请稍后再次检查。如果一直没有出现，可能是软件包未能加载、不包含应用，或其应用需要你尚未拥有的权限。',
+        deployTimeout: '安装已记录，但本系统尚未提供该应用。它可能仍在部署中，请稍后再次检查。如果一直没有出现，可能是软件包未能加载、不包含应用，或其应用需要你尚未拥有的权限。',
         checkAgain: '再次检查',
         // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
         progressElapsed: '已用时 {{time}}',
@@ -175,10 +175,10 @@ const zh = {
           seed: '加载示例数据',
           finish: '收尾',
         },
-        servedPending: '已安装，正在生效…',
-        servedLive: '已生效。打开该环境即可看到新应用。',
-        servedFailed: '已安装，但该环境未能加载它。',
-        servedTimeout: '已安装，但该环境尚未加载它，可能仍在生效中。请稍后再次检查。',
+        servedPending: '已安装，正在等待系统加载…',
+        servedLive: '已生效。打开系统即可看到新应用。',
+        servedFailed: '已安装，但系统未能加载它。',
+        servedTimeout: '已安装，但系统尚未加载它，可能仍在生效中。请稍后再次检查。',
         // ADR-0131 D6 — the install modes a package's manifest permits, and
         // what an unmanaged install answers (MarketplacePackagePage).
         mode: {
@@ -191,7 +191,7 @@ const zh = {
         },
         schemaUpgrade: {
           heading: '此更新会变更已有数据的字段',
-          intro: '请逐条查看以下变更。确认后，将按所列变更更新该环境。',
+          intro: '请逐条查看以下变更。确认后，将按所列变更更新系统。',
           reading: '正在检查此更新对已存储字段的变更…',
           unreadable: '无法读取此更新对已存储字段的变更。若控制面要求确认，更新会停下，本对话框会说明。',
           suspectedRename: '{{name}} 被移除，应用包新增了 {{added}}，但未声明为重命名。如果被移除的字段实为重命名，新字段将为空，原有数据会留在不再被读取的列中。',
@@ -241,7 +241,7 @@ const zh = {
         preview: {
           title: "安装{{name}}？",
           reinstallTitle: "重新安装{{name}}？",
-          keepsCustomizations: "此环境对{{name}}的定制会保留：覆盖安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
+          keepsCustomizations: "本系统对{{name}}的定制会保留：覆盖安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
           intro: "安装会向此运行时加入以下内容：",
           reading: "正在读取此软件包将加入的内容…",
           unreadable: "安装前无法读取此软件包将加入的内容。安装结果会说明加载了什么。",
@@ -267,20 +267,22 @@ const zh = {
           opens: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
           opens_one: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
           opens_other: '此应用开放了 {{count}} 个地址，任何人不用登录就能访问：',
+          form: '对外表单',
           new: '新增',
           unread: '应用已安装，但没能读取它开放了哪些不用登录就能访问的地址，它可能开放了一些。能读取后，应用的市场页面会列出这些地址；原因见服务器日志。',
+          pending: '应用已安装，但现在还不知道它开放了哪些不用登录就能访问的地址，它可能开放了一些。应用启动后，它的市场页面会列出这些地址。',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
       // this environment holds (MarketplacePackagePage).
       update: {
         dialogTitle: '更新{{name}}',
-        dialogDescCurrent: '更新当前环境（{{host}}）中已安装的应用。',
-        dialogDescPicker: '选择要更新已安装应用的环境。需要先登录 ObjectOS Cloud。',
+        dialogDescCurrent: '更新本系统（{{host}}）中已安装的应用。',
+        dialogDescPicker: '选择要更新已安装应用的系统。需要先登录 ObjectOS Cloud。',
         majorNotice: '这是一次主版本更新（v{{fromMajor}} → v{{toMajor}}），可能包含不兼容的变更。',
         releaseNotes: '查看 v{{version}} 的版本说明',
         success: '已更新到 v{{version}}。',
-        deployTimeout: '更新已记录，但当前环境尚未提供 v{{version}}。可能仍在部署中，请稍后再次检查。',
+        deployTimeout: '更新已记录，但本系统尚未提供 v{{version}}。可能仍在部署中，请稍后再次检查。',
       },
       // objectui#3546 — the MarketplacePage "Your organization" strip.
       org: {
@@ -317,9 +319,9 @@ const zh = {
       // everyone/guest 岗位，由管理员在此确认，服务端绝不自动绑定。
       objectExtensions: {
         title: "会修改已有对象",
-        intro: "安装会修改本环境中以下已有的对象：",
+        intro: "安装会修改本系统中以下已有的对象：",
         platformBadge: "平台对象",
-        platformWarning: "平台对象由本环境中的所有应用共用。修改它们可能影响登录、用户资料以及其他应用。",
+        platformWarning: "平台对象由本系统中的所有应用共用。修改它们可能影响登录、用户资料以及其他应用。",
         fields: "新增或替换字段",
         fieldPatches: "修改字段的显示方式",
         validations: "新增或替换校验规则",
@@ -350,7 +352,7 @@ const zh = {
         reopening: '重新打开中…',
         reopenedToast: '已重新打开「{{set}}」的建议：接受之前不授予任何权限。',
         grantConfirmTitle: '将「{{set}}」授予所有已登录用户（Everyone 岗位）？',
-        grantConfirmBody: '确认后，本环境中的所有已登录用户都会立即获得{{package}}的「{{set}}」权限集。之后可以在这里撤销。',
+        grantConfirmBody: '确认后，本系统中的所有已登录用户都会立即获得{{package}}的「{{set}}」权限集。之后可以在这里撤销。',
         grantConfirmAction: '授予所有人',
       },
       uninstall: {
@@ -358,7 +360,7 @@ const zh = {
       },
       accessDenied: {
         title: '应用市场仅限管理员使用',
-        description: '你没有权限在本环境中安装应用。请联系组织的所有者或管理员申请权限。',
+        description: '你没有权限在本系统中安装应用。请联系组织的所有者或管理员申请权限。',
       },
       facet: {
         businessFunction: '职能',

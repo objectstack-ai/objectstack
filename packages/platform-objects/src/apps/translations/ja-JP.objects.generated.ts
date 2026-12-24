@@ -287,7 +287,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "上司のメールアドレス",
-            helpText: "任意。この人の上司のメールアドレス（この環境のユーザー）。"
+            helpText: "任意。この人の上司のメールアドレス（このシステムのユーザー）。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "組織から退出",
-        confirmText: "この組織から退出しますか？この組織の環境とメンバーへのアクセスを失います。",
+        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。",
         successMessage: "組織から退出しました"
       }
     },
@@ -1323,7 +1323,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "有効",
-        help: "false の場合、メンバーはグラフクエリで展開されません。"
+        help: "ユニットを廃止するにはオフにします。このユニットまたは上位のユニットに与えられた共有などのアクセスは、そのメンバーと下位のユニットに及ばなくなります。上位のユニットでユニット単位のレコードアクセスを持つ人は、引き続きそのメンバーのレコードを参照できます。"
       },
       effective_from: {
         label: "有効開始日",
@@ -1401,10 +1401,12 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "ユーザーが複数のビジネスユニットに所属する場合、レポーティングの正規ビジネスユニットをマークします。"
       },
       effective_from: {
-        label: "有効開始日"
+        label: "有効開始日",
+        help: "このメンバーシップが有効になる日時です。それより前は何も与えません。ユニット単位のレコードアクセスも、ユニットに共有されたレコードも、ユニットのキューや承認ステップへの参加もありません。すでに有効な場合は空のままにします。"
       },
       effective_to: {
-        label: "有効終了日"
+        label: "有効終了日",
+        help: "このメンバーシップが無効になる日時です。それ以降は何も与えません。ユニット単位のレコードアクセスも、ユニットに共有されたレコードも、ユニットのキューや新しい承認依頼への参加もなくなります。ルールで共有されたレコードには数分以内に反映され、すでに開始された承認依頼は元の承認者に残ります。先に本人のレコードを引き継いでください。それらはユニットのものとして扱われなくなります。"
       },
       created_at: {
         label: "作成日時"
@@ -1784,7 +1786,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "名前",
-        help: "リンク作成時のカレンダービューの名前。カレンダーアプリではカレンダー名として表示されます。"
+        help: "このリンクの持ち主の言語で表示されるカレンダービューの名前。カレンダーアプリではカレンダー名として表示されます。"
       },
       object_name: {
         label: "オブジェクト",
@@ -3617,6 +3619,92 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "アカウントメール",
+    pluralLabel: "アカウントメール",
+    description: "送信アカウントメールのログ。組織ではなく個人に関する、確認、パスワードリセット、サインインのメール",
+    fields: {
+      id: {
+        label: "メール ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "トランスポートが割り当てる RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "送信元"
+      },
+      to_addresses: {
+        label: "宛先",
+        help: "カンマ区切りの受信者アドレス"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Bcc"
+      },
+      reply_to: {
+        label: "返信先"
+      },
+      subject: {
+        label: "件名"
+      },
+      body_text: {
+        label: "本文（テキスト）"
+      },
+      body_html: {
+        label: "本文（HTML）"
+      },
+      headers_json: {
+        label: "ヘッダー（JSON）",
+        help: "メッセージの送信時に指定されたカスタムヘッダーを、name → value の JSON オブジェクトとして保持します。両方の配信モードで書き込まれます（配信の入力であると同時に監査証跡でもあるため）。この列が存在する前に書き込まれた行には値がなく、「カスタムヘッダーなし」として読み戻されます。"
+      },
+      attachments_json: {
+        label: "添付ファイル（JSON）",
+        help: "添付ファイルの JSON 配列で、要素は { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? } の形をとります。plugin-email の予算（SYS_EMAIL_ATTACHMENT_LIMIT_BYTES、合計生サイズ 256 KiB —— 最悪でも base64 で約 350 KB）以内の内容は base64 で `inline` に格納され、それを超える内容は file-storage ケイパビリティに置かれて要素は代わりに `storageKey` を持つため、いずれの場合も行のサイズは有界に保たれます。filename/contentType/size/hash は**恒久的な**監査証跡です。行外の内容は配信用の成果物であり、行が終端状態に達してから猶予期間を過ぎると削除され、その時点で `storageKey` は `contentReclaimedAt` に置き換わります。"
+      },
+      status: {
+        label: "ステータス",
+        help: "ライフサイクル状態 — 送信が要求された時点で、最初の配信試行の前にキューに入ります",
+        options: {
+          queued: "キュー済み",
+          sent: "送信済み",
+          logged: "ログのみ（未配信）",
+          failed: "失敗"
+        }
+      },
+      error: {
+        label: "エラー",
+        help: "status=failed 時のトランスポートエラーメッセージ"
+      },
+      attempt_count: {
+        label: "試行回数",
+        help: "サービスが実行した配信試行回数"
+      },
+      sent_at: {
+        label: "送信日時",
+        help: "ステータスが \"sent\" に遷移したときに設定されます"
+      },
+      related_object: {
+        label: "関連オブジェクト",
+        help: "関連レコードのオブジェクト名（例: lead、opportunity）"
+      },
+      related_id: {
+        label: "関連レコード",
+        help: "related_object 内のレコード ID"
+      },
+      sent_by: {
+        label: "送信者"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    }
+  },
   sys_email_template: {
     label: "メールテンプレート",
     pluralLabel: "メールテンプレート",
@@ -4656,6 +4744,243 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "更新日時"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "マイグレーションジャーナルのエントリ",
+    pluralLabel: "マイグレーションジャーナル",
+    description: "マイグレーション実行の追記専用の記録。どのチャンクがコミットされ、どれが補償され、中断された実行がどこで止まったかを示します。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "実行 ID",
+        help: "1 つの計画の 1 回の実行を識別します。各行は (run_id, seq) で一意です。"
+      },
+      seq: {
+        label: "連番",
+        help: "実行ごとに 0 から増える連番。順序はこの値で決まります。created_at は時計の精度が粗いと同じ値になることがあり、ずれることもあるため、復旧時の並べ替えには使いません。"
+      },
+      kind: {
+        label: "種類",
+        help: "イベントの種類。@objectstack/spec/system の MIGRATION_JOURNAL_KINDS を参照してください。",
+        options: {
+          run_started: "実行開始",
+          chunk_started: "チャンク開始",
+          chunk_done: "チャンク完了",
+          compensated: "補償済み",
+          run_done: "実行完了",
+          run_failed: "実行失敗"
+        }
+      },
+      migration_id: {
+        label: "マイグレーション ID",
+        help: "この実行が属する名前付きマイグレーション（ある場合）。sys_migration.id に対応します。"
+      },
+      plan_hash: {
+        label: "計画ハッシュ",
+        help: "「実行開始」の場合: 計画の構造のハッシュ。計画ハッシュが異なる再開は拒否されます。変更した計画を古いジャーナルで再開すると、ジャーナルに記録のないチャンク境界が適用されてしまうためです。"
+      },
+      chunk_index: {
+        label: "チャンク番号",
+        help: "「チャンク開始」「チャンク完了」「補償済み」の場合: 実行全体を通したチャンクの番号。"
+      },
+      attempt: {
+        label: "試行回数",
+        help: "このイベントを発生させた試行の回数。1 より大きい場合は、前回の結果が不明で、書き込み直す前に自然キーで再確認するようコールバックに求めたことを示します。"
+      },
+      detail: {
+        label: "詳細（JSON）",
+        help: "JSON の内容。「実行開始」ではチャンク計画、「実行失敗」または補償の失敗ではエラーです。"
+      },
+      created_at: {
+        label: "作成日時",
+        help: "記録を人が読むための実時刻。順序はこの値ではなく seq で決まります。"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "メタデータの有効化状態",
+    pluralLabel: "メタデータの有効化状態",
+    description: "メタデータ項目の有効化台帳。有効状態を既定から変更した項目ごとに 1 行あります。行がない場合は既定、つまり有効です。パッケージに含まれる項目と、このシステムで作成した役職や権限セットの両方をここに記録します。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "メタデータタイプ",
+        help: "項目の登録タイプ（'flow'、'action'、'position'、'permission'、'sharing_rule'、'webhook'、'queue'、'assignment_rule'、'agent'）。"
+      },
+      name: {
+        label: "名前",
+        help: "項目のマシン名。"
+      },
+      package_id: {
+        label: "パッケージ",
+        help: "項目を提供するパッケージ。空の場合は提供するパッケージがなく、このシステムで作成した項目です。"
+      },
+      active: {
+        label: "有効",
+        help: "このスコープで項目が有効かどうか。"
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "信頼済みキー",
+    pluralLabel: "信頼済みキー",
+    description: "この環境がプラグイン成果物の署名を受け入れる発行者の公開鍵。公開鍵だけを保存し、`os plugin trust` が書き込みます。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "キー ID",
+        help: "署名が示すキー ID（`ed25519:KEYID:SIG`、`os plugin sign --key-id` で設定）。環境内で一意で、失効した行も含めて再利用されません。"
+      },
+      public_key: {
+        label: "公開鍵",
+        help: "Ed25519 公開鍵（SPKI PEM 形式）。秘密鍵が入ることはありません。"
+      },
+      fingerprint: {
+        label: "フィンガープリント",
+        help: "キーの SPKI DER バイト列の sha256。`sha256:` に続く 64 桁の小文字の 16 進数です。"
+      },
+      source: {
+        label: "ソース",
+        help: "キーの取得元。`local` はこのホストで `os plugin trust add` により追加したキーです。`platform` と `cloud` はマーケットプレイスの署名チェーンからキャッシュするキー用の予約値で、まだどこからも書き込まれません。",
+        options: {
+          local: "ローカル",
+          platform: "プラットフォーム",
+          cloud: "クラウド"
+        }
+      },
+      status: {
+        label: "ステータス",
+        help: "有効（`active`）なキーはプラグインの署名を検証します。失効済み（`revoked`）のキーは名指しで拒否され、再び有効になることはありません。",
+        options: {
+          active: "有効",
+          revoked: "失効済み"
+        }
+      },
+      added_by: {
+        label: "追加者",
+        help: "キーを追加した人。`local` キーの場合は、`os plugin trust add` を実行した OS アカウントです。"
+      },
+      added_at: {
+        label: "追加日時",
+        help: "この環境にキーを追加した日時。"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    },
+    _views: {
+      all: {
+        label: "すべての信頼済みキー"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "ライフサイクル状態",
+    pluralLabel: "ライフサイクル状態",
+    description: "定期処理の時計の状態。各処理がこのデータストアでどの日時まで完了しているかを示します。時計ごとに 1 行です。",
+    fields: {
+      id: {
+        label: "時計 ID",
+        help: "決められた時計 ID。`lifecycle` は ObjectQL のライフサイクル清掃、`sharing_passed_dates` はビジネスユニットのメンバーシップと職位の割り当ての日付が過ぎたときにそれを適用する処理です。時計ごとに 1 行です。"
+      },
+      last_swept_at: {
+        label: "最終清掃日時",
+        help: "`lifecycle`：このデータストアで清掃がポリシーエラーなしに最後に完了した日時。このプロセスが空の状態から作成したデータストアでは、空であることを確認した日時です。それより古い行は存在しないためです。`sharing_passed_dates`：この日時までに過ぎた日付はすべて適用済みです。"
+      },
+      created_at: {
+        label: "作成日時"
+      },
+      updated_at: {
+        label: "更新日時"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "ごみ箱のエントリ",
+    pluralLabel: "ごみ箱",
+    description: "削除操作ごとに 1 エントリ。削除された行を消去期限まで保持し、元の ID のまま復元できるようにします。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "エントリ ID。削除操作ごとに 1 エントリです。"
+      },
+      object_name: {
+        label: "オブジェクト",
+        help: "削除操作の対象オブジェクト。カスケード対象の主レコードのオブジェクトです。"
+      },
+      record_id: {
+        label: "レコード ID",
+        help: "削除操作の対象レコードの ID。復元後も変わりません。"
+      },
+      record_count: {
+        label: "行数",
+        help: "スナップショットに含まれる行数。主レコードと、カスケードで削除された明細の合計です。"
+      },
+      snapshot: {
+        label: "スナップショット",
+        help: "削除時点のカスケード対象。最初に主レコード、続いてカスケード順の明細、さらに削除によって空になった set_null 参照が入ります。シークレットチャネルの参照は含みません。"
+      },
+      deleted_by: {
+        label: "削除者",
+        help: "行を削除した主体。自分が削除したエントリは自分で復元できます。"
+      },
+      deleted_at: {
+        label: "削除日時",
+        help: "カスケードをたどる前に、削除操作が始まった日時。取得を始めた時点であり、エントリを書き込んだ時点ではありません。"
+      },
+      retention_days: {
+        label: "保持期間（日）",
+        help: "削除時に保持期間の設定から求めた日数。求められない場合は構成の既定値です。正の整数です。"
+      },
+      purge_after: {
+        label: "消去期限",
+        help: "消去の期限。削除時に deleted_at に retention_days を加えて記録します。期限より前にエントリが消去されることはありません。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "エントリが保持するレコードの組織。組織を削除すると、そのエントリも削除されます。"
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "投入済みシードキー",
+    pluralLabel: "投入済みシードキー",
+    description: "宣言されたシード行のうち、この組織に投入済みのもの。シードキーごとに 1 行です。行がなくなっても、シードの再実行で記録済みのキーが再び挿入されることはありません。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "オブジェクト",
+        help: "キーが属するシード対象のオブジェクト。"
+      },
+      seed_key: {
+        label: "シードキー",
+        help: "シード行の自然キー。データセットの externalId 項目名と、行の照合に使った値を JSON で表します（`[[\"name\",\"Acme\"]]`）。"
+      },
+      organization_id: {
+        label: "組織",
+        help: "シード行を投入した組織。組織を削除すると、その行も削除されます。"
+      },
+      created_at: {
+        label: "投入日時",
+        help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
       }
     }
   },

@@ -15,7 +15,7 @@ import {
   type OwnRowDeleteRoutesDeps,
 } from '@objectstack/core';
 import type { ErrorCode } from '@objectstack/spec/api';
-import type { IHttpRequest, IHttpResponse, IHttpServer } from '@objectstack/spec/contracts';
+import type { IHttpRequest, IHttpResponse, IHttpServer, ISecurityService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@objectstack/types';
 
@@ -186,10 +186,8 @@ export interface CommentDoorsRoutesDeps {
   getSecurity?(): CommentPostingGate | undefined;
 }
 
-/** The slice of the security service the posting gate asks (plugin-security's `canWriteObject`). */
-export interface CommentPostingGate {
-  canWriteObject?(object: string, operation: 'insert' | 'update', context?: unknown, data?: unknown): Promise<boolean>;
-}
+/** The slice of the security service the posting gate asks; with the member absent, step 6 admits. */
+export type CommentPostingGate = Pick<ISecurityService, 'canWriteObject'>;
 
 /**
  * Mount both comment doors and the comment threads read on `http`. Nothing on

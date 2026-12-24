@@ -142,17 +142,18 @@ import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave, type DetailPublishOutcome } from './detailSaveAtOnce.js';
-import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
+import { watchingAdvisories, withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
-import { publishCreated } from '../studio-design/studioSaveBar.js';
+import { publishCreated, STUDIO_SAVE_TOAST_ID } from '../studio-design/studioSaveBar.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
 import {
   BUNDLE_MEMBER_PARAM,
+  bundleMemberOf,
   getMetadataResource,
   resolveResourceConfig,
   listAnchorsFor,
@@ -185,10 +186,13 @@ import {
   type ServerDiagnostics,
 } from './draftVerdict.js';
 import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerprint } from './issuePath.js';
+import { validationSummary } from './validationSummary.js';
 import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
 import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
+import { createDraftHoldsEdit } from './createDraftEdits.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
+import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { environmentScopeSuffix, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { PositionHoldersSection } from './PositionHoldersSection.js';
 import { PositionPermissionSetsSection } from './PositionPermissionSetsSection.js';
@@ -201,6 +205,7 @@ import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { studioCreateLandsInApp } from '../studio-design/studioAppEdit.js';
 import { createTakenSentence, findTakenIdentifier } from '../studio-design/StudioPillarKit.js';
 import { declarationOnlyAuthoredObject } from './sharing-rule-catalog.js';
+import { useDiscardQuestion } from '../../chrome/DiscardQuestion.js';
 import { useRegisterUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { useNavigationWrites } from '../../hooks/useNavigationSync.js';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
@@ -811,6 +816,10 @@ function MetadataResourceEditPageImpl({
   const [draft, setDraft] = React.useState<Record<string, unknown>>(() =>
     createMode ? { ...(config.createDefaults ?? {}), [identityField]: '' } : {},
   );
+  // objectstack#42846 — the create draft as nobody has touched it: the state
+  // above, plus the seed's defaults when they are folded in. What the draft
+  // holds beyond it is the author's (`createDraftHoldsEdit`).
+  const [untouchedCreateDraft, setUntouchedCreateDraft] = React.useState(draft);
   const { state: refsState, load: loadReferences } = useReferencesScan(client, type, name);
   const [loading, setLoading] = React.useState(!createMode);
   const [saving, setSaving] = React.useState(false);
@@ -822,12 +831,22 @@ function MetadataResourceEditPageImpl({
   // making a transport failure look like a structurally broken item. Set
   // in the load catch block, reset at the start of each load.
   const [loadFailed, setLoadFailed] = React.useState(false);
+  // objectstack#44285 — the client whose LOAD of this item got no answer, `null`
+  // otherwise. ⛔ Set by the load effect alone: `loadFailed` also stands for a
+  // refused draft and for the re-read after a save or a publish, and neither is
+  // a load to run again on the metadata-refresh pulse (see `outsidePulse`).
+  const [unloadedBy, setUnloadedBy] = React.useState<typeof client | null>(null);
+  // The item the edit buffer below is for.
+  const bufferOfRef = React.useRef<string | null>(null);
   // objectstack#29148 — the pending draft's read was REFUSED (`403`), which is
   // not "no draft": a draft nobody here may read still exists. No buffer is
   // installed over it (the published body is not offered to edit), every write
   // this page offers is withheld, and the page shows why instead of the editor.
   const [draftRefused, setDraftRefused] = React.useState<StudioRefusal | null>(null);
   const [issues, setIssues] = React.useState<SchemaFormIssue[]>([]);
+  // objectstack#43585 — the last summary that names its problems, a line each:
+  // while it is the error on screen it is shown whole, never folded.
+  const [namedSummary, setNamedSummary] = React.useState<string | null>(null);
   // In create mode, hold back validation noise until the author has actually
   // edited a field. A blank new-item form firing 3 red "required" errors before
   // the user types anything reads as broken, not helpful (the save path still
@@ -907,14 +926,16 @@ function MetadataResourceEditPageImpl({
     if (!createMode || draftSeededRef.current || config.createBuildBody || !specCreateSeedForDraft) return;
     draftSeededRef.current = true;
     const defaults = seedStructuralDefaults(specCreateSeedForDraft, config.createSeedPlaceholders);
-    setDraft((prev) => {
+    const withDefaults = (prev: Record<string, unknown>) => {
       const missing = Object.keys(defaults).filter((key) => !(key in prev));
       if (missing.length === 0) return prev;
       const next = { ...prev };
       // A copy: the designer must never hold (and patch) the registry entry's own arrays.
       for (const key of missing) next[key] = structuredClone(defaults[key]);
       return next;
-    });
+    };
+    setDraft(withDefaults);
+    setUntouchedCreateDraft(withDefaults);
   }, [createMode, config.createBuildBody, config.createSeedPlaceholders, specCreateSeedForDraft]);
   const [destructiveIssues, setDestructiveIssues] = React.useState<
     null | Array<{ kind?: string; path?: string; message?: string }>
@@ -1658,7 +1679,23 @@ function MetadataResourceEditPageImpl({
     setLoading(true);
     setError(null);
     setLoadFailed(false);
+    setUnloadedBy(null);
     setDraftRefused(null);
+    // objectstack#44285 — another item's content leaves the page before this
+    // one is read, as on a fresh page: if the read fails, what the page holds is
+    // no edit of this item. A re-read of the same item keeps what is on screen.
+    const bufferOf = JSON.stringify([type, name, bundleMember ?? null]);
+    if (bufferOfRef.current !== bufferOf) {
+      bufferOfRef.current = bufferOf;
+      setDraft({});
+      draftSnapshotRef.current = null;
+      setLayered(null);
+      setIssues([]);
+      setHasDraft(false);
+      setDraftChanges(null);
+      setDraftDiagnostics(undefined);
+      setOutsideDraftBehind(false);
+    }
     (async () => {
       try {
         const scope = {
@@ -1711,6 +1748,7 @@ function MetadataResourceEditPageImpl({
             }),
           });
           setLoadFailed(true);
+          setUnloadedBy(client);
           setLoading(false);
           return;
         }
@@ -1792,6 +1830,7 @@ function MetadataResourceEditPageImpl({
           // issues the empty-default form would otherwise produce, and make
           // the top error banner explicit about what actually went wrong.
           setLoadFailed(true);
+          setUnloadedBy(client);
           setError(
             tFormat('engine.edit.loadFailed', locale, {
               type,
@@ -1894,6 +1933,11 @@ function MetadataResourceEditPageImpl({
   // navigations since most users live in the form 99% of the time.
   const [inspectorTab, setInspectorTab] =
     React.useState<'properties' | 'source'>('properties');
+
+  // Below the phone breakpoint the preview stacks above the inspector. Only the
+  // group's orientation follows the width, never the tree: crossing the
+  // breakpoint must not remount the form.
+  const phone = usePhoneViewport();
 
   // Designer-style split-panel state. The inspector (right form panel)
   // can collapse to give the preview the full canvas. The collapsed
@@ -2417,8 +2461,18 @@ function MetadataResourceEditPageImpl({
       // refuses only a draft, so over a published item the publish would
       // replace it live. The same name in another package is allowed
       // (ADR-0150 D2/D9).
+      // objectstack#43566 — a create's address names no member: the one it
+      // writes is its body's own, and every step below names it, so the publish,
+      // its take-back, the re-read and the landing all address the draft saved.
+      const memberField = config.bundleMemberField;
+      const savedMember = createMode ? bundleMemberOf(itemToSave as Record<string, unknown>, memberField) : bundleMember;
+      const savedMemberScope = savedMember ? { member: savedMember } : {};
+      const takenScope = {
+        ...(activePackage ? { packageId: activePackage } : {}),
+        ...(memberField ? { bundle: { memberField, ...savedMemberScope } } : {}),
+      };
       if (createMode) {
-        const taken = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {});
+        const taken = await findTakenIdentifier(client, type, savedName, locale, takenScope);
         if (taken) {
           setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), taken, locale));
           setSaving(false);
@@ -2476,7 +2530,7 @@ function MetadataResourceEditPageImpl({
               type,
               name: savedName,
               ...(activePackage ? { packageId: activePackage } : {}),
-              ...memberScope,
+              ...savedMemberScope,
               ...(draftVersion ? { draftVersion } : {}),
             },
             hadDraft,
@@ -2494,9 +2548,11 @@ function MetadataResourceEditPageImpl({
       // objectstack#42980 — the draft write's advisories wait for the publish's
       // answer: told once the item is live, dropped when the publish is refused.
       // A create written live has no publish to wait for, so its toast is not held.
-      const written = createsLive
-        ? await writeItem()
-        : await withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published');
+      const { result: written, announced } = await watchingAdvisories({ type, name: savedName }, () =>
+        createsLive
+          ? writeItem()
+          : withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published'),
+      );
       if (written === 'reloaded') return;
       const wroteDraft = written !== 'live';
       if (written !== 'live') {
@@ -2517,7 +2573,7 @@ function MetadataResourceEditPageImpl({
           // draft. Said in the translated taken-name sentence, naming the
           // holder's label as the check reads it, as the draft write's refusal is.
           if (createMode && isDraftVersionConflict(live.error)) {
-            const held = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {}).catch(() => null);
+            const held = await findTakenIdentifier(client, type, savedName, locale, takenScope).catch(() => null);
             setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), held ?? { name: savedName, label: '' }, locale));
             return;
           }
@@ -2537,10 +2593,23 @@ function MetadataResourceEditPageImpl({
           return;
         }
       }
+      // objectstack#42846 — the item is live: said once, in the words the object
+      // designer's Save says it in, before the re-reads below, whose failure is
+      // no refusal of this save. A save that landed with findings has said it:
+      // their toast opens with "Published".
+      if (!announced) {
+        const { label: savedLabel } = itemToSave as Record<string, unknown>;
+        toast.success(
+          tFormat('engine.studio.save.done', locale, {
+            items: typeof savedLabel === 'string' && savedLabel.trim() ? savedLabel.trim() : savedName,
+          }),
+          { id: STUDIO_SAVE_TOAST_ID },
+        );
+      }
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
       // package's own row, not another's.
-      const refreshScope = { ...(ownerPackageId ? { packageId: ownerPackageId } : {}), ...memberScope };
+      const refreshScope = { ...(ownerPackageId ? { packageId: ownerPackageId } : {}), ...savedMemberScope };
       // objectui#11799 — a create's page navigates to the item, whose load
       // reads it afresh, so `/layers` is not asked here.
       // objectstack#29793, objectstack#30786 — …except for a type whose buffer
@@ -2549,7 +2618,7 @@ function MetadataResourceEditPageImpl({
       const [lay, draftRead] = await Promise.all([
         layerless ? layered : client.layered<any>(type, savedName, refreshScope),
         // objectui#11773 — read at the address the next save writes, so its answer pins that save.
-        readDraftForSave<any>(client, type, savedName, activePackage, bundleMember),
+        readDraftForSave<any>(client, type, savedName, activePackage, savedMember),
       ]);
       if (!layerless) setLayered(lay);
       if (wroteDraft && firstPublish && !activePackage) {
@@ -2639,6 +2708,7 @@ function MetadataResourceEditPageImpl({
         // saved draft doesn't exist — so it reloads a blank form.
         const landing = new URLSearchParams(searchParams);
         if (activePackage) landing.set('package', activePackage);
+        if (savedMember) landing.set(BUNDLE_MEMBER_PARAM, savedMember);
         const qs = landing.toString();
         navigate(`../${encodeURIComponent(savedName)}${qs ? `?${qs}` : ''}`, {
           relative: 'path',
@@ -2747,7 +2817,14 @@ function MetadataResourceEditPageImpl({
         } else if (mapped.length === 1) {
           setError(`${labelForIssuePath(mapped[0].path)}: ${mapped[0].message}`);
         } else {
-          setError(tFormat('engine.validation.failed', locale, { count: mapped.length }));
+          const summary = validationSummary({
+            issues: mapped,
+            drawn: inlineIssueFieldsRef.current,
+            labelFor: labelForIssuePath,
+            locale,
+          });
+          if (summary.undrawn) setNamedSummary(summary.text);
+          setError(summary.text);
         }
       } else {
         // A host that refused the agent's save for its plan names the reason
@@ -2771,6 +2848,9 @@ function MetadataResourceEditPageImpl({
     actionLabel: string;
     item: string;
   } | null>(null);
+
+  // objectstack#43645 — Cancel asks first over an unsaved edit.
+  const discardQuestion = useDiscardQuestion();
 
   /** The item's own label from its loaded body, trimmed; empty when it carries none. */
   function ownItemLabel(): string {
@@ -3106,7 +3186,7 @@ function MetadataResourceEditPageImpl({
   // Used to surface an "unsaved" indicator next to the Save button.
   // Must be declared BEFORE any early returns to preserve hook order.
   const isDirty = React.useMemo(() => {
-    if (createMode) return Object.keys(draft).length > 0;
+    if (createMode) return createDraftHoldsEdit(draft, untouchedCreateDraft);
     const snap = draftSnapshotRef.current;
     if (!snap) return false;
     try {
@@ -3114,7 +3194,7 @@ function MetadataResourceEditPageImpl({
     } catch {
       return false;
     }
-  }, [draft, createMode]);
+  }, [draft, createMode, untouchedCreateDraft]);
 
   // objectstack#38833 — the item's draft state follows a change made outside
   // this tab. `hasDraft` (the header's "Unpublished draft" chip, the
@@ -3137,6 +3217,11 @@ function MetadataResourceEditPageImpl({
   //    `hasDraft`: the load clears it).
   // A pulse that arrives while the page loads, saves, publishes or discards is
   // checked after that settles; an unchanged answer changes nothing.
+  // objectstack#44285 — a page whose load got no answer runs that load again on
+  // the pulse instead: there is no loaded draft state to compare. Unsaved edits
+  // (a re-read of the same item failed under them) hold it the same way. A
+  // client that was never answered is replaced on the same pulse
+  // (`useMetadataClient`), and that alone starts the load.
   const [outsidePulse, setOutsidePulse] = React.useState(0);
   const [outsidePulseChecked, setOutsidePulseChecked] = React.useState(0);
   React.useEffect(() => subscribeMetadataRefresh(() => setOutsidePulse((n) => n + 1)), []);
@@ -3147,6 +3232,13 @@ function MetadataResourceEditPageImpl({
     if ((outsidePulse === outsidePulseChecked && !outsideRelease) || outsideCheckHeld || !name) return;
     let cancelled = false;
     const pulse = outsidePulse;
+    if (unloadedBy) {
+      if (unloadedBy !== client) return;
+      setOutsidePulseChecked(pulse);
+      setOutsideDraftBehind(isDirty);
+      if (!isDirty) setReloadKey((k) => k + 1);
+      return;
+    }
     void (async () => {
       const read = await readDraftForSave(client, type, name, readActivePackageBinding(), bundleMember);
       if (cancelled) return;
@@ -3179,7 +3271,7 @@ function MetadataResourceEditPageImpl({
     return () => {
       cancelled = true;
     };
-  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty]);
+  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty, unloadedBy]);
 
   // The write gates — hoisted above the early `loading` return so the
   // keyboard / blocker effects below can read them. The item
@@ -3583,7 +3675,7 @@ function MetadataResourceEditPageImpl({
           - Truly read-only types (no allowEnvironmentOverlay): no buttons. */}
       {canWrite && !createMode && !editing && !PreviewComponent && !designerType && (
         <Button size="sm" onClick={() => setEditing(true)} className="h-7">
-          <Pencil className="h-3.5 w-3.5 mr-1" />
+          <Pencil className="h-3.5 w-3.5 me-1" />
           {t('engine.edit.edit', locale)}
         </Button>
       )}
@@ -3604,7 +3696,11 @@ function MetadataResourceEditPageImpl({
         <Button
           variant="ghost"
           size="sm"
-          onClick={doCancelEdit}
+          onClick={() =>
+            isDirty
+              ? discardQuestion.ask({ lost: [t('engine.studio.save.cancelLoses', locale)], onDiscard: doCancelEdit })
+              : doCancelEdit()
+          }
           disabled={saving}
           className="h-7 w-7 p-0"
           title={t('engine.cancel', locale)}
@@ -3768,7 +3864,7 @@ function MetadataResourceEditPageImpl({
               // unbroken token (a Zod enum list `"text"|"textarea"|…`), which ran
               // past the viewport at 1440 px; the whole text stays on screen.
               <div data-testid="resource-edit-error" className="text-sm text-destructive border border-destructive/30 rounded p-3 bg-destructive/5 min-w-0 [overflow-wrap:anywhere]">
-                <RefusalMessage text={error} />
+                <RefusalMessage text={error} marked={error === namedSummary} />
               </div>
             )}
             {isLocked && (
@@ -4013,7 +4109,7 @@ function MetadataResourceEditPageImpl({
                   ))}
                 </span>
                 <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-                  <Pencil className="h-3.5 w-3.5 mr-1" />
+                  <Pencil className="h-3.5 w-3.5 me-1" />
                   {t('engine.edit.edit', locale)}
                 </Button>
               </div>
@@ -4158,11 +4254,14 @@ function MetadataResourceEditPageImpl({
                 className={
                   isFullscreen
                     ? 'fixed inset-0 z-50 bg-background flex flex-col p-3'
-                    : 'relative flex-1 min-h-0 flex'
+                    : phone
+                      ? // Stacked, two parts share the height: the page scrolls rather than starve them.
+                        'relative flex-1 min-h-144 flex'
+                      : 'relative flex-1 min-h-0 flex'
                 }
               >
                 <ResizablePanelGroup
-                  orientation="horizontal"
+                  orientation={phone ? 'vertical' : 'horizontal'}
                   className="flex-1 min-h-0 rounded-md border bg-background overflow-hidden"
                   id={`metadata-edit-${type}`}
                 >
@@ -4309,7 +4408,9 @@ function MetadataResourceEditPageImpl({
                     className={
                       inspectorCollapsed
                         ? 'hidden'
-                        : 'w-1.5 bg-border/40 hover:bg-primary/40 active:bg-primary/60 transition-colors'
+                        : 'w-1.5 bg-border/40 hover:bg-primary/40 active:bg-primary/60 transition-colors' +
+                          // Stacked: as thick as the side-by-side one, its grip above the inspector's sticky header.
+                          (phone ? ' aria-[orientation=horizontal]:h-1.5 z-20' : '')
                     }
                   />
                   <ResizablePanel
@@ -4389,7 +4490,7 @@ function MetadataResourceEditPageImpl({
                         </div>
                         {isDirty && (
                           <Badge variant="outline" className="text-[10px] border-amber-400/60 text-amber-600 dark:text-amber-300">
-                            <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+                            <span className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
                             {t('engine.edit.unsaved', locale)}
                           </Badge>
                         )}
@@ -4604,6 +4705,7 @@ function MetadataResourceEditPageImpl({
           destructive-change confirmation above: two different 409s. */}
       {draftConflictDialog}
       {packageAskDialog}
+      {discardQuestion.dialog}
       {/* objectui#13333 — reset / delete / discard-draft / discard the AI's draft, asked in-app. */}
       <AlertDialog
         open={pendingConfirm !== null}

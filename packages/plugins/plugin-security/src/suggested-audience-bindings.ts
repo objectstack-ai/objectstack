@@ -177,7 +177,7 @@ export function refuseAcceptedDefaultsWithoutWall(
     `[security] the SecurityPlugin option \`${ACCEPTED_DEFAULTS_OPTION}\` is declared, and this deployment runs the ` +
       `'${posture}' tenancy posture, which does not read it: without an organization wall the deployment-level ` +
       'acceptance is the audience-binding suggestion record, owned by the Default Organization (ADR-0131 D5), ' +
-      `decided in Setup. Remedy: remove \`${ACCEPTED_DEFAULTS_OPTION}\`, or run a walled posture (group / isolated).`,
+      `decided in Setup. Remedy: remove \`${ACCEPTED_DEFAULTS_OPTION}\`, or run the walled posture (OS_TENANCY_POSTURE=isolated).`,
   );
 }
 

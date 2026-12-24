@@ -32,7 +32,7 @@ import {
 // (`packages-capability-gate.test.ts`, beside this file), so it names
 // `OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES` — same value it read before,
 // no re-ruling of the package cohort as a side effect of #7020.
-import { OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES, isCodeArtifactBody } from '@objectstack/metadata-core';
+import { OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES, isCodeArtifactBody, itemDiscriminator } from '@objectstack/metadata-core';
 // [#28411, ADR-0146 D8 item 4] The per-package customization read's three
 // sources, each read from its owner: the pair's id and a pair's base
 // (`@objectstack/spec/kernel`, the one spelling of the suffix), and the
@@ -163,6 +163,10 @@ import { repeatedQueryParamMessage, unknownQueryParamRefusalMessage } from '@obj
 // [ADR-0161 K4, guard one] The `/meta` type-level write admission, asked by the
 // package verbs that reach a `knowledge_source` (`refuseKnowledgeSourcePackageWrite`).
 import { metaTypeWriteRefusal } from '@objectstack/rest';
+// The body of every package answer, and what a served package keeps when it is
+// saved over the same version (`packages/rest/src/package-answer.ts`).
+import { createPackageAnswer, manifestKeepingWithheld } from '@objectstack/rest';
+import { metaItemReadGateSources, type MetaDomainProtocol } from './meta.js';
 // [commit 0862063ba] The repo's ONE coercion for a query parameter its schema declares
 // `z.boolean()`, from the module whose header is the authority on the rule
 // (`packages/runtime/src/query-param.ts`). Imported, never restated: the list
@@ -179,6 +183,9 @@ import { asPackageStateStore, PACKAGE_STATE_STORE_SERVICE, PACKAGE_STATE_UNINSTA
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { refuseMultiReplicaPackageChange } from '../multi-replica-package-refusal.js';
 import { answerPackageSummaries } from './package-summary-read.js';
+import {
+    declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections, readDeclaredManifestKeys,
+} from '../package-export-content.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 // [#19328] The install door's DECLARED body contract, asked whole at
@@ -413,7 +420,8 @@ const INSTALLED_PACKAGE_RESPONSE_FIELDS = [
     'previousVersion',
     'statusChangedAt',
     'errorMessage',
-    'settings',
+    // `settings` is declared and not answered: an open record, where no schema
+    // says which value is a credential (`package-manifest-redaction.ts`).
     'upgradeHistory',
     'registeredNamespaces',
 ] as const;
@@ -444,6 +452,26 @@ function toPackageResponse(pkg: unknown): unknown {
         if (src[field] !== undefined) out[field] = src[field];
     }
     return out;
+}
+
+/**
+ * This request's package answer: the one function (`createPackageAnswer`,
+ * `@objectstack/rest`) every door of this domain that answers a package or its
+ * export hands the body to, and the `/meta/package` reads run too. ⛔ No door
+ * here puts a registry record or an assembled manifest on the wire without it;
+ * `package-answer-doors.test.ts` lists the doors.
+ */
+async function packageAnswerFor(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+): Promise<ReturnType<typeof createPackageAnswer>> {
+    const protocol = await resolveProtocol(deps, context).catch(() => undefined);
+    return createPackageAnswer(metaItemReadGateSources(deps, context, protocol as MetaDomainProtocol | undefined));
+}
+
+/** One installed-package record as this caller is answered it: {@link toPackageResponse}, then {@link packageAnswerFor}. */
+async function servedPackage(deps: DomainHandlerDeps, context: HttpProtocolContext, pkg: unknown): Promise<any> {
+    return (await packageAnswerFor(deps, context))(toPackageResponse(pkg));
 }
 
 function requireManageMetadata(deps: DomainHandlerDeps, context: HttpProtocolContext): HttpDispatcherResult | null {
@@ -2660,9 +2688,11 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [#28318] `disableable` (see `withDisableableVerdict`) is stamped
             // the same way, after the projection, for the same reason, and
             // [#40333] `uninstallable` likewise (`withServedVerdicts`).
-            const rows = packages.map(
-                (p: any) => withServedVerdicts(qlService, toPackageResponse(p) as any),
-            );
+            const answer = await packageAnswerFor(deps, _context);
+            const rows: any[] = [];
+            for (const p of packages) {
+                rows.push(withServedVerdicts(qlService, await answer(toPackageResponse(p) as any)));
+            }
             // [#16781] `hasMore` is REQUIRED by
             // `ListInstalledPackagesResponseSchema` and this door did not send
             // it, so the payload it served could not parse through its own
@@ -2996,7 +3026,16 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // close refuses. (A nested shape the declaration leaves in strip
             // mode is stored as sent — unchanged by this gate, and not a class
             // this door answers for.)
-            const settings = request?.settings;
+            //
+            // What a package answer withheld is kept when the answer comes
+            // back over the SAME version: the stored value stands wherever the
+            // caller sent the place as it was served to them.
+            const replaced = registry.getPackage(pkgId) as { manifest?: any; settings?: any } | undefined;
+            const manifestToStore = replaced?.manifest
+                ? await manifestKeepingWithheld(manifest, replaced.manifest, await packageAnswerFor(deps, _context))
+                : manifest;
+            const settings = request?.settings
+                ?? (replaced?.manifest?.version === manifest.version ? replaced?.settings : undefined);
             // [#30379 delta review, must-fix 3] Whether this install OVERWRITES a
             // row that is enabled right now, read before either limb writes. Only
             // then can `enableOnInstall: false` withhold a field a rule is served
@@ -3013,7 +3052,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     // only for that manifest, so every other install's call is
                     // what it always was.
                     const out = await protocolSvc.installPackage({
-                        manifest,
+                        manifest: manifestToStore,
                         settings,
                         ...(isOrganizationCustomizationManifest(manifest) ? { admitOrganizationCustomization: true } : {}),
                     });
@@ -3028,17 +3067,17 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     // the composed door refuses. The default warn hook matches
                     // the primitive's, so no-range and unparsed ranges warn the
                     // same way on both arms.
-                    assertProtocolCompat(manifest);
+                    assertProtocolCompat(manifestToStore);
                     // ADR-0141 D2 — and the SAME pre-install dependency check,
                     // through the one predicate, before the registry write:
                     // this arm is an install act exactly as the primitive is.
                     assertDeclaredDependencies({
-                        delivered: [manifest],
+                        delivered: [manifestToStore],
                         getInstalled: (id) => registry.getPackage(id) as InstalledDependencyRecord | undefined,
                     });
                     // [#23972] The same origin the protocol primitive stamps:
                     // a package installed through this door is authored.
-                    pkg = registry.installPackage(manifest, 'authored', settings);
+                    pkg = registry.installPackage(manifestToStore, 'authored', settings);
                 }
             } catch (err) {
                 // [#21727] The protocol refusal's typed carrier, recognised
@@ -3244,7 +3283,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     ),
                 };
             }
-            const res = deps.success(pkg);
+            const res = deps.success(await servedPackage(deps, _context, pkg));
             res.status = 201;
             return { handled: true, response: res };
         }
@@ -3317,7 +3356,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // An enable of a package already enabled changes nothing served,
             // so it announces nothing.
             if (wasDisabled) await announcePackageReload(deps, _context, id, 'enabled');
-            return { handled: true, response: deps.success(pkg) };
+            return { handled: true, response: deps.success(await servedPackage(deps, _context, pkg)) };
         }
 
         // PATCH /packages/:id/disable
@@ -3405,7 +3444,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // announces an uninstall. A disable of a package already disabled
             // changes nothing served, so it announces nothing.
             if (wasEnabled) await announcePackageReload(deps, _context, id, 'disabled');
-            return { handled: true, response: deps.success(pkg) };
+            return { handled: true, response: deps.success(await servedPackage(deps, _context, pkg)) };
         }
 
         // POST /packages/:id/publish → publish package metadata
@@ -4563,7 +4602,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [#28318] `disableable` likewise, beside `writable`.
             return {
                 handled: true,
-                response: deps.success(withServedVerdicts(qlService, toPackageResponse(pkg) as any)),
+                response: deps.success(withServedVerdicts(qlService, await servedPackage(deps, _context, pkg))),
             };
         }
 
@@ -4674,7 +4713,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             if (protocol && typeof protocol.updatePackage === 'function') {
                 try {
                     const updated = await protocol.updatePackage({ packageId: id, patch });
-                    return { handled: true, response: deps.success((updated as any)?.package ?? updated) };
+                    return { handled: true, response: deps.success(await servedPackage(deps, _context, (updated as any)?.package ?? updated)) };
                 } catch (e: any) {
                     return { handled: true, response: deps.errorFromThrown(e, 500) };
                 }
@@ -4682,7 +4721,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // Fallback: no protocol service — in-memory registry only.
             const pkg = registry.updatePackageManifest(id, patch);
             if (!pkg) return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
-            return { handled: true, response: deps.success(pkg) };
+            return { handled: true, response: deps.success(await servedPackage(deps, _context, pkg)) };
         }
 
         // DELETE /packages/:id → delete the package. Unregisters it from the
@@ -4993,11 +5032,12 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
  * where each category key is the PLURAL manifest name and its value is
  * an array of clean metadata bodies (provenance decorations stripped).
  *
- * Only the metadata categories that `registerApp` can actually consume
- * are exported. `datasources` and `emailTemplates` are intentionally
- * excluded (not registered by the import path). `tools` / `skills` ARE
- * round-tripped: they are registered by `registerApp` on import and
- * surfaced by `getMetaItems('tool' | 'skill')` on export.
+ * [#43792] Every metadata type a package may hold is exported or named in
+ * the answer's `leftOut` with a reason; the decision per type is
+ * `packageExportRouteOf` (`../package-export-content.ts`), which also holds the
+ * seeds (`data`) and translations (`translations`). [#43950] Every manifest key
+ * that is no collection of items is carried or named the same way
+ * (`packageExportKeyRouteOf`, the same module).
  *
  * @returns the manifest object, or `null` if the package id is unknown
  *          AND has no overlay-authored metadata.
@@ -5278,9 +5318,16 @@ function declaresOverrideOf(item: unknown, packageId: string): boolean {
  * the package's own (`_packageId`) and declares no override itself.
  */
 function ownDocumentsOf(items: any[], type: string, packageId: string, registry: any): any[] {
-    const own = new Set(items
-        .filter((it) => !declaresOverrideOf(it, packageId))
-        .map((it) => (it as { name?: unknown } | null)?.name));
+    // [#43792] One document per name, or per member of it for a type whose
+    // identity is a pair (an `email_template` is one per `(name, locale)`): an
+    // override of one language never drops the package's own text in it because
+    // the package holds the name in another.
+    const slotOf = (it: unknown) => {
+        const name = (it as { name?: unknown } | null)?.name;
+        const member = itemDiscriminator(type, it);
+        return member === undefined ? name : `${String(name)}\u0000${member}`;
+    };
+    const own = new Set(items.filter((it) => !declaresOverrideOf(it, packageId)).map(slotOf));
     const out: any[] = [];
     for (const it of items) {
         if (!declaresOverrideOf(it, packageId)) {
@@ -5288,16 +5335,19 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
             continue;
         }
         const name = (it as { name?: unknown } | null)?.name;
-        if (typeof name !== 'string' || own.has(name)) continue;
+        if (typeof name !== 'string' || own.has(slotOf(it))) continue;
         let artifact: unknown;
         try {
-            artifact = registry?.getArtifactItem?.(type, name, packageId);
+            const member = itemDiscriminator(type, it);
+            artifact = member === undefined
+                ? registry?.getArtifactItem?.(type, name, packageId)
+                : registry?.getArtifactItem?.(type, name, packageId, member);
         } catch {
             artifact = undefined;
         }
         if ((artifact as { _packageId?: unknown } | null | undefined)?._packageId !== packageId) continue;
         if (declaresOverrideOf(artifact, packageId)) continue;
-        own.add(name);
+        own.add(slotOf(it));
         out.push(artifact);
     }
     return out;
@@ -5418,11 +5468,6 @@ context: HttpProtocolContext,
         return out;
     };
 
-    // Categories the local-install register path understands. Excludes
-    // datasources / emailTemplates (not consumed by registerApp).
-    const exportPluralKeys = Object.keys(PLURAL_TO_SINGULAR).filter(
-        (k) => k !== 'datasources' && k !== 'emailTemplates',
-    );
     // [#28574, ADR-0146 D2 / D10] A package's `object_extension` items travel
     // as its `objectExtensions`, the collection the install door registers as
     // `'extend'` contributors (`ObjectQL.registerApp`). `PLURAL_TO_SINGULAR`
@@ -5442,8 +5487,12 @@ context: HttpProtocolContext,
     const manifest: Record<string, any> = {};
     let total = 0;
     const perPackageLayer = typeof protocol.getMetaItemsPerPackage === 'function';
-    for (const plural of [...exportPluralKeys, EXTENSIONS_KEY, PICKLIST_EXTENSIONS_KEY]) {
-        const singular = singularOf(plural);
+    const pkg = (() => {
+        try { return registry?.getPackage?.(packageId); } catch { return undefined; }
+    })();
+    // The package's own items of one type, or `undefined` for a type this
+    // runtime does not serve: the one per-type read of the export.
+    const readOwnItems = async (singular: string): Promise<any[] | undefined> => {
         let items: any[] = [];
         try {
             // getMetaItems applies the packageId filter at the
@@ -5457,14 +5506,14 @@ context: HttpProtocolContext,
             // overriding item with its `overrides` block.
             const res = typeof protocol.getMetaItemsPerPackage === 'function'
                 ? await protocol.getMetaItemsPerPackage({ type: singular, packageId })
-                : await protocol.getMetaItems({ type: singular, packageId });
+                : await protocol.getMetaItems!({ type: singular, packageId });
             items = Array.isArray(res?.items) ? res.items : [];
         } catch (e) {
             // [#29760] Only a type this runtime does not serve is skipped. A
             // failed read of a type it serves refuses the export, naming the
             // package and the type: an export without that collection reads
             // complete and is not (see {@link packageExportTypeReadRefusal}).
-            if (!(await runtimeServesMetadataType(protocol, singular))) continue;
+            if (!(await runtimeServesMetadataType(protocol, singular))) return undefined;
             throw packageExportTypeReadRefusal(packageId, singular, e);
         }
         // [#29563, ADR-0146 D8 item 3] …and, from that layer, never an item
@@ -5493,7 +5542,11 @@ context: HttpProtocolContext,
         // (`getArtifactItem` with the package's id: the composite slot
         // `registerApp` filled, which the bare-slot copy never reaches), the
         // same body the layer serves for the name while no override is live.
-        if (perPackageLayer) items = ownDocumentsOf(items, singular, packageId, registry);
+        return perPackageLayer ? ownDocumentsOf(items, singular, packageId, registry) : items;
+    };
+    for (const plural of [...PACKAGE_EXPORT_PLAIN_KEYS, EXTENSIONS_KEY, PICKLIST_EXTENSIONS_KEY]) {
+        let items = await readOwnItems(singularOf(plural));
+        if (items === undefined) continue;
         // [#29872, ADR-0146 D8 item 3] …and a package's `objectExtensions` are
         // every extension it contributes, however it was installed. The layer
         // lists only the `object_extension` items (the stored rows the `/meta`
@@ -5504,6 +5557,9 @@ context: HttpProtocolContext,
         // same target is the one exported: it is the stored body the registry's
         // contribution was registered from.
         if (plural === EXTENSIONS_KEY) items = [...items, ...registeredExtensionsOf(items, packageId, registry)];
+        // [#43792] …and so are its `picklistExtensions`, which an install
+        // merges into the lists they extend without filing an item.
+        if (plural === PICKLIST_EXTENSIONS_KEY) items = [...items, ...declaredPicklistExtensionsOf(items, pkg?.manifest)];
         if (items.length === 0) continue;
         // [#5320] `views` is partitioned rather than dumped: the registry's
         // ADR-0017 dual-read returns the container AND its expanded per-view
@@ -5537,9 +5593,15 @@ context: HttpProtocolContext,
         total += items.length;
     }
 
-    const pkg = (() => {
-        try { return registry?.getPackage?.(packageId); } catch { return undefined; }
-    })();
+    // [#43792] The seeds and translations, in the shapes the install door
+    // reads, and the list of what this export leaves out (`leftOut`, written
+    // beside `withheldMaps` below).
+    const { data, translations, leftOut } = await readContentBesideCollections({
+        packageId, manifest: pkg?.manifest, caller: context?.executionContext, clean, readOwnItems,
+    });
+    if (data.length > 0) manifest.data = data;
+    if (translations.length > 0) manifest.translations = translations;
+    total += data.length + translations.length + leftOut.length;
 
     if (total === 0 && !pkg) return null;
 
@@ -5560,12 +5622,21 @@ context: HttpProtocolContext,
     if (namespace !== undefined && namespace !== null) manifest.namespace = namespace;
     const dependencies = pkg?.manifest?.dependencies;
     if (dependencies !== undefined && dependencies !== null) manifest.dependencies = { ...dependencies };
+    // [#43950] Every other manifest key an install reads (the menu entries the
+    // package adds to other apps, its type, install modes, engine ranges,
+    // languages, …), copied as the row declares it; the rest join `leftOut`.
+    const declared = readDeclaredManifestKeys(packageId, pkg?.manifest, clean);
+    Object.assign(manifest, declared.carried);
+    leftOut.push(...declared.leftOut);
     // [#28640 ruling ③A] Every connector map the served read withheld whole,
     // named so an import can tell an incomplete map from one never written.
     // Omitted, not emptied, when nothing was withheld.
     const withheldMaps = await withheldConnectorMaps(protocol, packageId, manifest.connectors);
     if (withheldMaps.length > 0) manifest.withheldMaps = withheldMaps;
-    return manifest;
+    // [#43792] Omitted, not emptied, when nothing was left out.
+    if (leftOut.length > 0) manifest.leftOut = leftOut;
+    // What this caller may read of it, item by item, as every package answer.
+    return (await packageAnswerFor(deps, context))(manifest, 'export');
 }
 
 /** One entry of {@link PackageExportManifestSchema}'s `withheldMaps`. */

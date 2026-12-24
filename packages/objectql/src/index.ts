@@ -349,6 +349,9 @@ export {
   SyncProvenanceWriteRefusedError,
   SYNC_PROVENANCE_WRITE_REFUSED_CODE,
 } from './sync-provenance-write.js';
+// [ADR-0153 D4] What a delete of a long set of rows would be refused for, asked
+// before its first statement (the synced-row purge, `@objectstack/service-automation`).
+export { findRestrictingReferences, type RestrictingReference } from './restricting-references.js';
 // [#32768] What `ObjectQL#judgeFieldWriteLock` answers for a field its
 // `readonlyWhen` locks now: the drop reason and the strict refusal's phrase.
 export type { FieldWriteLock } from './engine-field-write-lock.js';
@@ -431,9 +434,18 @@ export {
 // The platform's own system api over a hook's api: the context elevated, with
 // no app-automation provenance. Read by plugin-audit's ledger writer.
 export { platformSystemApi } from './platform-system-api.js';
+// The stored row and its pre-image of an `after*` dispatch, whatever a hook did
+// to `ctx.result` or `ctx.previous`. Read by the platform's own recorders
+// (plugin-audit); it changes nothing.
+export { storedHookRow } from './hook-stored-row.js';
+export type { StoredHookRow } from './hook-stored-row.js';
 // Whether a write runs inside a transaction a write beside it joins, or one it
 // cannot reach: read by the runtime's script-body doors.
 export { openTransactionKind } from './open-transaction.js';
+// The unit of work a write rides, for rows that must commit with it and may be
+// written together just before the commit: read by plugin-audit's writer.
+export { openUnitOfWrite } from './unit-detach.js';
+export type { OpenUnit } from './unit-detach.js';
 // A write the database may refuse, inside a transaction that goes on: read by
 // plugin-sharing's grant writer.
 export { runInSavepoint } from './open-transaction.js';

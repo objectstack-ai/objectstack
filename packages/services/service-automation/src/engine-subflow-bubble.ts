@@ -25,6 +25,7 @@ import { carriedRefusalOfResult } from './inner-refusal.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { failSuspendedRun, failAncestors, takeSubflowParentStrand } from './run-resume.js';
 import { MAX_CONSUMED_SUSPENSIONS } from './engine-run-log.js';
+import { calledRunResultSignal, itemResultSignal } from './handed-over-result.js';
 import type { ChildRunRefusal } from './engine-signals.js';
 import { engineBuilt, type ConsumedSuspension, type SubflowParentStrand, type SuspendedRun } from './engine-resume.js';
 import type { AutomationEngine } from './engine.js';
@@ -94,15 +95,9 @@ export class SubflowBubbleModule {
      * child's context carries one (`$parentOutputVariable`).
      */
     buildSubflowResumeSignal(childContext: AutomationContext | undefined, childOutput: unknown): ResumeSignal {
-        const outVar = (childContext as Record<string, unknown> | undefined)?.$parentOutputVariable;
-        // Engine-built: `outVar` is the author's `config.outputVariable`, so the
+        // Engine-built: the variable is the author's `config.outputVariable`, so the
         // reserved-name check would be a false positive on an oddly-named one.
-        return engineBuilt({
-            output: { output: childOutput ?? null },
-            ...(typeof outVar === 'string' && outVar
-                ? { variables: { [outVar]: childOutput ?? null } }
-                : {}),
-        });
+        return calledRunResultSignal(childOutput, (childContext as Record<string, unknown> | undefined)?.$parentOutputVariable);
     }
 
     /**
@@ -199,7 +194,7 @@ export class SubflowBubbleModule {
             const sig = typeof mapNode === 'string' && mapNode
                 // Engine-built: these ARE the reserved handoff keys, and this is
                 // the one writer allowed to set them (#3853 follow-up).
-                ? engineBuilt({ variables: { [`${mapNode}.$mapItemOutput`]: output ?? null, [`${mapNode}.$mapItemDone`]: true } }, run.runId)
+                ? engineBuilt(itemResultSignal(output, mapNode), run.runId)
                 : engineBuilt(this.buildSubflowResumeSignal(run.context, output), run.runId);
             carryChildEndingDelegation(sig, endingContext ?? run.context);
             // A calling flow waits for the flow it called, so it is not taken
@@ -299,7 +294,7 @@ export class SubflowBubbleModule {
                             `downstream, so no resume, timer or restart will move it again, while this child's ` +
                             `resumer (an approvals decision door, a wait timer) was told the resume SUCCEEDED and ` +
                             `nothing else reports the parent. Repair it with ` +
-                            `restoreConsumedSuspension('${parentRunId}') and re-issue the continuation. The ` +
+                            `restoreConsumedSuspension('${parentRunId}') and resume it with nothing: the result is kept with it. The ` +
                             `parent's failure envelope is in this record's meta.`,
                         undefined,
                         { error: parentRes.error ?? 'unknown error', parentRunId, status: parentRes.status },

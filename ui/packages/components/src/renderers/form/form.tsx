@@ -1359,7 +1359,7 @@ function renderFieldDescription(
           for the serverDefaultHint's reason: it is announced with the field. */}
       {suggestedHint && (
         <span
-          className="mb-0.5 mr-1.5 inline-flex items-center rounded-sm bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
+          className="mb-0.5 me-1.5 inline-flex items-center rounded-sm bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
           data-ai-suggested="true"
         >
           {suggestedHint}
@@ -1368,7 +1368,7 @@ function renderFieldDescription(
       {/* objectstack#28106 — on an edit form, the stored value the suggestion
           replaces: the control shows the after, this line the before. */}
       {suggestedHint && suggestedBefore && (
-        <span className="mb-0.5 mr-1.5 inline-block text-xs" data-ai-before="true">
+        <span className="mb-0.5 me-1.5 inline-block text-xs" data-ai-before="true">
           {suggestedBefore}
         </span>
       )}
@@ -1636,7 +1636,7 @@ function FullscreenTextarea({
         // rendered there is nothing to reserve, and the control should look
         // exactly like the plain read-only textarea the non-fullscreen exit
         // renders.
-        className={cn(!readOnly && 'pr-10', className)}
+        className={cn(!readOnly && 'pe-10', className)}
         value={value ?? ''}
         onChange={(e) => safeOnChange(e.target.value)}
         {...rest}
@@ -1655,7 +1655,7 @@ function FullscreenTextarea({
           is threshold-gated and debounced inside the primitive.
 
           Positioned to clear the expand button when there is one: the button
-          occupies the top-right corner, the digits the bottom-right, which is
+          occupies the top end corner, the digits the bottom end, which is
           why this className is not simply the registered widget's.
         */
         <CharacterCount
@@ -1663,7 +1663,7 @@ function FullscreenTextarea({
           maxLength={maxLength}
           descriptionId={descriptionId}
           announceNearLimit
-          className="absolute bottom-2 right-2 text-xs text-gray-400"
+          className="absolute bottom-2 end-2 text-xs text-gray-400"
           testId="form-textarea-character-count"
         />
       ) : null}
@@ -1840,7 +1840,7 @@ function BuiltinTextarea({
         maxLength={maxLength}
         descriptionId={descriptionId}
         announceNearLimit
-        className="absolute bottom-2 right-2 text-xs text-gray-400"
+        className="absolute bottom-2 end-2 text-xs text-gray-400"
         testId="form-textarea-character-count"
       />
     </div>
@@ -4389,7 +4389,7 @@ ComponentRegistry.register('form',
                     // a11y attributes must not double as test hooks, which is
                     // how this one survived as long as it did.
                     <span
-                      className="text-destructive ml-1"
+                      className="text-destructive ms-1"
                       data-required-marker="true"
                       aria-hidden="true"
                     >
@@ -4902,7 +4902,7 @@ ComponentRegistry.register('form',
                       {erroredFieldTabs.has(group.key) && (
                         <span
                           aria-hidden="true"
-                          className="ml-1.5 size-1.5 rounded-full bg-destructive"
+                          className="ms-1.5 size-1.5 rounded-full bg-destructive"
                         />
                       )}
                     </TabsTrigger>
@@ -5014,7 +5014,7 @@ ComponentRegistry.register('form',
                 disabled={isSubmitting || disabled}
                 className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
               >
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                 {submitLabel ?? t('common.submit')}
               </Button>
               )}

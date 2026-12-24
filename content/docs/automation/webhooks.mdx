@@ -104,9 +104,11 @@ A webhook reaches the dispatcher one of two ways:
   Each switch writes that holder's
   own `sys_metadata_activation` row of type `webhook` and overrides the
   declared `isActive` in either direction
-  (ADR-0131 D6, regime C — the door, its authority tiers and its refusals are
-  the ones the declared-sharing-rule switch uses). To change one, author a copy
-  under a new name as a `sys_webhook` row and switch the declared one off.
+  (ADR-0131 D6, regime C — the door and its authority tiers are the ones the
+  declared-sharing-rule switch uses, and so are its refusals, with one more:
+  switching on a webhook that names no trigger is refused). To change one,
+  author a copy under a new name as a `sys_webhook` row and switch the declared
+  one off.
   Deliveries of a declared webhook carry `ref_id = declared:<package>/<name>`,
   or `declared:<name>` for one the environment declares (ADR-0150).
 - **Authored by an organization** — a `sys_webhook` row (§3.1), switched by its
@@ -252,8 +254,6 @@ switch the webhook off with `isActive: false`.
 - A package publish names the webhook in `failed[]` and publishes nothing.
 - A move into a package answers `outcome: 'refused'`, names the webhook in
   `refused[]` and moves nothing.
-- A package duplicate answers `200` with `success: false`, names the webhook in
-  `failed[]` and makes the copy without it.
 
 What is not refused:
 
@@ -265,11 +265,23 @@ What is not refused:
   trigger succeeds, with the finding as an advisory on the answer. Its published
   read says `_diagnostics.valid: false`, and the Diagnostics page lists it. A
   managed package's own webhook is changed in the package, as before.
+- A **package duplicate** copies it, because every webhook of a copy arrives
+  switched off. Saving that copy with `isActive: true` and no trigger is
+  refused. The activation switch asks for a trigger too: switching on a webhook
+  that names none answers `422 INVALID_METADATA` and changes nothing. Switching
+  one off always works.
 - A **managed** install of a package that ships one is not refused, and neither
-  is a restart. The webhook is listed and does not fire.
+  is a restart. The webhook is listed and does not fire; its trigger comes with
+  a new version of the app.
 
-A `sys_webhook` row created in Setup is a record, not metadata, and is not
-judged by this rule.
+A `sys_webhook` row created in Setup or over `/api/v1/data/sys_webhook` is a
+record, and its own validation rule refuses the same thing: saving an active
+one with no trigger answers `400 VALIDATION_FAILED` with the reason on the
+Triggers field and stores nothing. It judges creating one, switching one on and
+clearing the triggers of an active one. A switched-off one saves without
+triggers, and a row stored active with no trigger before the rule is still
+read, edited, repaired, switched off and deleted. Older text forms of
+`triggers` that name an event (`create,update`) count as having one.
 
 ### Objects a webhook cannot subscribe to
 

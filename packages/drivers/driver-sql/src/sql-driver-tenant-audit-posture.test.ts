@@ -102,12 +102,6 @@ describe('#5262 — tenant-audit fires on a posture-only walled deployment', () 
     expect(warns[0].meta).toMatchObject({ object: 'account', op: 'delete', tenantField: 'organization_id' });
   });
 
-  it('`group` is a walled posture too', async () => {
-    setEnv({ posture: 'group' });
-    await writeWithoutTenant('x1');
-    expect(tenantAuditWarned()).toBe(true);
-  });
-
   it('legacy-boolean-only deployment keeps working — back-compat', async () => {
     setEnv({ legacy: 'true' });
     await writeWithoutTenant('x1');
