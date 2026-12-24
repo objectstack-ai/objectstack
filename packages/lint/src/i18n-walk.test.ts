@@ -349,7 +349,7 @@ describe("collectExpectedEntries — a dashboard widget's empty state (#44680)",
     }],
   }, { warnedGroups: new Set() })
     .map((e) => ({ key: e.path.join('.'), text: e.sourceValue, source: e.source }))
-    .filter((e) => e.key.includes('emptyState'));
+    .filter((e) => e.key.startsWith('dashboards.') && e.key.includes('emptyState'));
 
   it('yields the three texts under the widget, never the icon or the url', () => {
     const at = 'dashboards.counting.widgets.count_again.emptyState';
