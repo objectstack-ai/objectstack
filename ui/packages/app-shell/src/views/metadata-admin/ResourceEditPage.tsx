@@ -142,7 +142,7 @@ import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave, type DetailPublishOutcome } from './detailSaveAtOnce.js';
-import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
+import { watchingAdvisories, withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
@@ -2548,9 +2548,11 @@ function MetadataResourceEditPageImpl({
       // objectstack#42980 — the draft write's advisories wait for the publish's
       // answer: told once the item is live, dropped when the publish is refused.
       // A create written live has no publish to wait for, so its toast is not held.
-      const written = createsLive
-        ? await writeItem()
-        : await withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published');
+      const { result: written, announced } = await watchingAdvisories({ type, name: savedName }, () =>
+        createsLive
+          ? writeItem()
+          : withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published'),
+      );
       if (written === 'reloaded') return;
       const wroteDraft = written !== 'live';
       if (written !== 'live') {
@@ -2593,17 +2595,17 @@ function MetadataResourceEditPageImpl({
       }
       // objectstack#42846 — the item is live: said once, in the words the object
       // designer's Save says it in, before the re-reads below, whose failure is
-      // no refusal of this save. A flow created switched off runs nothing yet,
-      // so its create says that, as the flow list's own create does.
-      const savedBody = itemToSave as Record<string, unknown>;
-      const savedLabel = typeof savedBody.label === 'string' && savedBody.label.trim() ? savedBody.label.trim() : savedName;
-      const createdOff = createMode && type === 'flow' && savedBody.status !== 'active';
-      toast.success(
-        createdOff
-          ? tFormat('engine.studio.auto.createdOff', locale, { name: savedLabel })
-          : tFormat('engine.studio.save.done', locale, { items: savedLabel }),
-        { id: STUDIO_SAVE_TOAST_ID },
-      );
+      // no refusal of this save. A save that landed with findings has said it:
+      // their toast opens with "Published".
+      if (!announced) {
+        const { label: savedLabel } = itemToSave as Record<string, unknown>;
+        toast.success(
+          tFormat('engine.studio.save.done', locale, {
+            items: typeof savedLabel === 'string' && savedLabel.trim() ? savedLabel.trim() : savedName,
+          }),
+          { id: STUDIO_SAVE_TOAST_ID },
+        );
+      }
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
       // package's own row, not another's.
