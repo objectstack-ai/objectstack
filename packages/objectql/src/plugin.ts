@@ -1537,8 +1537,8 @@ export class ObjectQLPlugin implements Plugin {
         if (registry) sealBareNameHoldersAtColdBoot(registry, BARE_NAME_COLD_BOOT_MODE, ctx.logger);
         // The authored actions were bound at `kernel:ready`, before the
         // install-local rehydrate brought its packages back: bind them again
-        // against every package of this boot, so a restart runs the action the
-        // install ran (ADR-0150 D4).
+        // against every package of this boot, their declarations with them, so
+        // a restart serves and runs the action the install did (ADR-0150 D4).
         if (this.artifactArrivedAfterActionSync) await this.resyncAuthoredActions(ctx);
         // [#34096] The same moment, for roll-ups: every package of this boot
         // is registered and schema sync has run, so the roll-ups served now are
@@ -4395,21 +4395,16 @@ export class ObjectQLPlugin implements Plugin {
    * serves (#32751): the bare-name test found a holder's artifact and left
    * it with no handler.
    *
-   * For the environment's own stored row (`environmentRow`: one that names no
-   * package) a DISABLED package ships nothing: while it is disabled, a call
-   * that reaches the row must not run that package's body. Its enable and
-   * disable doors announce `metadata:reloaded`, which binds again. ⛔ Not for
-   * the package's own action, which the metadata service lists too: bound here,
-   * it would replace the package's handler and be torn down with this set.
+   * A disabled package still owns its keys: nothing answers there until it is
+   * enabled or uninstalled.
    */
-  private isArtifactShippedAction(action: any, environmentRow = false): boolean {
+  private isArtifactShippedAction(action: any): boolean {
     const name = action?.name;
     if (typeof name !== 'string' || name.length === 0) return false;
     const registry: any = this.ql?.registry;
     if (!registry || typeof registry.getArtifactItem !== 'function') return false;
     const objectKey = standaloneActionOwnerKey(action);
     if (this.artifactActionsNamed(name).some((artifact) => {
-      if (environmentRow && registry.isPackageDisabled?.(artifact?._packageId) === true) return false;
       const owner = standaloneActionOwnerKey(artifact);
       return isObjectLessActionKey(owner) ? isObjectLessActionKey(objectKey) : owner === objectKey;
     })) return true;
@@ -4427,7 +4422,7 @@ export class ObjectQLPlugin implements Plugin {
    * [#32990] Every code package's artifact of action `name`: the registry's
    * first match by bare name (`getArtifactItem`, what one holder always
    * answered), and each holder's own (`packageScopedHoldersOf`, disabled
-   * packages included: a reversible disable never moves an override), read
+   * packages included: a reversible disable never moves a binding), read
    * prefer-local. Deduplicated; a holder whose own read answers another
    * package's artifact adds nothing that is not a genuine artifact.
    */
@@ -4938,6 +4933,51 @@ export class ObjectQLPlugin implements Plugin {
     return run;
   }
 
+  /**
+   * The registry entries {@link settleEnvironmentActionDeclarations} retired,
+   * by `OWNER:NAME`, so that a package's uninstall gives them back.
+   */
+  private readonly retiredActionDeclarations = new Map<string, unknown>();
+
+  /**
+   * [ADR-0150 D4] Bring the registry's declarations of the environment's own
+   * stored actions (`rows`: the ones that name no package) to what the handlers
+   * are bound to in the same resync, so the action served on an object, its
+   * declaration and its body are one item's.
+   *
+   * A row on the key of a code package's action ({@link isArtifactShippedAction})
+   * is a leftover the metadata reads decline and whose body is not bound. The
+   * boot's hydration registered it when it ran before that package arrived (an
+   * install on the running server, or the rehydrate of one after a restart), so
+   * its entry is retired here, as a metadata re-read would. Once no package
+   * ships the key (an uninstall), the entry retired here is registered again.
+   * The stored row itself is never touched.
+   */
+  private settleEnvironmentActionDeclarations(rows: readonly any[]): void {
+    const registry = this.ql?.registry;
+    if (typeof registry?.removeOverlayEntry !== 'function' || typeof registry.packagelessActionsAsideOf !== 'function') return;
+    const present = new Set<string>();
+    for (const row of rows) {
+      if (typeof row?.name !== 'string' || this.declaredActionOverrides.has(row)) continue;
+      const name: string = row.name;
+      const owner = standaloneActionOwnerKey(row);
+      const key = `${owner}:${name}`;
+      present.add(key);
+      const entry = [registry.getItem('action', name), ...registry.packagelessActionsAsideOf(name)].find((item: any) =>
+        isTenantAuthored(item) && (item._packageId === undefined || item._packageId === 'sys_metadata')
+        && standaloneActionOwnerKey(item) === owner);
+      if (this.isArtifactShippedAction(row)) {
+        if (entry !== undefined && registry.removeOverlayEntry('action', name)) this.retiredActionDeclarations.set(key, entry);
+      } else {
+        const retired = this.retiredActionDeclarations.get(key);
+        if (retired !== undefined && entry === undefined) registry.registerItem('action', retired as any, 'name' as any);
+        this.retiredActionDeclarations.delete(key);
+      }
+    }
+    // A row the store no longer holds is never given back.
+    for (const key of this.retiredActionDeclarations.keys()) if (!present.has(key)) this.retiredActionDeclarations.delete(key);
+  }
+
   private async resyncAuthoredActionsNow(ctx: PluginContext): Promise<void> {
     const ql: any = this.ql;
     if (!ql
@@ -4979,10 +5019,10 @@ export class ObjectQLPlugin implements Plugin {
 
     // [#30065, ADR-0146 D9 `action`] …save a declared `.custom` override of
     // a shipped action, whose body is bound over the base's handler.
-    const stored = new Set(authoredActions ?? []);
     const bindable = Array.from(byKey.values()).filter(
-      (a) => !this.isArtifactShippedAction(a, stored.has(a) && packageOf(a) === undefined) || this.declaredActionOverrides.has(a),
+      (a) => !this.isArtifactShippedAction(a) || this.declaredActionOverrides.has(a),
     );
+    if (authoredActions !== null) this.settleEnvironmentActionDeclarations(authoredActions.filter((a) => packageOf(a) === undefined));
 
     // Full replace: tear down the package set, then re-register survivors —
     // deleting the last authored action must unregister it.
