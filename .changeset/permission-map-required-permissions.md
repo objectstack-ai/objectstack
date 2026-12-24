@@ -11,15 +11,17 @@ An object can require a capability on top of the object grant (`requiredPermissi
 
 Both now withhold the verbs the capability gate refuses that caller: the `allow*` bits, `viewAllRecords` / `modifyAllRecords` where they would grant a refused verb, and the matching `apiOperations`. A list gates every operation. A per-operation map gates the operations it names, and a refused read also refuses update and delete, as the door does. A caller who holds the capability sees no change.
 
-None of the platform's own doors serves or refuses anything it did not before, the recycle bin's included. `manageRecycleBin` is a grant of its own: it lists an object's bin and restores another person's entry, and neither asks the delete capability. So a refused `delete` leaves it in the map and withholds only `purge` from `apiOperations`. A refused `read` withholds it from the map, because the bin shows record data; the bin's listing, restore and overview still decide on the grant alone, as before. An expression you wrote that asks `current_user.can()` about such an object (an option's `visibleWhen`, a default value, a formula) now gets the capability-aware answer.
+On an object the caller may read, the grant bits of `manageRecycleBin` are kept whole. The map's `apiOperations` is the exact answer to whether the gate refuses `restore` or `purge`.
 
-The access-change preview (`POST /security/access-impact`) follows each person's own map: granting a read on such an object to someone without the capability is no longer reported as a gain, and taking the capability away names the objects it closes. A Modify All grant lowered to the cells it still gives is reported as the loss of Modify All alone.
+None of the platform's own doors serves or refuses anything it did not before. The recycle bin's doors are unchanged. An expression you wrote that asks `current_user.can()` about such an object (an option's `visibleWhen`, a default value, a formula) now gets the capability-aware answer.
+
+The access-change preview (`POST /security/access-impact`) asks the capability of each person too: granting a read on such an object to someone without the capability is no longer reported as a gain, and taking the capability away names the objects it closes. A Modify All grant lowered to the cells it still gives is reported as the loss of Modify All alone.
 
 The position and permission-set access pages still state what the sets grant.
 
 `@objectstack/core`, all optional, and a caller that leaves them out gets the same answer as before: `buildEffectiveObjectPermissions` takes `heldCapabilities` on its source, its `schemaOf` may answer an object's `requiredPermissions`, and `annotateEffectiveApiOperations` takes a fourth parameter, `isCapabilityRefused`.
 
-`@objectstack/objectql`: the resolver handed to `registerEffectiveObjectPermissionsResolver` may take a second argument, `{ grantsOnly }`, which the recycle-bin doors pass to ask for the grants before the capability step. A resolver that ignores it keeps working.
+`@objectstack/objectql`: the resolver handed to `registerEffectiveObjectPermissionsResolver` may take an optional second argument, `{ grantsOnly }`, and a resolver that takes one argument keeps working.
 
 Clause-②: yes (widening)
 Metadata-protocol: none
