@@ -10,6 +10,7 @@ import {
   SeedLoaderRequestSchema,
 } from './seed-loader.zod';
 import { SeedSchema } from './seed.zod';
+import { REFERENCE_VALUE_TYPES } from './field-value-types';
 
 // ==========================================================================
 // ReferenceResolutionSchema
@@ -55,6 +56,14 @@ describe('ReferenceResolutionSchema', () => {
       targetObject: 'InvalidName',
       fieldType: 'lookup',
     })).toThrow();
+  });
+
+  it('accepts every field type that holds a record id, `tree` included', () => {
+    for (const fieldType of REFERENCE_VALUE_TYPES) {
+      const parsed = ReferenceResolutionSchema.parse({ field: 'parent_group', targetObject: 'item_group', fieldType });
+      expect(parsed.fieldType).toBe(fieldType);
+    }
+    expect(REFERENCE_VALUE_TYPES.has('tree')).toBe(true);
   });
 
   it('should reject invalid field type', () => {

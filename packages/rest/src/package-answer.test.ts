@@ -103,6 +103,7 @@ describe('a package answer', () => {
     it('keeps an export\'s own keys, and narrows its items alike', async () => {
         const exported = {
             id: 'com.example.crm', version: '1.0.0', label: 'CRM', withheldMaps: [{ type: 'connector', name: 'c', path: 'providerConfig.headers' }],
+            i18n: { defaultLocale: 'en', supportedLocales: ['en'], sourceLocale: 'en' },
             skills: manifest().skills, viewItems: [{ name: 'v', requiredPermissions: ['crm.board'] }],
         };
         const served = await createPackageAnswer(sources(holding('setup.access')))(exported, 'export');

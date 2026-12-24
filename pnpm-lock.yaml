@@ -3146,6 +3146,9 @@ importers:
       '@objectstack/refd-timer-testkit':
         specifier: workspace:*
         version: link:../../qa/refd-timer-testkit
+      '@objectstack/rest':
+        specifier: workspace:*
+        version: link:../../rest
       '@objectstack/service-cache':
         specifier: workspace:*
         version: link:../service-cache

@@ -1018,6 +1018,27 @@ jobs:
               # [#21564] The live-PostgreSQL cells of service-analytics, and
               # [#38528] the service they test.
               - 'packages/services/service-analytics/src/**'
+              # [#32062] The pull family, which
+              # `pull-live-dialects.integration.test.ts` runs on both servers.
+              # The files, not `src/**`: the rest of the package (the flow
+              # engine) is outside that test's closure.
+              - 'packages/services/service-automation/src/connector-input-schema.ts'
+              - 'packages/services/service-automation/src/connector-page-read.ts'
+              - 'packages/services/service-automation/src/connector-pull.ts'
+              - 'packages/services/service-automation/src/connector-read-position.ts'
+              - 'packages/services/service-automation/src/datasource-pull.ts'
+              - 'packages/services/service-automation/src/datasource-window-read.ts'
+              - 'packages/services/service-automation/src/default-organization.testkit.ts'
+              - 'packages/services/service-automation/src/pull-live-dialects.integration.test.ts'
+              - 'packages/services/service-automation/src/pull-refusal.ts'
+              - 'packages/services/service-automation/src/refused-rows.ts'
+              - 'packages/services/service-automation/src/source-drift.ts'
+              - 'packages/services/service-automation/src/sync-*.ts'
+              - 'packages/services/service-automation/src/sys-sync-run.object.ts'
+              - 'packages/services/service-automation/src/thrown-cause-diagnostics.ts'
+              - 'packages/services/service-automation/vitest.config.ts'
+              # The cluster lock a pull's leases are held on, through its barrel.
+              - 'packages/services/service-cluster/src/**'
               # [#38528] The packages every live test loads through the alias
               # or the package link, each reached through its barrel:
               # `@objectstack/core` (capability-mount.live-postgres loads
@@ -3176,6 +3197,31 @@ jobs:
           OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
         run: |
           pnpm --filter @objectstack/knowledge-pgvector exec vitest run live-postgres
+
+      # ── The pull family, on both live servers (#32062) ──
+      #
+      # A pull's read position is a timestamp stored and compared by the server,
+      # its field check reads what a missing column answers, and its run record
+      # keeps JSON lists: three answers that differ by dialect. One file runs one
+      # pass of each on SQLite, PostgreSQL and MySQL, source and target alike, in
+      # schemas named from its own path. The rest of the package has no server
+      # axis and runs in Test Core. The positional is a SUBSTRING, not a glob.
+      - name: Build service-automation and its dependencies
+        env:
+          TURBO_CACHE: ${{ (github.event_name == 'merge_group' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')) && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
+          TURBO_TOKEN: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY != '' && secrets.TURBO_TOKEN || '' }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ (github.event_name == 'merge_group' || github.ref == 'refs/heads/main') && secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY || '' }}
+        run: pnpm exec turbo run build --filter=@objectstack/service-automation... --concurrency=4
+
+      - name: Run the pull family against live PostgreSQL and MySQL
+        env:
+          TZ: America/New_York
+          OS_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          OS_TEST_MYSQL_URL: mysql://root:root@127.0.0.1:3306/conformance
+          OS_EXPECT_LIVE_DIALECT_MATRIX: '1'
+        run: |
+          pnpm --filter @objectstack/service-automation exec vitest run pull-live-dialects
 
   dogfood:
     # Sharded 6-way: vitest sorts the test files by the sha1 of their path and

@@ -421,6 +421,12 @@ const READERS: Record<string, Row> = {
     disposition: 'caller-predicate',
     why: "names the object a computed field's own one-hop expression reaches, to judge whether a rule reads a summary through it; it reads no row",
   },
+  // [#44309] Which roll-ups an update can move, judged on the payload's names.
+  'summary-batch-accumulation.ts#summaryKeysMoved :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'an update of a federated object recomputes every roll-up over it: its database may compute a column no payload names',
+  },
+  'summary-batch-accumulation.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
     disposition: 'author-declared',
     why:
@@ -539,6 +545,10 @@ const READERS: Record<string, Row> = {
   'exact-key-comparand.ts#mayBeKeyedByNumber :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
+  },
+  'predicate-write-rows.ts#writeMatchedRows :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
   },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',

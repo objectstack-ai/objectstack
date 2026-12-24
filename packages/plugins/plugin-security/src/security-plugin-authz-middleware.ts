@@ -2072,6 +2072,33 @@ export function registerAuthzMiddleware(
       }
     }
 
+    // [#44246] A field an update's `increment` changes is read by it too: the
+    // answer carries the new number, and a refusal tells about the old one. So
+    // the caller must be able to read it, with or without a bound, by the map
+    // step 2.9 judges `expect` and `where` by.
+    //
+    // ⛔ HERE, not in step 2.9: the payload carries the number the engine worked
+    // out from the stored one, so every step that judges the payload's VALUES
+    // comes after this one.
+    const callerIncrement = opCtx.operation === 'update'
+      ? (opCtx.options as { increment?: unknown } | undefined)?.increment
+      : undefined;
+    if (callerIncrement !== null && typeof callerIncrement === 'object') {
+      const readable = this.computeQueryGuardFieldPerms(opCtx.object, secMeta, permissionSets, delegatorSets, await hopWithheld());
+      const unreadable = Object.keys(callerIncrement).filter((f) => readable[f]?.readable === false);
+      if (unreadable.length > 0) {
+        throw withUserMessage(
+          new PermissionDeniedError(
+            `[Security] Field read denied: 'increment' on '${opCtx.object}' names field(s) the caller cannot read: ` +
+              `[${unreadable.join(', ')}]. The new number is in the answer, so changing a field by an amount ` +
+              'needs read access to it as well as edit access.',
+            { operation: opCtx.operation, object: opCtx.object, positions, permissionSets: explicitPermissionSets, forbiddenFields: unreadable },
+          ),
+          userFacingDenialMessage(ctx, 'field_edit_denied_opaque', denialLocalesOf(opCtx.context)),
+        );
+      }
+    }
+
     // 2.5a. [#8993] Masked-echo write refusal.
     //
     // A caller who reads a `maskingRule` field gets `138****5678`; a client

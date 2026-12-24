@@ -147,7 +147,7 @@ function FontPicker({
       <SelectTrigger
         id={id}
         data-testid="branding-font-select"
-        className="h-auto rounded-md border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:ring-offset-0 disabled:bg-gray-50"
+        className="h-auto rounded-md border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:ring-offset-0 disabled:bg-gray-50"
       >
         <SelectValue />
       </SelectTrigger>
@@ -365,7 +365,7 @@ export function BrandingEditor({
               {t('appDesigner.logoUrl')}
             </label>
             <div className="relative">
-              <Image className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+              <Image className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
               <input
                 id="be-logo"
                 data-testid="branding-logo-input"
@@ -374,7 +374,7 @@ export function BrandingEditor({
                 onChange={(e) => updateBranding({ logo: e.target.value })}
                 placeholder="https://example.com/logo.svg"
                 disabled={readOnly}
-                className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+                className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
               />
             </div>
           </div>
@@ -386,7 +386,7 @@ export function BrandingEditor({
             </label>
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Palette className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+                <Palette className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
                 <input
                   id="be-color"
                   data-testid="branding-color-input"
@@ -395,7 +395,7 @@ export function BrandingEditor({
                   onChange={(e) => updateBranding({ primaryColor: e.target.value })}
                   placeholder="#3b82f6"
                   disabled={readOnly}
-                  className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+                  className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
                 />
               </div>
               <input
@@ -442,7 +442,7 @@ export function BrandingEditor({
               {t('appDesigner.faviconUrl')}
             </label>
             <div className="relative">
-              <Globe className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+              <Globe className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
               <input
                 id="be-favicon"
                 data-testid="branding-favicon-input"
@@ -451,7 +451,7 @@ export function BrandingEditor({
                 onChange={(e) => updateBranding({ favicon: e.target.value })}
                 placeholder="https://example.com/favicon.ico"
                 disabled={readOnly}
-                className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+                className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
               />
             </div>
           </div>
@@ -462,7 +462,7 @@ export function BrandingEditor({
               {t('appDesigner.fontFamily')}
             </label>
             <div className="relative">
-              <Type className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+              <Type className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
               <FontPicker
                 id="be-font"
                 value={branding.fontFamily ?? ''}

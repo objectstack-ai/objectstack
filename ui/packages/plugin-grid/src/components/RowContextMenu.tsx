@@ -8,10 +8,12 @@
 
 import React from 'react';
 import {
+  DisabledReasonMenuLabel,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   LazyIcon,
+  menuItemReasonAria,
   toKebabIconName,
 } from '@object-ui/components';
 import { ClipboardPaste, Copy, Eraser, ExternalLink, History, PanelRightOpen, Trash2, X } from 'lucide-react';
@@ -23,7 +25,7 @@ import {
   useRowActionPlan,
   type RowActionMenuProps,
 } from './RowActionMenu';
-import { orderSelectionMenuItems, useBulkActionItems, type OrderedBulkItem } from './BulkActionBar';
+import { orderSelectionMenuItems, useBulkActionDisabled, useBulkActionItems, type OrderedBulkItem } from './BulkActionBar';
 import { BULK_SELECT_ALL_MATCHING_CAP, exceedsBulkSelectAllMatchingCap } from '../bulkSelectAllMatchingCap';
 
 /**
@@ -104,7 +106,7 @@ export const RowContextMenuItems: React.FC<{
       {cell && (
         <>
           <DropdownMenuItem disabled={!cell.copy} onClick={() => cell.copy?.()} data-testid="row-context-cell-copy">
-            <Copy className="mr-2 h-4 w-4" />
+            <Copy className="me-2 h-4 w-4" />
             {t('table.copyCell')}
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -112,11 +114,11 @@ export const RowContextMenuItems: React.FC<{
             onClick={() => cell.paste?.()}
             data-testid="row-context-cell-paste"
           >
-            <ClipboardPaste className="mr-2 h-4 w-4" />
+            <ClipboardPaste className="me-2 h-4 w-4" />
             {t('table.pasteCell')}
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!cell.clear} onClick={() => cell.clear?.()} data-testid="row-context-cell-clear">
-            <Eraser className="mr-2 h-4 w-4" />
+            <Eraser className="me-2 h-4 w-4" />
             {t('table.clearCell')}
           </DropdownMenuItem>
         </>
@@ -132,21 +134,21 @@ export const RowContextMenuItems: React.FC<{
           }}
           data-testid="row-context-field-history"
         >
-          <History className="mr-2 h-4 w-4" />
+          <History className="me-2 h-4 w-4" />
           {t('detail.fieldHistory')}
         </DropdownMenuItem>
       )}
       {hasCellSection && hasRowSection && <DropdownMenuSeparator data-testid="row-context-cell-separator" />}
       {onOpen && (
         <DropdownMenuItem onClick={() => onOpen()} data-testid="row-context-open">
-          <PanelRightOpen className="mr-2 h-4 w-4" />
+          <PanelRightOpen className="me-2 h-4 w-4" />
           {t('table.open')}
         </DropdownMenuItem>
       )}
       {newTabHref && (
         <DropdownMenuItem asChild data-testid="row-context-open-new-tab">
           <a href={newTabHref} target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="mr-2 h-4 w-4" />
+            <ExternalLink className="me-2 h-4 w-4" />
             {t('detail.openInNewTab')}
           </a>
         </DropdownMenuItem>
@@ -154,6 +156,34 @@ export const RowContextMenuItems: React.FC<{
       {hasOpen && plan.menuCount > 0 && <DropdownMenuSeparator />}
       <RowActionMenuItems plan={plan} props={menu} />
     </>
+  );
+};
+
+/** One rich bulk action as a menu item, off where its button is off (objectstack#44500). */
+const SelectionDefMenuItem: React.FC<{
+  def: BulkActionDef;
+  destructive: boolean;
+  selectedRows: any[];
+  objectFields?: unknown;
+  onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
+}> = ({ def, destructive, selectedRows, objectFields, onActionDef }) => {
+  const { isDisabled, disabledReason } = useBulkActionDisabled(def, selectedRows, objectFields);
+  const label = def.label ?? formatActionLabel(def.name);
+  return (
+    <DropdownMenuItem
+      disabled={isDisabled}
+      onClick={() => { if (!isDisabled) onActionDef?.(def, selectedRows); }}
+      data-testid={`row-context-bulk-${def.name}`}
+      {...menuItemReasonAria(disabledReason)}
+      className={destructive ? 'text-destructive focus:text-destructive' : undefined}
+    >
+      {def.icon ? (
+        <LazyIcon name={toKebabIconName(def.icon)} className="me-2 h-4 w-4" />
+      ) : destructive ? (
+        <Trash2 className="me-2 h-4 w-4" />
+      ) : null}
+      {disabledReason ? <DisabledReasonMenuLabel reason={disabledReason}>{label}</DisabledReasonMenuLabel> : label}
+    </DropdownMenuItem>
   );
 };
 
@@ -166,9 +196,10 @@ export const RowContextMenuItems: React.FC<{
 export const SelectionActionMenuEntries: React.FC<{
   entries: OrderedBulkItem[];
   selectedRows: any[];
+  objectFields?: unknown;
   onAction?: (action: string, selectedRows: any[]) => void;
   onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
-}> = ({ entries, selectedRows, onAction, onActionDef }) => (
+}> = ({ entries, selectedRows, objectFields, onAction, onActionDef }) => (
   <>
     {entries.map((entry, index) => (
       <React.Fragment key={entry.key}>
@@ -176,25 +207,20 @@ export const SelectionActionMenuEntries: React.FC<{
           <DropdownMenuSeparator data-testid="row-context-destructive-separator" />
         )}
         {entry.kind === 'def' ? (
-          <DropdownMenuItem
-            onClick={() => onActionDef?.(entry.def, selectedRows)}
-            data-testid={`row-context-bulk-${entry.def.name}`}
-            className={entry.destructive ? 'text-destructive focus:text-destructive' : undefined}
-          >
-            {entry.def.icon ? (
-              <LazyIcon name={toKebabIconName(entry.def.icon)} className="mr-2 h-4 w-4" />
-            ) : entry.destructive ? (
-              <Trash2 className="mr-2 h-4 w-4" />
-            ) : null}
-            {entry.def.label ?? formatActionLabel(entry.def.name)}
-          </DropdownMenuItem>
+          <SelectionDefMenuItem
+            def={entry.def}
+            destructive={entry.destructive}
+            selectedRows={selectedRows}
+            objectFields={objectFields}
+            onActionDef={onActionDef}
+          />
         ) : (
           <DropdownMenuItem
             onClick={() => onAction?.(entry.legacy.name, selectedRows)}
             data-testid={`row-context-bulk-${entry.legacy.name}`}
             className={entry.destructive ? 'text-destructive focus:text-destructive' : undefined}
           >
-            {entry.destructive && <Trash2 className="mr-2 h-4 w-4" />}
+            {entry.destructive && <Trash2 className="me-2 h-4 w-4" />}
             {entry.legacy.label}
           </DropdownMenuItem>
         )}
@@ -251,12 +277,13 @@ export const SelectionContextMenuItems: React.FC<{
       <SelectionActionMenuEntries
         entries={ordered}
         selectedRows={selectedRows}
+        objectFields={objectFields}
         onAction={onAction}
         onActionDef={onActionDef}
       />
       <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => onClearSelection?.()} data-testid="row-context-clear-selection">
-        <X className="mr-2 h-4 w-4" />
+        <X className="me-2 h-4 w-4" />
         {t('grid.bulkClear', { defaultValue: 'Clear' })}
       </DropdownMenuItem>
     </>

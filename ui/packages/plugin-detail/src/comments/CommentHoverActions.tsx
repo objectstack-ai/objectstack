@@ -67,7 +67,7 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
       role="toolbar"
       aria-label={t('detail.commentActions')}
       className={cn(
-        'absolute right-0 -top-1 z-10 flex items-center gap-0.5 rounded-md border border-border bg-popover p-0.5 shadow-sm transition-opacity',
+        'absolute end-0 -top-1 z-10 flex items-center gap-0.5 rounded-md border border-border bg-popover p-0.5 shadow-sm transition-opacity',
         held
           ? 'opacity-100'
           : 'pointer-events-none opacity-0 group-hover/comment:pointer-events-auto group-hover/comment:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100',
@@ -146,7 +146,7 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
           <DropdownMenuContent align="end" className="min-w-32">
             {onEdit && (
               <DropdownMenuItem onSelect={onEdit} data-comment-action="edit">
-                <Pencil className="mr-2 h-3.5 w-3.5" />
+                <Pencil className="me-2 h-3.5 w-3.5" />
                 {t('detail.edit')}
               </DropdownMenuItem>
             )}
@@ -156,7 +156,7 @@ export const CommentHoverActions: React.FC<CommentHoverActionsProps> = ({
                 className="text-destructive focus:text-destructive"
                 data-comment-action="delete"
               >
-                <Trash2 className="mr-2 h-3.5 w-3.5" />
+                <Trash2 className="me-2 h-3.5 w-3.5" />
                 {t('detail.delete')}
               </DropdownMenuItem>
             )}

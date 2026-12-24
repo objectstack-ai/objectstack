@@ -1636,7 +1636,7 @@ function FullscreenTextarea({
         // rendered there is nothing to reserve, and the control should look
         // exactly like the plain read-only textarea the non-fullscreen exit
         // renders.
-        className={cn(!readOnly && 'pr-10', className)}
+        className={cn(!readOnly && 'pe-10', className)}
         value={value ?? ''}
         onChange={(e) => safeOnChange(e.target.value)}
         {...rest}
@@ -1655,7 +1655,7 @@ function FullscreenTextarea({
           is threshold-gated and debounced inside the primitive.
 
           Positioned to clear the expand button when there is one: the button
-          occupies the top-right corner, the digits the bottom-right, which is
+          occupies the top end corner, the digits the bottom end, which is
           why this className is not simply the registered widget's.
         */
         <CharacterCount
@@ -1663,7 +1663,7 @@ function FullscreenTextarea({
           maxLength={maxLength}
           descriptionId={descriptionId}
           announceNearLimit
-          className="absolute bottom-2 right-2 text-xs text-gray-400"
+          className="absolute bottom-2 end-2 text-xs text-gray-400"
           testId="form-textarea-character-count"
         />
       ) : null}
@@ -1840,7 +1840,7 @@ function BuiltinTextarea({
         maxLength={maxLength}
         descriptionId={descriptionId}
         announceNearLimit
-        className="absolute bottom-2 right-2 text-xs text-gray-400"
+        className="absolute bottom-2 end-2 text-xs text-gray-400"
         testId="form-textarea-character-count"
       />
     </div>
