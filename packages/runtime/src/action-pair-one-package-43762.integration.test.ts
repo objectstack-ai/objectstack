@@ -255,6 +255,7 @@ async function declared(rig: Rig, asked: Asked = {}, pairs: readonly Pair[] = LE
 }
 const ownDeclarations = (pairs: readonly Pair[]) => Object.fromEntries(pairs.flatMap(({ name, actions }) => actions.map(({ on, asks }) => [`${name} on ${on}`, [on, asks ? [ASKED] : undefined]])));
 const declaredOnItsOwn = ownDeclarations(LEFT_PAIRS);
+const declaredNowhere = Object.fromEntries(Object.keys(declaredOnItsOwn).map((route) => [route, 'none']));
 
 /** {@link lists} as they are served beside a customization: the registry holds its row and the shipped action, and a booted package's export leaves it out. */
 const servedLists = (all: Record<string, Record<string, unknown>>) => Object.fromEntries(Object.entries(all).map(([name, { registry: _registry, exported: _exported, ...rest }]) => [name, rest]));
@@ -444,17 +445,30 @@ describe('[#43762] a package ships two actions of one name on different objects'
             await own();
         }, CASE_MS);
 
-        it('with the package itself disabled, a call is refused, and a host with no protocol reads the action on the route\'s own key', async () => {
+        it('with the package itself disabled, a call is refused, and a host with no protocol reads no declaration on either route', async () => {
             const at = await started(environmentId, 'installed');
             await install(at, [GONE_MANIFEST, LEFT_MANIFEST]);
             for (const objects of ['there', 'gone']) {
                 if (objects === 'gone') await uninstall(at, GONE);
                 expect((await http(at, 'PATCH', `/packages/${LEFT}/disable`)).status).toBe(200);
-                expect(await declared(at, NO_PROTOCOL), objects).toEqual(declaredOnItsOwn);
-                for (const { name, actions } of LEFT_PAIRS) for (const { on } of actions) expect(await call(at, MEMBER, `${on}/${name}`), `${name} on ${on}`).toMatch(/^40[34]/);
+                expect(await declared(at, NO_PROTOCOL), objects).toEqual(declaredNowhere);
+                for (const { name, actions } of LEFT_PAIRS) for (const { on } of actions) expect(await call(at, HOLDER, `${on}/${name}`), `${name} on ${on}`).toMatch(/^404 /);
                 expect((await http(at, 'PATCH', `/packages/${LEFT}/enable`)).status).toBe(200);
                 expect(await runs(at, LEFT_PAIRS), objects).toEqual(eachItsOwn(LEFT_PAIRS));
                 expect(await declared(at, NO_PROTOCOL), objects).toEqual(declaredOnItsOwn);
+            }
+        }, CASE_MS);
+
+        it('with the package itself disabled, a host with no protocol reads a second package\'s action on the object that one ships it on, and none on the other route', async () => {
+            const at = await started(environmentId, 'installed');
+            await install(at, [GONE_MANIFEST, LEFT_MANIFEST, SAME_MANIFEST]);
+            expect((await http(at, 'PATCH', `/packages/${LEFT}/disable`)).status).toBe(200);
+            for (const { name, actions } of LEFT_PAIRS) {
+                const shared = actions.find(({ on }) => on !== NONE)!.on;
+                for (const { on } of actions) {
+                    const { action } = await declarationOf(at, NO_PROTOCOL, on, name);
+                    expect(action?._packageId, `${name} on ${on}`).toBe(on === shared ? SAME : undefined);
+                }
             }
         }, CASE_MS);
 
