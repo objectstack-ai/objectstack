@@ -15,7 +15,12 @@ const OWN = [
 ];
 const resolver = (own: Array<Record<string, unknown>> = OWN, locale?: string) => {
   const readOrganizationUnits = vi.fn(async () => own);
-  return { read: readOrganizationUnits, resolve: createUnitResolver({ locale, translate: (key) => ZH[key] ?? key, readOrganizationUnits }) };
+  const isOrganizationCode = vi.fn(async (code: string) => code === 'ROLL');
+  return {
+    read: readOrganizationUnits,
+    ask: isOrganizationCode,
+    resolve: createUnitResolver({ locale, translate: (key) => ZH[key] ?? key, readOrganizationUnits, isOrganizationCode }),
+  };
 };
 
 describe('createUnitResolver', () => {
@@ -54,7 +59,7 @@ describe('createUnitResolver', () => {
   });
 
   it('without the organization\'s units no name or symbol is read, only a standard code', async () => {
-    const resolve = createUnitResolver({ readOrganizationUnits: async () => undefined });
+    const resolve = createUnitResolver({ readOrganizationUnits: async () => undefined, isOrganizationCode: async () => false });
     for (const cell of ['ROLL', 'roll', 'piece', 'kg']) expect(await resolve(cell), cell).toEqual({});
     expect(await resolve('H87')).toEqual({ code: 'H87' });
   });
@@ -65,6 +70,15 @@ describe('createUnitResolver', () => {
     expect(await resolve('crate')).toEqual({ code: 'XCR' });
     expect(await resolve('OLD_1')).toEqual({ code: 'OLD_1' });
     expect(await resolve('Old unit')).toEqual({});
+  });
+
+  it('a code the read of the units left out is itself, and only a cell that would be read as a name is asked about', async () => {
+    const { ask, resolve } = resolver();
+    for (const cell of ['ROLL', 'ROLL']) expect(await resolve(cell)).toEqual({ code: 'ROLL' });
+    expect(await resolve('PIECE')).toEqual({ code: 'H87' });
+    expect(await resolve('roll')).toEqual({ code: 'XRO' });
+    for (const cell of ['H87', 'BOX_12', 'kg', 'NONSENSE']) await resolve(cell);
+    expect(ask.mock.calls).toEqual([['ROLL'], ['PIECE']]);
   });
 
   it('the organization\'s units are read once, and never for a standard code', async () => {

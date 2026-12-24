@@ -8,7 +8,8 @@
  *
  * A code comes first: exactly as written, standard or the organization's own,
  * it is itself, also when it is another unit's name. A retired code too, so
- * the engine gives its own answer about it. Any other cell is held to both of
+ * the engine gives its own answer about it; and one the importing person may
+ * not read, asked by the code alone. Any other cell is held to both of
  * these together, so one unit's name and another's symbol are two units:
  *
  *  - A name: the standard unit's in English or in the importing person's
@@ -28,7 +29,7 @@
  * `ｋｇ` is `kg` and `m2` is `m²`.
  */
 
-import { STANDARD_UNITS, STANDARD_UNIT_NAMES, STANDARD_UNIT_SYMBOLS, standardUnitOf } from '@objectstack/spec/data';
+import { ORGANIZATION_UNIT_CODE_PATTERN, STANDARD_UNITS, STANDARD_UNIT_NAMES, STANDARD_UNIT_SYMBOLS, standardUnitOf } from '@objectstack/spec/data';
 import type { ValidationMessageTranslator } from '@objectstack/spec/system';
 
 /** The unit one cell names. Neither key: it names none. */
@@ -47,6 +48,8 @@ interface UnitCandidate {
   readonly names: readonly string[];
   readonly symbols: readonly string[];
 }
+
+const ORGANIZATION_UNIT_CODE = new RegExp(ORGANIZATION_UNIT_CODE_PATTERN);
 
 const symbolKey = (text: string): string => text.normalize('NFKC').trim();
 const nameKey = (text: string): string => symbolKey(text).replace(/\s+/g, ' ').toLowerCase();
@@ -70,14 +73,25 @@ export function importUnitName(code: string, locale: string | undefined, transla
 
 /**
  * A {@link UnitResolver} for one import. `readOrganizationUnits` answers the
- * organization's `sys_unit` rows, or `undefined` when they are not known; it is
- * called at most once, at the first cell that is no standard code.
+ * organization's `sys_unit` rows as the importing person reads them, or
+ * `undefined` when they are not known; it is called at most once, at the first
+ * cell that is no standard code. That person's rights may leave out a unit or
+ * its code, so `isOrganizationCode` answers, whatever they may read, whether a
+ * cell is a code of the organization. It is asked once per cell that has the
+ * shape of one and would otherwise be read as a name or symbol.
  */
 export function createUnitResolver(opts: {
   locale?: string;
   translate?: ValidationMessageTranslator;
   readOrganizationUnits: () => Promise<ReadonlyArray<Record<string, unknown>> | undefined>;
+  isOrganizationCode: (code: string) => Promise<boolean>;
 }): UnitResolver {
+  const asked = new Map<string, Promise<boolean>>();
+  const isUnseenCode = (cell: string): Promise<boolean> => {
+    let answer = asked.get(cell);
+    if (!answer) asked.set(cell, (answer = opts.isOrganizationCode(cell)));
+    return answer;
+  };
   let loaded: Promise<{ ownCodes: ReadonlySet<string>; candidates: readonly UnitCandidate[] } | undefined> | undefined;
   const load = async () => {
     const own = await opts.readOrganizationUnits();
@@ -114,6 +128,7 @@ export function createUnitResolver(opts: {
       .filter((unit) => unit.names.includes(name) || unit.symbols.includes(symbol))
       .map((unit) => unit.code);
     if (codes.length === 0) return {};
+    if (ORGANIZATION_UNIT_CODE.test(cell) && await isUnseenCode(cell)) return { code: cell };
     return codes.length === 1 ? { code: codes[0] } : { ambiguous: codes };
   };
 }
