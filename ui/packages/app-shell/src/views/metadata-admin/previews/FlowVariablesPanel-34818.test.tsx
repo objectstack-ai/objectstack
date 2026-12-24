@@ -5,8 +5,7 @@
  *
  * The panel replaces the read-only list. Every write is the whole
  * `variables` array, parsed here with the spec's own `FlowVariableSchema`.
- * A name the spec refuses (blank, `$`-led) or one another variable holds is
- * held with a note; renaming or removing a variable a step still reads is
+ * A blank name or one another variable holds is held with a note; renaming or removing a variable a step still reads is
  * refused with a note naming the steps. Control: without `onPatch` the panel
  * is the read-only list, with no add button.
  */
@@ -107,20 +106,23 @@ describe('the Variables panel adds and edits variables (#34818 item 7)', () => {
     expect(onWrite).not.toHaveBeenCalled();
   });
 
-  it('refuses a $ name, a blank name and a duplicate, holding the text and writing nothing', () => {
+  it('refuses a blank name and a duplicate, holding the text and writing nothing', () => {
     const onWrite = vi.fn();
     render(<Host initial={[{ name: 'a', type: 'text' }, { name: 'b', type: 'text' }]} onWrite={onWrite} />);
     const second = rows()[1];
-    rename(second, '$record');
-    expect(note(second)).toHaveTextContent(en('engine.flowPreview.vars.nameDollar'));
-    expect(nameBox(second)).toHaveValue('$record');
-    rename(second, '   ');
+    rename(second, '');
     expect(note(second)).toHaveTextContent(en('engine.flowPreview.vars.nameBlank'));
     rename(second, 'a');
     expect(note(second)).toHaveTextContent(tFormat('engine.flowPreview.vars.nameTaken', 'en', { name: 'a' }));
     expect(onWrite).not.toHaveBeenCalled();
-    // The spec agrees on the $ name.
-    expect(() => FlowVariableSchema.parse({ name: '$record', type: 'text' })).toThrow();
+  });
+
+  it('a $ does not enter the name box: the spec refuses a name it leads (objectstack#43647)', () => {
+    const onWrite = vi.fn();
+    render(<Host initial={[{ name: 'b', type: 'text' }]} onWrite={onWrite} />);
+    rename(rows()[0], '$total');
+    expect(onWrite).toHaveBeenLastCalledWith([{ name: 'total', type: 'text' }]);
+    expect(() => FlowVariableSchema.parse({ name: '$total', type: 'text' })).toThrow();
   });
 
   it('refuses to rename or remove a variable a step still reads, naming the steps', () => {

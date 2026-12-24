@@ -1784,7 +1784,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Name",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "The calendar view's name in the language of the person this link belongs to; calendar apps show it as the calendar's name."
       },
       object_name: {
         label: "Object",

@@ -157,7 +157,7 @@ export const SysCalendarFeed = ObjectSchema.create({
       required: true,
       readonly: true,
       maxLength: 255,
-      description: 'The calendar view\'s name when the link was created; calendar apps show it as the calendar\'s name.',
+      description: 'The calendar view\'s name in the language of the person this link belongs to; calendar apps show it as the calendar\'s name.',
     }),
 
     object_name: Field.text({

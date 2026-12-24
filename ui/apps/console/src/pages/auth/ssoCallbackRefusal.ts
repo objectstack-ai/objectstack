@@ -68,7 +68,7 @@ const NETWORK_NOT_ALLOWED: RefusalCopy = {
 const ACCESS_DENIED: RefusalCopy = {
   key: 'auth.login.errors.ssoAccessDenied',
   defaultValue:
-    "The account you signed in with does not have access to this environment. Sign in with an account that has access, or ask an administrator of this environment's organization to add you as a member.",
+    "The account you signed in with does not have access to this system. Sign in with an account that has access, or ask an administrator of this system's organization to add you as a member.",
 };
 
 /**
@@ -83,12 +83,12 @@ const ACCESS_DENIED_BY_REASON: Readonly<Record<string, RefusalCopy>> = {
   not_member: {
     key: 'auth.login.errors.ssoAccessDeniedNotMember',
     defaultValue:
-      "The account you signed in with is not a member of this environment's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.",
+      "The account you signed in with is not a member of this system's organization. Sign in with an account that is, or ask an administrator of the organization to invite you.",
   },
   invitation_pending: {
     key: 'auth.login.errors.ssoAccessDeniedInvitationPending',
     defaultValue:
-      "You have been invited to this environment's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.",
+      "You have been invited to this system's organization, but the invitation has not been accepted yet. Accept the invitation from your email, then sign in again.",
   },
 };
 

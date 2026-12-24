@@ -63,6 +63,17 @@
  * is JavaScript's truthiness: the text `'false'` or `'0'` marks the row, and a
  * field the source does not send reads as falsy on every row.
  *
+ * ## A source that no longer has `deletedField`
+ *
+ * Every row then reads as not deleted, and clearing on that shows each row the
+ * source deleted as live again. Where the source can say that the field is gone
+ * (a remote table's columns, an OpenAPI document), the pull is refused before
+ * anything is written (`./source-drift.ts`). Where it cannot, the run clears as
+ * usual: many sources send the flag on deleted records only, and there a run in
+ * which no record carries it is the ordinary one. Such a run says
+ * `unjudged, deletedField not seen` ({@link SyncDeleteMarker.noteOf}), beside how
+ * many marks it cleared (`sys_sync_run.cleared_deleted_count`).
+ *
  * ## How it writes
  *
  * Each mark or clear is an update of one row by id, through the protocol's data
@@ -93,8 +104,9 @@ const [, SYNC_EXTERNAL_ID, SYNC_PULLED_AT, , SYNC_DELETED_AT] = SYNC_PROVENANCE_
  *   NULL watermark on the source (a row whose watermark became NULL would read
  *   as absent), a connector source with no `paging` declared (one response is
  *   not known to be the whole set), or more refused rows than the exclusion
- *   holds. (Runs recorded before the pull followed pages may also hold
- *   `unjudged, pages not followed`.)
+ *   holds; or, on any pull that declares `deletedField`, `deletedField not
+ *   seen`: no record it read carried the field. (Runs recorded before the
+ *   pull followed pages may also hold `unjudged, pages not followed`.)
  */
 export type SyncDeletesNote =
     | 'judged'
@@ -102,7 +114,8 @@ export type SyncDeletesNote =
     | 'ignored'
     | 'unjudged, null watermark'
     | 'unjudged, no paging declared'
-    | 'unjudged, rows refused';
+    | 'unjudged, rows refused'
+    | 'unjudged, deletedField not seen';
 
 /** The most refused-row keys the absence mark excludes by name. */
 export const REFUSED_KEY_LIMIT = 1000;
@@ -182,8 +195,28 @@ export class SyncDeleteMarker {
     private readonly unwritten = new Set<string>();
     /** Read rows with no key (a blank match key, refused by the runner): one makes the absence unjudgeable. */
     private unnamed = 0;
+    /** Whether the source is known to have `deletedField`; with none declared there is nothing to know. */
+    private fieldSeen: boolean;
+    private readAny = false;
 
-    constructor(private readonly init: SyncDeleteMarkerInit) {}
+    constructor(private readonly init: SyncDeleteMarkerInit) {
+        this.fieldSeen = init.policy.deletedField === undefined;
+    }
+
+    /** The source has `deletedField`: a record carries it, or the caller judged it to be there. Once is enough. */
+    sawDeletedField(): void {
+        this.fieldSeen = true;
+    }
+
+    /**
+     * What the run says, `note` being what it did otherwise: a run that read rows
+     * and never saw `deletedField` cannot tell a source that dropped the field
+     * from one that has nothing deleted to say.
+     */
+    noteOf(note: SyncDeletesNote): SyncDeletesNote {
+        const unseen = this.policy === 'mark' && this.readAny && !this.fieldSeen;
+        return unseen && (note === 'judged' || note === 'by deletedField') ? 'unjudged, deletedField not seen' : note;
+    }
 
     get policy(): SyncDeletePolicy['policy'] {
         return this.init.policy.policy;
@@ -211,6 +244,7 @@ export class SyncDeleteMarker {
             if (deletedField !== undefined && Boolean(sourceRows[i]?.[deletedField])) toMark.push(key);
             else toClear.push(key);
         });
+        if (sourceRows.length > 0) this.readAny = true;
         const markedAt = new Date().toISOString();
         for (let i = 0; i < toMark.length; i += KEYS_PER_FILTER) {
             await this.stamp(

@@ -70,6 +70,12 @@
  * a fail-open one the upgrade changes needs acknowledging (ruling 7882563871,
  * 「全部列出,只确认有变化的」).
  *
+ * After the upgrade only the new version is installed, so that answer is read
+ * back from what the install door recorded: {@link readAccessAdjustmentStanding}
+ * puts it on the findings, for the findings door and the boot report alike, and
+ * {@link isOwedAccessAdjustment} says which findings an administrator still has
+ * to hear about.
+ *
  * ## What it does not do
  *
  * It writes nothing and rewrites no row: the upgrade never cleans, migrates or
@@ -599,4 +605,72 @@ export function classifyAccessUpgradeAdjustments(rows: readonly AccessAdjustment
   const compared = rows.filter((row) => sides.previous(row.base) !== undefined);
   const unchanged = unchangedAccessAdjustments(findings, classifyAccessAdjustments(compared, { current: (base) => sides.previous(base) }));
   return findings.map((f) => (unchanged.has(f) ? { ...f, unchanged: true } : f));
+}
+
+// ── after the upgrade ──────────────────────────────────────────────────────
+
+/** An adjusted cell an app's last upgrade left as it was, as the install door recorded it: the row's cell and the `basedOn` it had then. */
+export interface UnchangedAdjustmentCell {
+  readonly type: string;
+  readonly name: string;
+  readonly cell: string;
+  readonly basedOn: string;
+}
+
+/** A finding with the `basedOn` of the row it was read from: the app version the row was last written or kept under. Absent when the row records none. */
+export type AccessAdjustmentStanding = AccessAdjustmentFinding & { readonly basedOn?: string };
+
+/**
+ * `findings` (of `rows`), in their order, each with its row's `basedOn`, and
+ * `unchanged` where `recorded` names its cell at that `basedOn`. A record made
+ * before the row was last written marks nothing, and neither does an app with
+ * no record.
+ */
+export function readAccessAdjustmentStanding(
+  findings: readonly AccessAdjustmentFinding[],
+  rows: readonly AccessAdjustmentRow[],
+  recorded: (base: string) => readonly UnchangedAdjustmentCell[] | undefined,
+): AccessAdjustmentStanding[] {
+  const rowKey = (type: string, base: string, name: string): string => JSON.stringify([type, base, name]);
+  const cellKey = (base: string, f: { type: string; name: string; cell?: string }, basedOn: string): string =>
+    JSON.stringify([base, f.type, f.name, f.cell ?? null, basedOn]);
+  const basedOnOf = new Map<string, string>();
+  for (const row of rows) {
+    const basedOn = row.body?.basedOn;
+    if (typeof basedOn === 'string' && basedOn !== '') basedOnOf.set(rowKey(row.type, row.base, row.name), basedOn);
+  }
+  const unchanged = new Set<string>();
+  for (const base of new Set(rows.map((row) => row.base))) {
+    for (const cell of recorded(base) ?? []) unchanged.add(cellKey(base, cell, cell.basedOn));
+  }
+  return findings.map((f) => {
+    const basedOn = basedOnOf.get(rowKey(f.type, f.package, f.name));
+    if (basedOn === undefined) return f;
+    return { ...f, basedOn, ...(unchanged.has(cellKey(f.package, f, basedOn)) ? { unchanged: true as const } : {}) };
+  });
+}
+
+/**
+ * Is the finding about a value the installed app takes? Saving or keeping its
+ * row settles such a finding. An orphan and an unreadable row are not: a
+ * tightening the row still holds and the app no longer takes stays lost
+ * whatever version the row was last written on.
+ */
+function isAccessAdjustmentInForce(finding: AccessAdjustmentFinding): boolean {
+  return finding.class === 'in_force_wider_than_app' || finding.class === 'in_force_narrower_than_app'
+    || finding.class === 'equal_to_app' || finding.class === 'vendor_added_set';
+}
+
+/**
+ * Is the administrator still to hear about this finding after an upgrade? Not
+ * when the app's upgrades left the cell as it was, and not when it is about a
+ * value in force ({@link isAccessAdjustmentInForce}) on a row written or kept
+ * under the version installed now. Saving one cell stamps the whole row, so
+ * the row's version alone settles no orphan and no unreadable row. A row that
+ * records no `basedOn`, or an app whose installed version is not known, is
+ * owed: what is not known is never taken for settled.
+ */
+export function isOwedAccessAdjustment(finding: AccessAdjustmentStanding, installedVersion: unknown): boolean {
+  if (finding.unchanged) return false;
+  return finding.basedOn === undefined || finding.basedOn !== installedVersion || !isAccessAdjustmentInForce(finding);
 }
