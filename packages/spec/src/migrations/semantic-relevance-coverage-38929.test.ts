@@ -83,6 +83,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'code',
     why: 'service interface members a host implements or calls',
   },
+  '19:bare-day-bounds-a-datetime-in-the-organization-zone': {
+    class: 'deployment',
+    why: 'the time zone a deployment or an organization sets, and the filters requests and host code write',
+  },
   '19:bare-write-beside-disabled-row-refused-naming-shippers': {
     class: 'deployment',
     why: 'a write that names no package beside rows of installed, disabled packages',
@@ -182,6 +186,7 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
   },
+  '19:overlapping-pull-refused': { class: 'code', why: 'host code calling `pullConnectorSource`; a job that pulls needs no edit' },
   '19:package-less-action-row-judged-at-its-key': {
     class: 'deployment',
     why: 'a read of an action beside installed packages and a stored package-less row',
@@ -506,6 +511,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'flow-sequential-branch-durable-pause-refused',
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
+      'flow-variable-name-unreadable-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
       'screen-field-type-closed',

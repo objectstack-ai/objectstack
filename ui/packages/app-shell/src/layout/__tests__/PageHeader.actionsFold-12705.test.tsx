@@ -21,10 +21,15 @@
  * width and the description's content width (a `Range`) — from the DOM the
  * header actually drew, so a fold that draws different actions reads
  * different widths, as in a browser.
+ *
+ * The description is drawn beside the title in a window under 768px, and that
+ * is where this suite puts it; the widths above are the header's own. From
+ * 768px up the page bar folds for its title alone (objectstack#43766,
+ * `PageHeader.pageBar-43766.test.tsx`).
  */
 
 import * as React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import {
@@ -122,8 +127,14 @@ function resizeTo(width: number) {
   act(() => observers.forEach((cb) => cb()));
 }
 
+const realWidth = window.innerWidth;
+const setWindowWidth = (value: number) =>
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+beforeEach(() => setWindowWidth(700));
+
 afterEach(() => {
   cleanup();
+  setWindowWidth(realWidth);
   while (restores.length) restores.pop()!();
   observers.clear();
   headerWidth = 600;

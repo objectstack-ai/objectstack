@@ -93,7 +93,7 @@ export type { TranslateFn } from '@object-ui/i18n';
  * precisely the dependency that has to stay out of this module.
  */
 export interface MetadataReadWarningSink {
-  warning(title: string, options?: { description?: string; duration?: number }): void;
+  warning(title: string, options?: { description?: string; duration?: number }): string | number | void;
 }
 
 /**
@@ -262,15 +262,19 @@ function serverDetail(ev: MetadataReadWarningEvent): string | undefined {
  * The title names the object, because that is the scope the empty list is about
  * and the surface the user is standing in — the import wizard, or one object's
  * view switcher — is open on exactly one object.
+ *
+ * Returns the sink's id for the message, so the caller can take it down when
+ * that surface goes away.
  */
 export function emitMetadataReadWarning(
   ev: MetadataReadWarningEvent,
   t: TranslateFn,
   sink: MetadataReadWarningSink,
-): void {
+): string | number | undefined {
   const detail = serverDetail(ev);
-  sink.warning(title(ev, t), {
+  const id = sink.warning(title(ev, t), {
     description: detail ? `${remedy(ev, t)}\n${detail}` : remedy(ev, t),
     duration: READ_WARNING_TOAST_MS,
   });
+  return id ?? undefined;
 }

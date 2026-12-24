@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { IDataEngine } from '@objectstack/spec/contracts';
+import { memberOrganizationsOf, memberOrganizationsWhere } from '@objectstack/core';
 import { isUniqueViolationError } from '@objectstack/types';
 import type {
     ChannelAvailability,
@@ -841,17 +842,24 @@ export class MessagingService {
      * and never served: not listed and not counted in `unreadCount`. See
      * {@link DeletedOrganizations}.
      *
+     * [ADR-0093 D8.1] `opts.organizations` is the caller's current
+     * memberships, filled by the door that authenticated them: who reads a
+     * notice of an organization is a member of it. A notice that names one of
+     * them, or no organization at all, is listed and counted; it narrows the
+     * read itself, so the window stays a full page. Omitted, nothing is
+     * narrowed by organization.
+     *
      * Returns the REST contract shape: `{ notifications, unreadCount }`.
      */
     async listInbox(
         userId: string,
-        opts: { read?: boolean; type?: string; limit?: number } = {},
+        opts: { read?: boolean; type?: string; limit?: number; organizations?: readonly string[] } = {},
     ): Promise<{ notifications: InboxNotificationView[]; unreadCount: number }> {
         const data = this.ctx.getData?.();
         if (!data || !userId) return { notifications: [], unreadCount: 0 };
 
         const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
-        const userWhere: Record<string, unknown> = { user_id: userId };
+        const userWhere: Record<string, unknown> = { user_id: userId, ...memberOrganizationsWhere(opts.organizations) };
         if (opts.type) userWhere.topic = opts.type;
 
         // [#32512] A deleted organization's rows are kept (engine-owned) but
@@ -941,13 +949,16 @@ export class MessagingService {
      * @param caller The caller's execution context. The recipient is read
      *               from its `userId` and from nothing else.
      * @param opts   Same window/filter options as {@link listInbox}, forwarded
-     *               unchanged.
+     *               unchanged. The organizations served are the caller's own
+     *               memberships, read off the same context as the recipient.
      */
     async listInboxAsCaller(
         caller: InboxCaller | undefined,
         opts: { read?: boolean; type?: string; limit?: number } = {},
     ): Promise<{ notifications: InboxNotificationView[]; unreadCount: number }> {
-        return this.listInbox(resolveInboxRecipient(caller, 'listInboxAsCaller', 'listInbox(userId, opts)'), opts);
+        const recipient = resolveInboxRecipient(caller, 'listInboxAsCaller', 'listInbox(userId, opts)');
+        const organizations = memberOrganizationsOf(caller);
+        return this.listInbox(recipient, { ...opts, ...(organizations !== undefined ? { organizations } : {}) });
     }
 
     /**

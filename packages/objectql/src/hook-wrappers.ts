@@ -16,6 +16,7 @@
 import type { Hook, HookContext } from '@objectstack/spec/data';
 import { HookSchema } from '@objectstack/spec/data';
 import type { Expression } from '@objectstack/spec';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { Logger } from '@objectstack/spec/contracts';
 import type { HookHandler } from './engine.js';
 import { ExpressionEngine } from '@objectstack/formula';
@@ -361,10 +362,11 @@ export function wrapDeclarativeHook(
         // `ruleScope`: `previous` is `null` on an insert event, the prior row
         // on any other write that carries one, and OMITTED from the CEL scope
         // (`undefined`, see `buildScope` in @objectstack/formula) when an
-        // existing row's prior state is not in hand — never invented.
+        // existing row's prior state is not in hand — never invented. The zone
+        // is the triggering operation's ({@link triggeringTimezone}).
         const record = pickRecordPayload(ctx);
         const previous = pickPreviousPayload(ctx);
-        const r = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record ?? {}, previous));
+        const r = ExpressionEngine.evaluate<boolean>(expr, ruleScope(record ?? {}, previous, triggeringTimezone(ctx)));
         if (!r.ok) {
           // [#4775] Fail LOUD. Not `false` — see `HookConditionError`.
           throw unevaluableConditionError(meta, ctx, source, r.error, previous);
@@ -1365,4 +1367,20 @@ function pickPreviousPayload(ctx: HookContext): PreviousBinding {
   const prior = ctx.previous;
   if (!prior || typeof prior !== 'object' || Array.isArray(prior)) return undefined;
   return materializeDeclaredFields({ ...(prior as Record<string, unknown>) }, declaredFieldsFor(ctx));
+}
+
+/**
+ * [ADR-0053 item 6] The reference time zone of the operation that fired the
+ * hook, so a condition's `today()` names the day a validation rule on the same
+ * write names; `undefined`, the UTC day, when the operation has none.
+ *
+ * Read off `ctx.api`: the engine builds it over the operation's own
+ * `ExecutionContext` for every event (`buildHookApi`), and it is the only
+ * member that carries the whole of it (`ctx.session` is a projection of WHO is
+ * calling, and has no zone). The gate runs before any `runAs` replaces the api.
+ * A context assembled by hand may carry no api, or one built over no context.
+ */
+function triggeringTimezone(ctx: HookContext): string | undefined {
+  const api = ctx.api as unknown as { executionContext?: Pick<ExecutionContext, 'timezone'> } | undefined;
+  return api?.executionContext?.timezone;
 }
