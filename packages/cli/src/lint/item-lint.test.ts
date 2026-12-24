@@ -183,7 +183,7 @@ describe('[#44108] judgeItemAlone — no finding is made up from an item alone',
       hooks: [{ name: 'stamp', object: 'invoice', events: ['beforeInsert'], body: { language: 'js', source: 'ctx.input.title = "x";', capabilities: [] } }],
       datasets: [{ name: 'invoices', label: 'Invoices', object: 'invoice', dimensions: [{ name: 'status', label: 'Status', field: 'status' }], measures: [{ name: 'n', label: 'N', aggregate: 'count' }] }],
       dashboards: [{ name: 'board', label: 'Board', widgets: [{ id: 'w', type: 'metric', title: 'W', dataset: 'invoices', values: ['n'], filter: { status: 'open' } }] }],
-      apps: [{ name: 'sales', label: 'Sales', navigation: [{ id: 'n', type: 'object', label: 'Invoices', objectName: 'invoice', visible: 'true' }] }],
+      apps: [{ name: 'sales', label: 'Sales', navigation: [{ id: 'n', type: 'object', label: 'Invoices', objectName: 'invoice', visible: 'true' }, { id: 'b', type: 'dashboard', label: 'Board', dashboardName: 'board' }] }],
       permissions: [{ name: 'clerk', label: 'Clerk', objects: { invoice: { allowRead: true } } }],
       flows: [{ name: 'f', label: 'F', type: 'autolaunched', nodes: [{ id: 's', type: 'start', label: 'S' }, { id: 'e', type: 'end', label: 'E' }], edges: [{ id: 'a', source: 's', target: 'e', condition: 'true' }] }],
     };
