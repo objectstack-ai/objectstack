@@ -247,8 +247,7 @@ the console's own source, and otherwise **produces nothing, with no error anywhe
 
 This is the single most expensive mistake on either tier, because the failure mode is a
 page that renders — correct structure, correct data, no styling — and reports nothing.
-It is recorded as an amendment to ADR-0080 under
-[ADR-0065](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0065-sdui-styling-model.md):
+It has happened:
 a modal's `bg-black/50` backdrop rendered fully transparent in production.
 
 Style a react page two ways instead:

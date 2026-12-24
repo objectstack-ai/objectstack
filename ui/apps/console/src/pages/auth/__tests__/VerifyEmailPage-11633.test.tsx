@@ -78,15 +78,17 @@ function verifyEmailServer(opts: { htmlOk?: boolean } = {}) {
     // The address is verified; the sign-in it would make waits for the second factor.
     if (token === SECOND_FACTOR) return json(200, { twoFactorRedirect: true, twoFactorMethods: ['totp'] });
     if (token === EXPIRED) return json(401, { code: 'TOKEN_EXPIRED', message: 'Token expired' });
-    return json(401, { code: 'INVALID_TOKEN', message: 'Invalid token' });
+    // A refusal is worded in the language the request states; English is `message` itself.
+    const userMessage = new Headers(init?.headers).get('Accept-Language') === 'ja' ? 'この確認リンクは無効です。' : undefined;
+    return json(401, { code: 'INVALID_TOKEN', message: 'Invalid token', userMessage });
   });
   vi.stubGlobal('fetch', fetchStub);
   return calls;
 }
 
-function renderAt(search: string) {
+function renderAt(search: string, language = 'en') {
   return render(
-    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+    <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
       <MemoryRouter initialEntries={[`/verify-email${search}`]}>
         <VerifyEmailPage />
       </MemoryRouter>
@@ -119,6 +121,15 @@ describe('VerifyEmailPage verifies through GET ?token= (objectui#11633)', () => 
     expect(await screen.findByText('Verification failed')).toBeInTheDocument();
     expect(screen.getByText('Invalid token')).toBeInTheDocument();
     expect(screen.queryByText('Email verified')).toBeNull();
+  });
+
+  it("asks in the console's language, and shows the sentence the server wrote in it", async () => {
+    const calls = verifyEmailServer();
+    renderAt(`?token=${GARBAGE}`, 'ja');
+
+    expect(await screen.findByText('この確認リンクは無効です。')).toBeInTheDocument();
+    expect(screen.queryByText('Invalid token')).toBeNull();
+    expect(new Headers(calls[0].init?.headers).get('Accept-Language')).toBe('ja');
   });
 
   it('an expired token renders the error state', async () => {

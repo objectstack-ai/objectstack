@@ -50,6 +50,7 @@ import { injectFileScopePlugin, loadTsConfig, tsconfigPathsToRegExp } from 'bund
 import type { Metafile, OnLoadArgs, OnLoadResult, Plugin, PluginBuild } from 'esbuild';
 import ts from 'typescript';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
+import { bodyChecksum } from './body-maps.js';
 import { detectFreeIdentifiers } from './detect-free-identifiers.js';
 import { sandboxRefusalReason, type SandboxRefusalId } from './extract-hook-body.js';
 import { metadataFileInfix } from './metadata-file-name.js';
@@ -86,10 +87,13 @@ export interface BundledHandler {
   readonly file: string;
   readonly export: string;
   readonly bytes: number;
+  /** The sha256 of `body.source`, by which its map is found. */
+  readonly checksum: string;
   /**
    * The source map of `body.source` (version 3, as a JSON text): line 1 of the
    * map is line 1 of the source as stored, and `sources` are app-relative
-   * paths. It is not written anywhere yet; `body` never carries it.
+   * paths. `os build` writes it beside the artifact (`./body-maps.ts`);
+   * `body` never carries it.
    */
   readonly map: string;
 }
@@ -757,7 +761,7 @@ export async function bundleHandlers(
         ...(slot !== 'job' && timeoutMs !== undefined ? { timeoutMs } : {}),
       };
       replaced.set(item, copyWith(item, { body }, ['handler', 'capabilities', ...(slot === 'action' ? ['timeoutMs'] : [])]));
-      bundled.push({ slot, name, file, export: from.name, bytes: Buffer.byteLength(source, 'utf8'), map });
+      bundled.push({ slot, name, file, export: from.name, bytes: Buffer.byteLength(source, 'utf8'), checksum: bodyChecksum(source), map });
       for (const remark of remarks) warnings.push({ slot, name, message: `${who}: ${remark}` });
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;

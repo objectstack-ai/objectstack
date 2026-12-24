@@ -19,7 +19,7 @@ ObjectStack follows strict backward compatibility guarantees to ensure predictab
 
 **The v18 line has exited prerelease mode.** While Changesets was in pre mode with the tag `next`, every release cut from `main` was the next `18.0.0-next.N` on npm's `next` tag, and `scripts/check-changeset-no-major.mjs` stood aside in pre mode, so a pull request could declare a major bump. Changesets has exited pre mode, so the line's GA version is `18.0.0`, which publishes to npm's `latest` tag, and the guard again fails a pull request that declares a `major` bump. See [how a breaking stage lands on the v18 line](/docs/releases/v18#how-a-breaking-stage-lands-on-this-line).
 
-**After 18.0.0, a breaking change ships in a MINOR or a PATCH release.** The maintainer's 2026-10-21 ruling ([#25105](https://github.com/objectstack-ai/objectstack/issues/25105)) keeps the no-major guard and grades each change by the metadata protocol: a key, value or metadata type added, narrowed or given a new meaning takes MINOR, and every other change takes PATCH, breaking or not. A non-protocol breaking change (a REST response, a boot refusal, a CLI exit status, a removed runtime export) keeps its `**BREAKING**` banner and ships as a PATCH. 18.1.0, the first release under the rule, is a MINOR that carries 91 changesets declared breaking.
+**After 18.0.0, a breaking change ships in a MINOR or a PATCH release.** The project keeps the no-major guard and grades each change by the metadata protocol: a key, value or metadata type added, narrowed or given a new meaning takes MINOR, and every other change takes PATCH, breaking or not. A non-protocol breaking change (a REST response, a boot refusal, a CLI exit status, a removed runtime export) keeps its `**BREAKING**` banner and ships as a PATCH. 18.1.0, the first release under the rule, is a MINOR that carries 91 changesets declared breaking.
 </Callout>
 
 ObjectStack follows [Semantic Versioning 2.0.0](https://semver.org/) (`MAJOR.MINOR.PATCH`). The table below describes what each component means; which version a breaking change ships in depends on the line, as the callout above says.
@@ -74,18 +74,18 @@ When a feature, schema property, or API is deprecated, ObjectStack follows a str
 - Runtime code no longer supports the feature
 - The removal is called out in the [release notes](/docs/releases) and marked `**BREAKING**` in the changeset
 
-Shipped examples: `17.2.0` retired `http_request_errors_total` and `sys_position.permissions` under [ADR-0049](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0049-no-unenforced-security-properties.md) enforce-or-remove, and `15.1.0` removed `tenancy.strategy` and `tenancy.crossTenantAccess` — all three in **Minor Changes** sections.
+Shipped examples: `17.2.0` retired `http_request_errors_total` and `sys_position.permissions`, and `15.1.0` removed `tenancy.strategy` and `tenancy.crossTenantAccess` — all three in **Minor Changes** sections.
 
 ### Timeline Summary
 
 ```mermaid
 flowchart TD
     A["Deprecation notice — feature marked deprecated (warning emitted)"] --> B["Migration period — deprecated feature keeps working, no behavior change"]
-    B --> C["Removal — retired at the boundary the ADR-0087 registry records (MINOR release in 17.x, the next 18.0.0-next.N during the v18 prerelease)"]
+    B --> C["Removal — retired at the boundary the migration registry records (MINOR release in 17.x, the next 18.0.0-next.N during the v18 prerelease)"]
 ```
 
 <Callout type="warn">
-**No minimum survival window.** ObjectStack does not guarantee a deprecated feature survives for a fixed number of releases — [ADR-0049](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0049-no-unenforced-security-properties.md)'s dispositions for a flagged property are enforce, `experimental`, or remove, and none of them carries a dwell time. A deprecated feature is retired at the boundary the ADR-0087 registry records for it; in the 17.x minors that removal itself landed in a MINOR release, so a MINOR bump was where to expect a removal to arrive. During the v18 prerelease it landed in the next `18.0.0-next.N`.
+**No minimum survival window.** ObjectStack does not guarantee a deprecated feature survives for a fixed number of releases — the dispositions for a flagged property are enforce, `experimental`, or remove, and none of them carries a dwell time. A deprecated feature is retired at the boundary the migration registry records for it; in the 17.x minors that removal itself landed in a MINOR release, so a MINOR bump was where to expect a removal to arrive. During the v18 prerelease it landed in the next `18.0.0-next.N`.
 </Callout>
 
 ---
@@ -154,12 +154,12 @@ Each MAJOR release includes:
 
 ### Support Windows
 
-**Only the current MAJOR receives fixes.** There is no maintenance line for an older MAJOR: compatibility across majors is carried by the protocol's conversion layer and migration chain ([ADR-0087](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0087-metadata-protocol-upgrade-contract.md)), not by patching old releases.
+**Only the current MAJOR receives fixes.** There is no maintenance line for an older MAJOR: compatibility across majors is carried by the protocol's conversion layer and migration chain, not by patching old releases.
 
 - **The current MAJOR** — bug fixes and security patches ship in the next release cut from `main`. While the next MAJOR is in prerelease, every release cut from `main` is one of its prereleases on the pre-mode dist-tag (`next` on the v18 line), so a fix reaches `latest` only when that MAJOR goes GA.
 - **The previous MAJOR, and every older one** — receives no fixes, and no backport or maintenance release is promised. To take a fix, upgrade to the current MAJOR.
-- **The conversion layer** ([ADR-0087](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0087-metadata-protocol-upgrade-contract.md) D2) — as the runtime loads your metadata, it converts the previous MAJOR's lossless changes (renames, alias removals, field moves) to the current shape and emits a deprecation notice per conversion, so those shapes keep loading after you move the runtime forward. It covers only the previous MAJOR and only lossless changes; `os migrate meta` carries everything else.
-- **`os migrate meta`** ([ADR-0087](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0087-metadata-protocol-upgrade-contract.md) D3) — `os migrate meta --from N` replays the migration chain from the major your metadata was authored against (protocol 16 or later, the chain's floor) to the current one in a single pass, and lists the edits your source needs; with `--write` it writes the mechanical ones it can trace to one literal into your source files. It reads no database. `os migrate meta --stored` replays the same chain over one deployment's stored `sys_metadata` rows and, with `--apply`, rewrites the ones still carrying an older shape. See the [CLI reference](/docs/deployment/cli#os-migrate-meta---stored) and [Upgrading → The metadata app](/docs/upgrading#the-metadata-app).
+- **The conversion layer** — as the runtime loads your metadata, it converts the previous MAJOR's lossless changes (renames, alias removals, field moves) to the current shape and emits a deprecation notice per conversion, so those shapes keep loading after you move the runtime forward. It covers only the previous MAJOR and only lossless changes; `os migrate meta` carries everything else.
+- **`os migrate meta`** — `os migrate meta --from N` replays the migration chain from the major your metadata was authored against (protocol 16 or later, the chain's floor) to the current one in a single pass, and lists the edits your source needs; with `--write` it writes the mechanical ones it can trace to one literal into your source files. It reads no database. `os migrate meta --stored` replays the same chain over one deployment's stored `sys_metadata` rows and, with `--apply`, rewrites the ones still carrying an older shape. See the [CLI reference](/docs/deployment/cli#os-migrate-meta---stored) and [Upgrading → The metadata app](/docs/upgrading#the-metadata-app).
 - **Testing a MAJOR before it reaches `latest`** — `scripts/check-changeset-no-major.mjs` fails a pull request that declares a `major` bump outside Changesets pre mode and stands aside inside it, and a MAJOR declared in pre mode publishes only prereleases, on the pre-mode dist-tag, until pre mode exits; the v18 line used `next` (`18.0.0-next.0` … `18.0.0-next.5`) before 18.0.0. Install from that tag to run your app against a MAJOR before it becomes `latest`.
 
 ---
@@ -210,7 +210,7 @@ MAJOR releases do still happen — 17.0.0 was cut precisely because its breaking
 
 ### When it stops applying
 
-The tables and deprecation timeline above state this rule for the 17.x minors directly, beside what the v18 prerelease did. Classic SemVer — where a breaking change once again requires a MAJOR — is the settled form the project returns to once the launch window closes. **It did not close at the 18.0.0 GA.** The 2026-10-21 ruling ([#25105](https://github.com/objectstack-ai/objectstack/issues/25105)) keeps the no-major guard on the v18 line and grades each change by the metadata protocol instead, so after 18.0.0 a breaking change ships in a MINOR when it narrows the metadata protocol and in a PATCH when it does not. **For the 17.x minors, this section was the operative rule wherever any part of this page disagreed.** For the `18.0.0-next.N` prereleases, the operative rule is [how a breaking stage lands on the v18 line](/docs/releases/v18#how-a-breaking-stage-lands-on-this-line). For the releases after 18.0.0, it is that ruling: read every release's notes, PATCH releases included, and pin exact versions.
+The tables and deprecation timeline above state this rule for the 17.x minors directly, beside what the v18 prerelease did. Classic SemVer — where a breaking change once again requires a MAJOR — is the settled form the project returns to once the launch window closes. **It did not close at the 18.0.0 GA.** The project keeps the no-major guard on the v18 line and grades each change by the metadata protocol instead, so after 18.0.0 a breaking change ships in a MINOR when it narrows the metadata protocol and in a PATCH when it does not. **For the 17.x minors, this section was the operative rule wherever any part of this page disagreed.** For the `18.0.0-next.N` prereleases, the operative rule is [how a breaking stage lands on the v18 line](/docs/releases/v18#how-a-breaking-stage-lands-on-this-line). For the releases after 18.0.0, it is that rule: read every release's notes, PATCH releases included, and pin exact versions.
 
 ---
 

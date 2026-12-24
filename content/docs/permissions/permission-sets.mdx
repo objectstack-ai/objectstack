@@ -4,8 +4,8 @@ navTitle: "Permission Sets"
 description: "Permission sets are the only capability container: object CRUD, field security, scope depth and capabilities, union-merged across what a user holds."
 ---
 
-A **permission set** is the *only* capability container in the platform
-(ADR-0090): a named bundle of object CRUD grants, field-level security, scope
+A **permission set** is the *only* capability container in the platform:
+a named bundle of object CRUD grants, field-level security, scope
 depth, tab visibility, system capabilities, and (optionally) RLS policies.
 A user's effective permissions are the **union** of every set they reach —
 via their [positions](/docs/permissions/positions), via direct grants, via
@@ -51,7 +51,7 @@ export const SalesUser = definePermissionSet({
 |------------|-------------|
 | `allowCreate` / `allowRead` / `allowEdit` / `allowDelete` | CRUD on records the user can see |
 | `allowExport` | Bulk data egress — an opt-in grant on top of read, see below |
-| `allowTransfer` | Lifecycle class: change record ownership — enforced today via the `owner_id` guard (#3004). The former `allowRestore` / `allowPurge` keys were retired (#12497, ADR-0049 — the operations they claimed to gate did not exist then) and do not return: the recycle bin's `restore` / `purge` are granted by `allowRestoreOwnDeleted` and `manageRecycleBin` (ADR-0148) |
+| `allowTransfer` | Lifecycle class: change record ownership — enforced today via the `owner_id` guard. The former `allowRestore` / `allowPurge` keys were retired (the operations they claimed to gate did not exist then) and do not return: the recycle bin's `restore` / `purge` are granted by `allowRestoreOwnDeleted` and `manageRecycleBin` |
 | `viewAllRecords` | Read ALL records regardless of ownership (super-user read) |
 | `modifyAllRecords` | Edit and delete ALL records regardless of ownership (super-user write); `allowDelete: false` beside it is refused |
 
@@ -123,7 +123,7 @@ was refused, use [`explain`](/docs/permissions/explain) with
 `operation: 'export'`; `operation: 'read'` will answer `allowed` and tell you
 nothing, because reading is exactly what they are still permitted to do.
 
-## Access depth — `readScope` / `writeScope` (ADR-0057 D1)
+## Access depth — `readScope` / `writeScope` [#access-depth--readscope--writescope-adr-0057-d1]
 
 An owner-scoped grant can widen the owner-match declaratively — the "see my
 own / my reports / my unit / my unit and below / the whole org" axis:
@@ -142,7 +142,7 @@ switched off gives its own people nothing
 The enterprise edition's hierarchy resolver answers the `unit` depths and applies
 both.
 
-It resolves to an `owner_id IN (…)` set at request time (ADR-0055 — no
+It resolves to an `owner_id IN (…)` set at request time (no
 subqueries, no recursion) and composes with the object's
 [OWD baseline](/docs/permissions/sharing-rules); sharing rules still widen on
 top. When a user's position assignments carry a
@@ -156,7 +156,7 @@ A `readScope` has no such condition: a permission set that declares one and
 grants no `allowRead` still brings its depth, and the read grant may come from
 any other position or grant the user holds. Alone, it lets nobody read.
 
-> **Open-core boundary (ADR-0016).** `own` and `org` are open-source. The
+> **Open-core boundary.** `own` and `org` are open-source. The
 > hierarchy-relative scopes (`own_and_reports` / `unit` / `unit_and_below`)
 > require the enterprise hierarchy resolver; without it they **fail closed to
 > `own`** (never fail-open). Only the enterprise edition enforces them: the stack
@@ -177,7 +177,7 @@ any other position or grant the user holds. Alone, it lets nobody read.
 > bypasses both, so both `readScope` and `writeScope` beside it are refused.
 > Declare the depth, or declare the bypass — not both on the same axis.
 
-## Capabilities & required permissions (ADR-0066)
+## Capabilities & required permissions [#capabilities--required-permissions-adr-0066]
 
 - **Capabilities** are named privileges such as `manage_users`,
   `manage_metadata`, `setup.access`, `studio.access`. The platform's curated
@@ -217,9 +217,9 @@ the boot writes no row for them:
 
 | Name | Scope | What it unlocks | Notes |
 |:--|:--|:--|:--|
-| `admin_full_access` | Platform (no RLS) | All objects, all system permissions, Studio + Setup | The ADR-0066 superuser wildcard — the only legitimate `'*'` + View/Modify All combination (the D7 linter rejects it in authored packages) |
+| `admin_full_access` | Platform (no RLS) | All objects, all system permissions, Studio + Setup | The superuser wildcard — the only legitimate `'*'` + View/Modify All combination (the publish linter rejects it in authored packages) |
 | `organization_admin` | Per-org (tenant-isolation RLS) | Wildcard CRUD inside the org, `manage_org_users`, Setup shell | **Read-only** on the RBAC tables (anti-escalation); does not see Studio |
-| `member_default` | Per-org | Standard end-user CRUD; **writes owner-scoped** via `positions: ['org_member']`-domained RLS | The additive baseline — applies to every authenticated request *in addition to* explicit grants (ADR-0090 D5) |
+| `member_default` | Per-org | Standard end-user CRUD; **writes owner-scoped** via `positions: ['org_member']`-domained RLS | The additive baseline — applies to every authenticated request *in addition to* explicit grants |
 | `viewer_readonly` | Per-org | Read access only | Auditors / read-only stakeholders |
 
 A platform service can contribute a baseline set of its own beside
@@ -328,7 +328,7 @@ The position's definition is the only binding that grants: the retired
 `sys_position_permission_set` junction object is no longer registered, and a
 row an older database still holds confers nothing.
 
-A set is identified by its package and its name (ADR-0150 D4), so a direct
+A set is identified by its package and its name, so a direct
 grant can name the owning package in `permission_set_package`. A set one
 package holds needs none: the grant is stored with that package. A set two
 packages hold, granted with no package, is refused `409` `RESOURCE_CONFLICT`,
@@ -342,7 +342,7 @@ grant per set, package and organization, and one grant that names no package
 per set and organization; the in-memory driver (`driver-memory`) builds no
 index for grants that name no package.
 
-The assignment writes are **governed** (ADR-0090 D12): tenant-level admins pass
+The assignment writes are **governed**: tenant-level admins pass
 through to the ordinary checks; a delegated admin needs a covering
 `adminScope`; plain CRUD on the tables grants nothing by itself. A position's
 `permissionSets` is part of its definition, so changing it is a metadata write
@@ -356,12 +356,12 @@ Org-admin grants (`sys_member.role` owner/admin → `organization_admin`) are
 reconciled automatically by a lifecycle hook — you never insert those rows by
 hand.
 
-## Package suggestion — `isDefault` (ADR-0090 D5)
+## Package suggestion — `isDefault` [#package-suggestion--isdefault-adr-0090-d5]
 
 A package may mark one of its sets `isDefault: true`: an **install-time
 suggestion** to give it to every signed-in member through the `everyone`
 anchor. An admin holding `manage_metadata` accepts each suggestion once, for
-the whole deployment; nothing auto-binds, and the D7 linter rejects an
+the whole deployment; nothing auto-binds, and the publish linter rejects an
 `isDefault` set that carries anchor-forbidden bits (VAMA, destructive bits,
 system permissions). A plain `'*'` wildcard grant is *not* an anchor-forbidden
 bit for `everyone` — the platform's own `member_default` baseline is exactly
@@ -418,7 +418,7 @@ Studio surfaces pending suggestions after marketplace installs and on a
 permission set's page. In Setup, **Upgrade Notices** lists them and leads to
 the Everyone position, where each is accepted or declined.
 
-## Delegated administration — `adminScope` (ADR-0090 D12)
+## Delegated administration — `adminScope` [#delegated-administration--adminscope-adr-0090-d12]
 
 A permission set may carry an `adminScope`, making its holders **scoped
 administrators** (full gate rules and runbook:
@@ -451,7 +451,7 @@ allowlist: writing a set's body or a position's sets is a metadata write, judged
 by `manage_metadata`, never by an `adminScope`. Anchors and security publishes
 stay tenant-level.
 
-## Provenance — package vs environment sets (ADR-0086)
+## Provenance — package vs environment sets [#provenance--package-vs-environment-sets-adr-0086]
 
 A package ships its own sets as registry items stamped with the owning package
 (`packageId`), served from the security catalog — the boot writes no row for
@@ -470,12 +470,12 @@ same request (no ghost grants); the uninstall response reports the revocation
 under `data.persisted.cleanups` (the dispatcher's `/packages` domain answers
 the route, and it nests the protocol's uninstall report under `persisted`).
 Environment-authored sets and other packages' rows survive. Under a `group` or
-`isolated` tenancy posture every package write is the platform operator's
-(ADR-0131 D3, D12 items 7–8): the delete, an `install-local` install, upgrade
+`isolated` tenancy posture every package write is the platform operator's:
+the delete, an `install-local` install, upgrade
 or uninstall, and every other `/packages` write verb refuse any other caller
 `403` before anything changes, whatever the package carries.
 
-**The organization customization package (ADR-0146 D3).** A deployment has one
+**The organization customization package.** A deployment has one
 package for the permission sets and positions its administrators create, and for the
 shared views they make on the platform's own objects:
 `com.objectstack.organization-customization`, named `Organization customization`,
@@ -493,14 +493,14 @@ A save of any other type into it is refused `422 WRITABLE_PACKAGE_REQUIRED`. The
 [Metadata API](/docs/api/metadata-api#package-management) describes its ensure door
 and the acts it refuses.
 
-## One authoritative store — the definition (ADR-0094 D1, ADR-0131 D3)
+## One authoritative store — the definition [#one-authoritative-store--the-definition-adr-0094-d1-adr-0131-d3]
 
 A permission-set **definition** has a single authoritative store: the metadata
 layer — a package's declaration, or a definition authored in this system
 and saved in `sys_metadata` — served by name from the security catalog.
-Nothing mirrors it into a row: the `sys_permission_set` record ADR-0094 kept
+Nothing mirrors it into a row: the `sys_permission_set` record once kept
 as a projection is retired, its object is no longer registered, and no data
-route serves it (ADR-0131 D3). Setup → Access & Sharing → Positions and
+route serves it. Setup → Access & Sharing → Positions and
 Permissions lists the catalog
 (`/apps/setup/component/security/access-directory/permission?scope=environment`;
 the old environment-scope lists in Studio and Setup, the addresses ending in
@@ -521,9 +521,9 @@ posture, the platform operator. This has three author-visible consequences:
   installed package ships lands in that package's paired `<package>.custom`,
   and package upgrades keep reaching the original. A set is never overridden
   under its own name, not even from `.custom`: a permission set takes no
-  override (ADR-0146 D6), and a set of the shipped set's name saved into the
+  override, and a set of the shipped set's name saved into the
   pair is refused like an edit of the set itself (`403 NOT_OVERRIDABLE`). A
-  permission set is identified by its package and name (ADR-0150 D2), so a name
+  permission set is identified by its package and name, so a name
   has one holder per namespace: packages of two namespaces may each ship a set
   of one name, each granted by its own package and name, while two packages of
   one namespace, a package with no namespace, a platform package (`base`,
@@ -543,7 +543,7 @@ posture, the platform operator. This has three author-visible consequences:
 
 An older database keeps the `sys_permission_set` table and its rows, and
 nothing serves or reads them. [`os migrate organization-ownership --apply`](/docs/deployment/cli#os-migrate-organization-ownership)
-(ADR-0131 D10) converts the sets an organization authored in Setup into
+converts the sets an organization authored in Setup into
 environment metadata under `single` and deletes the seeded copies. The shipped
 sets that an install created before 2026-08-15 stored as `managed_by: 'admin'`
 count as seeded copies too. The ceremony warns about each one before it writes
@@ -554,9 +554,9 @@ each package's own sets to one **position** (the union model adds). Where a
 packaged set grants too much, clone it, narrow the clone, and bind the clone
 in its place: restriction is done by not granting. Narrowing the packaged set
 itself is the package author's change: they edit the declaration in the
-package and re-publish it (ADR-0086 two-doors).
+package and re-publish it.
 
-### Cloning a permission set (ADR-0126 §7.1)
+### Cloning a permission set [#cloning-a-permission-set-adr-0126-71]
 
 ```text
 POST /api/v1/security/permission-sets/:name/clone    body: { "name": "...", "label": "...", "package"?: "..." }
@@ -568,14 +568,14 @@ environment-authored set lives. It saves the copy through the metadata layer
 as a **new** set beside the original, with no link back to it, so changes to
 the source never reach the copy.
 
-- **Where the copy lands (ADR-0146 D3/D6).** With no `package`, a copy of a
+- **Where the copy lands.** With no `package`, a copy of a
   set shipped by a read-only package X is saved in X's paired customization
   package `<X>.custom`, the package that holds everything you changed about X.
   The pair is created on the first copy, by the same ensure door as
   `POST /api/v1/packages/:id/ensure-customization` (its only creation path),
   and reused after. A copy of a set already in a writable package is saved in
   that package. A copy is a new set, and a new set is saved into a writable
-  package (ADR-0070), so a copy with nowhere to land is refused `422`
+  package, so a copy with nowhere to land is refused `422`
   `WRITABLE_PACKAGE_REQUIRED`, nothing saved: a set the platform itself ships
   (a kernel package of scope `system` or `cloud`, such as `member_default`,
   which has no paired customization package in this version) or a set
@@ -593,7 +593,7 @@ the source never reach the copy.
   a new snake_case machine name: a name failing that rule answers `400`, and a
   name any permission set already uses (the source's own included) answers `409`
   `RESOURCE_CONFLICT`. An unknown source answers `404`.
-- **Two packages' sets of one name (ADR-0150 D3).** `?package=<id>` names
+- **Two packages' sets of one name.** `?package=<id>` names
   the source's package; the body's `package` still names where the copy lands.
   When two packages hold a set of the source's name, a clone with no
   `?package=` answers `409` `RESOURCE_CONFLICT` with `details.candidates`, and
@@ -613,7 +613,7 @@ the source never reach the copy.
 - **Who may call it** is who may save a permission set through the metadata
   API: a holder of `manage_metadata`. Anyone else is refused `403`
   `PERMISSION_DENIED`. Under a `group` or `isolated` tenancy posture the clone
-  is the platform operator's alone (ADR-0131 D3): a `manage_metadata` holder
+  is the platform operator's alone: a `manage_metadata` holder
   inside one organization is refused `403` `PERMISSION_DENIED` too.
 
 ### Declared ≠ enforced — diagnosing a frozen package set
@@ -629,7 +629,7 @@ package currently declares) in one way:
   next. No door creates such an overlay any more: the metadata door refuses a
   save over a packaged set (clone the set instead).
   The boot names every such set in its log. **Remedy:** delete the overlay
-  row. From the release that adds ADR-0048's cold-boot check, a deployment
+  row. From the release that adds the cold-boot check, a deployment
   that still holds one does not boot: `os migrate security-catalog-overlays`
   lists every such row with no server running, and `--apply` deletes them,
   after which the package's definition is served again.

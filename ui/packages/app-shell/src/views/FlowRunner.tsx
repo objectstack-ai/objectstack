@@ -317,7 +317,12 @@
  * - **After a retryable failure:** the form goes, the dialog names the record
  *   that was saved (`recordSaveMessage`, the words every other save surface
  *   uses), and Retry resumes the run with that record's id. It never saves.
- * - **After a terminal one:** Close alone, under the form's values, as before.
+ * - **After a terminal one:** Close alone, under the form's values, and the
+ *   same sentence naming the saved record, as a link to its page where the
+ *   console can route there (objectstack#44756): a person shown only the
+ *   failure starts the flow again and saves the record a second time. Not
+ *   linked under Retry, where the run can still go on, and not said beside
+ *   `flowRunner.savedRecordHidden`, whose own sentence says it already.
  *
  * A further screen ends the hold; its own form saves its own record.
  *
@@ -444,6 +449,7 @@ import type { ResolveOptions, TranslationBundle } from '@objectstack/spec/system
 import type { AutomationResult } from '@objectstack/spec/contracts';
 import { toast } from 'sonner';
 import {
+  RecordLinkWhereRouted,
   ScreenView,
   isDisplayOnlyScreen,
   isObjectFormScreen,
@@ -602,6 +608,8 @@ export interface ScreenFlowState extends Pick<AutomationResult, 'flowLabel'> {
 interface ResumeError {
   message: string;
   retryable: boolean;
+  /** `message` is `flowRunner.savedRecordHidden`, which says the record was saved. */
+  savedRecordHidden?: boolean;
 }
 
 /**
@@ -615,6 +623,8 @@ interface SavedStep {
   inputs: Record<string, unknown>;
   message: string;
   retried: boolean;
+  /** The saved record a terminal failure links to (objectstack#44756); absent when the save answered no id. */
+  record?: { objectName: string; id: string | number };
 }
 
 /**
@@ -930,7 +940,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // viewport-fixed failure idiom; the inline Alert stays in the dialog,
       // above the scrolling body, with the values that caused it.
       toast.error(message);
-      setResumeError({ message, retryable });
+      setResumeError({ message, retryable, ...(savedRecordHidden ? { savedRecordHidden } : {}) });
       return;
     }
     setResumeError(null);
@@ -1074,6 +1084,9 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
         mode: screen.mode === 'edit' ? 'edit' : 'create',
       }),
       retried: false,
+      ...((typeof id === 'string' || typeof id === 'number') && screen.objectName
+        ? { record: { objectName: screen.objectName, id } }
+        : {}),
     });
     await resumeSavedStep(inputs);
   };
@@ -1116,6 +1129,17 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   const savedFormGone = refused === null && savedStep !== null
     && (savedStep.retried || resumeError?.retryable === true);
   const showScreenBody = refused === null && !savedFormGone;
+  // The saved record is named beside every failure after its save, a terminal
+  // one included (objectstack#44756), unless that failure's own sentence says
+  // it was saved; linked only once nothing is left to do in the dialog.
+  const savedFailedForGood = refused === null && savedStep !== null && resumeError !== null
+    && !resumeError.retryable && resumeError.savedRecordHidden !== true;
+  const showSavedNotice = savedFormGone || savedFailedForGood;
+  // Never to a record the person cannot read (objectstack#43185); linked only
+  // under a router, which `RecordLinkWhereRouted` asks for.
+  const savedRecordLink = terminal && resumeError?.savedRecordHidden !== true
+    ? savedStep?.record
+    : undefined;
   // A long flat screen widens to two columns (objectui#12080 — see the header).
   const isLongScreen = !isObjectForm && screenFields(screen).length > NARROW_SCREEN_MAX_FIELDS;
   const isWide = showScreenBody && (isObjectForm || isLongScreen);
@@ -1212,11 +1236,23 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
           </Alert>
         )}
 
-        {savedFormGone && savedStep && (
+        {showSavedNotice && savedStep && (
           // Said beside the failure below, which reads as a failed save to the
-          // person who just pressed Save (objectstack#44576 — see the header).
+          // person who just pressed Save (objectstack#44576, objectstack#44756
+          // — see the header).
           <Alert data-testid="flow-saved-record-notice">
-            <AlertDescription>{savedStep.message}</AlertDescription>
+            <AlertDescription>
+              {savedRecordLink ? (
+                <RecordLinkWhereRouted
+                  objectName={savedRecordLink.objectName}
+                  recordId={savedRecordLink.id}
+                  objects={objects}
+                  onFollow={followRecordLink}
+                >
+                  {savedStep.message}
+                </RecordLinkWhereRouted>
+              ) : savedStep.message}
+            </AlertDescription>
           </Alert>
         )}
 
