@@ -37,6 +37,15 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { declareInstallerPlatformOwner, installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
+/**
+ * [#44074] The pair install below runs on fake protocol doors, so its judge and
+ * undo stand in with them. No other install branch reads either.
+ */
+vi.mock('@objectstack/metadata-protocol', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@objectstack/metadata-protocol')>()),
+    ...(await import('./pair-install-doors.fixtures.js')).standInPairDoors,
+}));
+
 type Bag = Record<string, any>;
 type Handler = (c: any) => Promise<any>;
 
