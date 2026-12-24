@@ -272,6 +272,7 @@ const en = {
           opens: 'This app opens {{count}} address(es) that anyone can call without signing in:',
           opens_one: 'This app opens {{count}} address that anyone can call without signing in:',
           opens_other: 'This app opens {{count}} addresses that anyone can call without signing in:',
+          form: 'Public form',
           new: 'New',
           unread: 'The app is installed, but which of its addresses anyone can call without signing in could not be read. It may open some. The app’s marketplace page lists them once they can be read, and the server log gives the reason.',
         },

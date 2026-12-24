@@ -91,7 +91,7 @@ import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { isExpectedRouteError, mapDataError } from './error-response.js';
 import { logError } from './log.js';
 import { publicFormRateLimitRefusal, type PublicFormDoor } from './public-form-rate-limit.js';
-import { pairTranslationBundleOf, patchTranslationBundlesOf } from './meta-item-read-gate.js';
+import { packagedObjectBaseOf, pairTranslationBundleOf, patchTranslationBundlesOf } from './meta-item-read-gate.js';
 import type { TransportScopedMetaRequest } from './meta-collection-routes.js';
 import type { RestServer } from './rest-server.js';
 import { publicFormServedBody, publicFormSharingClosed } from './public-form-sharing.js';
@@ -235,50 +235,25 @@ function negotiatedDoorLocale(locale: string | undefined, i18n: any): string | u
     return resolveBundleLocale(offered, locale) ?? locale;
 }
 
+/** A form the anonymous doors serve: the body they serve as the form, its object, and the item itself. */
+type ServedPublicForm = { form: any; object: string; formItem: any };
+
 /**
- * Register the public (anonymous) form endpoints —
- * `RestServer#registerFormEndpoints`' body, called by that method with the
- * server as `this`. The method's own docblock, which the published declaration
- * carries, names the two routes and what authorizes them.
+ * The public forms the anonymous doors serve, out of ONE reading of `p`, made
+ * at the first question: `at` answers the form served at a slug, or `null` for
+ * a slug the doors answer as no public form; `list` answers the forms it chose
+ * from.
  *
- * Both routes carry a built-in, always-on limit per form and per client
- * address — 20 requests per door per 60-second window
- * (`PUBLIC_FORM_RATE_LIMIT`) — counted against the server's one budget for
- * every base this is called for, and answered `429` with `Retry-After` past
- * it, in the platform's error envelope with `details.retryAfterSeconds`
- * (`public-form-rate-limit.ts`).
+ * Both doors resolve a slug here, and an app's install asks here which of the
+ * app's forms are open (`@objectstack/cloud-connection`), so an install lists
+ * what the doors serve. `p` is the protocol the doors read, `tenancy` the
+ * `tenancy` service (`undefined`: the supported no-tenancy composition). A read
+ * that fails rejects.
  */
-export function registerFormEndpoints(this: FormRouteHost, basePath: string): void {
-    const isScoped = basePath.includes('/environments/:environmentId');
-
-    // The per-form, per-client-address limit both doors carry, built in and
-    // always on (`public-form-rate-limit.ts` holds the rule and the numbers).
-    // The budget is the SERVER's, one for every base this registrar is called
-    // for, counted under the environment the server resolves for the
-    // request. A door counts a request once the slug has resolved to an open
-    // form and before it reads, validates or writes anything the caller sent,
-    // so a refused submission spends the budget an accepted one does; a slug
-    // that names no open form spends nothing.
-    const refusedOverLimit = async (
-        door: PublicFormDoor,
-        environmentId: string | undefined,
-        slug: string,
-        req: any,
-        res: any,
-    ): Promise<boolean> => {
-        const verdict = await this.takePublicFormBudget(door, environmentId, slug, req);
-        if (verdict.admitted) return false;
-        const refusal = publicFormRateLimitRefusal(verdict.retryAfterSeconds);
-        for (const [name, value] of Object.entries(refusal.headers)) res.header(name, value);
-        // The platform's one 429: the nested envelope every other limiter
-        // answers, through the shared writer, not these doors' flat dialect.
-        sendEnvelopeError(res, refusal.status, refusal.code, refusal.message, {
-            httpStatus: refusal.status,
-            details: refusal.details,
-        });
-        return true;
-    };
-
+export function publicFormsOf(p: any, tenancy: unknown, environmentId?: string): {
+    list(): Promise<any[]>;
+    at(slug: string): Promise<ServedPublicForm | null>;
+} {
     // Which form candidates are open to anonymous intake is ONE rule,
     // shared with the write-time judgement in `@objectstack/metadata-protocol`
     // (`anonymousFormIntakeCandidates`): `sharing.enabled === true`,
@@ -327,7 +302,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
         forms: any[],
         layer: FormIntakeLayer,
         slug: string,
-    ): { form: any; object: string; formItem: any } | null => {
+    ): ServedPublicForm | null => {
         const open = openFormAt(forms ?? [], layer, slug);
         if (!open) return null;
         const item = open.form;
@@ -359,14 +334,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
     // supported no-tenancy composition. The wiring mirrors
     // `resolveProtocol`, so the tenancy service and the protocol always
     // come from the same kernel.
-    const resolveFormBySlug = async (
-        environmentId: string | undefined,
-        req: any,
-        slug: string,
-    ): Promise<{ form: any; object: string; formItem: any } | null> => {
-        const p = await this.resolveProtocol(environmentId, req);
-        if (typeof (p as any).getMetaItems !== 'function') return null;
-        const tenancy = await this.resolveAnonymousFormTenancy(environmentId, req);
+    const read = async () => {
         const viewsRequest: TransportScopedMetaRequest<GetMetaItemsRequest> = {
             type: 'view',
             ...(environmentId ? { environmentId } : {}),
@@ -385,7 +353,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
         const inOneReading = <T>(read: () => Promise<T>): Promise<T> => (typeof (p as any).readFormRequest === 'function'
             ? (p as any).readFormRequest(read)
             : read());
-        const { forms, layer } = await inOneReading(async () => {
+        return inOneReading(async () => {
             // [ADR-0159 D7, D6 rule 10] The withdrawal layer reads every
             // stored body the doors honoured, the form items of a stored
             // old-shape row included, which the served `view` list leaves out
@@ -420,15 +388,20 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
             // override alone. Added to the layer, never a candidate: it can
             // only close (a withdrawal layer only narrows).
             const packagedBases = [...new Set(forms.map((f: any) => f?.name).filter((n: unknown) => typeof n === 'string'))]
-                .map((name) => this.packagedObjectBase(p, 'form', name))
+                .map((name) => packagedObjectBaseOf(p, 'form', name))
                 .filter((base: unknown) => base !== null && typeof base === 'object');
             const layer = formIntakeLayer({
                 forms: [...forms, ...(await perPackage(formsRequest)), ...packagedBases],
                 views: [...views, ...(await perPackage(viewsRequest))],
                 unreadable,
             });
-            return { forms, layer };
+            const objects = async () => listOf(await p.getMetaItems({ ...viewsRequest, type: 'object' }));
+            return { forms, layer, objects };
         });
+    };
+    let reading: ReturnType<typeof read> | undefined;
+    const at = async (slug: string): Promise<ServedPublicForm | null> => {
+        const { forms, layer, objects } = await (reading ??= read());
         const match = findPublicForm(forms, layer, slug);
         if (!match) return null;
         // The form's declared sharing restrictions the doors judge
@@ -441,10 +414,67 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
         const unavailable = await anonymousFormIntakeUnavailability(
             match.object,
             anonymousFormIntakePosture(tenancy),
-            async () => (await this.readFormObjectDefinitions(p, environmentId))
+            async () => (await objects())
                 .find((o: any) => o?.name === match.object),
         );
         return unavailable ? null : match;
+    };
+    return { list: async () => (await (reading ??= read())).forms, at };
+}
+
+/**
+ * Register the public (anonymous) form endpoints —
+ * `RestServer#registerFormEndpoints`' body, called by that method with the
+ * server as `this`. The method's own docblock, which the published declaration
+ * carries, names the two routes and what authorizes them.
+ *
+ * Both routes carry a built-in, always-on limit per form and per client
+ * address — 20 requests per door per 60-second window
+ * (`PUBLIC_FORM_RATE_LIMIT`) — counted against the server's one budget for
+ * every base this is called for, and answered `429` with `Retry-After` past
+ * it, in the platform's error envelope with `details.retryAfterSeconds`
+ * (`public-form-rate-limit.ts`).
+ */
+export function registerFormEndpoints(this: FormRouteHost, basePath: string): void {
+    const isScoped = basePath.includes('/environments/:environmentId');
+
+    // The per-form, per-client-address limit both doors carry, built in and
+    // always on (`public-form-rate-limit.ts` holds the rule and the numbers).
+    // The budget is the SERVER's, one for every base this registrar is called
+    // for, counted under the environment the server resolves for the
+    // request. A door counts a request once the slug has resolved to an open
+    // form and before it reads, validates or writes anything the caller sent,
+    // so a refused submission spends the budget an accepted one does; a slug
+    // that names no open form spends nothing.
+    const refusedOverLimit = async (
+        door: PublicFormDoor,
+        environmentId: string | undefined,
+        slug: string,
+        req: any,
+        res: any,
+    ): Promise<boolean> => {
+        const verdict = await this.takePublicFormBudget(door, environmentId, slug, req);
+        if (verdict.admitted) return false;
+        const refusal = publicFormRateLimitRefusal(verdict.retryAfterSeconds);
+        for (const [name, value] of Object.entries(refusal.headers)) res.header(name, value);
+        // The platform's one 429: the nested envelope every other limiter
+        // answers, through the shared writer, not these doors' flat dialect.
+        sendEnvelopeError(res, refusal.status, refusal.code, refusal.message, {
+            httpStatus: refusal.status,
+            details: refusal.details,
+        });
+        return true;
+    };
+
+    const resolveFormBySlug = async (
+        environmentId: string | undefined,
+        req: any,
+        slug: string,
+    ): Promise<ServedPublicForm | null> => {
+        const p = await this.resolveProtocol(environmentId, req);
+        if (typeof (p as any).getMetaItems !== 'function') return null;
+        const tenancy = await this.resolveAnonymousFormTenancy(environmentId, req);
+        return publicFormsOf(p, tenancy, environmentId).at(slug);
     };
 
     // GET /forms/:slug — resolve and return the public form spec

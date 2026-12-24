@@ -287,7 +287,7 @@ rename.
 An app **installed on a running server** is served without a restart, its
 `authRequired: false` endpoints included: they answer from the install until the app is
 uninstalled. Whoever installs it is told. The install answer lists each such address in
-`openAddresses` (`method`, `path`, the endpoint's `name` and its `packageId`), and
+`openAddresses` (`kind`, `method`, `path`, the `name` of the endpoint and its `packageId`), and
 `os package install`, the package's marketplace page and the package import in Setup show the
 list. An upgrade lists them again and marks the added ones `new`. For as long as the app is
 installed, `GET /api/v1/marketplace/install-local` and the app's marketplace page list the
@@ -295,6 +295,12 @@ addresses it opens now. An endpoint the server leaves out, or whose route anothe
 keeps, is not on the list. An app that opens none has no `openAddresses` key.
 `openAddresses: null` means that the server could not read the list, so the app may open
 some: the same surfaces say so, and the server log gives the reason.
+
+The same list names the app's [public forms](/docs/ui/public-data-collection), with `kind: 'form'`
+and the `path` of the page a person opens, `/_console/f/SLUG`. A form is on it exactly while a
+visitor who is not signed in is served that form there: one that is switched off, past its
+`expiresAt`, or whose address another form holds is not. An inbound webhook is never on the
+list: it accepts a call only with a signature made with the app's secret.
 
 ## `api` is code-only
 

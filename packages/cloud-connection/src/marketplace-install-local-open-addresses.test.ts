@@ -4,15 +4,18 @@
  * Which addresses an install answer, a ledger entry and the installed-apps
  * listing name as open to callers who are not signed in. The endpoint matcher is a stand-in here, so each of
  * its answers can be given; the real one, asked through a real install, a
- * restart and an upgrade, is `installed-app-endpoints.dogfood.test.ts`.
+ * restart and an upgrade, is `installed-app-endpoints.dogfood.test.ts`. The
+ * public forms are judged by the form doors' own resolution over a stand-in
+ * protocol; on a real server they are `installed-app-open-forms.dogfood.test.ts`.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PluginContext } from '@objectstack/core';
+import { ObjectKernel, type PluginContext } from '@objectstack/core';
 import type { ApiEndpointMatch } from '@objectstack/spec/contracts';
 import type { InstalledManifestEntry } from './local-manifest-source.js';
 import {
-    listOpenAddresses, openAddressesAtInstall, openAddressesOfPackages, recordOpenAddresses, type InstalledOpenAddress,
+    listOpenAddresses, openAddressesAtInstall, openAddressesOfPackages, recordOpenAddresses,
+    type InstalledOpenAddress, type PublicFormServices,
 } from './marketplace-install-local-open-addresses.js';
 
 const APP = 'com.qa.gamma';
@@ -242,5 +245,96 @@ describe('the exported question, for a host with no install-local ledger', () =>
     it('rejects with what the matcher threw, so a store that cannot be read is never "none"', async () => {
         const cause = new Error('store down');
         await expect(openAddressesOfPackages({ matchEndpoint: async () => { throw cause; } }, registry, [APP])).rejects.toBe(cause);
+    });
+});
+
+describe('the public forms an app opens', () => {
+    const on = (slug: string, more: Record<string, unknown> = {}) => ({ enabled: true, allowAnonymous: true, publicLink: `/forms/${slug}`, ...more });
+    const form = (key: string, sharing?: unknown, _packageId = APP) =>
+        ({ name: `gamma_item.${key}`, object: 'gamma_item', type: 'simple', sharing, _packageId });
+    const open = (key: string, slug: string, packageId = APP): InstalledOpenAddress =>
+        ({ kind: 'form', method: 'GET', path: `/_console/f/${slug}`, name: `gamma_item.${key}`, packageId });
+    let items: Record<string, unknown[]>;
+    const getMetaItems = vi.fn(async ({ type }: { type: string }) => ({ items: items[type] ?? [] }));
+
+    beforeEach(() => {
+        packages = [{ manifest: { id: APP, apis: [api('gamma_open', 'open', false)] } }];
+        items = { form: [form('contact', on('contact'))], object: [{ name: 'gamma_item', fields: { organization_id: { type: 'lookup' } } }] };
+        services.protocol = { getMetaItems };
+    });
+
+    it('are listed beside its endpoints, each as the page a person opens', async () => {
+        const both = [open('contact', 'contact'), listed('gamma_open', 'open')];
+        expect(await atInstall()).toEqual({ record: { openAddresses: both }, answer: { openAddresses: both } });
+        // One the replaced version had not opened is new; a record an older server wrote names endpoints alone.
+        expect((await atInstall({ openAddresses: [listed('gamma_open', 'open')] })).answer.openAddresses)
+            .toEqual([{ ...both[0], new: true }, both[1]]);
+    });
+
+    it('an address is written so that it can be opened and printed whatever its slug holds', async () => {
+        items.form = [form('contact', on('ask us\u001b[2K'))];
+        expect((await atInstall()).answer.openAddresses?.[0]).toEqual(open('contact', 'ask%20us%1B%5B2K'));
+    });
+
+    it.each([
+        ['its link is off', () => [form('contact', on('contact', { enabled: false }))]],
+        ['it asks for a sign-in', () => [form('contact', on('contact', { allowAnonymous: false }))]],
+        ['it has no address', () => [form('contact', on('contact', { publicLink: undefined })), form('bare')]],
+        ['its expiry has passed', () => [form('contact', on('contact', { expiresAt: '2020-01-01T00:00:00Z' }))]],
+        ['another body withdraws it', () => [form('contact', on('contact')), form('contact', on('contact', { enabled: false }), 'com.qa.other')]],
+        ['another form is served at its address', () => [form('first', on('contact'), 'com.qa.other'), form('contact', on('contact'))]],
+        ['another package ships it', () => [form('contact', on('contact'), 'com.qa.other')]],
+    ])('not one when %s', async (_, forms) => {
+        items.form = forms();
+        expect((await atInstall()).answer.openAddresses).toEqual([listed('gamma_open', 'open')]);
+    });
+
+    it('not one the tenancy posture withholds, and a tenancy service that cannot be read makes the list unknown', async () => {
+        services.tenancy = { posture: 'isolated' };
+        expect((await atInstall()).answer.openAddresses).toEqual([listed('gamma_open', 'open')]);
+
+        const getKernel = (getServiceAsync: () => Promise<unknown>) => () => ({ getServiceAsync });
+        const over = (getServiceAsync: () => Promise<unknown>) =>
+            openAddressesAtInstall({ ...ctx, getKernel: getKernel(getServiceAsync) } as unknown as PluginContext, APP, [APP], null);
+        expect((await over(async () => services.tenancy)).answer.openAddresses).toEqual([listed('gamma_open', 'open')]);
+        expect((await over(async () => { throw new Error('tenancy down'); })).answer).toEqual({ openAddresses: null });
+        // Never registered, as a real kernel says it: no wall, so the form is open.
+        expect((await over(() => new ObjectKernel().getServiceAsync('tenancy'))).answer.openAddresses).toEqual([open('contact', 'contact'), listed('gamma_open', 'open')]);
+    });
+
+    it('forms that cannot be read make the whole list unknown, and the kept lists stand in on the listing', async () => {
+        services.protocol = { getMetaItems: async () => { throw new Error('store down'); } };
+        expect(await atInstall()).toEqual({ record: { openAddresses: null }, answer: { openAddresses: null } });
+        const kept = [open('contact', 'contact')];
+        const served = await listOpenAddresses(ctx, [{ entry: { manifestId: APP, openAddresses: kept } as InstalledManifestEntry, unit: [APP] }]);
+        expect([...served]).toEqual([[APP, kept]]);
+    });
+
+    it('are listed where nothing serves endpoints, and a boot records them and logs them as forms', async () => {
+        delete services.metadata;
+        const kept = { manifestId: APP } as InstalledManifestEntry;
+        await recordOpenAddresses(ctx, { write: vi.fn() }, [{ entry: kept, unit: [APP] }]);
+        expect(kept.openAddresses).toEqual([open('contact', 'contact')]);
+        expect(logger.info.mock.calls.map(String).join()).toContain('public form /_console/f/contact');
+    });
+
+    it('take one reading of the forms however many apps are listed, and none when no app is', async () => {
+        items.form = [form('contact', on('contact')), form('more', on('more')), form('member', on('member'), 'com.qa.member')];
+        const entry = (manifestId: string) => ({ entry: { manifestId } as InstalledManifestEntry, unit: [manifestId] });
+        const served = await listOpenAddresses(ctx, [entry(APP), entry('com.qa.member')]);
+        expect(served.get('com.qa.member')).toEqual([open('member', 'member', 'com.qa.member')]);
+        expect(served.get(APP)).toHaveLength(3);
+        expect(getMetaItems.mock.calls.filter(([request]) => request.type === 'form')).toHaveLength(1);
+        getMetaItems.mockClear();
+        await listOpenAddresses(ctx, []);
+        expect(getMetaItems).not.toHaveBeenCalled();
+    });
+
+    it('a host that hands no form services over is answered with the endpoints, as before', async () => {
+        const metadata = services.metadata as Parameters<typeof openAddressesOfPackages>[0];
+        const registry = { getAllPackages: () => packages };
+        expect(await openAddressesOfPackages(metadata, registry, [APP])).toEqual([listed('gamma_open', 'open')]);
+        expect(await openAddressesOfPackages(metadata, registry, [APP], { protocol: { getMetaItems } as unknown as PublicFormServices['protocol'] }))
+            .toEqual([open('contact', 'contact'), listed('gamma_open', 'open')]);
     });
 });
