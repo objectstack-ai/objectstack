@@ -12,8 +12,7 @@ A `notify` step takes an optional `dedupKey`, and the automation skill did not n
 
 - `dedupKey` is an optional text slot, and the step sends once per key.
 - A key counts within the organization, the flow and the step: the same text in another step, flow or organization sends its own.
-- A key counts while the notification that used it is kept, which is 90 days by default. After that the same key sends again.
-- Until then, a flow that runs again on the same record needs no "already sent" field.
+- A key counts while the notification that used it is kept, which is 90 days by default. For that long, a flow that runs again on the same record needs no "already sent" field.
 - The key holds the record's id and what makes a notice new, such as a date or a status.
 - A repeat skips the step on every channel, and the run carries a step warning for it.
 
