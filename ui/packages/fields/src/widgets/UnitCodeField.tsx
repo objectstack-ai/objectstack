@@ -29,6 +29,65 @@ import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { useQuantityUnit, useStandardUnitLabel, useUnitCatalog } from './useQuantityUnit.js';
 
+/** The row a unit code is chosen for: its organization picks the organization's own units. */
+type UnitRecord = Readonly<Record<string, unknown>> | null | undefined;
+
+/**
+ * The units a unit code field offers (`unitPickerOptions`), as a function: a
+ * line grid mounts one cell per line, and only the cell whose list is open, or
+ * that is pasted into, needs the list built.
+ */
+export function useUnitCodeOptions(enabled: boolean, field: unknown, record: UnitRecord): () => UnitPickerOption[] {
+  const standardLabel = useStandardUnitLabel();
+  const catalog = useUnitCatalog(enabled);
+  return () => unitPickerOptions(catalog, record, standardLabel, (field as { unitConfig?: unknown } | undefined)?.unitConfig);
+}
+
+/**
+ * The searchable list of units, by name or code: the body of the record form's
+ * picker ({@link UnitCodeField}) and of the line grid's unit cell
+ * (objectstack#44333). `initialQuery` is the search it opens with.
+ */
+export function UnitCodeList({
+  options,
+  current,
+  onPick,
+  initialQuery,
+}: {
+  options: readonly UnitPickerOption[];
+  current: string | undefined;
+  onPick: (code: string) => void;
+  initialQuery?: string;
+}) {
+  const { t } = useFieldTranslation();
+  const [query, setQuery] = React.useState(initialQuery ?? '');
+  const own = options.filter((o) => !o.standard);
+  const standard = options.filter((o) => o.standard);
+  const item = (option: UnitPickerOption) => (
+    <CommandItem
+      key={`${option.standard ? 's' : 'o'}:${option.code}`}
+      value={option.code}
+      keywords={[option.label]}
+      onSelect={() => onPick(option.code)}
+    >
+      <Check className={cn('mr-2 h-4 w-4', current === option.code ? 'opacity-100' : 'opacity-0')} />
+      <span className="truncate">{option.label}</span>
+      {option.label !== option.code && <span className="ml-auto pl-2 text-xs text-muted-foreground">{option.code}</span>}
+    </CommandItem>
+  );
+  return (
+    <Command>
+      <CommandInput placeholder={t('table.search')} value={query} onValueChange={setQuery} />
+      <CommandList>
+        <CommandEmpty>{t('common.noResults')}</CommandEmpty>
+        {own.length > 0 && <CommandGroup>{own.map(item)}</CommandGroup>}
+        {own.length > 0 && standard.length > 0 && <CommandSeparator />}
+        {standard.length > 0 && <CommandGroup>{standard.map(item)}</CommandGroup>}
+      </CommandList>
+    </Command>
+  );
+}
+
 /**
  * UnitCodeField — the control a unit code field renders (ADR-0158 Open item 8,
  * ruled A, objectstack#37471): a `text` field declaring `unitMode: 'code'`, or
@@ -56,8 +115,7 @@ export function UnitCodeField({
   const { t } = useFieldTranslation();
   const current = typeof value === 'string' && value !== '' ? value : undefined;
   const shown = useQuantityUnit(field, dependentValues, current);
-  const standardLabel = useStandardUnitLabel();
-  const catalog = useUnitCatalog(!readonly);
+  const options = useUnitCodeOptions(!readonly, field, dependentValues);
   const [open, setOpen] = React.useState(false);
 
   if (readonly) {
@@ -70,24 +128,6 @@ export function UnitCodeField({
     );
   }
 
-  const options = unitPickerOptions(catalog, dependentValues, standardLabel, (field as { unitConfig?: unknown } | undefined)?.unitConfig);
-  const own = options.filter((o) => !o.standard);
-  const standard = options.filter((o) => o.standard);
-  const item = (option: UnitPickerOption) => (
-    <CommandItem
-      key={`${option.standard ? 's' : 'o'}:${option.code}`}
-      value={option.code}
-      keywords={[option.label]}
-      onSelect={() => {
-        onChange(option.code);
-        setOpen(false);
-      }}
-    >
-      <Check className={cn('mr-2 h-4 w-4', current === option.code ? 'opacity-100' : 'opacity-0')} />
-      <span className="truncate">{option.label}</span>
-      {option.label !== option.code && <span className="ml-auto pl-2 text-xs text-muted-foreground">{option.code}</span>}
-    </CommandItem>
-  );
   const domProps = toDomProps(props);
 
   return (
@@ -109,15 +149,14 @@ export function UnitCodeField({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[240px] p-0">
-        <Command>
-          <CommandInput placeholder={t('table.search')} />
-          <CommandList>
-            <CommandEmpty>{t('common.noResults')}</CommandEmpty>
-            {own.length > 0 && <CommandGroup>{own.map(item)}</CommandGroup>}
-            {own.length > 0 && standard.length > 0 && <CommandSeparator />}
-            {standard.length > 0 && <CommandGroup>{standard.map(item)}</CommandGroup>}
-          </CommandList>
-        </Command>
+        <UnitCodeList
+          options={options()}
+          current={current}
+          onPick={(code) => {
+            onChange(code);
+            setOpen(false);
+          }}
+        />
       </PopoverContent>
     </Popover>
   );

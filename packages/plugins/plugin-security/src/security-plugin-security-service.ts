@@ -75,6 +75,7 @@ import {
   d10NarrowingStatement,
 } from './explain-engine.js';
 import { organizationBoundaryFailure } from './delegated-admin-gate.js';
+import { withEngineTimezone } from './engine-context-timezone.js';
 import { writeBypassWithheld } from './modify-all-holder-record-access.js';
 import type { OwnershipFloorAlternate } from './platform-ownership-policies.js';
 import type { PlatformBaselineRegistry } from './platform-baseline-sets.js';
@@ -157,8 +158,12 @@ export function registerSecurityService(
     // drift from what cross-package consumers are promised: a renamed method,
     // a dropped one, or a changed return type fails THIS build rather than
     // silently degrading a consumer's feature detection at runtime.
+    // [ADR-0053 D-D1 items 11-18] The members that judge rows read a bare day in
+    // the organization's zone, so a caller's context without one is completed
+    // first (`engine-context-timezone.ts`), as the middleware chain completes it.
+    const zoned = <C>(context: C): Promise<C> => withEngineTimezone(ql, context);
     const securityService: ISecurityService = {
-      getReadFilter: (object: string, context?: any) => this.getReadFilter(object, context),
+      getReadFilter: async (object: string, context?: any) => this.getReadFilter(object, await zoned(context)),
       // The OBJECT-level half of the same read. `getReadFilter` answers
       // "which rows" and answers `undefined` for a caller with NO grant at
       // all, so a door holding only the filter cannot tell "unrestricted"
@@ -186,8 +191,8 @@ export function registerSecurityService(
       // 2.5's own verdict on the stored row, so a row-conditioned lock (`when`)
       // disables a field only on the rows it names. A record's edit form reads
       // it. See getRecordFieldAccess.
-      getRecordFieldAccess: (object: string, recordId: string, context?: any) =>
-        this.getRecordFieldAccess(object, recordId, context),
+      getRecordFieldAccess: async (object: string, recordId: string, context?: any) =>
+        this.getRecordFieldAccess(object, recordId, await zoned(context)),
       // [#20935] Its query-side twin: the fields steps 2.5b and 2.9 would not
       // refuse as a group key, an aggregate input, a filter or a sort key. A
       // field served MASKED is readable and NOT queryable, so a door that
@@ -308,30 +313,30 @@ export function registerSecurityService(
       // RLS admits" hands transferred records back to their former creators
       // (#5493 probe E-A). Verdict-shaped and fail-closed to `abstain`; see
       // the method for why a null Layer 1 is an abstention.
-      checkAuthoredRowWrite: (
+      checkAuthoredRowWrite: async (
         object: string,
         recordId: string,
         operation: AuthoredRowWriteOperation,
         context?: any,
-      ) => this.checkAuthoredRowWrite(object, recordId, operation, context),
+      ) => this.checkAuthoredRowWrite(object, recordId, operation, await zoned(context)),
       // [#37535, ruling record 7190344023 (2a)] Its filter-shaped twin, for a
       // predicate write that names no row: the authored policies' own scope,
       // floor taken out, tenant wall kept, which the record sharing middleware
       // ORs into its bulk write scope verb for verb. `undefined` (widens
       // nothing) on every abstention the verdict takes and on any failure.
-      getAuthoredRowWriteFilter: (
+      getAuthoredRowWriteFilter: async (
         object: string,
         operation: AuthoredRowWriteOperation,
         context?: any,
-      ) => this.getAuthoredRowWriteFilter(object, operation, context),
+      ) => this.getAuthoredRowWriteFilter(object, operation, await zoned(context)),
       // [ADR-0055] The master-detail write check's answer for a by-id update
       // of one record — the write path's own composition, served for a gate
       // outside it (the `sys_attachment` and `sys_comment` parent gates)
       // that must judge a `controlled_by_parent` parent as its own update is
       // judged. Served on the typed literal, so the compiler holds it to the
       // contract's signature and outcome type.
-      checkControlledByParentWrite: (object: string, recordId: string, context?: any) =>
-        this.checkControlledByParentWrite(object, recordId, context),
+      checkControlledByParentWrite: async (object: string, recordId: string, context?: any) =>
+        this.checkControlledByParentWrite(object, recordId, await zoned(context)),
       // [ADR-0046 §6.7] Effective permission-set NAMES for a caller — the
       // primitive the REST read layer needs to evaluate a permission-set-
       // gated book/doc audience ({ permissionSet: '…' }). Same resolution
@@ -393,16 +398,16 @@ export function registerSecurityService(
       // [ADR-0090 D6] First-class access explanation. Same code paths as
       // the middleware (resolution/evaluator/RLS compiler) — explained by
       // construction. Explaining ANOTHER user requires `manage_users`.
-      explain: (request, callerContext?: any) =>
+      explain: async (request, callerContext?: any) =>
         this.explainAccessForCaller(
           { ...request, operation: String(request.operation) },
-          callerContext,
+          await zoned(callerContext),
         ),
       // [#42434] Several operations of one object (and record) in one call:
       // the caller and the explained context settle once, fresh, and each
       // operation gets its own settled answer.
-      explainOperations: (request, callerContext?: any) =>
-        this.explainOperationsForCaller(request, callerContext),
+      explainOperations: async (request, callerContext?: any) =>
+        this.explainOperationsForCaller(request, await zoned(callerContext)),
       // [ADR-0090 D12 / ADR-0105 D8] What the CALLER may delegate — the read
       // half of the delegated-admin gate. A scoped-invitation form narrows
       // its unit/position pickers with this instead of listing the whole

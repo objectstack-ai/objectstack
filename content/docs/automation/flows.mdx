@@ -1459,6 +1459,12 @@ decider — whoever sent the values. The route therefore admits only:
   runs it did not start;
 - a system context.
 
+The first two must also be a current member of the run's organization, or of any
+organization when the run names none; a platform administrator needs no
+membership. With an automation service that cannot say a run's organization
+(`suspendedRunOrganization`), only the system and a platform administrator are
+admitted.
+
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to
 'sys_automation_run'." — and nothing reaches the engine, so the run stays
@@ -2543,7 +2549,7 @@ variables: [
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `name` | `string` | Variable name |
+| `name` | `string` | Variable name: letters, digits and `_`, read as `{{ name }}` |
 | `type` | `string` | `'text'`, `'number'`, `'boolean'`, `'object'`, `'list'` |
 | `isInput` | `boolean` | Available as input parameter |
 | `isOutput` | `boolean` | Available as output parameter |
@@ -2557,6 +2563,27 @@ under), a declared `name`, an `assignment` target, a node's `outputVariable` /
 nor have one as any dot-separated part (`cfg.prototype`), judged with
 surrounding whitespace trimmed. Registration refuses such a flow and names each
 key; a name that only contains one of the words (`constructor_name`) is fine.
+
+Name a variable so that a text can read it: letters `A` to `Z`, digits and `_`,
+with no space, such as `total_amount`. A name a `{{ }}` hole cannot read (`金额`,
+`a b`, `a-b`) is refused by `objectstack validate` and `build`, and by the save
+and the publish, wherever the flow writes it: a declared `name`, an `assignment`
+target, one of the five `…Variable` keys above, or a `screen` field's `name`
+(rule `flow-variable-name-unreadable`). In Studio these boxes take only such
+characters, and a space becomes `_`; a step's boxes take the dots of a name like
+`cfg.mode` too.
+
+A flow published with such a name before the rule keeps loading, running and
+resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and
+publishes with a warning for each name the live flow already has; a new one is
+refused. To rename it, change the name where it is bound and every place that
+reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
+functions that read `variables`, the inputs a caller or a `subflow` passes, and
+the outputs they read. A run paused before the rename holds the old name, so let
+those runs finish first. Once the rename is published, a version of the flow that
+holds the old name can no longer be restored: a rollback to it is refused, as is
+writing the name back. So change every reader in the same release, and try the
+rename as a draft first.
 
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value

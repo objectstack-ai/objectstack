@@ -53,6 +53,7 @@ import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncK
 import { ASSIGNMENT_RULE_TYPE, AssignmentRuleEvaluator, OWNERSHIP_QUEUE_SOURCE_SLOT } from './assignment-rules.js';
 import type { AssignmentQueueService } from './assignment-rules.js';
 import { fillSeedOwner, markSeedOwnerRefusal, seedOwnerFillOf } from './seed-owner-fill.js';
+import { tellStoredRows } from './stored-rows.js';
 import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
@@ -1153,7 +1154,7 @@ export class InsertFacet {
             const organizationId = own != null && own !== '' ? String(own) : activeOrg ?? derivedOrganizationId ?? null;
             candidates.push({ row: row as Record<string, unknown>, organizationId });
           }
-          await evaluator.apply(object, candidates);
+          await evaluator.apply(object, candidates, opCtx.context?.timezone);
         }
       }
       // [#44126] The owner of a package's sample rows, on the rows no producer
@@ -1474,7 +1475,7 @@ export class InsertFacet {
               schemaForValidation, rows[i], suppliedPerRow[i], opCtx.context, msgCtx, undefined, wallJudgesOrganization,
             );
             if (referencesFirst) await checkReferences();
-            emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])) }), this.logger, object);
+            emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(schemaForValidation as any, rows[i], 'insert', { logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: msgCtx, parent: insertParentOf(rows[i]), related: batchSummaries ? batchSummaries.overlay(insertRelatedForRow(rows[i])) : insertRelatedForRow(rows[i]), permissions: insertPermissionsFor(rows[i]), formulaValues: formulaValuesFor(schemaForValidation, opCtx.context, insertPermissionsFor(rows[i])), timezone: opCtx.context?.timezone }), this.logger, object);
             if (!referencesFirst) await checkReferences();
             // [#25579] Admitted: a later row of this batch reads it in the summary.
             batchSummaries?.accept(rows[i]);
@@ -1644,6 +1645,10 @@ export class InsertFacet {
             { code: 'ERR_BULK_RESULT_MISMATCH' },
           );
         }
+
+        // [#44337] Without a unit of its own to roll back, an error from here on leaves
+        // these rows where the caller finds them: say so to a caller that asked.
+        if (!ownUnit) tellStoredRows(options, rowErrors);
 
         // [#21613] A write's returned row is a served row, so it carries the
         // read verbs' default projection: the DECLARED field set
