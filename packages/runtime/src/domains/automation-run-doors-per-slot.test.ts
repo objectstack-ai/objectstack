@@ -111,7 +111,7 @@ function harness(options: HarnessOptions = {}) {
         (type === 'flow' && name === NAME ? [CRM, HR] : [])
             .filter((id) => read?.includeDisabledPackages === true || id === caller || !disabled.has(id));
     const registry = {
-        getNamespaceOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
+        getNamespaceAddressOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
         packageScopedHoldersOf: holdersOf,
         isPackageDisabled: (id: string) => disabled.has(id),
         getPackageScopedItem: (type: string, name: string, packageId: string) =>

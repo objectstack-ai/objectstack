@@ -151,6 +151,10 @@ export type InspectorComboFieldProps = InspectorComboFieldNaming & {
    * empty, as before.
    */
   emptyLabel?: string;
+  /** The caller refuses the value as it stands: the trigger is announced as invalid. */
+  invalid?: boolean;
+  /** Id of the text that says why, or of another note on this control. */
+  describedBy?: string;
   /** Override the trigger label for the currently-selected custom value. */
   className?: string;
 };
@@ -209,6 +213,8 @@ export function InspectorComboField({
   mono,
   nameOnHover,
   emptyLabel,
+  invalid,
+  describedBy,
   className,
 }: InspectorComboFieldProps) {
   const [open, setOpen] = React.useState(false);
@@ -283,6 +289,8 @@ export function InspectorComboField({
           id={triggerId}
           aria-label={ariaLabel}
           aria-expanded={open}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={describedBy}
           disabled={disabled}
           className={cn('h-8 w-full justify-between px-2 text-sm font-normal', className)}
         >
