@@ -117,7 +117,7 @@ export class SuspensionModule {
         private readonly readFlowVersionHistory: FlowCatalogModule['readFlowVersionHistory'],
         private readonly readFlowHistorySource: FlowCatalogModule['readFlowHistorySource'],
         private readonly engineResumeInternal: AutomationEngine['resumeInternal'],
-        getRun: AutomationEngine['getRun'],
+        private readonly getRun: AutomationEngine['getRun'],
         private readonly cancelRun: AutomationEngine['cancelRun'],
         private readonly canonicalizeFlow: FlowCatalogModule['canonicalizeFlow'],
         private readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'],
@@ -388,6 +388,7 @@ export class SuspensionModule {
         const host: ThisParameterType<typeof resumeInternal> = {
             resuming: this.resuming,
             advancingRuns: this.collaborators.advancingRuns,
+            readRunOrganization: (...a) => this.parked.readRunOrganization(...a),
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
             logger: this.logger,
             resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
@@ -404,7 +405,8 @@ export class SuspensionModule {
             refuseInvalidScreenInput: (...a) => this.admission.refuseInvalidScreenInput(...a),
             cloneVariablesAtPause: (...a) => this.consumed.cloneVariablesAtPause(...a),
             resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
-            refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
+            resolveSuspensionChainForCancel: (...a) => this.admission.resolveSuspensionChainForCancel(...a),
+            getRun: (...a) => this.getRun(...a),
             resolveSuspendedNodeType: (...a) => this.admission.resolveSuspendedNodeType(...a),
             resolveResumeAuthority: (...a) => this.admission.resolveResumeAuthority(...a),
             resolveDeclaredResumeAuthority: (...a) => this.admission.resolveDeclaredResumeAuthority(...a),
@@ -487,8 +489,8 @@ export class SuspensionModule {
     }
 
     /** `SuspendedRunsModule#getSuspendedScreen`; the method's docblock there is its contract. */
-    getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        return this.parked.getSuspendedScreen(runId);
+    getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
+        return this.parked.getSuspendedScreen(runId, options);
     }
 
     /** `SuspendedRunsModule#suspendedMapParentOf`; the method's docblock there is its contract. */

@@ -387,7 +387,7 @@ export function FullscreenEditor({
         onClick={openFullscreen}
         disabled={disabled}
         className={cn(
-          'absolute top-1.5 right-1.5 inline-flex items-center justify-center size-7 rounded-md bg-background/80 text-muted-foreground hover:text-foreground hover:bg-background border shadow-sm transition-colors',
+          'absolute top-1.5 end-1.5 inline-flex items-center justify-center size-7 rounded-md bg-background/80 text-muted-foreground hover:text-foreground hover:bg-background border shadow-sm transition-colors',
           'disabled:opacity-50 disabled:pointer-events-none',
         )}
         aria-label={t('form.fullscreen.toggle', {

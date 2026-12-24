@@ -123,6 +123,7 @@ export interface RunResumeHost {
     readonly tenantCurrencyResolver: EngineCollaborators['tenantCurrencyResolver'];
     readonly recordExpander: EngineCollaborators['recordExpander'];
     readonly refuseGatedResume: ResumeAdmissionModule['refuseGatedResume'];
+    readonly resolveSuspensionChainForCancel: ResumeAdmissionModule['resolveSuspensionChainForCancel'];
     readonly resumeInternal: SuspensionModule['resumeInternal'];
     readonly resolveSuspensionChain: ResumeAdmissionModule['resolveSuspensionChain'];
     readonly resolveSuspendedNodeType: ResumeAdmissionModule['resolveSuspendedNodeType'];
@@ -152,6 +153,7 @@ export interface RunResumeHost {
     readonly subflowParentStrands: SubflowBubbleModule['subflowParentStrands'];
     readonly resuming: SuspensionModule['resuming'];
     readonly advancingRuns: EngineCollaborators['advancingRuns'];
+    readonly readRunOrganization: SuspendedRunsModule['readRunOrganization'];
     readonly flows: AutomationEngine['flows'];
     readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
     readonly creditChildRun: RunModule['creditChildRun'];
@@ -714,7 +716,16 @@ export interface GatedResumeContinuation {
 
 /** The body of `ResumeAdmissionModule#refuseGatedResume`; that method's docblock is its contract. */
 export async function refuseGatedResume(this: Pick<RunResumeHost, 'resolveSuspensionChain' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult | GatedResumeContinuation | null> {
-    const chain = await this.resolveSuspensionChain(runId);
+    return judgeSuspensionChain.call(this, runId, await this.resolveSuspensionChain(runId), signal);
+}
+
+/** What a resume of `runId` is answered for the pauses `chain` holds, its own first; `null` when it may go on. */
+async function judgeSuspensionChain(
+    this: Pick<RunResumeHost, 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>,
+    runId: string,
+    chain: readonly SuspendedRun[],
+    signal?: ResumeSignal,
+): Promise<AutomationResult | GatedResumeContinuation | null> {
     const run = chain[chain.length - 1];
     if (!run) return null;
 
@@ -798,12 +809,13 @@ function refusePauseAuthority(
  * - A caller's signal at a run waiting for a run it called (`subflow:`) is not
  *   judged here: it goes down to the called run, whose own frame asks this of
  *   its own pause.
- * - A caller's signal at a run waiting for a `map` item is put to the gate
- *   again, and goes on only past the item this pause waits for.
+ * - A caller's signal at a run waiting for a `map` item is put to the gate's
+ *   question again, on pauses that were read: a store that cannot be read
+ *   refuses it. It goes on only past the item this pause waits for.
  * - Every other pause is judged by its node, whoever built the signal.
  */
 async function refuseTakenPause(
-    this: Pick<RunResumeHost, 'refuseGatedResume' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'logger'>,
+    this: Pick<RunResumeHost, 'resolveSuspensionChainForCancel' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>,
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationResult | GatedResumeContinuation | null> {
@@ -815,7 +827,18 @@ async function refuseTakenPause(
     }
     if (isEngineBuilt(signal)) return tellsEndOf(signal, awaited) ? null : refuseMovedPause(run);
     if (link === 'subflow') return null;
-    const gated = await this.refuseGatedResume(run.runId, signal);
+    const { chain, unreadable } = await this.resolveSuspensionChainForCancel(run.runId);
+    if (unreadable) {
+        return {
+            success: false,
+            code: 'STORE_UNAVAILABLE',
+            error:
+                `Run '${run.runId}' is waiting on item run '${awaited}', and the durable suspended-run store could not be ` +
+                `read — nothing was changed; retry once the store is available: ${(unreadable.cause as Error)?.message ?? String(unreadable.cause)}`,
+        };
+    }
+    if (chain[0]?.correlation !== run.correlation) return refuseMovedPause(run);
+    const gated = await judgeSuspensionChain.call(this, run.runId, chain, signal);
     return gated && 'continueWith' in gated && !tellsEndOf(gated.continueWith, awaited) ? refuseMovedPause(run) : gated;
 }
 
@@ -1688,7 +1711,7 @@ export function takeSubflowParentStrand(this: Pick<RunResumeHost, 'subflowParent
 
 /** The body of {@link AutomationEngine.resumeInternal}, moved unedited; that method's docblock is its contract. */
 export async function resumeInternal(
-    this: Pick<RunResumeHost, 'resuming' | 'advancingRuns' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'refuseGatedResume' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches'>,
+    this: Pick<RunResumeHost, 'resuming' | 'advancingRuns' | 'readRunOrganization' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'resolveSuspensionChainForCancel' | 'getRun' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches'>,
     runId: string,
     // Never `undefined` past the public door: `resume` normalises an
     // absent caller signal to `{}` (commit 7307191db), and the engine's own
@@ -2390,7 +2413,7 @@ export async function resumeInternal(
         // before it could be overwritten by the claim's loser and withdrawn
         // with the loser's version), so `getRun` in another process answers
         // `running` too (./advancing-run-registry.ts).
-        await this.advancingRuns.hold(runId, run);
+        await this.advancingRuns.hold(runId, run, this.readRunOrganization(run));
         await this.forgetSuspendedRun(run, 'resumed', claim.kind === 'claimed');
         // [#32284] The pause ENDS here: this resume won the claim and consumed
         // it. Everything since the run's start that was not execution was

@@ -627,10 +627,10 @@ function CarryOverParam({
   return (
     <div className="grid grid-cols-1 gap-2" data-testid={`param-carry-over-${name}`}>
       <Collapsible className="rounded-md border bg-muted/40">
-        <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm font-medium">
+        <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-start text-sm font-medium">
           <span className="min-w-0">
             {label}
-            {required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
+            {required && <span className="text-destructive ms-1" aria-hidden="true">*</span>}
           </span>
           <span className="flex items-center gap-1 text-xs font-normal text-muted-foreground">
             <Lock className="size-3" aria-hidden="true" />
@@ -1315,14 +1315,14 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                       {/* Visual-only: the state is announced via `aria-required` on
                           the control; without `aria-hidden` the bare `*` would fold
                           into the accessible name ("Label asterisk"). */}
-                      {param.required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
+                      {param.required && <span className="text-destructive ms-1" aria-hidden="true">*</span>}
                     </Label>
                   </div>
                   {errors[param.name] && (
-                    <p className="text-xs text-destructive ml-6">{errorText(param.name, param.label)}</p>
+                    <p className="text-xs text-destructive ms-6">{errorText(param.name, param.label)}</p>
                   )}
                   {param.helpText && (
-                    <p className="whitespace-pre-line text-xs text-muted-foreground ml-6">{param.helpText}</p>
+                    <p className="whitespace-pre-line text-xs text-muted-foreground ms-6">{param.helpText}</p>
                   )}
                 </div>
               );
@@ -1335,7 +1335,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                 {/* Visual-only (objectui#3299): `aria-required` on the widget is
                     the announced channel; hiding the `*` keeps it out of the
                     control's accessible name. */}
-                {param.required && <span className="text-destructive ml-1" aria-hidden="true">*</span>}
+                {param.required && <span className="text-destructive ms-1" aria-hidden="true">*</span>}
               </Label>
 
               <Suspense fallback={<WidgetFallback />}>
@@ -1398,7 +1398,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
             disabled={submitting || anyUploading || !!unresolvedKey}
             aria-busy={submitting || undefined}
           >
-            {submitting && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
+            {submitting && <Loader2 className="me-2 size-4 animate-spin" aria-hidden="true" />}
             {anyUploading ? t('actionDialog.uploading') : (state.submitText || t('actionDialog.confirm'))}
           </Button>
         </DialogFooter>

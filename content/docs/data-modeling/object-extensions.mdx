@@ -234,6 +234,11 @@ reason.
   sit in the owner's stored declaration, so the install door admits a patch of one and
   every read applies it, while `os validate`, which reads the declaration you wrote,
   refuses it.
+- **A patched label is the field's own on the object.** Two visible fields of one object
+  under one label are refused as `field-label-duplicate` by `os validate`, `os lint`,
+  `os build` and the publish door, and the labels compared are the patched ones: a patch
+  into a label the object already shows is refused, and a field you add under a label is
+  accepted when the same extension patches the owner's field away from it.
 - **Patch it or take it over, not both.** An extension that names one field in both
   `fields` and `fieldPatches` is refused when it parses: `fields` takes the owner's field
   over whole, so the patch would land on your own replacement and the owner's field would

@@ -148,8 +148,48 @@ export interface QuickJSScriptRunnerOptions {
   memoryMb?: number;
 }
 
+/**
+ * The host calls of one run: every deferred promise the VM was handed, kept so
+ * the teardown can free the ones still pending, and what the pump loop sleeps on
+ * while it waits for them.
+ */
+class HostCalls extends Set<QuickJSDeferredPromise> {
+  /** Ends the sleep in progress; `undefined` while the loop is not asleep. */
+  private endSleep: (() => void) | undefined;
+
+  override add(deferred: QuickJSDeferredPromise): this {
+    void deferred.settled.then(() => this.endSleep?.());
+    return super.add(deferred);
+  }
+
+  /**
+   * [#44391] Resolves when a host call settles, or after `ms`, whichever is first.
+   *
+   * A call that settled before the sleep began needs no memory here: settling
+   * queues its VM job, and the loop runs the queued jobs and goes to sleep in
+   * one synchronous stretch, so no call can settle between the two unseen.
+   */
+  sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const wake = (): void => {
+        clearTimeout(timer);
+        this.endSleep = undefined;
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      this.endSleep = wake;
+    });
+  }
+}
+
 export class QuickJSScriptRunner implements ScriptRunner {
   private opts: Required<QuickJSScriptRunnerOptions>;
+  /**
+   * The bodies already told that their `ctx.api.transaction` opened none: once
+   * each, since a hook may run for every record of a large write. A job on its
+   * worker thread has a runner of its own, so it is told once per run.
+   */
+  private readonly toldNoTransaction = new Set<string>();
 
   constructor(opts: QuickJSScriptRunnerOptions = {}) {
     // Precedence for the per-invocation timeout default: an explicit constructor
@@ -352,7 +392,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // context is torn down while a deferred is still pending (a timed-out
     // never-settling host call). We track them and dispose any survivors in the
     // finally, before `vm.dispose()`.
-    const deferreds = new Set<QuickJSDeferredPromise>();
+    const deferreds = new HostCalls();
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
     // pump loop reads its rejection reason to ask whether the body let an
     // engine refusal leave unchanged ({@link relayedEngineRefusal}). Held, so
@@ -549,6 +589,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // continuation) resets the fast path, so sequential host calls and
       // multi-turn work keep their low latency; only a genuinely idle wait backs
       // off, and by at most IDLE_BACKOFF_CAP_MS.
+      //
+      // [#44391] The host call that settles ends the sleep ({@link HostCalls.sleep}),
+      // so its answer does not wait for the timer: a database call of 2 to 5 ms
+      // used to cost the body the rest of the current sleep as well. The timer
+      // stays: it is what brings a call that never settles back to `budgetError`.
       const FAST_PUMPS = 4;
       const IDLE_BACKOFF_CAP_MS = 8;
       let pumps = 0;
@@ -559,7 +604,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           await new Promise<void>((resolve) => setImmediate(resolve));
         } else {
           const backoffMs = Math.min(IDLE_BACKOFF_CAP_MS, 1 << Math.min(idle - FAST_PUMPS, 3));
-          await new Promise<void>((resolve) => setTimeout(resolve, backoffMs));
+          await deferreds.sleep(backoffMs);
         }
 
         sliceStart = Date.now();
@@ -753,7 +798,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     caps: Set<HookBodyCapability>,
     origin: ScriptOrigin,
     txState: TxState,
-    deferreds: Set<QuickJSDeferredPromise>,
+    deferreds: HostCalls,
     crossing: QueryArgumentCrossing,
   ): void {
     setGlobalJson(vm, '__input', ctx.input);
@@ -892,6 +937,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
       let inTransaction = false;
       if (typeof begin === 'function') {
         const r = (await (begin as () => Promise<{ ctx: unknown; handle: unknown; owned?: boolean } | null>).call(apiTx)) ?? null;
+        // [#44521] The run ended while this waited for a connection, so its
+        // teardown found nothing open: give the connection back here.
+        if (r && !vm.alive) {
+          const rollback = apiTx?.rollbackTransaction;
+          if (r.owned !== false && typeof rollback === 'function') {
+            await (rollback as (h: unknown) => Promise<void>).call(apiTx, r.handle);
+          }
+          return;
+        }
         if (r) {
           inTransaction = true;
           txState.api = r.ctx as Record<string, unknown>;
@@ -911,7 +965,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // it asked, so the error names it by role.
       if (require && !inTransaction) throw new TransactionUnsupportedError('<default datasource>');
       // Without `require`: driver without tx support → degrade to
-      // non-transactional execution, same as ScopedContext.transaction().
+      // non-transactional execution, same as ScopedContext.transaction(), and
+      // said in the log as that one says it (#44521).
+      const body = `${origin.kind} '${origin.name}'`;
+      if (!inTransaction && !this.toldNoTransaction.has(body)) {
+        this.toldNoTransaction.add(body);
+        ctx.log?.warn(
+          'ctx.api.transaction opened no transaction: the default datasource has none to give. Each write in the ' +
+            'callback is stored as it runs, and a later throw does not take it back. Pass { require: true } to refuse instead.',
+        );
+      }
       txState.open = true;
       // The `owned` the sugar hands its callback: `true` only when this call
       // opened a transaction. NOT `txState.owned`, which stays `true` on the
@@ -1594,7 +1657,7 @@ function installApiMethod(
   required: HookBodyCapability,
   origin: ScriptOrigin,
   txState: TxState,
-  deferreds: Set<QuickJSDeferredPromise>,
+  deferreds: HostCalls,
   crossing: QueryArgumentCrossing,
 ): void {
   const queryAt = QUERY_ARGUMENT_INDEX.get(method);

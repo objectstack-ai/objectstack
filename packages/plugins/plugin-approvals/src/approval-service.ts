@@ -239,13 +239,14 @@ import {
 } from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
-import { deploymentKeepsMemberships, holdsNoMembership, peopleOutsideOrganization } from './approval-service/current-members.js';
+import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
 import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
+import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
 import {
   restoreFieldsOfOutcome,
   restoreOutcomeNarrowedTo,
@@ -510,8 +511,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private strandScanCursor: string | null = null;
   /** [ADR-0162 Execution item 8] Where the reconciler's walk over the marked requests stopped ({@link reconcileMarkedApprovals}). */
   private reconcileScanCursor: string | null = null;
-  /** The returned requests whose run the last dead-run sweep found gone ({@link releaseDeadReviseWindows}). Per process: a restart costs one more sweep. */
+  /** The returned requests whose run the dead-run sweep that last read them found gone ({@link releaseDeadReviseWindows}). Per process: a restart costs one more sweep. */
   private readonly runsGoneBefore = new Set<string>();
+  /** Where the dead-run sweep's walk over the marked requests stopped ({@link returnedRequestsToSweep}). */
+  private returnedScanCursor: string | null = null;
   private tenancyPosture?: () => string | undefined;
   /**
    * The field-visibility slot ({@link attachFieldVisibility}), asked on every
@@ -1156,9 +1159,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       await this.engine.update(object, { id: recordId, [field]: value }, { ...held, context });
       return undefined;
     } catch (err: any) {
-      // The write's own `expect`, not a refusal of the app that carries the same code.
-      if (about?.held && err?.code === 'CONCURRENT_UPDATE' && !(await this.stillReads(object, recordId, field, about.held.value))) {
-        return { refused: err, message: String(err.message), moved: true };
+      if (about?.held && err?.code === 'CONCURRENT_UPDATE') {
+        // The write's own `expect`, not a refusal of the app that carries the same code.
+        if (!(await this.stillReads(object, recordId, field, about.held.value))) {
+          return { refused: err, message: String(err.message), moved: true };
+        }
+        if (await about.held.stillOwn?.()) {
+          return this.mirrorStatusField(object, recordId, field, status, actorId, requestOrg, agentChain, abandoned, { ...about, held: undefined });
+        }
       }
       if (about && this.closesOnApprovalOutcome(object, field)) {
         const refusal: MirrorRefusal = { refused: err, message: String(err?.message ?? err) };
@@ -1344,10 +1352,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // Newest first, so the latest is in the window however many requests
       // the approval has; read oldest first below.
       approval.reverse();
-      // Open: a pending request, or a returned one in its revise window, which
-      // is the approval's latest (a resubmitted round stays `returned`).
+      // Open: a pending request, or a returned one in its revise window (a
+      // resubmitted round stays `returned`).
       const latest = approval[approval.length - 1] ?? row;
-      if (approval.some((r) => r.status === 'pending') || latest.status === 'returned') {
+      if (await hasOpenRequest(this.engine, approval)) {
         // [the seat's reading 7257555103 of ruling A3, point 1] "At each
         // door" is literal: a door that leaves a request open still reads the
         // runs it can reach and keeps what it read, so that a child run that
@@ -1372,15 +1380,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const marked = approval.filter(isMarked);
       if (marked.length === 0) return 'judged';
       if (latest.status !== 'approved' && latest.status !== 'rejected') {
-        // Its own mark is no decision: whoever closed it has not put the
-        // record back yet. Past the age bound nobody is about to.
-        if (isMarked(latest)) {
-          const at = new Date(latest.unjudged_since).getTime();
+        // The mark of a request that was closed is no decision: whoever closed
+        // it, the newest or one a parallel branch opened another beside, has
+        // not put the record back yet. Past the age bound nobody is about to.
+        const closed = approval.find((r) => r.status === 'recalled' && isMarked(r));
+        if (closed) {
+          const at = new Date(closed.unjudged_since).getTime();
           if (opts?.ageBoundMs == null || !(this.clock.now().getTime() - at >= opts.ageBoundMs)) return 'in_progress';
-          if (!(await this.finishPutBack(latest))) return 'in_progress';
+          if (!(await this.finishPutBack(closed))) return 'in_progress';
         }
         await this.clearMarks(marked);
-        return isMarked(latest) ? 'ended' : 'judged';
+        return closed ? 'ended' : 'judged';
       }
 
       // The reconciler's age bound: every mark of the approval has stood past
@@ -2269,32 +2279,104 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * another process did.
    */
   private async finishPutBack(latest: any): Promise<boolean> {
+    const mark = this.clock.now().toISOString();
     try {
-      await this.engine.update('sys_approval_request', { id: latest.id, unjudged_since: this.clock.now().toISOString() }, {
+      await this.engine.update('sys_approval_request', { id: latest.id, unjudged_since: mark }, {
         expect: { unjudged_since: latest.unjudged_since }, context: SYSTEM_CTX,
       });
     } catch (err: any) {
       if (err?.code === 'CONCURRENT_UPDATE') return false;
       throw err;
     }
-    const left = await this.leftToOtherApprovals(latest);
-    const field = parseJson<ApprovalNodeConfig>(latest.node_config_json, { approvers: [] } as any).approvalStatusField;
-    const agentChain = requestAgentChain(latest);
-    if (field && !left.statusFields.has(field)) {
-      await this.mirrorStatusField(
-        latest.object_name, latest.record_id, field, 'recalled', null, latest.organization_id ?? null, agentChain,
-        await this.abandonedSnapshot(latest, field), { request: latest, step: latest.current_step ?? null },
-      );
-    }
     // Closed in its revise window: put back as that close puts it back.
     const inWindow = storedHeldReadings(latest)?.send_back_reading !== undefined;
-    await this.noticeRefusedRestore(latest, await this.restoreUnlessOpen(left.open, {
-      request: inWindow ? { ...latest, status: 'returned' } : latest, movedTest: !inWindow, actorId: null,
-    }, agentChain));
+    const putBack = await this.putBackRecord(latest, await this.leftToOtherApprovals(latest), {
+      mark, step: latest.current_step ?? null,
+      restore: { request: inWindow ? { ...latest, status: 'returned' } : latest, movedTest: !inWindow, actorId: null },
+    });
+    if (!putBack.done) return false;
+    await this.noticeRefusedRestore(latest, putBack.restore);
     this.logger?.warn?.('[approvals] the reconciler put back a record that a close with no decision had left as it was', {
       request: latest.id, object: latest.object_name, record: latest.record_id,
     });
     return true;
+  }
+
+  /**
+   * Put the record back for `raw`, a request that ends with no decision: the
+   * status, unless a newer approval has the field, then the values. `mark` is
+   * the one this close or this reconciler wrote ({@link putBackMark}). Another
+   * process that finds it past the age bound takes it over and finishes the
+   * put-back, and an older outcome may land after that; so each write is made
+   * only while the mark is this one's still. `done: false` where it is not, or
+   * where the field kept changing: nothing more is written, and the mark is
+   * left to whoever has it or to the reconciler.
+   */
+  private async putBackRecord(
+    raw: any, left: LeftToOthers, by: { mark?: string; step: string | null; restore: RestoreAt },
+  ): Promise<{ done: boolean; restore?: ApprovalRestoreOutcome }> {
+    const agentChain = requestAgentChain(raw);
+    const field = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [] } as any).approvalStatusField;
+    if (field && !left.statusFields.has(field) && !(await this.putBackStatus(raw, field, by, agentChain))) return { done: false };
+    if (!(await this.stillPutsBack(raw, by.mark))) return { done: false };
+    return { done: true, restore: await this.restoreUnlessOpen(left.open, by.restore, agentChain) };
+  }
+
+  /** The status half of {@link putBackRecord}: `false` where it did not write and is not to go on. */
+  private async putBackStatus(
+    raw: any, field: string, by: { mark?: string; step: string | null; restore: RestoreAt }, agentChain: unknown,
+  ): Promise<boolean> {
+    const abandoned = await this.abandonedSnapshot(raw, field);
+    const write = (held?: MirrorRequestRef['held']) => this.mirrorStatusField(
+      raw.object_name, raw.record_id, field, 'recalled', by.restore.actorId ?? null, raw.organization_id ?? null, agentChain, abandoned,
+      { request: raw, step: by.step, ...(held ? { held } : {}) },
+    );
+    if (by.mark === undefined) {
+      await write();
+      return true;
+    }
+    const stillOwn = () => this.stillPutsBack(raw, by.mark);
+    for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
+      let row: any;
+      try {
+        const rows = await this.engine.find(raw.object_name, { where: { id: raw.record_id }, fields: ['id', field], limit: 1, context: SYSTEM_CTX });
+        row = Array.isArray(rows) ? rows[0] : undefined;
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] could not read the status field of a record to put back; the reconciler puts it back', {
+          request: raw.id, object: raw.object_name, record: raw.record_id, error: err?.message ?? String(err),
+        });
+        return false;
+      }
+      // The field first, the mark after it: an outcome that lands in between changed the field.
+      if (!(await stillOwn())) return false;
+      const refusal = await write(row ? { value: row[field] ?? null, stillOwn } : undefined);
+      if (!refusal?.moved) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether the put-back of `raw` is still for the process that wrote `mark`.
+   * Another takes a mark over once it stood past the age bound, never before,
+   * so the two are at least that far apart, and a database that rounds an
+   * instant does not make one's own look taken. Where the object keeps no
+   * mark no other process puts back. A read that fails answers no: the mark
+   * stays, for the reconciler.
+   */
+  private async stillPutsBack(raw: any, mark: string | undefined): Promise<boolean> {
+    if (mark === undefined) return true;
+    try {
+      const rows = await this.engine.find('sys_approval_request', {
+        where: { id: raw.id }, fields: ['id', 'unjudged_since'], limit: 1, context: SYSTEM_CTX,
+      });
+      const stands = Array.isArray(rows) ? rows[0]?.unjudged_since : undefined;
+      return stands != null && Math.abs(new Date(stands).getTime() - new Date(mark).getTime()) < RECONCILER_AGE_BOUND_MS / 2;
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not read the mark of a request that is being put back; the reconciler puts it back', {
+        request: raw.id, error: err?.message ?? String(err),
+      });
+      return false;
+    }
   }
 
   /**
@@ -2385,6 +2467,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       this.logger?.info?.(`[approvals] the put-back of ${object}/${recordId} was not tried again: the outcome of another approval is on the record since`, {
         request: latest.id, object, record: recordId, field, value: ground.held,
       });
+      // The process may have stopped before it told the submitter.
+      if (ground.told && await this.noteOnTimeline(latest, abandonedNoteText(ground.told.why, ground.told.status), now)) {
+        await this.tellOfLateEnd(latest, [latest.submitter_id], 'approvalAbandonedTitle', 'approvalAbandonedStatusLeftBody');
+      }
       await this.clearMarks(marked);
       return true;
     }
@@ -2399,17 +2485,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       for (const r of Array.isArray(open) ? open : []) {
         if (String(r?.root_run_id ?? '') === String(latest.root_run_id ?? '')) continue;
         if (parseJson<ApprovalNodeConfig>(r?.node_config_json, { approvers: [] } as any).approvalStatusField !== field) continue;
-        // A returned request is open only in its revise window: no later
-        // request of its approval on the record (a resubmitted round stays
-        // `returned`).
+        // A returned request is open only in its revise window (a resubmitted
+        // round stays `returned`).
         if (r.status === 'returned') {
           const later = await this.engine.find('sys_approval_request', {
             where: r.root_run_id
               ? { root_run_id: r.root_run_id, object_name: object, record_id: recordId, created_at: { $gt: r.created_at } }
               : { flow_run_id: r.flow_run_id, object_name: object, record_id: recordId, created_at: { $gt: r.created_at } },
-            fields: ['id'], limit: 1, context: SYSTEM_CTX,
+            fields: ['id', 'status', 'flow_run_id', 'flow_node_id', 'created_at'],
+            orderBy: [{ field: 'created_at', order: 'asc' }], limit: 500, context: SYSTEM_CTX,
           });
-          if (Array.isArray(later) && later.length > 0) continue;
+          if (!(await hasOpenRequest(this.engine, [r, ...(Array.isArray(later) ? later : [])]))) continue;
         }
         other = r;
         break;
@@ -2465,25 +2551,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let madeByAnother = false;
     if (!(await this.noteAbandoned(latest, (note) => {
       madeByAnother = !ground.again && note?.put_back_at != null;
-      return note?.put_back_at != null ? undefined : { at: now, reason: why, ...note, put_back_at: this.clock.now().toISOString(), left: reads ?? null };
+      return note?.put_back_at != null ? undefined : { at: now, reason: why, ...note, put_back_at: this.clock.now().toISOString(), left: reads ?? null, status };
     }))) return false;
 
-    try {
-      // A put-back the reconciler tries again leaves its line once.
-      if (!madeByAnother && !(await this.hasTimelineLine(String(latest.id), abandonedNoteText(why, status)))) {
-        await this.engine.insert('sys_approval_action', await this.display.actionRow(latest, {
-          id: uid('aact'), request_id: latest.id, organization_id: org,
-          step_name: step, step_index: 0, action: 'comment',
-          actor_id: null,
-          comment: abandonedNoteText(why, status),
-          created_at: now,
-        }), { context: SYSTEM_CTX });
-      }
-    } catch (err: any) {
-      this.logger?.warn?.('[approvals] could not note an abandoned approval on its request timeline', {
-        request: latest.id, error: err?.message ?? String(err),
-      });
-    }
+    // A put-back that is tried again leaves its line once.
+    if (!madeByAnother) await this.noteOnTimeline(latest, abandonedNoteText(why, status), now);
     this.logger?.warn?.(
       `[approvals] the approval of ${object}/${recordId} ended between two steps and was abandoned: ${why} ${status} `
       + 'The decisions already made stay on their requests; the submitter was told.',
@@ -2495,6 +2567,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     if (!refusal) await this.clearMarks(marked);
     return true;
+  }
+
+  /** Leave `comment` on the timeline of `request`, as nobody's, once. Answers whether it was not there and now is. Best-effort. */
+  private async noteOnTimeline(request: any, comment: string, now: string): Promise<boolean> {
+    try {
+      if (await this.hasTimelineLine(String(request.id), comment)) return false;
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(request, {
+        id: uid('aact'), request_id: request.id, organization_id: request.organization_id ?? null,
+        step_name: request.flow_node_id ?? request.current_step ?? null, step_index: 0, action: 'comment',
+        actor_id: null,
+        comment,
+        created_at: now,
+      }), { context: SYSTEM_CTX });
+      return true;
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not note an abandoned approval on its request timeline', {
+        request: request.id, error: err?.message ?? String(err),
+      });
+      return false;
+    }
   }
 
   /**
@@ -5300,9 +5392,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const windowHeld = inReviseWindow
       ? await heldReadingsAtWindowClose(this.engine, raw, config.approvalStatusField ?? null, this.logger)
       : undefined;
+    const mark = this.putBackMark(raw, now);
     const claim = await claimTransition(this.transitions, raw, {
       status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
-      ...this.putBackMark(raw, now),
+      ...mark,
       ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
     });
     await recordClaimedAction(this.transitions, claim, { kind: 'recall', actorId: recordedActor(context) }, async () =>
@@ -5312,25 +5405,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
       }), { context: SYSTEM_CTX }));
     await this.syncApproverIndex(requestId, [], org, now);
-    if (config.approvalStatusField && !left.statusFields.has(config.approvalStatusField)) {
-      // [#24577] A recall abandons the request: a field whose options do not
-      // declare `recalled` goes back to its value at submit.
-      await this.mirrorStatusField(
-        raw.object_name, raw.record_id, config.approvalStatusField, 'recalled',
-        actingUserId(context), org, requestAgentChain(raw), await this.abandonedSnapshot(raw, config.approvalStatusField), { request: raw, step: nodeId },
-      );
-    }
+    // [#24577] A recall abandons the request: a field whose options do not
+    // declare `recalled` goes back to its value at submit.
     // [ADR-0019 amendment R1 ▲1, R8 ▲9, #40399] A recall puts the record back,
     // before the run is resumed or cancelled; from the revise window, with
     // the grown set and without the moved-value test.
-    const restore = await this.restoreUnlessOpen(left.open, {
-      request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw,
-      movedTest: !inReviseWindow,
-      actorId: actingUserId(context) ?? null,
-    }, requestAgentChain(raw));
+    const { done, restore } = await this.putBackRecord(raw, left, {
+      mark: mark.unjudged_since, step: nodeId,
+      restore: {
+        request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw,
+        movedTest: !inReviseWindow,
+        actorId: actingUserId(context) ?? null,
+      },
+    });
     // [ADR-0162 Execution item 8] The recall abandons the approval at its open
     // request: the marks its earlier decisions left are cleared, and its own.
-    await this.clearEarlierMarks(raw, 'clear');
+    if (done) await this.clearEarlierMarks(raw, 'clear');
 
     // A recall ABANDONS the request, so a run that cannot be resumed must not
     // fail the call — the withdrawal and the record-lock release are the point,
@@ -6469,6 +6559,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       throw new Error(`FORBIDDEN: '${approverId}' is not a pending approver on this request`);
     }
     const now = this.clock.now();
+    // Issued only for a slot whose link would be accepted, by the one check the
+    // pages make: a link decides as a person, so the slot has to name one.
+    if (!await linkMayDecideFor(this.linkDirectory, approverId, raw.organization_id, now.getTime())) {
+      throw new Error(`FORBIDDEN: '${approverId}' names nobody who may decide on this request by a link`);
+    }
     const expires = new Date(now.getTime() + (opts?.ttlMs ?? ACTION_TOKEN_TTL_MS)).toISOString();
     const out = { approve: '', reject: '' };
     for (const action of ['approve', 'reject'] as const) {
@@ -6515,17 +6610,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * Is the request a link names still pending, with the link's slot still on
-   * it, and is the person it was sent to a member of its organization?
+   * it, and may the person it was sent to decide on it ({@link linkMayDecideFor}:
+   * a current member of its organization, not banned)?
    *
-   * Membership is asked first of all: a person who is not a member is answered
+   * The person is asked about first of all: one who may not decide is answered
    * as for a request that does not exist, whatever became of the request, and
-   * the answer carries no request, so neither page names anything of it.
+   * the answer carries no request, so neither page names anything of it. The
+   * token is not spent.
    */
   private async linkStanding(token: any): Promise<
     { ok: true; request: ApprovalRequestRow } | Extract<ActionTokenOutcome, { ok: false }>
   > {
     const request = await this.getRequest(token.request_id, SYSTEM_CTX);
-    if (!request || !await this.linkSlotIsAMembers(String(token.approver_id), request.organization_id)) {
+    if (!request || !await linkMayDecideFor(
+      this.linkDirectory, String(token.approver_id), request.organization_id, this.clock.now().getTime(),
+    )) {
       return { ok: false, reason: 'not_pending' };
     }
     if (request.status !== 'pending') return { ok: false, reason: 'not_pending', request };
@@ -6537,28 +6636,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return { ok: true, request };
   }
 
-  /**
-   * Whoever decides on a request is a member of its organization, and a link
-   * decides as the person its slot names ({@link personForTokenSlot}) with no
-   * session whose memberships could be read. So the person is judged here, by
-   * the directory read every slate is built through
-   * ({@link peopleOutsideOrganization}, which also says who is not judged): the
-   * page is not shown and the token is not spent for a person who is not a
-   * member now. A request that names no organization is refused to a person who
-   * is a member of none at all ({@link holdsNoMembership}), as at the session
-   * doors. A slot that names no person is nobody's membership, so it
-   * decides only in a deployment that keeps none. The platform
-   * administrators' slot names the platform's standing, not a member. An
-   * unreadable directory admits nobody: the read's failure is thrown, and the
-   * link stays live.
-   */
-  private async linkSlotIsAMembers(slot: string, organizationId: string | null | undefined): Promise<boolean> {
-    if (isPlatformAdminAddress(slot)) return true;
-    const directory = { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
-    const person = await this.personForTokenSlot(slot);
-    if (person === null) return !await deploymentKeepsMemberships(directory);
-    if (!organizationId) return !await holdsNoMembership(directory, person);
-    return !(await peopleOutsideOrganization(directory, [person], organizationId, 'throw')).has(person);
+  /** What the link checks read with (`approval-service/action-link-slot.ts`). */
+  private get linkDirectory() {
+    return { engine: this.engine, logger: this.logger, systemContext: SYSTEM_CTX };
   }
 
   /** GET confirm page: validate WITHOUT consuming — never mutates. */
@@ -6724,42 +6804,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * vouch for on the decision's context — or `null` when no person can be
    * named without guessing.
    *
-   * A token binds the slot `issueActionTokens` minted it for, normally a
-   * concrete one — a user id or an email:
-   *
-   *   - a user id IS the person;
-   *   - an email names the ONE account carrying exactly that email — the same
-   *     proof `resolveActor` takes for a named email, and the recipient
-   *     resolver's own rule for delivering to it. No account, or more than one,
-   *     names nobody;
-   *   - a `type:value` literal names no person.
+   * The reading is the link check's own ({@link personOfLinkSlot}), so the person
+   * a decision records is the person whose membership and ban were asked about.
    *
    * Before this the slot itself went on the context, so an email-bound link
    * recorded the email as the acting user — on the action row and in the
    * status mirror alike (#21411).
    */
   private async personForTokenSlot(slot: string): Promise<string | null> {
-    if (!slot) return null;
-    if (slot.includes('@')) {
-      try {
-        const rows = await this.engine.find('sys_user', {
-          where: { email: slot }, fields: ['id'], limit: 2, context: SYSTEM_CTX,
-        });
-        const list: any[] = Array.isArray(rows) ? rows : [];
-        return list.length === 1 && list[0]?.id ? String(list[0].id) : null;
-      } catch (err) {
-        // Fails closed: an unreadable directory names nobody, and the decision
-        // still takes its slot — it is the token, not the person, that admits
-        // it. Said once here, because the row it leads to reads exactly like a
-        // decision whose decider was never known.
-        this.logger?.warn?.('[approvals] action link: could not resolve the account for an email-bound token — the decision records no person', {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return null;
-      }
+    try {
+      return await personOfLinkSlot(this.linkDirectory, slot);
+    } catch (err) {
+      // The check that admitted the link has already read this directory: a
+      // read that fails only now names nobody, and the decision still takes its
+      // slot. Said once here, because the row it leads to reads exactly like a
+      // decision whose decider was never known.
+      this.logger?.warn?.('[approvals] action link: could not resolve the account for an email-bound token — the decision records no person', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
     }
-    if (slot.includes(':')) return null;
-    return slot;
   }
 
   /**
@@ -7806,22 +7870,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // (an approval in progress, or one that cannot be told yet) cannot hold
     // the head of every scan and keep the newer ones from being read.
     const limit = options?.limit ?? 200;
-    const marked = { $null: false };
     try {
-      const oldest: any[] = (await this.engine.find('sys_approval_request', {
-        where: { unjudged_since: marked },
-        orderBy: [{ field: 'unjudged_since', order: 'asc' }, { field: 'id', order: 'asc' }],
-        limit, context: SYSTEM_CTX,
-      })) ?? [];
-      const cursor = this.reconcileScanCursor;
-      const walked: any[] = (await this.engine.find('sys_approval_request', {
-        where: cursor ? { unjudged_since: marked, id: { $gt: cursor } } : { unjudged_since: marked },
-        orderBy: [{ field: 'id', order: 'asc' }],
-        limit, context: SYSTEM_CTX,
-      })) ?? [];
-      this.reconcileScanCursor = walked.length < limit ? null : String(walked[walked.length - 1].id);
-      const inOldest = new Set(oldest.map((r) => String(r?.id)));
-      rows = [...oldest, ...walked.filter((r) => !inOldest.has(String(r?.id)))];
+      ({ rows, cursor: this.reconcileScanCursor } = await this.markedToRead(limit, this.reconcileScanCursor));
     } catch (err: any) {
       this.logger?.warn?.('[approvals] the reconciler could not list the marked requests', {
         error: err?.message ?? String(err),
@@ -8025,7 +8075,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       },
       goneBefore: this.runsGoneBefore,
       overdue: (raw) => this.clock.now().getTime() - new Date(raw.updated_at ?? raw.created_at).getTime() >= RECONCILER_AGE_BOUND_MS,
-      latestRequestIdOfRun: (runId) => this.latestRequestIdOfRun(runId),
+      superseded: async (raw) => (await supersededReturnedIds(this.engine, [raw])).has(String(raw.id)),
       resubmitted: async (requestId) => {
         const rows = await this.engine.find('sys_approval_action', {
           where: { request_id: requestId, action: 'resubmit' }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
@@ -8044,33 +8094,63 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
+   * The marked requests one pass reads: the `limit` oldest marks, and the next
+   * page of a walk over all of them by id, from `cursor`. Answers where the
+   * next pass goes on, `null` for the start.
+   */
+  private async markedToRead(limit: number, cursor: string | null, fields?: string[]): Promise<{ rows: any[]; cursor: string | null }> {
+    const marked = { $null: false };
+    const page = { limit, context: SYSTEM_CTX, ...(fields ? { fields } : {}) };
+    const oldest: any[] = (await this.engine.find('sys_approval_request', {
+      where: { unjudged_since: marked },
+      orderBy: [{ field: 'unjudged_since', order: 'asc' }, { field: 'id', order: 'asc' }], ...page,
+    })) ?? [];
+    const walked: any[] = (await this.engine.find('sys_approval_request', {
+      where: cursor ? { unjudged_since: marked, id: { $gt: cursor } } : { unjudged_since: marked },
+      orderBy: [{ field: 'id', order: 'asc' }], ...page,
+    })) ?? [];
+    const inOldest = new Set(oldest.map((r) => String(r?.id)));
+    return {
+      rows: [...oldest, ...walked.filter((r) => !inOldest.has(String(r?.id)))],
+      cursor: walked.length < limit ? null : String(walked[walked.length - 1].id),
+    };
+  }
+
+  /**
    * The `returned` requests the dead-run sweep looks at: the newest, and, where
-   * there are more than one read takes, those on a record that a marked
+   * there are more than one read takes, every one on a record that a marked
    * request stands on, however old: an older outcome may wait for one of them.
+   * The marks are walked as the reconciler walks them, so that each is reached
+   * however many stand.
    */
   private async returnedRequestsToSweep(): Promise<any[]> {
     const limit = 500;
-    const returned = async (where: Record<string, unknown>): Promise<any[]> => await this.engine.find('sys_approval_request', {
-      where: { status: 'returned', ...where }, orderBy: [{ field: 'created_at', order: 'desc' }], limit, context: SYSTEM_CTX,
+    const rows: any[] = await this.engine.find('sys_approval_request', {
+      where: { status: 'returned' }, orderBy: [{ field: 'created_at', order: 'desc' }], limit, context: SYSTEM_CTX,
     }) ?? [];
-    const rows = await returned({});
     if (rows.length < limit) return rows;
-    const marked: any[] = await this.engine.find('sys_approval_request', {
-      where: { unjudged_since: { $null: false } }, fields: ['id', 'object_name', 'record_id'],
-      orderBy: [{ field: 'unjudged_since', order: 'asc' }], limit, context: SYSTEM_CTX,
-    }) ?? [];
+    const marked = await this.markedToRead(limit, this.returnedScanCursor, ['id', 'object_name', 'record_id']);
+    this.returnedScanCursor = marked.cursor;
     const recordsOf = new Map<string, Set<string>>();
-    for (const r of marked) recordsOf.set(String(r.object_name), (recordsOf.get(String(r.object_name)) ?? new Set()).add(String(r.record_id)));
+    for (const r of marked.rows) recordsOf.set(String(r.object_name), (recordsOf.get(String(r.object_name)) ?? new Set()).add(String(r.record_id)));
     const read = new Set(rows.map((r) => String(r.id)));
     for (const [object, records] of recordsOf) {
-      rows.push(...(await returned({ object_name: object, record_id: { $in: [...records] } })).filter((r) => !read.has(String(r.id))));
+      for (let page: any[] | undefined; !page || page.length === limit;) {
+        page = await this.engine.find('sys_approval_request', {
+          where: {
+            status: 'returned', object_name: object, record_id: { $in: [...records] }, ...(page ? { id: { $gt: page[page.length - 1].id } } : {}),
+          },
+          orderBy: [{ field: 'id', order: 'asc' }], limit, context: SYSTEM_CTX,
+        }) ?? [];
+        rows.push(...page.filter((r) => !read.has(String(r.id))));
+      }
     }
     return rows;
   }
 
   /**
    * Whether the outcome of an older approval waits on `raw`'s record for
-   * `raw`'s approval to end, with `raw` as its newest request: a request that
+   * `raw`'s approval to end, with `raw` as its open request: a request that
    * opened before `raw` and is marked, on an object that declares
    * `closedStates`. A read that fails answers no.
    */
@@ -8079,22 +8159,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const marked = await passageRequestsFor(this.engine as any, String(raw.object_name), [String(raw.record_id)]);
     const at = (r: any) => new Date(r?.created_at).getTime();
     if (!marked.some((r) => String(r.root_run_id ?? '') !== String(raw.root_run_id) && at(r) < at(raw))) return false;
-    const newest = await this.engine.find('sys_approval_request', {
-      where: { root_run_id: raw.root_run_id, object_name: raw.object_name, record_id: raw.record_id },
-      fields: ['id'], orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
+    const since = await this.engine.find('sys_approval_request', {
+      where: { root_run_id: raw.root_run_id, object_name: raw.object_name, record_id: raw.record_id, created_at: { $gte: raw.created_at } },
+      fields: ['id', 'status', 'flow_run_id', 'flow_node_id', 'created_at'],
+      orderBy: [{ field: 'created_at', order: 'asc' }], limit: 500, context: SYSTEM_CTX,
     });
-    return Array.isArray(newest) && String(newest[0]?.id ?? '') === String(raw.id);
-  }
-
-  /** [#40803] The id of the newest request `runId` opened, read as the system; `undefined` for none. */
-  private async latestRequestIdOfRun(runId: string): Promise<string | undefined> {
-    // SortNode's key is `order` (spec/data/query.zod.ts), as in `assertLatestForRun`.
-    const rows = await this.engine.find('sys_approval_request', {
-      where: { flow_run_id: runId }, fields: ['id'],
-      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
-    });
-    const latest = Array.isArray(rows) ? rows[0] : undefined;
-    return latest?.id != null ? String(latest.id) : undefined;
+    if (!Array.isArray(since)) return false;
+    const newer = since.filter((r) => String(r.id) !== String(raw.id));
+    // What opened since may be a parallel branch's, closed as it opened.
+    return newer.every((r) => r.status === 'recalled')
+      && (newer.length === 0 || !(await supersededReturnedIds(this.engine, [raw])).has(String(raw.id)));
   }
 
   /**
@@ -8173,11 +8247,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? await heldReadingsAtWindowClose(this.engine, raw, parseJson<any>(raw.node_config_json, {})?.approvalStatusField ?? null, this.logger)
       : undefined;
 
+    const mark = this.putBackMark(raw, now);
     let claim: TransitionClaim;
     try {
       claim = await claimTransition(this.transitions, raw, {
         status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
-        ...this.putBackMark(raw, now),
+        ...mark,
         ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
       });
     } catch (err) {
@@ -8203,29 +8278,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }), { context: SYSTEM_CTX }));
     await this.syncApproverIndex(raw.id, [], org, now);
 
-    const config = parseJson<ApprovalNodeConfig>(
-      raw.node_config_json, { approvers: [], behavior: 'first_response' } as any,
-    );
-    if (config.approvalStatusField && !left.statusFields.has(config.approvalStatusField)) {
-      // No human did this — a sweep did. Left user-less on purpose (#3783): a
-      // flow that wants to react to a dead-run release declares runAs:'system'.
-      // [#24577] It abandons the request, as a recall does: a field whose
-      // options do not declare `recalled` goes back to its value at submit.
-      await this.mirrorStatusField(
-        raw.object_name, raw.record_id, config.approvalStatusField, 'recalled', null, org, requestAgentChain(raw),
-        await this.abandonedSnapshot(raw, config.approvalStatusField), { request: raw, step: raw.current_step ?? null },
-      );
-    }
+    // No human did this: a sweep did. Left user-less on purpose (#3783): a
+    // flow that wants to react to a dead-run release declares runAs:'system'.
+    // [#24577] It abandons the request, as a recall does: a field whose
+    // options do not declare `recalled` goes back to its value at submit.
     // [ADR-0019 amendment R1 ▲11, #40399] The platform abandons the approval:
     // the record is put back, a request in its revise window as a recall from
     // the window puts it back. Nobody is at the door.
-    await this.noticeRefusedRestore(raw, await this.restoreUnlessOpen(left.open, {
-      request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
-    }, requestAgentChain(raw)));
+    const { done, restore } = await this.putBackRecord(raw, left, {
+      mark: mark.unjudged_since, step: raw.current_step ?? null,
+      restore: {
+        request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
+      },
+    });
+    await this.noticeRefusedRestore(raw, restore);
     // [ADR-0162 Execution item 8] The sweep abandons the approval at its open
     // request: the marks its earlier decisions left are cleared, and its own.
-    await this.clearEarlierMarks(raw, 'clear');
-    await this.judgeWaitingApprovals(raw, 'the release of a dead run');
+    if (done) {
+      await this.clearEarlierMarks(raw, 'clear');
+      await this.judgeWaitingApprovals(raw, 'the release of a dead run');
+    }
 
     this.logger?.warn?.('[approvals] released a record held by a dead approval run', {
       request: raw.id, run: runId, runStatus, object: raw.object_name, record: raw.record_id,
@@ -8367,15 +8439,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   closeReturnedForEndedRun(input: {
     runId: string; runStatus: EndedRunStatus;
-  }): Promise<Exclude<EndedRunCloseAnswer, 'other-run'>> {
+  }): Promise<Extract<EndedRunCloseAnswer, 'closed-now' | 'moved' | 'none'>> {
     return closeReturnedRequestForEndedRun({
-      readLatestRequestOfRun: async (runId) => {
-        const id = await this.latestRequestIdOfRun(runId);
-        if (!id) return undefined;
+      readRequestsInReviseWindow: async (runId) => {
         const rows = await this.engine.find('sys_approval_request', {
-          where: { id }, limit: 1, context: SYSTEM_CTX,
+          where: { flow_run_id: runId, status: 'returned' }, limit: 500, context: SYSTEM_CTX,
         });
-        return Array.isArray(rows) ? rows[0] : undefined;
+        const returned: any[] = Array.isArray(rows) ? rows : [];
+        const superseded = await supersededReturnedIds(this.engine, returned);
+        return returned.filter((raw) => !superseded.has(String(raw.id)));
       },
       abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
     }, input);

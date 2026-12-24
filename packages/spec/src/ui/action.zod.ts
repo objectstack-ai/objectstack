@@ -659,7 +659,7 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    * hiding that param would withdraw the read it asks about. The server never
    * evaluates this predicate, so a param the answer may hide is not `required`.
    */
-  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names.').meta({ title: 'Visible When' }),
+  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names. The server checks `required` and never evaluates this predicate, so leave a param this predicate may hide optional.').meta({ title: 'Visible When' }),
   /**
    * Declarative capability gate (#2874): name a public auth feature flag
    * (see `PUBLIC_AUTH_FEATURES` in `@objectstack/spec/kernel`) and the schema
@@ -2447,12 +2447,16 @@ const actionObject = () => strictObject({
    */
   requiresMembershipReach: z.enum(MEMBERSHIP_REACH_NAMES).optional().describe('Organization endpoint (a MEMBERSHIP_REACH row) whose membership-grade gate this action follows; lowered into `visible` over current_user.positions at parse time.'),
   /**
-   * Whether the action is offered but refused. Same three arms as `visible`
-   * ({@link ActionConditionInputSchema}) — a disabled action stays on screen
-   * (usually greyed, with the reason in a tooltip) where a non-visible one is
-   * gone entirely.
+   * Whether the console shows the action greyed and does not run it. Same three
+   * arms as `visible` ({@link ActionConditionInputSchema}) — a disabled action
+   * stays on screen (greyed, with the reason in a tooltip) where a non-visible
+   * one is gone entirely.
+   *
+   * ⚠️ UX, not authorization, like `visible`: no server door reads this key, so
+   * it stops no call from the API or an agent. A rule that must hold there goes
+   * in a validation, a hook, `requiredPermissions` or the action itself.
    */
-  disabled: ActionConditionInputSchema.optional().describe('Disabled predicate — `true`/`false` literal, CEL string, or `{dialect, source}` envelope. The action is shown but refused when it evaluates TRUE. Omit = never disabled.'),
+  disabled: ActionConditionInputSchema.optional().describe('Disabled predicate — `true`/`false` literal, CEL string, or `{dialect, source}` envelope. While it evaluates TRUE the console shows the action greyed and does not run it. The server does not read it, so it stops no call from the API or an agent: put a rule that must hold there in a validation, a hook, `requiredPermissions` or the action itself. Omit = never disabled.'),
   /**
    * Why the action is greyed — the reason `disabled` gives the user. Display
    * only; the contract is on {@link actionDisabledReason}.

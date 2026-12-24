@@ -24,9 +24,9 @@
  * `index.ts` re-exports nothing from this module.
  */
 
-import type { AutomationContext, Logger } from '@objectstack/spec/contracts';
+import type { AutomationContext, Logger, ScheduledWorkState } from '@objectstack/spec/contracts';
 import type { FlowParsed } from '@objectstack/spec/automation';
-import { resolveScheduledWorkPolicy, type ScheduledWorkPolicy } from '@objectstack/types';
+import { resolveScheduledWorkPolicy, scheduledWorkDisabledReason, type ScheduledWorkPolicy } from '@objectstack/types';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { qualifiedFlowKey, unfiledFlowKey, type FlowSlotTable } from './flow-slots.js';
 import { flowSlotRunStore } from './flow-slot-run-store.js';
@@ -121,6 +121,14 @@ export class DispatchModule {
         const source = this.scheduledWorkPolicy;
         if (source === undefined) return resolveScheduledWorkPolicy();
         return typeof source === 'function' ? source() : source;
+    }
+
+    /** `AutomationEngine#getScheduledWorkState`. */
+    getScheduledWorkState(): ScheduledWorkState {
+        const policy = this.readScheduledWorkPolicy();
+        if (policy.enabled) return { enabled: true };
+        const reason = scheduledWorkDisabledReason(policy);
+        return policy.hostDisabledReason === undefined ? { enabled: false, reason } : { enabled: false, reason, hostDisabled: true };
     }
 
     /** `AutomationEngine#setFlowDispatchStore`; the method's docblock there is its contract. */

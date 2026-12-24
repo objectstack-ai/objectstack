@@ -384,6 +384,13 @@ import { ListView } from '@object-ui/plugin-list';
 />
 ```
 
+A host with a field picker of its own draws those related fields with
+`useRelatedFieldGroups(groups, query, testId)`, the hook this list's picker uses:
+it holds which lookups are open and what a search finds, and gives the button
+that opens a lookup, the block under it and the heading over the search results.
+The host draws the rows. `useRelatedFieldChoices` of `@object-ui/plugin-grid`
+says which fields to offer.
+
 ### Host props: `page` and `onPageChange`
 
 A host that keeps the reader's page itself passes `page`, a whole number from

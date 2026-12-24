@@ -104,12 +104,16 @@ export {
 
 // [ADR-0093 D8.1, as amended] The membership rule a service door asks of a
 // person: who acts on, continues or reads what an organization holds is a
-// member of it. Read by the approvals doors, the paused-run doors and the
-// in-app inbox.
+// member of it. Read by the approvals doors, the paused-run doors, the run
+// reads and the in-app inbox.
 export {
   admitsOrganizationRecord,
   memberOrganizationsOf,
   memberOrganizationsWhere,
+  servedOrganizations,
+  servedOrganizationsWhere,
+  servesOrganization,
+  type ServedOrganizations,
 } from './organization-membership.js';
 
 // `PluginConfigValidator` / `createPluginConfigValidator` were RETIRED here on
@@ -566,7 +570,14 @@ export {
 } from './anonymous-deny.js';
 
 // ADR-0091 D1/D2 — grant validity windows, the shared resolution-time predicate.
-export { isGrantActive, isGrantExpired, type GrantValidityWindow } from './grant-validity.js';
+export {
+  isGrantActive,
+  isGrantExpired,
+  isUnitMembershipActive,
+  UNIT_MEMBERSHIP_DATE_COLUMNS,
+  type GrantValidityWindow,
+  type UnitMembershipDates,
+} from './grant-validity.js';
 
 // ADR-0131 D2–D4 — the ONE by-name read of the security catalog (positions,
 // permission sets, capabilities) over the engine registry and the metadata
@@ -599,10 +610,13 @@ export {
 export {
   bindCatalogNameHolderReaders,
   catalogNameHolderReaderOf,
+  positionHolderMoveRecorderOf,
   type CatalogNameHolderReader,
   type CatalogNameHolderReaders,
   type CatalogNameHolderSubject,
   type CatalogNameHolders,
+  type MovedPositionHolders,
+  type PositionHolderMoveRecorder,
 } from './catalog-name-holders.js';
 
 // ADR-0168 D3.2 — the ONE answer to "which sets does this position distribute":
@@ -892,6 +906,10 @@ export {
   externalGrantSpeaks,
   owdForAudience,
 } from './external-owd-floor.js';
+
+// [ADR-0090 D11] An external member and a record without a person owner: which
+// objects the rule covers, and whether a row rule is still missing.
+export { isUnownedBusinessObject, externalNeedsRowRule } from './external-unowned-rows.js';
 
 // The caller-scoped "which of these parent records can the caller read?" probe
 // every parent-derived read gate asks (comments, activity, ledger, attachments,

@@ -74,7 +74,7 @@
  */
 
 import { RPC_QUERY_ALIAS_SLOTS, type EngineUpdateOptions, type HookDriverPassthroughOptions } from '@objectstack/spec/data';
-import type { UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 
 import { recordsOf } from './object-graph.js';
 import { bodyApiWriteCalls, maskBodySource } from './validate-action-body-capabilities.js';
@@ -103,7 +103,7 @@ export interface BodyUpdateOptionsFinding {
  */
 const DECLARED_UPDATE_OPTIONS: Readonly<
   Record<
-    keyof (EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & HookDriverPassthroughOptions),
+    keyof (EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions & HookDriverPassthroughOptions),
     true
   >
 > = {
@@ -118,6 +118,7 @@ const DECLARED_UPDATE_OPTIONS: Readonly<
   onNotice: true,
   strictReadonlyWrites: true,
   expect: true,
+  increment: true,
   transaction: true,
   tenantId: true,
   tenantIds: true,

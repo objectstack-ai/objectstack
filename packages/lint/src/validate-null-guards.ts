@@ -35,7 +35,8 @@
  *  2. that field is nullable — no `required: true`, no `defaultValue`, no
  *     default option, not an autonumber, and
  *  3. is not dominated by an explicit `!= null` / `== null` / `isBlank()` test
- *     in the same boolean branch.
+ *     in the same boolean branch, or (#44269), in a validation rule, by the
+ *     `when` of an enclosing `conditional` ({@link enclosingGuardKeys}).
  *
  * `has(x)` deliberately does **not** satisfy (3) — that is the entire point.
  * `has()` over an **undeclared** key is untouched: it never resolves to a
@@ -404,6 +405,8 @@ interface Resolver {
   readonly bare: ReadonlySet<string>;
   /** [#43493] A one-hop read `record.<reference>.<field>` resolves too ({@link hopFieldOf}). Off unless asked for. */
   readonly hops?: boolean;
+  /** [#44269] The optional spelling `record.?<field>` resolves to nothing. Off unless asked for. */
+  readonly plainReads?: boolean;
 }
 
 /** What an operand resolves to; `key` is what a guard is matched on. */
@@ -461,7 +464,7 @@ function fieldOf(node: unknown, r: Resolver): ResolvedField | null {
     if (typeof name !== 'string' || !r.bare.has(name)) return null;
     return { operand: name, field: name, key: `record.${name}` };
   }
-  if (node.op !== '.' && node.op !== '.?') return null;
+  if (node.op !== '.' && (node.op !== '.?' || r.plainReads)) return null;
   const args = node.args as unknown;
   if (!Array.isArray(args) || args.length < 2) return null;
   const [recv, seg] = args as [unknown, unknown];
@@ -1040,10 +1043,18 @@ export function nullableReferenceReader(
  * non-null on the branch the judged predicate sits in: a `then` runs when its
  * `when` is TRUE, an `otherwise` when it is FALSE, and the proofs of every
  * level down the chain hold together.
+ *
+ * `plainReads` ([#44269]): a test spelled on the optional read proves nothing.
+ * Measured on the engine: `!isBlank(record.?a)` is TRUE for an `a` holding
+ * null (the optional itself is not blank), so an operator on `record.a` below
+ * it still faults. The operator null guard asks for this.
  */
-export function enclosingGuardKeys(enclosing: readonly EnclosingWhen[]): Set<string> {
+export function enclosingGuardKeys(
+  enclosing: readonly EnclosingWhen[],
+  { plainReads = false }: { plainReads?: boolean } = {},
+): Set<string> {
   const keys = new Set<string>();
-  const r: Resolver = { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE, hops: true };
+  const r: Resolver = { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE, hops: true, plainReads };
   for (const { whenSource, branch } of enclosing) {
     const ast = whenSource?.trim() ? parseCelToAst(whenSource) : null;
     if (!ast) continue;

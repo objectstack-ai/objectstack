@@ -70,7 +70,7 @@ import {
 } from './flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and this door share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal, type FlowStartDoor } from './flow-start-admission.js';
+import { flowStartRefusal, membershipStartRefusal, type FlowStartDoor } from './flow-start-admission.js';
 // [#31696] A flow endpoint's `target` resolves from the endpoint's own package.
 import { endpointPackageOf, flowServiceForCaller, flowWalkReads } from './flow-slot-view.js';
 import type { PackageScopedRegistry } from '@objectstack/objectql';
@@ -566,6 +566,17 @@ async function executeFlow(
     deps: EndpointExecutorDeps,
     plan: { flow: string },
 ): Promise<EndpointExecutionAnswer> {
+    // [Maintainer ruling, 2026-12-23] Who starts a flow is a member of an
+    // organization, answered before the target name is resolved, so a refused
+    // caller gets one answer for a target that exists, one that does not and one
+    // two packages hold. An endpoint that needs no sign-in never reaches this
+    // line as such a person: the step hands it the guest
+    // (`servesSignedInCallerAsGuest`).
+    const outside = membershipStartRefusal(ctx.executionContext);
+    if (outside) {
+        return apiErrorResponse({ message: outside.message, httpStatus: outside.status, code: outside.code });
+    }
+
     const slot = deps.automationService;
     // Empty slot, or a slot filled by a self-declared non-handler — the same
     // amount of automation capability, and the same answer `/automation` gives:

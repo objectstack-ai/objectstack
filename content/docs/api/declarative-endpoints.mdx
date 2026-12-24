@@ -272,6 +272,13 @@ What that budget buys you, and what it does not:
   nothing more. Opening the door does not widen what is behind it. See
   [Authentication](/docs/permissions/authentication) and [Record-Level
   Security](/docs/permissions/rls).
+- **A signed-in person who is a member of no organization is a guest at a flow endpoint.**
+  An endpoint of `type: 'flow'` with `authRequired: false` runs the flow for them exactly
+  as it does signed out: under the anonymous principal, on the bucket of their client
+  address, with no user for its data steps to run as. A member of any organization runs it
+  as themselves. A flow endpoint that requires a sign-in answers such a person `403`
+  `PERMISSION_DENIED`. An object-operation endpoint makes no such exchange: every signed-in
+  caller keeps their own identity there.
 - **Payload authenticity is not covered.** The vocabulary has no signature keys — no HMAC,
   no timestamp, no replay window — and none is implied by `authRequired: false`. If your
   partner signs its webhooks, verify the signature inside the flow the endpoint triggers.
@@ -293,8 +300,10 @@ list. An upgrade lists them again and marks the added ones `new`. For as long as
 installed, `GET /api/v1/marketplace/install-local` and the app's marketplace page list the
 addresses it opens now. An endpoint the server leaves out, or whose route another package
 keeps, is not on the list. An app that opens none has no `openAddresses` key.
-`openAddresses: null` means that the server could not read the list, so the app may open
-some: the same surfaces say so, and the server log gives the reason.
+`openAddresses: null` means that the list is not known, so the app may open some, and the
+same surfaces say so: either a hosted environment has not taken the new version up yet, in
+which case nothing failed and the list appears once the app is served, or the server could
+not read the list, and its log gives the reason.
 
 The same list names the app's [public forms](/docs/ui/public-data-collection), with `kind: 'form'`
 and the `path` of the page a person opens, `/_console/f/SLUG`. A form is on it exactly while a

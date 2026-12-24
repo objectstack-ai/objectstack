@@ -1,7 +1,7 @@
 /**
  * The row-edge overlay placement of `ObjectGrid`'s Actions column
  * (objectstack#40009): a right-pinned column of no width whose cells hold the
- * row's actions in a small cluster at the row's right edge, drawn only while
+ * row's actions in a small cluster at the row's end edge, drawn only while
  * the row is hovered or holds the focus, while its menu is open, and always on
  * a device with no hover. Nothing covers a data column at rest, and the column
  * takes no width from the table.
@@ -39,19 +39,19 @@ import {
 /**
  * The header cell: no width, no padding, no edge rule. Its label is kept for
  * assistive technology and hidden from view (`[&>*]:sr-only` on the label the
- * table draws inside it). `sticky right-0` is what the table reads as a
+ * table draws inside it). `sticky end-0` is what the table reads as a
  * right-pinned column; `!` beats the `1%` width the table writes inline for a
  * `fitContent` column, so the column measures no width at all.
  */
-export const ROW_ACTIONS_OVERLAY_HEADER_CLASSES = 'sticky right-0 z-10 w-0! min-w-0! max-w-0! p-0 border-0 [&>*]:sr-only';
+export const ROW_ACTIONS_OVERLAY_HEADER_CLASSES = 'sticky end-0 z-10 w-0! min-w-0! max-w-0! p-0 border-0 [&>*]:sr-only';
 
 /**
  * The body cell: no width, no padding, and its overflow shown, so the cluster
  * inside it, positioned from the cell (a sticky cell is its containing block),
- * reaches over the last visible column's right edge. `sticky!` holds the pin
+ * reaches over the last visible column's end edge. `sticky!` holds the pin
  * where the table adds `relative` to every cell of a select-first grid.
  */
-export const ROW_ACTIONS_OVERLAY_CELL_CLASSES = 'sticky! right-0 z-10 w-0! min-w-0! max-w-0! p-0 border-0 overflow-visible';
+export const ROW_ACTIONS_OVERLAY_CELL_CLASSES = 'sticky! end-0 z-10 w-0! min-w-0! max-w-0! p-0 border-0 overflow-visible';
 
 /**
  * The cluster. At rest it is transparent and lets the pointer through to the
@@ -61,7 +61,7 @@ export const ROW_ACTIONS_OVERLAY_CELL_CLASSES = 'sticky! right-0 z-10 w-0! min-w
  * so tabbing into the row reaches them and shows the cluster.
  */
 export const ROW_ACTIONS_OVERLAY_CLUSTER_CLASSES = [
-  'absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded-md border bg-background shadow-sm px-0.5',
+  'absolute end-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded-md border bg-background shadow-sm px-0.5',
   'opacity-0 pointer-events-none transition-opacity',
   'group-hover/row:opacity-100 group-hover/row:pointer-events-auto',
   'group-focus-within/row:opacity-100 group-focus-within/row:pointer-events-auto',

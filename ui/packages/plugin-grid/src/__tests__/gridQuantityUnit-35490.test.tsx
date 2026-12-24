@@ -112,3 +112,81 @@ describe('object grid with no SchemaRendererProvider: the known degraded shape (
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+/*
+ * objectstack#44374 — a unit field reads by its unit's name in the grid, as a
+ * table and as phone cards: one that declares `unitMode: 'code'`, and one that
+ * is a unit only because a quantity points at it. The row's organization
+ * arrives as text or expanded to its record.
+ */
+const ORG_A = { id: 'org_a', name: 'Acme' };
+const DELIVERY = {
+  fields: {
+    name: { name: 'name', type: 'text', label: 'Item' },
+    unit: { name: 'unit', type: 'text', label: 'Unit', unitConfig: { unitMode: 'code' } },
+    weight: { name: 'weight', type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+    weight_unit: { name: 'weight_unit', type: 'text', label: 'Weight unit' },
+  },
+  rows: [
+    { id: 'd1', name: 'Mug', unit: 'H87', weight: 8, weight_unit: 'KGM', organization_id: ORG_A },
+    { id: 'd2', name: 'Tea', unit: 'BOX', weight: 15, weight_unit: 'JIN', organization_id: ORG_A },
+    { id: 'd3', name: 'Rice', unit: 'BOX', weight: 15, weight_unit: 'JIN', organization_id: 'org_b' },
+    { id: 'd4', name: 'Rope', unit: 'OLD', weight: 1, weight_unit: 'NOPE', organization_id: ORG_A },
+  ] as Record<string, unknown>[],
+  units: [
+    { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+    { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+    { code: 'JIN', label: 'Jin', retired: false, organization_id: 'org_a' },
+    { code: 'JIN', label: 'Jin B', retired: false, organization_id: 'org_b' },
+    { code: 'OLD', label: 'Old box', retired: true, organization_id: 'org_a' },
+  ],
+};
+
+describe('object grid: a unit field reads by its unit name (objectstack#44374)', () => {
+  const width = window.innerWidth;
+  afterEach(() => Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width }));
+
+  const deliverySource = () => ({
+    find: async (object: string) => {
+      const data = object === 'sys_unit' ? DELIVERY.units : object === 'sys_standard_unit_setting' ? [] : DELIVERY.rows;
+      return { data, total: data.length };
+    },
+    findOne: async () => null,
+    create: async () => ({}),
+    update: async () => ({}),
+    delete: async () => true,
+    getObjectSchema: async () => ({ name: 'delivery_line', fields: DELIVERY.fields }),
+  });
+  const COLUMNS: Array<[string, unknown]> = [
+    ['column objects', [{ field: 'name' }, { field: 'unit' }, { field: 'weight_unit' }]],
+    ['column names', ['name', 'unit', 'weight_unit']],
+    // No columns: the grid makes its own from the object's fields.
+    ['derived columns', undefined],
+  ];
+  const cases = [1280, 390].flatMap((px) => COLUMNS.map(([form, columns]) => [px, form, columns] as const));
+
+  it.each(cases)('at %i px, from %s', async (px, _form, columns) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: px });
+    const ds = deliverySource();
+    const { container } = render(
+      <LocalizationProvider value={{ locale: 'en-US' }}>
+        <SchemaRendererProvider dataSource={ds as never}>
+          <ActionProvider>
+            <ObjectGrid schema={{ type: 'object-grid', objectName: 'delivery_line', columns } as never} dataSource={ds as never} />
+          </ActionProvider>
+        </SchemaRendererProvider>
+      </LocalizationProvider>,
+    );
+    await waitFor(() => {
+      const texts = (container.textContent ?? '').replace(/\u00a0/g, ' ');
+      // Rows are drawn in order: each row's text runs from its name to the next.
+      const row = (from: string, to?: string) => texts.slice(texts.indexOf(from), to ? texts.indexOf(to) : undefined);
+      expect(row('Mug', 'Tea')).toMatch(/piece.*kilogram/);
+      expect(row('Tea', 'Rice')).toMatch(/Box of 12.*Jin/);
+      expect(row('Rice', 'Rope')).toMatch(/Box of 24.*Jin B/);
+      expect(row('Rope')).toMatch(/OLD.*NOPE/);
+      expect(texts).not.toMatch(/H87|KGM|BOX|JIN|Old box/);
+    });
+    expect(container.querySelector('tbody tr') === null).toBe(px < 768);
+  });
+});

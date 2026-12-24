@@ -271,7 +271,7 @@ export function SidebarAppMenu({ activeAppName, onAppChange }: SidebarAppMenuPro
           type="button"
           data-testid="sidebar-app-menu-trigger"
           title={activeLabel}
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
+          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-start text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
         >
           <AppMark app={activeApp} size="sm" />
           <span className="min-w-0 truncate">{activeLabel}</span>
@@ -323,7 +323,7 @@ export function SidebarDocsPortalMenu({ onAppChange }: { onAppChange: (segment: 
           type="button"
           data-testid="sidebar-docs-portal-menu-trigger"
           title={label}
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-left text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
+          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 text-start text-sm font-medium text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[state=open]:bg-sidebar-accent"
         >
           <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-foreground/80" aria-hidden>
             <BookOpen className="size-3.5" />
