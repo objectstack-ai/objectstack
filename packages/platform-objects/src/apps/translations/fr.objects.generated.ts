@@ -4050,6 +4050,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Motif de l’échec"
       },
+      error_code: {
+        label: "Code de l’échec",
+        help: "Code accompagnant le motif de l’échec, défini lorsque l’importation a été interrompue (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Résultats par ligne (échantillon)",
         help: "Échantillon limité de résultats par ligne (échecs en premier) pour l’interface"

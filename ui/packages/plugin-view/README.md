@@ -811,7 +811,7 @@ object's set of saved views (Airtable / Notion-style):
   list of **every** view (visible + overflow + metadata-defined). Supports
   drag-reorder, search, inline rename, pin / set-default toggles, and a per-row
   `⋯` action menu (rename, duplicate, edit configuration, set default,
-  pin/unpin, delete). Open it from the chevron menu's "Manage all views…"
+  pin/unpin, delete). Open it from the chevron menu's "Manage shared views…"
   item or from the header of the overflow `… N more` dropdown.
 
 Both components share the same callback surface

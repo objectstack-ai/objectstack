@@ -209,7 +209,10 @@ export function noteExtensionBaseQuantities(
   const declaredBy = new Map(extensions.flatMap(({ packageId, fields: added }) => Object.keys(added ?? {}).map((name) => [name, packageId] as const)));
   const faults = new Map<string, ExtensionFault>();
   for (const [quantity, packageId] of declaredBy) {
-    const declared = baseQuantityOf(fields[quantity]);
+    const { type, unitConfig } = fields[quantity] ?? {};
+    // Only a `record`-mode number converts, as in the plan.
+    const converts = type === 'number' && (unitConfig as { unitMode?: unknown } | null | undefined)?.unitMode === 'record';
+    const declared = converts ? baseQuantityOf(fields[quantity]) : undefined;
     const own = has(ownFields, quantity) ? baseQuantityOf(ownFields[quantity]) : undefined;
     if (own && [...RESULT_KEYS, 'factorField'].every((key) => own[key] === declared?.[key])) continue;
     const result = RESULT_KEYS.find((key) => isName(declared?.[key]) && has(ownFields, declared[key]));
