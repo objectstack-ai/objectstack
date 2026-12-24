@@ -16,6 +16,9 @@
     "packages",
     "apps",
     "examples",
-    "ui"
+    "ui",
+    // The app of a product film. It runs on the packages of the HotCRM checkout
+    // the film is recorded with, which this workspace does not install.
+    "docs/screenshots/product-demo/expense-app"
   ]
 }
