@@ -1506,8 +1506,6 @@ export class ObjectQL implements IObjectQLEngine {
    * one operation asks at most once, and each consumer
    * ({@link resolveOptionPermissions}, {@link resolveDefaultPermissions},
    * {@link resolveFormulaPermissions}) for when it asks and what a throw does.
-   * The recycle-bin doors ask the same source with `grantsOnly`
-   * ({@link EffectiveObjectPermissionsResolver}).
    */
   private _effectiveObjectPermissionsResolver?: EffectiveObjectPermissionsResolver;
 
