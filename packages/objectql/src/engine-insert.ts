@@ -64,6 +64,7 @@ import { stripSearchCompanion } from './search-companion.js';
 import type { EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels } from './formula-option-labels.js';
 import { coerceBooleanFields, normalizeBlankTypedValues, normalizeMultiValueFields, normalizeNumericStringValues, validateRecordInScope } from './validation/record-validator.js';
+import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import { emitValidationAdvisories, evaluateValidationRules, hasParentScopedRequiredWhen, preserveAuditIgnoredOnInsertWarning, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import type { staticReadonlyInsertSubject } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
@@ -380,6 +381,10 @@ export class InsertFacet {
     // the value the driver stores (`normalizeNumericStringValues`).
     data = normalizeBlankTypedValues(this._registry.getObject(object), data);
     data = normalizeNumericStringValues(this._registry.getObject(object), data);
+    // A check judges the row that is written: reduce each row to its own
+    // columns, so every later reader of the write reads one image of the row
+    // (`writeDataOwnKeys`). An ordinary row is kept as it is, the same reference.
+    data = writeDataOwnKeys(data);
 
     // [#21682] What the CALLER sent, recorded before any write middleware
     // fills the payload. See `callerKeySets`.

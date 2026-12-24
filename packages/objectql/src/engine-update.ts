@@ -66,6 +66,7 @@ import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesF
 import { stripSearchCompanion } from './search-companion.js';
 import { declaredOptionLabels } from './formula-option-labels.js';
 import { ValidationError, coerceBooleanFields, normalizeBlankTypedValues, normalizeMultiValueFields, normalizeNumericStringValues, validateRecordInScope } from './validation/record-validator.js';
+import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import { emitValidationAdvisories, evaluateValidationRules, hasParentScopedReadonlyWhenInPayload, hasParentScopedRequiredWhen, hasReadonlyWhenInPayload, needsPriorRecord, readonlyWhenFkJudgementReadsParent, stripReadonlyFields, stripReadonlyWhenFields, stripReadonlyWhenFieldsMulti } from './validation/rule-validator.js';
 import type { ReferentialClearExemption } from './validation/rule-validator.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
@@ -269,6 +270,10 @@ export class UpdateFacet {
      // `normalizeNumericStringValues`).
      data = normalizeBlankTypedValues(this._registry.getObject(object), data);
      data = normalizeNumericStringValues(this._registry.getObject(object), data);
+     // As on insert: a check judges the row that is written, so reduce the
+     // patch to its own columns (`writeDataOwnKeys`); an ordinary patch is the
+     // same reference.
+     data = writeDataOwnKeys(data);
      // A payload `id` the caller wrote identically to `where.id` takes the form
      // the `where` doors gave that one, so the engine's own rewrite is never
      // read below as two different rows.
