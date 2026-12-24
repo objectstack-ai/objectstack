@@ -391,8 +391,9 @@ export interface UpdatePreconditionOptions {
  * - **The new number is judged like any written value.** Hooks see it in
  *   `ctx.input.data`, and field rules, validation rules, stored expressions
  *   and field permissions apply to it: a declared `min` it breaks is the
- *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it: that
- *   is the code `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
+ *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it, nor
+ *   move the write to another transaction: either is the code
+ *   `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
  * - **A read-only field is refused**, never dropped: a caller must not believe
  *   the stock was taken.
  * - **An empty (null) field is refused**, never read as 0. Declare
@@ -406,7 +407,8 @@ export interface UpdatePreconditionOptions {
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
  *   miss is still `409 CONCURRENT_UPDATE`.
  * - **On the default datasource it locks the row** in a transaction (a remote
- *   Turso database has none: next point): the caller's own when there is one,
+ *   Turso database has none, and the in-memory driver locks no row: next
+ *   point): the caller's own when there is one,
  *   else one the engine opens. The row stays locked until that transaction
  *   ends, and a `beforeUpdate` hook may not move the write to another one. The
  *   same holds in an open transaction of the object's own datasource. A driver transaction passed as the call's own
@@ -427,10 +429,15 @@ export interface UpdatePreconditionOptions {
  *     for each other, each at most 10 seconds, so they seldom meet that answer
  *     among themselves. They can after those 10 seconds, and when one does not
  *     wait: one made in a hook of a write whose turn it is, and one made inside
- *     a transaction of another datasource, whose rows the others may need.
+ *     an open transaction, whose rows the others may need.
  *   - A write without `increment` and another server process are not waited for.
  *   - It is also the answer when a `beforeUpdate` hook writes the same number
- *     itself, and there is no transaction to take the hook's own writes back.
+ *     itself. With no transaction open, the hook's own writes stay.
+ *   - **The in-memory driver keeps no transaction apart from other callers.** One
+ *     that is undone takes back what every caller wrote since it began, their
+ *     increments included. The engine opens one itself around an update of an
+ *     object that has an update hook. So with a hook, callers at the same time
+ *     can be served more than there is: test that on a database.
  *   - The parent's roll-ups are worked out after the write, outside that wait.
  *     Two writes of one record can store them in the other order, as any two
  *     writes without a transaction can.

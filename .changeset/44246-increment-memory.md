@@ -13,6 +13,8 @@ Skills-docs: none: the option is taught in `objectstack-data` in the last pull r
 
 `engine.update` with `increment` answered `501 NOT_IMPLEMENTED` on the in-memory driver. `InMemoryDriver` now has `incrementById()` and declares `supports.atomicIncrement`, so development and tests without a database get the bounds and answers of the databases: all or nothing, `409 INCREMENT_OUT_OF_BOUNDS` past a bound, an empty field refused, decimals exact.
 
+One limit is the driver's own: a transaction that is undone there takes back what every caller wrote since it began, their increments included. The engine opens one around an update of an object that has an update hook. So with a hook, callers at the same time can be served more than there is. Test that case on a database.
+
 MongoDB is not covered. It answers `501 NOT_IMPLEMENTED` as before, with nothing written.
 
 Two refusals of `increment` say more than they did, on every driver:
