@@ -196,6 +196,29 @@ describe('[#41804] the notices page', () => {
     expect(run.mock.calls[0]![1]).toBe('moveToNewName');
   });
 
+  // objectstack#44321 — saving another cell stamps the whole row with the installed version.
+  it('a tightening lost to a renamed field is listed on a row saved since, with 清理 and no 保持; cleaned, the notice is gone', async () => {
+    const saved = { type: 'permission_extension', name: 'crm_sales_user', package: CRM, basedOn: '4.1.0' };
+    const other = { ...saved, class: 'in_force_narrower_than_app', cell: 'objects.crm_lead.allowCreate', value: false, appValue: true, requiresAcknowledgement: false };
+    state.answer = {
+      ...ANSWER,
+      findings: [{ ...saved, class: 'orphan_tightening_lost', cell: 'fields.crm_account.phone.editable', value: false, missing: 'crm_account.phone', requiresAcknowledgement: true }, other],
+    };
+    const page = draw();
+    const notices = screen.getAllByTestId('upgrade-notice');
+    expect(notices.map((n) => n.dataset.class)).toEqual(['orphan_tightening_lost']);
+    expect(screen.getByTestId('upgrade-notices-attention')).toContainElement(notices[0]!);
+    expect(notices[0]).toHaveTextContent('「客户.phone × 可编辑」：这处收紧在新版本里不再生效，请重新设置。');
+    expect(screen.queryByTestId('upgrade-notices-keep')).toBeNull();
+    fireEvent.click(within(notices[0]!).getByTestId('upgrade-notice-cleanup'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![1]).toBe('cleanup');
+    state.answer = { ...ANSWER, findings: [other] };
+    page.rerender(<MemoryRouter><UpgradeNoticesPage /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice')).toBeNull();
+    expect(screen.getByTestId('upgrade-notices-empty')).toBeInTheDocument();
+  });
+
   it('only a metadata manager sees the notices and their actions', () => {
     state.canWrite = false;
     draw();
