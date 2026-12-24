@@ -4,6 +4,7 @@
 '@objectstack/trigger-record-change': patch
 '@objectstack/service-storage': patch
 '@objectstack/service-knowledge': patch
+'@objectstack/service-settings': patch
 '@objectstack/plugin-sharing': patch
 '@objectstack/plugin-auth': patch
 '@objectstack/plugin-approvals': patch
@@ -21,3 +22,5 @@ The platform's own after-write handlers follow the same rule: they act on the st
 The realtime event no longer carries `__search`, the internal search companion column, which the event of an update did. Every other column, and how each value is spelled, is as before.
 
 `@objectstack/core` exports the reader the handlers use, `storedHookRow(ctx)` with its type `StoredHookRow`, and `addStoredHookRowLookup(lookup)` with its type `StoredHookRowLookup`, by which an engine answers for the writes it runs. `@objectstack/objectql` (and `/core`) keeps exporting `storedHookRow` and `StoredHookRow`; both are the same function and type. A context no engine dispatched answers its own `result` and `previous`.
+
+`@objectstack/trigger-record-change`: the exported `changedBeyondWriteBack` takes an optional fourth parameter, the stored row to compare; left out, it reads that row from the context itself.
