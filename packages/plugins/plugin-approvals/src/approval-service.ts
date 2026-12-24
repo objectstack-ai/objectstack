@@ -252,6 +252,7 @@ import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, t
 import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
 import { NewerApprovalDecidedError, newerApprovalOnRecord } from './approval-service/newer-approval.js';
 import { judgeResumingFlow, type ResumingRun } from './approval-service/flow-after-approval.js';
+import { platformLines } from './approval-service/platform-lines.js';
 import { ApprovalStoppedError, isStopped, settleStoppedApproval, stopBeforeOpening, type StopHost } from './approval-service/stopped-approval.js';
 import {
   restoreFieldsOfOutcome,
@@ -2825,17 +2826,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * [ADR-0162 Execution item 8] Whether `requestId`'s timeline already holds a
-   * comment that reads `comment`, a sentence only the platform writes: a
+   * line of the platform's own that reads `comment` (`platform-lines.ts`): a
    * write the reconciler tries again on each pass reports its failure once.
    * A read that fails answers `false`, and the line is left again.
    */
   private async hasTimelineLine(requestId: string, comment: string): Promise<boolean> {
     try {
-      const rows = await this.engine.find('sys_approval_action', {
-        where: { request_id: requestId, action: 'comment', comment },
-        fields: ['id'], limit: 1, context: SYSTEM_CTX,
-      });
-      return Array.isArray(rows) && rows.length > 0;
+      return (await platformLines({ engine: this.engine, systemContext: SYSTEM_CTX }, requestId, comment)).length > 0;
     } catch {
       return false;
     }

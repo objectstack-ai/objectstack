@@ -40,6 +40,7 @@ import { approvalsBeside, statusFieldOf, type Beside } from './late-outcome.js';
 import type { ApprovalEngine } from './options.js';
 import { abandonedAmong, isOfAnotherApproval, type OverlapHost } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
+import { platformLines } from './platform-lines.js';
 import { FLOW_STOPPED_KEY, OUTCOME_WRITTEN_KEY } from './status-mirror.js';
 
 type Row = Record<string, any>;
@@ -197,11 +198,9 @@ export async function newerApprovalSinceOutcome(
 /** Whether the outcome of `latest`, whose approval is over and judged, went on the record. */
 async function outcomeWasWritten(host: OverlapHost, latest: Row): Promise<boolean> {
   if ((await abandonedAmong(host, [latest])).size > 0) return false;
-  const lines: Row[] = await host.engine.find('sys_approval_action', {
-    where: { request_id: latest.id, action: 'comment' }, fields: ['id', 'comment'], limit: 500, context: host.systemContext,
-  }) ?? [];
+  const lines = await platformLines(host, String(latest.id));
   // A refused write of an approval that is judged is made again until it lands.
-  return !lines.some((line) => saysOutcomeNotWritten(line.comment, String(latest.status), stampOf(latest) === undefined));
+  return !lines.some((line) => saysOutcomeNotWritten(line, String(latest.status), stampOf(latest) === undefined));
 }
 
 /** When the approval of `request` opened its first request on the record. */

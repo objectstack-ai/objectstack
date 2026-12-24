@@ -21,6 +21,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationEngine, AutomationServicePlugin, ObjectStoreSuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
+import { outcomeNotWrittenNoteText } from './approval-service/between-steps.js';
 import { bindApprovalLockHook } from './lifecycle-hooks.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
@@ -546,23 +547,36 @@ describe('the flow after an approval goes on', () => {
   });
 
   it('as before where its outcome was not written on the record', async () => {
-    const id = `r${++records}`;
-    await create('crm_invoice', id);
-    const run = await start('holds', 'crm_invoice', id);
-    const judge = (svc as any).judgeApproval;
-    (svc as any).judgeApproval = async () => 'undetermined';
-    await decide(id);
-    (svc as any).judgeApproval = judge;
-    await newer(id, 'approve');
-    await svc.reconcileMarkedApprovals();
-    const [request] = await requestsOn(id);
-    const lines = (await ql.find('sys_approval_action', { where: { request_id: request.id }, context: SYS }) as any[]).map((a) => String(a.comment ?? ''));
-    expect(lines.some((line) => line.includes('was not written on the record'))).toBe(true);
+    const { run, request } = await notWritten();
+    expect(await outcomeLinesOf(request.id)).toHaveLength(1);
 
     expect((await automation.resume(run)).success).toBe(true);
 
     expect(passed).toHaveLength(1);
     expect(await linesOf(request.id)).toEqual([]);
+  });
+
+  it("not where a person's comment says that its outcome was not written: the platform's own lines alone count", async () => {
+    const { request } = await notWritten();
+    const [line] = await outcomeLinesOf(request.id);
+    const older = await waiting('holds');
+    await comment(older.request.id, line.comment);
+    await newer(older.id);
+
+    await automation.resume(older.run);
+
+    await expectStopped(older);
+  });
+
+  it("and its own line stays where a person's comment says the same before it", async () => {
+    const { run, request } = await notWritten((latest, later) => comment(latest.id,
+      outcomeNotWrittenNoteText('approved', `the request '${later.id}' of another approval was decided on the record since.`)));
+
+    const lines = await outcomeLinesOf(request.id);
+    expect(lines.map((line) => line.actor_id ?? null).sort()).toEqual(['ann', null]);
+    expect(new Set(lines.map((line) => line.comment)).size).toBe(1);
+    expect((await automation.resume(run)).success).toBe(true);
+    expect(passed).toHaveLength(1);
   });
 
   it('as before in an item of a batch whose outcome waits for the end of its run', async () => {
@@ -602,6 +616,31 @@ describe('the flow after an approval goes on', () => {
     }); });
     expect(asked).toBe(1);
   });
+
+  /** An approval that is over and waits, its outcome kept off the record by a newer one; `before` runs ahead of that. */
+  async function notWritten(before?: (older: any, newer: any) => Promise<unknown>): Promise<{ id: string; run: string; request: any }> {
+    const id = `r${++records}`;
+    await create('crm_invoice', id);
+    const run = await start('holds', 'crm_invoice', id);
+    const judge = (svc as any).judgeApproval;
+    (svc as any).judgeApproval = async () => 'undetermined';
+    await decide(id);
+    (svc as any).judgeApproval = judge;
+    await newer(id);
+    const [older, later] = await requestsOn(id);
+    await before?.(older, later);
+    await decide(id);
+    await svc.reconcileMarkedApprovals();
+    return { id, run, request: (await requestsOn(id))[0] };
+  }
+
+  const outcomeLinesOf = async (request: string) =>
+    (await ql.find('sys_approval_action', { where: { request_id: request, action: 'comment' }, context: SYS }) as any[])
+      .filter((a) => String(a.comment).includes('was not written on the record'));
+  const comment = (request: string, text: string) => ql.insert('sys_approval_action', {
+    id: `said_${request}`, request_id: request, organization_id: ORG, step_index: 0, action: 'comment', actor_id: 'ann', comment: text,
+    created_at: new Date().toISOString(),
+  }, { context: SYS } as any);
 
   /** A record whose approval waits between its two steps. */
   async function waitingBetween(): Promise<{ id: string; run: string }> {
