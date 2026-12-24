@@ -4215,7 +4215,12 @@ export class SecurityPlugin implements Plugin {
     context?: any,
   ): Promise<Readonly<Record<string, EffectiveObjectPermission>>> {
     const sets = await this.resolvePermissionSetsForContext(context);
-    return Object.freeze(buildEffectiveObjectPermissions(sets, this.effectiveObjectPermissionsSource()));
+    return Object.freeze(buildEffectiveObjectPermissions(sets, {
+      ...this.effectiveObjectPermissionsSource(),
+      // [ADR-0066 D3/⑤] The union the door's own AND-gate asks. Not part of the
+      // shared source: a position's description is not one person's holdings.
+      heldCapabilities: this.permissionEvaluator.getSystemPermissions(sets),
+    }));
   }
 
   /**

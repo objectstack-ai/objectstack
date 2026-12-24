@@ -56,6 +56,12 @@ import {
 } from '@objectstack/spec/data';
 import { FieldPermissionSchema, objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
+import {
+  capabilityRefusesOperation,
+  refusedCapabilityClasses,
+  withholdCapabilityRefusals,
+  type CapabilityClass,
+} from './effective-object-capability-gate.js';
 
 /**
  * Does the `'*'` entry carry the super-user READ bypass?
@@ -321,6 +327,11 @@ function lowerModifyAllRecords(
   if (kept.allowTransfer) acc.allowTransfer = true;
 }
 
+/** The capability-gate slice of a registered object schema (ADR-0066 D3/⑤): a list, or a map per operation class. */
+export interface CapabilityGatedSchemaLike {
+  requiredPermissions?: unknown;
+}
+
 /** The API-exposure-relevant slice of a registered object schema. */
 export interface ApiExposureSchemaLike {
   name?: string;
@@ -565,11 +576,16 @@ export function seedSuperUserRestrictedObjects(
  * refuse there whatever `apiMethods` says. The derivation table is a pure
  * function of `enable` and cannot see the object's name, so the refusal is
  * folded here, the same way the external write gate is.
+ *
+ * With `isCapabilityRefused`, an operation the object's own
+ * `requiredPermissions` refuse this caller is withheld too: the data door
+ * answers it `403 PERMISSION_DENIED` before it reads a grant.
  */
 export function annotateEffectiveApiOperations(
   objects: Record<string, any>,
   schemaOf: (objectName: string) => ApiExposureSchemaLike | undefined,
   isExternalWriteForbidden?: (objectName: string) => boolean,
+  isCapabilityRefused?: (objectName: string, operation: ApiOperation) => boolean,
 ): void {
   for (const [obj, acc] of Object.entries(objects) as Array<[string, any]>) {
     if (obj === '*' || !acc) continue;
@@ -594,14 +610,15 @@ export function annotateEffectiveApiOperations(
     const served = closure.filter((operation) =>
       canServeApiOperation(enable, operation)
       && !(writeForbidden && EXTERNAL_WRITE_GATED_OPERATIONS.has(operation))
-      && !(noRecycleBin && RECYCLE_BIN_OPERATIONS.has(operation)));
+      && !(noRecycleBin && RECYCLE_BIN_OPERATIONS.has(operation))
+      && isCapabilityRefused?.(obj, operation) !== true);
     // Annotate when the object tightens via `apiMethods`, when the export
     // axis removes `export` from an otherwise-open object (so the client
     // hides the Export button), OR when the door serves less than the closure
-    // (an API-disabled object, [#30370] a closed external write gate, or
-    // [#31629] a platform object, which has no recycle bin). An unrestricted
-    // object with every operation still served needs no annotation — the
-    // client keeps its default-allow path.
+    // (an API-disabled object, [#30370] a closed external write gate,
+    // [#31629] a platform object, which has no recycle bin, or a capability
+    // the caller lacks). An unrestricted object with every operation still
+    // served needs no annotation — the client keeps its default-allow path.
     if (eff.mode === 'unrestricted' && userExportAllowed && served.length === closure.length) continue;
     acc.apiOperations = served;
   }
@@ -744,7 +761,17 @@ export interface EffectiveObjectPermissionsSchemaSource {
    */
   allSchemas?: () => readonly (ApiExposureSchemaLike & ObjectAccessPostureLike)[] | null | undefined;
   /** One object's schema — read by the managed-write clamp and the `apiOperations` annotation. */
-  schemaOf?: (objectName: string) => (ManagedSchemaLike & ApiExposureSchemaLike) | null | undefined;
+  schemaOf?: (objectName: string) => (ManagedSchemaLike & ApiExposureSchemaLike & CapabilityGatedSchemaLike) | null | undefined;
+  /**
+   * The capabilities the caller holds: the union of `systemPermissions` over
+   * the SAME sets the map is built from. Given, the map withholds what an
+   * object's own `requiredPermissions` refuse that caller, as the data door
+   * does before it reads a grant. Hand it over only where `sets` are
+   * everything ONE caller holds. A map of one set or one position leaves it
+   * out: there the missing capability may come from another set the same
+   * person holds, so the map states what the sets grant.
+   */
+  heldCapabilities?: ReadonlySet<string>;
   /**
    * [#28877] Whether `objectName` is an object whose OWNING package is
    * disabled — the engine registry's `isObjectPackageDisabled`, the predicate
@@ -837,10 +864,15 @@ export interface EffectiveObjectPermissionsInputSet {
  *     one; the verdict is judged for every entry before anything is clamped,
  *     and a predicate that throws is reported and clamps nothing (guarded
  *     like (2));
- *  7. {@link annotateEffectiveApiOperations} — guarded like (2); [#30370] it
- *     reads the same verdicts, so a closed gate's object is served no write
- *     operation;
- *  8. {@link omitDisabledPackageObjects} — [#28877] an object whose owning
+ *  7. the capability gate (ADR-0066 D3/⑤, `./effective-object-capability-gate.ts`)
+ *     — only where the source hands over the caller's `heldCapabilities`: an
+ *     object whose own `requiredPermissions` the caller does not hold grants
+ *     no verb the data door refuses for it;
+ *  8. {@link annotateEffectiveApiOperations} — guarded like (2); [#30370] it
+ *     reads the same verdicts as (6) and (7), so a closed gate's object is
+ *     served no write operation, and a refused capability's no operation it
+ *     gates;
+ *  9. {@link omitDisabledPackageObjects} — [#28877] an object whose owning
  *     package is disabled is left out, as the data plane refuses it; guarded
  *     like (2).
  *
@@ -870,7 +902,7 @@ export function buildEffectiveObjectPermissions(
       objects[obj] = acc;
     }
   }
-  const schemaOf = (name: string): (ManagedSchemaLike & ApiExposureSchemaLike) | undefined => {
+  const schemaOf = (name: string): (ManagedSchemaLike & ApiExposureSchemaLike & CapabilityGatedSchemaLike) | undefined => {
     try { return source.schemaOf?.(name) ?? undefined; } catch { return undefined; }
   };
   const allSchemas = (() => {
@@ -919,11 +951,28 @@ export function buildEffectiveObjectPermissions(
     }
   }
   clampExternalReadOnlyWrites(objects, externalWriteForbidden);
+  // [ADR-0066 D3/⑤] The object's own `requiredPermissions`, which the data door
+  // asks before it reads any grant. After every fold, so no wildcard brings a
+  // refused verb back.
+  const refusedClasses = new Map<string, ReadonlySet<CapabilityClass>>();
+  const held = source.heldCapabilities;
+  if (held) {
+    for (const [name, entry] of Object.entries(objects)) {
+      if (name === '*' || !entry) continue;
+      const refused = refusedCapabilityClasses(schemaOf(name)?.requiredPermissions, held);
+      if (refused.size === 0) continue;
+      refusedClasses.set(name, refused);
+      withholdCapabilityRefusals(entry, refused);
+    }
+  }
   // [#3391] Annotate the per-object effective API operation set. Guarded: on
   // failure `apiOperations` is simply omitted and a client falls back to its
   // default-allow behaviour.
   try {
-    annotateEffectiveApiOperations(objects, schemaOf, (name) => externalWriteForbidden.has(name));
+    annotateEffectiveApiOperations(objects, schemaOf, (name) => externalWriteForbidden.has(name), (name, operation) => {
+      const refused = refusedClasses.get(name);
+      return refused !== undefined && capabilityRefusesOperation(refused, operation);
+    });
   } catch (e: any) {
     source.logger?.warn?.('[effective-permissions] apiOperations annotate failed', { err: e?.message });
   }

@@ -1281,6 +1281,10 @@ export function registerCurrentUserEndpoints(
                 // external object is served no write, as the data plane
                 // refuses every one.
                 isExternalWriteForbidden: engineExternalWriteForbidden(ql),
+                // [ADR-0066 D3/⑤] The caller's own capabilities: an object whose
+                // `requiredPermissions` they do not cover is served no verb the
+                // data door refuses for it.
+                heldCapabilities: systemPermissions,
                 logger: ctx.logger,
             }));
             // Spread into a literal ON PURPOSE, here and in the `catch`: the
