@@ -1023,7 +1023,7 @@ const zhHant = {
     groupingUnstoredRemove: '從分組中移除',
     draftOnlyQueryDropped: '未按{{fields}}篩選或排序：它僅存在於草稿中，釋出後才生效。',
     withheldFieldsLeftOut: '未顯示 {{fields}}，也未按其篩選、排序或分組：新增該欄位的軟體包已停用，啟用後即恢復。',
-    relatedConditionLeftOut: '篩選條件用到的一個欄位無法使用，清單沒有依這個條件篩選。',
+    relatedConditionLeftOut: '篩選條件用到的一個欄位不可用，列表沒有按這個條件篩選。',
     inlineEditShort: '行內編輯',
     inlineEditLabel: '行內編輯記錄(點選單元格進行編輯)',
     // The list's Options menu.
@@ -5871,9 +5871,9 @@ const zhHant = {
     related: {
       leavesOutEmpty: '沒有{{lookup}}的記錄不會列出。',
       onlyEmpty: '只看沒有{{lookup}}的記錄',
-      gone: '欄位無法使用',
+      gone: '欄位不可用',
       goneValue: '未生效',
-      goneHint: '這個欄位無法使用，清單沒有依這個條件篩選。可以移除它。',
+      goneHint: '這個欄位不可用，列表沒有按這個條件篩選。可以移除它。',
     },
     sort: {
       advanced: '全部排序級別',

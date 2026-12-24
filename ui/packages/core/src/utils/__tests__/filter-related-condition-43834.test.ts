@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { ViewFilterRuleSchema } from '@objectstack/spec/ui';
 import { isFilterAST, parseFilterAST, VIEW_FILTER_OPERATORS } from '@objectstack/spec/browser-safe';
 import {
   lowerRelatedConditions,
@@ -58,6 +59,8 @@ const OPERATORS: ReadonlyArray<[operator: string, value: unknown, condition: unk
 describe('a condition on a related field, sent and read back', () => {
   it.each(OPERATORS)('%s goes out nested under the lookup and reads back as the same row', (operator, value, condition) => {
     const row = { field: 'account.industry', operator, ...(value === undefined ? {} : { value }) };
+    // A view keeps the row in the rule form the spec already declares, as it is.
+    expect(ViewFilterRuleSchema.parse(row)).toEqual(row);
     const node = lowerRelatedConditions(toFilterNode([row]), FIELDS);
     expect(node).toEqual([['account', '=', { industry: condition }]]);
     expect(isFilterAST(node)).toBe(true);
