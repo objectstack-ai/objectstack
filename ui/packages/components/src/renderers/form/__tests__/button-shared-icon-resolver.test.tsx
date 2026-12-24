@@ -67,6 +67,9 @@ vi.mock('../../action/resolve-icon', async (importOriginal) => {
 
 import { resolveIcon } from '../../action/resolve-icon';
 // Module scope, not `beforeAll` (objectui#3010/#3021).
+// The module graph reaches this on demand; its first load is paid here, during
+// collection (`pnpm check:test-source-alias`).
+import '@object-ui/react-runtime';
 import '../../../renderers';
 
 const shared = vi.mocked(resolveIcon);

@@ -83,6 +83,9 @@ vi.mock('../marketplaceApi', () => ({
 vi.mock('../../../assistant/assistantBus', () => ({ emitMetadataRefresh: () => {} }));
 vi.mock('../../../providers/MetadataProvider', () => ({ useMetadata: () => ({ refresh: () => {} }) }));
 
+// The module graph reaches this on demand; its first load is paid here, during
+// collection (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePage } from '../MarketplacePage';
 
