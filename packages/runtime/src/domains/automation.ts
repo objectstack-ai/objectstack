@@ -80,7 +80,7 @@ import {
 import { flowStartRefusal, membershipStartRefusal, systemStartMark } from '../flow-start-admission.js';
 import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-principal.js';
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
-import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { pausedRunMembership, runAddressReads } from '../paused-run-organization-admission.js';
 import { grantReachesPausedRun, runReadsFor } from '../run-read-organization-scope.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
 // caller, read the way the api-action forward table reads it.
@@ -362,7 +362,7 @@ const RUN_READ_DENY_MESSAGE =
  * [#7968 / #19987] What admits a caller to a paused run, stated ONCE for the
  * two doors onto a pause: reading its screen and resuming it. Both refusals
  * end with these exact words, because both ask the one question
- * {@link isRunStarterOrRunStateReader} answers.
+ * {@link pausedRunStanding} answers.
  *
  * The two halves are BOTH named. A caller refused here is either the wrong
  * person or an operator without the grant, and a message naming only the grant
@@ -1878,13 +1878,15 @@ function restoreRefusalStatus(refusal: unknown): number {
  *
  * [ADR-0093 D8.1, as amended] Who continues a paused run of an organization, or
  * reads its screen, is a member of that organization, asked before either half
- * ({@link admitsPausedRunOrganization}): starting the run, or holding the
- * grant, is no membership. A caller who is not one gets each door's own refusal
- * and the pause stays parked.
+ * ({@link pausedRunMembership}): starting the run, or holding the grant, is no
+ * membership. A caller who is not one is not served the run (`unserved`): each
+ * door answers them what it answers them for an id nobody holds, so nothing of
+ * the run is told, and the pause stays parked.
  *
  * The override half asks one thing more ({@link grantReachesPausedRun}): the
  * grant is resolved for the active organization, so where the organization wall
- * stands it reaches that organization's runs alone, as the object read does.
+ * stands it reaches that organization's runs alone, as the object read does. A
+ * run it does not reach is `unserved` too, the run read's own answer for it.
  * The starter needs the membership and nothing else.
  *
  * ## The non-denials
@@ -1901,17 +1903,18 @@ function restoreRefusalStatus(refusal: unknown): number {
  * throws, and a run `getRun` cannot find all admit nobody on this half — never
  * everybody — and leave the answer to the override half.
  */
-async function isRunStarterOrRunStateReader(
+async function pausedRunStanding(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     automationService: Partial<IAutomationService>,
     runId: string,
-): Promise<boolean> {
+): Promise<'admitted' | 'refused' | 'unserved'> {
     const ec = context?.executionContext;
-    if (ec?.isSystem === true) return true;
+    if (ec?.isSystem === true) return 'admitted';
 
     // ── First, for both halves: a member of the run's organization ───────────
-    if (!(await admitsPausedRunOrganization(automationService, runId, ec, deps.logger))) return false;
+    const membership = await pausedRunMembership(automationService, runId, ec, deps.logger);
+    if (membership !== 'member') return membership === 'outside' ? 'unserved' : 'refused';
 
     // ── Half 1: the run's own trigger identity ───────────────────────────────
     // Best-effort: `getRun` is optional on `IAutomationService`, and a service
@@ -1922,17 +1925,20 @@ async function isRunStarterOrRunStateReader(
     if (callerId && typeof automationService.getRun === 'function') {
         const run = await automationService.getRun(runId).catch(() => undefined);
         const triggerUserId = (run as { trigger?: { userId?: unknown } } | null | undefined)?.trigger?.userId;
-        if (typeof triggerUserId === 'string' && triggerUserId === callerId) return true;
+        if (typeof triggerUserId === 'string' && triggerUserId === callerId) return 'admitted';
     }
 
     // ── Half 2: the operator override, asked as ONE question with #7900 ──────
     // The grant and the run speak of one organization (ADR-0093 D8.1).
-    return (await mayReadRunState(deps, context)) && grantReachesPausedRun(deps, context, automationService, runId);
+    if (!(await mayReadRunState(deps, context))) return 'refused';
+    const reaches = await grantReachesPausedRun(deps, context, automationService, runId);
+    return reaches === undefined ? 'refused' : reaches ? 'admitted' : 'unserved';
 }
 
 /**
- * [#7968] The screen route's gate: {@link isRunStarterOrRunStateReader} as a
- * guard clause, refusing with {@link SCREEN_READ_DENY_MESSAGE}.
+ * [#7968] The screen route's gate: {@link pausedRunStanding} as a guard
+ * clause, refusing with {@link SCREEN_READ_DENY_MESSAGE}, and answering for a
+ * run the caller is not served what it answers for an unknown id.
  *
  * ## Order of operations — the 404 comes FIRST, on purpose
  *
@@ -1951,12 +1957,12 @@ async function isRunStarterOrRunStateReader(
  *     disclosed by the lookup: a refused caller gets the refusal, never the
  *     spec.
  *
- * The consequence, stated rather than hidden: a stranger can still tell a
- * paused run id (403) from an unknown one (404). That existence oracle is the
- * price of leaving the not-found behaviour untouched, it is strictly narrower
- * than the disclosure it replaces (an id, not the record's values), and closing
- * it means answering 404 for the refused caller — a different, defensible
- * design that is not what was ruled.
+ * The consequence, stated rather than hidden: a stranger IN THE RUN'S OWN
+ * ORGANIZATION can still tell a paused run id (403) from an unknown one (404).
+ * That existence oracle is the price of leaving the not-found behaviour
+ * untouched, and it is strictly narrower than the disclosure it replaces (an
+ * id, not the record's values). A caller who is no member of the run's
+ * organization gets the 404 ([ADR-0093 D8.1]).
  */
 async function refuseUnrelatedScreenRead(
     deps: DomainHandlerDeps,
@@ -1964,7 +1970,9 @@ async function refuseUnrelatedScreenRead(
     automationService: Partial<IAutomationService>,
     runId: string,
 ): Promise<HttpDispatcherResult | undefined> {
-    if (await isRunStarterOrRunStateReader(deps, context, automationService, runId)) return undefined;
+    const standing = await pausedRunStanding(deps, context, automationService, runId);
+    if (standing === 'admitted') return undefined;
+    if (standing === 'unserved') return noPendingScreen(deps);
     return {
         handled: true,
         response: deps.error(SCREEN_READ_DENY_MESSAGE, RUN_READ_DENY_STATUS, { code: RUN_READ_DENY_CODE }),
@@ -1972,9 +1980,11 @@ async function refuseUnrelatedScreenRead(
 }
 
 /**
- * [#19987] The resume door's caller gate: {@link isRunStarterOrRunStateReader}
- * as a guard clause, refusing with {@link RESUME_DENY_MESSAGE} under the screen
- * read's `code` and `status`.
+ * [#19987] The resume door's caller gate: {@link pausedRunStanding} as a guard
+ * clause, refusing with {@link RESUME_DENY_MESSAGE} under the screen read's
+ * `code` and `status`. A run the caller is not served answers them what an
+ * unknown id does: this same refusal, or, for a holder of the run-state grant,
+ * who reaches the engine with an unknown id, the engine's own not-found answer.
  *
  * What it closes, measured: the arm validated the body and called
  * `resume(runId, signal)` without reading any identity, so an authenticated
@@ -2046,7 +2056,11 @@ async function refuseUnrelatedResume(
             response: deps.error(delegatedRefusal, DELEGATED_RESUME_DENY_STATUS, { code: DELEGATED_RESUME_DENY_CODE }),
         };
     }
-    if (await isRunStarterOrRunStateReader(deps, context, automationService, runId)) return undefined;
+    const standing = await pausedRunStanding(deps, context, automationService, runId);
+    if (standing === 'admitted') return undefined;
+    if (standing === 'unserved' && await mayReadRunState(deps, context)) {
+        return resumeOfUnknownRun(deps, automationService, runId);
+    }
     return {
         handled: true,
         response: deps.error(RESUME_DENY_MESSAGE, RUN_READ_DENY_STATUS, { code: RUN_READ_DENY_CODE }),
@@ -2126,6 +2140,21 @@ interface StrictScreenRead {
  */
 function unknownSuspendedRun(runId: string): AutomationResult {
     return { success: false, code: RUN_NOT_FOUND_CODE, error: `No suspended run '${runId}'` };
+}
+
+/** The resume door's answer for a run nobody holds: the engine's, through the one table. */
+async function resumeOfUnknownRun(
+    deps: DomainHandlerDeps,
+    automationService: Partial<IAutomationService>,
+    runId: string,
+): Promise<HttpDispatcherResult> {
+    const notFound = await classifyResumeResult(deps, automationService as IAutomationService, runId, unknownSuspendedRun(runId));
+    return { handled: true, response: deps.error(notFound!.message, notFound!.status, notFound!.details) };
+}
+
+/** The screen door's answer for a run nobody holds, or one that shows no screen. */
+function noPendingScreen(deps: DomainHandlerDeps): HttpDispatcherResult {
+    return { handled: true, response: deps.error('No pending screen for run', 404) };
 }
 
 /**
@@ -3965,6 +3994,7 @@ async function respondToRecordUpdateStarts(
         record: { ...stored, ...changes },
         ...(typeof ec?.userId === 'string' ? { userId: ec.userId } : {}),
         ...(typeof ec?.tenantId === 'string' ? { tenantId: ec.tenantId } : {}),
+        ...(typeof ec?.timezone === 'string' ? { timezone: ec.timezone } : {}),
     });
     return { handled: true, response: deps.success({ flows }) };
 }
@@ -4382,11 +4412,15 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
             // service, whose bare entries judge the served holders themselves.
         } else if (admission) {
             const holders = admission.status === 409 ? admission.refusal.candidates.flatMap((c) => (c.kind === 'package' ? [c.packageId] : [])) : [];
-            // [ADR-0093 D8.1] The run read finds the slot by a run its caller
-            // is served, so any other run keeps the answer of an unknown one.
-            const reads = isRunStateRead(parts, m) ? (await runReadsFor(deps, context, automationService)) ?? {} : undefined;
+            // [ADR-0093 D8.1] A run door finds the slot by a run its caller is
+            // served, so any other run keeps the answer of an unknown one: the
+            // run read by the reads its grant is served through, the doors of a
+            // paused run by the membership they ask next. Cancel and restore
+            // are the platform operator's, whom nothing bounds.
             const byRun = !address.qualifier && admission.status === 409 && parts[1] === 'runs' && parts[2]
-                ? await runSlotView(automationService, parts[0], parts[2], holders, reads)
+                ? await runSlotView(automationService, parts[0], parts[2], holders, isRunStateRead(parts, m)
+                    ? (await runReadsFor(deps, context, automationService)) ?? {}
+                    : await runAddressReads(automationService, parts[2], context?.executionContext, deps.logger))
                 : undefined;
             if (!byRun) return { handled: true, response: automationAddressRefusalResponse(deps, admission) };
             automationService = byRun;
@@ -5206,8 +5240,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // answered as the engine answers a run it holds no suspension
                 // for, through the same table, and the run stays parked.
                 if (await runIsOutsideFlow(automationService, name, parts[2])) {
-                    const notFound = await classifyResumeResult(deps, automationService, parts[2], unknownSuspendedRun(parts[2]));
-                    return { handled: true, response: deps.error(notFound!.message, notFound!.status, notFound!.details) };
+                    return resumeOfUnknownRun(deps, automationService, parts[2]);
                 }
                 // [#43185] The record ids the submission answers the paused
                 // screen with, read in the caller's own scope, as the start
@@ -5417,7 +5450,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // authenticated caller who knew a run id. The ruling of 2026-08-12
         // closes it on the identity axis instead, keeping the end user in.
         // Reasoning and what stays out of scope (Option A, the per-run
-        // `resumeAuthority` read gate): `isRunStarterOrRunStateReader`, the
+        // `resumeAuthority` read gate): `pausedRunStanding`, the
         // predicate the resume door shares since #19987; this route's
         // ordering: `refuseUnrelatedScreenRead`.
         if (parts[1] === 'runs' && parts[2] && parts[3] === 'screen' && m === 'GET') {
@@ -5429,7 +5462,7 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // [#25820] Another flow's run has nothing to disclose here
                 // either: the same 404, for every caller, ahead of the gate.
                 if (!screen || await runIsOutsideFlow(automationService, name, parts[2])) {
-                    return { handled: true, response: deps.error('No pending screen for run', 404) };
+                    return noPendingScreen(deps);
                 }
                 const refusal = await refuseUnrelatedScreenRead(deps, context, automationService, parts[2]);
                 if (refusal) return refusal;
