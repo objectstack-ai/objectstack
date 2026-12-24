@@ -329,7 +329,7 @@ describe('DashboardRenderer: a global filter that declares no type (objectstack#
 });
 
 // objectstack#43733: the label in the control shows that the option is offered.
-describe('DashboardRenderer: a declared select with no options (objectstack#43733)', () => {
+describe('DashboardRenderer: a declared select or lookup, with its own options or none (objectstack#43733, #44061)', () => {
   const select = (field: string, defaultValue?: string | boolean, options?: Array<{ value: string; label: string }>) =>
     fixtureDashboard(undefined, {
       globalFilters: [
@@ -343,6 +343,8 @@ describe('DashboardRenderer: a declared select with no options (objectstack#4373
       fields: {
         region: { type: 'select', options: [{ value: 'emea', label: 'Europe' }] },
         parent: { type: 'lookup', reference: 'group' },
+        segments: { type: 'multiselect', options: [{ value: 'smb', label: 'Small business' }] },
+        partners: { type: 'lookup', reference: 'account', multiple: true },
       },
     },
     group: { name: 'group', fields: [{ name: 'tier', type: 'select', options: [{ value: 'a', label: 'Tier A' }] }] },
@@ -367,12 +369,29 @@ describe('DashboardRenderer: a declared select with no options (objectstack#4373
     await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ [path]: value }]));
   });
 
-  it('reads no related definition for a filter that declares its options', async () => {
+  // objectstack#44061: these had no definition of the related field and sent the `=` the server refuses.
+  const OWN = [{ value: 'smb', label: 'Own' }];
+  const optionsFrom = { object: 'account', valueField: 'id', labelField: 'name' };
+  it.each([
+    ['a select with its own options', { field: 'account.segments', type: 'select', options: OWN }],
+    ['a select with optionsFrom', { field: 'account.segments', type: 'select', optionsFrom }],
+    ['a lookup', { field: 'account.partners', type: 'lookup', optionsFrom }],
+  ] as const)('%s on a related multi-value field sends $contains, never =', async (_shape, filter) => {
+    const source = relatedSource();
+    const schema = fixtureDashboard(undefined, {
+      globalFilters: [{ name: 'f', defaultValue: 'smb', ...filter }] as DashboardComponentSchema['globalFilters'],
+    });
+    render(<DashboardRenderer schema={schema} dataSource={source} />);
+    await waitFor(() =>
+      expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ [filter.field]: { $contains: 'smb' } }]),
+    );
+  });
+
+  it('a select with its own options on a related single-value field shows them and still sends =', async () => {
     const source = relatedSource();
     render(<DashboardRenderer schema={select('account.region', 'emea', [{ value: 'emea', label: 'Own' }])} dataSource={source} />);
     await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ 'account.region': 'emea' }]));
     expect(screen.getByRole('combobox')).toHaveTextContent('Own');
-    expect(source.getObjectSchema.mock.calls.map((c) => c[0])).toEqual(['project']);
   });
 
   it('says so when the related definition cannot be read, and still sends the value', async () => {

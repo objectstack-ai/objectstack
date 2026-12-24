@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -106,7 +106,7 @@ import { RowActionMenu, formatActionLabel } from './components/RowActionMenu';
 import { BulkActionBar, FloatingSelectionBarAnchor } from './components/SelectionBar';
 import { RowContextMenuItems, SelectionContextMenuItems } from './components/RowContextMenu';
 import { BulkActionDialog } from './components/BulkActionDialog';
-import type { BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
+import type { AggregateSuccessReport, BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
 import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
@@ -1096,6 +1096,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const displayLocale = useDisplayLocale();
   const { t, language: uiLanguage } = useGridTranslation();
   const { fieldLabel: resolveFieldLabel, fieldOptionLabel: resolveFieldOptionLabel, translateOptions, actionLabel: resolveActionLabel } = useSafeFieldLabel();
+  const localizeActionTexts = useActionTextLocalizer();
   // The session's object metadata (objectui#12105) — what a promoted bulk
   // action's `objectOverride` param resolves against, as on the record page.
   // The CONTEXT VALUE is closed over, never a snapshot of its `objects`
@@ -3247,14 +3248,19 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // per-record rationale (one modal per record stalls the run) does not
   // apply to a single call, and a one-shot reveal of the aggregate result
   // (download URL, generated codes) is exactly this mode's use case.
+  // Nor is the action's success copy: the call ran once, so there is one
+  // message, and `reportsSuccess` has the runner hand it over as it would
+  // toast it on one record (objectstack#44799). Its texts are localized first,
+  // as every surface that dispatches an action does.
   const runBulkActionAggregate = async (
     def: BulkActionDef,
     rows: Array<Record<string, unknown>>,
     params: Record<string, unknown>,
+    reportSuccess: (report: AggregateSuccessReport) => void,
   ): Promise<unknown> => {
     const source = def.actionDef as Record<string, any> | undefined;
     if (!source) return undefined;
-    const rest = stripCollectedActionKeys(source);
+    const rest = stripCollectedActionKeys(localizeActionTexts(schema.objectName, source));
     const ids = rows.map((r) => (r.id != null ? String(r.id) : '')).filter(Boolean);
     // Publish the EXPANDED, eligibility-filtered rows the run actually covers
     // — the standing selection effect only carries the current page's ticks,
@@ -3262,11 +3268,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // change the real set. Handlers and `${ctx.selection.*}` interpolation
     // read this. The next selection change re-publishes, so no cleanup here.
     updateActionContext({ selectedRecords: rows });
-    const res = await executeAction({
+    const res = await actionRunner.execute({
       ...rest,
       params: { ...params, _selectedIds: ids },
-      toast: { showOnSuccess: false, showOnError: false },
-    } as any);
+      toast: { ...source.toast, showOnError: false },
+    } as any, { reportsSuccess: true });
     if (!res?.success) {
       // The refusal's producer-marked `userMessage` rides on the rejection,
       // so the result reports the ONE outcome for the selection in the words
@@ -3275,6 +3281,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const error = new Error(res?.error || `Action ${def.name} failed`);
       throw res?.userMessage ? Object.assign(error, { userMessage: res.userMessage }) : error;
     }
+    if (res.successReport) reportSuccess(res.successReport);
     // The handler's own return value, one level below the action envelope:
     // the executor reads a `BulkActionResult` (`{ succeeded, failed }`) in it
     // per row.
@@ -4588,7 +4595,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           <div className="divide-y">
             {regularFields.map(([key, value]) => (
               <div key={key} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-4 py-3">
-                <span className="text-xs font-medium text-muted-foreground sm:w-1/3 sm:text-right sm:pt-0.5 uppercase tracking-wide shrink-0">
+                <span className="text-xs font-medium text-muted-foreground sm:w-1/3 sm:text-end sm:pt-0.5 uppercase tracking-wide shrink-0">
                   {formatFieldLabel(key)}
                 </span>
                 <div className="flex-1 min-w-0">
@@ -4608,7 +4615,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             <div className="divide-y divide-border/50">
               {metaFields.map(([key, value]) => (
                 <div key={key} className="flex items-center gap-4 px-4 py-2">
-                  <span className="text-xs text-muted-foreground w-1/3 text-right shrink-0">
+                  <span className="text-xs text-muted-foreground w-1/3 text-end shrink-0">
                     {formatFieldLabel(key)}
                   </span>
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
@@ -5020,7 +5027,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   )
                   : (coerceToSafeValue(row[titleKey]) ?? '—')}
                 {/* objectui#13330 — the host's node beside the title. */}
-                {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
+                {rowAdornment ? <span className="ms-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
             )}
             {/* objectstack#40193 — the parts wrap; a number is never cut.
@@ -5256,7 +5263,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           onClick={cycleRowHeight}
           title={`Row height: ${rowHeightMode}`}
         >
-          <RowHeightIcon className="h-3.5 w-3.5 mr-1.5" />
+          <RowHeightIcon className="h-3.5 w-3.5 me-1.5" />
           <span className="hidden sm:inline capitalize">{rowHeightMode}</span>
         </Button>
       )}
@@ -5270,7 +5277,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               size="sm"
               className="h-7 px-2 text-muted-foreground hover:text-primary text-xs"
             >
-              <Download className="h-3.5 w-3.5 mr-1.5" />
+              <Download className="h-3.5 w-3.5 me-1.5" />
               <span className="hidden sm:inline">{t('grid.export')}</span>
             </Button>
           </PopoverTrigger>
@@ -5286,8 +5293,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   onClick={() => handleExport(format)}
                 >
                   {exportBusy
-                    ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
-                    : <Download className="h-3.5 w-3.5 mr-2" />}
+                    ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" />
+                    : <Download className="h-3.5 w-3.5 me-2" />}
                   {t('grid.exportAs', { format: format.toUpperCase() })}
                 </Button>
               ))}
