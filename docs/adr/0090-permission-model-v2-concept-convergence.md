@@ -14,6 +14,7 @@
 · **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)) — dated notes under D5 (`viewAllFields` joins the high-privilege bits refused on an anchor binding) and under D12 (condition (a) of the organization boundary also refuses `viewAllFields` on `'*'`), both built by [#36085](https://github.com/objectstack-ai/objectstack/pull/36085). D5 and D12 are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
+· **Amended** (2026-12-24, [#44124](https://github.com/objectstack-ai/objectstack/pull/44124), on the maintainer's choice of 2026-12-23, 「先收可见和可改范围」) — dated note under item 1 of the 2026-07-09 addendum: a record depth is read post by post, and a unit depth applies in the post's own unit.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove),
 [ADR-0056](./0056-permission-model-landing-verification.md) (permission-model landing verification),
@@ -1114,6 +1115,33 @@ Two clarifications from review discussion, recorded here rather than as a new AD
    Prior art: Dataverse assigns security roles per-BU at the assignment level;
    NetSuite's subsidiary-restricted roles are the same shape. Semantics land
    with the delegated-admin phase (P3); the column may be written earlier.
+
+   > **Note (2026-12-24, PR [#44124](https://github.com/objectstack-ai/objectstack/pull/44124)) —
+   > the depth anchor, post by post.** The maintainer's choice of 2026-12-23:
+   > 「先收可见和可改范围」. A post is one position held in one business unit, or
+   > held without one. A person's direct permission set grants, the `everyone`
+   > baseline and each membership role are posts without a unit.
+   >
+   > - Each post brings the widest `readScope` / `writeScope` its own
+   >   permission sets declare on the object. What the posts bring adds up.
+   > - A `unit` / `unit_and_below` depth applies in the post's unit, and for a
+   >   post without a unit in every unit the person belongs to.
+   >   `own_and_reports` follows the manager chain and stands beside it. `org`
+   >   depth, View All and Modify All are organization-wide and ignore the unit.
+   > - A post's write depth counts only where the post's sets, together with the
+   >   direct grants and the `everyone` baseline, grant a write on the object.
+   >   A read depth has no such condition.
+   > - An assignment that has ended brings no depth, also for a flow run that
+   >   waited and goes on. One stored form is not covered: a run stored with the
+   >   names of its permission sets and no addresses for them.
+   >
+   > "Capability bits are never BU-scoped" stands: permission bits combine
+   > across every post, and only the depth is read post by post. The platform
+   > decides which depths count. The `hierarchy-scope-resolver` service applies
+   > them unit by unit where it declares `appliesDepthLegs`; one that does not
+   > applies the scope as a whole, and the server log says so. Enforced by
+   > `packages/plugins/plugin-security/src/record-depth.ts#resolveRecordDepth`.
+
 2. **Scale benchmark recalibrated to the real deployment topology.** Group
    deployments are multi-org (one org per legal entity; every record carries
    `organization_id`, which prunes first). The P4 gate benchmark therefore
