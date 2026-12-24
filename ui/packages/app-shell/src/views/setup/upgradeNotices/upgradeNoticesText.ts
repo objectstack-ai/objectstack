@@ -103,8 +103,11 @@ export function noticeSentence(f: UpgradeFinding, c: UpgradeNoticesC, labels: No
         ? `${lost} ${c('sentence.renamed', { name: labels.position(f.renamedTo) })}`
         : lost;
     }
-    default:
+    case 'unreadable':
       return c('sentence.unreadable', { subject, reason: f.reason ?? '' });
+    default:
+      // A class this page has no sentence for: name the setting, claim nothing about it.
+      return subject;
   }
 }
 

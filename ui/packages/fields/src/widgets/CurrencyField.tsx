@@ -73,7 +73,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
   // `CA$` / `CHF` (en-US) are wider than the `$` a fixed inset was sized for
   // and would sit on the amount's leading digits (objectstack#36678).
   // Before the readonly return too: the inset is a hook.
-  const symbolInset = useAdornmentInset(symbol, { floor: 'pl-8', startRem: 0.75, gapRem: 0.5 });
+  const symbolInset = useAdornmentInset(symbol, { floor: 'ps-8', startRem: 0.75, gapRem: 0.5 });
 
   // A home field (ADR-0144 D5) is written by the engine alone, so it draws the
   // read face wherever it is drawn, a form that hands it `disabled` included,
@@ -236,9 +236,10 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
     <div className="space-y-1">
       <div className="relative">
         {symbol && (
-          // `auto`: `US$` reads in its own order, not the page's (an RTL page draws `$US`).
-          <span ref={symbolInset.ref} dir="auto" className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
-            {symbol}
+          // `<bdi>`: `US$` reads in its own order, not the page's (an RTL page draws
+          // `$US`). Inside the span, so that `start-3` keeps the page's direction.
+          <span ref={symbolInset.ref} className="absolute start-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
+            <bdi>{symbol}</bdi>
           </span>
         )}
         <Input

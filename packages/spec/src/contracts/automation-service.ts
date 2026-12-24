@@ -1926,9 +1926,9 @@ export interface FlowDryRunReadStep extends FlowDryRunStepBase {
  *    named user. `'allowed'` says that check admits the write, never that the
  *    write would succeed.
  *  - `'not_judged'`: every delete (the check has no delete arm), and every
- *    write when no object-level check is installed. `canWriteObject` is a
- *    method of `@objectstack/plugin-security`'s service, not of
- *    `ISecurityService`, so a kernel without that plugin has none. ⛔
+ *    write when no object-level check is installed. `canWriteObject` is an
+ *    optional member of `ISecurityService`, so a kernel with no `security`
+ *    service has none, and neither has one whose service omits it. ⛔
  *    `'not_judged'` never means allowed.
  *
  * Never reported, for any operation, whatever the answer: the refusals that
@@ -2145,8 +2145,9 @@ export interface IAutomationService {
      *  - A definition {@link registerFlow} would refuse under the definition's
      *    own `name`: throws what {@link registerFlow} throws for it. Nothing is
      *    registered.
-     *  - A `tenantId` naming an organization the named user is not a member
-     *    of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
+     *  - The named user's grants, needed but not readable (Admission, below),
+     *    then a `tenantId` naming an organization the named user is not a
+     *    member of, then admission: `status: 'refused'`, `PERMISSION_DENIED` in
      *    `refusal`, and no steps.
      *  - Then the start condition. A start node whose `condition` does not hold
      *    for the supplied `record` / `previous` answers
@@ -2219,8 +2220,16 @@ export interface IAutomationService {
      *    run starts with no action in hand, so no AI opt-in stands.
      *  - A named user missing any capability the definition's
      *    `requiredPermissions` names is refused.
-     *  - Each refusal is `code: 'PERMISSION_DENIED'` with the message the
+     *  - Each refusal above is `code: 'PERMISSION_DENIED'` with the message the
      *    by-name start answers for the same rule.
+     *  - When the call needs the named user's grants (`options.tenantId`, a
+     *    definition declaring `runAs: 'system'`, or one naming
+     *    `requiredPermissions`) and they could not be read, none of those
+     *    questions can be judged, so the dry run is refused under the same
+     *    `PERMISSION_DENIED` code with one message in all three cases, "The
+     *    named user's grants could not be read, so the dry run did not
+     *    start.", and never with a missing capability or membership as the
+     *    reason.
      *
      * **Writes: simulated, never made.**
      *  - `create_record`, `update_record` and `delete_record` write nothing, and
