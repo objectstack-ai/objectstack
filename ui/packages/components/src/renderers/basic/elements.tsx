@@ -66,6 +66,7 @@ import { LazyIcon } from '../../lib/lazy-icon';
 import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
+import { hostElementProps, usePressHandlers } from './as-trigger';
 import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from '../action/disabled-reason';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useAddressedPageAction } from './page-action-address';
@@ -334,7 +335,7 @@ const SHADCN_BUTTON_SIZE: Record<string, string> = {
 };
 
 
-function ElementButtonRenderer({ schema }: { schema: any }) {
+function ElementButtonRenderer({ schema, ...hostProps }: { schema: any; [key: string]: unknown }) {
   const props = readProps<{
     label?: unknown;
     variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'link';
@@ -500,16 +501,23 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
   const held = useDisabledReason(false, undefined, useRecordActionHold()(declaredAction));
   useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled && !held, runAddressed);
 
-  const ariaProps = resolveInlineAriaProps(props.aria, locale);
+  // This button may be the trigger of a menu, popover, tooltip or hover card:
+  // what that block puts on its trigger goes on the element drawn here.
+  const { onClick: hostClick, ...elementProps } = hostElementProps(hostProps);
+  const pressHandlers = usePressHandlers(declaredAction && !props.disabled && !held ? handleClick : undefined, hostClick);
+  // The button's own `aria` stands over what a host put on its trigger.
+  const ariaProps: Record<string, unknown> = { ...elementProps, ...resolveInlineAriaProps(props.aria, locale) };
+
   const button = (
     <Button
+      {...elementProps}
       type="button"
       variant={variant}
       size={size}
       disabled={props.disabled || held !== undefined || running}
       className={cn(schema?.className)}
-      onClick={declaredAction ? handleClick : undefined}
-      {...ariaProps}
+      {...pressHandlers}
+      {...resolveInlineAriaProps(props.aria, locale)}
       aria-describedby={describedByWithReason(ariaProps['aria-describedby'], held)}
     >
       {iconPosition === 'left' && icon}

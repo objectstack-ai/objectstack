@@ -64,7 +64,9 @@
  * temporal column in its stored form and a seed blank in the form the write
  * door stores it, through the same `@objectstack/core` rules; a credential, a
  * file, a reference (resolved from a natural key on write) and an expression
- * (evaluated on each load) are never compared, so they count no row.
+ * (evaluated on each load) are never compared, so they count no row. A
+ * reference in a dataset's match key is matched as the replay matches it: by
+ * the id its authored value resolves to (`package-upgrade-seed-keys.ts`).
  */
 
 import {
@@ -98,6 +100,7 @@ import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, isMaskedOnReadFieldType, i
 import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { METADATA_ARRAY_KEYS, registersManifestAsApp, resolveMetadataItemName } from './engine-top-level.js';
+import { asAuthoredKey, readSeedKeyReferences, storedKeyValues } from './package-upgrade-seed-keys.js';
 
 /** Why a column is read: what the upgrade does to it. */
 export type UpgradeColumnReason = 'removed' | 'renamed' | 'suspected_rename' | 'type_change';
@@ -533,16 +536,27 @@ async function readSeedOverwrites(
     }
     const first = Array.isArray(dataset.externalId) ? dataset.externalId[0] : dataset.externalId;
     const firstValues = [...new Set(dataset.records.map((r) => r[first]).filter((v) => v !== undefined && v !== null && v !== ''))];
-    const rows = await reading(options, { object: dataset.object, dataset: key }, () =>
-      engine.find(dataset.object, { where: { [first]: { $in: firstValues } } }, SYSTEM_READ));
-    if (rows === null) continue;
+    const definition = options.getObject?.(dataset.object);
+    const read = await reading(options, { object: dataset.object, dataset: key }, async () => {
+      const references = await readSeedKeyReferences({
+        definition,
+        keyFields: Array.isArray(dataset.externalId) ? dataset.externalId : [dataset.externalId],
+        records: dataset.records,
+        datasets: after.values(),
+        getObject: options.getObject,
+        find: (object, query) => engine.find(object, query, SYSTEM_READ),
+      });
+      const where = { [first]: { $in: storedKeyValues(first, firstValues, references) } };
+      return { references, rows: await engine.find(dataset.object, { where }, SYSTEM_READ) };
+    });
+    if (read === null) continue;
 
-    const comparands = comparandsOf(options.getObject?.(dataset.object));
+    const comparands = comparandsOf(definition);
     let matched = 0;
     let edited = 0;
-    for (const row of rows) {
+    for (const row of read.rows) {
       if (!isBag(row)) continue;
-      const k = naturalKey(row, dataset.externalId);
+      const k = naturalKey(asAuthoredKey(row, read.references), dataset.externalId);
       const incomingRecord = incomingByKey.get(k);
       if (!incomingRecord) continue;
       matched++;

@@ -850,6 +850,13 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     discard: () => {
       setRows(original.map((r) => ({ ...r })));
       setDirty(false);
+      // A refused save spoke of the lines dropped here.
+      setError(null);
+      // A re-read held for those lines runs now (objectui#10712 R3).
+      if (heldReloadRef.current) {
+        heldReloadRef.current = false;
+        setHeldReplay((n) => n + 1);
+      }
     },
   });
 
