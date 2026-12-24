@@ -10,13 +10,14 @@
  */
 
 import * as React from 'react';
+import { Database } from 'lucide-react';
 import { SchemaRenderer, PreviewModeProvider, RecordContextProvider, useObjectTranslation, useObjectLabel } from '@object-ui/react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
 import { buildExpandFields } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { buildDefaultPageSchema, RecordMetaFooter } from '@object-ui/plugin-detail';
 import type { MetadataPreviewProps } from '../preview-registry.js';
-import { PreviewShell, PreviewErrorBoundary, PreviewMessage } from './PreviewShell.js';
+import { PreviewShell, PreviewEmptyState, PreviewErrorBoundary, PreviewMessage } from './PreviewShell.js';
 import { OutlineStrip } from './OutlineStrip.js';
 import { SourcePageEditor } from './SourcePageEditor.js';
 import { pageKindNode } from '../../pageKindNode.js';
@@ -37,6 +38,18 @@ function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
 }
 
 interface Block { type?: string; id?: string; children?: Block[]; [k: string]: unknown }
+
+/**
+ * A list page nothing is authored on yet: no `interfaceConfig.source`, and no
+ * region, child or slot either. The New page flow writes exactly this when no
+ * object is picked (`type: 'list'`, `regions: []`). A list page that does carry
+ * a region, a child or a slot keeps the region canvas.
+ */
+function isUnboundListPage(draft: Record<string, unknown>): boolean {
+  if (draft.type !== 'list') return false;
+  if ((draft.interfaceConfig as { source?: string } | undefined)?.source) return false;
+  return [draft.regions, draft.children, draft.slots].every((part) => Object.keys(part ?? {}).length === 0);
+}
 
 /**
  * objectui#11865 — the sample-record picker above a record page's preview,
@@ -468,6 +481,22 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
         readOnly={!canEdit}
         locale={locale}
       />
+    );
+  }
+
+  // ADR-0047: a list page is driven by its configuration, so before its data
+  // source is chosen the canvas asks for the source and offers no region.
+  // `onPatch` is how a host says this person may edit, in design and in preview
+  // mode alike; without it nobody is told to choose.
+  if (isUnboundListPage(draft as Record<string, unknown>)) {
+    return (
+      <PreviewShell hint="page · interface">
+        <PreviewEmptyState
+          icon={<Database className="h-8 w-8" />}
+          title={tr('engine.pagePreview.noSource', locale)}
+          description={onPatch ? tr('engine.pagePreview.noSourceHint', locale) : undefined}
+        />
+      </PreviewShell>
     );
   }
 

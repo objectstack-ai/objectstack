@@ -162,8 +162,12 @@ export type InspectorComboFieldProps = InspectorComboFieldNaming & {
    * catalog whose labels repeat (two apps' objects of one name).
    */
   valueOnTrigger?: boolean;
-  /** ARIA the host owns, carried by the trigger beside its name: a required row, a grid cell's heading, an invalid value. */
-  triggerAria?: Pick<React.AriaAttributes, 'aria-labelledby' | 'aria-required' | 'aria-invalid'>;
+  /** ARIA the host owns, carried by the trigger beside its name: a required row, a grid cell's heading. */
+  triggerAria?: Pick<React.AriaAttributes, 'aria-labelledby' | 'aria-required'>;
+  /** The caller refuses the value as it stands: the trigger is announced as invalid. */
+  invalid?: boolean;
+  /** Id of the text that says why, or of another note on this control. */
+  describedBy?: string;
   /** Override the trigger label for the currently-selected custom value. */
   className?: string;
 };
@@ -225,6 +229,8 @@ export function InspectorComboField({
   keepGroupOrder,
   valueOnTrigger,
   triggerAria,
+  invalid,
+  describedBy,
   className,
 }: InspectorComboFieldProps) {
   const [open, setOpen] = React.useState(false);
@@ -300,6 +306,8 @@ export function InspectorComboField({
           aria-label={ariaLabel}
           {...triggerAria}
           aria-expanded={open}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={describedBy}
           disabled={disabled}
           className={cn('h-8 w-full justify-between px-2 text-sm font-normal', className)}
         >

@@ -162,6 +162,19 @@ describe('PackageDependenciesEditor — a row with a problem', () => {
   const problemOf = (row: HTMLElement) => within(row).queryByTestId('package-dependency-problem')?.textContent;
   const submit = () => screen.getByTestId('package-form-submit');
 
+  it('a row with no package, or with one another row names, has its name box marked invalid', async () => {
+    openEdit({ ...OWN, dependencies: { [HOTCRM]: '^6.0.0' } });
+    await waitFor(() => expect(nameOf(rows()[0])).toHaveTextContent('HotCRM'));
+    await userEvent.click(screen.getByRole('button', { name: 'Add dependency' }));
+    expect(nameOf(rows()[1])).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.click(nameOf(rows()[1]));
+    await userEvent.keyboard(`${HOTCRM}{Enter}`);
+    expect(problemOf(rows()[1])).toBe('This package is already listed.');
+    expect(nameOf(rows()[1])).toHaveAttribute('aria-invalid', 'true');
+    expect(nameOf(rows()[0])).not.toHaveAttribute('aria-invalid');
+    expect(submit()).toBeDisabled();
+  });
+
   it('an empty version range is said under the row and keeps Save disabled until one is typed', async () => {
     openEdit();
     await userEvent.click(await screen.findByRole('button', { name: 'Add dependency' }));

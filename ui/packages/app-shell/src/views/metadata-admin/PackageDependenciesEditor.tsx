@@ -225,7 +225,7 @@ export function PackageDependenciesEditor({
                   <div className="w-0 min-w-0 flex-1">
                     <InspectorComboField
                       ariaLabel={nameLabel}
-                      triggerAria={problem && problem !== 'range' ? { 'aria-invalid': true } : undefined}
+                      invalid={!!problem && problem !== 'range'}
                       value={row.name}
                       onCommit={(name) => choose(row, name)}
                       options={optionsFor(row)}
