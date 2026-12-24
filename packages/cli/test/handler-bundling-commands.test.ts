@@ -20,6 +20,7 @@ import { linkSpec } from './helpers/define-stack-fixture.js';
 // The dist-resolved deps the commands reach through dynamic `import()`s, paid
 // for at module load (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/objectql/core';
+import '@objectstack/platform-objects/identity';
 import '@objectstack/plugin-security';
 import '@objectstack/runtime';
 import '@objectstack/spec/migrations';

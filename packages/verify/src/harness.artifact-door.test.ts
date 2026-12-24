@@ -25,6 +25,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 import { bootStack, type VerifyStack } from './harness.js';
 
+// `bootStack` loads it through a dynamic `import()`: paid for at module load
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/service-automation';
+
 const BOOT_TIMEOUT = 120_000;
 
 const manifest = { id: 'com.example.artifact-door', name: 'Artifact Door', namespace: 'adr', version: '1.0.0', type: 'app' };
