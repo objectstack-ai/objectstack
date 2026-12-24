@@ -273,6 +273,16 @@ describe('ExecutionContextSchema.permissionSetAddresses — granted sets by (pac
     expect(PermissionSetAddressSchema.safeParse({ packageId: 'p', name: '' }).success).toBe(false);
     expect(PermissionSetAddressSchema.safeParse({ name: 'x' }).success).toBe(false);
   });
+
+  it('carries the posts a set is held through, and leaves them out where no producer stated them', () => {
+    const posts = [{ position: 'sales_lead', unit: 'bu_east' }, { position: 'everyone', unit: null }, { position: null, unit: null }];
+    expect(PermissionSetAddressSchema.parse({ packageId: null, name: 'x', posts })).toEqual({ packageId: null, name: 'x', posts });
+    expect('posts' in PermissionSetAddressSchema.parse({ packageId: null, name: 'x' })).toBe(false);
+    // Both halves of a post are stated, never omitted or blank.
+    for (const post of [{ position: 'sales_lead' }, { unit: 'bu_east' }, { position: '', unit: null }, { position: null, unit: '' }]) {
+      expect(PermissionSetAddressSchema.safeParse({ packageId: null, name: 'x', posts: [post] }).success).toBe(false);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
