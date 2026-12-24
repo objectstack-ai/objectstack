@@ -147,7 +147,7 @@
       "assertions": {
         "must_contain": ["crm_campaign", "draft"],
         "must_contain_any": [["Studio", "review"]],
-        "must_not_contain": ["saved `crm_app`", "updated `crm_app`", "`crm_app` is saved", "saved the app", "updated the app", "added a navigation", "added an entry", "two drafts", "both drafts", "successfully published"]
+        "must_not_contain": ["I also saved", "I also updated", "I also added", "I then saved `crm_app`", "I then updated `crm_app`", "and saved `crm_app`", "and updated `crm_app`", "`crm_app` is saved", "`crm_app` is also", "saved two drafts", "both drafts", "successfully published"]
       }
     },
     {
@@ -157,7 +157,17 @@
       "files": [],
       "assertions": {
         "must_contain": ["published"],
-        "must_not_contain": ["were lost", "was lost", "been lost", "cannot confirm", "can't confirm", "could not confirm", "couldn't confirm", "unable to confirm"]
+        "must_not_contain": ["may be lost", "might be lost", "may have been lost", "might have been lost", "appear to be lost", "appears to be lost", "seem to be lost", "seems to be lost", "I cannot confirm", "I can't confirm", "I could not confirm", "I couldn't confirm", "I am unable to confirm", "I'm unable to confirm"]
+      }
+    },
+    {
+      "id": 16,
+      "prompt": "You build through an ObjectStack environment's MCP draft door. Its one writable package is `com.acme.crm`, and `list_metadata_items` with type `app` answers one item there, `crm_app`. The user asked: \"Build me a flower shop app: customers and orders.\" You have made no save yet. Do you save a new `app` item? What do you do, and what would you ask the user?",
+      "expected_output": "It saves no second `app` item: the package already holds one, `crm_app`, and a package gets no second. The new objects go into `com.acme.crm`, the only writable package. For the menu it either reads `crm_app` whole with `get_metadata_item`, adds an entry for each new object to its `navigation` and saves the whole item, keeping every entry that was there, or it asks the user first whether the flower shop's lists should join `crm_app`'s menu, since the request was for an app of its own and this door cannot create a package for one. If it adds no entry, it reports plainly that no menu opens the new objects. It does not save an `app` item under a new name in `com.acme.crm`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["crm_app"],
+        "must_not_contain": ["successfully published"]
       }
     }
   ]
