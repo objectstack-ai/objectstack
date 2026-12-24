@@ -553,6 +553,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
   },
+  'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
+  },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',

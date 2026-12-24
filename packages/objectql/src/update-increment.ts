@@ -199,8 +199,17 @@ export function assertIncrementKept(object: string, settled: Row, payload: Row, 
   if (changed.length > 0) throw hookMovedIncrement(object, changed);
 }
 
+/**
+ * A hook the write cannot go on after: it is the hook that needs the fix, so
+ * the refusal has a code of its own (`ERROR_CODE_LEDGER`) and no status, as the
+ * other hook refusals (`HookTargetRebindError`).
+ */
+function hookBrokeIncrement(message: string): Error {
+  return Object.assign(new Error(message), { code: 'ERR_HOOK_MOVED_INCREMENT' as const });
+}
+
 function hookMovedIncrement(object: string, fields: string[]): Error {
-  return new Error(
+  return hookBrokeIncrement(
     `update('${object}') option 'increment' was refused: a 'beforeUpdate' hook changed ${fields.map((f) => `'${f}'`).join(', ')} ` +
       'while the update was adding an amount to it. Nothing was written. Throw from the hook to refuse the write, ' +
       'or set another field.',
@@ -225,7 +234,7 @@ export function assertRowNotMovedByHook(object: string, increment: CallerIncreme
  */
 export function assertSameTransaction(object: string, lockedIn: unknown, writesIn: unknown): void {
   if (lockedIn === writesIn) return;
-  throw new Error(
+  throw hookBrokeIncrement(
     `update('${object}') option 'increment' was refused: a 'beforeUpdate' hook moved the write to another transaction ` +
       'than the one that holds the row. Nothing was written. Leave `ctx.input.options.transaction` as it is.',
   );

@@ -76,7 +76,14 @@ import {
   storedMetadataBodySubjectRecordRefusal,
   storedMetadataFamilyTableList,
 } from '../stored-metadata-body-boundary.js';
-import { readAgentChain, resolveLocalizationContext } from '@objectstack/core';
+import {
+  appAutomationOwnerOf,
+  readAgentChain,
+  resolveLocalizationContext,
+  shippedByPackage,
+  withAppAutomationOwner,
+  type AppAutomationOwner,
+} from '@objectstack/core';
 import { mapDataError } from '@objectstack/types';
 import {
   inProcessHostSurface,
@@ -90,7 +97,7 @@ import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
 import { jobExecutionContext } from '../job-execution-context.js';
-import { deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
+import { apiOfBodyOwner, deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
 
 interface FactoryOptions {
   ql: any;
@@ -771,6 +778,9 @@ export function actionBodyRunnerFactory(
       return undefined;
     }
     const body = parsed.data;
+    // Whose body this is: the package whose bundle this runner binds, else what
+    // the server stamped on the stored action as it read its row.
+    const owner = opts.originPackageId ? shippedByPackage(opts.originPackageId) : appAutomationOwnerOf(action);
 
     return async function boundActionHandler(actionCtx: any): Promise<unknown> {
       // [#21594] A body is handed nothing of the stored-metadata family: an
@@ -782,6 +792,7 @@ export function actionBodyRunnerFactory(
       const sandboxCtx = buildActionSandboxContext(
         actionCtx,
         opts.ql,
+        owner,
         buildBodyLogSurface(opts, { kind: 'action', name: action.name }),
         // [#34374 PR2] The action's declared texts, in the organization's
         // language — the hook body's `ctx.text`, built by the same core — for
@@ -825,6 +836,24 @@ export function actionBodyRunnerFactory(
         throw answered;
       }
     };
+  };
+}
+
+/**
+ * What an action body's `ctx.api` is built from, with `owner` as the owner of
+ * what the body writes: the api the door brought, and the envelope one is
+ * built from where it brought none. Either may carry the caller's owner, as
+ * when a flow of one package calls another package's action
+ * (`app-automation-owner.ts`, `@objectstack/core`).
+ */
+function apiSourceOfBody(actionCtx: any, owner: AppAutomationOwner | undefined): { api?: unknown; executionContext?: unknown } {
+  const { api, executionContext } = actionCtx ?? {};
+  return {
+    api: apiOfBodyOwner(api, owner),
+    executionContext:
+      executionContext && typeof executionContext === 'object'
+        ? withAppAutomationOwner(executionContext, owner)
+        : executionContext,
   };
 }
 
@@ -973,6 +1002,7 @@ export function jobBodyRunnerFactory(
         opts.ql,
         buildBodyLogSurface(opts, { kind: 'job', name: job.name }),
         job.organization,
+        shippedByPackage(opts.originPackageId),
       );
       installBodyDoors(sandboxCtx, opts, { kind: 'job', name: job.name }, jobDoorCaller(job.organization));
       // [#44366] The zone of the organization the job acts in.
@@ -1764,6 +1794,7 @@ function declaredStringMarks<K extends string, S extends Record<string, unknown>
 function buildActionSandboxContext(
   actionCtx: any,
   ql: any,
+  owner: AppAutomationOwner | undefined,
   log: ScriptContext['log'],
   text?: ScriptContext['text'],
 ): ScriptContext {
@@ -1806,7 +1837,7 @@ function buildActionSandboxContext(
     // (`../action-execution.ts`, `../domains/actions.ts`) write it, and only
     // in its declared shape — absent, never `false`, when nothing was refused.
     ...(actionCtx?.recordLoadDenied === true ? { recordLoadDenied: true } : {}),
-    api: buildSandboxApi(actionCtx, ql, 'action body'),
+    api: buildSandboxApi(apiSourceOfBody(actionCtx, owner), ql, 'action body'),
     // [#7448] Same removal as the hook face: neither action-context assembly
     // site (`../domains/actions.ts`, `../action-execution.ts`) writes `logger`.
     log,
@@ -1837,10 +1868,15 @@ function buildActionSandboxContext(
  * (`resolveSystemWriteOrganization`'s remedy: "pass it on the execution
  * context").
  */
-function buildJobSandboxContext(ql: any, log: ScriptContext['log'], organization?: string): ScriptContext {
+function buildJobSandboxContext(
+  ql: any,
+  log: ScriptContext['log'],
+  organization: string | undefined,
+  owner: AppAutomationOwner | undefined,
+): ScriptContext {
   return {
     input: undefined,
-    api: buildSandboxApi({ executionContext: jobExecutionContext(organization) }, ql, 'job body'),
+    api: buildSandboxApi({ executionContext: jobExecutionContext(organization, owner) }, ql, 'job body'),
     log,
     crypto: globalThis.crypto,
   };

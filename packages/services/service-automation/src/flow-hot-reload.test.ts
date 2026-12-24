@@ -192,3 +192,204 @@ describe("scheduled flow hot-reload re-bind (metadata:reloaded re-sync)", () => 
         await kernel.shutdown();
     });
 });
+
+// A `metadata:reloaded` re-reads every flow because SOMETHING was published. A
+// flow the re-sync would only register as it stands keeps its registration and
+// its armed trigger; every reason to register it again still does.
+describe('a re-sync leaves an unchanged flow registered and armed as it is', () => {
+    /** {@link recordingScheduleTrigger}, answering whether it holds the flow, as the real one does. */
+    function answeringScheduleTrigger() {
+        const sched = recordingScheduleTrigger();
+        const refused = new Set<string>();
+        const trigger: FlowTrigger = {
+            ...sched.trigger,
+            isArmed: (flowName: string) => sched.has(flowName) && !refused.has(flowName),
+        };
+        return { ...sched, trigger, refused };
+    }
+
+    async function boot(flows: unknown[], trigger: FlowTrigger) {
+        const proto = fakeProtocolService(flows);
+        const kernel = await bootKernel(proto);
+        const engine = kernel.getService<AutomationEngine>('automation');
+        captureRunAs(engine);
+        engine.registerTrigger(trigger);
+        await flush();
+        return { proto, kernel, engine };
+    }
+
+    /** A flow calling `child` through a subflow node, on a schedule. */
+    const caller = (name: string, child: string) => ({
+        name,
+        label: name,
+        type: 'schedule',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start', config: { schedule: { type: 'interval', intervalMs: 1000 } } },
+            { id: 'call', type: 'subflow', label: 'Call', config: { flowName: child } },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'call' },
+            { id: 'e2', source: 'call', target: 'end' },
+        ],
+    });
+
+    it('keeps the held body and its trigger, and re-arms only the flow that changed', async () => {
+        const sched = answeringScheduleTrigger();
+        const { proto, kernel, engine } = await boot(
+            [scheduledFlow('sweep', 'user', 1000), scheduledFlow('digest', 'user', 1000)], sched.trigger);
+        const sweep = engine.getHeldFlow('sweep');
+        const digest = engine.getHeldFlow('digest');
+        expect(sweep).not.toBeNull();
+
+        sched.events.length = 0;
+        proto.setFlows([scheduledFlow('sweep', 'user', 1000), scheduledFlow('digest', 'user', 5000)]);
+        await reload(kernel);
+        await flush();
+
+        expect(sched.events).toEqual([{ op: 'stop', flow: 'digest' }, { op: 'start', flow: 'digest' }]);
+        expect(engine.getHeldFlow('sweep'), 'the body armed at boot').toBe(sweep);
+        expect(engine.getHeldFlow('digest')).not.toBe(digest);
+        expect(sched.intervalOf('digest')).toBe(5000);
+        await kernel.shutdown();
+    });
+
+    it('sees a definition edited in place, though the held body reads the edit too', async () => {
+        const sched = answeringScheduleTrigger();
+        const served = scheduledFlow('sweep', 'user', 1000);
+        const { kernel, engine } = await boot([served], sched.trigger);
+
+        sched.events.length = 0;
+        const fieldsOf = (flow: unknown) => (flow as { nodes: Array<{ config: { fields: { a: number } } }> }).nodes[1].config.fields;
+        fieldsOf(served).a = 2;
+        expect(fieldsOf(engine.getHeldFlow('sweep')).a, 'control: the held body shares the edited value').toBe(2);
+        await reload(kernel);
+        await flush();
+        expect(sched.events).toEqual([{ op: 'stop', flow: 'sweep' }, { op: 'start', flow: 'sweep' }]);
+        await kernel.shutdown();
+    });
+
+    it('registers again a body whose package version stamp alone moved', async () => {
+        const sched = answeringScheduleTrigger();
+        const stamped = (version: string) => ({ ...scheduledFlow('sweep', 'user', 1000), _packageId: 'com.qa.app', _packageVersion: version });
+        const { proto, kernel, engine } = await boot([stamped('1.0.0')], sched.trigger);
+
+        proto.setFlows([stamped('1.1.0')]);
+        await reload(kernel);
+        expect((engine.getHeldFlow('sweep') as { _packageVersion?: string })._packageVersion).toBe('1.1.0');
+        await kernel.shutdown();
+    });
+
+    it('registers again a body that reads the same and now comes from another source', async () => {
+        const { kernel, engine } = await boot([], answeringScheduleTrigger().trigger);
+        const body = () => ({ ...scheduledFlow('sweep', 'user', 1000), _packageId: 'com.qa.app' });
+        const shipped = { source: 'package', packageId: 'com.qa.app', holder: 'com.qa.app' } as const;
+        const held = engine.registerFlow('sweep', body(), shipped, { keepUnchanged: true });
+        expect(engine.registerFlow('sweep', body(), { ...shipped }, { keepUnchanged: true }), 'control: the same source').toBe(held);
+
+        const override = { source: 'override', packageId: 'com.qa.app.custom', holder: 'com.qa.app' } as const;
+        expect(engine.registerFlow('sweep', body(), override, { keepUnchanged: true })).not.toBe(held);
+        await kernel.shutdown();
+    });
+
+    it('re-arms an unchanged flow whose trigger says it is no longer armed', async () => {
+        const sched = answeringScheduleTrigger();
+        const { kernel } = await boot([scheduledFlow('sweep', 'user', 1000)], sched.trigger);
+
+        sched.events.length = 0;
+        sched.refused.add('sweep');
+        await reload(kernel);
+        await flush();
+        expect(sched.events).toEqual([{ op: 'stop', flow: 'sweep' }, { op: 'start', flow: 'sweep' }]);
+        await kernel.shutdown();
+    });
+
+    it('re-arms every time through a trigger that does not answer whether it is armed', async () => {
+        const sched = recordingScheduleTrigger();
+        const { kernel } = await boot([scheduledFlow('sweep', 'user', 1000)], sched.trigger);
+
+        sched.events.length = 0;
+        await reload(kernel);
+        await flush();
+        expect(sched.events).toEqual([{ op: 'stop', flow: 'sweep' }, { op: 'start', flow: 'sweep' }]);
+        await kernel.shutdown();
+    });
+
+    it('asks the arming gate again: scheduled work switched off since disarms an unchanged flow', async () => {
+        const sched = answeringScheduleTrigger();
+        const { kernel } = await boot([scheduledFlow('sweep', 'user', 1000)], sched.trigger);
+        expect(sched.has('sweep')).toBe(true);
+
+        process.env.OS_AUTOMATION_SCHEDULED_WORK_ENABLED = 'false';
+        await reload(kernel);
+        await flush();
+        expect(sched.has('sweep')).toBe(false);
+        await kernel.shutdown();
+    });
+
+    it('judges an unchanged flow again: a node vocabulary that refuses it now is said, and the held flow stays', async () => {
+        const sched = answeringScheduleTrigger();
+        const flow = scheduledFlow('sweep', 'user', 1000);
+        flow.nodes.splice(1, 1, { id: 'mk', type: 'qa_step', label: 'Step', config: { colour: 'red' } } as never);
+        const { kernel, engine } = await boot([flow], sched.trigger);
+        const held = engine.getHeldFlow('sweep');
+        const warned: string[] = [];
+        const logger = (kernel as any).context.logger;
+        const warn = logger.warn.bind(logger);
+        logger.warn = (message: string, meta?: unknown) => { warned.push(message); warn(message, meta); };
+
+        engine.registerNodeExecutor({
+            type: 'qa_step',
+            descriptor: {
+                type: 'qa_step', name: 'QA step', category: 'action', source: 'plugin', version: '1.0.0',
+                configSchema: { type: 'object', properties: { color: { type: 'string' } }, additionalProperties: false },
+            },
+            async execute() { return { success: true, output: {} }; },
+        } as never);
+        await reload(kernel);
+        await flush();
+        expect(warned.some((m) => m.includes('flow re-sync: failed to register flow'))).toBe(true);
+        expect(engine.getHeldFlow('sweep')).toBe(held);
+        expect(sched.has('sweep')).toBe(true);
+        await kernel.shutdown();
+    });
+
+    it('still records a refused flow as refused, and registers it once it is fixed', async () => {
+        const sched = answeringScheduleTrigger();
+        const broken = { ...scheduledFlow('digest', 'user', 1000), nodes: [{ id: 'end', type: 'end', label: 'End' }], edges: [] };
+        const { proto, kernel, engine } = await boot([scheduledFlow('sweep', 'user', 1000), broken], sched.trigger);
+
+        await reload(kernel);
+        expect(engine.getFlowRegistration('digest')?.state).toBe('refused');
+        expect(engine.getHeldFlow('digest')).toBeNull();
+
+        proto.setFlows([scheduledFlow('sweep', 'user', 1000), scheduledFlow('digest', 'user', 1000)]);
+        await reload(kernel);
+        await flush();
+        expect(sched.has('digest')).toBe(true);
+        await kernel.shutdown();
+    });
+
+    it('disarms an unchanged caller when the packaged subflow it calls is published obsolete, and re-arms it after', async () => {
+        const sched = answeringScheduleTrigger();
+        const child = (status: 'active' | 'obsolete') => ({
+            name: 'child', label: 'child', type: 'autolaunched', status,
+            nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+            edges: [{ id: 'e1', source: 'start', target: 'end' }],
+        });
+        const { proto, kernel, engine } = await boot([caller('parent', 'child'), child('active')], sched.trigger);
+        engine.setPackagedFlowSource((name) => (name === 'parent' || name === 'child' ? 'com.qa.app' : undefined));
+        expect(sched.has('parent')).toBe(true);
+
+        proto.setFlows([caller('parent', 'child'), child('obsolete')]);
+        await reload(kernel);
+        await flush();
+        expect(sched.has('parent'), 'its subflow is off').toBe(false);
+
+        proto.setFlows([caller('parent', 'child'), child('active')]);
+        await reload(kernel);
+        await flush();
+        expect(sched.has('parent')).toBe(true);
+        await kernel.shutdown();
+    });
+});
