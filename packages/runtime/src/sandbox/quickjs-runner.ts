@@ -55,6 +55,15 @@ import type {
   ScriptRunOptions,
   ScriptRunner,
 } from './script-runner.js';
+import {
+  BODY_FILENAME,
+  bodyErrorPositionOf,
+  compileFrame,
+  framesInBody,
+  placeBody,
+  rememberBodyErrorPosition,
+  type BodyErrorPosition,
+} from './body-error-position.js';
 import { installSandboxIntl } from './sandbox-intl.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { createRequire } from 'node:module';
@@ -516,6 +525,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
                   ? true
                   : undefined;
               } catch (_) { globalThis.__errorFromHost = undefined; }
+              try { globalThis.__errorStack = e.stack; } catch (_) { globalThis.__errorStack = undefined; }
             }`;
       // A job body takes the hook's `(ctx)` wrapper (#21489): it has no input to
       // hand in as a first parameter, and `JobSchema.body` documents `ctx` as
@@ -548,8 +558,18 @@ export class QuickJSScriptRunner implements ScriptRunner {
               ${REJECT_HANDLER}
             );`;
 
+      // Where the body failed is remembered beside the error for the log, never
+      // put on it (`body-error-position.ts`). A body stopped at its budget has no
+      // place: the engine names the start of the function, not the running line.
+      const located = <E>(err: E, stack: unknown, framesOf = framesInBody): E => {
+        const { kind, name } = args.origin;
+        const placement = placeBody(wrapped, kind === 'action' ? actionBodyFunctionExpression : hookBodyFunctionExpression, args.source);
+        rememberBodyErrorPosition(err, { kind, name, frames: framesOf(stack, placement) });
+        return err;
+      };
+
       sliceStart = Date.now();
-      const evalRes = vm.evalCode(wrapped);
+      const evalRes = vm.evalCode(wrapped, BODY_FILENAME);
       cpuMs += Date.now() - sliceStart;
       if (evalRes.error) {
         const budget = budgetError(0);
@@ -560,12 +580,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const err = vm.dump(evalRes.error);
         evalRes.error.dispose();
         if (isCompileFailure(err)) {
-          throw bodyCompileFailure(args.origin, formatErr(err));
+          throw located(bodyCompileFailure(args.origin, formatErr(err)), err.stack, compileFrame);
         }
-        throw new SandboxError(
+        throw located(new SandboxError(
           `${args.origin.kind} '${args.origin.name}' threw: ${formatErr(err)}`,
           userFacingMessage(formatErr(err)),
-        );
+        ), err?.stack);
       }
       bodyPromise = evalRes.value;
 
@@ -621,10 +641,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
           }
           const err = vm.dump(pending.error);
           pending.error.dispose();
-          throw new SandboxError(
+          throw located(new SandboxError(
             `${args.origin.kind} '${args.origin.name}' threw: ${formatErr(err)}`,
             userFacingMessage(formatErr(err)),
-          );
+          ), err?.stack);
         }
 
         const errH = vm.getProp(vm.global, '__error');
@@ -637,6 +657,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // "InternalError: interrupted".
           const budget = budgetError(pumps);
           if (budget) throw budget;
+          const stack = readErrorStack(vm);
           const info = readErrorInfo(vm);
           // [#4431] A SANDBOX fault that crossed `__error` — an unavailable
           // `ctx.api`, a marshalling failure, any other host-side fault thrown
@@ -654,7 +675,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // (`throwCapabilityDenial`) and takes the relay below like a body's
           // own coded throw.
           if (info?.sandboxFault) {
-            throw new SandboxError(withoutSandboxErrorPrefix(String(errStr)));
+            throw located(new SandboxError(withoutSandboxErrorPrefix(String(errStr))), stack);
           }
           // [#23702] The body let an ENGINE refusal leave unchanged — the very
           // error a host call rejected with, nothing that crosses the VM
@@ -664,7 +685,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // spelling; a body that threw its own error carrying the code is
           // never matched here and keeps the relay below.
           const engineRefusal = relayedEngineRefusal(vm, bodyPromise);
-          if (engineRefusal !== undefined) throw engineRefusal;
+          if (engineRefusal !== undefined) throw located(engineRefusal, stack);
           // [#17265] The `.message` wrapper keeps the WHOLE flattened chain for
           // the log — `action 'x' threw: SandboxError: hook 'g' threw: <msg>`
           // names every frame that refused. The client-facing sentence drops the
@@ -694,7 +715,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // code (`reason`, `params`), for a hook's refusal catalogue.
           const address = readRefusalAddress(vm);
           if (address !== undefined) refusalAddresses.set(thrown, address);
-          throw thrown;
+          throw located(thrown, stack);
         }
 
         const resH = vm.getProp(vm.global, '__result');
@@ -3070,6 +3091,7 @@ export interface SandboxErrorMarks {
   hostRelayed?: true;
   runnerOwnFault?: true;
   refusalAddress?: SandboxRefusalAddress;
+  position?: BodyErrorPosition;
 }
 
 export function readSandboxErrorMarks(err: unknown): SandboxErrorMarks {
@@ -3078,6 +3100,7 @@ export function readSandboxErrorMarks(err: unknown): SandboxErrorMarks {
     hostRelayed: isHostRelayedSandboxError(err) || undefined,
     runnerOwnFault: isRunnerOwnFault(err) || undefined,
     refusalAddress: sandboxRefusalAddressOf(err),
+    position: bodyErrorPositionOf(err),
   };
 }
 
@@ -3086,6 +3109,7 @@ export function restoreSandboxErrorMarks(err: object, marks: SandboxErrorMarks):
   if (marks.hostRelayed) hostRelayedErrors.add(err);
   if (marks.runnerOwnFault) runnerOwnFaults.add(err);
   if (marks.refusalAddress) refusalAddresses.set(err, marks.refusalAddress);
+  rememberBodyErrorPosition(err, marks.position);
 }
 
 /** [#33214] Read the `reason` / `params` the wrapper's reject handler wrote onto `__errorInfo`. */
@@ -3123,6 +3147,16 @@ function readErrorFromHost(vm: QuickJSContext): boolean {
     return raw === true;
   } catch {
     return false;
+  }
+}
+
+/** The engine's stack of the body's rejection, as the wrapper's reject handler left it. */
+function readErrorStack(vm: QuickJSContext): unknown {
+  const h = vm.getProp(vm.global, '__errorStack');
+  try {
+    return vm.typeof(h) === 'string' ? vm.getString(h) : undefined;
+  } finally {
+    h.dispose();
   }
 }
 
