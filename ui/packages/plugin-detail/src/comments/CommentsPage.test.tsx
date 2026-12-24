@@ -29,7 +29,8 @@
 import * as React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, within, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { DiscussionContextProvider, type DiscussionContextValue } from '@object-ui/react';
 import type { FeedItem } from '@object-ui/types';
 import { CommentsPage, type CommentsPageProps } from './CommentsPage';
@@ -420,5 +421,36 @@ describe('CommentsPage — opened at a comment (objectstack#36410)', () => {
     renderPage({ threadId: 'c1' });
     expect(document.querySelector('[data-comment-target]')).toBeNull();
     expect((document.querySelector('[data-comments-thread]') as HTMLElement).scrollTop).toBe(0);
+  });
+});
+
+/**
+ * The keyboard in an open drawer (objectstack#44179): it takes the focus
+ * itself, no field does; Tab and Shift+Tab stay inside; Escape gives the focus
+ * back to the button.
+ */
+async function holdsTheKeyboard(user: ReturnType<typeof userEvent.setup>, drawer: HTMLElement, button: HTMLElement) {
+  await waitFor(() => expect(drawer).toHaveFocus());
+  for (const shift of [true, false, false, false, true]) {
+    await user.tab({ shift });
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+  }
+  await user.keyboard('{Escape}');
+  expect(drawer).toHaveAttribute('data-state', 'closed');
+  // No animation runs here: the end of the slide out is what unmounts it.
+  const slideOut = Object.assign(new Event('animationend'), { animationName: getComputedStyle(drawer).animationName });
+  act(() => { drawer.dispatchEvent(slideOut); });
+  await waitFor(() => expect(button).toHaveFocus());
+}
+
+describe('CommentsPage — the comment actions hold the keyboard (objectstack#44179)', () => {
+  it('they take the focus, Tab stays inside, and Escape gives the focus back to the comment', async () => {
+    renderPage();
+    const comment = commentEl('c1');
+    act(() => comment.focus());
+    // What the keyboard's menu key fires.
+    fireEvent.contextMenu(comment);
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    await holdsTheKeyboard(userEvent.setup(), sheet()!, comment);
   });
 });
