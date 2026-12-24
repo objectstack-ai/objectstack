@@ -411,7 +411,7 @@ export function useObjectGridGrouping({
   const labelAggregation = React.useMemo((): AggregationLabeller => {
     const columnTypes = new Map(JSON.parse(aggregatedColumnTypeKey) as Array<[string, NonNullable<ListColumn['type']>]>);
     return ({ field, type, value, display }, keyValues, rows) => groupFigureLabel({
-      type: serverSummaryOf(type) ?? type as GroupFigure['type'],
+      type: serverSummaryOf(type) ?? type,
       value,
       display,
       field,

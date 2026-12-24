@@ -702,7 +702,8 @@ function summaryHintsOf(col: Pick<ListColumn, 'type'> | undefined, meta: Summary
 
 /** One figure of a group's header, as {@link groupFigureLabel} reads it. */
 export interface GroupFigure {
-  type: ColumnSummaryType;
+  /** The calculation; a name with no word of its own is written as it is. */
+  type: string;
   /** `null`: the group holds no value the calculation could read. */
   value: number | null;
   /** The extreme as the cell draws it, for a `min` / `max` over a date. */
@@ -760,7 +761,7 @@ export function groupFigureLabel(figure: GroupFigure, { t, tenantCurrency, displ
 }
 
 /** A calculation's word and figure, joined as the footer joins them, for a figure with no column in hand. */
-export function plainFigureLabel(type: ColumnSummaryType, text: string, t: SummaryTranslate): string {
+export function plainFigureLabel(type: string, text: string, t: SummaryTranslate): string {
   return summaryLabelParts(type, text, t, false).label;
 }
 
