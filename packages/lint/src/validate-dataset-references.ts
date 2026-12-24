@@ -127,6 +127,8 @@ import {
   resolveFieldPath,
   type ObjectGraph,
 } from './object-graph.js';
+import { resolvesToVirtualField, virtualFilterKeyAccount } from './validate-list-view-field-refs.js';
+import { dimensionNamesakePath } from './validate-widget-bindings.js';
 
 /** An `include[]` entry that does not name a joinable relationship path. */
 export const DATASET_INCLUDE_UNKNOWN = 'dataset-include-unknown';
@@ -136,6 +138,8 @@ export const DATASET_FIELD_UNKNOWN = 'dataset-field-unknown';
 export const DATASET_FIELD_NOT_INCLUDED = 'dataset-field-not-included';
 /** A filter KEY — on the dataset or a measure — that resolves to no column. */
 export const DATASET_FILTER_FIELD_UNKNOWN = 'dataset-filter-field-unknown';
+/** [#44429] A filter KEY that resolves to a field computed on read (`formula`), which has no column. */
+export const DATASET_FILTER_FIELD_VIRTUAL = 'dataset-filter-field-virtual';
 
 export type DatasetRefSeverity = 'error' | 'warning';
 
@@ -183,6 +187,10 @@ export function validateDatasetReferences(stack: AnyRec): DatasetRefFinding[] {
   if (datasets.length === 0) return findings;
 
   const graph: ObjectGraph = indexServedObjectGraph(stack);
+  // [#44429] The same graph for the one question here about a field's TYPE.
+  // Which of two tied definitions is served is registration order, so a tied
+  // field is left out and not judged.
+  const typeGraph: ObjectGraph = indexServedObjectGraph(stack, { tied: 'drop' });
 
   datasets.forEach((ds, di) => {
     const dsName = strName(ds.name) ?? `#${di}`;
@@ -368,6 +376,25 @@ export function validateDatasetReferences(stack: AnyRec): DatasetRefFinding[] {
     const checkFilter = (filter: unknown, positionWhere: string, path: string): void => {
       if (filter === undefined || filter === null) return;
       walkFilterFieldKeys(filter, path, ({ field, path: at }) => {
+        // [#44429] The key names a real field, but one no query can filter by.
+        // Before the `include` clause in `checkFieldPath`: declaring the prefix
+        // would not make the field filterable.
+        const verdict = resolveFieldPath(typeGraph, object, field);
+        if (resolvesToVirtualField(verdict)) {
+          findings.push({
+            severity: 'error',
+            rule: DATASET_FILTER_FIELD_VIRTUAL,
+            where: positionWhere,
+            path: at,
+            ...virtualFilterKeyAccount(
+              verdict,
+              field,
+              'every query this filter is in (400 INVALID_FIELD)',
+              dimensionNamesakePath(typeGraph, ds, field),
+            ),
+          });
+          return;
+        }
         checkFieldPath(
           field,
           positionWhere,

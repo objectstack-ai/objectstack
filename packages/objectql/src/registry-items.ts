@@ -38,9 +38,11 @@ import { InstalledPackageSchema, ManifestSchema } from '@objectstack/spec/kernel
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
 import { AppSchema } from '@objectstack/spec/ui';
 import { declaredSecurityCatalogNames } from './security-catalog-namespace.js';
+import { GLOBAL_ACTION_OBJECT_KEY } from './action-governance.js';
 import { declaredBareNames, isBareNameRegistryType } from './bare-name-one-holder.js';
 import {
-  collectBundle, entriesOfMember, isStoredActionRow, overlaySlotEntriesOf, packageBodySlot, packagelessActionOwnerKey,
+  collectBundle, entriesOfMember, isStoredActionRow, overlaySlotEntriesOf, packageActionSlotEntriesOf,
+  packageActionSlotKey, packageActionsOf, packageBodySlot, packagelessActionOwnerKey,
   packagelessActionSlotEntriesOf, packagelessActionSlotKey, parseOverlaySlotKey, storedRowPackageOf,
 } from './registry-top-level.js';
 import type { ObjectContributor } from './registry-top-level.js';
@@ -125,6 +127,73 @@ export class ItemsFacet {
     this.noteItem('action', aside);
     collection.set(aside, occupant);
     this.log(`[Registry] Kept package-less action ${name} on ${packagelessActionOwnerKey(occupant)} beside the one on ${ownerKey}`);
+  }
+
+  /**
+   * [ADR-0150 D4] The slot package `packageId`'s action `incoming` takes, whose
+   * primary slot is `primary` (`<packageId>:<name>`). A package may ship one
+   * name on two objects, or on an object and on none: those are two actions,
+   * and one body registration keeps every one of them. Its slots:
+   *
+   *  - the primary slot, which every by-name read answers: the action bound to
+   *    no object when the body ships one, else the one registered last, as when
+   *    the primary slot was the only one;
+   *  - each other object's own slot ({@link packageActionSlotKey}). An action
+   *    the primary slot gives up moves there.
+   *
+   * Only within one run is an action of another object kept beside: one body
+   * registration ({@link replacingPackageBody}), or the items of a stack that
+   * no package body declares (`run`, the slots that run wrote so far). A new
+   * run starts at the primary slot. The slots a new body does not write leave
+   * with the previous body; outside a body the run's first action of the name
+   * takes away what an earlier run left beside. A registration in no run
+   * replaces the slot its own object holds, else the primary slot, as it
+   * always did. So the primary slot is filled whenever another slot of the
+   * package's name is.
+   */
+  static placePackageAction(this: Pick<ItemsHost, 'invalidateAll' | 'log' | 'noteItem' | 'openPackageBody'>, collection: Map<string, any>, primary: string, packageId: string, incoming: unknown, run?: Set<string>): string {
+    const ownerKey = packagelessActionOwnerKey(incoming);
+    const own = packageActionSlotKey(primary, ownerKey);
+    const body = this.openPackageBody?.packageId === packageId ? this.openPackageBody.written : undefined;
+    const written = body ?? run;
+    if (written === undefined) return collection.has(own) ? own : primary;
+    const occupant = collection.get(primary);
+    if (occupant === undefined || !written.has(packageBodySlot('action', primary))) {
+      const left = body === undefined ? packageActionSlotEntriesOf(collection, primary) : [];
+      for (const { key } of left) {
+        this.noteItem('action', key);
+        collection.delete(key);
+      }
+      if (left.length > 0) this.invalidateAll();
+      return primary;
+    }
+    const heldKey = packagelessActionOwnerKey(occupant);
+    if (heldKey === ownerKey) return primary;
+    if (heldKey === GLOBAL_ACTION_OBJECT_KEY) return own;
+    const aside = packageActionSlotKey(primary, heldKey);
+    this.noteItem('action', aside);
+    collection.set(aside, occupant);
+    written.add(packageBodySlot('action', aside));
+    if (collection.has(own)) {
+      this.noteItem('action', own);
+      collection.delete(own);
+    }
+    this.log(`[Registry] Kept action ${primary} on ${heldKey} beside the one on ${ownerKey}`);
+    return primary;
+  }
+
+  /**
+   * [ADR-0150 D4] `SchemaRegistry#getPackageOwnActions`: every action package
+   * `packageId` itself registered under `name`, one per object it binds. A
+   * package may ship one name on two objects, or on an object and on none;
+   * `getPackageScopedItem` and `getArtifactItem` see no object and answer one
+   * of them, so a reader of one object's action asks this. That one is first.
+   * A stored row over a package's action is not among them. Empty when the
+   * package holds none.
+   */
+  static getPackageOwnActions<T>(this: Pick<ItemsHost, 'metadata'>, name: string, packageId: string): T[] {
+    const collection = this.metadata.get('action');
+    return collection === undefined ? [] : packageActionsOf(collection, name, packageId) as T[];
   }
 
   /**

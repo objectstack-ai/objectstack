@@ -861,6 +861,23 @@ and nothing behind it is read.
   picked files ride the same handoff, and the drawer's composer sends them with
   the thread's first message, the question or a chip's.
 
+### Workbench people directory
+
+`workbench:people` (`src/console/workbench/WorkbenchPeoplePage.tsx`) is the page
+the workbench's People menu entry mounts: a search field and a department filter
+over a table of colleagues, and a card beside it for the person picked.
+
+- **Server-side.** Search, sort and paging are the server's; the page holds only
+  the rows it has shown. `peopleDirectory.ts` (React-free and unit-tested) builds
+  every read and is the one place that says who is listed and which `sys_user`
+  fields are asked for.
+- **Who is listed.** Not a disabled account, an AI service account or an external
+  member (`sys_member.role`). The page reads the memberships it needs before it
+  lists anyone, and says it could not load when that read is refused.
+- **Address.** `?q=`, `?unit=` and `?person=` hold the search, the department and
+  the open card. *Assign a task* opens the record form over the page with
+  `?form=new&formObject=sys_task&formLink=assignee_id:<id>` (`urlParams.ts`).
+
 ### App → Studio reverse bridge
 
 Inside a running app, workspace admins get an "Edit app" button in the top bar

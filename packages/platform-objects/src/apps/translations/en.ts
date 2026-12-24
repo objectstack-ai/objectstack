@@ -35,6 +35,7 @@ export const en: TranslationData = {
         nav_workbench_tasks: { label: 'Tasks' },
         nav_workbench_notes: { label: 'Notes' },
         nav_workbench_approvals: { label: 'Approvals' },
+        nav_workbench_people: { label: 'People' },
       },
     },
     account: {
