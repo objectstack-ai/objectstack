@@ -22,7 +22,7 @@ function recordingDriver() {
         async findOne() { return [...store.values()][0] ?? null; },
         async create(_o: string, data: Record<string, unknown>) { creates.push({ ...data }); const id = (data.id as string) ?? `rec_${++n}`; const row = { ...data, id }; store.set(id, row); return { ...row }; },
         async update(_o: string, id: string, data: Record<string, unknown>) { updates.push({ ...data }); const row = { ...(store.get(id) ?? { id }), ...data, id }; store.set(id, row); return { ...row }; },
-        async updateMany(_o: string, data: Record<string, unknown>) { updates.push({ ...data }); for (const [id, row] of store) store.set(id, { ...row, ...data }); return store.size; },
+        async updateMany(_o: string, _ast: unknown, data: Record<string, unknown>) { updates.push({ ...data }); for (const [id, row] of store) store.set(id, { ...row, ...data }); return store.size; },
         async delete() { return true; }, async deleteMany() { return 0; }, async count() { return store.size; },
         async bulkCreate(o: string, rows: Record<string, unknown>[]) { return Promise.all(rows.map((r) => driver.create(o, r))); },
         async bulkUpdate() { return []; }, async bulkDelete() {},
@@ -127,7 +127,8 @@ describe('the engine reads a written row by its own columns', () => {
         recordOwner(ql, seen);
         await ql.update('wpk_doc', shadowed('b'), { where: { id: 'r1' }, context: { isSystem: true } });
         expect(seen).toEqual([undefined]);
-        expect((updates.at(-1) as any).owner_id ?? null).toBeNull();
+        expect((updates.at(-1) as any).code, 'the driver records the written patch').toBe('b');
+        expect((updates.at(-1) as any).owner_id ?? null, 'and no column the write did not carry').toBeNull();
     });
 
     it('update with multi: the middleware and the row the driver writes read one image', async () => {
@@ -137,7 +138,8 @@ describe('the engine reads a written row by its own columns', () => {
         recordOwner(ql, seen);
         await ql.update('wpk_doc', shadowed('b'), { multi: true, where: {}, context: { isSystem: true } });
         expect(seen).toEqual([undefined]);
-        expect((updates.at(-1) as any).owner_id ?? null).toBeNull();
+        expect((updates.at(-1) as any).code, 'the driver records the written patch').toBe('b');
+        expect((updates.at(-1) as any).owner_id ?? null, 'and no column the write did not carry').toBeNull();
     });
 
     it('batch insert: every row the middleware and the driver read is one image', async () => {
