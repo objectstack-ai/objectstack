@@ -797,7 +797,7 @@ function CurrentBatch({
   );
 }
 
-const TH = 'px-4 py-2 sm:px-5 text-left text-xs font-medium text-muted-foreground';
+const TH = 'px-4 py-2 sm:px-5 text-start text-xs font-medium text-muted-foreground';
 const TD = 'px-4 py-2.5 align-top sm:px-5';
 
 function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSummary[]; locale?: string }) {
