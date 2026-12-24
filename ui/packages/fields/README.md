@@ -138,7 +138,7 @@ one quantity identically. The pieces:
   pure and lives in `@object-ui/core`.
 
 A cell or widget only sees a `record`-mode quantity's code when its host hands it the row
-(`dependentValues`). The grid, list, detail and form hosts do.
+(`dependentValues`). The grid, list, board, tree, hover card, detail and form hosts do.
 
 A host draws a unit code field by its unit's name too, whether the field declares `unitMode: 'code'` or a
 quantity of the same object points at it: `withObjectUnitCode(field, name, objectFields)` in `@object-ui/core`
