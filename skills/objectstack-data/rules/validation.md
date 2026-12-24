@@ -5,8 +5,6 @@
 - [Format](#format-validation) · [Cross-Field](#cross-field-validation) · [JSON Schema](#json-schema-validation) · [Conditional](#conditional-validation)
 - [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties) · [Closing a Record](#closing-a-record)
 
-`check:skill-examples` skips the bare rule fragments: their keys are open to the type checker.
-
 ## Available Rule Types
 
 The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`:
@@ -35,10 +33,12 @@ read in a rule that runs on insert (the default): guard it
 is no guard) or run it update-only (`events: ['update']`). CEL
 operator and null-handling rules: see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
-`defaultValue` is refused at publish unless a `!= null` test guards it.
+`defaultValue` is refused at publish unless a `!= null` test guards it
+(`has(...)` is no guard), a nullable field of the referenced record too:
+`record.invoice.amount != null && record.amount > record.invoice.amount`.
 So is a read through a reference with no `required: true` / `defaultValue`
-(`record.invoice.amount`, `record.owner_id.name`), and a `!= null` test in
-the same predicate does not guard it: make the rule the `then` of a
+(`record.invoice.amount`, `record.owner_id.name`), and no test in the same
+predicate guards the reference: make the rule the `then` of a
 [`conditional`](#conditional-validation) whose `when` is
 `record.invoice != null`, or make a reference you declare `required: true`
 (an injected one such as `owner_id`: the `conditional` only).
@@ -208,8 +208,7 @@ conditionals.
   then: {
     name: 'payment_within_invoice',
     type: 'script',
-    // `invoice.amount` must be `required`: null passes publish and refuses the write
-    condition: P`record.amount != null && record.amount > record.invoice.amount`,
+    condition: P`record.amount != null && record.invoice.amount != null && record.amount > record.invoice.amount`,
     message: 'A payment cannot exceed its invoice',
   },
 }

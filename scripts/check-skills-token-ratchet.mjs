@@ -1727,6 +1727,11 @@ export const CEILINGS = new Map([
   // "Data Masking on Read" pattern; re-locked at ceil(39730 / 4).
   // 9933 -> 9931: Gotcha 1 says afterUpdate's `ctx.result` is the whole record, and its
   // example reads it in place of a second query; re-locked at ceil(39722 / 4).
+  // 9931 -> 9931: the read-event paragraph says which request members every read sets and
+  // that each other step takes its own `has(...)`. PAID IN FULL inside the file, no raise: the
+  // note on what the example gate skips, two asides that state no rule and a count of the
+  // capability tokens. 39722 -> 39724 bytes.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(39724 / 4)
   ['skills/objectstack-data/references/data-hooks.md', 9931],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
   ['skills/objectstack-data/rules/datasources.md', 908],
@@ -2371,7 +2376,13 @@ export const CEILINGS = new Map([
   // tokens, no headroom to absorb any of it, ceiling +136, the measured amount, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18984 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4746],
+  // 4746 -> 4744: § Expression Syntax says the operator null guard covers a nullable field of
+  // the referenced record and that `has(...)` is no guard, and the § Conditional Validation
+  // example tests both operands. PAID DOWN FIRST inside the file: the note on what the example
+  // gate skips and the example comment the new test replaces. 18982 -> 18973 bytes; LOWERED to
+  // the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18973 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4744],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)
@@ -3223,7 +3234,10 @@ export const CEILINGS = new Map([
   // `feeds: true` / `activities: true`, the defaults the § Object Capabilities table states.
   // 15290 -> 15345 bytes -> 3837 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15345 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3837],
+  // 3837 -> 3820: the search paragraph no longer says that `fields` / `sort` / `filters`
+  // resolve a dotted path. 15348 -> 15278 bytes; LOWERED to the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15278 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3820],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.
