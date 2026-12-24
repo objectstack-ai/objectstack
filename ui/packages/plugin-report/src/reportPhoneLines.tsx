@@ -103,7 +103,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
       )}
       <ul role="list">
         {snapshot.rows.map((cells, at) => {
-          const line = lines.at(at);
+          const line = at < lines.length ? lines[at] : undefined;
           const texts = cells.map((cell) => cell.text);
           if (line?.kind === 'header') {
             groupAt[line.level] = texts[line.level];
