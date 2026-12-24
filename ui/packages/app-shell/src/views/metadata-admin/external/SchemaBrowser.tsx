@@ -165,7 +165,11 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
         <div className="flex flex-wrap items-center gap-3">
           {batchScope.asked && (
             <div className="w-full">
-              <OrganizationScopeChoice state={batchScope} disabled={running} />
+              <OrganizationScopeChoice
+                state={batchScope}
+                tables={tables.filter((t) => selected.has(tableKey(t)))}
+                disabled={running}
+              />
             </div>
           )}
           {allowWrites && (

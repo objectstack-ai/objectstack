@@ -25,9 +25,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@object-ui/components';
-import type { ImportObjectOpts } from '@objectstack/spec/contracts';
+import type { ImportObjectOpts, RemoteTable } from '@objectstack/spec/contracts';
 import { postureHasOrgWall, useTenancyPosture } from '../../../hooks/useTenancyPosture.js';
-import { t as tr, useMetadataLocale } from '../i18n.js';
+import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
 
 /** The answer, as the import door takes it. `{ column: '' }` is an answer still missing its column. */
 export type OrganizationScope = NonNullable<ImportObjectOpts['organizationScope']>;
@@ -57,15 +57,18 @@ export interface OrganizationScopeChoiceProps {
   state: OrganizationScopeState;
   /** The remote table's columns, to pick from. Without them (several tables at once) the name is typed. */
   columns?: readonly string[];
+  /** The tables to import. Those with their own organization column are named before "Shared" is sent. */
+  tables: readonly RemoteTable[];
   disabled?: boolean;
 }
 
-export function OrganizationScopeChoice({ state, columns, disabled }: OrganizationScopeChoiceProps) {
+export function OrganizationScopeChoice({ state, columns, tables, disabled }: OrganizationScopeChoiceProps) {
   const locale = useMetadataLocale();
   const id = React.useId();
   const { asked, value, setValue } = state;
   if (!asked) return null;
   const byColumn = typeof value === 'object';
+  const withOwnColumn = value === 'shared' ? tables.filter((table) => table.organizationColumn) : [];
   const columnLabel = tr('engine.externalDatasource.scope.columnLabel', locale);
 
   return (
@@ -88,6 +91,15 @@ export function OrganizationScopeChoice({ state, columns, disabled }: Organizati
           {tr('engine.externalDatasource.scope.byColumn', locale)}
         </label>
       </RadioGroup>
+      {withOwnColumn.length > 0 && (
+        <p role="status" className="break-words text-xs text-warning-subtle-foreground">
+          {tFormat('engine.externalDatasource.scope.sharedOwnColumn', locale, {
+            tables: withOwnColumn
+              .map((table) => `${[table.schema, table.name].filter(Boolean).join('.')} (${table.organizationColumn})`)
+              .join(', '),
+          })}
+        </p>
+      )}
       {byColumn && (
         <div className="space-y-1 ps-6">
           <Label htmlFor={id} className="text-xs">

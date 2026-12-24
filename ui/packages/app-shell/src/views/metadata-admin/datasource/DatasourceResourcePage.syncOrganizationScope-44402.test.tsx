@@ -54,7 +54,7 @@ beforeEach(() => {
       });
     }
     if (url === '/api/v1/datasources/erp/remote-tables') {
-      return reply(200, { tables: [{ schema: 'dbo', name: 'customers', columnCount: 3 }, { name: 'orders', columnCount: 2 }] });
+      return reply(200, { tables: [{ schema: 'dbo', name: 'customers', columnCount: 3, organizationColumn: 'organization_id' }, { name: 'orders', columnCount: 2 }] });
     }
     const imported = url.match(/^\/api\/v1\/datasources\/erp\/external\/tables\/([^/]+)\/import$/);
     if (imported && init?.method === 'POST') {
@@ -93,6 +93,9 @@ describe('DatasourceResourcePage — Sync states whose rows the tables hold (obj
     const dialog = await openSync();
     expect(createButton(dialog).disabled).toBe(true);
     fireEvent.click(within(dialog).getByRole('radio', { name: /^Shared/ }));
+    // Only the ticked table that keeps its organizations apart itself is named, before anything is sent.
+    expect(within(dialog).getByText(/own organization column/).textContent).toContain(': dbo.customers (organization_id).');
+    expect(state.imports).toEqual([]);
     fireEvent.click(createButton(dialog));
     await waitFor(() =>
       expect(state.imports).toEqual([

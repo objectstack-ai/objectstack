@@ -42,16 +42,30 @@ function federation(columns: string[]) {
     },
   });
   const importCustomers = (opts?: unknown) => service.importObject('erp', 'customers', opts as ImportObjectOpts);
-  return { importCustomers, saved, introspected: () => introspected };
+  return { service, importCustomers, saved, introspected: () => introspected };
 }
 
 describe('an import that states an organization scope', () => {
   it("'shared' saves an object that opted out of the wall, its columns untouched", async () => {
     const { importCustomers, saved } = federation(['id', 'org_ref']);
-    const { definition } = await importCustomers({ organizationScope: 'shared' });
+    const { definition, review } = await importCustomers({ organizationScope: 'shared' });
     expect(definition).toMatchObject({ tenancy: { enabled: false }, fields: { id: {}, org_ref: {} } });
     expect(externalOrganizationScopeOf(definition)).toBe('shared');
     expect(saved).toEqual([definition]);
+    expect(review).toEqual([]);
+  });
+
+  it.each([
+    ['organization_id', {}],
+    ['OrganizationId', {}],
+    ['org_ref', { rename: { org_ref: 'organization_id' } }],
+  ])("'shared' over the table's own organization column %s says so in the review", async (column, opts) => {
+    const { importCustomers } = federation(['id', column]);
+    const { definition, review } = await importCustomers({ ...opts, organizationScope: 'shared' });
+    expect(externalOrganizationScopeOf(definition)).toBe('shared');
+    expect(review).toEqual([
+      { column, remoteType: 'varchar', note: 'this table has an organization column — saved shared by every organization, as stated' },
+    ]);
   });
 
   it('{ column } saves that column as the organization field, bound to its remote name', async () => {
@@ -120,5 +134,16 @@ describe('an organization scope the import cannot apply is refused, and nothing 
     const { importCustomers, introspected } = federation(['id']);
     await expect(importCustomers({ organizationScope: 'private' })).rejects.toThrow();
     expect(introspected()).toBe(0);
+  });
+});
+
+describe('the remote tables list names a table\'s own organization column', () => {
+  it.each([
+    [['id', 'organization_id'], { organizationColumn: 'organization_id' }],
+    [['id', 'OrganizationId'], { organizationColumn: 'OrganizationId' }],
+    [['id', 'org_ref'], {}],
+  ])('%j', async (columns, named) => {
+    const [table] = await federation(columns).service.listRemoteTables('erp');
+    expect(table).toEqual({ name: 'customers', columnCount: 2, ...named });
   });
 });

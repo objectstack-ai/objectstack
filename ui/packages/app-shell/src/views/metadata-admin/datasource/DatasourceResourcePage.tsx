@@ -1196,7 +1196,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
             </div>
           )}
           {!syncResult && syncError == null && selected.size > 0 && (
-            <OrganizationScopeChoice state={syncScope} disabled={syncing} />
+            <OrganizationScopeChoice state={syncScope} tables={[...selected]} disabled={syncing} />
           )}
           <div className="mt-2 flex items-center justify-end gap-2">
             {syncResult ? (

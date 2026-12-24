@@ -236,7 +236,7 @@ export function ImportObjectDialog({
               </div>
             )}
 
-            <OrganizationScopeChoice state={scope} columns={remoteColumnsOf(draft)} disabled={phase === 'importing'} />
+            <OrganizationScopeChoice state={scope} columns={remoteColumnsOf(draft)} tables={table ? [table] : []} disabled={phase === 'importing'} />
 
             {allowWrites && (
               <label className="flex items-center gap-2 text-xs">

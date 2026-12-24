@@ -73,7 +73,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
-function mockService(opts: { refuse?: string } = {}): Service {
+function mockService(opts: { refuse?: string; organizationColumns?: Record<string, string> } = {}): Service {
   const service: Service = { saved: [], drafts: [] };
   const imported = () => new Set(service.saved.map((s) => s.name));
   vi.stubGlobal(
@@ -82,7 +82,8 @@ function mockService(opts: { refuse?: string } = {}): Service {
       const url = typeof input === 'string' ? input : String(input);
       const method = init?.method ?? 'GET';
       if (method === 'GET' && url.endsWith('/api/v1/datasources/erp/external/tables')) {
-        return jsonResponse({ success: true, data: { tables: ENTITY_SETS } });
+        const tables = ENTITY_SETS.map((t) => ({ ...t, organizationColumn: opts.organizationColumns?.[t.name] }));
+        return jsonResponse({ success: true, data: { tables } });
       }
       const door = /\/api\/v1\/datasources\/erp\/external\/tables\/([^/]+)\/(draft|import)$/.exec(url);
       if (method === 'POST' && door) {
@@ -343,6 +344,17 @@ describe('whose rows the tables hold, where organizations are kept apart (object
 
     fireEvent.click(checkbox('Select Order_Details'));
     expect(button('Import selected (1)').disabled).toBe(true);
+  });
+
+  it('"Shared" names the ticked tables that have their own organization column before anything is sent', async () => {
+    tenancy.posture = 'isolated';
+    const service = mockService({ organizationColumns: { Products: 'OrganizationId', Order_Details: 'OrganizationId' } });
+    mount(false);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Products' }));
+    fireEvent.click(checkbox('Select Categories'));
+    fireEvent.click(screen.getByRole('radio', { name: /^Shared/ }));
+    expect(screen.getByText(/own organization column/).textContent).toContain(': Products (OrganizationId).');
+    expect(service.saved).toEqual([]);
   });
 
   it('the import dialog offers the draft\'s remote columns and sends the one picked', async () => {

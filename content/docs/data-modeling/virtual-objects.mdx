@@ -469,8 +469,10 @@ the import dialog, on "Import selected" and in "Sync objects", wherever the post
 Over the API (`POST /api/v1/datasources/<name>/external/tables/<table>/import`) and with the
 `import_object` tool it is `organizationScope`:
 
-- `"shared"` saves the object with `tenancy: { enabled: false }`.
-- `{ "column": "org_ref" }` imports that remote column as the object's `organization_id`. A
+- `"shared"` saves the object with `tenancy: { enabled: false }`. When the table has its own
+  organization column, the import's `review` names it, and Studio names the table before you import.
+- `{ "column": "org_ref" }` imports that remote column as the object's `organization_id`,
+  through `external.columnMap`, which the built-in SQL drivers and the OData driver apply. A
   column the import does not have is refused with `400 EXTERNAL_IMPORT_ERROR`.
 
 A remote whose organization column has another name is mapped onto the wall's column with

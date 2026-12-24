@@ -2361,6 +2361,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.externalDatasource.scope.title': '这些数据属于谁？',
   'engine.externalDatasource.scope.intro': '本系统把各组织的数据分开。请说明哪些组织能看到这些数据，选好后才能导入。',
   'engine.externalDatasource.scope.shared': '共享：所有组织都能看到全部数据',
+  'engine.externalDatasource.scope.sharedOwnColumn':
+    '这些表自带组织列：{tables}。选“共享”后，所有组织都能看到它们的全部数据。',
   'engine.externalDatasource.scope.byColumn': '分开：每一行只属于一个组织',
   'engine.externalDatasource.scope.columnLabel': '存放组织 ID 的列',
   'engine.externalDatasource.scope.columnEveryTable': '所选的每张表都必须有这一列。',

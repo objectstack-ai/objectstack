@@ -10,6 +10,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+import type { RemoteTable } from '@objectstack/spec/contracts';
 
 const state = vi.hoisted(() => ({ posture: undefined as string | undefined }));
 vi.mock('../../../hooks/useTenancyPosture.js', async (importOriginal) => ({
@@ -19,23 +20,23 @@ vi.mock('../../../hooks/useTenancyPosture.js', async (importOriginal) => ({
 
 import { OrganizationScopeChoice, useOrganizationScope } from './OrganizationScopeChoice';
 
-function Host({ columns }: { columns?: string[] }) {
+function Host({ columns, tables = [] }: { columns?: string[]; tables?: RemoteTable[] }) {
   const scope = useOrganizationScope();
   return (
     <>
-      <OrganizationScopeChoice state={scope} columns={columns} />
-      <output>{JSON.stringify({ ready: scope.ready, sends: scope.organizationScope ?? null })}</output>
+      <OrganizationScopeChoice state={scope} columns={columns} tables={tables} />
+      <output data-testid="answer">{JSON.stringify({ ready: scope.ready, sends: scope.organizationScope ?? null })}</output>
     </>
   );
 }
 
-const mount = (columns?: string[]) =>
+const mount = (columns?: string[], tables?: RemoteTable[]) =>
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
-      <Host columns={columns} />
+      <Host columns={columns} tables={tables} />
     </I18nProvider>,
   );
-const answer = () => JSON.parse(screen.getByRole('status').textContent!);
+const answer = () => JSON.parse(screen.getByTestId('answer').textContent!);
 const pick = (label: RegExp) => fireEvent.click(screen.getByRole('radio', { name: label }));
 
 beforeEach(() => {
@@ -62,6 +63,19 @@ describe('OrganizationScopeChoice', () => {
     mount();
     pick(/^Shared/);
     expect(answer()).toEqual({ ready: true, sends: 'shared' });
+  });
+
+  it('names the tables that have their own organization column once "Shared" is picked, and still sends it', () => {
+    mount(undefined, [
+      { schema: 'dbo', name: 'customers', columnCount: 3, organizationColumn: 'organization_id' },
+      { name: 'countries', columnCount: 2 },
+    ]);
+    expect(screen.queryByText(/own organization column/)).toBeNull();
+    pick(/^Shared/);
+    expect(screen.getByText(/own organization column/).textContent).toContain(': dbo.customers (organization_id).');
+    expect(answer()).toEqual({ ready: true, sends: 'shared' });
+    pick(/^Separate/);
+    expect(screen.queryByText(/own organization column/)).toBeNull();
   });
 
   it('waits for the column, and sends the typed name without the spaces around it', () => {

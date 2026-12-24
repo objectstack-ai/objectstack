@@ -29,6 +29,12 @@ export interface RemoteTable {
   columnCount: number;
   /** Approximate row count, when the driver can supply it cheaply. */
   rowCountEstimate?: number;
+  /**
+   * The remote column an import saves as the object's `organization_id` field
+   * by its own name, when the table has one. Imported with no
+   * {@link ImportObjectOpts.organizationScope}, such a table is walled by it.
+   */
+  organizationColumn?: string;
 }
 
 /**
@@ -85,10 +91,16 @@ export interface ImportObjectOpts extends GenerateDraftOpts {
    * posture needs one on every external object:
    *
    *  - `'shared'`: every organization reads the same rows. The object is saved
-   *    with `tenancy: { enabled: false }`.
+   *    with `tenancy: { enabled: false }`, and the review names the table's own
+   *    organization column when it has one.
    *  - `{ column }`: the remote column that holds each row's organization id.
    *    It is imported as the object's `organization_id` field, so a member
-   *    reads only the rows of their own organization.
+   *    reads only the rows of the organization they act in or, under `group`,
+   *    of the organizations they belong to.
+   *
+   * Refused, and nothing is saved: a value that is neither form, a column that
+   * is not among the imported ones, and a `rename` that gives the column
+   * another field name.
    *
    * Omitted, the object states only what its columns state: a remote
    * `organization_id` column is imported as that field.
