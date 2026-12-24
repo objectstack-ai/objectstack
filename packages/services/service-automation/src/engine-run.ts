@@ -536,6 +536,8 @@ export class RunModule {
             // and leaves a history row whatever it ends in. Neither skip above
             // records one, so neither names a run here ({@link DispatchModule.runStartedFor}).
             this.noteRunStarted(context, runId);
+            // Until the `finally` below: its first pause is stored by then, or it has ended.
+            this.collaborators.firstRuns.add(runId);
 
             // Validate node input schemas before execution. [#9889] The same
             // call sits in `executeWithoutRetry` — every retry attempt must be
@@ -999,6 +1001,7 @@ export class RunModule {
                 ...readCarriedRefusal(err),
             };
         } finally {
+            this.collaborators.firstRuns.delete(runId);
             // Release the re-entrancy guard for this (flow, record). Runs before
             // the returned promise settles, so an error-retry re-run (whose inner
             // execute happens after its own await) is not falsely blocked.
@@ -1637,12 +1640,19 @@ export class RunModule {
         dispatched?: { errorMessage: string | undefined },
     ): Promise<AutomationResult> {
         // The body lives in ./dag-traversal.ts (#25222).
+        // Each attempt is a run of its own, marked as `executeKey` marks attempt 1.
+        const { firstRuns } = this.collaborators;
+        let started: string | undefined;
         const host: ThisParameterType<typeof executeWithoutRetry> = {
             flows: this.flows,
             isFlowEnabled: this.isFlowEnabled,
             describeDisabledFlow: this.describeDisabledFlow,
             nextRunId: (...a) => this.nextRunId(...a),
-            noteRunStarted: this.noteRunStarted,
+            noteRunStarted: (startedFor, runId) => {
+                this.noteRunStarted(startedFor, runId);
+                started = runId;
+                firstRuns.add(runId);
+            },
             seedRunVariables: this.seedRunVariables,
             resolveRunContext: this.resolveRunContext,
             evaluateCondition: this.evaluateCondition,
@@ -1657,6 +1667,8 @@ export class RunModule {
             renderFlowTerminalMessage: this.renderFlowTerminalMessage,
             flowSlotPackage: this.flowSlotPackage,
         };
-        return executeWithoutRetry.call(host, flowName, context, dispatched);
+        return executeWithoutRetry.call(host, flowName, context, dispatched).finally(() => {
+            if (started !== undefined) firstRuns.delete(started);
+        });
     }
 }
