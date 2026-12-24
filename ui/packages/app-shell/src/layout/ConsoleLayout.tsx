@@ -12,6 +12,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AppShell } from '@object-ui/layout';
 import { cn } from '@object-ui/components';
+import { resolveAffordance } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 
@@ -166,12 +167,17 @@ const UnheldPositionsNotice = React.lazy(() =>
  * objectstack#44221 — the notice that the open app ships positions nobody
  * holds, for a caller whose grants admit writing an assignment row. An app
  * still in preview, or not published yet, has its own bar and no members.
+ *
+ * The row is the one the position's Members tab reads for its Add. It is asked
+ * without the object's schema, which only the whole object registry carries:
+ * a page of the app must not load that for one line.
  */
 function UnheldPositionsLine({ app, appLabel }: { app: any; appLabel: string }) {
   const preview = usePreviewDrafts();
-  const { can } = usePermissions();
+  const perms = usePermissions();
   const packageId = studioPackageId(app);
-  if (!packageId || preview || app?._unpublished === true || !can('sys_user_position', 'create')) return null;
+  if (!packageId || preview || app?._unpublished === true) return null;
+  if (!resolveAffordance('relatedNew', { objectName: 'sys_user_position', perms }).allowed) return null;
   return (
     <React.Suspense fallback={null}>
       <UnheldPositionsNotice packageId={packageId} appLabel={appLabel} />
