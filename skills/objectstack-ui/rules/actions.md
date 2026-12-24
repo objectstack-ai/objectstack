@@ -195,9 +195,8 @@ it throws unless `product.currency === ctx.record.currency`.
 
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
 the form and the grid, and a stored `expression` reads only its own row, so an
-insert without `unit_price` stores no `amount`. Read
-the price from the source the build declares, or take it as a `required` param
-where the persona sets it:
+insert without `unit_price` stores no `amount`. Read the price from the source
+the build declares, or take it as a `required` param where the persona sets it:
 
 <!-- os:check -->
 ```typescript
