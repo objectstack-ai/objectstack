@@ -97,6 +97,10 @@ import '../ChatDockConversation';
 // preview bar's capability lint): pay that load during collection, not inside
 // a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+// The other packages the shell loads lazily, paid at collection for the same reason.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const CRM = { name: 'crm_app', label: 'Customer Desk', _packageId: 'app.crm' };
 const OBJECTS = [{ name: 'account', label: 'Account' }];
