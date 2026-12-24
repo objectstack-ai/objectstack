@@ -1860,7 +1860,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.createForm.page.name.label': '名称',
   'engine.createForm.page.name.help': '页面的唯一标识，使用小写字母、数字和下划线（snake_case）。',
   'engine.createForm.page.type.label': '类型',
-  'engine.createForm.page.type.help': '列表 / 界面页是一个数据视图（类似 Airtable：列、筛选、可视化）；记录页展示对象的一条记录。',
+  'engine.createForm.page.type.help': '列表 / 界面页是一个数据视图（列、筛选、可视化）；记录页展示对象的一条记录。',
   'engine.createForm.page.object.label': '对象',
   'engine.createForm.page.object.help': '页面读取数据的对象：列表页的数据来源，或记录页所属的对象。',
   'engine.createForm.page.kind.label': '模式',
