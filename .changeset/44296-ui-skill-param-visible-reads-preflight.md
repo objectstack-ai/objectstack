@@ -15,3 +15,5 @@ The `preflight` line of the objectstack-ui skill's actions page (`rules/actions.
 - An optional seeded param with no value is not drawn.
 
 The line is rewritten at the page's size, which does not grow. Nothing in the runtime, the console or `@objectstack/spec` changes.
+
+On the same page, the invoice-line example no longer narrows its product picker by currency while its body left the currency unchecked: the `lookupFilters` paragraph now shows that filter beside the check the body makes for it, and the example's body refuses a product it did not find instead of failing on it.

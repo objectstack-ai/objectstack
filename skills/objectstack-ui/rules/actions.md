@@ -176,7 +176,7 @@ auth (the tab carries no in-app session):
 ## Action Parameter Patterns
 
 Prefer field-backed params: label (i18n), type, validation, options,
-placeholder and widget come from the object metadata
+placeholder and widget come from the field
 (`widget` only while the param keeps or restates the field's `type`; one
 that overrides it names its own);
 `objectOverride` borrows a field of another object, and `defaultFromRow: true`
@@ -185,17 +185,19 @@ pre-fills from the list row it runs on (`record` / `record_row`).
 A reference param (`lookup`, `master_detail`, `user`, `tree`, or one borrowing
 such a field; others are refused it) takes `lookupFilters`, a field's
 entries (objectstack-data → Field Types → Lookup), beside the borrowed field's
-own: they narrow this action's picker, never widen it. `{ $record: 'path' }`
-there reads the row the dialog opened on (record header or list row): a
+own: they only narrow this action's picker. `{ $record: 'path' }`
+reads the row the dialog opened on (record header or list row): a
 field of the action's object or an `attachedOnRead` `block.leaf` (a list under
 `notIn`). A multi-row or no-record dispatch, or an empty value, leaves the
-entry out. The body still applies the filter's rule.
+entry out. The body still applies the filter's rule: beside
+`lookupFilters: [{ field: 'currency', operator: 'eq', value: { $record: 'currency' } }]`
+it throws unless `product.currency === ctx.record.currency`.
 
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
-the form and the grid, and a stored `expression` reads only its own row, so a
-body inserting `invoice`, `product` and `quantity` alone stores no `amount`. Read
+the form and the grid, and a stored `expression` reads only its own row, so an
+insert without `unit_price` stores no `amount`. Read
 the price from the source the build declares, or take it as a `required` param
-where the persona sets prices:
+where the persona sets it:
 
 <!-- os:check -->
 ```typescript
@@ -205,8 +207,7 @@ export const AddInvoiceLineAction = defineAction({
   name: 'crm_add_invoice_line', label: 'Add Line', objectName: 'invoice', locations: ['record'],
   type: 'script',
   params: [
-    { field: 'product', objectOverride: 'invoice_line', required: true,
-      lookupFilters: [{ field: 'currency', operator: 'eq', value: { $record: 'currency' } }] },
+    { field: 'product', objectOverride: 'invoice_line', required: true },
     { field: 'quantity', objectOverride: 'invoice_line', required: true },
   ],
   refusals: { PRODUCT_NOT_FOUND: { message: 'Product not found.', status: 404 } },
@@ -214,7 +215,7 @@ export const AddInvoiceLineAction = defineAction({
     language: 'js',
     source: `
     const product = await ctx.api.object('product').findOne({ where: { id: input.product } });
-    if (!product.is_active) throw { code: 'PRODUCT_NOT_FOUND' };
+    if (!product?.is_active) throw { code: 'PRODUCT_NOT_FOUND' };
     await ctx.api.object('invoice_line').insert({
       invoice: ctx.recordId, product: input.product, quantity: input.quantity,
       unit_price: product.list_price,
@@ -227,6 +228,6 @@ export const AddInvoiceLineAction = defineAction({
 ```
 
 Lines written past the action (API, an agent, an import; one with
-automations off skips hooks) get the price from a `beforeInsert` hook on the
+automations off skips hooks) are priced by a `beforeInsert` hook on the
 line (objectstack-data → Lifecycle Hooks), `runAs: 'system'` when the
 writer cannot read it.
