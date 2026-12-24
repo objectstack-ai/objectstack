@@ -208,8 +208,10 @@ describe('useAiUsage', () => {
       });
 
       it('reads every alias spelling of the table to its tag', async () => {
-        for (const [alias, tag] of Object.entries(PLATFORM_LOCALE_READ_ALIASES))
-          expect(await messagesOf({ en: 'x', [alias]: 'aliased' }), alias).toEqual({ en: 'x', [tag]: 'aliased' });
+        for (const [alias, tag] of Object.entries(PLATFORM_LOCALE_READ_ALIASES)) {
+          const english = tag === 'en' ? {} : { en: 'x' };
+          expect(await messagesOf({ ...english, [alias]: 'aliased' }), alias).toEqual({ ...english, [tag]: 'aliased' });
+        }
       });
 
       it("the platform's own tag wins over an alias of it, in either order", async () => {
