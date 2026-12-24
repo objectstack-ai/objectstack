@@ -26,6 +26,7 @@ import { AutomationEngine } from './engine.js';
 import { registerMapNode } from './builtin/map-node.js';
 import { registerSubflowNode } from './builtin/subflow-node.js';
 import { MAP_ITEM_PENDING_REFUSAL_CODE } from './run-resume.js';
+import { InMemorySuspendedRunStore } from './suspended-run-store.js';
 
 function silentLogger(): any {
   return { info() {}, warn() {}, error() {}, debug() {}, child() { return silentLogger(); } };
@@ -294,6 +295,95 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
     expect(refused.code).toBe('INVALID_SIGNAL');
     expect(mapState(paused.runId!)).toEqual({ started: 1, results: [] });
     expect(parked('batch_flow').map(r => r.runId)).toEqual([paused.runId]);
+  });
+
+  it.each([
+    ['paused', 'by its own id'],
+    ['cancelled', 'by its own id'],
+    ['paused', 'by the run that called it'],
+    ['cancelled', 'by the run that called it'],
+  ])('goes on only past an item it could read: the item is %s, the batch is resumed %s', async (state, by) => {
+    callerFlow('outer_flow', 'batch_flow', { items: [{ id: 't1' }, { id: 't2' }] });
+
+    /** Parks a batch in a store of its own, and resumes it while the reads of that store at the places in `failing` fail. */
+    const resumeWhile = async (failing: number[], item: string) => {
+      seen = undefined;
+      const store = new InMemorySuspendedRunStore();
+      const load = store.load.bind(store);
+      const reads: Array<{ runId: string; failed: boolean }> = [];
+      let answering = true;
+      store.load = async (runId) => {
+        if (answering) return load(runId);
+        const failed = failing.includes(reads.length + 1);
+        reads.push({ runId, failed });
+        if (failed) throw new Error('store down');
+        return load(runId);
+      };
+      engine.setSuspendedRunStore(store);
+      const top = (await (by === 'by its own id' ? launch() : engine.execute('outer_flow'))).runId!;
+      const batchRow = async () => (await store.list()).find((r) => r.flowName === 'batch_flow')!;
+      const first = (await batchRow()).correlation!.slice('map:'.length);
+      if (item === 'cancelled') expect(await engine.cancelRun(first, 'operator')).toBe(true);
+      const before = await store.list();
+      const resume = () => engine.resume(top, { variables: { results: ['own'] }, output: { results: ['own'] } });
+
+      answering = false;
+      const res = await resume();
+      answering = true;
+      const at = `reads ${JSON.stringify(failing)} of ${reads.length} failed, answered ${res.code ?? res.status}`;
+
+      const expectRefused = async () => {
+        expect(await store.list(), at).toEqual(before);
+        expect(seen, at).toBeUndefined();
+      };
+      const expectGoneOn = async () => {
+        // One item further, with the cancelled one in its slot and no value of the resume taken.
+        const { variables, correlation } = await batchRow();
+        expect(variables['signoffs.$mapState'], at).toEqual({ started: 2, results: [{ $status: 'cancelled', $itemRunId: first }] });
+        expect(variables.results, at).toBeUndefined();
+        expect(correlation, at).not.toBe(`map:${first}`);
+        expect(seen, at).toBeUndefined();
+      };
+      if (res.success) {
+        expect(item, at).toBe('cancelled');
+        expect(reads.filter((r) => r.runId === first).pop(), at).toEqual({ runId: first, failed: false });
+        await expectGoneOn();
+      } else {
+        await expectRefused();
+        // The store answers again: the same resume gets what it gets with no failed read.
+        const again = await resume();
+        if (item === 'cancelled') {
+          expect(again.success, at).toBe(true);
+          await expectGoneOn();
+        } else {
+          expect(again.code, at).toBe(MAP_ITEM_PENDING_REFUSAL_CODE);
+          await expectRefused();
+        }
+      }
+      const last = reads[reads.length - 1];
+      return { res, reads, at, stoppedAtItem: last?.runId === first && last.failed };
+    };
+
+    // A resume that goes on makes every read there is to make, so its count bounds the places.
+    const clean = await resumeWhile([], 'cancelled');
+    expect(clean.res.success).toBe(true);
+    const places = clean.reads.map((_, i) => i + 1);
+    const pairs = places.flatMap((one) => places.filter((other) => other > one).map((other) => [one, other]));
+
+    const refusals = ['STORE_UNAVAILABLE'];
+    if (state === 'paused') refusals.push(MAP_ITEM_PENDING_REFUSAL_CODE);
+    // The calling run's answer where it could not read the run it called.
+    if (by === 'by the run that called it') refusals.push('RESUME_IN_PROGRESS');
+    const itemUnread: unknown[] = [];
+    for (const failing of [...places.map((one) => [one]), ...pairs]) {
+      const { res, reads, at, stoppedAtItem } = await resumeWhile(failing, state);
+      expect(reads.length, at).toBeLessThanOrEqual(places.length);
+      if (res.success) continue;
+      expect(refusals, at).toContain(res.code);
+      if (stoppedAtItem) itemUnread.push(res.code);
+    }
+    // Reached, not only allowed: an item that could not be read is answered so.
+    expect(itemUnread).toContain('STORE_UNAVAILABLE');
   });
 
   it('control: a still-suspended item is still refused, naming it', async () => {
