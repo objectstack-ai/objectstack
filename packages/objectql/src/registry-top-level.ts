@@ -2135,6 +2135,43 @@ function packagelessActionSlotEntriesOf(collection: Map<string, any>, name: stri
   return out;
 }
 
+/**
+ * [ADR-0150 D4] `com.acme.sales:approve` + `deal` → the slot of that package's
+ * `approve` bound to `deal`, kept beside the one in the package's primary slot
+ * `com.acme.sales:approve` (`ItemsFacet.placePackageAction` says which action
+ * holds which). The slot opens with its package's prefix, so a removal by
+ * package takes it, and never ends `:name`, so it adds no package holder and
+ * the by-name reads answer the primary slot's action.
+ */
+function packageActionSlotKey(primaryKey: string, ownerKey: string): string {
+  return `${primaryKey}${PACKAGELESS_ACTION_SLOT_MARK}${ownerKey}`;
+}
+
+/** [ADR-0150 D4] The slots beside a package's primary action slot ({@link packageActionSlotKey}), in the store's order. */
+function packageActionSlotEntriesOf(collection: Map<string, any>, primaryKey: string): BundleEntry[] {
+  const prefix = packageActionSlotKey(primaryKey, '');
+  const out: BundleEntry[] = [];
+  for (const [key, item] of collection) if (key.startsWith(prefix)) out.push({ key, item });
+  return out;
+}
+
+/** [ADR-0150 D4] The primary slots with another slot beside them ({@link packageActionSlotKey}), in one pass over the store. */
+function pairedActionSlotsOf(collection: Map<string, any>): Set<string> {
+  const out = new Set<string>();
+  for (const key of collection.keys()) {
+    const mark = key.indexOf(PACKAGELESS_ACTION_SLOT_MARK);
+    if (mark > 0) out.add(key.slice(0, mark));
+  }
+  return out;
+}
+
+/** [ADR-0150 D4] Every action package `packageId` holds under `name`, one per object it binds: its primary slot's first. */
+function packageActionsOf(collection: Map<string, any>, name: string, packageId: string): any[] {
+  const primary = `${packageId}:${name}`;
+  const beside = packageActionSlotEntriesOf(collection, primary).map(({ item }) => item);
+  return collection.has(primary) ? [collection.get(primary), ...beside] : beside;
+}
+
 /** Is `key` a package-less action's owner-key slot ({@link packagelessActionSlotKey})? */
 function isPackagelessActionSlotKey(key: string): boolean {
   return key.startsWith(PACKAGELESS_ACTION_SLOT_MARK);
@@ -2332,8 +2369,8 @@ export {
   declaresTenantIndex, displayKeyOverridesPackagedBase, entriesOfMember, fieldNamesOf, fieldPatchYieldKey,
   indexKeysOf, isLeftOutExtension, isPackagelessActionSlotKey, isPlainRecord, isStoredActionRow, leavesExtensionsOut,
   mergeValidationsByName, optionByValue, overlaySlotEntriesOf, overlaySlotKey, ownFieldNamesOf, ownFieldsTarget,
-  packageBodySlot, packagedAddedFields, packagelessActionOwnerKey, packagelessActionSlotEntriesOf,
-  packagelessActionSlotKey, parseOverlaySlotKey, parsePackageAction, parsePackageObjectActions, pickBundleMember,
+  packageActionSlotEntriesOf, packageActionSlotKey, packageActionsOf, packageBodySlot, packagedAddedFields, packagelessActionOwnerKey, packagelessActionSlotEntriesOf,
+  packagelessActionSlotKey, pairedActionSlotsOf, parseOverlaySlotKey, parsePackageAction, parsePackageObjectActions, pickBundleMember,
   picklistReferrerOf, recordFieldOf, ruleNamesOf, sameActionDeclaration, sameHolder, sortActionsByOrder,
   stableStringify, storedRowPackageOf, storesObjectLessPackagelessRow, tenantRuleSettingsOf, toRecordManifest,
   validationRuleName, withArrivingMembers, withDeclaredFunctionEntries, withDiscriminator, withTenantRuleSettings,

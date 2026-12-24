@@ -198,7 +198,8 @@ a CEL value envelope, and text is a `{{ }}` template.**
 
 A value slot refuses every `{…}` template token — `registerFlow()` and
 `objectstack validate` name its CEL spelling. A date macro is its CEL string
-form, on the UTC calendar:
+form. `today()` is the day in the organization's time zone, where the macro
+named the UTC day:
 
 | You wrote | Write instead |
 |:---|:---|

@@ -2613,6 +2613,15 @@ const STUDIO_EN: Record<string, string> = {
   'engine.externalDatasource.import.source': 'Generated source',
   'engine.externalDatasource.import.importing': 'Importing…',
   'engine.externalDatasource.import.writable': 'Allow writes to this object (read-only otherwise)',
+  'engine.externalDatasource.scope.title': 'Whose data is this?',
+  'engine.externalDatasource.scope.intro':
+    "This deployment keeps each organization's data apart. Say who may see these rows; the import cannot go on without it.",
+  'engine.externalDatasource.scope.shared': 'Shared: every organization sees all rows',
+  'engine.externalDatasource.scope.sharedOwnColumn':
+    'These tables have their own organization column: {tables}. Shared lets every organization see all their rows.',
+  'engine.externalDatasource.scope.byColumn': 'Separate: each row belongs to one organization',
+  'engine.externalDatasource.scope.columnLabel': 'Column that holds the organization ID',
+  'engine.externalDatasource.scope.columnEveryTable': 'Every selected table must have this column.',
   'engine.studio.data.tab.more': 'More',
   'engine.studio.data.nameLabel': 'Object name',
   'engine.studio.data.idLabel': 'Identifier',

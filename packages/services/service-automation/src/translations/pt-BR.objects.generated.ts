@@ -361,5 +361,185 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Criado em"
       }
     }
+  },
+  sys_sync_run: {
+    label: "Execução de sincronização",
+    pluralLabel: "Execuções de sincronização",
+    description: "Uma entrada para cada sincronização de um mapeamento: de onde ela leu, o que gravou, como terminou e em que posição de leitura a próxima começa.",
+    fields: {
+      id: {
+        label: "ID da execução"
+      },
+      organization_id: {
+        label: "Organização",
+        help: "A organização em que a sincronização foi executada: a da tarefa que a iniciou."
+      },
+      mapping: {
+        label: "Mapeamento",
+        help: "O mapeamento cuja fonte foi sincronizada ou cujas linhas foram removidas. `(no source)` na remoção das linhas que não citam nenhum mapeamento; nenhum mapeamento pode ter esse nome."
+      },
+      operation: {
+        label: "Operação",
+        help: "“Sincronização”: as linhas foram copiadas da fonte. “Remoção”: as linhas de um mapeamento foram excluídas permanentemente. “Remoção sem aplicativo”: foram excluídas permanentemente as linhas com o nome de um mapeamento que não indicam um aplicativo, gravadas antes de a plataforma registrar o aplicativo do mapeamento. “Remoção sem mapeamento”: foram excluídas permanentemente as linhas que não citam nenhum mapeamento.",
+        options: {
+          pull: "Sincronização",
+          purge: "Remoção",
+          purge_without_package: "Remoção sem aplicativo",
+          purge_without_source: "Remoção sem mapeamento"
+        }
+      },
+      requested_by: {
+        label: "Solicitada por",
+        help: "O usuário que pediu a remoção ou iniciou a sincronização. Vazio quando a sincronização foi executada pelo agendamento."
+      },
+      mapping_package: {
+        label: "Aplicativo do mapeamento",
+        help: "O aplicativo de onde vem o mapeamento. Preenchido pela plataforma; vazio para mapeamentos criados aqui."
+      },
+      target_object: {
+        label: "Objeto de destino",
+        help: "O objeto em que as linhas foram gravadas. Vazio se a sincronização foi recusada antes da leitura do mapeamento."
+      },
+      source_kind: {
+        label: "Tipo de fonte",
+        help: "A fonte declarada pelo mapeamento: “Conector” (`connectorSource`) ou “Fonte de dados” (`datasourceSource`). Vazio se a sincronização foi recusada antes da leitura do mapeamento.",
+        options: {
+          connector: "Conector",
+          datasource: "Fonte de dados"
+        }
+      },
+      source: {
+        label: "Fonte",
+        help: "De onde vieram as linhas: o objeto externo lido em uma fonte de dados, ou a instância de conector."
+      },
+      datasource: {
+        label: "Fonte de dados",
+        help: "A fonte de dados em que está o objeto externo. Vazio se a fonte é um conector."
+      },
+      read_path: {
+        label: "Modo de leitura",
+        help: "Como uma fonte de dados foi lida. “Integrado”: intervalo por intervalo, por completo e paginado pela chave. “Com limite de linhas”: por um driver de plugin, dentro do limite de linhas da plataforma. Vazio se a fonte é um conector.",
+        options: {
+          builtin: "Integrado",
+          floored: "Com limite de linhas"
+        }
+      },
+      job_run_id: {
+        label: "Execução de tarefa",
+        help: "A execução da tarefa em segundo plano que iniciou esta sincronização, com o ID do histórico de execuções de tarefas. Vazio quando nenhuma execução de tarefa a iniciou, inclusive quando uma pessoa iniciou a tarefa à mão. Vazio também quando o serviço que executou a tarefa não guarda histórico."
+      },
+      trigger: {
+        label: "Gatilho",
+        help: "Por que a sincronização começou. “Agendamento”: pelo agendamento da tarefa. “Manual”: alguém a iniciou na hora. Vazio quando nenhuma tarefa a iniciou ou quando o serviço de tarefas não informou o gatilho.",
+        options: {
+          schedule: "Agendamento",
+          manual: "Manual"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "“Concluída”: todas as linhas lidas foram gravadas e nenhuma linha recusada antes continua pendente. “Degradada”: a sincronização terminou, mas algumas linhas foram recusadas na gravação (veja “Recusadas”) ou há linhas recusadas antes que ainda não foram gravadas (veja “Número de linhas ainda não gravadas”). “Falhou”: a sincronização foi recusada ou parou (veja “Motivo da falha”).",
+        options: {
+          running: "Executando",
+          completed: "Concluída",
+          degraded: "Degradada",
+          failed: "Falhou"
+        }
+      },
+      started_at: {
+        label: "Iniciada em"
+      },
+      ended_at: {
+        label: "Encerrada em"
+      },
+      read_count: {
+        label: "Linhas lidas",
+        help: "Linhas que a fonte entregou e que foram passadas para gravação."
+      },
+      created_count: {
+        label: "Criadas"
+      },
+      updated_count: {
+        label: "Atualizadas"
+      },
+      refused_count: {
+        label: "Recusadas",
+        help: "Linhas recusadas na gravação. Vale para cada linha e não significa que a sincronização foi recusada."
+      },
+      purged_count: {
+        label: "Removidas",
+        help: "Quantas linhas a remoção já excluiu até agora. Vazio em uma sincronização."
+      },
+      left_count: {
+        label: "Não removidas",
+        help: "Linhas que a remoção deixou porque nem elas nem uma execução registrada indicam o aplicativo do mapeamento. Para excluí-las, remova as linhas sem aplicativo. Vazio em uma sincronização."
+      },
+      marked_deleted_count: {
+        label: "Marcadas como excluídas",
+        help: "Linhas que esta sincronização marcou como excluídas na fonte (`_sync_deleted_at`): não apareceram em uma leitura de toda a fonte que foi até o fim, ou traziam o valor de `deletedField` da fonte."
+      },
+      cleared_deleted_count: {
+        label: "Marcas retiradas",
+        help: "Linhas das quais esta sincronização retirou a marca de excluída (`_sync_deleted_at`), porque as leu de novo e a fonte não dizia que estavam excluídas."
+      },
+      deletes: {
+        label: "Tratamento de exclusões",
+        help: "O que a sincronização fez com as linhas excluídas na fonte. `judged`: uma leitura de toda a fonte foi até o fim e marcou todas as linhas que não leu. `by deletedField`: uma sincronização incremental marcou pelo campo `deletedField` da fonte. `ignored`: as exclusões são ignoradas (`deletePolicy: 'ignore'`). `unjudged, …`: sem avaliação, seguido do motivo pelo qual uma sincronização completa não marcou as linhas ausentes: `null watermark` (há linhas com o campo de posição vazio), `no paging declared` (nenhuma paginação declarada) ou `rows refused` (há linhas recusadas); em registros anteriores à leitura de todas as páginas pelos conectores, também `pages not followed` (páginas seguintes não lidas). `unjudged, deletedField not seen`: `deletedField` foi declarado, mas nenhuma linha lida o trazia, então todas contam como não excluídas (se uma sincronização completa também se enquadra em um dos motivos acima, esse motivo é registrado). É normal em uma fonte que só envia a marca nas linhas excluídas. Caso contrário, a fonte pode ter retirado o campo, principalmente se “Marcas retiradas” não for 0. Vazio se a sincronização falhou e em um conector cujo objeto de destino não tem colunas de procedência, que não avalia exclusões."
+      },
+      skipped_null_watermark: {
+        label: "Ignoradas (campo de posição vazio)",
+        help: "Linhas da fonte, na organização da tarefa, cujo campo de posição está vazio. Elas não entram em nenhum intervalo de leitura. São contadas em uma fonte de dados; vazio se a fonte é um conector. Com um driver de plugin, um número acima do limite de linhas é registrado como o limite mais 1, ou seja, mais que o limite."
+      },
+      refused_rows: {
+        label: "Linhas recusadas",
+        help: "As primeiras 50 linhas que esta sincronização recusou, cada uma com sua chave na fonte, o código do motivo e o campo; o total está em “Recusadas”. A chave é o valor `upsertKey` da linha e pode ser um dado pessoal, por isso só administradores a veem. Vazio se nenhuma foi recusada."
+      },
+      open_refused_rows: {
+        label: "Linhas ainda não gravadas",
+        help: "Linhas que esta sincronização ou uma anterior recusou e que nenhuma gravou desde então, no máximo 200, cada uma com sua chave na fonte, o código do motivo, o campo e a execução e o horário da última recusa; `more: true` indica que havia mais. Ficam só na execução que tem a posição de leitura. Uma linha sai da lista quando uma sincronização a grava ou quando uma sincronização completa termina sem recusá-la. Linhas excluídas na fonte e linhas sem chave só saem do segundo modo. Se uma `connectorSource` não declara `paging`, uma sincronização completa só retira as linhas que gravou. Uma chave pode ser um dado pessoal, por isso só administradores a veem."
+      },
+      open_refused_count: {
+        label: "Número de linhas ainda não gravadas",
+        help: "Quantas linhas recusadas por esta sincronização ou uma anterior ainda não estavam gravadas quando ela terminou. 200 pode significar mais, e linhas sem chave contam uma vez por motivo. Vazio se a sincronização falhou."
+      },
+      drift: {
+        label: "Verificação dos campos da fonte",
+        help: "Indica se foi verificado que a fonte ainda tem todos os campos que o mapeamento lê. `judged`: estão todos lá. `unjudged, …`: sem avaliação, seguido do motivo: `incremental pull` (um conector leu só o que mudou, e a fonte não declara a estrutura da resposta), `no rows read` (nenhuma linha lida) ou `columns not readable` (nem a leitura nem a consulta da estrutura pelo driver permitiram saber). Quando os campos da fonte podem ser verificados, o de `deletedField` também é. Vazio se a sincronização falhou; se falta um campo, ela falha com o motivo `source_column_missing`."
+      },
+      watermark_field: {
+        label: "Campo de posição",
+        help: "O campo do qual a posição de leitura é um valor: `datasourceSource.watermark.field`, ou o campo de destino em que o `watermark` de um conector é copiado."
+      },
+      watermark_from: {
+        label: "Lido a partir de",
+        help: "Onde a leitura começou: na posição salva pela última execução que salvou uma. Se não há nenhuma, uma fonte de dados começa em `watermark.start` (sempre, com `full: true`) e um conector lê desde o início da fonte e deixa este campo vazio. Uma data e hora ISO, uma data ISO, um número ou o texto do campo de destino de um conector."
+      },
+      watermark_committed: {
+        label: "Posição de leitura salva",
+        help: "A posição de leitura que esta execução salvou: ao terminar o último intervalo lido ou, em um conector, depois da última página (ali, se o destino é uma data, nunca posterior ao início da leitura). A próxima sincronização do mesmo mapeamento nesta organização começa aqui se a fonte, o campo e o destino forem os mesmos. Vazio se nenhuma foi salva: nenhuma linha foi gravada, foi uma sincronização completa de um conector, ou o conector parou antes da última página."
+      },
+      committed_at: {
+        label: "Posição salva em",
+        help: "Quando “Posição de leitura salva” foi gravada pela última vez. A próxima sincronização usa a posição da última execução que a salvou."
+      },
+      holds_position: {
+        label: "Tem a posição de leitura",
+        help: "Sim em uma única execução por mapeamento (aplicativo e nome) e organização: a próxima sincronização começa na posição salva por ela. A limpeza de entradas antigas nunca a exclui."
+      },
+      failure_reason: {
+        label: "Motivo da falha",
+        help: "Por que uma execução com falha terminou: o motivo da recusa da sincronização (por exemplo, `sync_bounds_not_pushed`), `interrupted` se o servidor parou e ela ficou em aberto, ou `failed`."
+      },
+      failure: {
+        label: "Descrição da falha",
+        help: "O que a plataforma diz sobre uma execução com falha. Nunca o texto próprio de um driver remoto ou de um serviço externo."
+      },
+      created_at: {
+        label: "Criado em"
+      },
+      updated_at: {
+        label: "Atualizado em"
+      }
+    }
   }
 };

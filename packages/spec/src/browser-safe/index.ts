@@ -168,6 +168,7 @@ export {
 } from '../data/filter-operator-vocabulary';
 export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';
 export { asciiCaseInsensitiveContains, matchesLikePattern } from '../data/filter-text-match';
+export { IMPORT_REQUIRED_HEADER_MARK } from '../data/import-coercion';
 export {
   DEFAULT_MAX_INLINE_GRID_COLUMNS,
   deriveInlineGridColumns,
@@ -256,6 +257,7 @@ export {
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
   isOrganizationCustomizationMetadataType,
+  isOrganizationCustomizationNamedFirst,
   isOrganizationCustomizationPackage,
 } from '../kernel/organization-customization-package';
 export {

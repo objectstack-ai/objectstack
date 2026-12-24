@@ -255,6 +255,106 @@ describe('[ADR-0168 D2] the access adjustment findings door', () => {
     }, 120_000);
 });
 
+/**
+ * A field cell is judged against the object as it is served: a field the
+ * customer added to the CRM's account, and one another installed package added
+ * to it, are the account's fields as the CRM's own are. The extension row and
+ * the set's cells are written by the real save doors.
+ */
+describe('[ADR-0168 D2] a cell on a field added to an app\'s object is judged against the object as it is served', () => {
+    const ADDON = 'com.example.scoring';
+    const text = { type: 'text' };
+
+    async function bootWithFields(fields: Record<string, Record<string, boolean>>) {
+        const rig = await bootAdjustmentRig();
+        rig.engine.registerApp({
+            id: ADDON, name: 'scoring', version: '1.0.0', type: 'app', namespace: 'scoring',
+            objectExtensions: [{ extend: 'crm_account', fields: { score: { ...text, label: 'Score' } } }],
+        } as any);
+        await rig.protocol.saveMetaItem({
+            type: 'object_extension', name: 'crm_account', packageId: CRM_PAIR,
+            item: { extend: 'crm_account', fields: { region__c: { ...text, label: 'Region' } } },
+        });
+        // An entry that names a field readable is confirmed by the administrator, as Setup asks.
+        const saved = await rig.put(SALES_USER, { permissionSet: { ...salesUserAsShipped(), fields }, confirmWidening: true }, ADMIN(), { package: CRM });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        const read = async () => {
+            const res = await rig.dispatcher.handleSecurity('/access-adjustment-findings', 'GET', undefined, {}, ADMIN());
+            expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+            return (res.response?.body?.data.findings as any[]).map((f) => [f.class, f.cell, f.value, f.appValue ?? null]);
+        };
+        /** The CRM installed again as `version`, its account's own fields as given. */
+        const upgrade = (version: string, accountFields?: Record<string, unknown>) => {
+            const manifest = JSON.parse(JSON.stringify(rig.engine.registry.getPackage(CRM)!.manifest));
+            manifest.version = version;
+            if (accountFields) manifest.objects.find((o: any) => o.name === 'crm_account').fields = accountFields;
+            rig.engine.registerApp(manifest);
+        };
+        return { ...rig, read, upgrade };
+    }
+
+    it('a customer\'s field: a closed cell and a read-only one are in force and narrower than the app, before and after an upgrade that leaves the account alone', async () => {
+        const rig = await bootWithFields({ 'crm_account.region__c': { readable: false, editable: false } });
+        const closed = [
+            ['in_force_narrower_than_app', 'fields.crm_account.region__c.editable', false, true],
+            ['in_force_narrower_than_app', 'fields.crm_account.region__c.readable', false, true],
+        ];
+        expect(await rig.read()).toEqual(closed);
+        rig.upgrade('4.1.0');
+        expect(await rig.read()).toEqual(closed);
+
+        const readOnly = await bootWithFields({ 'crm_account.region__c': { readable: true, editable: false } });
+        const narrower = ['in_force_narrower_than_app', 'fields.crm_account.region__c.editable', false, true];
+        expect(await readOnly.read()).toContainEqual(narrower);
+        readOnly.upgrade('4.1.0');
+        const after = await readOnly.read();
+        expect(after).toContainEqual(narrower);
+        expect(after.map(([cls]) => cls)).not.toContain('orphan_harmless');
+    }, 120_000);
+
+    it('another package\'s field and a column the platform adds: the same, also while that package is disabled', async () => {
+        const rig = await bootWithFields({ 'crm_account.score': { readable: false, editable: false }, 'crm_account.created_by': { readable: false, editable: false } });
+        const narrower = (field: string) => ['in_force_narrower_than_app', `fields.crm_account.${field}.readable`, false, true];
+        expect(await rig.read()).toEqual(expect.arrayContaining([narrower('score'), narrower('created_by')]));
+        expect(rig.engine.registry.disablePackage(ADDON)).toBeDefined();
+        const disabled = await rig.read();
+        expect(disabled).toEqual(expect.arrayContaining([narrower('score'), narrower('created_by')]));
+        expect(disabled.map(([cls]) => cls)).not.toContain('orphan_harmless');
+    }, 120_000);
+
+    it('an app\'s nested plugin ships under the app: its position and permission set, adjusted through their doors, are judged as the app\'s own', async () => {
+        const rig = await bootAdjustmentRig();
+        const manifest = JSON.parse(JSON.stringify(rig.engine.registry.getPackage(CRM)!.manifest));
+        rig.engine.registerApp({
+            ...manifest,
+            plugins: [{
+                name: 'crm-territory',
+                permissions: [{ name: 'crm_territory_user', label: 'Territory user', objects: { crm_account: { allowRead: true, allowEdit: true } } }],
+                positions: [{ name: 'crm_territory_lead', label: 'Territory lead', permissionSets: [SALES_USER] }],
+            }],
+        });
+        const set = await rig.put('crm_territory_user', { permissionSet: { objects: { crm_account: { allowRead: true, allowEdit: false } } } }, ADMIN(), { package: CRM });
+        expect(set.response?.status, JSON.stringify(set.response?.body)).toBe(200);
+        const position = await rig.dispatcher.handleSecurity('/positions/crm_territory_lead/adjustment', 'PUT', { addSets: [], removeSets: [SALES_USER] }, {}, ADMIN());
+        expect(position.response?.status, JSON.stringify(position.response?.body)).toBe(200);
+        const res = await rig.dispatcher.handleSecurity('/access-adjustment-findings', 'GET', undefined, {}, ADMIN());
+        expect(brief(res.response?.body?.data.findings)).toEqual([
+            'in_force_narrower_than_app permission_extension crm_territory_user objects.crm_account.allowEdit ',
+            `in_force_narrower_than_app position_extension crm_territory_lead removeSets.${SALES_USER} `,
+        ]);
+    }, 120_000);
+
+    it('CONTROL: a field neither the CRM nor anything beside it carries any more has no effect', async () => {
+        const rig = await bootWithFields({ 'crm_account.name': { readable: false, editable: false } });
+        expect((await rig.read()).map(([cls]) => cls)).toEqual(['in_force_narrower_than_app', 'in_force_narrower_than_app']);
+        rig.upgrade('4.1.0', { title: { name: 'title', label: 'title', type: 'text' } });
+        expect((await rig.read()).map(([cls, cell]) => [cls, cell])).toEqual([
+            ['orphan_harmless', 'fields.crm_account.name.editable'],
+            ['orphan_harmless', 'fields.crm_account.name.readable'],
+        ]);
+    }, 120_000);
+});
+
 describe('[ADR-0168 D2] collectAccessAdjustmentFindings', () => {
     it('a registry read that throws is thrown, never read as no adjustment', () => {
         const registry = { listItems: () => { throw new Error('store offline'); } };
