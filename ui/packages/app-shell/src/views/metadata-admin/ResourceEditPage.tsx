@@ -83,6 +83,12 @@ import { PageShell, WritabilityBadge, defaultReadOnlyHint } from './PageShell.js
 import { ResourceDetailHeader } from './ResourceDetailHeader.js';
 import { AppDesignModeBanner, useAppDesignModeTarget } from './AppDesignModeLink.js';
 import {
+  PackagedItemReadOnlyBanner,
+  packagedItemReadOnlyOwner,
+  usePackagedItemReadOnlyReason,
+} from './packagedItemReadOnly.js';
+import { PAGE_HEADER_MARK, PackagedItemCustomizationMark, servedCustomizationOf } from '../PackagedItemCustomizationMark.js';
+import {
   ItemToolTabPanel,
   ItemToolTabStrip,
   offeredItemToolTabs,
@@ -518,6 +524,26 @@ export interface MetadataResourceEditPageProps {
    * page does not fight the outer page for `?tab` / `?open`.
    */
   embedded?: boolean;
+}
+
+/**
+ * A served verdict without its load-time findings on the fields the type's
+ * `requiredRows` names (objectstack#43588): the page judges those from the
+ * draft on screen (`requiredRowIssues`), so the served finding would repeat
+ * the reason and outlive the edit that answers it. It is an error on the
+ * published item and a warning on a pending draft, so both lists are read.
+ */
+function withoutRequiredRowFindings<
+  D extends { errors?: ReadonlyArray<{ path: string }>; warnings?: ReadonlyArray<{ path: string }> },
+>(type: string, diagnostics: D | undefined): D | undefined {
+  const judgedHere = getMetadataResource(type)?.requiredRows?.({});
+  if (!judgedHere || !diagnostics) return diagnostics;
+  const others = (entries: ReadonlyArray<{ path: string }>) => entries.filter((e) => !(e.path in judgedHere));
+  return {
+    ...diagnostics,
+    ...(diagnostics.errors ? { errors: others(diagnostics.errors) } : {}),
+    ...(diagnostics.warnings ? { warnings: others(diagnostics.warnings) } : {}),
+  };
 }
 
 export function MetadataResourceEditPage({
@@ -1051,14 +1077,22 @@ function MetadataResourceEditPageImpl({
     const unset = (v: unknown) =>
       v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
     const out: SchemaFormIssue[] = [];
+    // objectstack#43588 — a field the type cannot work without says why.
+    const reasons = config.requiredRows?.(draft as Record<string, unknown>) ?? {};
+    for (const [field, reasonKey] of Object.entries(reasons)) {
+      if (unset(readItemPath(draft as Record<string, unknown>, field))) {
+        out.push({ path: field, message: t(reasonKey, locale) });
+      }
+    }
     for (const field of requiredRowFields) {
+      if (field in reasons) continue;
       if (schemaRequired.includes(field) || props[field]?.default !== undefined) continue;
       if (unset(readItemPath(draft as Record<string, unknown>, field))) {
         out.push({ path: field, message: t('engine.validation.fieldRequired', locale) });
       }
     }
     return out;
-  }, [requiredRowFields, draft, schema, locale]);
+  }, [requiredRowFields, config.requiredRows, draft, schema, locale]);
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
@@ -1078,8 +1112,8 @@ function MetadataResourceEditPageImpl({
   const [draftDiagnostics, setDraftDiagnostics] = React.useState<ServerDiagnostics | undefined>(undefined);
   // The server verdict on the body on screen (see `draftVerdict.ts`).
   const serverDiagnostics = React.useMemo(
-    () => editedItemDiagnostics({ hasDraft, draftDiagnostics, layered }),
-    [hasDraft, draftDiagnostics, layered],
+    () => withoutRequiredRowFindings(type, editedItemDiagnostics({ hasDraft, draftDiagnostics, layered })),
+    [type, hasDraft, draftDiagnostics, layered],
   );
   // Server-computed diagnostics handed to a canvas Preview (e.g. the flow
   // Problems panel + on-canvas badges). Errors prefer the live client-side Zod
@@ -1683,9 +1717,9 @@ function MetadataResourceEditPageImpl({
         // Surface server-computed load-time validation errors as inline
         // SchemaForm issues — operators see what's wrong with the
         // saved metadata immediately, not just on the next Save round-trip.
-        const loadDiag = loadDraftDiagnostics ?? (lay as any)?._diagnostics as
+        const loadDiag = withoutRequiredRowFindings(type, loadDraftDiagnostics ?? (lay as any)?._diagnostics as
           | { valid: boolean; errors?: Array<{ path: string; message: string }> }
-          | undefined;
+          | undefined);
         if (loadDiag && loadDiag.valid === false && Array.isArray(loadDiag.errors)) {
           setIssues(
             loadDiag.errors.map((e) => ({
@@ -2114,7 +2148,17 @@ function MetadataResourceEditPageImpl({
   // console's design mode: under the area the page says so and links there.
   const appDesignMode = useAppDesignModeTarget(name, type === 'app' && hostReadOnly && !createMode);
   // objectstack#29148 — and none while the pending draft's read is refused.
-  const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && !draftRefused;
+  // objectstack#42831 — nor on a package's item with no package bound: a save
+  // here would name none, which the server refuses (403) except for the few
+  // package-less writes `packagedItemReadOnly.tsx` lists. Read off the binding
+  // the writes send (`readActivePackageBinding`), so the two cannot disagree.
+  const packagedOwner = packagedItemReadOnlyOwner({
+    packaged: itemWritable && isArtifactItem && !hostReadOnly,
+    binding: readActivePackageBinding(),
+    layered,
+  });
+  const packagedReason = usePackagedItemReadOnlyReason(packagedOwner, layered, locale);
+  const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && packagedOwner === null && !draftRefused;
   // Auto-enable design mode for designer-capable types. We do this once
   // per (type,name) navigation so the user lands in the productive
   // state instead of having to click "Edit". An item this caller cannot
@@ -3228,6 +3272,21 @@ function MetadataResourceEditPageImpl({
   const packageLabel =
     (layered?.packageId as string | undefined) ?? (ownerPackageId && ownerPackageId !== 'all' ? ownerPackageId : undefined);
   const itemLabel = typeof draft.label === 'string' && draft.label.trim() !== '' ? draft.label : name;
+  // objectstack#42831 — a customized item says so here too, and its Restore
+  // names the customization package ("Reset overlay" named none: 403).
+  const customization = packagedOwner !== null ? servedCustomizationOf(layered?.effective, packagedOwner) : null;
+  const customizationMark = customization && canAuthor && !walled && lockDeletable && (
+    <PackagedItemCustomizationMark
+      type={type}
+      name={name}
+      member={bundleMember}
+      label={itemLabel}
+      customization={customization}
+      client={client}
+      className={PAGE_HEADER_MARK}
+      onRestored={() => setReloadKey((k) => k + 1)}
+    />
+  );
   const renderFrame = (
     body: React.ReactNode,
     extras: { actions?: React.ReactNode; tabs?: React.ReactNode } = {},
@@ -3237,7 +3296,8 @@ function MetadataResourceEditPageImpl({
         entry={entry ?? { type, label: type }}
         itemName={createMode ? '(new)' : name}
         subtitle={createMode ? t('engine.edit.createNew', locale) : undefined}
-        actions={extras.actions}
+        readOnly={packagedOwner !== null}
+        actions={customizationMark ? <>{customizationMark}{extras.actions}</> : extras.actions}
       >
         {body}
       </PageShell>
@@ -3254,8 +3314,16 @@ function MetadataResourceEditPageImpl({
           apiName={createMode ? undefined : name}
           typeLabel={translateMetadataType(type, locale, entry?.label ?? type)}
           packageLabel={packageLabel}
-          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly} locale={locale} compact readOnlyHint={hostReadOnlyHint} />}
-          primaryAction={extras.actions ? <div className="flex items-center gap-1">{extras.actions}</div> : undefined}
+          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly || packagedOwner !== null} locale={locale} compact readOnlyHint={hostReadOnlyHint} />}
+          // The mark leads the actions, where Studio's own item editor draws it.
+          primaryAction={
+            extras.actions || customizationMark ? (
+              <div className="flex items-center gap-1">
+                {customizationMark}
+                {extras.actions}
+              </div>
+            ) : undefined
+          }
           tabs={extras.tabs}
           // objectstack#36892 — the header's Esc is document-wide and yields
           // only to an event already handled. The canvas fullscreen is no
@@ -3307,7 +3375,7 @@ function MetadataResourceEditPageImpl({
     // objectui#7611 — and only for a caller who could author the new item
     // (objectui#12183: under a wall, the operator).
     // Never in a read-only package's area: that package takes no new item.
-    readOnly && isArtifactItem && !!entry?.allowRuntimeCreate && canAuthor && !walled && !declarationOnly && !hostReadOnly;
+    readOnly && isArtifactItem && !!entry?.allowRuntimeCreate && canAuthor && !walled && !declarationOnly && !hostReadOnly && packagedOwner === null;
 
   // Preview tab — opt-in via `registerMetadataPreview()`. Hidden in
   // create mode (nothing to preview yet) and inside the embedded
@@ -3387,6 +3455,7 @@ function MetadataResourceEditPageImpl({
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
+    if (packagedOwner !== null) return packagedReason;
     if (showArtifactLockedBanner) return tFormat('engine.edit.artifactLockedBanner', locale, { type });
     return tFormat('engine.edit.readOnlyTypeBanner', locale, { flag: 'OS_METADATA_WRITABLE', type });
   })();
@@ -3741,7 +3810,7 @@ function MetadataResourceEditPageImpl({
                 className="text-xs text-emerald-900 border border-emerald-300 bg-emerald-50 rounded p-3 dark:text-emerald-200 dark:border-emerald-700/50 dark:bg-emerald-950/30 flex items-center gap-3"
               >
                 <Send className="h-3.5 w-3.5 shrink-0" />
-                <span className="flex-1">{t('engine.edit.unpublishedChanges', locale)}</span>
+                <span className="flex-1">{t(canWrite ? 'engine.edit.unpublishedChanges' : 'engine.edit.unpublishedChangesReadOnly', locale)}</span>
                 {canWrite && (
                   <>
                     <Button
@@ -3829,7 +3898,17 @@ function MetadataResourceEditPageImpl({
                 <span>{t('engine.edit.capabilityReadOnly', locale)}</span>
               </div>
             )}
-            {readOnly && !hostReadOnly && !isLocked && canAuthor && !walledDeciding && !declarationOnly && (
+            {packagedOwner !== null && !isLocked && canAuthor && !walledDeciding && (
+              <PackagedItemReadOnlyBanner
+                type={type}
+                name={name}
+                member={bundleMember}
+                packageId={packagedOwner}
+                reason={packagedReason}
+                locale={locale}
+              />
+            )}
+            {readOnly && !hostReadOnly && packagedOwner === null && !isLocked && canAuthor && !walledDeciding && !declarationOnly && (
               <div data-testid="readonly-banner" className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-3">
                 <div className="flex-1">
                   {showArtifactLockedBanner ? (
@@ -4169,6 +4248,7 @@ function MetadataResourceEditPageImpl({
                         <PreviewComponent
                           type={type}
                           name={name}
+                          packageId={createMode ? undefined : packageLabel}
                           draft={draft}
                           baseline={
                             !createMode

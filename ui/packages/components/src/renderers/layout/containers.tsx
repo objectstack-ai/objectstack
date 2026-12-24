@@ -20,7 +20,7 @@
 
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { ComponentRegistry, ExpressionEvaluator, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
+import { ComponentRegistry, ExpressionEvaluator, asksBeforeRunning, declaredNameField, isElementDataSourceConfig, evalRowPredicate, formatTitleTemplate, hasDeclaredPredicate, getRecordDisplayName, isActionSwitchedOff, recordDisplayValueAt, resolveNameField, toPredicateRecord } from '@object-ui/core';
 import type { ActionDef, ComponentInput } from '@object-ui/core';
 import { actionRendersAt, detectStatusField, arrangedHeaderActions, placedHeaderActions, resolveDeclaredActionIds } from '@object-ui/types';
 import type { DeclaredActionsRefusal } from '@object-ui/types';
@@ -65,6 +65,7 @@ import { PageTitleDemotedContext } from './page-title-host-context';
 import { PageHeaderTrailingContext } from './page-header-trailing-context';
 import { PageHeaderPhoneContext } from './page-header-phone-context';
 import { RecordHeaderBarContext, RecordHeaderStateContext, type RecordHeaderState } from './record-header-bar-context';
+import { useReportDrawnHeaderActions, type RecordHeaderDrawnAction } from './record-header-drawn-actions';
 import { renderBlockChildren } from './page-block-grid';
 import { isFileIdToken } from '@objectstack/spec/browser-safe';
 import { readActionEntryParamValues } from '../action/static-params';
@@ -688,6 +689,19 @@ export function usePageTabCountReporter(): ((count: number) => void) | undefined
   }, [panel, token]);
   if (!panel) return undefined;
   return (count: number) => panel.report(token, count);
+}
+
+/**
+ * Whether a header entry's run puts a dialog in front of the person: a
+ * confirmation or a param dialog (`asksBeforeRunning`, the runner's own test),
+ * a declared result dialog, or a flow or modal launch. Such an entry closes
+ * the `⋯` menu on select, which kept open stayed behind the dialog
+ * (objectstack#42907); only a run with no dialog keeps the menu and its busy row.
+ */
+function opensActionDialog(action: any): boolean {
+  if (!action || typeof action !== 'object') return false;
+  const type = action.type ?? action.actionType;
+  return type === 'flow' || type === 'modal' || action.resultDialog != null || asksBeforeRunning(action as ActionDef);
 }
 
 /**
@@ -2046,6 +2060,15 @@ export interface PageHeaderRefreshItem {
   onSelect: () => void;
 }
 
+/** Tells the header its own row is mounted, where a state's `group` decides whether to draw it. */
+function RecordRowBeacon({ onDrawn }: { onDrawn: (drawn: boolean) => void }): null {
+  React.useLayoutEffect(() => {
+    onDrawn(true);
+    return () => onDrawn(false);
+  }, [onDrawn]);
+  return null;
+}
+
 /**
  * A record's header actions: the declared actions placed on the record page
  * (`record` / `record_page`) and the host's system actions (Edit / Share / Delete), gated,
@@ -2110,6 +2133,12 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // state's own levers with the record's actions in their `⋯`.
   const recordHeaderState = React.useContext(RecordHeaderStateContext);
   const stateGroup = recordHeaderState?.group;
+  // objectstack#43809 — the entries this header draws, told to the host. Under
+  // a state's `group` they stand in the record's row or in the group's `⋯`,
+  // and the two orders differ: the beacon in the row says which one is drawn.
+  const drawnActions = recordHeaderState?.drawnActions;
+  const [recordRowDrawn, setRecordRowDrawn] = React.useState(false);
+  let drawnEntries: readonly RecordHeaderDrawnAction[] = [];
   // objectstack#36151 — the phone host's top-bar slot for the `⋯`: handed, the
   // bottom bar keeps the action buttons alone. `undefined` = no such slot.
   const phoneMoreSlot = React.useContext(PageHeaderPhoneContext)?.more;
@@ -3070,7 +3099,9 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
             // settles. One that finished on the click (an in-place change
             // of the page, objectstack#36499) closes the menu, as Refresh
             // does: kept open, it stayed over the page it had just changed.
-            if (runHeaderAction(action, itemKey)) e.preventDefault();
+            // One that opens a dialog closes it too (objectstack#42907):
+            // kept open, it stayed behind the dialog.
+            if (runHeaderAction(action, itemKey) && !opensActionDialog(action)) e.preventDefault();
           }}
           className={cn(
             'gap-2',
@@ -3133,6 +3164,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     ) : null;
     const recordRowItems = (
       <>
+        {stateGroup && drawnActions && <RecordRowBeacon onDrawn={setRecordRowDrawn} />}
         {inlineActions.map(renderButton)}
         {moreInTopBar
           ? overflowMenu && phoneMoreSlot ? createPortal(overflowMenu, phoneMoreSlot) : null
@@ -3154,6 +3186,30 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       : [];
     const stateFirstDestructiveIdx = stateMenuActions.findIndex(isDestructiveAction);
     const stateLeading = stateGroup ? [...ranked, ...menuOnly].filter(leadsMenu) : [];
+    if (drawnActions) {
+      const drawnEntry = (action: any, key: string): RecordHeaderDrawnAction => ({
+        key,
+        label: String(resolveLabel(action)),
+        icon: typeof action.icon === 'string' ? action.icon : undefined,
+        destructive: isDestructiveAction(action),
+        disabled: isActionDisabled(action) || (pendingActionKeys.has(key) && !quietActionKeys.has(key)),
+        disabledReason: disabledReasonFor(action),
+        run: () => { runHeaderAction(action, key); },
+      });
+      const menuEntries = (actions: any[]) =>
+        actions.map((action, idx) => drawnEntry(action, action.name || action.id || `overflow-action-${idx}`));
+      const refreshEntries: RecordHeaderDrawnAction[] = refresh
+        ? [{ key: 'sys_refresh', label: refresh.label, icon: 'refresh-cw', disabled: false, run: () => refresh.onSelect() }]
+        : [];
+      drawnEntries = stateGroup && !recordRowDrawn
+        ? [...menuEntries(stateLeading), ...refreshEntries, ...menuEntries(stateMenuActions)]
+        : [
+            ...inlineActions.map((action, idx) => drawnEntry(action, action.name || action.id || `header-action-${idx}`)),
+            ...menuEntries(leadingActions),
+            ...refreshEntries,
+            ...menuEntries(overflowActions),
+          ];
+    }
     const toolbarItems = (
       <>
         {stateGroup
@@ -3210,7 +3266,9 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     );
   };
 
-  return <>{renderHeaderActions() ?? emptySlot}</>;
+  const row = renderHeaderActions() ?? emptySlot;
+  useReportDrawnHeaderActions(drawnActions, drawnEntries, 0);
+  return <>{row}</>;
 };
 
 /** `recordChrome: false`, in either spelling: the bare-h1 header, no record chip. */

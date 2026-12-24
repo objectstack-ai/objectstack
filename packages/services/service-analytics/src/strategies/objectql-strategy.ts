@@ -52,6 +52,7 @@ import { projectedDimensions } from '../order-key-door.js';
 // dataset door's post-pass (#3588) — this face orders by it, never by a copy.
 import { applyOrdering, applyWindow, dateRangeWindowBounds } from '../dataset-executor.js';
 import { type LikeShape } from '../like-pattern.js';
+import { whereIntegerColumnComparison } from '../integer-column-comparison-sql.js';
 import { textMatchPredicateSql, sqlDialectFor, type AnalyticsSqlDialect } from '../text-match-sql.js';
 import { resolveAnalyticsDateRangeString } from '@objectstack/core';
 import { explicitDateRangeWindow } from '../date-range-array-arm.js';
@@ -64,6 +65,7 @@ import {
   type MeasureRecombine,
   type RecombinableMethod,
 } from './cross-object-rebucket.js';
+import { keyedAsGiven } from './related-record-key.js';
 // [#21000] The ONE verdict on a cube measure's `type`, shared with
 // `NativeSQLStrategy` so the two paths accept and refuse the same set — it
 // replaces the custom-SQL partition both used to key on, retired from the
@@ -2127,7 +2129,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     for (const r of rows) {
       if (r.id != null) map.set(r.id, r[attr]);
     }
-    return map;
+    return keyedAsGiven(fkValues, map);
   }
 
   /**
@@ -2283,11 +2285,15 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
 
     if (!values || values.length === 0) return null;
 
+    // [#43343] The cast `NativeSQLStrategy` compares an integer-stored field
+    // with a fraction under, so the printed statement runs on PostgreSQL too.
+    const side = target && ctx ? whereIntegerColumnComparison(ctx, target, values) : (sql: string) => sql;
+
     if (operator === 'in' || operator === 'notIn') {
       const placeholders = values
-        .map((v) => { params.push(v); return `$${params.length}`; })
+        .map((v) => { params.push(v); return side(`$${params.length}`); })
         .join(', ');
-      return `${col} ${operator === 'in' ? 'IN' : 'NOT IN'} (${placeholders})`;
+      return `${side(col)} ${operator === 'in' ? 'IN' : 'NOT IN'} (${placeholders})`;
     }
 
     // The LIKE family binds its PATTERN, which is text by construction — same
@@ -2367,7 +2373,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       );
     }
     params.push(values[0]);
-    return `${col} ${op} $${params.length}`;
+    return `${side(col)} ${op} ${side(`$${params.length}`)}`;
   }
 
   /**

@@ -14,6 +14,7 @@ import {
   AUTHZ_STORE_UNAVAILABLE_MESSAGE,
   AUTHZ_STORE_UNAVAILABLE_STATUS,
   publicOriginService,
+  runAfterBoot,
   type RequestAuthService,
 } from '@objectstack/core';
 import { registerAuthBaseUrl } from './auth-public-origin.js';
@@ -112,6 +113,7 @@ import {
   refreshAllMappingMatches,
   registerIdpGroupMappingMatchTrigger,
 } from './idp-group-mapping-match.js';
+import { nameProjectedPermissionSets } from './scim-group-projection.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
 import { runOneTimeServiceAccountTimedBanHeal } from './service-account-timed-ban-heal.js';
 import { runOneTimeDisabledOwnerSweep } from './service-account-disabled-owner-sweep.js';
@@ -332,13 +334,15 @@ function asInstant(value: unknown): string | undefined {
 type SessionRead = Awaited<ReturnType<NonNullable<AuthSessionApi['getSession']>>>;
 
 /**
- * The `protocol` slot's metadata reader, as the user-import route uses it.
+ * The `protocol` slot's metadata reader, as the user-import route, the
+ * create-user route and the calendar feed doors use it.
  *
  * [#4251] `protocol` is a deliberately UNCONTRACTED slot (see
- * `UNCONTRACTED_SLOTS` in `eslint.config.mjs`), so the one method this route
- * needs is declared here rather than erased. It reads `sys_user`'s field
+ * `UNCONTRACTED_SLOTS` in `eslint.config.mjs`), so the one method these routes
+ * need is declared here rather than erased. The import reads `sys_user`'s field
  * definitions so imported values are coerced to their declared types —
- * best-effort by contract: without it the import still runs, uncoerced.
+ * best-effort by contract: without it the import still runs, uncoerced. The
+ * calendar feed reads a link's view through it (`CalendarFeedServedRead`).
  */
 interface MetaItemReaderSurface {
   getMetaItem(ref: { type: string; name: string }): Promise<any>;
@@ -1490,8 +1494,9 @@ export class AuthPlugin implements Plugin {
     // is not a bare host name may still hold one; it is not rewritten, and it
     // names no domain to the account rule or SCIM adoption. Said once per
     // boot, per provider, naming the entry and the fix
-    // (`sso-stored-domain-entries.ts`). Reads only; never throws into boot.
-    ctx.hook('kernel:ready', async () => {
+    // (`sso-stored-domain-entries.ts`). Reads only, so it waits for the boot to
+    // end instead of the other way round.
+    runAfterBoot(ctx, 'auth: SSO provider domain report', async () => {
       let ql: IDataEngine | undefined;
       try { ql = ctx.getService<IDataEngine>('objectql'); } catch { ql = undefined; }
       if (!ql) {
@@ -2561,6 +2566,18 @@ export class AuthPlugin implements Plugin {
               + 'saved before match_status existed may read empty, and one whose group moved below the engine may '
               + 'read stale (it never changes a grant). Each heals on the next write to a group or mapping of its '
               + 'connection, or at the next boot once the cause is fixed.',
+            e instanceof Error ? e : undefined,
+          );
+        }
+        // A SCIM projection record names the permission set it stands for. One
+        // written before #43518 holds its group mapping's id, renamed here.
+        try {
+          await nameProjectedPermissionSets(engine);
+        } catch (e) {
+          ctx.logger.error(
+            '[auth] naming the permission set in SCIM projection records that still hold a group mapping id FAILED at '
+              + 'boot, so those records show the id (it never changes a grant). Each heals on the next push of its '
+              + 'group, or at the next boot once the cause is fixed.',
             e instanceof Error ? e : undefined,
           );
         }
@@ -4160,6 +4177,13 @@ export class AuthPlugin implements Plugin {
     };
     return {
       getEngine: () => this.authManager?.getDataEngine() as unknown as CalendarFeedDoorEngine | undefined,
+      // [#43337] The served read, not the metadata service: that service holds
+      // what the booted artifact shipped, and no install, disable, enable or
+      // uninstall of a package writes a view to it.
+      getServedRead: () => {
+        const protocol = optional<MetaItemReaderSurface>('protocol');
+        return typeof protocol?.getMetaItem === 'function' ? protocol : undefined;
+      },
       getMetadata: () => optional<CalendarFeedMetadata>('metadata'),
       getSettings: () => optional<CalendarFeedSettings>('settings'),
       // [ADR-0043, URL clause as amended] The link is built under the
@@ -6318,7 +6342,6 @@ export class AuthPlugin implements Plugin {
             {
               getApi: () => manager.getApi(),
               getAuthContext: () => manager.getAuthContext(),
-              getDataEngine: () => manager.getDataEngine(),
               handleVendorRequest: handleWithTransportOf(c),
             },
             basePath,

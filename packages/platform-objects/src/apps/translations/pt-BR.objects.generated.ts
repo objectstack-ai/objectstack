@@ -204,7 +204,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Banir este usuário? Ele será desconectado e não poderá entrar, e suas chaves de API, tokens de acesso OAuth e renovações de token serão recusados enquanto durar o banimento. O banimento também suspende as contas de serviço de IA pelas quais ele é responsável, desativa os aplicativos OAuth que ele registrou e revoga as credenciais SCIM que ele emitiu; nada disso volta quando o banimento termina.",
         successMessage: "Usuário banido",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la."
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Desativar este usuário? Ele é desconectado e removido da organização de hospedagem, o que libera a vaga; ao reativá-lo, um novo convite é enviado. As contas de serviço de IA, apps OAuth e credenciais SCIM dele também são desativadas e não são restauradas.",
         successMessage: "Usuário desativado",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "Usuário desativado neste sistema. A organização na nuvem será atualizada quando for possível acessá-la."
         },
         params: {
           banReason: {
@@ -336,9 +336,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       remove_sso_user: {
-        label: "Remove Pending User",
-        confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
-        successMessage: "Pending user removed"
+        label: "Remover usuário pendente",
+        confirmText: "Remover esta pessoa, que ainda não entrou, e cancelar o convite dela? Se ela já tiver entrado nesse meio-tempo, ou se não for possível contatar a organização hospedeira, ninguém será removido.",
+        successMessage: "Usuário pendente removido"
       },
       resend_sso_invitation: {
         label: "Reenviar convite",
@@ -1765,86 +1765,86 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
+    label: "Assinatura de calendário",
+    pluralLabel: "Assinaturas de calendário",
     description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "ID da assinatura de calendário"
       },
       created_at: {
-        label: "Created At"
+        label: "Criado em"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Atualizado em"
       },
       user_id: {
-        label: "Owner",
+        label: "Proprietário",
         help: "The person this link belongs to. The link reads with this person's access."
       },
       label: {
-        label: "Name",
+        label: "Nome",
         help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
       },
       object_name: {
-        label: "Object",
+        label: "Objeto",
         help: "The object the calendar view lists (its machine name)."
       },
       view_source: {
-        label: "View Source",
+        label: "Origem da visualização",
         help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "Visualização de calendário",
+          personal: "Minha visualização"
         }
       },
       view_name: {
-        label: "View",
+        label: "Visualização",
         help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
       },
       record_url_base: {
-        label: "Record Address",
+        label: "Endereço do registro",
         help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
       },
       token_prefix: {
-        label: "Link Prefix",
+        label: "Prefixo do link",
         help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
       },
       token_hash: {
-        label: "Hashed Link Secret",
+        label: "Segredo do link com hash",
         help: "Hash of the link's secret — never exposed to clients."
       },
       last_used_at: {
-        label: "Last Used At",
+        label: "Último uso em",
         help: "When a calendar app last read this link, recorded at most once an hour."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "Minhas assinaturas de calendário",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "Você não tem assinaturas de calendário",
+          message: "Abra uma visualização de calendário e escolha “Assinar no calendário” para obter um link privado para o seu aplicativo de calendário."
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "Redefinir link",
+        confirmText: "Redefinir este link de calendário? O link antigo para de funcionar imediatamente, e todos os aplicativos de calendário que o assinam param de ser atualizados até que você assine novamente com o novo link.",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "Novo link de calendário",
+          description: "Copie o novo link agora: ele é mostrado apenas uma vez. Qualquer pessoa que tenha o link pode ver estes eventos, portanto não o encaminhe.",
+          acknowledge: "Copiei o link",
           fields: {
-            url: "Calendar link"
+            url: "Link de calendário"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "Excluir link",
+        confirmText: "Excluir este link de calendário? Os aplicativos de calendário que o assinam param de ser atualizados imediatamente.",
+        successMessage: "Link de calendário excluído"
       }
     }
   },
@@ -2448,7 +2448,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Somente OIDC. Lê o e-mail, o nome e os grupos do token de ID verificado do provedor de identidade e não chama o endpoint userinfo dele. Ative para o Microsoft Entra ID, cuja resposta de userinfo não traz grupos nem preferred_username. Desativado por padrão: um provedor com endpoint userinfo lê suas declarações dessa resposta. Altere em “Editar opções de login”."
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
+        label: "Sair também do login da empresa",
         help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
       },
       user_id: {
@@ -2504,15 +2504,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Opcional. URL do documento de descoberta OIDC (https). Deixe em branco para derivar `<issuer>/.well-known/openid-configuration`. Um endpoint informado aqui é considerado confiável para este provedor."
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
+            label: "URL de autorização",
             helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
           },
           tokenEndpoint: {
-            label: "Token URL",
+            label: "URL de token",
             helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
+            label: "URL de JWKS",
             helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
@@ -2574,7 +2574,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "URL de logout do IdP",
             helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
           },
           mapEmail: {
@@ -2603,7 +2603,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
+            label: "Mapear: atributo de chave da conta",
             helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
@@ -2671,7 +2671,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             helpText: "Enquanto o IdP faz a troca, aceitar asserções assinadas por qualquer um dos certificados. Edite novamente sem esta opção para remover o antigo."
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "URL de logout do IdP",
             helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
           }
         },
@@ -3101,7 +3101,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título do registro: a função projetada e o usuário a quem ela é concedida (calculado na leitura)"
+        help: "Título do registro: o conjunto de permissões e o usuário a quem ele é concedido (calculado na leitura)"
       },
       connection_id: {
         label: "ID da conexão"
@@ -3130,8 +3130,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Valor do atributo de origem, quando o tipo de origem traz um"
       },
       role: {
-        label: "Função",
-        help: "A função/direito projetado no usuário"
+        label: "Conjunto de permissões",
+        help: "O conjunto de permissões que o mapeamento do grupo concede ao usuário, pelo nome"
       },
       grant_key: {
         label: "Chave da concessão",
@@ -3630,7 +3630,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Identificador snake_case com pontos (por exemplo auth.password_reset)"
       },
       package_id: {
-        label: "Package",
+        label: "Pacote",
         help: "The app the template comes from. Filled in by the platform; empty for templates created here."
       },
       label: {
@@ -3850,7 +3850,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           running: "em execução",
           completed: "concluído",
           failed: "falhou",
-          dlq: "dlq"
+          dlq: "mensagens mortas (DLQ)"
         }
       },
       priority: {
@@ -4078,7 +4078,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         options: {
           filesystem: "sistema de arquivos",
           database: "banco de dados",
-          api: "api",
+          api: "API",
           migration: "migração"
         }
       },
@@ -4133,7 +4133,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Versão"
       },
       package_id: {
-        label: "Package ID"
+        label: "ID do pacote"
       },
       operation_type: {
         label: "Tipo de operação",
@@ -4231,51 +4231,51 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_metadata_commit: {
-    label: "Metadata Commit",
-    pluralLabel: "Metadata Commits",
+    label: "Commit de metadados",
+    pluralLabel: "Commits de metadados",
     description: "Package-scoped commit log grouping a turn’s metadata changes.",
     fields: {
       id: {
         label: "ID"
       },
       package_id: {
-        label: "Package"
+        label: "Pacote"
       },
       operation: {
-        label: "Operation",
+        label: "Operação",
         options: {
-          apply: "apply",
-          revert: "revert"
+          apply: "aplicação",
+          revert: "reversão"
         }
       },
       message: {
-        label: "Message",
+        label: "Mensagem",
         help: "Change summary; for AI turns, the user instruction that produced it."
       },
       actor: {
-        label: "Actor"
+        label: "Autor"
       },
       ai_model: {
-        label: "AI Model"
+        label: "Modelo de IA"
       },
       parent_commit_id: {
-        label: "Parent Commit"
+        label: "Commit pai"
       },
       event_seq_start: {
-        label: "Event Seq Start"
+        label: "Sequência inicial do evento"
       },
       event_seq_end: {
-        label: "Event Seq End"
+        label: "Sequência final do evento"
       },
       items: {
-        label: "Items",
+        label: "Itens",
         help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
       },
       item_count: {
-        label: "Item Count"
+        label: "Número de itens"
       },
       created_at: {
-        label: "Created At"
+        label: "Criado em"
       }
     }
   },
@@ -4701,111 +4701,111 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
+    label: "Unidade de medida",
+    pluralLabel: "Unidades de medida",
     description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Code",
+        label: "Código",
         help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
       },
       label: {
-        label: "Label",
+        label: "Rótulo",
         help: "The name shown beside a quantity in this unit, in the organization's own language."
       },
       dimension: {
-        label: "Dimension",
+        label: "Grandeza",
         help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
+          mass: "Massa",
+          length: "Comprimento",
+          area: "Área",
           volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          time: "Tempo",
+          count: "Contagem",
+          package: "Embalagem"
         }
       },
       ratio: {
-        label: "Ratio",
+        label: "Proporção",
         help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "Casas decimais",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
       },
       retired: {
-        label: "Retired",
+        label: "Desativada",
         help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
       }
     },
     _views: {
       all_units: {
-        label: "All",
+        label: "Todas",
         description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "Nenhuma unidade de medida ainda",
+          message: "Unidades padrão como quilograma (KGM) e peça (H87) já estão disponíveis. Adicione uma unidade aqui apenas quando a sua organização precisar de uma que elas não cubram."
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "O código de uma unidade tem letras maiúsculas, dígitos e sublinhados, com pelo menos 4 caracteres ou contendo um sublinhado (por exemplo, BOX_12 ou JIN1). Códigos mais curtos são reservados para as unidades padrão."
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "O código de uma unidade não pode ser alterado depois que ela é criada. Em vez disso, crie uma nova unidade com o novo código."
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "A grandeza de uma unidade não pode ser alterada depois que ela é criada. Em vez disso, crie uma nova unidade com a nova grandeza."
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "Informe a proporção em relação à unidade base desta grandeza."
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "Uma unidade de embalagem não tem proporção: quanto cabe em uma embalagem pertence ao item, não à unidade. Limpe a proporção."
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "Uma unidade desativada não pode ser reativada. Em vez disso, crie uma unidade com um novo código."
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
+    label: "Configuração de unidade padrão",
+    pluralLabel: "Configurações de unidades padrão",
     description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Standard Unit",
+        label: "Unidade padrão",
         help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "Casas decimais",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
+        label: "Todas",
         description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "Nenhuma configuração de unidade padrão ainda",
+          message: "As unidades padrão são exibidas com as casas decimais do campo que contém a quantidade. Adicione uma configuração para dar a uma unidade padrão, como gramas ou quilogramas, o seu próprio número de casas decimais."
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "Informe um código de unidade padrão exatamente em maiúsculas, por exemplo KGM ou H87. As unidades próprias de uma organização têm as casas decimais na própria unidade, em “Unidades de medida”."
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "A unidade de uma configuração não pode ser alterada depois que ela é criada. Exclua-a e adicione uma configuração para a outra unidade."
       }
     }
   },

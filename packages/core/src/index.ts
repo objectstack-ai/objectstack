@@ -76,6 +76,8 @@ export * from './caller-identity.js';
 // [ADR-0160 D3] The one envelope a record-material tool answer is built in
 // (`get_record_context`, `@objectstack/service-record-context`).
 export * from './record-material-envelope.js';
+// The one place a plugin hands a boot report that no request waits for.
+export * from './after-boot.js';
 export * from './lite-kernel.js';
 export * from './types.js';
 export * from './logger.js';
@@ -292,6 +294,12 @@ export * from './namespace-resolver.js';
 // (service-messaging's two outbox dispatchers, service-queue's DbQueueAdapter).
 // It lives here because it is a timing primitive belonging to neither domain.
 export * from './dispatch-loop.js';
+
+// How many record-change flow runs the code being executed descends from: the
+// async scope and its stored form. Here because its readers
+// (`@objectstack/service-automation`, which limits the chain, and
+// `@objectstack/service-messaging`, whose queues carry it) cannot import each other.
+export * from './record-change-chain.js';
 
 // Re-export contracts from @objectstack/spec for backward compatibility
 export type { 

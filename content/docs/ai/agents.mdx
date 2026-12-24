@@ -160,8 +160,10 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     suspended, and it is not resumed until an administrator names a new owner.
     When the organization's directory (SCIM) deactivates or deletes the owner,
     or a platform administrator bans the owner, the account is suspended too,
-    each with a reason of its own, and an unban or a re-activation of the owner
-    does not resume it; a timed ban leaves it suspended after the ban expires.
+    each with a cause of its own in `ban_cause` and no `ban_reason` (see
+    [Why an account is banned](/docs/permissions/authentication#why-an-account-is-banned)),
+    and an unban or a re-activation of the owner does not resume it; a timed
+    ban leaves it suspended after the ban expires.
     `register`, `set-owner` and `resume` refuse an owner whose account is
     disabled, whichever way it was disabled, so the account is resumed only
     once the owner's account is active again or a new owner is named. An
@@ -169,13 +171,17 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     unban (`admin/unban-user`) refuses an AI service account's own record
     (`409 RESOURCE_CONFLICT`) and lifts nothing on it; the ban
     (`admin/ban-user`) of its record takes no expiry (`400 INVALID_REQUEST`)
-    and clears any it holds. The suspension's reason decides who may resume
-    it: the platform administrator's ban of a suspension the owner, an
-    organization administrator, or the owner's leaving, deactivation or ban
-    wrote replaces its reason, so only a platform administrator resumes it,
-    and a suspension that is already a platform administrator's keeps its
-    reason. Any other write that would lift a suspension, give it an expiry
-    or change the reason of one in force is refused (`403 PERMISSION_DENIED`).
+    and clears any it holds. The suspension's `ban_cause` decides who may
+    resume it: one that `suspend` or the owner's leaving, deactivation or ban
+    placed carries a cause, and an administrator of the account's organization
+    may resume it. A platform administrator's ban carries none, so only a
+    platform administrator resumes it. Their ban of an account suspended with
+    a cause clears the cause and leaves in `ban_reason` only the words they
+    typed, if any; a suspension that is already a platform administrator's
+    keeps its reason. (A suspension stored before `ban_cause` existed is
+    judged by its English reason.) Any other write that would lift a
+    suspension, give it an expiry or change the cause or reason of one in
+    force is refused (`403 PERMISSION_DENIED`).
     An account's own ban with an expiry does not outlast its owner's
     suspension: when the owner is disabled or leaves the account's
     organization, the expiry is removed, and a ban that has already expired
@@ -187,7 +193,7 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     that still runs although its owner had left the account's organization,
     or been banned or deactivated, before an earlier release suspended such
     accounts is suspended once, at the first boot of the release that adds
-    this pass, with the reason its owner's state names; the server log lists
+    this pass, with the cause its owner's state names; the server log lists
     each one, and the deployment ledger records the pass so it runs once. It is
     resumed as any suspended account is: an administrator names an active
     member as its owner (`set-owner`), then resumes it. That pass ends no OAuth
@@ -587,6 +593,25 @@ defineAgent({
   each edit. No bound here stops a chain that spreads across records (the rate on one
   record and any budget are the deployment's). Give each agent a `condition` the
   other's answer leaves false.
+
+### Running an agent on records that already exist
+
+A trigger starts on a save, so records saved before it was published stay as they were.
+Where the deployment runs agents in the background, an administrator can catch them up:
+on the agent's page in Studio, at the foot of the **Background** tab, pick up to 500
+records of the `writeBack` object. Studio first says how many records there are, how many
+the AI service account cannot read, which fields are written, how many values are
+replaced, and about how long it takes. When past runs were measured, it also says how
+many credits one used on average. Nothing runs until you confirm.
+
+- The **published** agent runs once on each record, one at a time, as the bound AI
+  service account. Runs started by a save go first. It needs no `trigger`.
+- You can leave the page. It shows how many records are done, failed, skipped and left,
+  and the reason for each one that failed or was skipped.
+- **Stop** keeps the records not started yet from being run. What was written stays
+  written, and the record running at that moment may still be written.
+- One batch runs at a time for each agent. A record whose turn does not come before the
+  batch's time runs out is skipped.
 
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid

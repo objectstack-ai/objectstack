@@ -557,7 +557,7 @@ viewer's language.
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
 | `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]` (a list, or a `${…}` hole naming one), `addTile?: { label, href }`, `columns?` (1–6, or counts by breakpoint), `fallback?` (`icon` · `letter`), `empty?` (a node or a string, drawn for an empty list) |
-| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, bodyExtra?, confirmText?, successMessage?, variant?, params? }]`, `rowActionsFallback?` |
+| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, bodyExtra?, confirmText?, successMessage?, resultMessage?, variant?, params? }]`, `rowActionsFallback?` |
 | `avatar-stack` | overlapping avatars, then a count of the rest | `items: [{ name, src? }]` (a list, or a `${…}` hole naming one), `maxVisible?` (5 when omitted), `total?`, `label?` (the stack's accessible name) |
 
 Any of them can carry the spec's API binding, and then read values from the
@@ -603,7 +603,7 @@ block cannot draw, draws the binding's error panel instead of an empty table:
 A `row-table` may declare `rowActions` (objectstack#40180): each row draws a
 trailing "⋮" menu of the actions it admits, the list view row menu's trigger
 and dropdown. An action is `{ name, label, visible?, type, target, values?,
-bodyExtra?, confirmText?, successMessage?, variant? }`: `name` a snake_case id, `visible` a
+bodyExtra?, confirmText?, successMessage?, resultMessage?, variant? }`: `name` a snake_case id, `visible` a
 CEL predicate over the row as `record` (a row it rejects does not offer the action), and `type` / `target`
 / `confirmText` the page button's `url` and `api` vocabulary, run through the
 page's action runner — `target` may carry `${ctx.record.FIELD}` tokens from the
@@ -620,7 +620,12 @@ again; a refusal shows the server's sentence. An `api` action's `successMessage`
 toast says in place of the line naming the action's `label`. Its
 `{{ record.FIELD }}` holes are filled from the row (a dotted path, such as
 `{{ record.owner.email }}`) and its `{{ result.FIELD }}` holes from the answer;
-a `${…}` token, `target`'s spelling, is refused there. A row that admits no
+a `${…}` token, `target`'s spelling, is refused there. When the answer itself may
+carry a sentence for the person, `resultMessage` (objectstack#41478) names its
+dotted path, rooted where `{{ result.FIELD }}` is (`adminAccessNote` reads
+`{ "success": true, "data": { "adminAccessNote": "…" } }`): a string there is
+the toast's text, shown as plain text exactly as sent; without one the toast
+says `successMessage`, else the line naming the `label`. A row that admits no
 action draws `rowActionsFallback`, or nothing. An action that destroys or revokes something
 declares `variant: 'danger'` (objectstack#41480), the object action's own key
 and value: its menu entry is drawn in the destructive colour and its
@@ -646,6 +651,40 @@ cannot use, draws the error panel naming it:
   "rowActionsFallback": { "en": "Managed in Studio" }
 }
 ```
+
+An `object_action` row action (objectstack#41401) runs an action an object
+declares, on the record whose id the row holds. It is `{ name, type, object,
+action, recordId, label?, visible? }` and nothing else: `object` and `action`
+name the declared action, `recordId` is a dotted path into the row, and `label`
+defaults to the declared action's own. The confirmation, inputs, result dialog,
+success message, `variant` and permissions are the declared action's, so they are
+the same here as on the object's own list:
+
+```json
+{
+  "rowActions": [
+    {
+      "name": "copy_link",
+      "type": "object_action",
+      "object": "sys_invitation",
+      "action": "copy_invitation_link",
+      "recordId": "id",
+      "visible": "record.status == 'pending'"
+    }
+  ]
+}
+```
+
+A row offers it when the page's `visible` admits the row, the row holds an id at
+`recordId`, the caller holds the action's `requiredPermissions` and no
+administrator has switched the action off. A caller who is not served the object,
+or the action, is not offered it, and the table stays. The record is read when the
+action is chosen, and the action's own `visible` and `disabled` are judged on it
+then: when either says no, a toast says why and nothing runs. `os validate`
+refuses an `action` the named object does not declare (`action-name-undefined`),
+but only for an object the stack itself defines. A platform object, such as
+`sys_invitation` above, is not judged there: saving the page to a running server
+reports the same miss as a warning.
 
 An `api` action may declare `params` (objectstack#41731): inputs the person
 fills in before it runs, drawn by the page's action runner in one dialog that
@@ -1687,13 +1726,19 @@ opens the object's create page (`/apps/APP/OBJECT/new`), the second with the
 words in its title field. An object is offered exactly where its list offers
 New. A footer names what Enter does to the selected entry.
 
-With nothing typed, the palette leads with a "Current page" group: on an
-object's list, the list's favorites entry and "Add view"; on a record page, the
-record's star and "Edit". Each row runs the page's own control and is listed
-only while the page draws that control. "Add view" and "Edit" are published by
-the page beside the control (`usePublishPageCommand`, `chrome/paletteCommands.ts`)
-with the control's own handler and verdict, so an Edit the header draws off is
-listed off, with the header's reason.
+The palette leads with a "Current page" group: on an object's list, the list's
+favorites entry and "Add view"; on a record page, every action the record's
+header draws, its ⋯ menu included, then the record's star. Typing filters these
+rows by their labels, ahead of the record hits. Each row runs the page's own
+control and is listed only while the page draws that control. "Add view" is
+published by the page beside the control (`usePublishPageCommand`,
+`chrome/paletteCommands.ts`). The record's actions are reported by its header
+(`RecordHeaderState.drawnActions` of `@object-ui/components`, read through
+`chrome/palettePageActions.ts`) with the order, label, icon, verdict and handler
+of its own control. So an action the header draws off is listed off, with the
+header's reason, and one that asks for a confirmation or for values asks the
+same way. A page with no record header lists no actions, and a record open in a
+drawer or a pane lists none either.
 
 ```tsx
 import { useCommandPalette } from '@object-ui/app-shell';

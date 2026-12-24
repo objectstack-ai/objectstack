@@ -64,7 +64,7 @@ check that spelling first.
 
 | Key | Merge behaviour |
 |:---|:---|
-| `fields` | **Additive.** Merged into the target's field map. A name the target already has is **replaced**, not merged — never in a `.custom` package, whose added fields all end in `__c`. |
+| `fields` | **Additive.** Merged into the target's field map. A name the target already has is **replaced**, not merged, and keeps [what protects the owner's field](#what-stays-the-owners-when-you-replace-a-field) — never in a `.custom` package, whose added fields all end in `__c`. |
 | `fieldPatches` | **Applied, field by field.** Changes the *display* of one of the target's own fields — never one an extension adds — without replacing it — [below](#relabelling-a-vendor-field). |
 | `validations` | **Added by name.** Your rules run beside the owner's. Between two vendor packages, a later package's rule replaces an earlier rule of the same name. In a `.custom` package, the rules you add run beside the package's rules: each name ends in `__c` and may not be the name of a package's rule. Save and `os validate` refuse either mistake, and a stored rule under a package rule's name does not run: the package's rule does. |
 | `indexes` | **Concatenated.** Your indexes are added to the owner's. |
@@ -183,7 +183,8 @@ order as it was.
 ## Relabelling a vendor field
 
 Replacing a field through `fields` takes it over whole: its type, its options and its
-rules become yours, and the owner's next version no longer reaches it. To change only
+rules become yours, and the owner's next version no longer reaches it. Only what protects
+the field's value [stays the owner's](#what-stays-the-owners-when-you-replace-a-field). To change only
 what a person *reads* — "Industry" shown as "Sector", a better help text — patch the
 field instead:
 
@@ -254,6 +255,23 @@ reason.
   and is named once. If an earlier layer leaves out an option the owner declares, a patch
   of that option is admitted but has nothing to relabel, and the boot names it once.
 
+### What stays the owner's when you replace a field
+
+What protects a field's value is the owner's, on every object. A `fields` entry that names
+one of the owner's fields keeps these keys, whether it leaves them out or says otherwise.
+The list is complete: every other key is served as your entry declares it.
+
+| The owner's field declares | What is served |
+|:---|:---|
+| `internal`, `hidden` or `readonly` set to `true` | Still `true`. |
+| `readonlyWhen` | The owner's condition. `readonly: true` of your own is served beside it. |
+| `type: 'secret'` or `type: 'password'` | The owner's type. |
+| `requiredPermissions` | Every capability the owner names, and any your entry adds: a caller needs them all. Where the owner declares no `maskingRule`, one of your own is not taken. |
+| `maskingRule` | The owner's rule. Where the owner names no capability that lifts the mask, `requiredPermissions` of your own is not taken. |
+
+You may add any of these to a field whose owner declares none. The boot log line that names
+the redeclared field lists each key kept from the owner.
+
 ---
 
 ## Naming the fields you add
@@ -271,7 +289,8 @@ its owner, not to you.
 Nothing therefore stops two packages from contributing the same field name to the same
 object: the merge is last-writer-wins by `priority`, so one of the two definitions is
 not served. The same goes for an extension whose `fields` redeclares a field the owner
-declares. Neither is refused; at boot the registry names each such field once in the log,
+declares, except for [what protects that field](#what-stays-the-owners-when-you-replace-a-field).
+Neither is refused here; at boot the registry names each such field once in the log,
 with every package that declares it and the one whose definition is served. Name
 defensively — prefix added fields with something specific to your package when the
 name is at all generic.
@@ -498,7 +517,7 @@ D3). Which door you write through decides whether an extension of one is accepte
 
 | Door | An extension whose `extend` names a kernel object |
 |:---|:---|
-| A package shipped as code, its `objectExtensions` | Registered at boot, like any extension. These doors do not judge it (plugin-auth extends `sys_sso_provider` this way). |
+| A package shipped as code, its `objectExtensions` | Registered at boot, like any extension (plugin-auth extends `sys_sso_provider` this way). `os validate`, `os build` and the install door refuse one that would [stop people from signing up](#fields-on-the-sign-in-tables). |
 | An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope. |
 | Studio's **Add field** on an object of a kernel package | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
 
@@ -517,6 +536,68 @@ and its next save, publish or restore is refused. Move its data to an object of 
 with a lookup, then delete the row. A row in a kernel package's own pair (`KERNEL_ID.custom`,
 which the 18.3.0 ensure door created) is served as it is until the kernel whitelist
 version re-identifies that pair; its line asks for no move.
+
+### Fields on the sign-in tables
+
+The sign-in library writes `sys_user`, `sys_account`, `sys_session`, `sys_member` and the
+other objects declared `managedBy: 'better-auth'`, and it writes its own columns only. A
+field your package adds is empty on every row it creates, unless the field has a default. So
+`os validate`, `os build` and the install door refuse an extension of these objects that the
+library's own writes cannot satisfy, whichever package carries it:
+
+| Refused setting | Write instead |
+|:---|:---|
+| `required: true` with no default, with an empty default or with `defaultValue: 'current_user'` (nobody is signed in when a person signs up) | A default that is not empty, or drop the setting and ask the person for the value later |
+| `storage.notNull: true` with no default or with `defaultValue: 'current_user'` | A default, or drop the setting |
+| `requiredWhen` that is true for a new person, with no default | A condition that is false on a new row, or a default |
+| A default the field itself refuses, such as one below its `min` | A default inside the field's own bounds |
+| `unique: true` on a field with a fixed default, or a unique index whose fields all hold the same value for every new person (`email_verified` on `sys_user`, for example) | Drop the default, or add a field that differs per person, such as `email`, to the index |
+| One of the object's own fields declared again with more than its display properties changed, even where sign-ups would still work | `fieldPatches` for the display properties, or a field of your own under a new name |
+
+```ts
+// Refused: every sign-up would fail.
+employee_code: { type: 'text', label: 'Employee code', required: true }
+
+// Works. A `beforeInsert` hook your code registers still overwrites the default.
+employee_code: { type: 'text', label: 'Employee code', required: true, defaultValue: 'unset' }
+```
+
+Where the same package declares a `beforeInsert` hook on that object, a missing or empty value is a
+warning that names the field and the hook, because the hook may fill it. A hook that code
+registers when the server starts is on no declaration, so these doors cannot see it: give
+the field a default too.
+
+A server can still start with such a package, for example one that was installed before this
+check existed. The server always starts, without the settings that would stop every sign-up, and it
+logs an error for each on every start, naming the package, the setting and the fix, until the
+package is fixed:
+
+| What the server finds | What it does |
+|:---|:---|
+| The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it. Where a `beforeInsert` hook runs for the object, the field is loaded without the setting, because the hook may write it, and it stays when the hook is gone |
+| The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default, or loses `unique` if it is also `storage.notNull` |
+| A unique index over the object's own fields, or a validation rule that refuses every new row | Only the index or the rule is ignored |
+| A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, a record a field points to, the signed-in user, the time, or an added field while a `beforeInsert` hook of any package runs for the object | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |
+| `required` (its `visibleWhen`), `requiredWhen`, or a default of a demanded field, that reads something that differs from one sign-up to the next, such as `email` | The setting is kept, with a warning, because it may stop only some people |
+| One of the object's own fields declared again | Served as declared, unless that stops every sign-up. Then only its display properties apply. A narrower limit, such as a shorter `maxLength`, may stop only some people, so it is kept, with a warning |
+
+Two things an earlier version may have left in the database are yours to clear, and the error
+names both: a `NOT NULL` column (`os migrate plan`, then `os migrate apply`), and a unique index
+over the object's own fields or on a field that is `unique` and `storage.notNull` (drop it by hand; on PostgreSQL it is a constraint, so `ALTER TABLE … DROP CONSTRAINT`).
+
+Validation rules are tried when the server starts. A package installed while it runs is judged by its
+settings at once, and its rules at the next start. A `beforeInsert` hook your code registers is
+visible to a running server, so there the field is served as written, with a warning. For
+`required`, `requiredWhen` and `storage.notNull`, that is a hook of the package that adds the field,
+or a hook that names the object and no package. Where only another package's hook fills the field,
+the setting is ignored; the hook still fills the field.
+
+The row the server tries is the one an email sign-up writes. A setting that a sign-in through an
+identity provider would satisfy, such as `image` declared again as `required`, is ignored, because
+nobody could sign up with an email address. A rule that refuses only people who come from an identity
+provider is not found, and stays in force. A hook that your host code registers under an id with a
+colon that starts like the platform's own, such as `plugin-NAME:` or `service-NAME:`, counts as the
+platform's, so a rule on a field it fills can be ignored. Register it under your package's id.
 
 ---
 

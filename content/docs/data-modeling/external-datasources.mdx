@@ -107,11 +107,15 @@ with `400 INVALID_FILTER`: its last digits were lost before it arrived. So is a 
 with a fraction or an exponent that no JavaScript number holds (`"9007199254740993.0"`),
 unless `id` is declared as text.
 
-**A text `id` over an integer key takes digits only.** On SQLite, MySQL and PostgreSQL the
+**A text `id` over an integer key takes digits only.** On SQLite, a remote Turso database
+included, MySQL and PostgreSQL the
 remote column's own type is read. When it is an integer, a key written with a fraction or an
 exponent (`"1.0"`, `"1e3"`), or past 64 bits, is refused with a `400` and nothing is read or
 written, because the database could round it to a neighbouring row. The same goes for a
-lookup's column. When the remote key is text, `"1.0"` and `"7e22"` are ordinary keys.
+lookup's column. On MySQL a key that is empty or is not a number (`""`, `"abc"`, `"1abc"`) is
+refused the same way over any number column, decimals included, because MySQL reads it as
+the number it starts with, or as 0. When the remote key is text, `"1.0"`, `"7e22"` and
+`"1abc"` are ordinary keys.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
@@ -180,7 +184,8 @@ run the "Sync objects" wizard.
 A datasource created in Setup (`POST /api/v1/datasources`) is a `datasource`
 item saved into the writable package the request names (`package` in the body);
 a create naming none is refused `422 WRITABLE_PACKAGE_REQUIRED`, listing the
-writable packages. Under the `group` and `isolated` tenancy
+writable packages. The New datasource form asks for it in **Owning package**,
+filled in when you open Datasources from a package in Studio. Under the `group` and `isolated` tenancy
 postures only the platform operator creates, changes or removes one, or migrates
 its credential; any other caller is refused `403`, naming the posture, whatever
 it holds, as at the `/meta` doors ([tenancy modes](/docs/deployment/tenancy-modes)).

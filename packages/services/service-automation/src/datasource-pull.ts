@@ -76,7 +76,8 @@
  * An incremental source under `'mark'` with no `deletedField` is refused
  * before anything is read (`delete_policy_unhonourable`), as its parse is.
  *
- * Drift (D6) is a later change.
+ * Drift (D6): the mapped columns are judged against the remote table on the
+ * first rows read, before they are written (`./source-drift.ts`).
  *
  * ## Every read names its own `limit`
  *
@@ -124,6 +125,8 @@ import {
 import { refuseBlankMatchKeys } from './connector-pull.js';
 import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refusal.js';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
+import { DatasourceDriftJudge, mappedSourceFields, type SyncDriftNote } from './source-drift.js';
+import { syncSourceOf, syncSourceRowsOf } from './sync-source-identity.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 
 /** [ADR-0153 D3] What one pull did about deletes: the run record's `deletes` and counts. */
@@ -153,6 +156,10 @@ export interface DatasourcePullResult {
     pulled: number;
     /** [ADR-0153 D3] What the run did about deletes. */
     deletes: SyncPullDeletes;
+    /** [ADR-0153 D6] Whether the mapped source columns were judged. */
+    drift: SyncDriftNote;
+    /** [ADR-0153 D2] Rows an earlier pull refused that are still not written; absent for none. */
+    openRefused?: { rows: number; atLeast: boolean };
     /**
      * The import runner's counters for every batch, summed. `results` holds at
      * most {@link REFUSED_ROW_SAMPLE} refused rows, never one result per row read.
@@ -258,10 +265,7 @@ export async function pullDatasourceSource(
         return invalid('mapping_target_refused', `targetObject '${targetObject}' is not a registered object`);
     }
     if (target.managedBy !== 'synced') {
-        return invalid('mapping_target_refused',
-            `targetObject '${targetObject}' is not managedBy: 'synced' (it is `
-            + `${target.managedBy === undefined ? 'unset' : `'${String(target.managedBy)}'`}). A pulled copy is read-only `
-            + "to members, so a member's edit is never kept or lost silently by the next pull; declare managedBy: 'synced' on it.");
+        return invalid('mapping_target_refused', targetNotSynced(targetObject, target.managedBy));
     }
     // [ADR-0153 D4] The provenance columns are the pull's to stamp, never a
     // mapping's to write. (A target that withholds them, `systemFields: false`,
@@ -374,6 +378,7 @@ export async function pullDatasourceSource(
         if (reading.ok) {
             from = Math.max(reading.canon, start);
             resumed = previous.runId;
+            run.refused.resume(previous.runId, previous.openRefused);
         }
     }
     await run.describe({
@@ -419,7 +424,7 @@ export async function pullDatasourceSource(
     // [ADR-0153 D3] Taken before the first write: every row this run writes is stamped at or after it.
     const runStartedAt = new Date().toISOString();
     const marker = new SyncDeleteMarker({
-        protocol, ...(environmentId ? { environmentId } : {}), mapping, targetObject, policy: deletePolicy,
+        protocol, ...(environmentId ? { environmentId } : {}), rows: syncSourceRowsOf(run), targetObject, policy: deletePolicy,
         readContext, writeContext, runStartedAt,
     });
     // Invariant 7 at the write: the number fields that hold the source's key, or that a copy is matched by.
@@ -428,7 +433,19 @@ export async function pullDatasourceSource(
         .map((entry) => single(entry.target));
     const numberKeyFields = [...new Set([...matchFields, ...keyCopies])].filter((name): name is string =>
         name !== undefined && NUMERIC_VALUE_TYPES.has(String(fieldOf(target, name)?.type)));
+    // [D6] The mapped columns, judged on the first rows before they are written.
+    const drift = new DatasourceDriftJudge({
+        mapping, object: sourceObject, source, external, datasource, readPath,
+        fields: mappedSourceFields(artifact),
+        readOne: (where) => {
+            const parts = [scope, where].filter((p): p is SyncWindowQuery['where'] => p !== undefined);
+            return find({ where: (parts.length === 1 ? parts[0] : { $and: parts }) as SyncWindowQuery['where'], limit: 1 });
+        },
+        introspect: deps.introspect,
+        logger, refuse,
+    });
     const write = async (rows: Rec[]): Promise<boolean[]> => {
+        await drift.judge(rows);
         const applied = applyMappingToRows(rows, artifact, { objectSchema: target, trimWhitespace });
         if (!applied.ok) {
             return refuse(applied.code, applied.status, 'mapping_apply_refused', `Mapping "${mapping}": ${applied.error}`);
@@ -442,7 +459,7 @@ export async function pullDatasourceSource(
                 + `Its batch was not written. Make '${rounded}' a text field.`);
         }
         const stamped = stampsProvenance
-            ? stampSyncProvenance(applied.rows, matchFields, { mapping, runId: run.id, pulledAt: new Date().toISOString() })
+            ? stampSyncProvenance(applied.rows, matchFields, { source: syncSourceOf(mapping, run.scope.mappingPackage), runId: run.id, pulledAt: new Date().toISOString() })
             : applied.rows;
         const ran = await runImport({
             p: protocol,
@@ -462,6 +479,7 @@ export async function pullDatasourceSource(
         });
         const batch = refuseBlankMatchKeys(ran, mapping, matchFields).summary;
         addBatch(summary, batch);
+        run.refused.add(stamped, matchFields, batch.results);
         const written = rows.map((_, i) => isWritten(batch.results[i]));
         // [D3] `deletedField` marks and clears, row by row.
         await marker.afterBatch(rows, stamped, written);
@@ -482,9 +500,14 @@ export async function pullDatasourceSource(
         + `windows on ${wmName} from ${JSON.stringify(spellCanon(kind, from))}, `
         + `${resumed ? `the position run ${resumed} committed` : ds.full === true ? 'watermark.start: full: true' : 'watermark.start'})`,
     );
-    const report = await readSourceInWindows(windowSource, { find, write, commit }, {
-        path: readPath, from, pageSize,
-    });
+    let report: Awaited<ReturnType<typeof readSourceInWindows>>;
+    try {
+        report = await readSourceInWindows(windowSource, { find, write, commit }, { path: readPath, from, pageSize });
+    } catch (error) {
+        // [D6] The first read already names the watermark column, so a gone one fails there.
+        await drift.judgeFailedRead(error, wmName);
+        throw error;
+    }
 
     // [D2 invariant 11, D3] The read reached its end: count the rows no window
     // holds, then judge deletes by absence on a full run.
@@ -516,7 +539,15 @@ export async function pullDatasourceSource(
         pulled: report.read,
         summary,
         deletes: { note, marked: marker.marked, cleared: marker.cleared, skippedNullWatermark },
+        drift: drift.note,
     };
+}
+
+/** [ADR-0153 D4] Why a pull, of either source, refuses a target that is not a `synced` object. */
+export function targetNotSynced(targetObject: string, managedBy: unknown): string {
+    return `targetObject '${targetObject}' is not managedBy: 'synced' (it is `
+        + `${managedBy === undefined ? 'unset' : `'${String(managedBy)}'`}). A pulled copy is read-only `
+        + "to members, so a member's edit is never kept or lost silently by the next pull; declare managedBy: 'synced' on it.";
 }
 
 /**

@@ -31,7 +31,7 @@ import { RecordHistoryRenderer } from './renderers/record-history';
 import { RecordReferenceRailRenderer } from './renderers/record-reference-rail';
 import { RecordAlertRenderer } from './renderers/record-alert';
 import type { DataSource, DetailViewSchema } from '@object-ui/types';
-import { RecordQuickActionsLocationSchema } from '@objectstack/spec/ui';
+import { RECORD_QUICK_ACTIONS_LOCATIONS } from '@objectstack/spec/browser-safe';
 
 export { DetailView, DetailSection, DetailTabs, RelatedList };
 export {
@@ -876,6 +876,7 @@ ComponentRegistry.register('related_list', RecordRelatedListRenderer, {
       description:
         'Heading of the list. Defaults to the related object\'s label (its translation when one is loaded, otherwise the humanized object name). Accepts either a plain string or an inline per-locale map (`{ en: "Open tasks", "zh-CN": "未完成任务" }`) — the `I18nLabel` union the contract admits on this key — and the list resolves the map against the active UI language, falling back through base language, a region-qualified sibling, `default`, then `en`, and finally to any remaining entry.',
     },
+    { name: 'variant', type: 'enum', enum: ['card', 'bare'], description: '`card` (the default) draws the list’s own outline and inset; `bare` drops them, for a list already sitting inside a card (`page:card`), so its title and table line up with that card’s content. A panel in the record page’s related column and the enlarged tab keep their own look.' },
     { name: 'showViewAll', type: 'boolean' },
     { name: 'actions', type: 'array', of: 'string', description: 'Action IDs available for related records' },
     // `add` publishes its MEMBER shape in prose for the reason the sibling
@@ -1129,7 +1130,7 @@ ComponentRegistry.register('quick_actions', RecordQuickActionsRenderer, {
     // `record` on this bar (objectstack#38045, maintainer ruling A) and
     // `selection` (objectstack#36496, the grid's own selection bar), so the
     // published manifest must not offer either to JSX authors.
-    { name: 'location', type: 'enum', enum: [...RecordQuickActionsLocationSchema.options], description: 'Which single place this bar draws actions for — any action location but `record` and `selection`' },
+    { name: 'location', type: 'enum', enum: [...RECORD_QUICK_ACTIONS_LOCATIONS], description: 'Which single place this bar draws actions for — any action location but `record` and `selection`' },
     { name: 'align', type: 'enum', enum: ['start', 'center', 'end'] },
     { name: 'inline', type: 'boolean', description: 'Render in the flow instead of folding into the record header' },
     { name: 'variant', type: 'string', description: 'Passed to the Button primitive; a per-action variant overrides it' },

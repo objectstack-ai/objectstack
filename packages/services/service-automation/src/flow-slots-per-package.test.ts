@@ -690,14 +690,34 @@ describe('#31696 R9 — the engine asks a credential source by package only for 
         expect(await channel.resolve('f', 'start', 'secret', P1)).toBe('plain-1');
         // [R1] The row naming no package is any holder's: held for every slot, and its reads refused.
         expect([channel.holds('f', 'call', 'signingSecret', P1), channel.holds('f', 'call', 'signingSecret', P2)]).toEqual([true, true]);
-        expect(() => channel.held('f', P2)).toThrow(/names no package/);
+        expect(() => channel.held('f', P2)).toThrow(/so it is not used/);
         await expect(channel.resolve('f', 'call', 'signingSecret', P1)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
-        // Beside P1's own row at one position, the row naming none is refused, in either store order.
+        // Beside P1's own row at one position, P1's answers P1, in either store order; P2 is still refused.
         const mine = { id: '3', flow_name: 'f', flow_package: P1, node_id: 'call', credential_key: 'signingSecret', state: 'active' };
         for (const order of [[rows[1], mine], [mine, rows[1]]]) {
             const both = new FlowCredentialChannel(() => ({ find: async () => order, resolveSecretField: async () => 'p1-own' }) as never);
-            await expect(both.resolve('f', 'call', 'signingSecret', P1)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+            expect(await both.resolve('f', 'call', 'signingSecret', P1)).toBe('p1-own');
+            await expect(both.resolve('f', 'call', 'signingSecret', P2)).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
         }
+    });
+
+    it('a flow registered in code uses only a credential that names no package', async () => {
+        const row = { flow_name: 'f', node_id: 'start', credential_key: 'secret', state: 'active' };
+        const reads = async (flowPackage: string | null) => {
+            const channel = new FlowCredentialChannel(
+                () => ({ find: async () => [{ ...row, id: '1', flow_package: flowPackage }], resolveSecretField: async () => 'held' }) as never,
+                { resolutionOf: (name) => engine.durableFlowHolder(name) },
+            );
+            await channel.loadIndex();
+            engine.setFlowCredentialSource(channel);
+            return [engine.holdsFlowCredential('f', 'start', 'secret'), await engine.resolveFlowCredential('f', 'start', 'secret')];
+        };
+        engine.registerFlow('f', leaf('f', 'code') as never);
+        expect(await reads(P1)).toEqual([false, undefined]);
+        expect(await reads(null)).toEqual([true, 'held']);
+        // CONTROL: P1 ships a flow of the name, so its own row answers.
+        ship(P1, leaf('f', 'alpha'));
+        expect(await reads(P1)).toEqual([true, 'held']);
     });
 
     it('the engine asks the channel by package only for a slot of a name two packages hold', async () => {
@@ -717,6 +737,22 @@ describe('#31696 R9 — the engine asks a credential source by package only for 
         expect(() => engine.holdsFlowCredential('f', 'start', 'secret')).toThrow(/held by 2 packages/);
         await expect(engine.resolveFlowCredential('f', 'start', 'secret')).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT' });
         expect(asked).toHaveLength(2);
+    });
+    it('[ADR-0150 D5] asked by slot key, `flowCredentialHoldings` answers that slot\'s flow: its literal, and its package\'s held rows', async () => {
+        engine.setFlowCredentialSource({
+            readsByPackage: true,
+            holds: () => false,
+            held: (_name: string, flowPackage?: string) => (flowPackage === P2 ? [{ nodeId: 'start', key: 'secret' }] : []),
+            resolve: async () => undefined,
+        });
+        const base = leaf('f', 'p1') as { name: string; nodes: unknown[] };
+        const signing = { ...base, nodes: [...base.nodes, { id: 'call', type: 'http', label: 'Call', config: { url: 'https://example.com', signingSecret: 'literal' } }] };
+        ship(P1, signing);
+        ship(P2, leaf('f', 'p2'));
+        expect(engine.flowCredentialHoldings(`${P1}/f`)).toMatchObject([{ nodeId: 'call', key: 'signingSecret', held: 'literal' }]);
+        expect(engine.flowCredentialHoldings(`${P2}/f`)).toMatchObject([{ nodeId: 'start', key: 'secret', held: 'channel' }]);
+        // The bare shared name, and a key no slot is filed under, name no flow.
+        expect([engine.flowCredentialHoldings('f'), engine.flowCredentialHoldings('com.none/f')]).toEqual([[], []]);
     });
     it('S3: a source that reads by name alone is never read for a slot of a shared name: its reads are refused, naming the slot', async () => {
         const asked: unknown[][] = [];

@@ -34,7 +34,7 @@ import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 import { PeoplePicker } from './PeoplePicker.js';
 import { useRecordQuery } from './useRecordQuery.js';
 import { objectResolvesSearch } from './searchOffer.js';
-import { deriveLookupColumns, lookupRowFieldCandidates, pickLookupRowFields } from './deriveLookupColumns.js';
+import { deriveFilterColumns, deriveLookupColumns, lookupRowFieldCandidates, pickLookupRowFields } from './deriveLookupColumns.js';
 import { readFileValue } from './file-value.js';
 import { buildExpandFields, declaredNameField, getRecordDisplayName, mergeFilterNodes, resolveAffordance, resolveNameField, toPredicateRecord, withoutDeniedFields } from '@object-ui/core';
 import { getRecentLookupIds, pushRecentLookupId } from './recentLookups.js';
@@ -43,6 +43,8 @@ import { rememberPickedRecords } from './referenceRecordCache.js';
 import {
   amountCurrencyOf,
   pickedAmountCurrencyOf,
+  declaredPickWrites,
+  judgePickWrites,
   planDeclaredLookupAutofill,
   readLookupAutofillTargets,
   withheldAutofillMessage,
@@ -55,6 +57,7 @@ import {
   type LookupAutofillPair,
   type WithheldAutofill,
 } from './lookupAutofill.js';
+import { fillsAfterPick } from './pickOverwriteRule.js';
 import { useFollowedParentRead } from './followedParentRow.js';
 import { getCellRendererResolver } from './_cell-renderer-bridge.js';
 // The one place a lookup column's display value is decided — shared with the
@@ -189,6 +192,10 @@ const DEFAULT_DISPLAY_FIELD = 'name';
  * it does for that row. Nothing else moves: the value, the description and the record the
  * option carries (what `onSelectRecord` receives) are the row as served.
  *
+ * The option carries the row's fields beside its own `value` and `label`, and
+ * its own two win: a field of either name is read off the record
+ * (`optionRecord`), not off the option.
+ *
  * @param displayField the lookup field's DECLARED `displayField` (or
  *   `reference_field`), `undefined` when it declares none — never the
  *   {@link DEFAULT_DISPLAY_FIELD} fallback, which would rank a guess above the
@@ -229,11 +236,26 @@ function recordToOption(
     shown.externalId ??
     String(val);
   const description = descriptionField ? record[descriptionField] : undefined;
-  const option = { value: val, label: String(label), description, ...record };
-  // A row field literally named `label` wins the spread above. When a field was
-  // withheld, the label built from the shown row stands instead, so a denied
-  // `label` field cannot come back through the spread.
-  return shown === record ? option : { ...option, label: String(label) };
+  // The option's own `value` and `label` go on AFTER the row, so a row field of
+  // either name replaces neither (objectstack#43251): `value` is what the pick
+  // stores as the reference, and `label` is the title built above. The row
+  // itself, those fields included, stays readable through `optionRecord`.
+  const option: LookupOption = { description, ...record, value: val, label: String(label) };
+  if (record && typeof record === 'object') OPTION_RECORDS.set(option, record);
+  return option;
+}
+
+/** The row each option `recordToOption` built stands for. */
+const OPTION_RECORDS = new WeakMap<LookupOption, Record<string, unknown>>();
+
+/**
+ * The record behind `option`, every field under its own name, or `undefined`
+ * for an authored option, which stands for no record. A field named `value` or
+ * `label` is read here, never off the option: there those two keys are the
+ * option's own.
+ */
+function optionRecord(option: LookupOption): Record<string, unknown> | undefined {
+  return OPTION_RECORDS.get(option);
 }
 
 /**
@@ -282,27 +304,6 @@ function parseReferenceObjectString(v: any): Record<string, any> | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Map a LookupColumnDef.type to a filter input type for the filter bar.
- * Returns undefined if the field type is not filterable.
- */
-function mapFieldTypeToFilterType(
-  fieldType: string,
-): RecordPickerFilterColumn['type'] | undefined {
-  const mapping: Record<string, RecordPickerFilterColumn['type']> = {
-    text: 'text',
-    number: 'number',
-    currency: 'number',
-    percent: 'number',
-    select: 'select',
-    status: 'select',
-    date: 'date',
-    datetime: 'date',
-    boolean: 'boolean',
-  };
-  return mapping[fieldType];
 }
 
 /**
@@ -825,14 +826,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
 
   // Derive filter-bar columns from any typed picker columns.
   const filterColumns = useMemo<RecordPickerFilterColumn[] | undefined>(() => {
-    if (!pickerColumns) return undefined;
-    const cols: RecordPickerFilterColumn[] = [];
-    for (const c of pickerColumns) {
-      if (typeof c === 'object' && c.type) {
-        const filterType = mapFieldTypeToFilterType(c.type);
-        if (filterType) cols.push({ field: c.field, label: c.label, type: filterType });
-      }
-    }
+    const cols = deriveFilterColumns(pickerColumns);
     return cols.length > 0 ? cols : undefined;
   }, [pickerColumns]);
 
@@ -1315,24 +1309,28 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   /**
    * Fill the declared targets from the picked `row`. The current values are
    * the host's live record (`dependentValues`). "An earlier pick filled it" is
-   * read from `pickedRecords`, the rows this widget's own picks committed: the
-   * row the field held before this pick, if a pick in this form chose it, is
-   * the one whose `source` values count as pick-filled. A value the field held
-   * from the stored record was never picked here, so its targets stay.
+   * read from `pickFillsRef`: what the picks in this form filled into which
+   * target (`fillsAfterPick`), while the field still holds the last pick or was
+   * emptied since. So a clear, or a pick that writes nothing into a target,
+   * leaves the target an earlier pick's fill (objectstack#43687), as in the
+   * line grid. A value the field held from the stored record was never picked
+   * here, so its targets stay.
    */
+  const pickFillsRef = useRef<{ readonly id: string; readonly filled: Record<string, unknown> } | null>(null);
   const fillDeclaredTargets = useCallback(
     (row: Record<string, unknown> | undefined) => {
       if (!autofillPairs?.length || !onAutofill || !row) return;
       const heldId = normalizeId(value);
-      const previous =
-        heldId == null || heldId === ''
-          ? null
-          : pickedRecords.find((r) => String(recordValue(r, idField)) === String(heldId)) ?? null;
-      const { patch, withheld, copied } = planDeclaredLookupAutofill(autofillPairs, row, resolvedDependentValues, previous, currencyFor(row));
+      const last = pickFillsRef.current;
+      const filled = last && (heldId == null || heldId === '' || String(heldId) === last.id) ? last.filled : {};
+      const current = resolvedDependentValues ?? {};
+      const writes = autofillPairs.flatMap((pair) => declaredPickWrites([pair], row, current, { [pair.source]: filled[pair.target] }));
+      const { patch, withheld, copied } = judgePickWrites(writes, currencyFor(row));
+      pickFillsRef.current = { id: String(recordValue(row, idField)), filled: fillsAfterPick(filled, current, patch) };
       noteWithheld(recordValue(row, idField), withheld, copied ?? []);
       if (Object.keys(patch).length > 0) onAutofill(patch);
     },
-    [autofillPairs, onAutofill, normalizeId, value, pickedRecords, idField, resolvedDependentValues, currencyFor, noteWithheld],
+    [autofillPairs, onAutofill, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
   );
 
   /**
@@ -1347,9 +1345,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * The record is the one hydration reads for the chip's label (an expanded
    * reference value is its own record), so the fill costs no second read. It
    * runs once per opening value, and not at all once the field holds anything
-   * else: from then on a pick fills, by the pick rule. The opening record is
-   * kept as this widget's earlier pick, so the next pick replaces what it
-   * filled exactly as it replaces what a pick filled.
+   * else: from then on a pick fills, by the pick rule. What it filled is
+   * kept as an earlier pick's (`pickFillsRef`), so the next pick replaces it
+   * exactly as it replaces what a pick filled.
    */
   const openingValue = props.openingValue;
   const openingFilledRef = useRef<string | null>(null);
@@ -1381,6 +1379,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       null,
       currencyFor(row),
     );
+    pickFillsRef.current = { id: key, filled: fillsAfterPick({}, resolvedDependentValues ?? {}, patch) };
     noteWithheld(key, withheld, copied ?? []);
     if (Object.keys(patch).length > 0) onAutofill(patch, { opening: true });
   }, [autofillPairs, onAutofill, openingValue, value, normalizeId, hydratedRecords, idField, resolvedDependentValues, autofillCurrency, refSchemaSettled, followedParentPending, currencyFor, noteWithheld]);
@@ -1395,8 +1394,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * #2150). `selectedOptions` consults `pickedOptions` in `findOption`. The
    * row is kept, not `option`: an option built before the referenced object's
    * schema loaded carries a label frozen on the no-schema path, and it cannot
-   * be rebuilt from itself, because `recordToOption` spreads the row over the
-   * label it builds (objectui#10559).
+   * be rebuilt from itself, because its `value` and `label` stand where the
+   * row's fields of those names were (objectui#10559).
    *
    * An authored static option has no row and keeps nothing: `findOption` reads
    * the authored list first, on every render.
@@ -1422,7 +1421,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         }
       } else {
         if (referenceTo) pushRecentLookupId(referenceTo, option.value, perms.userId);
-        if (onSelectRecord) onSelectRecord(option, { sourceFields: refObjectSchema?.fields ?? null });
+        if (onSelectRecord) {
+          onSelectRecord(option, { sourceFields: refObjectSchema?.fields ?? null, record: optionRecord(option) ?? null });
+        }
         else {
           onChange(option.value);
           fillDeclaredTargets(row);
@@ -1455,7 +1456,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       }
       // A single pick from a Level-2 picker commits its id through `onSelect`
       // (`onChange`) just before this, so the declared targets fill here, from
-      // the picked row, with `pickedRecords` still holding the earlier picks.
+      // the picked row.
       if (!multiple && records.length === 1) fillDeclaredTargets(records[0]);
       setPickedRecords(records);
       // objectstack#36046 — the picked records are what the committed ids
@@ -1498,7 +1499,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       rememberPickedRecords(referenceTo, records, idField, refObjectSchema ?? undefined);
       onSelectRecord(
         recordToOption(row, declaredDisplayField, idField, effectiveDescriptionField, refObjectSchema, perms, referenceTo),
-        { sourceFields: refObjectSchema?.fields ?? null },
+        { sourceFields: refObjectSchema?.fields ?? null, record: row },
       );
       if (commitsCell) onCommit?.();
     },
@@ -1847,7 +1848,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       // The option with its relations as the server served them — every other
       // key reads exactly as it did before `$expand` (objectui#10223).
       const served = previewRows.get(String(option.value));
-      const row = served ? { ...option, ...served } : option;
+      const row = { ...option, ...(served ?? optionRecord(option)) };
       const byField = new Map(readablePreviewColumns.map((c) => [c.field, c]));
       const shown = pickLookupRowFields(
         row as Record<string, unknown>,

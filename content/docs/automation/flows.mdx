@@ -884,6 +884,40 @@ Two things worth knowing:
   `config.fields[N].visibleWhen` — but a predicate that *parses* and simply
   names the wrong field still shows up as a field that never hides.
 
+#### The types a field can have
+
+`type` takes one of the types a screen has a control for. Leave it out for a
+plain text input.
+
+| `type` | What the user gets |
+|:---|:---|
+| `text`, `url`, `phone` | One-line text input |
+| `email` | One-line input for an email address |
+| `textarea` | Multi-line text box |
+| `number`, `currency`, `percent` | Number input |
+| `date`, `datetime` | Date picker, with a time for `datetime` |
+| `boolean` | Checkbox |
+| `select` | Picker over the field's `options` |
+| `lookup` | Record picker over the object `reference` names |
+| `file` | File upload ([a file field](#a-file-field)) |
+| `record_link` | Read-only link to a record; it takes no input |
+
+A field that lists `options` draws the picker over them whatever its `type`,
+except a `file`, a `record_link` and a `lookup` with a `reference`.
+
+`checkbox` and `markdown` are also accepted: they draw what `boolean` and
+`textarea` draw, and Studio does not offer them.
+
+Any other word is **refused** when the flow is saved, by `os validate` and by
+`registerFlow()`, with the list above in the message. That includes a display
+label (`文本`) and an object field type no screen draws (`rating`,
+`multiselect`). ⚠️ This is a **narrowing**: `@objectstack/spec` 19.0.0
+and earlier accepted any word, and a word a screen did not know drew a plain
+text input. A stored flow keeps running and its fields keep the inputs they
+drew: when it is read, a case variant (`Number`) is lowercased and any other
+unknown word is dropped. A case variant on a field that lists `options` is
+dropped too, unless it is `Select`, `File` or a `Lookup` with a `reference`. `os migrate meta --from 19.0` lists the same edits for source files.
+
 #### A field's bound, help text and lookup target
 
 A screen field spells these three with **the object field's own key names** —
@@ -938,8 +972,7 @@ again.
 **What these keys refuse:**
 
 - **A bound that is not a number.** `max: '20'` is refused at parse time
-  (`invalid_type`). The bound is a closed constraint even though the `type`
-  beside it is an open widget hint.
+  (`invalid_type`).
 - **The neighbouring spellings, by name and with their target.** `helpText`,
   `help`, `hint` and `tooltip` are refused and named onto `inlineHelpText`;
   `object`, `referenceTo`, `targetObject`, `lookupObject`, `relatedTo` and
@@ -961,11 +994,9 @@ again.
 
 **What they deliberately do NOT refuse:**
 
-- **A bound on a non-numeric field.** A screen field's `type` has no closed
-  vocabulary, so this schema cannot judge which types a bound is meaningful on.
-  A bound on a `text` field constrains nothing and is not an error — the shape
-  check above reads the three numeric kinds alone (not `rating`, `slider` or
-  `progress`), never the presence of a bound.
+- **A bound on a non-numeric field.** A bound on a `text` field constrains
+  nothing and is not an error — the shape check above reads the three numeric
+  kinds alone, never the presence of a bound.
 - **An absent value.** A bound constrains a value that is present — an optional
   bounded field left empty is conformant. Presence is `required`'s question.
 - **A bound on a field the user was never shown.** Like `required`, a bound on a
@@ -1468,6 +1499,9 @@ continuation. Every action descriptor carries a `resumeAuthority`:
   a pause nobody claimed is one nobody authorized.
 </Callout>
 
+The rule holds for the pause a resume takes: it is asked of the step the run is
+paused at when the resume continues it, for every caller and at every node type.
+
 A resume of a `'service'` (or undeclared) pause through the route answers **403**
 and changes nothing: the request stays pending and the run stays parked, so the
 real decision can still land. (Before this gate a raw resume walked the `approve`
@@ -1504,6 +1538,12 @@ else reads the submitted values: such a key answers **400** `INVALID_SIGNAL`,
 nothing is applied, and the run stays parked. The engine's own continuations (a
 `map` item handing back, a subflow child finishing) are not judged, so a run
 paused before this rule still completes.
+
+A fourth: **a `branchLabel` names a branch the suspended node has.** When the
+node's out-edges carry labels and none of them is the one the signal names, the
+resume answers **400** `INVALID_SIGNAL` with the node's branches listed, no node
+runs, and the run stays parked. Name one of those labels, or leave `branchLabel`
+out.
 
 ### A `screen` resume is checked against the declared fields
 
@@ -1922,8 +1962,9 @@ route is refused **409 `RESUME_CHILD_PENDING`**, naming the item run to resume.
 
 **A cancelled item keeps its slot.** When an item's run is cancelled
 (`cancelRun`, which leaves the map's run parked), resuming the map's own run id
-moves the batch on, and that item's entry in `outputVariable` (and in the
-node's `results`) is the closed marker
+moves the batch on with its own values (nothing the resume sends is taken), and
+that item's entry in `outputVariable` (and in the node's `results`) is the
+closed marker
 `{ $status: 'cancelled', $itemRunId: '<the item run id>' }` instead of an
 output, so `results[i]` is still item `i`. The marker is never a run or a
 success: the node's `count` is the items that ran. A downstream step reads it
@@ -1954,6 +1995,34 @@ the chain resolves from either end:
   **delegates** down to the suspended child — multi-screen child wizards keep
   the parent run id stable. The resume gate delegates with it: if the child is
   parked on an `approval`, resuming the parent is refused too.
+
+**A calling flow waits for the flow it called.** The parent goes on only when the
+child has ended. While the child is being resumed, a resume of the parent answers
+**409** `RESUME_IN_PROGRESS`: neither run changes, and the same resume can be sent
+again once the child has paused again or ended. If the process that resumed the
+child stopped before it was done, or the child's result could not be handed to
+the parent, the answer stays the same; the message and the server log name the
+parent run, and an operator ends it by cancelling that run
+(`POST /api/v1/automation/:name/runs/:runId/cancel`).
+
+**A calling run shows the form of the flow it called.** Reading the parent's
+screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`) answers the form the
+child is paused at. While the child waits on anything else, such as an approval,
+there is no form to show and the answer is **404**; the parent is still waiting.
+When the child is cancelled, the parent shows the form the call first paused at,
+and a resume of it is checked against that form.
+
+**A child that ended with no result gives none.** When the child was cancelled, a
+resume of the parent moves it on along the way the flow has for no result.
+Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
+child's place. The step's output variable goes back to the `defaultValue` the flow
+declares for it, whatever it held: the result of an earlier call, or a value an
+earlier step set. With no `defaultValue` it has no value, and a condition that
+reads it ends the parent as failed. So declare one that no real result equals, and
+let the next condition compare with it: for a child whose output `decision` is
+`approved` or `rejected`, give the output variable `signoff` the default
+`{ decision: 'none' }` and test `signoff.decision == 'none'`. A form the call first
+paused at is still checked: its required fields are sent, and are not taken either.
 
 **Who the parent continues as.** A parent woken by its child keeps the identity it
 paused with, except after a step an OAuth-delegated agent took for a user (an
@@ -3058,6 +3127,15 @@ curl -b cookies.txt -X POST \
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 
+**Two packages may each hold a flow of one name.** Each flow runs on its own:
+both start on their triggers, and deleting or disabling one leaves the other
+running. This holds for flows a package ships and for flows saved in a writable
+package alike. A route above that names such a flow by its bare name answers
+`409 RESOURCE_CONFLICT` and names both packages. Put the package's namespace in
+front of the name to reach the one you mean:
+`POST /api/v1/automation/crm/order_approval/trigger`. A `subflow` step reaches
+its own package's flow first, then the one its package's `dependencies` reach.
+
 **Failures answer real HTTP status codes.** A flow that does not run is not a
 `200`. The route classifies eight outcomes. Five of them it reads off the engine's
 own verdict — never the message text; the two `403`s and the record `404` are the
@@ -3617,19 +3695,37 @@ after-trigger flow runs inside it.
 
 When a record-change flow writes a record that starts another record-change
 flow, the two runs belong to one **chain**. A chain can hold 16 runs. The next
-one is refused before its start condition is evaluated and before any of its
-nodes run. The records already written stay, and the write that would have
-started it succeeds.
+one may not start, so the write that would start it is refused before anything
+is stored: a record is never saved without the flow that should have run for it.
+The records written before that stay.
 
-**What you see.** The refused run is in the flow's run history with status
-`failed` and no steps. Its error names the newest flows of the chain:
+This holds for a create, an update and a delete, for a before-save and an
+after-save flow alike, and for a write a script or a hook makes inside the run.
+It also holds for a write whose [roll-up](/docs/data-modeling/field-types#summary) updates a
+parent record that a flow starts on. That is decided by object: every write of
+such a child counts, also one that changes no summed field, and so does a
+restore from the recycle bin, which may bring such records back.
+
+The start condition is not considered. A flow whose condition would have been
+false counts too, because the record can still change before it is stored.
+
+**What you see.** The step that made the write fails, so the run that made it is
+in its flow's run history with status `failed`. The error names the flow that
+did not start, its object and the newest flows of the chain. The flow that did
+not start has no run:
 
 ```text
-Record-change chain limit reached: this run would be number 17 in a chain of
-runs that each started because the run before it wrote a record, and the limit
-is 16. The newest flows of the chain are … → on_order → on_invoice → on_order →
-on_invoice → on_order. …
+Record-change chain limit reached: the run of flow 'on_order' on object
+'crm_order' that this write starts would be number 17 in a chain of runs that
+each started because the run before it wrote a record, and the limit is 16. The
+newest flows of the chain are … → on_order → on_invoice → on_order → on_invoice
+→ on_order. The write was refused before anything was stored. …
 ```
+
+**The exception.** A row the platform writes itself (a run's history, an audit
+row, an inbox message, a delivery's status) is always stored, so no notification
+is lost to the limit. Only the run it would start is refused, and that run is in
+its own flow's history with status `failed` and no steps.
 
 **How to fix it.** A name that repeats shows the loop. Give one of the repeated
 flows a start condition that is false once its work is done, so the chain ends
@@ -3649,6 +3745,9 @@ config: {
   one run may write 500 records that each start a flow, and the chain is two
   runs long.
 - A write a person or an integration makes starts a new chain.
+- A notification or a durable `http` call that a run queues stays in the chain,
+  and so does a webhook delivery for a record the run wrote. A flow that starts
+  from such a delivery, for example one on `sys_inbox_message`, is the next run.
 - A `subflow` or `map` child adds nothing to the chain. Nesting has its own
   limit.
 - A run counts only while it started less than an hour before the write that

@@ -406,8 +406,10 @@ export const APPROVAL_BRANCH_LABELS = {
    */
   revise: 'revise',
   /**
-   * ADR-0044: informational label a resubmit resume passes so the revise
-   * window's out-edge selection is explicit when authors label the back-edge.
+   * ADR-0044: the branch a resubmit names when it resumes the revise window.
+   * The window's back-edge to the approval node carries this label, or no
+   * label: when the window's out-edges carry labels and none of them is this
+   * one, the resume is refused `INVALID_SIGNAL` and the run stays parked.
    */
   resubmit: 'resubmit',
 } as const;

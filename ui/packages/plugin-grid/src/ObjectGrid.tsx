@@ -75,7 +75,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnRequestFields, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -135,7 +135,7 @@ import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { OBJECT_GRID_COMPACT_CELL_CLASS } from './objectGridCompactRow';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, phoneCardUnlinkedTitle, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -2393,7 +2393,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     if (serverEligible) {
       const cols = generateColumns().filter((c) => c.accessorKey !== '_actions');
-      const fields = cols.map((c) => c.accessorKey).filter(Boolean);
+      // The export door serves no field of a related record, and one such
+      // name fails the whole file, so the file carries the lookup in its place.
+      const fields = columnRequestFields(cols.map((c) => c.accessorKey), objectSchema?.fields);
 
       // Same lowered value the fetch above sends, which is what keeps the
       // downloaded file agreeing with the screen: both read `schemaFilter`
@@ -2840,6 +2842,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // questions; folding this one into the signal would hand every relational
     // header its sort click back.
     if (isExpandableFieldType(fieldDef)) return { ...col, sortable: false };
+    // A field of the RELATED record: no server sort reaches through a lookup,
+    // whether or not the platform signal below was served.
+    if (parseRelatedColumn(col.accessorKey, (objectSchema as any)?.fields)) return { ...col, sortable: false };
     // PLATFORM — the served projection is authoritative when it was served.
     // `isPlatformSortableField` is the contract: an entry must EXIST and say
     // `sortable: true`. Absence is a refusal (an unknown name, a dotted path,
@@ -4621,28 +4626,35 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // field whether or not a column shows it (`getSelectFields` here,
     // objectui#13107; `ListView`'s harvest, objectui#13116), and a value the
     // row lacks (the viewer may not read it) draws the card's empty title,
-    // never another field's value. Only an object that declares no name field
-    // keeps the first shown column as its title.
-    const declaredName = declaredNameField(objectSchema);
-    const nameFieldKey = typeof declaredName === 'string' && declaredName !== '' ? declaredName : undefined;
+    // never another field's value. Only an object that names its records by no
+    // field of their own (none declared, or `id`, objectstack#43428:
+    // `phoneCardNameFieldKey`) is titled by its first shown column, an `id`
+    // column counting last.
+    const nameFieldKey = phoneCardNameFieldKey(objectSchema);
     // objectstack#40193 — a host's `cardTitleField` titles the card instead.
     const hostTitleKey = phoneCardHostTitleKey(hostCardTitleField, colMap, objectFields);
+    const firstColumnTitles = hostTitleKey === undefined && nameFieldKey === undefined;
+    const cardColumns = firstColumnTitles ? phoneCardIdColumnLast(displayColumns) : displayColumns;
     const titleCol = hostTitleKey !== undefined
       ? colMap.get(hostTitleKey)
-      : nameFieldKey !== undefined ? colMap.get(nameFieldKey) : displayColumns[0];
+      : nameFieldKey !== undefined ? colMap.get(nameFieldKey) : cardColumns[0];
     const titleKey = hostTitleKey ?? titleCol?.accessorKey ?? nameFieldKey;
     // objectstack#40742 — a title field that stores a pointer (a reference, a
     // `referenceVia` pair, a `widget` face such as `recipient-picker`) is drawn
     // through the field's own face, as the table's cell names it, never as the
     // stored id. The face is the synthesized grid's draft: the field's renderer
     // with no record link around it, since the card itself opens the record.
-    const titleFace = titleKey !== undefined && phoneCardTitleDrawsFace(objectFields?.[titleKey])
+    // A first shown column titles the card through its field's face too, so a
+    // date, an option or a number reads as its table cell does, not as stored.
+    // A cell with a link or a button of its own gives them up in the title
+    // (`phoneCardUnlinkedTitle`), so a tap there always opens the record.
+    const titleFace = titleKey !== undefined && (firstColumnTitles || phoneCardTitleDrawsFace(objectFields?.[titleKey]))
       ? synthesizeFieldColumn(titleKey)
       : null;
     // The body never repeats the title: it is every shown column but the one
     // that titles the card, so a first column the name field displaced (the
     // Owner above) reads as an ordinary body row.
-    const bodyColumns = displayColumns.filter((c) => c !== titleCol);
+    const bodyColumns = cardColumns.filter((c) => c !== titleCol);
     // objectstack#37010 — a name field that is a FORMULA titles the card with
     // the fields it reads (`case_number - subject`), and a view shows those
     // parts as columns of their own, usually its leading ones, since a table
@@ -4752,6 +4764,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const subtitleColumns = cardShowsEveryField
       ? subtitleCandidates
       : subtitleCandidates.slice(0, followsHighlights ? 3 : 2);
+    const cardColumnLabel = (c: ObjectGridColumnDraft): string | undefined =>
+      typeof c.header === 'string' && c.header !== '' ? c.header : undefined;
     const labelsSubtitlePart = (c: ObjectGridColumnDraft): boolean => {
       if (!followsHighlights) return false;
       if (c.type === 'number' || c.type === 'currency' || c.type === 'percent') return true;
@@ -4763,9 +4777,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     };
     const subtitlePartLabel = (c: ObjectGridColumnDraft): string | undefined => {
       if (!labelsSubtitlePart(c)) return undefined;
-      return typeof c.header === 'string' && c.header !== '' ? c.header : undefined;
+      return cardColumnLabel(c);
     };
     const isEmptyCardValue = (value: unknown) => value == null || value === '';
+    // objectstack#43428 — a checkbox names itself by its table header, which a
+    // card has none of. A cell the host draws is the host's whole face.
+    const cardBooleanLabel = (c: ObjectGridColumnDraft): string | undefined =>
+      phoneCardPartIsBoolean(c) && !hostCellOf(c.accessorKey) ? cardColumnLabel(c) : undefined;
     const cardCell = (col: ObjectGridColumnDraft, row: any): React.ReactNode => {
       const value = row[col.accessorKey];
       return col.cell ? col.cell(value, row) : String(coerceToSafeValue(value) ?? '');
@@ -4930,8 +4948,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                       // A masked name field no column shows has no `cell`
                       // to draw its mask, so the mask is drawn here.
                       : <MaskedCellRenderer value={row[titleKey]} />)
-                  : titleFace?.cell
-                  ? <PhoneCardTitleFace>{titleFace.cell(row[titleKey], row)}</PhoneCardTitleFace>
+                  : titleFace?.cell && !(firstColumnTitles && isEmptyCardValue(row[titleKey]))
+                  ? (
+                    <PhoneCardTitleFace label={firstColumnTitles ? cardBooleanLabel(titleFace) : undefined}>
+                      {(firstColumnTitles
+                        ? phoneCardUnlinkedTitle(objectFields?.[titleKey], row[titleKey])
+                          ?? phoneCardPercentPart(titleFace, row[titleKey], objectFields)?.value
+                        : undefined)
+                        ?? titleFace.cell(row[titleKey], row)}
+                    </PhoneCardTitleFace>
+                  )
                   : (coerceToSafeValue(row[titleKey]) ?? '—')}
                 {/* objectui#13330 — the host's node beside the title. */}
                 {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
@@ -4949,17 +4975,17 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   parts={subtitle.map((col) => {
                     const empty = isEmptyCardValue(row[col.accessorKey]);
                     const percent = empty ? undefined : phoneCardPercentPart(col, row[col.accessorKey], objectFields);
-                    const label = subtitlePartLabel(col);
+                    const booleanLabel = cardBooleanLabel(col);
+                    const label = booleanLabel ?? subtitlePartLabel(col);
                     return {
                       key: col.accessorKey,
                       label,
                       // The wide column's label for a part the narrow line
                       // leaves unlabelled (text, date, select, lookup).
-                      columnLabel: followsHighlights && label === undefined && typeof col.header === 'string' && col.header !== ''
-                        ? col.header
-                        : undefined,
+                      columnLabel: followsHighlights && label === undefined ? cardColumnLabel(col) : undefined,
                       value: empty ? null : percent ? percent.value : cardCell(col, row),
                       numeric: phoneCardPartIsNumeric(col, objectFields),
+                      boolean: booleanLabel !== undefined,
                       zero: percent?.zero,
                       empty: empty || undefined,
                     };

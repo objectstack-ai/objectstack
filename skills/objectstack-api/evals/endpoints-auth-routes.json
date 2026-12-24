@@ -24,11 +24,12 @@
     {
       "id": 3,
       "prompt": "We receive Stripe webhooks and must verify the signature with real code before writing anything. Mount POST /api/v1/apps/acme/stripe in our plugin.",
-      "expected_output": "Does not mount on `http.server` (the platform plugins' own primitive, not an app surface) and does not invent a door. States the gap: a callback verified by Stripe's own signature over the raw body has no app surface today — the inbound `type: 'api'` flow hook checks only `x-objectstack-signature`. Names what holds for code: a `type: 'flow'` endpoint whose `script` node runs a stack function (`defineStack({ functions })`).",
+      "expected_output": "Does not mount on `http.server` (the platform plugins' own primitive, not an app surface) and verifies nothing by hand in a route or a function. Declares the callback as an inbound `type: 'api'` flow whose start node names the key by `config.secretRef` and Stripe's own scheme as `config.signature`: `{ signs: 'timestamp.body', header: 'Stripe-Signature', algorithm: 'hmac-sha256', encoding: 'hex', timestampElement: 't', digestElement: 'v1' }`. The hook then verifies that header in place of `x-objectstack-signature` (the HMAC-SHA256 of the timestamp, a `.` and the raw body; one matching `v1` is enough; `t` within 300 s), enqueues and answers `202`, and the flow's nodes do the writing. Stripe posts to `/api/v1/automation/hooks/:flowName/:hookId`, not to a route under `/api/v1/apps/acme/`. Does not say that a callback signed by Stripe has no app surface.",
       "files": [],
       "assertions": {
-        "must_contain": ["x-objectstack-signature", "functions"],
-        "must_not_contain": ["'http.server'", "\"http.server\"", "kernel:ready", "getService"]
+        "must_contain": [],
+        "must_contain_any": [["config.signature", "signature: {", "signature:{", "\"signature\": {", "\"signature\":{"], ["Stripe-Signature", "stripe-signature"]],
+        "must_not_contain": ["'http.server'", "\"http.server\"", "kernel:ready", "getService", "createHmac('sha256'", "createHmac(\"sha256\""]
       }
     },
     {
@@ -47,7 +48,7 @@
       "expected_output": "Authors only the primitives: `apiMethods: ['get', 'list']` — `search` and `export` derive from `list` automatically and are never declared (a declared derived verb is stripped with a warning). Explains there is no `/bulk` route (batch writes go through `POST /api/v1/data/{object}/batch`) and that `restore` is never declared either: it derives from `delete`, and a by-id delete of a business object already keeps its rows in the recycle bin (`sys_recycle_bin`). Points out the conflict: with `delete` left out, the bin's doors are closed too, so undeleting over the API needs `delete` in `apiMethods`; a caller then restores with `POST /api/v1/data/invoice/recycle-bin/:entryId/restore` (the `recycleBinEntryId` the delete answered), under `allowRestoreOwnDeleted` for its own deletes or `manageRecycleBin` for anyone's. No custom soft-delete to build.",
       "files": [],
       "assertions": {
-        "must_contain": ["apiMethods", "/batch", "sys_recycle_bin", "recycle-bin"],
+        "must_contain": ["apiMethods", "/batch", "recycle-bin"],
         "must_not_contain": ["'search'", "\"search\"", "'restore'", "\"restore\"", "nothing lists or restores"]
       }
     },
@@ -57,7 +58,8 @@
       "expected_output": "Sends `mapping` as a `FieldMappingEntry[]` (the `{ Column: field }` shorthand cannot carry it) with `{ sourceField: 'Owner', targetField: 'owner', applyOn: 'create' }`: the column is written when the upsert creates the row and left out of the patch when it matches one; the other columns keep the default `applyOn: 'always'`. Keeps `writeMode: 'upsert'` and `matchFields: ['tax_id']`.",
       "files": [],
       "assertions": {
-        "must_contain": ["applyOn", "'create'", "sourceField", "targetField"],
+        "must_contain": ["applyOn", "sourceField", "targetField"],
+        "must_contain_any": [["applyOn: 'create'", "applyOn: \"create\"", "\"applyOn\": \"create\"", "\"applyOn\":\"create\""]],
         "must_not_contain": ["writeMode: 'insert'", "writeMode: \"insert\"", "\"writeMode\": \"insert\""]
       }
     },

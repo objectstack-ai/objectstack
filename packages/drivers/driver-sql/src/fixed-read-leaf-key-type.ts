@@ -141,6 +141,13 @@ function transactionReading(trx: Knex.Transaction, key: string): ReadonlyMap<str
 /** Per knex client: whether a no-reading refusal was logged (once per client, its own flag). */
 const refusalLogByClient = new WeakMap<object, { logged: boolean }>();
 
+/**
+ * Per knex client: the object → its table's key, as its last prime addressed
+ * it. The filter compiler knows the object; a nested group's builder names no
+ * table.
+ */
+const tableKeyByObject = new WeakMap<object, Map<string, string>>();
+
 /** Base types `record_id` (text) already compares as today's list members do. */
 const UNCAST_BASE_TYPES = new Set(['pg_catalog.text', 'pg_catalog.varchar']);
 
@@ -187,14 +194,23 @@ function bindableIdentifier(name: string): boolean {
   return name.length > 0 && !name.includes('.') && !/\sas\s/i.test(name);
 }
 
+/** Whether `value` is a number with a fraction, which PostgreSQL cannot bind against an integer column (#43005). */
+export function hasFraction(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value);
+}
+
 /**
  * Add to `out` every object whose key a fixed-read leaf in `node` is compared
- * with: `object` for a leaf in a field's `$in` at this level, and a composed
+ * with, and [#43005] every object a number with a fraction is compared under: `object` for a leaf in a field's `$in` at this level, and a composed
  * `ReadableIds` leaf's object for one inside its scope (the scope compiles
  * against that object's table). Over-collecting is harmless; a misplaced leaf
  * is refused by `applyFilters` before anything compiles.
  */
 function collectLeafKeyObjects(node: unknown, object: string, out: Set<string>, seen: Set<object>): void {
+  if (hasFraction(node)) {
+    out.add(object);
+    return;
+  }
   if (node === null || typeof node !== 'object' || isFixedReadLeaf(node)) return;
   if (seen.has(node)) return;
   seen.add(node);
@@ -218,7 +234,8 @@ function collectLeafKeyObjects(node: unknown, object: string, out: Set<string>, 
  * [ADR-0155 O2] Read, once per table, the column types of every table a
  * fixed-read leaf in `where` is compared with, so the filter compiler can
  * cast `record_id` to the key's base type (see the module docblock). A no-op
- * on every dialect but PostgreSQL, and for a `where` holding no leaf.
+ * on every dialect but PostgreSQL, and for a `where` holding neither a leaf nor
+ * a number with a fraction.
  * `options.transaction`, when present, is where the catalog is read: on the
  * caller's connection, inside a savepoint. While that savepoint is open, knex
  * runs the caller's other concurrent statements on the same transaction
@@ -228,6 +245,10 @@ function collectLeafKeyObjects(node: unknown, object: string, out: Set<string>, 
  * [#43021] It is also the one prime every door hands its transaction to, so
  * SQL Server's columns coarser than the millisecond are learned here too
  * (`sql-driver-mssql-coarse-instant.ts`), for a `where` that names an instant.
+ *
+ * [#43005] A number with a fraction in `where` asks for the same reading: it is
+ * cast when the column it meets holds integers
+ * (`sql-driver-integer-column-comparand.ts`).
  */
 export async function primeFixedReadLeafKeyTypes(
   source: FixedReadLeafKeySource,
@@ -262,6 +283,9 @@ export async function primeColumnBaseTypes(
   if (typeof table !== 'string') return false;
   const schema = typeof builder._single?.schema === 'string' ? builder._single.schema : undefined;
   const key = tableKey(schema, table);
+  let keys = tableKeyByObject.get(client);
+  if (keys === undefined) tableKeyByObject.set(client, (keys = new Map()));
+  keys.set(object, key);
   if (cacheOf(client).has(key) && staleByClient.get(client)?.has(key) !== true) return false;
   if (trx !== undefined && transactionReading(trx, key) !== undefined) return false;
   let rows: { column_name: string; type_schema: string; type_name: string }[];
@@ -294,6 +318,12 @@ export async function primeColumnBaseTypes(
   return true;
 }
 
+/** The transaction's own reading first: it is the newer one when the client's is stale. */
+function newestReading(client: object, key: string, column: string, transaction: unknown): ColumnReading | undefined {
+  const trx = savepointHost(transaction);
+  return ((trx === undefined ? undefined : transactionReading(trx, key)) ?? castsByClient.get(client)?.get(key))?.get(column);
+}
+
 /**
  * The base type {@link primeColumnBaseTypes} recorded for `column` of
  * `object`'s table, or `undefined` when no reading has it, when it is a text
@@ -309,10 +339,20 @@ export function primedColumnBaseType(
   const table = builder._single?.table;
   if (typeof table !== 'string') return undefined;
   const key = tableKey(typeof builder._single?.schema === 'string' ? builder._single.schema : undefined, table);
-  const trx = savepointHost(transaction);
-  // The transaction's own reading first: it is the newer one when the client's is stale.
-  const reading = ((trx === undefined ? undefined : transactionReading(trx, key)) ?? castsByClient.get(builder.client)?.get(key))?.get(column);
+  const reading = newestReading(builder.client, key, column, transaction);
   return reading === undefined || reading === null || reading === UNSPELLABLE ? undefined : (reading as FixedReadLeafKeyCast);
+}
+
+/**
+ * [#43005] The base type of `column` in the table `object` was last primed at,
+ * for a caller that holds the knex client and no builder of the object's own.
+ * `undefined` when no reading has the column; `null` when it was read and is a
+ * text column, or its type cannot be spelled.
+ */
+export function primedColumnReading(client: object, object: string, column: string, transaction?: unknown): FixedReadLeafKeyCast | null | undefined {
+  const key = tableKeyByObject.get(client)?.get(object);
+  const reading = key === undefined ? undefined : newestReading(client, key, column, transaction);
+  return reading === UNSPELLABLE ? null : (reading as FixedReadLeafKeyCast | null | undefined);
 }
 
 /**

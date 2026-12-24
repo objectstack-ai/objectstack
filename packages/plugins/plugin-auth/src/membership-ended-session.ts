@@ -2,7 +2,8 @@
 
 /**
  * [#15784] When a membership ends, the session's claim on that organization
- * ends with it — the COURTESY half of #15409's ruling.
+ * ends with it — the COURTESY half of #15409's ruling. The same event revokes
+ * the person's API keys of that organization (see "The keys" below).
  *
  * ## ⛔ This is not the enforcement, and must never be treated as one
  *
@@ -77,9 +78,42 @@
  * so every write is caught. But a control that silently stops running is a
  * control the operator still believes is on (#12981), so each catch reports
  * what did not happen and what it costs.
+ *
+ * ## The keys: revoked, so a return does not bring them back
+ *
+ * The per-request check refuses a key while its owner is not a member, and
+ * nothing more: with the row left at `revoked: false`, the same key worked
+ * again the moment the membership existed again, with nobody having decided it.
+ * So the end of a membership also revokes the person's keys of that
+ * organization ({@link revokeApiKeysOfEndedMembership}), with the same
+ * {@link MEMBERSHIP_ENDED_REVOKE_REASON}, which no one restores from a user
+ * context (`api-key-restore-guard.ts`). The road back is a new key. It is what a
+ * directory deactivation does to the keys it ends
+ * (`scim-deactivation-key-revocation.ts`), scoped to one organization:
+ *
+ *   - a key belongs to the organization its `active_organization_id` names, so
+ *     the person's keys of other organizations are untouched;
+ *   - a key that names no organization acts through whatever its owner belongs
+ *     to, so it is revoked only when no membership is left anywhere. That is
+ *     also the answer for a deployment that keeps no organization on its keys
+ *     or its memberships;
+ *   - a key already revoked is restamped, whatever reason it carried, so that
+ *     no earlier revocation somebody could lift brings it back. The retirement
+ *     of an AI service account does the same (`service-account-lifecycle.ts`).
+ *     A key the directory deactivated is restamped too: no one could restore it
+ *     before or after, and the reason then names the last event that ended it;
+ *   - positions, permission sets and shares are left as they are, and apply
+ *     again when the person is a member again.
+ *
+ * A path that ends a membership below the engine's hooks is missed here as it
+ * is for sessions. Such a key is refused while its owner is out, and works again
+ * if they return. A revocation that did not finish has the same cost, so it is
+ * reported at `error`, unlike the session half: no later check makes up for it.
  */
 
 import { SystemObjectName } from '@objectstack/spec/system';
+import { authSystemWriteContext } from './auth-actor-attribution.js';
+import { walkByKey } from './forced-reset-revocation.js';
 
 /**
  * The `revoke_reason` a session ended by a membership removal records.
@@ -104,19 +138,23 @@ export const MEMBERSHIP_ENDED_REVOKE_REASON = 'organization_membership_ended';
 /**
  * How many of one user's sessions this sweep will consider.
  *
- * Mirrors `enforceConcurrentCap`'s ceiling. Overflow is REPORTED and the rest
+ * Sessions that ended earlier do not count. Overflow is REPORTED and the rest
  * are still processed — unlike `last-admin-guard`, which refuses on overflow
  * because it is an invariant. This is a courtesy: doing it for 200 sessions and
  * saying so beats doing it for none.
  */
 const DEFAULT_MAX_SESSION_SCAN = 200;
 
-/** System context for this module's reads and writes. */
+/** How many key rows one read asks for; the read repeats until every key the user owns was read. */
+const KEY_PAGE_SIZE = 500;
+
+/** System context for this module's reads and session writes. */
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
 type LoggerLike = {
   info?(msg: string, meta?: unknown): void;
   warn(msg: string, meta?: unknown): void;
+  error?(msg: string, error?: Error, meta?: Record<string, any>): void;
 };
 
 /** The slice of the engine this module uses. */
@@ -227,7 +265,8 @@ export async function endSessionClaimsForEndedMembership(
       await engine.find(
         SystemObjectName.SESSION,
         {
-          where: { user_id: userId },
+          // The ended ones are left out here, so they never count against the ceiling.
+          where: { user_id: userId, revoked_at: null },
           fields: ['id', 'active_organization_id', 'expires_at', 'revoked_at'],
           limit: maxScan + 1,
         },
@@ -335,8 +374,100 @@ export async function endSessionClaimsForEndedMembership(
   return outcomes;
 }
 
+/** What the key half did. Counts are rows really written. */
+export interface EndedMembershipKeyOutcome {
+  /** Key rows revoked, or restamped, with {@link MEMBERSHIP_ENDED_REVOKE_REASON}. */
+  revoked: number;
+  /** Rows it meant to write and could not. */
+  failed: number;
+  /** `true` only when every key it had to judge was read, and every write landed. */
+  complete: boolean;
+}
+
+/** True when the stored value revokes the key, in any spelling a driver hands back. */
+function isRevokedValue(value: unknown): boolean {
+  return value === true || value === 1 || value === 'true' || value === '1';
+}
+
 /**
- * Bind the trigger to an ObjectQL engine.
+ * Revoke every API key `userId` owns that acted through the membership that
+ * just ended; the module header ("The keys") says which those are.
+ *
+ * Read AFTER the end of the membership, like the session half: a row moved to
+ * another organization counts as a remaining membership.
+ *
+ * Never throws, so it does not fail a removal that runs outside a transaction,
+ * as `remove-member` and `leave` do. Inside a caller's transaction the database
+ * decides: PostgreSQL aborts it on the first failed write, and the removal is
+ * rolled back with the key writes. A revocation that did not finish is logged
+ * once at `error`.
+ */
+export async function revokeApiKeysOfEndedMembership(
+  engine: Pick<MembershipEndedSessionEngine, 'find' | 'update'>,
+  ended: EndedMembership,
+  opts: { logger?: LoggerLike; pageSize?: number } = {},
+): Promise<EndedMembershipKeyOutcome> {
+  const outcome: EndedMembershipKeyOutcome = { revoked: 0, failed: 0, complete: true };
+  const userId = idOf(ended.userId);
+  if (!userId) return outcome;
+  const endedOrg = idOf(ended.organizationId);
+
+  // Asked at most once, and only when the person owns a key that names no organization.
+  let remaining: Promise<boolean> | undefined;
+  const holdsAnyMembership = (): Promise<boolean> => (remaining ??= (async () =>
+    rowsOf(await engine.find(
+      SystemObjectName.MEMBER,
+      { where: { user_id: userId }, fields: ['id'], limit: 1 },
+      { context: SYSTEM_CTX },
+    )).length > 0)());
+
+  let firstError: unknown;
+  const read = await walkByKey(
+    engine,
+    SystemObjectName.API_KEY,
+    { user_id: userId },
+    ['id', 'active_organization_id', 'revoked', 'revoked_reason'],
+    opts.pageSize ?? KEY_PAGE_SIZE,
+    async (row, id) => {
+      try {
+        const keyOrg = idOf(row.active_organization_id);
+        if (keyOrg === null ? await holdsAnyMembership() : keyOrg !== endedOrg) return;
+        if (isRevokedValue(row.revoked) && row.revoked_reason === MEMBERSHIP_ENDED_REVOKE_REASON) return;
+        await engine.update(
+          SystemObjectName.API_KEY,
+          { id, revoked: true, revoked_reason: MEMBERSHIP_ENDED_REVOKE_REASON },
+          { context: await authSystemWriteContext() },
+        );
+        outcome.revoked += 1;
+      } catch (e) {
+        outcome.failed += 1;
+        firstError ??= e;
+      }
+    },
+  );
+  outcome.complete = read && outcome.failed === 0;
+
+  if (!outcome.complete) {
+    const message =
+      `[MembershipEndedSession] API key revocation INCOMPLETE: user '${userId}' is no longer a member of `
+      + `organization '${endedOrg ?? '(none)'}', and ${outcome.revoked} of their key(s) were revoked, but `
+      + `${outcome.failed} could not be${read ? '' : ', and the rest could not be read'}. The removal itself reported no `
+      + 'failure (it stands unless its caller\'s transaction is rolled back), so nothing looks wrong, and '
+      + 'such a key is refused while they are out, but it works again if they become a '
+      + `member again. Remedy: revoke their remaining keys of that organization (${SystemObjectName.API_KEY} rows of `
+      + `user_id '${userId}') in the system context with revoked: true and revoked_reason: `
+      + `${MEMBERSHIP_ENDED_REVOKE_REASON}, and check read and write access on ${SystemObjectName.API_KEY}.`;
+    const error = firstError instanceof Error ? firstError : undefined;
+    const meta = { object: SystemObjectName.API_KEY, userId, organizationId: endedOrg, ...outcome };
+    if (typeof opts.logger?.error === 'function') opts.logger.error(message, error, meta);
+    else console.error(message, error, meta);
+  }
+  return outcome;
+}
+
+/**
+ * Bind the trigger to an ObjectQL engine: each ended membership revokes the
+ * person's API keys of that organization, then ends their sessions' claim on it.
  *
  * TWO hooks, because the census measured two ways a membership ends:
  *
@@ -349,7 +480,7 @@ export async function endSessionClaimsForEndedMembership(
  *
  * Both are AFTER hooks on purpose: a membership the platform refused to remove
  * (`last-admin-guard`'s `beforeDelete` at priority 20) must not have its
- * sessions touched.
+ * sessions or keys touched.
  *
  * Idempotent per package, like the sibling guards: a caller re-binding after a
  * hot reload runs `unregisterHooksByPackage(packageId)` first.
@@ -361,6 +492,11 @@ export function registerMembershipEndedSessionTrigger(
   const { packageId, logger } = opts;
   const maxSessionScan = opts.maxSessionScan ?? DEFAULT_MAX_SESSION_SCAN;
 
+  const onEnded = async (ended: EndedMembership): Promise<void> => {
+    await revokeApiKeysOfEndedMembership(engine, ended, { logger });
+    await endSessionClaimsForEndedMembership(engine, ended, { logger, maxSessionScan });
+  };
+
   const onDelete = async (ctx: any): Promise<void> => {
     if (ctx?.object !== SystemObjectName.MEMBER) return;
     // A delete carries no payload, so `previous` is the only source for WHO and
@@ -368,11 +504,11 @@ export function registerMembershipEndedSessionTrigger(
     const previous = ctx?.previous;
     const userId = idOf(previous?.user_id);
     if (!userId) return;
-    await endSessionClaimsForEndedMembership(
-      engine,
-      { userId, organizationId: idOf(previous?.organization_id), memberRowId: idOf(ctx?.input?.id) ?? undefined },
-      { logger, maxSessionScan },
-    );
+    await onEnded({
+      userId,
+      organizationId: idOf(previous?.organization_id),
+      memberRowId: idOf(ctx?.input?.id) ?? undefined,
+    });
   };
 
   const onUpdate = async (ctx: any): Promise<void> => {
@@ -387,11 +523,7 @@ export function registerMembershipEndedSessionTrigger(
     if (before === after) return;
     const userId = idOf(previous?.user_id) ?? idOf((data as any).user_id);
     if (!userId) return;
-    await endSessionClaimsForEndedMembership(
-      engine,
-      { userId, organizationId: before, memberRowId: idOf(ctx?.input?.id) ?? undefined },
-      { logger, maxSessionScan },
-    );
+    await onEnded({ userId, organizationId: before, memberRowId: idOf(ctx?.input?.id) ?? undefined });
   };
 
   if (packageId && typeof engine.unregisterHooksByPackage === 'function') {
@@ -402,14 +534,14 @@ export function registerMembershipEndedSessionTrigger(
     }
   }
 
-  // Default priority: this is an AFTER hook that writes a different table, so
-  // it has no ordering relationship with the guards at 5 / 10 / 20.
+  // Default priority: this is an AFTER hook that writes other tables, so it
+  // has no ordering relationship with the guards at 5 / 10 / 20.
   engine.registerHook('afterDelete', onDelete, { object: SystemObjectName.MEMBER, packageId });
   engine.registerHook('afterUpdate', onUpdate, { object: SystemObjectName.MEMBER, packageId });
 
   logger?.info?.(
     '[MembershipEndedSession] membership-ended session trigger registered on sys_member '
-      + '(delete + organization re-point) — the COURTESY half of the membership-claim ruling. '
-      + 'The per-request membership check remains the enforcement.',
+      + '(delete + organization re-point): it revokes the API keys of the organization and ends the '
+      + 'sessions\' claim on it. The per-request membership check remains the enforcement.',
   );
 }

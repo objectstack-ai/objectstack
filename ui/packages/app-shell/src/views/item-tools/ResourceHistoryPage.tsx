@@ -38,7 +38,7 @@ import {
 import { t, tFormat, translateConsoleValue, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { useHistoryActorNames, type HistoryActorName } from './historyActors.js';
 import { PageShell } from '../metadata-admin/PageShell.js';
-import { isPackageSlottedMetaType } from '@objectstack/spec/browser-safe';
+import { isPackageAddressedHistoryMetaType } from '@objectstack/spec/browser-safe';
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import {
   useMetadataClient,
@@ -195,10 +195,11 @@ export function HistoryPanel({
    * versions to list and restore into, sent as `?package=` on both doors.
    * Omitted, a name two holders hold is refused 409 naming both, and the
    * refusal shows as the timeline's error; one holder reads as before.
-   * Sent only for a type stored per `(package, name)`
-   * (`isPackageSlottedMetaType`): the doors refuse `?package=` `400` on every
-   * other type, whose log is the name's alone, so an object, view or page
-   * opened under a package reads and restores bare, as before.
+   * Sent only for a type the doors address by package
+   * (`isPackageAddressedHistoryMetaType`, a page, dashboard, report or app
+   * included since objectstack#42948): they refuse `?package=` `400` on every
+   * other type, whose log is the name's alone, so an object or view opened
+   * under a package reads and restores bare, as before.
    */
   packageId?: string;
   refreshKey?: number;
@@ -225,8 +226,8 @@ export function HistoryPanel({
   // the in-app AlertDialog below rather than the browser's native `confirm()`.
   const [confirmVersion, setConfirmVersion] = React.useState<number | null>(null);
   const [localRefresh, setLocalRefresh] = React.useState(0);
-  // objectstack#32905 — the package the doors address, for a by-package type only.
-  const addressedPackage = packageId && isPackageSlottedMetaType(type) ? packageId : undefined;
+  // objectstack#32905 — the package the doors address, for a type they address by package only.
+  const addressedPackage = packageId && isPackageAddressedHistoryMetaType(type) ? packageId : undefined;
   // ADR-0146 D1 — the timeline names people, not ids.
   const actorNames = useHistoryActorNames(
     React.useMemo(
@@ -315,7 +316,7 @@ export function HistoryPanel({
         <ol className="space-y-2 relative pl-6 border-l">
           {events.map((ev, i) => {
             const isOpen = expanded === i;
-            const op = ev.op ?? ev.kind;
+            const op = shownOp(ev, events[i + 1]);
             const ts = ev.ts ?? ev.at;
             const canRollback = !!onRollback
               && typeof ev.version === 'number'
@@ -451,11 +452,21 @@ export function HistoryPanel({
 }
 
 /**
- * ADR-0146 D1 — who wrote one event: the user's name once the directory
- * answered with it (the id stays on the element's title), the plain id while it
- * is still being asked, and the id marked unresolved when no name came back —
- * a deleted user, or a directory this viewer cannot read.
+ * The operation an event is shown as. A draft row is new for each edit of a
+ * published item, so the log can hold a `create` for an edit
+ * (objectstack#43648). Where the event before it (`earlier`, the next one down
+ * the list) left the item in place, the item was already there, so the `create`
+ * is shown as an `update`. After a deletion, and as the first event, it is a
+ * creation. The expanded event keeps the operation as it was recorded.
  */
+function shownOp(event: HistoryEvent, earlier: HistoryEvent | undefined): string | undefined {
+  const op = event.op ?? event.kind;
+  if (op !== 'create' || !earlier) return op;
+  const before = earlier.op ?? earlier.kind;
+  return before === 'delete' || before === 'tombstone' ? op : 'update';
+}
+
+/** ADR-0146 D1 — who wrote one event, as {@link ActorName} names them. */
 function HistoryActor({
   id,
   name,
@@ -467,22 +478,42 @@ function HistoryActor({
 }) {
   return (
     <span className="text-xs text-muted-foreground" data-testid="history-event-actor">
-      {t('engine.edit.historyBy', locale)}{' '}
-      {name?.kind === 'resolved' ? (
-        <span className="text-foreground" title={id}>
-          {name.name}
-        </span>
-      ) : (
-        <>
-          <span className="font-mono">{id}</span>
-          {name?.kind === 'unresolved' && (
-            <span className="ml-1 italic" title={t('engine.edit.historyActorUnresolvedHint', locale)}>
-              ({t('engine.edit.historyActorUnresolved', locale)})
-            </span>
-          )}
-        </>
-      )}
+      {t('engine.edit.historyBy', locale)} <ActorName id={id} name={name} locale={locale} />
     </span>
+  );
+}
+
+/**
+ * A recorded user id as a person: the user's name once the directory answered
+ * with it (the id stays on the element's title), the plain id while it is still
+ * being asked, and the id marked unresolved when no name came back — a deleted
+ * user, or a directory this viewer cannot read. Shared with the Audit log tab.
+ */
+export function ActorName({
+  id,
+  name,
+  locale,
+}: {
+  id: string;
+  name: HistoryActorName | undefined;
+  locale?: string;
+}) {
+  if (name?.kind === 'resolved') {
+    return (
+      <span className="text-foreground" title={id}>
+        {name.name}
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className="font-mono">{id}</span>
+      {name?.kind === 'unresolved' && (
+        <span className="ml-1 italic" title={t('engine.edit.historyActorUnresolvedHint', locale)}>
+          ({t('engine.edit.historyActorUnresolved', locale)})
+        </span>
+      )}
+    </>
   );
 }
 

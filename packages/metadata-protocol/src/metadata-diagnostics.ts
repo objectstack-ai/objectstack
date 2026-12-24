@@ -38,6 +38,7 @@ import { zodIssuesToMetadataIssues } from './protocol.js';
 // landed by #8300). Composed into `decorateMetadataItem` below — see the
 // ordering note there for why it is not applied per read exit.
 import { redactMetadataItem } from './metadata-redaction.js';
+import { webhookFindingsAsDraftWarnings, withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 // [#26707] The snapshot key a write type's findings are spelled under — the
 // runtime gate's own answer, so the publish verdict below is re-spelled
@@ -404,7 +405,9 @@ function parseDiagnostics(schema: z.ZodType, candidate: unknown): MetadataDiagno
  */
 export function decorateMetadataItem<T>(type: string, item: T): T {
     if (!item || typeof item !== 'object') return item;
-    const diagnostics = computeMetadataDiagnostics(type, item);
+    const found = withWebhookCompletenessFindings(type, item, computeMetadataDiagnostics(type, item));
+    // [#43588] A draft previewed in a list or by name is tagged `_draft`.
+    const diagnostics = (item as { _draft?: unknown })._draft === true ? webhookFindingsAsDraftWarnings(found) : found;
     const served = redactMetadataItem(type, item);
     if (!diagnostics) return served;
     return { ...(served as Record<string, unknown>), _diagnostics: diagnostics } as T;
@@ -459,13 +462,17 @@ function itemRelativeIssuePath(type: string, name: string, path: string): string
  * not say it is valid while the publish says it is not. No issues: the schema
  * verdict is returned as it was. A type with no schema verdict (`undefined`)
  * gets one only when there is something to report.
+ *
+ * [#43588] A webhook's `webhook/without-triggers` finding, an error on the
+ * published item, is handed on as a warning: the publish does not refuse it.
  */
 export function withPublishVerdict(
     type: string,
     name: string,
-    diagnostics: MetadataDiagnostics | undefined,
+    itemDiagnostics: MetadataDiagnostics | undefined,
     issues: readonly RuntimeAuthoringIssue[],
 ): MetadataDiagnostics | undefined {
+    const diagnostics = webhookFindingsAsDraftWarnings(itemDiagnostics);
     if (issues.length === 0) return diagnostics;
     const refusals = issues.map((issue) => ({
         path: itemRelativeIssuePath(type, name, issue.path),
@@ -757,37 +764,85 @@ export async function withListViewFieldWarnings<T>(
 }
 
 // ---------------------------------------------------------------------------
-// [#34901] The universe a view's field names are judged against while a
-// package that extends their object is disabled
+// [#34901, #42179] The universe the field names of a view, a form, a dataset,
+// a report and a dashboard are judged against while a package that extends
+// their object is disabled
 // ---------------------------------------------------------------------------
 
 /**
- * [#34901] The objects a `view` write, and [ADR-0159 D7] a `form` write, is
- * judged against: each object a
- * disabled package extends, folded with that package's `extend` contribution
- * IN (`includeDisabledExtensions`, the fold the storage layer keeps), and
- * every other object exactly as served.
+ * [#34901, #42179] The objects a `view`, `form`, `dataset`, `report` or
+ * `dashboard` write is judged against: each object a disabled package extends,
+ * with the fields that package alone adds folded IN
+ * (`includeDisabledExtensions`, the fold the storage layer keeps), and every
+ * other object exactly as served.
  *
  * A disable withholds the fields its extensions add from the served object,
- * while the owner's views keep naming them on purpose: re-enabling the package
- * serves the column again with no write. Judged against the served objects,
- * every save of such a view (a rename, a pin, a Studio edit) was refused for
- * as long as the package stayed off. Judged against this fold, a withheld
- * name is the real, stored field it is, wherever the view names it: a
- * column, a sort, a filter, a grouping level, a searchable field or a form
- * section (every view rule that reads its object's fields). A name no
- * contributor declares is still unknown.
+ * while the items that read them keep naming them on purpose: re-enabling the
+ * package serves the field again with no write. Judged against the served
+ * objects, every save of such an item (a rename, a pin, a Studio edit) was
+ * refused for as long as the package stayed off. Judged against this fold, a
+ * withheld name is the real, stored field it is, wherever the item names it:
+ * a view's column, sort, filter, grouping level or searchable field, a form's
+ * section, a dataset's dimension or measure, a report's or a dashboard's
+ * filter. A name no contributor declares is still unknown.
+ *
+ * [#42179] Of the fields, only the withheld names come from the storage fold
+ * (what else it carries, a `.custom` pair's field groups say, stays). A field the
+ * object still serves keeps its SERVED definition: a disabled package may also
+ * redeclare a field another contributor declares, and its definition is
+ * neither what the object serves nor what the query runs on while it is off.
+ * Taken from the storage fold, a `sum` over the owner's number was refused as
+ * one over the disabled package's text. The gate asks the storage fold's own
+ * reading second, of a body this one refuses
+ * ({@link withDisabledRedeclarationsFolded}), so a body right only with the
+ * package on keeps saving too.
  *
  * The runtime authoring gate applies it to the merged universe (registered
  * and stored halves alike), so a stored overlay of an extended object is
- * folded the same way. ⛔ View and form writes ONLY (a form left the `view`
- * type on 19 and its sections still name its object's fields): a flow, a
- * formula or a validation rule written while the package is off would read a
- * field the served object does not carry. A served view's lint reads the same fold
- * ({@link viewLintObjectLookup}), so the read and the save door judge one
- * body alike.
+ * folded the same way. ⛔ For the types `JUDGED_AGAINST_STORAGE_FOLD`
+ * (`protocol-authoring-gate.ts`) names, and no other: that set is the
+ * authority, and its call site gives the reason for each. A flow, a formula or
+ * a validation rule written while the package is off stays out, because it
+ * would read or write a value the served object does not carry. A served view's
+ * and a served form's lint reads the same fold ({@link viewLintObjectLookup}),
+ * so the read and the save door judge one body alike.
  */
 export function withDisabledExtensionsFolded(registry: unknown, objects: unknown[]): unknown[] {
+    return foldDisabledExtensions(registry, objects, withServedFieldDefinitions);
+}
+
+/**
+ * [#42179] The second reading of the same objects: the plain storage fold,
+ * where a field a disabled package redeclares carries THAT package's
+ * definition, as it will be served once the package is enabled again.
+ * `undefined` when no disabled package redeclares a field of any of them: the
+ * two readings are then one, and there is nothing further to ask. A field left
+ * alone is the same object in both, so the comparison is by reference.
+ *
+ * The save gate asks it only of a body the served definitions refuse
+ * ({@link withDisabledExtensionsFolded}). An item saved while the package was
+ * on is right by this reading alone, and renaming it while the package is off
+ * must not be refused.
+ */
+export function withDisabledRedeclarationsFolded(registry: unknown, objects: unknown[]): unknown[] | undefined {
+    let redeclares = false;
+    const folded = foldDisabledExtensions(registry, objects, (storage, served) => {
+        const { fields } = storage;
+        const servedFields = served.fields;
+        if (isRec(fields) && isRec(servedFields)) {
+            redeclares ||= Object.keys(servedFields).some((name) => fields[name] !== servedFields[name]);
+        }
+        return storage;
+    });
+    return redeclares ? folded : undefined;
+}
+
+/**
+ * The fold both readings above share: each object a disabled package withholds
+ * a field of, as `read` answers it from the storage fold and the served
+ * object, and every other object by reference.
+ */
+function foldDisabledExtensions(registry: unknown, objects: unknown[], read: (storage: Rec, served: Rec) => Rec): unknown[] {
     const r = registry as {
         getWithheldExtensionFields?: (name: string) => Record<string, unknown>;
         foldObjectExtendersOnto?: (name: string, base: unknown, options?: { includeDisabledExtensions?: true }) => unknown;
@@ -802,7 +857,8 @@ export function withDisabledExtensionsFolded(registry: unknown, objects: unknown
             if (storage === object || storage === null || typeof storage !== 'object') return object;
             changed = true;
             const packageId = (object as { _packageId?: unknown })._packageId;
-            return packageId === undefined ? storage : { ...(storage as Record<string, unknown>), _packageId: packageId };
+            const judged = read(storage as Rec, object as Rec);
+            return packageId === undefined ? judged : { ...judged, _packageId: packageId };
         } catch {
             // The fold is a read over in-memory contributors; a failure leaves
             // the served object, the judgement this write had before.
@@ -813,10 +869,21 @@ export function withDisabledExtensionsFolded(registry: unknown, objects: unknown
 }
 
 /**
+ * [#42179] `storage` with every field `served` carries in `served`'s own
+ * definition, so only the names a disable withholds are the storage fold's.
+ * Both are read in the name-keyed spelling the registry's fold merges; any
+ * other `fields` is left as the fold answered it.
+ */
+function withServedFieldDefinitions(storage: Rec, served: Rec): Rec {
+    if (!isRec(storage.fields) || !isRec(served.fields)) return storage;
+    return { ...storage, fields: { ...storage.fields, ...served.fields } };
+}
+
+/**
  * [#34901] The object lookup a served view's lint passes judge a name against
- * ({@link withViewLintWarnings}): the object `registry` serves, folded with
- * every disabled package's `extend` contribution exactly as the save door
- * folds it ({@link withDisabledExtensionsFolded}).
+ * ({@link withViewLintWarnings}): the object `registry` serves, with the
+ * fields only disabled packages add folded in exactly as the save door folds
+ * them ({@link withDisabledExtensionsFolded}).
  *
  * Judged against the served object, a view naming a field a disabled package
  * adds read back `list-view-field-unknown` (and `form-field-unknown`) on a

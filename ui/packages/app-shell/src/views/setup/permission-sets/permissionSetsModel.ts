@@ -24,7 +24,14 @@
 
 import { anchorForbiddenBitOf, highPrivilegeBitOf, type AnchorForbiddenBit } from '@objectstack/spec/security';
 import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
-import { isEditableSource, type PositionSource, type ServedPermissionSet } from '../positions/positionsModel.js';
+import {
+  adjustmentOf,
+  declaredSetsOf,
+  isEditableSource,
+  type PositionSource,
+  type ServedPermissionSet,
+  type ServedPosition,
+} from '../positions/positionsModel.js';
 import { readFieldRow } from '../../metadata-admin/field-row-bits.js';
 
 export type { ServedPermissionSet };
@@ -41,6 +48,24 @@ export function usedByPositionsOf(set: ServedPermissionSetUsage): string[] | nul
   const value = set._usedByPositions;
   if (!Array.isArray(value)) return null;
   return value.filter((v): v is string => typeof v === 'string' && v !== '');
+}
+
+/**
+ * May a position hand the set out, in force or not? The delete door counts a
+ * switched-off position too, which `_usedByPositions` leaves out, so each
+ * position's own list is read beside it: what its definition names, less what
+ * the customer removed, plus what they added. Unknown (no usage served, or no
+ * position list) answers `true`, and so does a position naming another
+ * package's set of the name: this only holds an offer back.
+ */
+export function mayBeHandedOut(set: ServedPermissionSetUsage, positions: readonly ServedPosition[]): boolean {
+  const used = usedByPositionsOf(set);
+  if (used === null || used.length > 0 || positions.length === 0) return true;
+  return positions.some((position) => {
+    const adjustment = adjustmentOf(position);
+    if (adjustment?.addedSets.some((added) => added.name === set.name)) return true;
+    return declaredSetsOf(position).includes(set.name) && !adjustment?.removedSets.includes(set.name);
+  });
 }
 
 /** The served count of distinct people, or `null` when no count is a fact (never 0). */
@@ -206,13 +231,19 @@ export function objectGrantsOf(def: SetDefinition): Array<[string, ObjectGrant]>
  * One object column toggled. The implications the schema refuses otherwise are
  * kept: edit and delete need read; turning read off clears what needs it;
  * Modify All implies View All and delete (an explicit `allowDelete: false`
- * beside it is refused by the schema).
+ * beside it is refused by the schema). What the Modify All tick turned on goes
+ * back when Modify All goes off, by its own box or by View All's or Delete's.
  */
 export function withObjectFlag(def: SetDefinition, object: string, flag: ObjectFlag, on: boolean): SetDefinition {
   const objects = { ...(def.objects ?? {}) };
-  const row: ObjectGrant = { ...(objects[object] ?? {}) };
+  const before: ObjectGrant = objects[object] ?? {};
+  const row: ObjectGrant = { ...before };
   row[flag] = on;
-  if (on && (flag === 'allowEdit' || flag === 'allowDelete' || flag === 'allowExport' || flag === 'allowTransfer')) row.allowRead = true;
+  if (on) keepAsOwnGrant(row, flag);
+  if (on && (flag === 'allowEdit' || flag === 'allowDelete' || flag === 'allowExport' || flag === 'allowTransfer')) {
+    row.allowRead = true;
+    keepAsOwnGrant(row, 'allowRead');
+  }
   if (!on && flag === 'allowRead') {
     for (const dependent of ['allowEdit', 'allowDelete', 'allowExport', 'allowTransfer'] as const) row[dependent] = false;
   }
@@ -223,6 +254,8 @@ export function withObjectFlag(def: SetDefinition, object: string, flag: ObjectF
   }
   if (!on && flag === 'viewAllRecords') row.modifyAllRecords = false;
   if (!on && flag === 'allowDelete') row.modifyAllRecords = false;
+  if (before.modifyAllRecords !== true && row.modifyAllRecords === true) stashFlagsBeforeModifyAll(row, before);
+  if (before.modifyAllRecords === true && row.modifyAllRecords !== true) restoreFlagsBeforeModifyAll(row);
   // A depth beside View All / Modify All is never consulted (the schema refuses it): drop it,
   // and bring it back when the box is unticked in the same edit.
   stashOrRestoreDepth(row, 'readScope', row.viewAllRecords === true);
@@ -255,6 +288,42 @@ function stashOrRestoreDepth(row: ObjectGrant, key: 'readScope' | 'writeScope', 
   }
   if (next && Object.keys(next).length > 0) (row as Record<symbol, DroppedDepths>)[DROPPED_DEPTHS] = next;
   else delete (row as Record<symbol, DroppedDepths | undefined>)[DROPPED_DEPTHS];
+}
+
+/**
+ * The flags the Modify All tick changed, each with the value it had before
+ * (`undefined`: the key was left out), kept on the row as {@link DROPPED_DEPTHS}
+ * is. A flag that was already on is not in it, so it stays on after the untick.
+ */
+const FLAGS_BEFORE_MODIFY_ALL: unique symbol = Symbol('permissionSets.flagsBeforeModifyAll');
+const MODIFY_ALL_FLAGS = ['modifyAllRecords', 'viewAllRecords', 'allowRead', 'allowDelete'] as const;
+type FlagsBeforeModifyAll = Partial<Record<ObjectFlag, boolean | undefined>>;
+type RowWithFlagStash = { [FLAGS_BEFORE_MODIFY_ALL]?: FlagsBeforeModifyAll };
+
+function stashFlagsBeforeModifyAll(row: ObjectGrant, before: ObjectGrant): void {
+  const stash: FlagsBeforeModifyAll = {};
+  for (const flag of MODIFY_ALL_FLAGS) if (before[flag] !== true) stash[flag] = before[flag];
+  (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL] = stash;
+}
+
+/** A flag the administrator turns on while Modify All is on is their own grant: the untick leaves it. */
+function keepAsOwnGrant(row: ObjectGrant, flag: ObjectFlag): void {
+  const stash = (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL];
+  if (!stash || !(flag in stash)) return;
+  const next = { ...stash };
+  delete next[flag];
+  (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL] = next;
+}
+
+function restoreFlagsBeforeModifyAll(row: ObjectGrant): void {
+  const stash = (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL];
+  if (!stash) return;
+  for (const flag of MODIFY_ALL_FLAGS) {
+    if (!(flag in stash)) continue;
+    if (stash[flag] === undefined) delete row[flag];
+    else row[flag] = stash[flag];
+  }
+  delete (row as RowWithFlagStash)[FLAGS_BEFORE_MODIFY_ALL];
 }
 
 /** One record depth set (`undefined`: the object's default, the key left out). */

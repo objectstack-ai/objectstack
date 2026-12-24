@@ -18,6 +18,7 @@
  */
 
 import type { JobRunTrigger, Logger } from '@objectstack/spec/contracts';
+import { readOpenRefusedRows, type OpenRefusedRows, type RefusedRow } from './refused-rows.js';
 
 export const SYNC_RUN_OBJECT = 'sys_sync_run';
 
@@ -63,6 +64,12 @@ export interface SyncRunEnd {
     deletes?: string;
     /** [ADR-0153 D2 invariant 11] Source rows with a NULL watermark; a datasource run only. */
     skippedNullWatermark?: number;
+    /** [ADR-0153 D6] Whether the run judged its mapped source fields (`SyncDriftNote`); absent on a failed run. */
+    drift?: string;
+    /** [ADR-0153 D2] The first rows this run refused; absent for none. */
+    refusedRows?: readonly RefusedRow[];
+    /** [ADR-0153 D2] How many rows were refused and not written since when the run ended; absent on a failed run. */
+    openRefusedCount?: number;
 }
 
 /** The read position the latest committed run of a mapping stored. */
@@ -75,6 +82,8 @@ export interface SyncRunPosition {
     targetObject?: string;
     /** The position in the field's storage form, as stored (text). */
     position: string;
+    /** [ADR-0153 D2] The rows refused up to that position and not written since; absent for none. */
+    openRefused?: OpenRefusedRows;
 }
 
 /**
@@ -128,11 +137,35 @@ export interface SyncRunLedger {
     /** The position the latest committed run of `scope` stored, if any. */
     lastCommitted(scope: SyncRunScope): Promise<SyncRunPosition | undefined>;
     /**
+     * Of `runIds`, the runs of `scope`: those whose record says this mapping's
+     * holder ran them, in this organization. A run closed before it said what
+     * it reads names no holder, and is not among them. Optional: under a ledger
+     * without it, a row with no `_sync_source_package` belongs to no mapping
+     * (`./sync-source-identity.ts`).
+     */
+    ownRuns?(scope: SyncRunScope, runIds: readonly string[]): Promise<ReadonlySet<string>>;
+    /**
      * Store the position the run reached. The row also takes
      * the read position over from every run of the scope that committed
-     * earlier, so retention keeps the run committed last.
+     * earlier, so retention keeps the run committed last. `open`, the rows
+     * refused and not written since, is stored in the same write, and leaves
+     * the earlier runs with the position.
      */
-    commit(runId: string, scope: SyncRunScope, position: string | number): Promise<void>;
+    commit(runId: string, scope: SyncRunScope, position: string | number, open?: OpenRefusedRows): Promise<void>;
+    /**
+     * [ADR-0153 D2] The open rows of a run of `scope`, other than `runId`, that
+     * committed a position at or after `since` and still holds it: a run that
+     * pulled the same mapping at the same time.
+     */
+    openRefusedSince?(runId: string, scope: SyncRunScope, since: Date): Promise<OpenRefusedRows[]>;
+    /**
+     * [ADR-0153 D2] Replace the open rows on the run that holds `scope`'s read
+     * position, for a run that ended without committing one, or changed them
+     * after its last commit. `holder` names the run they belong to (the one they
+     * were read from, or the run itself): once another run holds the position,
+     * nothing is written.
+     */
+    keepOpenRefused?(scope: SyncRunScope, open: OpenRefusedRows | undefined, holder?: string): Promise<void>;
     /** End the run. */
     close(runId: string, end: SyncRunEnd): Promise<void>;
 }
@@ -232,40 +265,74 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             where: { ...scopeWhere(scope), watermark_committed: { $null: false } },
             orderBy: [{ field: 'committed_at', order: 'desc' }],
             limit: 1,
-            fields: ['id', 'source', 'watermark_field', 'target_object', 'watermark_committed'],
+            fields: ['id', 'source', 'watermark_field', 'target_object', 'watermark_committed', 'open_refused_rows'],
             context: SYSTEM_CONTEXT,
         });
         const row = rowsOf(found)[0];
         const position = text(row?.watermark_committed);
         if (!row || position === undefined) return undefined;
+        const openRefused = readOpenRefusedRows(row.open_refused_rows);
         return {
             runId: String(row.id),
             source: text(row.source),
             watermarkField: text(row.watermark_field),
             targetObject: text(row.target_object),
             position,
+            ...(openRefused ? { openRefused } : {}),
         };
     }
 
-    async commit(runId: string, scope: SyncRunScope, position: string | number): Promise<void> {
+    async ownRuns(scope: SyncRunScope, runIds: readonly string[]): Promise<ReadonlySet<string>> {
+        if (runIds.length === 0) return new Set();
+        const found = await this.engine.find(SYNC_RUN_OBJECT, {
+            // `describe` writes the holder and the target in one update, so a
+            // row with a target has said its holder: an empty one is then the
+            // environment, not a run that stopped before it resolved the mapping.
+            where: { ...scopeWhere(scope), target_object: { $null: false }, id: { $in: [...runIds] } },
+            limit: runIds.length,
+            fields: ['id'],
+            context: SYSTEM_CONTEXT,
+        });
+        return new Set(rowsOf(found).map((row) => String(row.id)));
+    }
+
+    async commit(runId: string, scope: SyncRunScope, position: string | number, open?: OpenRefusedRows): Promise<void> {
         const committedAt = new Date().toISOString();
         await this.engine.update(SYNC_RUN_OBJECT, {
             watermark_committed: String(position),
             committed_at: committedAt,
             holds_position: true,
+            open_refused_rows: open ?? null,
         }, { where: { id: runId }, context: SYSTEM_CONTEXT });
         // This row holds the position first, then every run committed EARLIER
         // lets it go: between the two writes both are kept, never neither. Only
         // earlier ones: two runs of one mapping interleaving their commits each
         // clear the other only when it is older, so the run committed last
         // keeps the flag whatever order the four writes land in.
-        await this.engine.update(SYNC_RUN_OBJECT, { holds_position: false }, {
+        await this.engine.update(SYNC_RUN_OBJECT, { holds_position: false, open_refused_rows: null }, {
             where: {
                 ...scopeWhere(scope),
                 holds_position: true,
                 id: { $ne: runId },
                 committed_at: { $lt: committedAt },
             },
+            multi: true,
+            context: SYSTEM_CONTEXT,
+        });
+    }
+
+    async openRefusedSince(runId: string, scope: SyncRunScope, since: Date): Promise<OpenRefusedRows[]> {
+        const found = await this.engine.find(SYNC_RUN_OBJECT, {
+            where: { ...scopeWhere(scope), holds_position: true, id: { $ne: runId }, committed_at: { $gte: since.toISOString() } },
+            fields: ['id', 'open_refused_rows'],
+            context: SYSTEM_CONTEXT,
+        });
+        return rowsOf(found).flatMap((row) => readOpenRefusedRows(row.open_refused_rows) ?? []);
+    }
+
+    async keepOpenRefused(scope: SyncRunScope, open: OpenRefusedRows | undefined, holder?: string): Promise<void> {
+        await this.engine.update(SYNC_RUN_OBJECT, { open_refused_rows: open ?? null }, {
+            where: { ...scopeWhere(scope), holds_position: true, ...(holder ? { id: holder } : {}) },
             multi: true,
             context: SYSTEM_CONTEXT,
         });
@@ -282,6 +349,9 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             marked_deleted_count: end.counts.marked ?? 0,
             deletes: end.deletes ?? null,
             skipped_null_watermark: end.skippedNullWatermark ?? null,
+            drift: end.drift ?? null,
+            refused_rows: end.refusedRows?.length ? [...end.refusedRows] : null,
+            open_refused_count: end.openRefusedCount ?? null,
             failure_reason: end.failureReason ?? null,
             failure: end.failure ?? null,
         }, { where: { id: runId }, context: SYSTEM_CONTEXT });

@@ -12,6 +12,7 @@ import {
   type LookupAutofillPlan,
   type PickWrite,
 } from './lookupAutofill.js';
+import { isEmptyValue, pickMayFill, sameValue } from './pickOverwriteRule.js';
 import { fieldHelpText } from '../fieldHelpText.js';
 // Type-only: erased at build, so it adds no edge to the bundle graph. The one
 // RUNTIME edge to the widget body is the `import()` in `loadGridFieldWidget`.
@@ -215,6 +216,17 @@ export function evalArith(expr: string, row: Row): number | null {
  * a declared target is taken out of the same-named copy, so one target never
  * has two writers on one pick.
  *
+ * The same-named copy follows that rule too (`pickMayFill`, objectstack#43252):
+ * it fills a cell only while the cell is empty or still holds what an earlier
+ * pick filled in, so a value the user typed or the line already stored stays.
+ * A field the picked record leaves empty takes an earlier pick's value back
+ * out, and changes no other cell. `startedOn` carries the values a line that
+ * is not saved yet started on (its fields' defaults): a cell still holding
+ * its own was written by nobody, so the copy fills it. `filled` carries what
+ * earlier picks left in the line's cells, by cell (`fillsAfterPick`); it then
+ * answers for `previous`, which knows one record and so forgets a fill the
+ * next pick left standing.
+ *
  * `currency` is the pick's cross-currency rule (`crossCurrencyRefusal`): a
  * value it refuses is left out of the patch, the same-named copy and the
  * declared pairs alike, and listed under `withheld` so the grid says why the
@@ -227,23 +239,44 @@ export function planLookupAutofill(
   columns: GridColumn[],
   col: GridColumn,
   record: any,
-  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null },
+  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null; filled?: Row },
   currency?: AutofillCurrencyContext,
 ): LookupAutofillPlan {
   const writes: PickWrite[] = [];
+  const filled = declared?.filled;
+  const earlierFill = (target: string, source: string) => (filled ? { [source]: filled[target] } : declared?.previous);
   const declaredTargets = new Set((declared?.pairs ?? []).map((p) => p.target));
   if (col.autofill !== false && record && typeof record === 'object') {
     for (const other of columns) {
       if (other.name === col.name || other.computed || other.type === 'lookup') continue;
       if (declaredTargets.has(other.name)) continue;
       const v = record[other.name];
-      if (v === undefined || v === null || v === '') continue;
-      writes.push({ target: other.name, source: other.name, value: v, held: declared?.row?.[other.name] });
+      if (v === undefined) continue;
+      const held = declared?.row?.[other.name];
+      const mayFill = pickMayFill(held, other.name, earlierFill(other.name, other.name));
+      if (isEmptyValue(v)) {
+        if (mayFill && !isEmptyValue(held)) writes.push({ target: other.name, source: other.name, value: v, held });
+        continue;
+      }
+      const onItsDefault = !!declared?.startedOn && other.name in declared.startedOn && sameValue(held, declared.startedOn[other.name]);
+      if (mayFill || onItsDefault) writes.push({ target: other.name, source: other.name, value: v, held });
     }
   }
-  writes.push(...declaredPickWrites(declared?.pairs, record, declared?.row, declared?.previous));
+  for (const pair of declared?.pairs ?? []) {
+    writes.push(...declaredPickWrites([pair], record, declared?.row, earlierFill(pair.target, pair.source)));
+  }
   const plan = judgePickWrites(writes, currency);
-  return { patch: { [col.name]: record?.value ?? record?.id ?? record?._id, ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
+  return { patch: { [col.name]: pickedId(col, record), ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
+}
+
+/**
+ * The id `record` is stored under in `col`: the column's `idField` when it
+ * names one, else the record's own id. A `value` key is read last, for an
+ * authored option, which has no id: on a record it is an ordinary field and
+ * must not be stored as the reference (objectstack#43251).
+ */
+function pickedId(col: GridColumn, record: any): unknown {
+  return (col.idField ? record?.[col.idField] : undefined) ?? record?.id ?? record?._id ?? record?.value;
 }
 
 /** {@link planLookupAutofill}'s writes alone. */

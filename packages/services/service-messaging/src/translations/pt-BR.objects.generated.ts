@@ -188,6 +188,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Erro"
       },
+      record_change_chain: {
+        label: "Cadeia de alterações de registro",
+        help: "Quantas execuções de fluxo iniciadas por alteração de registro levaram a esta entrega, e as mais recentes delas. Vazio quando não houve nenhuma."
+      },
       created_at: {
         label: "Criado em"
       },
@@ -431,6 +435,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Erro",
         help: "Por que esta linha não é uma chamada entregue: o último erro de transporte ou — em uma linha com 0 tentativas — por que a entrega nunca pôde ser preparada."
+      },
+      record_change_chain: {
+        label: "Cadeia de alterações de registro",
+        help: "Quantas execuções de fluxo iniciadas por alteração de registro levaram a esta entrega, e as mais recentes delas. Vazio quando não houve nenhuma."
       },
       created_at: {
         label: "Criado em"

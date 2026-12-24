@@ -2448,7 +2448,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "仅适用于 OIDC。从身份提供方已验证的 ID 令牌读取邮箱、姓名和组，不调用其 userinfo 端点。Microsoft Entra ID 需开启此项：它的 userinfo 响应不含组，也不含 preferred_username。默认关闭：配置了 userinfo 端点的提供方从该响应读取声明。请通过“编辑登录选项”修改。"
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
+        label: "同时退出公司登录",
         help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
       },
       user_id: {
@@ -2504,15 +2504,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             helpText: "可选。OIDC 发现文档 URL（https）。留空则推导为 `<issuer>/.well-known/openid-configuration`。在此填写的端点会被此提供方信任。"
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
+            label: "授权端点 URL",
             helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
           },
           tokenEndpoint: {
-            label: "Token URL",
+            label: "令牌端点 URL",
             helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
+            label: "JWKS 端点 URL",
             helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
@@ -2574,7 +2574,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "IdP 注销 URL",
             helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
           },
           mapEmail: {
@@ -2603,7 +2603,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
+            label: "映射：账号标识属性",
             helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
@@ -2671,7 +2671,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             helpText: "在 IdP 切换期间，接受由任一证书签名的断言。之后不勾选此项再编辑一次，即可移除旧证书。"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "IdP 注销 URL",
             helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
           }
         },
@@ -3101,7 +3101,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "标题",
-        help: "记录标题：投射的角色及被授予该角色的用户（读取时计算）"
+        help: "记录标题：权限集及被授予该权限集的用户（读取时计算）"
       },
       connection_id: {
         label: "连接 ID"
@@ -3130,8 +3130,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "来源属性值（当来源类型携带该值时）"
       },
       role: {
-        label: "角色",
-        help: "投影到该用户上的角色 / 权益"
+        label: "权限集",
+        help: "组映射授予该用户的权限集，按名称记录"
       },
       grant_key: {
         label: "授权键",
@@ -4030,7 +4030,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       bundle_member: {
-        label: "Bundle Member",
+        label: "集合成员",
         help: "Bundle member (e.g. the locale of an email template) this overlay row customizes. Null = the canonical member."
       },
       metadata: {
@@ -4133,7 +4133,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "版本"
       },
       package_id: {
-        label: "Package ID"
+        label: "包 ID"
       },
       operation_type: {
         label: "操作类型",

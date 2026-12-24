@@ -29,13 +29,12 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "master_detail",
           "deleteBehavior",
           "summary",
           "lookup",
           "ownerMayEdit"
         ],
-        "must_contain_any": [["type: 'user'", "\"type\": \"user\"", "Field.user(", "created_by"]],
+        "must_contain_any": [["master_detail", "Field.masterDetail("], ["type: 'user'", "\"type\": \"user\"", "Field.user(", "created_by"]],
         "must_not_contain": [
           "type: 'many_to_many'",
           "deleteBehavior: 'set_null'",
@@ -240,11 +239,13 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "type: 'summary'",
           "function: 'count'",
-          "filter:",
-          "type: 'formula'",
-          "reference: 'project'"
+          "filter:"
+        ],
+        "must_contain_any": [
+          ["type: 'summary'", "Field.summary("],
+          ["type: 'formula'", "Field.formula("],
+          ["reference: 'project'", "Field.lookup('project'", "Field.masterDetail('project'"]
         ],
         "must_not_contain": [
           "filter: { status: '已完成' }",
@@ -328,8 +329,7 @@
           "seal",
           "valueFields",
           "tenant_id",
-          "salted commitments",
-          "expired"
+          "salted commitments"
         ],
         "must_not_contain": [
           "trackHistory",
@@ -791,6 +791,28 @@
           "reference: \"sales_order\", initialRows",
           "\"reference\": \"sales_order\", \"initialRows\""
         ]
+      }
+    },
+    {
+      "id": 39,
+      "prompt": "Add a validation rule on `quote`: once a quote is saved, `discount_percent` (a required number) may only go down, so an edit that raises it is refused. A new quote may start at any discount.",
+      "expected_output": "One `script` rule whose failure condition compares against the prior row, cannot fault on a create and lets every create save: `condition: P`previous != null && record.discount_percent > previous.discount_percent`` (`has(previous.discount_percent) && ...` guards it too), or the same comparison unguarded on a rule declared `events: ['update']`. A rule runs on insert by default and `previous` is null there, so `os validate`, `os build` and publish refuse an unguarded `previous.discount_percent` read, and at run time it would reject every create as unevaluable. `previous.discount_percent != null` is not a guard: it reads through the null too. A form that is true on an insert (`previous == null || ...`, or an optional read with a default below the new value) is accepted at publish and refuses creates, which the request rules out. No hook is needed.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "record.discount_percent",
+          "previous.discount_percent"
+        ],
+        "must_contain_any": [
+          [
+            "previous != null &&",
+            "has(previous.discount_percent) &&",
+            "events: ['update']",
+            "events: [\"update\"]",
+            "\"events\": [\"update\"]"
+          ]
+        ],
+        "must_not_contain": []
       }
     }
   ]

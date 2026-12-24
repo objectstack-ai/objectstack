@@ -231,7 +231,8 @@ export class FlowSlotsModule {
     /**
      * [ADR-0150 D4, #31696] The key `name`'s registration is filed under,
      * creating the slot when it is new. A package's body goes in its own slot
-     * (taking over a package-less one: D4, that flow is its customization); a
+     * (taking over a package-less one: D4, that flow is its customization,
+     * unless it is another package's own stored flow); a
      * second package's slot moves the incumbent's records to its qualified
      * key ({@link moveFlowRecords}). A body no package holds goes in the
      * name's one slot, and throws, with nothing changed, over two (nothing
@@ -262,8 +263,13 @@ export class FlowSlotsModule {
         }
         const packageless = this.flowSlots.keyOf(name, null);
         if (packageless !== undefined) {
-            this.flowSlots.adopt(packageless, packageId);
-            return packageless;
+            // [#42773] A package's own stored flow sits in the package-less
+            // slot while it is alone. A second package's flow is no
+            // customization of it: the slot, with its runs, becomes the first
+            // package's, and the second gets a slot of its own below.
+            const stored = this.storedFlowPackage(packageless);
+            this.flowSlots.adopt(packageless, stored ?? packageId);
+            if (stored === null || stored === packageId) return packageless;
         }
         const incumbents = this.flowSlots.slotsOf(name);
         const incumbent = incumbents.length === 1 ? incumbents[0].packageId : null;
@@ -457,7 +463,7 @@ export class FlowSlotsModule {
      * (ADR-0150 D3). The body's stamp only names which package to ask about;
      * the registry's holders of the name answer, a disabled package's included.
      */
-    private storedFlowPackage(key: string): string | null {
+    storedFlowPackage(key: string): string | null {
         const armed = this.flows.get(key);
         const arm = armed && this.flowArms.get(armed);
         const packageId = arm?.source === 'runtime' ? arm.holder ?? arm.packageId : undefined;
@@ -647,8 +653,9 @@ export class FlowSlotsModule {
         const keys = this.flowSlots.keysOf(flowName).filter((key) => {
             const slot = this.flowSlots.slot(key)!;
             if (environment) return slot.packageId === null;
-            return slot.packageId !== null && address.namespaceOwners.includes(slot.packageId)
-                && this.packagedFlowOwner(key) === slot.packageId;
+            // The package that ships the slot's flow, or the one that stores it.
+            const holder = this.packagedFlowOwner(key) ?? this.storedFlowPackage(key);
+            return holder !== null && address.namespaceOwners.includes(holder) && (slot.packageId ?? holder) === holder;
         });
         if (keys.length !== 1) return { status: 'unadmitted' };
         const packageId = this.flowSlotPackage(keys[0]);
@@ -885,4 +892,66 @@ export class FlowSlotsModule {
         if (answer?.status === 'refused') return { packageId: this.armedFlowPackage(name) ?? null, claimBare: false };
         return { packageId: answer?.status === 'resolved' && answer.holder.kind === 'package' ? answer.holder.packageId : null, claimBare: true };
     }
+}
+
+/** What {@link deferredNameCallerPackage} reads of an engine: its slots, and the slot key a run's flow is filed under. */
+interface BoundFlowSlots {
+    readonly slots: FlowSlotsModule;
+    readonly flowKeyOfRun: FlowCatalogModule['flowKeyOfRun'];
+}
+
+const slotsByEngine = new WeakMap<object, BoundFlowSlots>();
+
+/** Record what {@link deferredNameCallerPackage} reads of an engine; called by the engine's constructor. */
+export function bindFlowSlots(engine: object, slots: FlowSlotsModule, flowKeyOfRun: FlowCatalogModule['flowKeyOfRun']): void {
+    slotsByEngine.set(engine, { slots, flowKeyOfRun });
+}
+
+/** The package a resolution answers with, or `undefined` for every other answer. */
+function packageHolderOf(resolution: PackageScopedResolution | undefined): string | undefined {
+    return resolution?.status === 'resolved' && resolution.holder.kind === 'package' ? resolution.holder.packageId : undefined;
+}
+
+/**
+ * [ADR-0150 D3] The package to record beside a name the run of `context`
+ * hands on to be resolved LATER, outside the run, or `null` to record none:
+ * the `notify` step's email template, which the delivery resolves.
+ *
+ * A flow a package ships answers its shipper ({@link FlowSlotsModule.flowCallerPackage}).
+ * A flow a package STORES (made in Studio, no loader ships it) is asked by
+ * the rule its `subflow` call follows: the name keeps the meaning it has
+ * for a caller with no package, and only where THAT is refused is it the
+ * package's. `resolve` answers the name for a caller package (`null`: no
+ * package). So the stored package is recorded
+ *
+ * - where `resolve(null)` is a refusal: two packages hold the name;
+ * - where both callers mean one package's item, so recording it changes
+ *   nothing now, and keeps the name's meaning when a second package comes
+ *   to hold it before the delivery (a copy made while the send is queued).
+ *
+ * Everywhere else none is recorded: a name only a package outside the
+ * stored package's dependencies holds, or the environment authored, keeps
+ * resolving as it did. A flow of no package and an environment override of
+ * a packaged flow record none, whatever `resolve` answers. Read-only.
+ *
+ * A function of this internal module, for this package's own nodes, rather than
+ * a member of the published `AutomationEngine`; the engine binds what it reads
+ * ({@link bindFlowSlots}), like `shareAdvancingRuns` (./advancing-run-registry.ts).
+ */
+export function deferredNameCallerPackage(
+    engine: object,
+    context: AutomationContext | undefined,
+    resolve: (callerPackageId: string | null) => PackageScopedResolution | undefined,
+): string | null {
+    const bound = slotsByEngine.get(engine);
+    if (!bound) throw new Error('deferredNameCallerPackage: not an AutomationEngine');
+    const shipper = bound.slots.flowCallerPackage(context);
+    if (shipper !== null) return shipper;
+    const caller = bound.flowKeyOfRun(context);
+    const stored = caller === undefined ? null : bound.slots.storedFlowPackage(caller);
+    if (stored === null) return null;
+    const bare = resolve(null);
+    if (bare?.status === 'refused') return stored;
+    const own = resolve(stored);
+    return packageHolderOf(bare) !== undefined && packageHolderOf(bare) === packageHolderOf(own) ? stored : null;
 }

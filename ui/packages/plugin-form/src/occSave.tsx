@@ -25,7 +25,8 @@
  *      server's `currentVersion` — "I know it changed, mine wins").
  *
  * `saveBatchWithOcc` is the same guard for a host that saves a record with its
- * child rows as ONE cross-object batch (MasterDetailForm): each update and
+ * child rows as ONE cross-object batch (MasterDetailForm, LineItemsPanel, the
+ * record page's edit state in `@object-ui/app-shell`): each update and
  * delete carries its record's version as `expectedVersion`, a stale one
  * refuses the whole batch with the same 409, and the same dialog decides
  * (objectstack#42729).
@@ -116,6 +117,53 @@ function conflictVersionOf(err: unknown): string | undefined {
 function failedOperationIndexOf(err: unknown): number | undefined {
   const index = (err as { details?: { failedOperation?: { index?: unknown } } } | null)?.details?.failedOperation?.index;
   return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index : undefined;
+}
+
+/**
+ * The operations a refused batch says are still written, as `{ index, result }`
+ * (`details.committedOperations`). Only the client's non-atomic emulation
+ * (`emulateBatchTransaction` in `@object-ui/core`) names any: a server batch
+ * that refuses wrote nothing, and answers none.
+ */
+function committedOperationsOf(err: unknown): Array<{ index: number; result: unknown }> {
+  const list = (err as { details?: { committedOperations?: unknown } } | null)?.details?.committedOperations;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (c): c is { index: number; result: unknown } =>
+      !!c && typeof c === 'object' && Number.isInteger((c as { index?: unknown }).index) && (c as { index: number }).index >= 0,
+  );
+}
+
+/** Best-effort id of a write's echo, as the emulation reads it for a `$ref`. */
+function echoIdOf(rec: unknown): string | undefined {
+  const r = rec as { id?: unknown; _id?: unknown; recordId?: unknown } | null | undefined;
+  const id = r?.id ?? r?._id ?? r?.recordId;
+  return id == null ? undefined : String(id);
+}
+
+/**
+ * The operations still to send, each in its re-sent position: a top-level
+ * `{ $ref: j }` to an operation that is already written becomes that write's
+ * id, and one to an operation still pending points at its new position.
+ */
+function pendingOperations(
+  guarded: BatchTransactionOperation[],
+  pending: number[],
+  committed: ReadonlyMap<number, unknown>,
+): BatchTransactionOperation[] {
+  if (committed.size === 0) return guarded;
+  return pending.map((k) => {
+    const op = guarded[k];
+    if (!op.data) return op;
+    const data: Record<string, any> = {};
+    for (const [field, value] of Object.entries(op.data)) {
+      const ref = value && typeof value === 'object' && !Array.isArray(value) ? (value as { $ref?: unknown }).$ref : undefined;
+      if (typeof ref !== 'number') { data[field] = value; continue; }
+      const id = committed.has(ref) ? echoIdOf(committed.get(ref)) : undefined;
+      data[field] = id !== undefined ? id : (pending.includes(ref) ? { $ref: pending.indexOf(ref) } : value);
+    }
+    return { ...op, data };
+  });
 }
 
 export type OccSaveOutcome =
@@ -328,8 +376,14 @@ export function useOccSave(): {
    * transactional `/batch`, and opens the same dialog: **Keep editing** ends
    * with `cancelled`; **Overwrite** sends the batch again with the refused
    * operation re-keyed to the version the 409 named, every other operation
-   * keeping its own, so a second stale record is asked about in turn. A 409
-   * that names no operation (an adapter emulating the batch) re-sends it
+   * keeping its own, so a second stale record is asked about in turn. The
+   * client's emulation of the batch (a data source without
+   * `transactionalBatch`) names the operation the same way, and also which
+   * operations ran before the refusal and stay written: those are not sent
+   * again, the version each returned is remembered at once (so a Keep editing
+   * followed by another save does not meet its own write as a conflict), and
+   * the result the caller sees is still index-aligned with `operations`. A
+   * 409 that names no operation (a custom adapter's own batch) re-sends it
    * with every operation unguarded: the user chose to win, as `saveWithOcc`
    * falls back to an unguarded write when the 409 names no version.
    */
@@ -342,32 +396,50 @@ export function useOccSave(): {
         const key = keyOf(op);
         return key ? versionToSend(writtenRef.current.get(key), readVersions[k]) : undefined;
       });
+      // The next save of a record sends what a write to it returned.
+      const remember = (k: number, echo: unknown) => {
+        const key = keyOf(operations[k]);
+        if (!key) return;
+        const version = operations[k].action === 'update' ? occVersionOf(echo) : undefined;
+        const readVersion = readVersions[k];
+        if (readVersion && version) writtenRef.current.set(key, { readVersion, version });
+        else writtenRef.current.delete(key);
+      };
+      // Operations a non-atomic emulation already wrote (by index into
+      // `operations`), with their echoes; `pending` is what is still to send.
+      const committed = new Map<number, unknown>();
+      let pending = operations.map((_, k) => k);
       for (;;) {
         const guarded = operations.map((op, k) => (versions[k] ? { ...op, expectedVersion: versions[k] } : op));
         try {
-          const result = await runBatchTransaction(dataSource, guarded);
-          // The next save of each record sends what this batch returned for it.
-          const echoes = Array.isArray(result?.results) ? result.results : [];
-          operations.forEach((op, k) => {
-            const key = keyOf(op);
-            if (!key) return;
-            const version = op.action === 'update' ? occVersionOf(echoes[k]) : undefined;
-            const readVersion = readVersions[k];
-            if (readVersion && version) writtenRef.current.set(key, { readVersion, version });
-            else writtenRef.current.delete(key);
-          });
+          const sent = await runBatchTransaction(dataSource, pendingOperations(guarded, pending, committed));
+          const sentEchoes = Array.isArray(sent?.results) ? sent.results : [];
+          const echoes = committed.size === 0
+            ? sentEchoes
+            : operations.map((_, k) => (committed.has(k) ? committed.get(k) : sentEchoes[pending.indexOf(k)]));
+          operations.forEach((_, k) => remember(k, echoes[k]));
+          const result = committed.size === 0 ? sent : { ...sent, results: echoes };
           return { status: 'saved', result };
         } catch (err) {
+          // Whatever the refusal, a write that landed has landed.
+          for (const c of committedOperationsOf(err)) {
+            const k = pending[c.index];
+            if (k === undefined || committed.has(k)) continue;
+            committed.set(k, c.result);
+            remember(k, c.result);
+          }
           if (!isConcurrentUpdateError(err)) throw err;
           const overwrite = await askOverwrite(err);
           if (!overwrite) return { status: 'cancelled' };
           const index = failedOperationIndexOf(err);
-          if (index !== undefined && index < versions.length) {
+          const failed = index !== undefined ? pending[index] : undefined;
+          if (failed !== undefined) {
             // No version named: that operation goes unguarded; the user chose to win.
-            versions[index] = conflictVersionOf(err);
+            versions[failed] = conflictVersionOf(err);
           } else {
             versions.fill(undefined);
           }
+          pending = pending.filter((k) => !committed.has(k));
         }
       }
     },

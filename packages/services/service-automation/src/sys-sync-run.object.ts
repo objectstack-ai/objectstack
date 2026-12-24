@@ -63,6 +63,12 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   invariant 11): they are in no window, and a full run that counts any marks
  *   nothing by absence.
  *
+ * - **Refused rows (ADR-0153 D2).** `refused_rows` names the first rows the run
+ *   refused. `open_refused_rows` names the rows refused and not written since,
+ *   and sits on the one row that holds the read position: a refused row the
+ *   position has passed is not asked for again, so the list must live as long as
+ *   the position does. While it is not empty, a run is `degraded`.
+ *
  * Writers: the automation plugin's pull (`./connector-pull.ts`,
  * `./datasource-pull.ts`) and its boot close, under a system context.
  * Readers: the next pull of the mapping, and the run history ADR-0153 D7 has
@@ -217,7 +223,7 @@ export const SysSyncRun = ObjectSchema.create({
       defaultValue: 'running',
       readonly: true,
       group: 'State',
-      description: "'completed': every row read was written; 'degraded': the pull ended, but the import runner refused some rows (`refused_count`); 'failed': the pull was refused or stopped (`failure_reason`).",
+      description: "'completed': every row read was written, and no row an earlier pull refused is left; 'degraded': the pull ended, but the import runner refused some rows (`refused_count`), or rows an earlier pull refused are still not written (`open_refused_count`); 'failed': the pull was refused or stopped (`failure_reason`).",
     }),
 
     started_at: Field.datetime({ label: 'Started At', required: true, readonly: true, group: 'State' }),
@@ -272,6 +278,46 @@ export const SysSyncRun = ObjectSchema.create({
       scale: 0,
       group: 'Outcome',
       description: "Source rows in the job's organization whose watermark field is NULL, which no read window holds: counted by a datasource pull, empty for a connector source. Through a plugin driver's row cap, a count above the cap is recorded as the cap plus one: more than the cap.",
+    }),
+
+    // [ADR-0153 D2] The refused rows, named (`./refused-rows.ts`). The two lists
+    // hold source keys, which may be personal data, and any reader of this
+    // object reads every run of the organization: so they are gated, field by
+    // field, on the capability an organization administrator holds. The count
+    // and the status stay readable to every reader of the run.
+    refused_rows: Field.json({
+      label: 'Refused Rows',
+      required: false,
+      readonly: true,
+      requiredPermissions: ['setup.access'],
+      group: 'Outcome',
+      description: "The first 50 rows this pull refused, each with its key in the source, the reason code and the field; `refused_count` is the total. A key is the row's `upsertKey` value and may be personal data, so only administrators read this. Empty when the pull refused none.",
+    }),
+    open_refused_rows: Field.json({
+      label: 'Rows Still Not Written',
+      required: false,
+      readonly: true,
+      requiredPermissions: ['setup.access'],
+      group: 'Outcome',
+      description: "Rows this pull or an earlier one refused that no pull has written since, up to 200, each with its key in the source, the reason code, the field, and the run and time that refused it last; `more: true` says there were more. Kept only on the run that holds the read position. A row leaves when a pull writes it, or when a full pull ends without refusing it, which is also the only way for a row the source has deleted and for one with no key; a full pull of a `connectorSource` that declares no `paging` removes only the rows it wrote. A key may be personal data, so only administrators read this.",
+    }),
+    open_refused_count: Field.number({
+      label: 'Still Not Written',
+      required: false,
+      readonly: true,
+      scale: 0,
+      group: 'Outcome',
+      description: 'How many refused rows, from this pull or an earlier one, were still not written when it ended. 200 may stand for more, and rows with no key are counted once per reason. Empty when the pull failed.',
+    }),
+
+    // [ADR-0153 D6] Whether the mapped source fields were judged.
+    drift: Field.text({
+      label: 'Source Columns Check',
+      required: false,
+      readonly: true,
+      maxLength: 64,
+      group: 'Outcome',
+      description: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). Empty when the pull failed; one that found a field gone fails with the reason source_column_missing.",
     }),
 
     watermark_field: Field.text({

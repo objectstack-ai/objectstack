@@ -38,6 +38,8 @@ import type { IDataEngine } from '@objectstack/core';
 import { sso } from '@better-auth/sso';
 import { twoFactor } from 'better-auth/plugins/two-factor';
 import { organization } from 'better-auth/plugins/organization';
+import { defaultStatements } from 'better-auth/plugins/organization/access';
+import { createAccessControl } from 'better-auth/plugins/access';
 import { AuthManager } from './auth-manager';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 
@@ -759,8 +761,59 @@ describe('an unbounded ssoProvider read reads every row (the 100-row factory def
     expect(find.mock.calls.map(([name, q]: any) => [name, q.limit])).toEqual([
       ['sys_sso_provider', 5],
       ['sys_user', 100],
-      ['sys_sso_provider', 151],
+      ['sys_sso_provider', 2_147_483_647],
     ]);
+  });
+
+  it('the sessions of an account and the tokens of a session are read whole, ended sessions left out by the store', async () => {
+    const { engine, ctx } = await boot(0);
+    const find = vi.spyOn(engine as any, 'find');
+    await ctx.adapter.findMany({ model: 'session', where: [{ field: 'userId', value: 'usr_1' }] });
+    await ctx.adapter.findMany({ model: 'session', where: [{ field: 'token', value: 'tok_1' }], limit: 1 });
+    await ctx.adapter.findMany({ model: 'user', where: [{ field: 'id', value: 'usr_1' }] });
+    expect(find.mock.calls.map(([name, q]: any) => [name, q.where, q.limit])).toEqual([
+      ['sys_session', { user_id: 'usr_1', revoked_at: null }, 2_147_483_647],
+      ['sys_session', { token: 'tok_1', revoked_at: null }, 1],
+      ['sys_user', { id: 'usr_1' }, 100],
+    ]);
+  });
+
+  it('an update naming its rows by a long list of ids reads them a bounded number at a time, and writes each once', async () => {
+    const { engine, ctx } = await boot(0);
+    const ids = Array.from({ length: 1_201 }, (_, i) => `at_${i}`);
+    engine.tables.set('sys_oauth_access_token', [...ids, 'at_other'].map((id) => ({ id })));
+    const find = vi.spyOn(engine as any, 'find');
+    const update = vi.spyOn(engine as any, 'update');
+    const written = await ctx.adapter.updateMany({
+      model: 'oauthAccessToken', where: [{ field: 'id', operator: 'in', value: ids }], update: { revoked: new Date() },
+    });
+    expect(written).toBe(ids.length);
+    expect(find.mock.calls.map(([, q]: any) => q.where.id.$in.length)).toEqual([500, 500, 201]);
+    expect(update.mock.calls.map(([, row]: any) => row.id)).toEqual(ids);
+  });
+
+  it('the organization plugin\'s own models are read whole too, each in one read', async () => {
+    const engine = createMemoryEngine();
+    const adapter = createObjectQLAdapterFactory(engine as any)({
+      plugins: [organization({ teams: { enabled: true }, dynamicAccessControl: { enabled: true }, ac: createAccessControl(defaultStatements) })],
+    } as any);
+    const inOrg = [{ field: 'organizationId', value: 'org_big' }];
+    const reads = [
+      ['member', inOrg], ['invitation', inOrg], ['team', inOrg], ['organizationRole', inOrg],
+      ['teamMember', [{ field: 'teamId', value: 'team_big' }]],
+    ] as const;
+    for (const [model] of reads) {
+      engine.tables.set(model, Array.from({ length: 130 }, (_, i) => ({
+        id: `${model}_${i}`, organizationId: 'org_big', teamId: 'team_big',
+      })));
+      engine.tables.get(model)!.push({ id: `${model}_other`, organizationId: 'org_other', teamId: 'team_other' });
+    }
+    const count = vi.spyOn(engine, 'count');
+    for (const [model, where] of reads) {
+      expect(await (adapter as any).findMany({ model, where }), model).toHaveLength(130);
+      expect(await (adapter as any).findMany({ model, where, limit: 5 }), `${model}, limit 5`).toHaveLength(5);
+    }
+    expect(count).not.toHaveBeenCalled();
   });
 });
 

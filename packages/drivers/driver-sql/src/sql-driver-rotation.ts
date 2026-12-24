@@ -37,7 +37,7 @@ import type { AutonumberToken } from '@objectstack/spec/data';
 import { aggregandColumnClass } from '@objectstack/core';
 import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
 import { ExistingTableAdoptionRefusal } from './existing-table-refusal.js';
-import { implicitReferenceIndexes, indexedKeyColumns, isUniqueScopeDeclared } from './schema-drift.js';
+import { fieldHasColumn, implicitReferenceIndexes, indexedKeyColumns, isUniqueScopeDeclared } from './schema-drift.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import { warnTextCollationDriftAtBoot } from './mysql-text-collation-drift.js';
 import {
@@ -45,9 +45,9 @@ import {
   declaresColumnNotNull, isDeferredDdlLockWaitRefusal, isMultiValuedColumn, isNowDefaultValue,
 } from './sql-driver-top-level.js';
 import { withVarcharWidths } from './sql-driver-value-refusal.js';
-import type { SqlDriver } from './sql-driver.js';
+import type { IntrospectedColumn, SqlDriver } from './sql-driver.js';
 import { isInstantColumnType } from './date-on-instant-column.js';
-import { declaresSqliteNowColumnDefault, sqliteNowBackfillSql } from './sql-driver-schema-sync.js';
+import { declaresSqliteNowColumnDefault, releaseExternalBinding, sqliteNowBackfillSql } from './sql-driver-schema-sync.js';
 import type { Knex } from 'knex';
 
 /**
@@ -122,6 +122,7 @@ export interface RotationHost {
   backfillCanonicalTimes: SqlDriver['backfillCanonicalTimes'];
   readonly booleanFields: SqlDriver['booleanFields'];
   carryDeclaredRenames: SqlDriver['carryDeclaredRenames'];
+  readonly columnFieldByObject: SqlDriver['columnFieldByObject'];
   computeAndRecordTenantField: SqlDriver['computeAndRecordTenantField'];
   computeTenantField: SqlDriver['computeTenantField'];
   createAuditTimestampColumn: SqlDriver['createAuditTimestampColumn'];
@@ -135,7 +136,9 @@ export interface RotationHost {
   ensureDatabaseExists: SqlDriver['ensureDatabaseExists'];
   ensureRotation: SqlDriver['ensureRotation'];
   ensureSequencesTable: SqlDriver['ensureSequencesTable'];
+  readonly fieldColumnByObject: SqlDriver['fieldColumnByObject'];
   readonly fractionalNumericFields: SqlDriver['fractionalNumericFields'];
+  introspectColumns: SqlDriver['introspectColumns'];
   isJsonField: SqlDriver['isJsonField'];
   readonly isMysql: SqlDriver['isMysql'];
   readonly jsonFields: SqlDriver['jsonFields'];
@@ -149,11 +152,17 @@ export interface RotationHost {
   readonly mediaFields: SqlDriver['mediaFields'];
   migrateMysqlDatetimeColumns: SqlDriver['migrateMysqlDatetimeColumns'];
   migrateMysqlTimeColumns: SqlDriver['migrateMysqlTimeColumns'];
+  readonly mssqlGuidColumnsByObject: SqlDriver['mssqlGuidColumnsByObject'];
+  readonly mssqlPagingKeyByObject: SqlDriver['mssqlPagingKeyByObject'];
   nowColumnDefault: SqlDriver['nowColumnDefault'];
   readonly numericFields: SqlDriver['numericFields'];
   readonly numericValueFields: SqlDriver['numericValueFields'];
+  readonly objectByPhysicalTable: SqlDriver['objectByPhysicalTable'];
+  readonly oracleRawUuidFieldsByObject: SqlDriver['oracleRawUuidFieldsByObject'];
   organizationObjectRegistered: SqlDriver['organizationObjectRegistered'];
   readonly physicalKeyIndexes: SqlDriver['physicalKeyIndexes'];
+  readonly physicalSchemaByObject: SqlDriver['physicalSchemaByObject'];
+  readonly physicalTableByObject: SqlDriver['physicalTableByObject'];
   reconcileAndWarnDrift: SqlDriver['reconcileAndWarnDrift'];
   registerManagedObjectMetadata: SqlDriver['registerManagedObjectMetadata'];
   registerObjectMetadata: SqlDriver['registerObjectMetadata'];
@@ -350,8 +359,11 @@ export class RotationFacet {
   }
 
   /** The body of `SqlDriver#registerManagedObjectMetadata`; the method's docblock there is its contract. */
-  static registerManagedObjectMetadata(this: Pick<RotationHost, 'autoNumberFields' | 'booleanFields' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fractionalNumericFields' | 'isJsonField' | 'jsonFields' | 'managedObjectFields' | 'managedObjectIndexes' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'physicalKeyIndexes' | 'tenantFieldByTable' | 'timeFields' | 'undeclaredAuditTimestampFields' | 'updatedAtColumnState' | 'valueShapeFields' | 'varcharColumnChars'>, obj: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }): { tableName: string; tenantField: string | null } {
+  static registerManagedObjectMetadata(this: Pick<RotationHost, 'autoNumberFields' | 'booleanFields' | 'columnFieldByObject' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fieldColumnByObject' | 'fractionalNumericFields' | 'isJsonField' | 'jsonFields' | 'managedObjectFields' | 'managedObjectIndexes' | 'mediaFields' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'numericFields' | 'numericValueFields' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalKeyIndexes' | 'physicalSchemaByObject' | 'physicalTableByObject' | 'tenantFieldByTable' | 'timeFields' | 'undeclaredAuditTimestampFields' | 'updatedAtColumnState' | 'valueShapeFields' | 'varcharColumnChars'>, obj: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }): { tableName: string; tenantField: string | null } {
     const tableName = StorageNameMapping.resolveTableName(obj);
+    // [#43780] An object that was external is served from its own table from here
+    // on: a kept binding sent its reads and writes to the old remote table.
+    releaseExternalBinding.call(this, tableName);
     // #2186: remember the authoritative metadata field set for this table so
     // drift detection / `os migrate` can diff the physical schema against it.
     this.managedObjectFields.set(tableName, obj.fields ?? {});
@@ -485,7 +497,7 @@ export class RotationFacet {
   }
 
   /** The body of `SqlDriver#initObjects`; the method's docblock there is its contract. */
-  static async initObjects(this: Pick<RotationHost, 'assertSchemaMutable' | 'autoNumberFields' | 'backfillCanonicalBooleans' | 'backfillCanonicalDatetimes' | 'backfillCanonicalJsonEncoding' | 'backfillCanonicalTimes' | 'carryDeclaredRenames' | 'createAuditTimestampColumn' | 'createColumn' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'deferredDdl' | 'deferredSchemaObjects' | 'dialectName' | 'ensureDatabaseExists' | 'ensureRotation' | 'ensureSequencesTable' | 'isMysql' | 'knex' | 'logger' | 'migrateMysqlDatetimeColumns' | 'migrateMysqlTimeColumns' | 'reconcileAndWarnDrift' | 'registerObjectMetadata' | 'resolveFileColumnsMoved' | 'rethrowWithRowSizeExplanation' | 'retireIndexesNamedForOldKeys' | 'supportsRotation' | 'syncTableIndexes' | 'tablesCreatedHere' | 'tablesFoundExisting' | 'tablesWithTimestamps' | 'tenantFieldByTable' | 'warnBuiltinColumnCollisions'>, objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any }>): Promise<void> {
+  static async initObjects(this: Pick<RotationHost, 'assertSchemaMutable' | 'autoNumberFields' | 'backfillCanonicalBooleans' | 'backfillCanonicalDatetimes' | 'backfillCanonicalJsonEncoding' | 'backfillCanonicalTimes' | 'carryDeclaredRenames' | 'createAuditTimestampColumn' | 'createColumn' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'deferredDdl' | 'deferredSchemaObjects' | 'dialectName' | 'ensureDatabaseExists' | 'ensureRotation' | 'ensureSequencesTable' | 'introspectColumns' | 'isMysql' | 'knex' | 'logger' | 'migrateMysqlDatetimeColumns' | 'migrateMysqlTimeColumns' | 'reconcileAndWarnDrift' | 'registerObjectMetadata' | 'resolveFileColumnsMoved' | 'rethrowWithRowSizeExplanation' | 'retireIndexesNamedForOldKeys' | 'supportsRotation' | 'syncTableIndexes' | 'tablesCreatedHere' | 'tablesFoundExisting' | 'tablesWithTimestamps' | 'tenantFieldByTable' | 'warnBuiltinColumnCollisions'>, objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[]; lifecycle?: any }>): Promise<void> {
     // The ADR-0104 media arm, resolved BEFORE registration because
     // `registerObjectMetadata` below freezes `isJsonField`'s answer into
     // `jsonFields` for every media column it sees. Memoized, and every failure
@@ -567,9 +579,17 @@ export class RotationFacet {
       if (!exists) this.tablesCreatedHere.add(tableName);
       else if (!this.tablesCreatedHere.has(tableName)) this.tablesFoundExisting.add(tableName);
 
+      // [#43505] The table's columns as last read in this sync, handed to every
+      // step that asks: on PostgreSQL each read of the catalog view costs
+      // milliseconds, per table. `undefined` means "not read since the columns
+      // last changed", and the next step reads again. Whatever changes a column
+      // below clears it. An index build does not: the only column one can add is
+      // MySQL's hash shadow, which the index and drift steps skip by name.
+      let columns: IntrospectedColumn[] | undefined;
+
       if (exists) {
-        const columnInfo = await this.knex(tableName).columnInfo();
-        const existingColumns = Object.keys(columnInfo);
+        columns = await this.introspectColumns(tableName);
+        const existingColumns = columns.map((c) => c.name);
 
         // A table keyed by `_id` with no `id` (the ObjectQL driver's storage
         // key) is the one shape the additive path below cannot adopt, so it is
@@ -584,6 +604,7 @@ export class RotationFacet {
           if (Number(rows) > 0) throw new ExistingTableAdoptionRefusal(tableName, '_id', Number(rows));
           await this.knex.schema.dropTable(tableName);
           exists = false;
+          columns = undefined;
         }
       }
 
@@ -649,17 +670,17 @@ export class RotationFacet {
         // honour throws `DeclaredRenameRefusal` here, before any DDL on this
         // table (`declared-rename.ts`). Idempotent: once carried there is
         // nothing to plan. No-op, and no read, for an object declaring none.
-        await this.carryDeclaredRenames(tableName, obj);
-
-        const columnInfo = await this.knex(tableName).columnInfo();
-        const existingColumns = Object.keys(columnInfo);
+        const carried = await this.carryDeclaredRenames(tableName, obj);
+        if (columns === undefined || carried.length > 0) columns = await this.introspectColumns(tableName);
+        const existingColumns = columns.map((c) => c.name);
+        const typeOf = new Map(columns.map((c) => [c.name, c.type]));
 
         // [#32851] Read from the catalog just fetched, before any column below
         // is added: an added `date` column is built `date`, never an instant.
         // [#33002] On every dialect that builds an instant column for a
         // `datetime` field, not only Postgres.
         for (const field of this.dateFields[tableName] ?? []) {
-          if (isInstantColumnType(this.dialectName, (columnInfo as Record<string, { type?: unknown }>)[field]?.type)) {
+          if (isInstantColumnType(this.dialectName, typeOf.get(field))) {
             this.dateFieldsOnInstantColumn[tableName].add(field);
           }
         }
@@ -699,6 +720,8 @@ export class RotationFacet {
               }
             }
           }, obj.fields, existingColumns, populated && sqlite);
+          // [#43505] A formula field is missing on every sync and adds nothing.
+          if (addedColumns.some((name) => fieldHasColumn(obj.fields?.[name]))) columns = undefined;
         } catch (e: any) {
           await this.rethrowWithRowSizeExplanation(tableName, obj.fields, keyedColumns, addedColumns, e);
         }
@@ -725,8 +748,8 @@ export class RotationFacet {
       const implicitIndexes =
         implicitReferenceIndexes({ table: tableName, fields: obj.fields ?? {}, tenantField, declaredIndexes }).length > 0;
       if (uniqueFields || implicitIndexes || (Array.isArray(declaredIndexes) && declaredIndexes.length > 0)) {
-        const colInfo = await this.knex(tableName).columnInfo();
-        const physicalColumns = new Set(Object.keys(colInfo));
+        columns ??= await this.introspectColumns(tableName);
+        const physicalColumns = new Set(columns.map((c) => c.name));
         await this.syncTableIndexes(
           tableName,
           obj.fields ?? {},
@@ -750,7 +773,7 @@ export class RotationFacet {
       // index dimension too (a legacy global unique that is now tenant-scoped,
       // a redefined or orphaned index).
       if (exists) {
-        await this.reconcileAndWarnDrift(tableName, obj.fields ?? {}, declaredIndexes);
+        await this.reconcileAndWarnDrift(tableName, obj.fields ?? {}, declaredIndexes, columns);
         // [#41874] And, on MySQL, a table still on a folding text collation:
         // the finding `os migrate plan` shows, warned once, never converted.
         await warnTextCollationDriftAtBoot(this.knex, this.logger, tableName);

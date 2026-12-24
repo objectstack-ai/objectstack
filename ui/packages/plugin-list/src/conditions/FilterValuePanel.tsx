@@ -398,9 +398,14 @@ function DateValues({
   const current = quickDateWindowOf(row.value);
   const pair = Array.isArray(row.value) && !current ? row.value : [];
   const custom = !current;
+  // A window is a span of days, and a time-of-day field holds none, so it is
+  // offered no window (objectstack#43615). One a saved filter already holds is
+  // still drawn, so the reader sees what filters the list.
+  const windows = field.type === 'time' ? QUICK_DATE_WINDOWS.filter((w) => w === current) : QUICK_DATE_WINDOWS;
+  const offersWindow = windows.length > 0;
   return (
-    <div className="flex flex-col gap-0.5" role="radiogroup" aria-label={field.label}>
-      {QUICK_DATE_WINDOWS.map((w) => (
+    <div className="flex flex-col gap-0.5" role={offersWindow ? 'radiogroup' : 'group'} aria-label={field.label}>
+      {windows.map((w) => (
         <button
           key={w}
           type="button"
@@ -416,15 +421,20 @@ function DateValues({
           {quickDateWindowLabel(w, t)}
         </button>
       ))}
-      <div className="mt-1 border-t pt-1.5" data-testid={`${testId}-custom`}>
-        <div className="px-2 pb-1 text-xs text-muted-foreground">{t('listConditions.filter.customRange')}</div>
-        <div className="flex items-center gap-1.5">
+      <div className={cn(offersWindow && 'mt-1 border-t pt-1.5')} data-testid={`${testId}-custom`}>
+        {offersWindow && (
+          <div className="px-2 pb-1 text-xs text-muted-foreground">{t('listConditions.filter.customRange')}</div>
+        )}
+        {/* A native date input does not shrink below the text it shows, so the
+            two bounds share a line only when both fit; else each takes its own
+            (objectstack#43465). */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <Input
             type={inputType}
             value={custom ? toInput(pair[0]) : ''}
             onChange={(e) => setValue([fromInput(e.target.value), String(pair[1] ?? '')])}
             aria-label={t('listConditions.filter.from')}
-            className="h-8 text-sm"
+            className="h-8 w-auto min-w-0 flex-auto text-sm"
             data-testid={`${testId}-date-from`}
           />
           <Input
@@ -432,7 +442,7 @@ function DateValues({
             value={custom ? toInput(pair[1]) : ''}
             onChange={(e) => setValue([String(pair[0] ?? ''), fromInput(e.target.value)])}
             aria-label={t('listConditions.filter.to')}
-            className="h-8 text-sm"
+            className="h-8 w-auto min-w-0 flex-auto text-sm"
             data-testid={`${testId}-date-to`}
           />
         </div>

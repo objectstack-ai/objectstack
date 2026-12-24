@@ -13,9 +13,9 @@ import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspen
 import { useAssistant } from '../assistant/assistantBus.js';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
 import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
-import { Empty, EmptyTitle, EmptyDescription, Button, DataErrorState, cn } from '@object-ui/components';
+import { Empty, EmptyTitle, EmptyDescription, Button, cn } from '@object-ui/components';
 import { toast } from 'sonner';
-import { useActionRunner, useGlobalUndo, useMutationInvalidationBridge, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type AnsweredLoadFailure, type RecordSaveFeedback } from '@object-ui/react';
+import { useActionRunner, useGlobalUndo, useMutationInvalidationBridge, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type RecordSaveFeedback } from '@object-ui/react';
 import { useRecordApprovals, openApprovalOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { useObjectTranslation, useObjectLabel, recordSaveMessage as buildRecordSaveMessage } from '@object-ui/i18n';
 import type { AppAccessVerdict, ConnectionState } from '@object-ui/data-objectstack';
@@ -34,13 +34,14 @@ import { readItemPreferLocal, useReadItemsByName } from '../hooks/useObjectPrese
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useOpenedOnce } from '../hooks/useOpenedOnce.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
-import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE, readRecordFormFocus, RECORD_FORM_FOCUS_STATE, type RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
+import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFormChrome, resolveNavigateCreateUrl, resolveNavigateEditUrl, resolvePostCreateTarget, recordFormCreateValues, readRecordFormCreateValues, RECORD_FORM_CREATE_VALUES_STATE, readRecordFormFocus, RECORD_FORM_FOCUS_STATE, readRecordFormDuplicate, recordDuplicateState, type RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { deriveRecordSurface, deriveRecordFlowSurface } from '@object-ui/plugin-view/core';
+import { RecordDuplicateContext, useRecordDuplicateNotice, type OpenRecordDuplicate } from '../views/recordDuplicateHost.js';
 import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { RECORD_DRAWER_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
-import { appAddressSegment, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
+import { appAddressSegment, appIdentityKey, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
 import { resolveHref, type NavTemplateContext } from '@object-ui/layout';
 import type { FormField, NavigationItem } from '@object-ui/types';
 
@@ -70,7 +71,8 @@ import {
 } from '../hooks/useNavMemberGates.js';
 import { resolveSetupAppPath } from './ConsoleShell.js';
 import { useSetupAliasApprovalsTarget } from './setupAliasApprovals.js';
-import { APP_ROUTE_METADATA_READS, collectHostRoutes, hostRouteReadsNoObjects, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
+import { APP_ROUTE_METADATA_READS, collectHostRoutes, hostRouteReadsNoObjects, metadataReadsForAppRoute, recordPageRouteRecord, routeReadsOwnObjects } from './appRouteMetadataReads.js';
+import { RouteObjectReadFailed } from './RouteObjectReadFailed.js';
 import { useRecordRouteFirstPaint } from '../views/recordPagePayload.js';
 import { enterAppBundle, objectViewRouteObject, prefetchObjectViewRows, readAppObjectScope } from './appObjectScope.js';
 import { keepEarlyBootAppBundle } from './earlyBootAppBundle.js';
@@ -493,6 +495,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // the same app, and the recent-items tracker below matches it against the URL
   // (objectui#11818).
   const appSegment = appAddressSegment(apps, matchedApp) ?? appName ?? appRouteSegment(activeApp);
+  // objectstack#43614 — the key the shell knows the open app by: its name, or
+  // its address where another package's app has the same name.
+  const activeAppKey = appIdentityKey(apps, activeApp);
 
   // objectstack#27627 — entering an app loads its metadata bundle, and
   // re-entering it revalidates the one held (`loadAppBundle`): from then on the
@@ -576,9 +581,10 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // related lists read every object that points at the record's
   // (objectstack#36150), so the scope follows the width as the view does.
   const phoneViewport = usePhoneViewport();
-  // objectstack#42692 — on a host route that reads no objects, only the shell
-  // reads some: the scope of the app's root (`''`).
-  const shellReadsOnly = hostRouteReadsNoObjects(appSubPath, hostRoutes);
+  // objectstack#42692 — on a host route that reads no objects, and on the inbox,
+  // whose embedded record reads its own, only the shell reads some here: the
+  // scope of the app's root (`''`).
+  const shellReadsOnly = hostRouteReadsNoObjects(appSubPath, hostRoutes) || routeReadsOwnObjects(appSubPath, hostRoutePaths);
   const {
     candidate: scopeCandidate,
     scope: objectScope,
@@ -974,6 +980,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // objectstack#40011 — the field an edit opened from a record page row's
   // "Edit in form" opens at, carried the same way.
   const overlayFocusField = editingRecord ? readRecordFormFocus(location.state) : undefined;
+  // objectstack#43804 — the record a Duplicate's create form was filled from.
+  const overlayDuplicate = editingRecord ? undefined : readRecordFormDuplicate(location.state);
 
   // Close the record-form overlay by stripping `?form` in place. Reads the
   // LIVE location (not the hook's render-time snapshot) so it stays a no-op
@@ -1125,6 +1133,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     ? allObjects.find((o: any) => o.name === formObjectParam)
     : currentObjectDef;
   const isChildFormTask = !!formObjectParam && formObjectParam !== currentObjectDef?.name;
+  const duplicateNotice = useRecordDuplicateNotice(overlayDuplicate, formObjectDef, t('form.create'));
   // objectstack#40888 — a create from a RECORD POINTER list (a `sys_task` or
   // `sys_note` tab on a record page): its `formLink` names the pair's id half
   // first and seeds the object half beside it. The pair is the record the
@@ -1163,7 +1172,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // page joins it when it mounts (`useRecordRouteFirstPaint`).
   useRecordRouteFirstPaint({
     dataSource,
-    appKey: typeof activeApp?.name === 'string' ? activeApp.name : undefined,
+    appKey: activeAppKey,
     record: recordRoute,
     objects: allObjects,
     routeObject,
@@ -1291,6 +1300,28 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       if (!isChildFormTask) setRefreshKey(k => k + 1);
       return;
     }
+    // objectstack#43804 — a copy made on a record page, or in the drawer of
+    // another object's page, opens the new record's own page: the page under
+    // the form still shows the source, and is not a list to draw a drawer
+    // over. Back returns to it; the back link names the object's list. One made
+    // over the object's own list lands as any create from that list, below.
+    const savedId = saved?.id ?? saved?._id;
+    const baseUrl = appSegment ? `/apps/${appSegment}` : '';
+    const copiedOffList = isChildFormTask || location.pathname.startsWith(`${baseUrl}/${formObjectDef?.name}/record/`);
+    if (overlayDuplicate && formObjectDef && savedId != null && savedId !== '' && copiedOffList) {
+      if (isChildFormTask) toastRecordSave(toast, recordSaveMessage(saved), feedback);
+      else handleCrudSuccess(saved, feedback);
+      navigate(`${baseUrl}/${formObjectDef.name}/record/${encodeURIComponent(String(savedId))}`, {
+        replace: true,
+        state: {
+          from: {
+            pathname: `${baseUrl}/${formObjectDef.name}`,
+            label: servedObjectPluralLabel(formObjectDef, language, objectPluralLabel),
+          },
+        },
+      });
+      return;
+    }
     if (isChildFormTask) {
       toastRecordSave(toast, recordSaveMessage(saved), feedback);
       closeRecordForm();
@@ -1332,7 +1363,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       return;
     }
     navigate(target.url, { replace: true });
-  }, [handleCrudSuccess, recordSaveMessage, isChildFormTask, editingRecord, currentObjectDef, appSegment, location.pathname, navigate, closeRecordForm, objectPluralLabel, language]);
+  }, [handleCrudSuccess, recordSaveMessage, isChildFormTask, editingRecord, currentObjectDef, appSegment, location.pathname, navigate, closeRecordForm, objectPluralLabel, language, overlayDuplicate, formObjectDef]);
 
   // Track recent items on route change. The hook matches `appName` against the
   // pathname's app segment, so it takes the ROUTE SEGMENT: handed
@@ -1399,6 +1430,29 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
           ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } }
           : undefined,
     );
+  };
+
+  // objectstack#43804 — a record page's Duplicate opens the create form of its
+  // object with the copy's values, on the history entry this pushes, so Back
+  // and Cancel leave the record as it was. In page mode too: a whole record is
+  // never spelled into the address (`RECORD_FORM_DUPLICATE_STATE`).
+  const openRecordDuplicate: OpenRecordDuplicate = (duplicatedObject, values, notice) => {
+    const state = recordDuplicateState(values, notice);
+    const target = resolveRecordFormTarget({
+      objectDef: allObjects.find((o: any) => o.name === duplicatedObject) as any,
+      baseUrl: appSegment ? `/apps/${appSegment}` : '',
+      record: null,
+    });
+    if (target.kind === 'page') {
+      navigate(target.url, { state });
+      return;
+    }
+    const sp = new URLSearchParams(window.location.search);
+    sp.set(RECORD_FORM_PARAM, 'new');
+    if (duplicatedObject !== currentObjectDef?.name) sp.set(RECORD_FORM_OBJECT_PARAM, duplicatedObject);
+    else sp.delete(RECORD_FORM_OBJECT_PARAM);
+    sp.delete(RECORD_FORM_LINK_PARAM);
+    setSearchParams(sp, { state });
   };
 
   const handleAppChange = (newAppName: string) => {
@@ -1770,10 +1824,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       >
       <RecordDrawerOpeningProvider value={setRecordDrawersOpening}>
       <RecordPageDrawerOpenProvider value={setRecordPageDrawersOpen}>
+      <RecordDuplicateContext.Provider value={openRecordDuplicate}>
       {/* objectstack#41776 — an activity row's AI employee run links to the agent's Runs tab, for an author. */}
       <AgentRunLinkHost>
       <ConsoleLayout
-        activeAppName={activeApp.name}
+        activeAppName={activeAppKey ?? activeApp.name}
         activeApp={activeApp}
         onAppChange={handleAppChange}
         objects={allObjects}
@@ -1897,8 +1952,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 <Route path="component/metadata/directory" element={<LegacyMetadataRedirect mode="directory" />} />
                 <Route path="component/metadata/resource/*" element={<LegacyMetadataRedirect mode="resource" />} />
                 <Route path="search" element={<SearchResultsPage />} />
-                <Route path="inbox" element={<InboxPage dataSource={dataSource} objects={allObjects} />} />
-                <Route path="inbox/:inboxTab" element={<InboxPage dataSource={dataSource} objects={allObjects} />} />
+                <Route path="inbox" element={<InboxPage dataSource={dataSource} />} />
+                <Route path="inbox/:inboxTab" element={<InboxPage dataSource={dataSource} />} />
                 <Route path="create-app" element={<CreateAppPage />} />
                 <Route path="edit-app/:editAppName" element={<EditAppPage />} />
                 <Route path="system/marketplace" element={<MarketplacePage />} />
@@ -1976,7 +2031,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 ),
                 title: editingRecord
                   ? t('form.editTitle', { object: servedObjectLabel(formObjectDef, language, objectLabel) })
-                  : t('form.createTitle', { object: servedObjectLabel(formObjectDef, language, objectLabel) }),
+                  : t(overlayDuplicate ? 'form.duplicateTitle' : 'form.createTitle', { object: servedObjectLabel(formObjectDef, language, objectLabel) }),
+                notice: duplicateNotice,
                 open: recordFormShown,
                 onOpenChange: (open: boolean) => { if (!open) closeRecordForm(); },
                 // The list the form may draw: `recordFormFieldNames`, the same
@@ -1995,8 +2051,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                 // The footer's 「Create more」 switch on a create, for the
                 // list's 「New」 and a related list's child create alike
                 // (objectstack-ai/objectstack#35980). ModalForm shows it on a
-                // create only.
-                createMore: true,
+                // create only. A copy is one record, so its form offers no next
+                // one (objectstack#43804).
+                createMore: !overlayDuplicate,
                 // The dialog's own buttons and labels (`resolveRecordFormChrome`,
                 // objectstack-ai/objectstack#36425: no form view's `buttons`,
                 // `layout` or `defaults`). A create's opening values: the
@@ -2020,6 +2077,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
           )}
       </ConsoleLayout>
       </AgentRunLinkHost>
+      </RecordDuplicateContext.Provider>
       </RecordPageDrawerOpenProvider>
       </RecordDrawerOpeningProvider>
       </FilterScopeProvider>
@@ -2167,6 +2225,12 @@ function carryQueryOntoLanding(target: string, search: string, hash: string): st
 }
 
 /**
+ * Stands in for a record id a pending read has not answered yet, in the app
+ * root's undecided landing only (objectstack#41604). Never navigated to.
+ */
+const PENDING_RECORD_ID = '-';
+
+/**
  * The app root (`/apps/:appName`): navigates to the app's landing, or says the
  * member has nothing here.
  *
@@ -2214,6 +2278,8 @@ function AppRootLanding({
   canonicalRoot: string | null;
 }) {
   const gates = useNavMemberGates();
+  // objectstack#41604 — an entry's own bound value gives its `recordId`'s `{data}`.
+  const landingCtx: NavTemplateContext = { ...ctx, entryData: gates.entryData };
   const location = useLocation();
   // objectstack#35881 — on a phone the app's root is the app's home: its whole
   // menu, drawn by the sidebar into this page (`PhoneAppHome`), rather than a
@@ -2251,7 +2317,7 @@ function AppRootLanding({
     app,
     [navigation, ...shownApp.areas.map((area) => area.navigation)],
     gates.evaluateVisibility,
-    ctx,
+    landingCtx,
   );
   // objectui#13097 — the same questions, as if every pending read showed its
   // entry. A different answer means a pending read is still deciding it.
@@ -2264,7 +2330,13 @@ function AppRootLanding({
     app,
     [undecided, ...undecidedApp.areas.map((area) => area.navigation)],
     gates.evaluateVisibility,
-    ctx,
+    // A record a pending read has not named yet is still a landing of its own:
+    // without the stand-in it would have no route, and the root would land on
+    // the next entry before the read answers.
+    {
+      ...ctx,
+      entryData: (item) => (gates.readEntry(item).status === 'pending' ? PENDING_RECORD_ID : gates.entryData(item)),
+    },
   );
   // objectstack#35881 — a phone never redirects to an entry: the menu is the
   // page. An app that shows this member no entry, now or once its pending
@@ -2449,50 +2521,6 @@ function RouteNotFound() {
         </>
       }
     />
-  );
-}
-
-/**
- * objectui#13052 — the route slot when the by-name read of the object it
- * shows obtained no answer: inside the shell, never the boot splash, with a
- * Retry that asks again once (`invalidate` drops the failed read; the next
- * render asks it). The list's own load-failure copy: this is the same
- * question, a list that could not be loaded.
- *
- * objectstack#29728 — when a server answered the read (a 5xx, a 404 with a
- * code this build does not know), `answer` carries its code and sentence
- * (`answeredLoadFailure`, the rule the list, record and app page share): the
- * sentence replaces the network one, and the code is drawn beneath it, as the
- * app page's failed-read state draws it. The network sentence is only for a
- * read no server answered.
- */
-function RouteObjectReadFailed({ answer, onRetry }: { answer: AnsweredLoadFailure | null; onRetry: () => void }) {
-  const { t } = useObjectTranslation();
-  // #25915 — drawn by the shared `DataErrorState`, so the failure is
-  // `role="alert"` by construction. Retry is passed as `children` (not
-  // `onRetry`) so it keeps its own test id.
-  return (
-    <div className="flex h-full w-full items-center justify-center p-8">
-      <DataErrorState
-        data-testid="route-object-read-failed"
-        title={t('list.loadErrorTitle', { defaultValue: 'Couldn\u2019t load records' })}
-        message={answer?.message ?? t('list.loadErrorMessage', {
-          defaultValue: 'Something went wrong while loading this data. Check your connection and try again.',
-        })}
-      >
-        {answer?.code ? (
-          <code
-            data-testid="route-object-read-failed-code"
-            className="mb-3 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
-          >
-            {answer.code}
-          </code>
-        ) : null}
-        <Button onClick={onRetry} data-testid="route-object-read-failed-retry">
-          {t('common.retry', { defaultValue: 'Retry' })}
-        </Button>
-      </DataErrorState>
-    </div>
   );
 }
 

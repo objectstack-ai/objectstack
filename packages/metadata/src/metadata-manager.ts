@@ -86,6 +86,7 @@ import type {
   MetaRef,
 } from '@objectstack/metadata-core';
 import { EndpointMatcher } from './endpoint-matcher.js';
+import { endpointPackageRegistryFor } from './package-endpoints.js';
 import {
   PACKAGE_SLOTTED_STORE_TYPES,
   isPackageCaller,
@@ -1091,6 +1092,7 @@ export class MetadataManager implements IMetadataService {
     //      Double invalidation is idempotent, so the overlap is free.
     this.endpointMatcher = new EndpointMatcher({
       listApiItems: () => this.listForIndex(MetadataManager.ENDPOINT_METADATA_TYPE, { byPackage: true }),
+      packageRegistry: () => endpointPackageRegistryFor(this),
       logger: this.logger,
     });
     this.subscribe(MetadataManager.ENDPOINT_METADATA_TYPE, () => this.endpointMatcher.invalidate());
@@ -2431,6 +2433,10 @@ export class MetadataManager implements IMetadataService {
    * announced at `error`. No name is resolved here: a request carries no
    * caller package, and the matcher keys its routes by METHOD + path
    * (bucket 1).
+   *
+   * An item that fills a package's slot without naming that package itself is
+   * returned with the slot's package on its envelope (a copy), so the matcher
+   * leaves it out with the rest of that package while the package is disabled.
    */
   private async listForPackageScopedIndex(type: string): Promise<unknown[]> {
     // [#32246] Every item a loader stores, each with the package the loader
@@ -2459,7 +2465,9 @@ export class MetadataManager implements IMetadataService {
       const held = holders.get(name);
       const slotPackage = heldFor ?? indexedItemPackageId(data) ?? (held?.size === 1 ? [...held][0] : '');
       const slot = `${slotPackage}\u0000${name}`;
-      if (!slots.has(slot)) slots.set(slot, data);
+      if (slots.has(slot)) continue;
+      const restated = slotPackage !== '' && indexedItemPackageId(data) !== slotPackage;
+      slots.set(slot, restated ? { ...(data as object), packageId: slotPackage } : data);
     }
     return Array.from(slots.values());
   }

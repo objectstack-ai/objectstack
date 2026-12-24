@@ -70,6 +70,8 @@ const TICKET = 'crm_ticket';
 /** A package shipping one object and no flow, which the writable packages below depend on. */
 const DESK = 'com.acme.desk';
 const DESK_ITEM = 'desk_item';
+/** A package depending on DESK that ships a flow `shared_note`. */
+const SHIPPER = 'com.acme.shipper';
 const SYS = { isSystem: true } as const;
 
 /** A flow X record-triggered on TICKET; `marker` names the body by its label and its end node. */
@@ -100,7 +102,7 @@ const manifest = (id: string, namespace: string | undefined, name: string, depen
 const stackOf = (m: Record<string, unknown>, rest: Record<string, unknown> = {}) =>
     defineStack({ manifest: m, ...rest } as never, { strict: false }) as Record<string, unknown>;
 
-type Pkg = 'crm' | 'desk' | 'hr' | 'co-owner' | 'pair' | 'dependent' | 'no-namespace';
+type Pkg = 'crm' | 'desk' | 'shipper' | 'hr' | 'co-owner' | 'pair' | 'dependent' | 'no-namespace';
 const STACKS: Record<Pkg, () => Record<string, unknown>> = {
     crm: () => stackOf(manifest(CRM, 'crm', 'crm'), {
         objects: [{ name: TICKET, label: 'Ticket', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }],
@@ -108,6 +110,9 @@ const STACKS: Record<Pkg, () => Record<string, unknown>> = {
     }),
     desk: () => stackOf(manifest(DESK, 'desk', 'desk'), {
         objects: [{ name: DESK_ITEM, label: 'Item', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }],
+    }),
+    shipper: () => stackOf({ ...manifest(SHIPPER, 'ship', 'ship'), dependencies: { [DESK]: '^1.0.0' } }, {
+        flows: [{ ...ticketFlow('SHIPPER', {}, DESK_ITEM), name: 'shared_note' }],
     }),
     hr: () => stackOf(manifest(HR, 'hr', 'hr')),
     'co-owner': () => stackOf(manifest(CO_OWNER, 'crm', 'crmx', true)),
@@ -150,8 +155,17 @@ const armedSlots = (engine: AutomationEngine) => Object.fromEntries(engine.getFl
     (engine.getFlowSlot(slot.packageId, FLOW) as { label?: string } | null)?.label,
 ]));
 
-/** Boot on `file`. `start` runs after the automation plugin's start (the boot pull), before `kernel:ready`. */
-async function boot(file: string, pkgs: readonly Pkg[], fired: string[], start: (ql: ObjectQL, engine: AutomationEngine) => Promise<void>) {
+type Registry = {
+    installPackage(m: unknown, kind: string): unknown;
+    disablePackage(id: string): unknown;
+    enablePackage(id: string): unknown;
+};
+
+/**
+ * Boot on `file`. `start` runs after the automation plugin's start (the boot pull), before `kernel:ready`;
+ * `install` before it, where a boot reads its writable packages. Paused runs are kept in memory unless asked.
+ */
+async function boot(file: string, pkgs: readonly Pkg[], fired: string[], start: (ql: ObjectQL, engine: AutomationEngine) => Promise<void>, options: { suspendedRunStore?: 'auto'; install?: (registry: Registry) => void } = {}) {
     const kernel = new ObjectKernel({ logger: { level: 'fatal' }, gracefulShutdown: false } as never);
     kernels.push(kernel);
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
@@ -165,7 +179,7 @@ async function boot(file: string, pkgs: readonly Pkg[], fired: string[], start: 
         },
     } as Plugin);
     await kernel.use(new ObjectQLPlugin());
-    await kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory' }));
+    await kernel.use(new AutomationServicePlugin({ suspendedRunStore: options.suspendedRunStore ?? 'memory' }));
     await kernel.use({
         name: 'test.packages',
         type: 'standard',
@@ -179,6 +193,7 @@ async function boot(file: string, pkgs: readonly Pkg[], fired: string[], start: 
                 await manifests.register({ ...(stack.manifest as object), ...stack });
             }
             const ql = () => ctx.getService<ObjectQL>('objectql');
+            options.install?.((ql() as unknown as { registry: Registry }).registry);
             const automation = () => ctx.getService<AutomationEngine>('automation');
             const trigger: FlowTrigger = {
                 type: 'record_change',
@@ -647,7 +662,7 @@ describe("a stored flow calls the name another package also holds as its own pac
         expect(JSON.stringify(state)).toContain(FLOW);
     }, 60_000);
 
-    it("CONTROL: a stored flow's notify step still names no package for its template, as before", async () => {
+    it("CONTROL: a stored flow's notify step names no package for a template no package holds, as before", async () => {
         const app = await live();
         const emitted: Array<{ payload?: Record<string, unknown> }> = [];
         app.context().registerService('messaging', {
@@ -674,5 +689,245 @@ describe("a stored flow calls the name another package also holds as its own pac
         expect(emitted).toHaveLength(1);
         expect(emitted[0].payload).toMatchObject({ template: 'notes_done' });
         expect(emitted[0].payload).not.toHaveProperty('templateCallerPackageId');
+    }, 60_000);
+});
+
+describe('[#42773] two writable packages each store a flow of one name, and no package ships it: both run', () => {
+    const NAME = 'shared_note';
+    const LONE = '(no package)';
+    const noteFlow = (marker: string) => ({ ...ticketFlow(marker, {}, DESK_ITEM), name: NAME });
+    /** A flow that pauses until it is resumed; the resume's answer names its body by the label. */
+    const pausingFlow = (marker: string) => ({
+        ...noteFlow(marker),
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'pause', type: 'wait', label: 'Pause', waitEventConfig: { eventType: 'signal', signalName: 'go' } },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'pause' }, { id: 'e2', source: 'pause', target: 'end' }],
+    });
+    const slotsOf = (engine: AutomationEngine) => Object.fromEntries(engine.getFlowSlots(NAME).map((slot) => [
+        slot.packageId ?? LONE, (engine.getFlowSlot(slot.packageId, NAME) as { label?: string } | null)?.label,
+    ]));
+    const runsOf = (engine: AutomationEngine, packageId: string | null) => engine.listRuns(engine.flowSlotKey(packageId, NAME)!);
+    /** NOTES and MEMOS, two writable packages on DESK's object, neither depending on the other. MEMOS sorts first. */
+    async function live() {
+        const dir = mkdtempSync(join(tmpdir(), 'qa-42773-'));
+        dirs.push(dir);
+        const file = join(dir, 'store.db');
+        const start = async (pkgs: readonly Pkg[] = ['desk']) => {
+            const booted = await boot(file, pkgs, [], async () => {}, {
+                suspendedRunStore: 'auto',
+                install: (registry) => {
+                    for (const [id, namespace] of [[NOTES, 'notes'], [MEMOS, 'memos']] as const) {
+                        registry.installPackage({ id, name: id, namespace, version: '1.0.0', dependencies: { [DESK]: '^1.0.0' } }, 'authored');
+                    }
+                },
+            });
+            const engine = booted.automation;
+            const doors = booted.kernel.getService<FlowWriteDoors>('protocol');
+            return {
+                ...booted,
+                registry: (booted.ql as unknown as { registry: Registry }).registry,
+                engine,
+                save: (packageId: string, item: Record<string, unknown>) => doors.saveMetaItem({ type: 'flow', name: NAME, item, packageId } as never),
+                remove: (packageId: string) => doors.deleteMetaItem({ type: 'flow', name: NAME, packageId }),
+                slotsBecome: (slots: Record<string, string>) => vi.waitFor(() => expect(slotsOf(engine)).toEqual(slots)),
+                reload: () => booted.context().trigger('metadata:reloaded', {}),
+                /** One insert; the slots whose flow ran for it, by their run history. */
+                ranOnInsert: async () => {
+                    const count = async () => Object.fromEntries(await Promise.all(engine.getFlowSlots(NAME).map(async (slot) =>
+                        [slot.packageId ?? LONE, (await runsOf(engine, slot.packageId)).length] as const)));
+                    const before = await count();
+                    await booted.ql.insert(DESK_ITEM, { title: 'an item' }, { context: SYS } as never);
+                    const after = await count();
+                    return Object.keys(after).filter((id) => after[id] === before[id] + 1).sort();
+                },
+            };
+        };
+        return {
+            first: await start(),
+            restart: async (pkgs?: readonly Pkg[]) => {
+                for (const kernel of kernels.splice(0)) await kernel.shutdown();
+                return start(pkgs);
+            },
+        };
+    }
+    /** The row of a paused run as an older version left it: no package. */
+    const forgetPackage = async (ql: ObjectQL, runId: string) => {
+        await ql.update('sys_automation_run', { id: runId, flow_package: null }, { context: SYS } as never);
+        const [stored] = await ql.find('sys_automation_run', { where: { id: runId }, context: SYS } as never) as { flow_package?: unknown }[];
+        expect(stored.flow_package ?? null).toBeNull();
+    };
+    const BOTH = { [NOTES]: 'NOTES', [MEMOS]: 'MEMOS' };
+
+    it('each runs its own body, after a save, a reload, a restart and a delete', async () => {
+        const app = await live();
+        const { first } = app;
+        await first.save(NOTES, noteFlow('NOTES'));
+        await first.slotsBecome({ [LONE]: 'NOTES' });
+        expect(await first.ranOnInsert(), 'control: one flow, one slot, as before').toEqual([LONE]);
+
+        await first.save(MEMOS, noteFlow('MEMOS'));
+        // FROM: { '(no package)': 'MEMOS' }, the flow saved last alone.
+        await first.slotsBecome(BOTH);
+        expect(await first.ranOnInsert()).toEqual([MEMOS, NOTES]);
+        await first.reload();
+        expect(slotsOf(first.engine)).toEqual(BOTH);
+        expect(await first.ranOnInsert()).toEqual([MEMOS, NOTES]);
+
+        const second = await app.restart();
+        expect(slotsOf(second.engine)).toEqual(BOTH);
+        expect(await second.ranOnInsert()).toEqual([MEMOS, NOTES]);
+
+        await second.save(NOTES, noteFlow('NOTES-2'));
+        await second.slotsBecome({ [NOTES]: 'NOTES-2', [MEMOS]: 'MEMOS' });
+        await second.remove(MEMOS);
+        await second.slotsBecome({ [NOTES]: 'NOTES-2' });
+        expect(await second.ranOnInsert()).toEqual([NOTES]);
+    }, 60_000);
+
+    it('the first flow keeps its history when the second is saved, though the second sorts first', async () => {
+        const { first } = await live();
+        await first.save(NOTES, noteFlow('NOTES'));
+        await first.slotsBecome({ [LONE]: 'NOTES' });
+        expect(await first.ranOnInsert()).toEqual([LONE]);
+        await first.save(MEMOS, noteFlow('MEMOS'));
+        await first.slotsBecome(BOTH);
+        expect(await runsOf(first.engine, NOTES)).toHaveLength(1);
+        expect(await runsOf(first.engine, MEMOS)).toEqual([]);
+    }, 60_000);
+
+    it('a run paused while the first flow was alone resumes on that flow: at once, and after a restart', async () => {
+        const app = await live();
+        const { first } = app;
+        await first.save(NOTES, pausingFlow('NOTES'));
+        await first.slotsBecome({ [LONE]: 'NOTES' });
+        const paused = [await first.engine.execute(NAME), await first.engine.execute(NAME)].map((run) => run.runId!);
+        await first.save(MEMOS, pausingFlow('MEMOS'));
+        await first.slotsBecome(BOTH);
+        const resumed = async (engine: AutomationEngine, runId: string) => {
+            const result = await engine.resume(runId);
+            const run = (await runsOf(engine, NOTES)).find((r) => r.id === runId);
+            return { error: result.error, body: result.flowLabel, status: run?.status };
+        };
+        expect(await resumed(first.engine, paused[0])).toEqual({ error: undefined, body: 'NOTES', status: 'completed' });
+        const second = await app.restart();
+        expect(await resumed(second.engine, paused[1])).toEqual({ error: undefined, body: 'NOTES', status: 'completed' });
+    }, 60_000);
+
+    it('a run an older version stored with no package resumes on its flow: one package holds the name, or two', async () => {
+        const app = await live();
+        const { first } = app;
+        await first.save(NOTES, pausingFlow('NOTES'));
+        await first.slotsBecome({ [LONE]: 'NOTES' });
+        const [alone, shared] = [await first.engine.execute(NAME), await first.engine.execute(NAME)].map((run) => run.runId!);
+        await forgetPackage(first.ql, alone);
+        const second = await app.restart();
+        expect(await second.engine.resume(alone)).toMatchObject({ success: true, flowLabel: 'NOTES' });
+
+        await second.save(MEMOS, pausingFlow('MEMOS'));
+        await second.slotsBecome(BOTH);
+        await forgetPackage(second.ql, shared);
+        const third = await app.restart();
+        expect(slotsOf(third.engine)).toEqual(BOTH);
+        expect(await third.engine.unresumableSuspensionCause(shared)).toBeUndefined();
+        expect(await third.engine.resume(shared)).toMatchObject({ success: true, flowLabel: 'NOTES' });
+    }, 60_000);
+
+    it("such a run is bound to its package by the upgrade's first boot: an edit and a second package's save after it lose nothing", async () => {
+        const app = await live();
+        await app.first.save(NOTES, pausingFlow('NOTES'));
+        await app.first.slotsBecome({ [LONE]: 'NOTES' });
+        const runId = (await app.first.engine.execute(NAME)).runId!;
+        await forgetPackage(app.first.ql, runId);
+        const upgraded = await app.restart();
+        await upgraded.save(NOTES, pausingFlow('NOTES-2'));
+        await upgraded.slotsBecome({ [LONE]: 'NOTES-2' });
+        await upgraded.save(MEMOS, pausingFlow('MEMOS'));
+        await upgraded.slotsBecome({ [NOTES]: 'NOTES-2', [MEMOS]: 'MEMOS' });
+        const later = await app.restart();
+        // It resumes on the version it started on (ADR-0146 D9 item 4), of its own package's flow.
+        expect(await later.engine.resume(runId)).toMatchObject({ success: true, flowLabel: 'NOTES' });
+    }, 60_000);
+
+    it('such a run of two packages\' identical flows is neither\'s: it is not resumed on a guess', async () => {
+        const app = await live();
+        const { first } = app;
+        const same = pausingFlow('SAME');
+        await first.save(NOTES, same);
+        await first.slotsBecome({ [LONE]: 'SAME' });
+        const runId = (await first.engine.execute(NAME)).runId!;
+        await first.save(MEMOS, same);
+        await first.slotsBecome({ [NOTES]: 'SAME', [MEMOS]: 'SAME' });
+        await forgetPackage(first.ql, runId);
+        const second = await app.restart();
+        expect(await second.engine.unresumableSuspensionCause(runId)).toContain(NAME);
+    }, 60_000);
+
+    it('beside a package that ships the name: both run while it is disabled, all three once it is enabled', async () => {
+        const app = await live();
+        await app.first.save(NOTES, { ...noteFlow('NOTES'), name: NAME });
+        await app.first.save(MEMOS, noteFlow('MEMOS'));
+        await app.first.slotsBecome(BOTH);
+        const second = await app.restart(['desk', 'shipper']);
+        const ALL = { ...BOTH, [SHIPPER]: 'SHIPPER' };
+        expect(slotsOf(second.engine)).toEqual(ALL);
+        expect(await second.ranOnInsert()).toEqual([MEMOS, NOTES, SHIPPER]);
+        second.registry.disablePackage(SHIPPER);
+        await second.reload();
+        expect(await second.ranOnInsert()).toEqual([MEMOS, NOTES]);
+        second.registry.enablePackage(SHIPPER);
+        await second.reload();
+        expect(slotsOf(second.engine)).toEqual(ALL);
+        expect(await second.ranOnInsert()).toEqual([MEMOS, NOTES, SHIPPER]);
+    }, 60_000);
+
+    it("[#43714] a flow left by a package that is not installed runs in its own slot, and the delete door removes it", async () => {
+        const app = await live();
+        await app.first.ql.insert('sys_metadata', {
+            ...row('meta_left_behind', UNLISTED, 'LEFT-BEHIND'), name: NAME, metadata: JSON.stringify(noteFlow('LEFT-BEHIND')),
+        }, { context: SYS } as never);
+
+        const second = await app.restart();
+        expect(slotsOf(second.engine), 'control: the one flow of the name, in the bare slot').toEqual({ [LONE]: 'LEFT-BEHIND' });
+        expect(await second.ranOnInsert()).toEqual([LONE]);
+
+        await second.save(NOTES, noteFlow('NOTES'));
+        const LEFT = { [NOTES]: 'NOTES', [UNLISTED]: 'LEFT-BEHIND' };
+        await second.slotsBecome(LEFT);
+        const third = await app.restart();
+        expect(slotsOf(third.engine)).toEqual(LEFT);
+        expect(await third.ranOnInsert()).toEqual([NOTES, UNLISTED]);
+        const refused = String((await third.engine.execute(NAME)).error);
+        expect(refused).toContain(NOTES);
+        expect(refused).toContain(UNLISTED);
+
+        // It takes no save, so `status: obsolete` cannot stop it; its delete can.
+        await expect(third.save(UNLISTED, { ...noteFlow('LEFT-BEHIND'), status: 'obsolete' })).rejects.toMatchObject({ status: 422 });
+        await third.remove(UNLISTED);
+        await third.slotsBecome({ [NOTES]: 'NOTES' });
+        expect(await third.engine.execute(NAME)).toMatchObject({ success: true });
+        const fourth = await app.restart();
+        expect(slotsOf(fourth.engine)).toEqual({ [LONE]: 'NOTES' });
+    }, 60_000);
+
+    it('a bare address is refused naming both; each package address answers its own', async () => {
+        const { first } = await live();
+        await first.save(NOTES, noteFlow('NOTES'));
+        await first.save(MEMOS, noteFlow('MEMOS'));
+        await first.slotsBecome(BOTH);
+        for (const answer of [
+            await first.engine.execute(NAME).then((r) => String(r.error)),
+            await first.engine.getFlow(NAME).then(() => '', String),
+            await first.engine.toggleFlow(NAME, false).then(() => '', String),
+        ]) {
+            expect(answer).toContain(NOTES);
+            expect(answer).toContain(MEMOS);
+        }
+        for (const packageId of [NOTES, MEMOS]) {
+            expect(await first.engine.executeSlot(packageId, NAME)).toMatchObject({ success: true });
+            expect(await runsOf(first.engine, packageId)).toHaveLength(1);
+        }
     }, 60_000);
 });

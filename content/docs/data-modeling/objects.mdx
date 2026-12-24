@@ -228,12 +228,13 @@ it is sealed on every deployment whose `AuditPlugin` has a crypto provider.
 
 - Each hour of `created_at` is sealed ten minutes after it ends, per
   organization (and once for rows about no organization): into one
-  checkpoint, or, when the hour holds more than 10,000 such rows, into
-  consecutive checkpoints of at most 10,000 rows each. Each checkpoint holds a
-  Merkle root over its rows and is signed with the deployment's Ed25519
-  key. A row that arrives later in a sealed hour is sealed as a `late`
-  checkpoint; rows that already exist when sealing starts are sealed oldest
-  first, archived rows included.
+  checkpoint, or, when the hour holds more rows than one checkpoint takes,
+  into consecutive checkpoints. One takes at most 10,000 rows, and at most
+  what a text column of its store holds: on MySQL that is up to 978 rows,
+  fewer where row ids are long. Each checkpoint holds a Merkle root over its
+  rows and is signed with the deployment's Ed25519 key. A row that arrives
+  later in a sealed hour is sealed as a `late` checkpoint; rows that already
+  exist when sealing starts are sealed oldest first, archived rows included.
 - `valueFields` names the columns that enter a checkpoint as salted
   commitments instead of in clear, so a checkpoint never carries their values.
   Each must be a declared field other than `id` and `created_at` (refused at
@@ -379,7 +380,7 @@ bare bucket string.
 | `system-data` | Platform-defined schema holding **admin/user-writable data** (RBAC link tables, preferences, messaging config). New / Edit / Delete / Export by default — **no CSV import**, which is opt-in per object; narrow the rest with `userActions`. |
 | `engine-owned` | Runtime rows a platform service owns end to end — generic CRUD hidden, exposed `['get', 'list']` only, **no user writes ever**. |
 | `append-only` | Immutable audit trail — View + Export only. |
-| `synced` | Rows a scheduled pull copies from a connector or a federated source — View + Export only. The one bucket `userActions` cannot open a write on: a member's edit would be kept or overwritten by the next pull, so a change belongs in the source. The target of every mapping with a `connectorSource` or `datasourceSource`. The platform adds five hidden `_sync_` provenance columns that only the pull writes (see [Jobs](/docs/automation/jobs)). |
+| `synced` | Rows a scheduled pull copies from a connector or a federated source — View + Export only. The one bucket `userActions` cannot open a write on: a member's edit would be kept or overwritten by the next pull, so a change belongs in the source. The target of every mapping with a `connectorSource` or `datasourceSource`. The platform adds six hidden `_sync_` provenance columns that only the pull writes (see [Jobs](/docs/automation/jobs)). |
 | `better-auth` | Identity tables owned by the better-auth driver — generic user-context CRUD is suppressed; mutations flow through the auth API (sign-in, invite, reset). |
 
 **`engine-owned` vs. `system-data` (ADR-0103, #3355).** Both hold a

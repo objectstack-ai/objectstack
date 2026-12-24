@@ -42,14 +42,15 @@
  *     door applies: a hold, not a revocation, so the link serves again once
  *     the owner meets the policy;
  *  6. the view is gone, is no longer a calendar view, or is out of the owner's
- *     reach (a package view whose metadata cannot be read counts as gone); or
+ *     reach (a package view whose name is ambiguous between packages counts
+ *     as gone, and so does one whose package is disabled or uninstalled); or
  *     the read of its records is refused.
  * Each is judged on every read, so no removal path needs a hook to revoke a
  * link. A read that fails is a fault, never an empty or a reduced calendar:
  * `503` when the authorization store cannot be read or the authentication
  * policy's computation rejects, `500` when the link, the organization's
- * setting, the owner's row, a personal view, the object's metadata or the
- * records cannot be read. The auth service's own computation answers a lookup
+ * setting, the owner's row, the view, the object's metadata or the records
+ * cannot be read. The auth service's own computation answers a lookup
  * that failed with no hold, so step 5 then holds no one.
  *
  * Each token has a budget of its own (`calendar-feed-rate-limit.ts`): past it
@@ -89,11 +90,13 @@ import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@obj
 
 import { CALENDAR_FEED_CONTENT_TYPE, renderCalendarFeed } from './calendar-feed-ics.js';
 import type { CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
+import { serializePerKey } from './per-key-serial.js';
 import {
   readCalendarFeedEvents,
   resolveCalendarView,
   type CalendarFeedEngine,
   type CalendarFeedMetadata,
+  type CalendarFeedServedRead,
   type CalendarFeedViewSource,
 } from './calendar-feed-source.js';
 
@@ -159,6 +162,9 @@ export interface CalendarFeedDoorEngine extends CalendarFeedEngine {
 /** What the doors are composed over — every service read when a request arrives. */
 export interface CalendarFeedRoutesDeps {
   getEngine(): CalendarFeedDoorEngine | undefined;
+  /** The `protocol` service's by-name read, a package view's one authority; `undefined` where the kernel has none. */
+  getServedRead(): CalendarFeedServedRead | undefined;
+  /** The object's definition for the records step, and a package view's where there is no {@link getServedRead}. */
   getMetadata(): CalendarFeedMetadata | undefined;
   /** `undefined` when no settings service is registered: subscriptions are on. */
   getSettings(): CalendarFeedSettings | undefined;
@@ -361,39 +367,51 @@ async function handleCreate(req: IHttpRequest, res: IHttpResponse, deps: Calenda
     const ownerContext = context as unknown as Record<string, any>;
     // A personal view is named by its row id; anything else names a package view.
     let source: CalendarFeedViewSource = 'personal';
-    let view = await resolveCalendarView({ source, viewName, objectName, engine, metadata: deps.getMetadata(), ownerContext });
+    const reads = { engine, served: deps.getServedRead(), metadata: deps.getMetadata() };
+    let view = await resolveCalendarView({ source, viewName, objectName, ...reads, ownerContext });
     if (!view) {
       source = 'package';
-      view = await resolveCalendarView({ source, viewName, objectName, engine, metadata: deps.getMetadata(), ownerContext });
+      view = await resolveCalendarView({ source, viewName, objectName, ...reads, ownerContext });
     }
     if (!view) {
       sendError(res, 400, 'VALIDATION_ERROR',
         `'${viewName}' is not a calendar view of '${objectName}' that you can open. A calendar link is made from a calendar view. Nothing was created.`);
       return;
     }
-    const existing = rowsOf(await engine.find(CALENDAR_FEED_OBJECT, {
-      where: { user_id: context.userId, object_name: objectName, view_name: viewName },
-      fields: ['id'],
-      limit: 1,
-      context,
-    }));
-    if (existing.length > 0) {
+    const token = generateCalendarFeedToken();
+    // One at a time per owner and view, so of several creates sent together one
+    // finds no link and the others find that one.
+    const { existing, inserted } = await serializePerKey(
+      `calendar-feed:${JSON.stringify([organizationId, context.userId, objectName, viewName])}`,
+      async () => {
+        const [found] = rowsOf(await engine.find(CALENDAR_FEED_OBJECT, {
+          where: { user_id: context.userId, object_name: objectName, view_name: viewName },
+          fields: ['id'],
+          limit: 1,
+          context,
+        }));
+        if (found) return { existing: found, inserted: undefined };
+        return {
+          existing: undefined,
+          inserted: await engine.insert(CALENDAR_FEED_OBJECT, {
+            user_id: context.userId,
+            label: view.label,
+            object_name: objectName,
+            view_source: source,
+            view_name: viewName,
+            record_url_base: recordUrlBase ?? null,
+            token_prefix: token.prefix,
+            token_hash: token.hash,
+          }, { context: { ...SYSTEM_CONTEXT, ...writerOf(context), tenantId: organizationId } }),
+        };
+      },
+    );
+    if (existing) {
       sendError(res, 409, 'RESOURCE_CONFLICT',
         'You already have a calendar link for this view. Reset it to get a new link (the old one stops working), or delete it first. Nothing was created.',
-        { details: { id: existing[0].id } });
+        { details: { id: existing.id } });
       return;
     }
-    const token = generateCalendarFeedToken();
-    const inserted = await engine.insert(CALENDAR_FEED_OBJECT, {
-      user_id: context.userId,
-      label: view.label,
-      object_name: objectName,
-      view_source: source,
-      view_name: viewName,
-      record_url_base: recordUrlBase ?? null,
-      token_prefix: token.prefix,
-      token_hash: token.hash,
-    }, { context: { ...SYSTEM_CONTEXT, ...writerOf(context), tenantId: organizationId } });
     const id = (inserted as { id?: unknown } | undefined)?.id;
     sendOk(res, { id, label: view.label, token_prefix: token.prefix, ...feedUrl(deps, token.raw) }, 201);
   } catch (err) {
@@ -536,6 +554,7 @@ export async function readCalendarFeed(
     viewName: String(row.view_name ?? ''),
     objectName: String(row.object_name ?? ''),
     engine,
+    served: deps.getServedRead(),
     metadata,
     ownerContext,
   });

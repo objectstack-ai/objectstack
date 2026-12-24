@@ -22,8 +22,8 @@
  */
 
 import type { FlowRegistration, MetadataCacheRequest, MetadataCacheResponse } from '@objectstack/spec/api';
+import { representationEtag } from '@objectstack/types';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
-import { simpleHash } from './protocol-version-tokens.js';
 import { metadataItemNotFoundError } from './protocol-client-failures.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { servedRowChangedAtOf } from './served-row-changed-at.js';
@@ -111,24 +111,21 @@ export class ProtocolSearchAndCacheFacet {
             //
             // [ADR-0131 D6] No organization is part of the validator: the
             // read is the environment's for every caller, so the document
-            // hashed below is the whole scope. An org-less caller's validator
-            // is byte-for-byte the one it was issued before.
+            // hashed below is the whole scope.
             //
             // ⛔ The ONE invariant this block depends on: `content` — the bytes
             // actually being sent — is inside the hash below. A 304 is answered
             // only on an exact match over those bytes, so a caller is only ever
             // pinned to the representation IT received. Hashing anything
             // cheaper than the document — a version marker — destroys that
-            // silently.
-            const content = JSON.stringify(item);
-            const scope = [
-                request.locale || undefined,
-            ].filter((part): part is string => part !== undefined);
-            const hash = simpleHash(
-                scope.length > 0
-                    ? `${scope.join('\u0000')}\u0000${content}`
-                    : content,
-            );
+            // silently. [#43686] So does a hash two documents can share: the
+            // one that stood here gave a label `Aa` and a label `BB` one
+            // value, and a reader who asked with the first was told nothing
+            // had changed. This is the hash the other `/meta` reads carry.
+            // `etag.value` is the bare value: the door quotes it, after it
+            // folds in the per-caller parts.
+            const content = { locale: request.locale || null, item };
+            const hash = representationEtag(content).replace(/^W\/"(.*)"$/, '$1');
             const etag = { value: hash, weak: false };
 
             // Check If-None-Match header

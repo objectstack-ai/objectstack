@@ -172,9 +172,11 @@
 import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
+import { dropMysqlColumn, type ColumnDropOp } from './mysql-column-drop.js';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { notRestoredMessage, readSqliteTableIndexes, restoreUndeclaredIndexes, type IndexNotRestored } from './sqlite-rebuild-indexes.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
 import { declaresPgNowTextDefault } from './pg-now-text-default.js';
@@ -257,6 +259,8 @@ export interface SchemaSyncHost {
   nowColumnDefault: SqlDriver['nowColumnDefault'];
   readonly numericFields: SqlDriver['numericFields'];
   readonly numericValueFields: SqlDriver['numericValueFields'];
+  readonly mssqlGuidColumnsByObject: SqlDriver['mssqlGuidColumnsByObject'];
+  readonly mssqlPagingKeyByObject: SqlDriver['mssqlPagingKeyByObject'];
   readonly objectByPhysicalTable: SqlDriver['objectByPhysicalTable'];
   readonly oracleRawUuidFieldsByObject: SqlDriver['oracleRawUuidFieldsByObject'];
   readonly physicalSchemaByObject: SqlDriver['physicalSchemaByObject'];
@@ -620,7 +624,7 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
         }
         return modify({ columnType: `varchar(${op.to})` });
       case 'drop_column':
-        await this.knex.raw('ALTER TABLE ?? DROP COLUMN ??', [table, column]);
+        await dropMysqlColumn(this, op);
         return true;
       case 'drop_column_default':
         if (textColumn) return modify({ defaultSql: null });
@@ -686,7 +690,7 @@ async function applyMariaDbDriftOpUnrestated(
       }
       return modify(`varchar(${op.to})`);
     case 'drop_column':
-      await this.knex.raw('ALTER TABLE ?? DROP COLUMN ??', [table, column]);
+      await dropMysqlColumn(this, op);
       return true;
     case 'drop_column_default':
       await this.knex.raw(
@@ -891,6 +895,17 @@ export async function rebuildSqliteTablePatched(this: Pick<SchemaSyncHost, 'appl
   const keptNames = kept.map((c) => c.name);
   const fields = this.managedObjectFields.get(table) ?? {};
   const tmp = `__os_mig_${table}`;
+  // [#43351] The swap drops the table's indexes. The ones metadata declares
+  // come back from the sync at the end; these are for the others.
+  const indexesBefore = await readSqliteTableIndexes(this.knex, table);
+  const declaredIndexNames = expectedIndexes({
+    table,
+    fields,
+    tenantField: this.resolveTenantField(table),
+    declaredIndexes: this.managedObjectIndexes.get(table),
+    physicalColumns: new Set(keptNames),
+  }).map((i) => i.name);
+  let notRestored: IndexNotRestored[] = [];
 
   // FK enforcement must be toggled OUTSIDE the transaction (SQLite ignores
   // the PRAGMA inside one). Off during the swap so the rename doesn't trip
@@ -931,13 +946,23 @@ export async function rebuildSqliteTablePatched(this: Pick<SchemaSyncHost, 'appl
       await trx.raw(`INSERT INTO "${tmp}" (${colList}) SELECT ${colList} FROM "${table}"`);
       await trx.schema.dropTable(table);
       await trx.schema.renameTable(tmp, table);
+      notRestored = await restoreUndeclaredIndexes(trx, indexesBefore, { dropped: drop, declared: declaredIndexNames });
     });
   } finally {
     await this.knex.raw('PRAGMA foreign_keys = ON');
   }
 
+  for (const n of notRestored) {
+    // A UNIQUE lost without its column being dropped is a guarantee the
+    // operator still expects: the durability channel (AGENTS.md "Degradation
+    // log levels"). ⛔ Through the property, so the logger keeps its receiver.
+    const message = notRestoredMessage(table, n);
+    if (n.index.unique && n.droppedColumns.length === 0 && this.logger.error) this.logger.error(message);
+    else this.logger.warn(message);
+  }
+
   // Recreate unique constraints + declared indexes from metadata. The rebuild
-  // dropped the original table, so every index went with it — this is a fresh
+  // dropped the original table, so every declared index went with it — this is a fresh
   // materialization, and it must produce the SAME constraints as
   // `initObjects` would. It used to inline its own `uniq_<table>_<col>`
   // single-column DDL, which is how a tenant-scoped field could silently
@@ -1442,8 +1467,8 @@ export async function createNullSafeUniqueIndex(this: Pick<SchemaSyncHost, 'isMy
 }
 
 /** The body of `SqlDriver#detectTableDrift`; the method's docblock there is its contract. */
-export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<ManagedDriftEntry[]> {
-  const cols = await this.introspectColumns(tableName);
+export async function detectTableDrift(this: Pick<SchemaSyncHost, 'detectTableIndexDrift' | 'dialectName' | 'fileColumnsMoved' | 'introspectColumns' | 'resolveTenantField' | 'varcharColumnChars'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<ManagedDriftEntry[]> {
+  const cols = columns ?? (await this.introspectColumns(tableName));
   const physical: PhysicalColumn[] = cols.map((c) => ({
     name: c.name,
     type: c.type,
@@ -1647,10 +1672,10 @@ export async function planMediaColumnMove(this: Pick<SchemaSyncHost, 'dialectNam
 }
 
 /** The body of `SqlDriver#reconcileAndWarnDrift`; the method's docblock there is its contract. */
-export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<void> {
+export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[], columns?: IntrospectedColumn[]): Promise<void> {
   let drift: ManagedDriftEntry[];
   try {
-    drift = await this.detectTableDrift(tableName, fields, declaredIndexes);
+    drift = await this.detectTableDrift(tableName, fields, declaredIndexes, columns);
   } catch (e: any) {
     this.logger.warn(`[schema-drift] could not introspect '${tableName}' for drift detection`, e?.message ?? e);
     return;
@@ -1829,8 +1854,35 @@ export async function applyMigrationEntriesKeepingDeferral(this: Pick<SchemaSync
   // a `drop_column` takes its indexes with it, and on SQLite the rebuild
   // re-materializes the whole index set from metadata, which may already
   // satisfy the index entries below (they are idempotent, so that is fine).
-  const columnEntries = candidates.filter((d) => !isIndexDriftOp(d.op));
+  //
+  // [#43404] MySQL's `drop_column` does NOT take its indexes with it (see
+  // `mysql-column-drop.ts`). So on a table that loses a column there, the
+  // entries that retire or rebuild an index run after the other column ops and
+  // BEFORE the drops. Dropped first, the column would take an index that has
+  // its own `drop_index` entry, and that entry would then find nothing and be
+  // reported skipped.
+  const dropsColumn = new Set(
+    this.dialectName === 'mysql' ? candidates.filter((d) => d.op.type === 'drop_column').map((d) => d.table) : [],
+  );
+  const isDeferredDrop = (d: ManagedDriftEntry) => d.op.type === 'drop_column' && dropsColumn.has(d.table);
+  const isEarlyIndexOp = (d: ManagedDriftEntry) =>
+    (d.op.type === 'drop_index' || d.op.type === 'recreate_index') && dropsColumn.has(d.table);
+  const columnEntries = candidates.filter((d) => !isIndexDriftOp(d.op) && !isDeferredDrop(d));
   const indexEntries = candidates.filter((d) => isIndexDriftOp(d.op));
+
+  // One entry at a time: a refused one is logged and skipped, and never stops
+  // the entries after it.
+  const applyOne = async (d: ManagedDriftEntry, what: string, run: () => Promise<boolean>): Promise<boolean> => {
+    let ok = false;
+    try {
+      ok = await run();
+    } catch (e: any) {
+      this.logger.warn(`[schema-drift] failed to reconcile ${what}`, e?.message ?? e);
+    }
+    (ok ? applied : skipped).push(d);
+    return ok;
+  };
+  const applyIndexEntry = (d: ManagedDriftEntry) => applyOne(d, `index on '${d.table}'`, () => this.applyIndexDriftOp(d.op));
 
   // Group by table — SQLite reconciles a whole table in one rebuild.
   const byTable = new Map<string, ManagedDriftEntry[]>();
@@ -1865,10 +1917,7 @@ export async function applyMigrationEntriesKeepingDeferral(this: Pick<SchemaSync
           skipped.push(d);
         }
       } else {
-        for (const d of ents) {
-          const ok = await this.applyDriftOpInPlace(d.op);
-          (ok ? applied : skipped).push(d);
-        }
+        for (const d of ents) await applyOne(d, `'${table}'`, () => this.applyDriftOpInPlace(d.op));
       }
     } catch (e: any) {
       this.logger.warn(`[schema-drift] failed to reconcile '${table}'`, e?.message ?? e);
@@ -1876,15 +1925,20 @@ export async function applyMigrationEntriesKeepingDeferral(this: Pick<SchemaSync
     }
   }
 
-  for (const d of indexEntries) {
-    try {
-      const ok = await this.applyIndexDriftOp(d.op);
-      (ok ? applied : skipped).push(d);
-    } catch (e: any) {
-      this.logger.warn(`[schema-drift] failed to reconcile index on '${d.table}'`, e?.message ?? e);
-      skipped.push(d);
-    }
+  // A rebuild refused here leaves an index metadata still declares, over its
+  // old columns. The drops below must not remove it on the way.
+  const keepIndexes = new Map<string, string[]>();
+  for (const d of indexEntries.filter(isEarlyIndexOp)) {
+    if ((await applyIndexEntry(d)) || d.op.type !== 'recreate_index') continue;
+    (keepIndexes.get(d.table) ?? keepIndexes.set(d.table, []).get(d.table)!).push(d.op.indexName);
   }
+  for (const d of candidates.filter(isDeferredDrop)) {
+    if (d.op.type !== 'drop_column') continue;
+    const op: ColumnDropOp = { ...d.op, keepIndexes: keepIndexes.get(d.table) };
+    await applyOne(d, `'${d.table}'`, () => this.applyDriftOpInPlace(op));
+  }
+
+  for (const d of indexEntries.filter((d) => !isEarlyIndexOp(d))) await applyIndexEntry(d);
   return { applied, skipped };
 }
 
@@ -2646,8 +2700,33 @@ export function rotationColumnList(obj: { fields?: Record<string, any> }): strin
   return [...builtin, ...declared].map((c) => `"${c}"`).join(', ');
 }
 
+/**
+ * Forget everything an external registration recorded about where `object` is
+ * stored: its remote table, schema and column map, and what was read from that
+ * table's catalog (its paging key and `uniqueidentifier` columns on SQL Server,
+ * its RAW(16) uuid columns on Oracle). Asked by both registrations, so neither
+ * keeps a part of the binding before it: {@link registerExternalObject} (which
+ * passes the table it binds to next) and `registerManagedObjectMetadata`.
+ */
+export function releaseExternalBinding(this: Pick<SchemaSyncHost, 'columnFieldByObject' | 'fieldColumnByObject' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject'>, object: string, nextTable?: string): void {
+  const table = this.physicalTableByObject[object];
+  if (table !== undefined && table !== nextTable && this.objectByPhysicalTable[table] === object) {
+    // Another object bound to that table takes it over, as if it had been the last one registered.
+    const heir = Object.keys(this.physicalTableByObject).find((o) => o !== object && this.physicalTableByObject[o] === table);
+    if (heir === undefined) delete this.objectByPhysicalTable[table];
+    else this.objectByPhysicalTable[table] = heir;
+  }
+  delete this.physicalTableByObject[object];
+  delete this.physicalSchemaByObject[object];
+  delete this.fieldColumnByObject[object];
+  delete this.columnFieldByObject[object];
+  this.oracleRawUuidFieldsByObject.delete(object);
+  this.mssqlPagingKeyByObject.delete(object);
+  this.mssqlGuidColumnsByObject.delete(object);
+}
+
 /** The body of `SqlDriver#registerExternalObject`; the method's docblock there is its contract. */
-export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFields' | 'booleanFields' | 'columnFieldByObject' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fieldColumnByObject' | 'fractionalNumericFields' | 'isJsonField' | 'isSqlite' | 'jsonFields' | 'logger' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject' | 'tenantFieldByTable' | 'timeFields' | 'valueShapeFields'>, schema: {
+export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFields' | 'booleanFields' | 'columnFieldByObject' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fieldColumnByObject' | 'fractionalNumericFields' | 'isJsonField' | 'isSqlite' | 'jsonFields' | 'logger' | 'mediaFields' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'numericFields' | 'numericValueFields' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject' | 'tenantFieldByTable' | 'timeFields' | 'valueShapeFields'>, schema: {
   name: string;
   fields?: Record<string, any>;
   tenancy?: any;
@@ -2656,10 +2735,10 @@ export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFie
   const key = schema.name;
   const remoteName = schema.external?.remoteName || schema.name;
   const remoteSchema = schema.external?.remoteSchema;
+  // [#43047] A re-registration replaces the binding whole: what the new one does
+  // not declare must not stay behind.
+  releaseExternalBinding.call(this, key, remoteName);
   this.physicalTableByObject[key] = remoteName;
-  // [#31390] A re-registration may point the object at another remote table, so
-  // its RAW(16) uuid columns are read from the catalog again on its next door.
-  this.oracleRawUuidFieldsByObject.delete(key);
   this.objectByPhysicalTable[remoteName] = key;
   if (remoteSchema) {
     if (this.isSqlite) {

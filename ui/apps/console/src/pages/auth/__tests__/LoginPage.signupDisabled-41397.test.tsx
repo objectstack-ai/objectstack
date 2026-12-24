@@ -66,7 +66,7 @@ describe('signupDisabledMessage', () => {
   });
 
   it("is the refusal table's own sentence for the code", () => {
-    expect(ssoCallbackRefusalMessage(t, 'signup_disabled')).toBe('auth.login.errors.signupDisabled');
+    expect(ssoCallbackRefusalMessage(t, { code: 'signup_disabled', description: null })).toBe('auth.login.errors.signupDisabled');
   });
 });
 

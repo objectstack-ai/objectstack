@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { Button, cn } from '@object-ui/components';
+import { Button, cn, PAGE_BAR_HEIGHT } from '@object-ui/components';
 import { Loader2, MessageSquare, X } from 'lucide-react';
 import { useDetailTranslation } from '../useDetailTranslation';
 import { CommentComposer } from './CommentComposer';
@@ -191,7 +191,7 @@ export const CommentsPanel: React.FC<CommentsPanelProps> = ({ onClose, focusThre
       // An Esc pressed in here is the panel's: a pane round it leaves it be.
       data-owns-escape=""
     >
-      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+      <header className={cn('flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4', PAGE_BAR_HEIGHT)}>
         <h2 className="text-sm font-medium text-foreground">{title}</h2>
         <div className="flex items-center gap-0.5">
         {resolvable && !denied && <CommentsFilterMenu filter={filter} onFilterChange={setFilter} />}

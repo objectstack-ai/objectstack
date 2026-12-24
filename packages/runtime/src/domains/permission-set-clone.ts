@@ -153,6 +153,7 @@ import {
 import { isWritablePackage, kernelPackageScope, type ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { newSimilarTargetRefusal, newSimilarTargetRefusalAnswer } from './new-similar-target.js';
 import { isOrganizationCustomizationPackageIn } from './package-organization-customization.js';
+import { decodePathSegment } from '../path-segment.js';
 import { validationFailure } from '../validation-failure.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { multiReplicaPairCreationRefusal, multiReplicaPackageChangeError } from '../multi-replica-package-refusal.js';
@@ -507,8 +508,9 @@ function readCloneBody(body: unknown): { name: string; label: string; descriptio
  *  1. **Authority, first** — ahead of the path and body checks and of any
  *     lookup, so a refused caller learns nothing: neither the body contract nor
  *     whether the source exists.
- *  2. **Shape**: `['permission-sets', source, 'clone']`; then the closed
- *     query set, `?package=` naming the source's package
+ *  2. **Shape**: `['permission-sets', source, 'clone']`, a source that is not
+ *     valid percent-encoding refused 400 ({@link decodePathSegment}); then the
+ *     closed query set, `?package=` naming the source's package
  *     ({@link readPermissionSetPackageQuery}).
  *  3. **Body**: closed `{ name, label, package?, description? }`, the name
  *     meeting the metadata name rule; `description` absent keeps the source's,
@@ -577,7 +579,7 @@ export async function handlePermissionSetCloneWrite(
                 response: deps.error('Path must be /security/permission-sets/:name/clone', 400),
             };
         }
-        const sourceName = decodeURIComponent(parts[1]);
+        const sourceName = decodePathSegment(parts[1], 'permission set name');
         // [AGENTS route rule 5, ADR-0150 D5, #32164] The closed query set, read
         // before the body and before any lookup.
         const queryReading = readPermissionSetPackageQuery(deps, query, PERMISSION_SET_DOOR_QUERY_PARAMS);
@@ -651,7 +653,7 @@ export async function handlePermissionSetCloneWrite(
             // The shared "new similar" target rule, asked of the objects the
             // set grants on as well as of the source's package.
             //
-            // [#40333, ADR-0146 D3, ruling record 7882924148] The installed
+            // [#40333, ADR-0146 D4, ruling record 7882924148] The installed
             // organization customization package (its id AND its namespace,
             // the rule every package door reads) asks no closure question:
             // its save admits a set granting on any installed app's objects,

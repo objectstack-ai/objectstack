@@ -14,8 +14,8 @@
  *
  * Invariants:
  *  - The choose list holds the packages the server says this caller may
- *    write (`writable: true` on `GET /api/v1/packages`, read through
- *    {@link fetchPackages}), never a client guess, and never a kernel package.
+ *    write (`writable: true` on the package list, read through
+ *    {@link fetchPackageSummaries}), never a client guess, and never a kernel package.
  *    A read-only base appears only as its `.custom` pair, and only once that
  *    pair is a listed writable package.
  *  - objectstack#40333 (ADR-0146 D3 merge question 18; ruling 7867403089,
@@ -48,7 +48,8 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from '@object-ui/components';
-import { fetchPackages, type PkgEntry } from '../studio-design/packages-io.js';
+import type { PkgEntry } from '../studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { CreatePackageDialog } from './PackagesPage.js';
 import { t, tFormat, useMetadataLocale } from './i18n.js';
 
@@ -115,7 +116,7 @@ export function PackageCreateAskDialog({
   title: askTitle,
   description: askDescription,
   onAnswer,
-  readPackages = fetchPackages,
+  readPackages = fetchPackageSummaries,
 }: PackageAskRequest & {
   open: boolean;
   /** The chosen or created package id, or `null` for Cancel. */

@@ -2635,8 +2635,15 @@ export function selfTest() {
       .filter((abs) => builtEntrypointSpawns(abs, readFileSync(abs, 'utf8')).spawns > 0)
       .map((abs) => relative(REPO_ROOT, abs).split(sep).join('/'))
       .sort();
-    t('the built-entrypoint population is exactly the twenty-three files that spawn bin/run.js',
+    t('the built-entrypoint population is exactly the twenty-seven files that spawn bin/run.js',
       JSON.stringify(builtFiles) === JSON.stringify([
+        // [#36646] Joined the population deliberately: its `os dev` boots need
+        // no source loader, which costs each child seconds of transpiling. Its
+        // `os start` boots stay on `bin/run-dev.js`, whose
+        // `NODE_ENV=development` is what they read. Its one spawn picks the
+        // entry inside argv, where this scan reads it, and hands the child
+        // `NODE_ENV: undefined`.
+        'packages/cli/test/artifact-flag-precedence.integration.test.ts',
         // [#26130] Joined the population deliberately: its subject is a plain
         // `os dev` boot that compiles before it serves, measured on the BUILT
         // packages the way `dev-standalone-self-heal` measures its `os dev`
@@ -2675,6 +2682,18 @@ export function selfTest() {
         // DELIBERATE_REROUTE entries for why that input cannot be scrubbed and
         // why `bin/run-dev.js` is the wrong entry for it.
         'packages/cli/test/published-entry-node-env-source-reroute.test.ts',
+        // [#43298] Joined the population deliberately: its subject is how the
+        // published entry ends a failed command, and `bin/run-dev.js` is a
+        // different exit path. Every spawn hands its child
+        // `NODE_ENV: undefined`.
+        'packages/cli/test/published-entry-piped-stdout-exit.test.ts',
+        // [#36646] Joined the population deliberately: its `--dev` boots, its
+        // refused boots and its `os build` / `os validate` children need no
+        // source loader, which costs each one seconds of transpiling. The one
+        // boot without `--dev` stays on `bin/run-dev.js`, whose
+        // `NODE_ENV=development` seeds the admin it reads as. Every spawn hands
+        // its child `NODE_ENV: undefined`.
+        'packages/cli/test/serve-config-boot-residual.integration.test.ts',
         // [#23649] Joined the population deliberately: the split it pins was
         // measured at the public door in PRODUCTION posture (a `datasourceMapping`
         // default over `OS_DATABASE_URL`), and `bin/run-dev.js` sets
@@ -2727,6 +2746,11 @@ export function selfTest() {
         // parsed. Every spawn hands its child `NODE_ENV: undefined`.
         'packages/cli/test/serve-security-plugin-load-failure-refusal.integration.test.ts',
         'packages/cli/test/serve-stdio-stdout-purity.e2e.test.ts',
+        // [#36646] Joined the population deliberately: its subject is what
+        // `os validate`, `os build` and `os lint` print over 24 children, and
+        // none of them needs the source loader, which costs each one seconds of
+        // transpiling. Its one spawn hands the child `NODE_ENV: undefined`.
+        'packages/cli/test/stack-conversion-record-door.test.ts',
         // [#30120] Joined the population deliberately: its subject is the
         // official image's refusal and the production boot block of a plain
         // `os start` (start forces a production `serve` child unless `NODE_ENV`

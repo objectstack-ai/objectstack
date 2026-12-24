@@ -56,6 +56,7 @@ import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, deriveLoo
 import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
+  columnRequestField,
   collectPredicateFieldRefs,
   columnIdentity,
   columnHeader,
@@ -70,6 +71,8 @@ import {
   isUnmaterializedFieldType,
   listViewPredicates,
   parentRelationshipFieldDef,
+  parseRelatedColumn,
+  type FieldContainerLike,
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
   declaresQuantityUnit,
@@ -116,6 +119,7 @@ import { relatedCardId } from './synth/relatedArrangement';
 import { relatedTabConditionsChanged, useRelatedTabConditions } from './relatedTabConditions';
 import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { RelatedImportButton } from './RelatedImportButton';
+import { relatedListFace, type RelatedListVariant } from './relatedListFace';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
 import { useRelatedCardTitleField } from './relatedCardTitle';
@@ -129,6 +133,8 @@ export interface RelatedListProps {
   schema?: any;
   columns?: any[];
   className?: string;
+  /** The list's own surface: a card, or none ({@link relatedListFace}). Default `card`. */
+  variant?: RelatedListVariant;
   dataSource?: DataSource;
   /** Object name for i18n field label resolution */
   objectName?: string;
@@ -458,6 +464,17 @@ function drawnColumnKey(c: unknown): string | undefined {
   return key ? String(key) : undefined;
 }
 
+/**
+ * The field of the related object a drawn column reads, which is what the gates
+ * below judge. A column's own key, except for a column showing a field of a
+ * further record (`<lookup>.<field>`): that one stands and falls with its
+ * lookup.
+ */
+function readColumnKey(c: unknown, fields: FieldContainerLike): string | undefined {
+  const key = drawnColumnKey(c);
+  return columnRequestField(key, fields) ?? key;
+}
+
 /** The column keys a content key from `unmaskedColumnKeysKey` lists (objectui#10728). */
 function readColumnKeys(contentKey: string): string[] {
   return JSON.parse(contentKey) as string[];
@@ -472,25 +489,31 @@ function readColumnKeys(contentKey: string): string[] {
  * FLS: drop the columns the principal cannot read on the related object. An
  * unanswered policy (`isLoaded` false) filters nothing.
  */
-function keepReadableColumns<T>(cols: T[], perms: FieldReadPolicy, objectName: string): T[] {
+function keepReadableColumns<T>(
+  cols: T[], perms: FieldReadPolicy, objectName: string, fields: FieldContainerLike,
+): T[] {
   if (!perms?.isLoaded || !objectName) return cols;
   return cols.filter((c) => {
-    const key = drawnColumnKey(c);
+    const key = readColumnKey(c, fields);
     if (!key) return true;
     return perms.checkField(objectName, key, 'read');
   });
 }
 
-/** Drop the parent foreign key: the parent record is already the context. */
-function dropParentKeyColumn<T>(cols: T[], referenceField: string | undefined): T[] {
-  return referenceField ? cols.filter((c) => drawnColumnKey(c) !== referenceField) : cols;
+/**
+ * Drop the parent foreign key: the parent record is already the context. A
+ * column showing a field of the parent THROUGH that key goes with it: it could
+ * only repeat, on every row, a value of the record the page is about.
+ */
+function dropParentKeyColumn<T>(cols: T[], referenceField: string | undefined, fields: FieldContainerLike): T[] {
+  return referenceField ? cols.filter((c) => readColumnKey(c, fields) !== referenceField) : cols;
 }
 
 /** Drop the columns the block redacts (objectui#9053) — an authoring preference. */
-function dropRedactedColumns<T>(cols: T[], redacted: ReadonlySet<string>): T[] {
+function dropRedactedColumns<T>(cols: T[], redacted: ReadonlySet<string>, fields: FieldContainerLike): T[] {
   if (redacted.size === 0) return cols;
   return cols.filter((c) => {
-    const key = drawnColumnKey(c);
+    const key = readColumnKey(c, fields);
     return !(key && redacted.has(key));
   });
 }
@@ -1400,6 +1423,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   schema,
   columns,
   className,
+  variant,
   dataSource,
   objectName,
   onNew,
@@ -1429,6 +1453,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   icon,
   onEmptyChange,
 }) => {
+  const face = relatedListFace(variant);
   // Distinguish "caller did not provide data" (auto-fetch) from
   // "caller passed an empty array" (no related records — do not fetch).
   const dataProvided = data !== undefined;
@@ -1918,17 +1943,18 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * "no restriction" — the widening objectui#7215 measured on `$expand`.
    */
   const selectFields = React.useMemo((): string[] | undefined => {
-    const authored = dropRedactedColumns(Array.isArray(columns) ? columns : [], redactedFields);
+    const authored = dropRedactedColumns(Array.isArray(columns) ? columns : [], redactedFields, objectSchema?.fields);
     if (authored.length === 0) return undefined;
     const relatedObjectName = objectName || api || '';
     const projection = new Set<string>(['id']);
     const drawnKeys: string[] = [];
-    for (const col of keepReadableColumns(dropParentKeyColumn(authored, referenceField), perms, relatedObjectName)) {
+    for (const col of keepReadableColumns(
+      dropParentKeyColumn(authored, referenceField, objectSchema?.fields), perms, relatedObjectName, objectSchema?.fields,
+    )) {
       const key = drawnColumnKey(col);
-      if (key) {
-        projection.add(key);
-        drawnKeys.push(key);
-      }
+      const requested = columnRequestField(key, objectSchema?.fields);
+      if (requested) projection.add(requested);
+      if (key) drawnKeys.push(key);
     }
     for (const root of expandFields) projection.add(root);
     const fields = objectSchema?.fields;
@@ -2042,7 +2068,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       const type = (parentRelationshipFieldDef(fields, key) as { type?: unknown } | undefined)?.type;
       return type === 'date' || type === 'datetime';
     };
-    const authored = dropRedactedColumns(Array.isArray(columns) ? columns : [], redactedFields)
+    const authored = dropRedactedColumns(Array.isArray(columns) ? columns : [], redactedFields, objectSchema?.fields)
       .map(drawnColumnKey)
       .filter((key): key is string => !!key);
     const statusField = detectStatusField(objectSchema as any) ?? undefined;
@@ -2082,7 +2108,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     const nameField = resolveNameField(objectSchema);
     const relatedObjectName = objectName || api || '';
     const authoredColumns = Array.isArray(columns) ? columns : [];
-    const authored = dropRedactedColumns(authoredColumns, redactedFields)
+    const authored = dropRedactedColumns(authoredColumns, redactedFields, objectSchema?.fields)
       .map(drawnColumnKey)
       .filter((key): key is string => !!key);
     const fields = objectSchema.fields;
@@ -2989,8 +3015,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     const relatedObjectName = objectName || api || '';
     // FLS: drop columns the current user cannot read on the related object.
     // The gate is shared with the `$select` projection (objectui#10186).
-    const filterFLS = (cols: any[]): any[] => keepReadableColumns(cols, perms, relatedObjectName);
-    const filterFK = (cols: any[]): any[] => dropParentKeyColumn(cols, referenceField);
+    const filterFLS = (cols: any[]): any[] => keepReadableColumns(cols, perms, relatedObjectName, objectSchema?.fields);
+    const filterFK = (cols: any[]): any[] => dropParentKeyColumn(cols, referenceField, objectSchema?.fields);
 
     /**
      * [objectui#9053] Redaction — the block-level authoring preference, asked
@@ -3008,7 +3034,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
      */
     const isRedacted = (key: unknown): boolean =>
       redactedFields.size > 0 && !!key && redactedFields.has(String(key));
-    const filterRedacted = (cols: any[]): any[] => dropRedactedColumns(cols, redactedFields);
+    const filterRedacted = (cols: any[]): any[] => dropRedactedColumns(cols, redactedFields, objectSchema?.fields);
 
     /**
      * Does this cell have nothing to show? **THE** definition of emptiness on
@@ -3515,10 +3541,12 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const withheldFromServerSort = React.useCallback(
     (field: string | undefined, fieldDef: unknown) => {
       if (isExpandableFieldType(fieldDef)) return true;
+      // A field of a further record: no server sort reaches through a lookup.
+      if (parseRelatedColumn(field, objectSchema?.fields)) return true;
       if (platformSortability) return !isPlatformSortableField(platformSortability, field);
       return isUnmaterializedFieldType(fieldDef);
     },
-    [platformSortability],
+    [platformSortability, objectSchema],
   );
 
   /**
@@ -3994,6 +4022,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           coverField: MOBILE_GALLERY_COVER_FIELD,
           cardSize: 'medium',
         },
+        ...(face.gallery ? { className: face.gallery } : {}),
         onRowClick: handleRowClick,
       };
     }
@@ -4060,7 +4089,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       default:
         return { type: 'div', children: 'No view configured' };
     }
-  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, bodyTableColumnsOmitted, bodyTableColumnCap, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit]);
+  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, bodyTableColumnsOmitted, bodyTableColumnCap, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
 
   const enlargedGrid = enlargedFace && !schema && (type === 'grid' || type === 'table');
 
@@ -4369,14 +4398,14 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // hook above, so the early return cannot change the hook order.
   if (filterRefusal) {
     return (
-      <Card className={cn('shadow-none border-border/60 bg-transparent', className)}>
-        <CardHeader className="py-3 px-4 sm:py-3 min-h-12 sm:min-h-0">
+      <Card className={cn(face.root, className)} data-related-list-variant={variant}>
+        <CardHeader className={face.header}>
           <CardTitle className="flex items-center gap-2 text-sm font-medium">
             <ObjectIconTile glyph={SectionIcon} color={sectionColor} />
             <span className="truncate">{title}</span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="pt-0 pb-4 px-4">
+        <CardContent className={face.content}>
           <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800" data-testid="related-list-malformed-filter">
             {/* The headline is separately addressable because it is the half that
                 has to NAME the operator. The technical line below repeats the
@@ -4856,9 +4885,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   }
 
   return (
-    <Card className={cn('shadow-none border-border/60 bg-transparent', isEmpty && 'bg-muted/10', className)}>
+    <Card className={cn(face.root, isEmpty && face.emptyRoot, className)} data-related-list-variant={variant}>
       <CardHeader
-        className={cn('py-3 px-4 sm:py-3 min-h-12 sm:min-h-0', headerClassName)}
+        className={cn(face.header, headerClassName)}
         onClick={handleHeaderClick}
         data-related-list-head=""
       >
@@ -5013,7 +5042,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         </CardTitle>
       </CardHeader>
       {!collapsed && loadFailure && (
-        <CardContent className="pt-0 pb-4 px-4">
+        <CardContent className={face.content}>
           <RelatedListLoadFailed error={loadFailure.error} onRetry={handleRetryRead} />
         </CardContent>
       )}
@@ -5021,7 +5050,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           still drawn: its column headers, then ONE row saying it is empty,
           with the entry to add the first one where the rows would be. */}
       {!collapsed && isEmpty && bodyTable && !loadFailure && (
-        <CardContent className="pt-0 pb-4 px-4">
+        <CardContent className={face.content}>
           <div className="overflow-x-auto rounded-md border border-border/60" data-body-table-empty="">
             <table className="w-full text-xs">
               {emptyTableHeaders.length > 0 && (
@@ -5064,7 +5093,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           </div>
         </CardContent>
       )}
-      {!collapsed && !isEmpty && !loadFailure && <CardContent className={cn('pt-0 pb-4 px-4')}>
+      {!collapsed && !isEmpty && !loadFailure && <CardContent className={face.content}>
         {/* Filter bar — only when records justify it */}
         {showFilterInput && (
           <div className="mb-3">

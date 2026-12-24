@@ -42,6 +42,7 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
+  RecordHeaderBarContext,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -49,6 +50,7 @@ import {
   SheetTitle,
   cn,
 } from '@object-ui/components';
+import { servedPackageId } from '@object-ui/core';
 import { SchemaRenderer, useMetadata } from '@object-ui/react';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { LazyModalForm } from '../views/lazyFormSurfaces.js';
@@ -213,9 +215,18 @@ export function useActionModal(dataSource?: any) {
    * objectstack#3959 removed that fallthrough from the console runtimes and
    * objectui#3320 removed the copy in `RecordDetailView`. This TSDoc still
    * described the pre-objectstack-ai/objectstack#3959 behaviour; corrected here.
+   *
+   * `packageId` is the package of the action whose target this is, when the
+   * caller knows it (`modalActionPackageId`, objectstack#43601). A page name is
+   * unique within its package only, and the bare read answers with whichever
+   * package's page the console holds, or is refused. So an answer that is not
+   * that package's page is asked for again at the package's own address, which
+   * is exact. A package that ships no such page targets one of a package it
+   * depends on: the bare answer stands. The bare read stays first because it is
+   * the cached one, so where one package ships the name nothing more is asked.
    */
   const resolveModalTarget = useCallback(
-    async (schema: any): Promise<ModalDescriptor | null> => {
+    async (schema: any, packageId?: string): Promise<ModalDescriptor | null> => {
       const d = normalizeModalSchema(schema);
       const targetName = d.targetName;
       if (!targetName) {
@@ -223,7 +234,11 @@ export function useActionModal(dataSource?: any) {
         return d.content || d.objectName ? d : null;
       }
 
-      const page = await getItem('page', targetName);
+      const named = await getItem('page', targetName);
+      const own = packageId && servedPackageId(named) !== packageId
+        ? await getItem('page', targetName, { packageId })
+        : null;
+      const page = own ?? named;
       if (!page) {
         // No object probe: a modal target that is not a page is refused, not
         // re-read as an object name (objectstack#6739).
@@ -390,6 +405,14 @@ export function useActionModal(dataSource?: any) {
         );
       }
     }
+  }
+
+  // The modal lies over its host, so a page header inside it must not reach the
+  // host's record bar (objectstack#43736): with no bar it draws its own row.
+  if (modalElement) {
+    modalElement = (
+      <RecordHeaderBarContext.Provider value={null}>{modalElement}</RecordHeaderBarContext.Provider>
+    );
   }
 
   return { modalHandler, modalElement, closeModal: close, resolveModalTarget };

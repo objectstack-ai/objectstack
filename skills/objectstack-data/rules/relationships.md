@@ -210,7 +210,6 @@ which clients are meant to see, acknowledged — a note:
 
 ## Inline Editing (Master-Detail Entry)
 
-Where a child's table sits is the parent's layout, never a key on the child's field.
 The parent's standard create/edit form enters a `master_detail` child's rows where **a
 field group of the parent names that child** (`relatedList`): the group draws
 the child's table at its place in the record's details and in the
@@ -244,9 +243,9 @@ tableColumns: ['product', 'amount'],  // read columns, by name
 amountField: 'amount',  // the column the form totals, never derived
 ```
 
-The child's field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
+The child field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
 `inlineTitle`, `relatedListTitle` and `relatedListColumns` (now the parent's
-`relatedLists[].columns`) since 19.1; `os migrate meta --from 18`
+`relatedLists[].columns`) since 19.1; `os migrate meta --from 19.0`
 moves them to the parent (stored rows: `--stored --apply`).
 
 **Modeling a `'grid'` line item for the full editor:**
@@ -267,23 +266,24 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 ```
 
 - **Computed column** — a *stored* `currency`/`number` field with an `expression`
-  renders read-only and recomputes live in the grid, then persists. Keep it
+  renders read-only and recomputes live in the grid. Keep it
   stored (NOT a `formula` field) so the parent `summary` can roll it up; the
   engine computes it from the row the write stores, so a client-sent value
   never stands. It reads only that row: a related record's value
   (`record.product.unit_price`) keeps what it held at this row's last write
   (warning `stored-expression-cross-record-input`), so it stays a `formula`
-  (read time, not totallable) or a snapshot a flow on the related object
+  or a snapshot a flow on the related object
   writes; repair a field left stored with `os migrate stored-expressions
   --object OBJECT --field FIELD --changed --apply`. The clock (`now()`,
   `today()`, `daysFromNow()`, `daysAgo()`), the acting user, `can()` and
   `hasCapability()` are fixed at the write (warning
   `stored-expression-volatile-input`): a `formula` keeps them current (the
   clock: a scheduled flow too).
-- **Catalog auto-fill** — a `lookup` line field + sibling columns whose names
-  match fields on the referenced record →
-  picking a record fills those cells (a `currency` amount only in the same
-  currency: field-types.md → `lookupAutofill`).
+- **Catalog auto-fill** — a pick in a line's `lookup` copies the record's
+  same-named fields into sibling cells that are empty, on a new line's
+  untouched default or an earlier pick's fill. Typed values stay, as do a
+  saved line's. Clearing the lookup empties no cell; the next pick still replaces
+  fills. Currency, `overwrite: true`: field-types.md → `lookupAutofill`.
 - **Sort field** — a numeric `position` / `sort_order` / `sequence` field is
   auto-detected, hidden from the grid, and stamped on drag-reorder.
 

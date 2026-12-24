@@ -80,7 +80,7 @@ import {
 import { useSetupPositions } from '../positions/useSetupPositions.js';
 import { positionLabelOf, setLabelOf, sourceLabel } from '../positions/positionsUi.js';
 import { adjustmentOf, sourceOf } from '../positions/positionsModel.js';
-import { usePositionsCopy } from '../positions/positionsCopy.js';
+import { sentenceGap, usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { showRefusal } from '../positions/ConfirmWriteDialog.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
@@ -794,7 +794,7 @@ export function DefaultVisibilityDialog({
   impactLabels?: Partial<ImpactLabels>;
   onSaved: (entry: DefaultVisibilityEntry) => void;
 }): React.ReactElement {
-  const { c } = useAccessOverviewCopy();
+  const { c, locale } = useAccessOverviewCopy();
   const [choice, setChoice] = React.useState<string>(entry.effective);
   const [confirmed, setConfirmed] = React.useState(false);
   const [serverAsked, setServerAsked] = React.useState(false);
@@ -928,10 +928,11 @@ export function DefaultVisibilityDialog({
             >
               <p>
                 {widensCurrent ? <b>{c('owd.widening')}</b> : null}
+                {widensCurrent ? sentenceGap(locale) : null}
                 {sentences
                   .filter((key) => key !== 'owd.change.external')
                   .map((key) => c(key, { object: objectLabel }))
-                  .join(' ')}
+                  .join(sentenceGap(locale))}
               </p>
               {details.length > 0 ? (
                 <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('explain.list')), object: objectLabel })}</p>

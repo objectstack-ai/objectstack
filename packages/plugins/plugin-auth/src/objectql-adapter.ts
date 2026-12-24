@@ -12,6 +12,7 @@ import {
   filterRevokedSessionRows,
   hideRevokedSessionRow,
   reconcileSessionDelete,
+  withoutRevokedSessions,
 } from './session-tombstone.js';
 import {
   injectClientSecretOnRead,
@@ -27,12 +28,14 @@ import {
 import { applyStandardSamlClaimsOnRead } from './sso-saml-standard-claims.js';
 import { samlAccountKeyOnCreate, samlAccountKeyWhere } from './sso-saml-account-key.js';
 import {
+  idChunks,
   reattachInternalFieldsOnRead,
   type InternalFieldResolvingEngine,
 } from './internal-field-readback.js';
 import { decodeOrganizationMetadataOnRead } from './organization-metadata-decode.js';
 import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credential-change-ends-reset-tokens.js';
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
+import { insertUnlessRecorded, type PendingInvitationReader } from './create-recorded-first.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
 import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
 import { inCacheableSessionRead, type SessionReadCache } from './session-read-cache.js';
@@ -1127,7 +1130,10 @@ export function createObjectQLAdapterFactory(
         const adopted = await adoptExistingMembership(dataEngine as any, objectName, row);
         // A reset link's row refused as a duplicate is a veto, not a 500
         // (`reset-request-duplicate-refusal.ts`).
-        const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () => dataEngine.insert(objectName, row)));
+        // An organization or invitation recorded since the vendor looked for one
+        // is the vendor's own refusal (`create-recorded-first.ts`).
+        const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () =>
+          insertUnlessRecorded(dataEngine as unknown as PendingInvitationReader, objectName, row, () => dataEngine.insert(objectName, row))));
         if (result === null) return null as unknown as T;
         if (factoryOptions.onRecordCreated && result && typeof result === 'object') {
           try {
@@ -1162,7 +1168,11 @@ export function createObjectQLAdapterFactory(
         const bridged = objectName !== model;
         // Same as `findOne`: the vendor's `findAccountOwnerByKey` reads here.
         const where = asked ? samlAccountKeyWhere(objectName, asked) : asked;
-        const filter = where ? convertWhere(model, bridged ? remapWhere(where) : where) : {};
+        // A read of sessions is asked for the ones still held (`session-tombstone.ts`).
+        const filter = await withoutRevokedSessions(
+          objectName,
+          where ? convertWhere(model, bridged ? remapWhere(where) : where) : {},
+        );
 
         const orderBy = sortBy
           ? [{ field: bridged ? camelToSnake(sortBy.field) : sortBy.field, order: sortBy.direction as 'asc' | 'desc' }]
@@ -1287,7 +1297,7 @@ export function createObjectQLAdapterFactory(
         const filter = convertWhere(model, bridged ? remapWhere(where) : where);
 
         // Sequential updates: ObjectQL requires an ID per update
-        const records = await dataEngine.find(objectName, { where: filter });
+        const records = await findEveryNamed(dataEngine, objectName, filter);
         const normalised = normaliseIdentifierWrite(model, update);
         const patch = bridged ? remapKeys(normalised, camelToSnake) : normalised;
         // [#8009] Write door #3. Same column, same rule — a bulk edit must not
@@ -1336,7 +1346,7 @@ export function createObjectQLAdapterFactory(
       ): Promise<number> => {
         const objectName = resolveProtocolName(model);
         const bridged = objectName !== model;
-        const filter = convertWhere(model, bridged ? remapWhere(where) : where);
+        const filter = await withoutRevokedSessions(objectName, convertWhere(model, bridged ? remapWhere(where) : where));
 
         // A door that ends every session an account holds also ends the ones
         // it opened as others — see `user-session-sweep-ends-opened-as.ts`.
@@ -1465,7 +1475,7 @@ export function createObjectQLAdapterFactory(
   // Capture the WRAPPED adapter (transforms applied) so `config.transaction`
   // above can hand it to transaction callbacks — see the #3653 note there.
   return (options: Parameters<typeof factory>[0]) => {
-    const adapter = readEverySsoProviderRowWhenUnbounded(factory(options));
+    const adapter = readWholeSetWhenUnbounded(factory(options));
     wrappedAdapter = adapter;
     const built = options as { secondaryStorage?: unknown; verification?: { storeIdentifier?: unknown } } | undefined;
     const cache = built?.secondaryStorage as ResetTokenCache | undefined;
@@ -1515,44 +1525,81 @@ async function removedByThisDelete(deletion: Promise<unknown>, objectName: strin
 }
 
 /**
- * The SSO provider table is read WHOLE when its caller asks for no limit.
+ * The models whose unbounded read is the whole set to its caller, by the name
+ * the vendor's code reads them under ({@link readWholeSetWhenUnbounded}).
+ *
+ *  - `ssoProvider`, read by `@better-auth/sso` (1.7.12): the domain match of
+ *    `/sign-in/sso` by email, the owner-filtered `/sso/providers` list, and
+ *    the `providersLimit` count of `/sso/register`.
+ *  - every model of better-auth's organization plugin (1.7.29), whose rules
+ *    are judged on the rows such a read answers: the owner rules of
+ *    `/organization/leave` and `/organization/update-member-role` (`member`),
+ *    the pending-invitation limit (`invitation`), the team limit, the
+ *    last-team rule and the team memberships a removed member leaves with
+ *    (`team`), a role's holders and grants where dynamic access control is on
+ *    (`member`, `organizationRole`), and the lists of each.
+ *  - `session`: the sessions a person ends or lists, and the ones a sweep of
+ *    an account runs the delete hooks for, asked for without the ended ones
+ *    (`withoutRevokedSessions`, `session-tombstone.ts`).
+ *  - `oauthAccessToken`, `oauthRefreshToken` and `oauthClient`, read by
+ *    `@better-auth/oauth-provider` (1.7.29) when a session ends: the tokens
+ *    issued in the session, which it revokes, and the applications holding
+ *    them, which it tells. `oauthClient` is also the list of the applications
+ *    a person or an organization registered.
+ */
+const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
+  'ssoProvider',
+  'member',
+  'invitation',
+  'team',
+  'teamMember',
+  'organizationRole',
+  'session',
+  'oauthAccessToken',
+  'oauthRefreshToken',
+  'oauthClient',
+]);
+
+/**
+ * Every row `filter` selects. A filter naming its rows by a long list of ids is
+ * read a chunk of them at a time (`idChunks`): when a session ends,
+ * `@better-auth/oauth-provider` names every token issued in it in one list.
+ */
+async function findEveryNamed(engine: IDataEngine, objectName: string, filter: Record<string, any>): Promise<any[]> {
+  const chunks = Array.isArray(filter.id?.$in) ? idChunks([...new Set(filter.id.$in)]) : [];
+  if (chunks.length < 2) return engine.find(objectName, { where: filter });
+  const records: any[] = [];
+  for (const ids of chunks) {
+    for (const record of await engine.find(objectName, { where: { ...filter, id: { $in: ids } } })) records.push(record);
+  }
+  return records;
+}
+
+/** A limit no set of rows reaches: the largest 32-bit signed integer, which every driver takes as a limit. */
+const WHOLE_SET_LIMIT = 2_147_483_647;
+
+/**
+ * A read of one of {@link WHOLE_SET_MODELS} answers every row it selects when
+ * its caller asks for no limit.
  *
  * better-auth's `createAdapterFactory` turns a `findMany` with no `limit` into
  * `options.advanced.database.defaultFindManyLimit ?? 100` before this adapter
  * runs — so the adapter's own `limit || 100` below never sees an unbounded
- * read on this path. `@better-auth/sso` (1.7.12) issues three such reads of
- * `ssoProvider` and treats each answer as the whole table:
+ * read on this path, while the vendor code that issued it takes the answer as
+ * the whole set.
  *
- *  - `/sign-in/sso` by email, step 2: `findMany({ model: "ssoProvider" })`
- *    then `.find(domainMatches)` — a provider matched only here (a subdomain
- *    of its domain, a non-first entry of its list) at row 101 or later never
- *    routes, and the address is answered `404 No provider found`;
- *  - `/sso/providers`: every row, then filtered by owner — a caller's own
- *    provider past row 100 is missing from the list;
- *  - `/sso/register`'s quota: a user's providers, counted against
- *    `providersLimit`.
- *
- * So exactly that model, and only when the caller passed no `limit`, is read
- * as `count(where)` then `findMany` with that count as an explicit limit:
- * the same factory pipeline (model/field mapping, output transforms, this
- * adapter's read seams), no `sortBy` added — the order a `.find` picks its
- * first match from is the one it always was — and no other model's bound
- * moves. A row written between the two reads is missed exactly as a row
- * written after a single read would be.
+ * So exactly those models, and only when the caller passed no `limit`, are
+ * read with {@link WHOLE_SET_LIMIT} as an explicit limit: one read, no count
+ * before it, through the same factory pipeline (model/field mapping, output
+ * transforms, this adapter's read seams), no `sortBy` added — the order a
+ * `.find` picks its first match from is the one it always was — and no other
+ * model's bound moves.
  */
-function readEverySsoProviderRowWhenUnbounded<A extends {
-  findMany: (args: any) => Promise<any>;
-  count: (args: any) => Promise<number>;
-}>(adapter: A): A {
-  const ssoProviderObject = resolveProtocolName('ssoProvider');
+function readWholeSetWhenUnbounded<A extends { findMany: (args: any) => Promise<any> }>(adapter: A): A {
   const boundedFindMany = adapter.findMany.bind(adapter);
-  adapter.findMany = (async (args: { model: string; where?: unknown; limit?: number }) => {
-    if (args.limit !== undefined || resolveProtocolName(args.model) !== ssoProviderObject) {
-      return boundedFindMany(args);
-    }
-    const rows = await adapter.count({ model: args.model, where: args.where });
-    return boundedFindMany({ ...args, limit: Math.max(rows, 1) });
-  }) as A['findMany'];
+  adapter.findMany = ((args: { model: string; where?: unknown; limit?: number }) => boundedFindMany(
+    args.limit === undefined && WHOLE_SET_MODELS.has(args.model) ? { ...args, limit: WHOLE_SET_LIMIT } : args,
+  )) as A['findMany'];
   return adapter;
 }
 

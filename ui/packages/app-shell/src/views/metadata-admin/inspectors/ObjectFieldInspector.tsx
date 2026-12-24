@@ -50,7 +50,6 @@
 import * as React from 'react';
 import {
   FieldSchema,
-  isAggregateCompatibleWithFieldType,
   SelectOptionSchema,
   summaryFunctionReadsField,
   VALUE_DOMAIN_FIELD_TYPES,
@@ -59,6 +58,7 @@ import {
 import {
   BASE_FIELD_DISPLAY_WHITELIST,
   COMPUTED_VALUE_TYPES,
+  isAggregateCompatibleWithFieldType,
   MULTI_OPTION_TYPES,
   NUMERIC_VALUE_TYPES,
   resolveFieldHistory,
@@ -118,6 +118,7 @@ import {
 import { Plus, X, ArrowUp, ArrowDown, Copy, AlertTriangle, ChevronRight, MoreHorizontal, Trash2 } from 'lucide-react';
 import { InspectorComboField, type InspectorComboOption } from './InspectorComboField.js';
 import { ObjectPicker, useObjectCatalog } from './ObjectPicker.js';
+import { namesField, useLookupFilterRows, valueForOperator, type LookupFilter } from './lookupFilterRows.js';
 import { useObjectFields } from '../previews/useObjectFields.js';
 import {
   readFields,
@@ -1819,6 +1820,7 @@ export function ObjectFieldInspector({
               {heldNeed === 'target' && <HeldHint>{tr('designer.field.hint.pickTarget')}</HeldHint>}
               <DisplayPatchLock>
                 <LookupConfigFields
+                  key={`${objectName}.${entry.name}`}
                   def={def}
                   patchDef={patchDef}
                   hostFieldNames={view.entries.map((e) => e.name).filter((n) => n !== entry.name)}
@@ -2847,8 +2849,6 @@ function lookupOperatorOptions(locale?: string): Array<{ value: string; label: s
   });
 }
 
-type LookupFilter = { field?: string; operator?: string; value?: unknown };
-
 function readLookupFilters(def: Record<string, unknown>): LookupFilter[] {
   // objectui#7642 CENSUS — verdict KEEP. This is the one site of the six that
   // reads camel FIRST and writes camel back (`patchDef({ lookupFilters })`), so
@@ -2918,16 +2918,10 @@ function LookupConfigFields({
     [hostFieldNames],
   );
 
-  const filters = readLookupFilters(def);
+  const filters = useLookupFilterRows(readLookupFilters(def), (next) =>
+    patchDef({ lookupFilters: next.length ? next : undefined }),
+  );
   const dependsOn = readDependsOn(def);
-
-  const patchFilter = (i: number, patch: Partial<LookupFilter>) =>
-    patchDef({ lookupFilters: filters.map((f, idx) => (idx === i ? { ...f, ...patch } : f)) });
-  const addFilter = () => patchDef({ lookupFilters: [...filters, { field: '', operator: 'eq', value: '' }] });
-  const removeFilter = (i: number) => {
-    const next = filters.filter((_, idx) => idx !== i);
-    patchDef({ lookupFilters: next.length ? next : undefined });
-  };
 
   // `in` / `notIn` take a list; everything else a scalar. Keep the editor a
   // single text input and (de)serialize the list form at the boundary.
@@ -2982,27 +2976,29 @@ function LookupConfigFields({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <Label className="text-xs text-muted-foreground">{tr('designer.field.lookup.selectableRecords')}</Label>
-            <Badge variant="outline" className="text-[10px]">{filters.length}</Badge>
+            <Badge variant="outline" className="text-[10px]">{filters.rows.length}</Badge>
           </div>
           {!readOnly && (
-            <Button type="button" variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-[11px]" onClick={addFilter}>
+            <Button type="button" variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-[11px]" onClick={filters.add}>
               <Plus className="h-3 w-3" /> {tr('designer.field.lookup.addFilter')}
             </Button>
           )}
         </div>
-        {filters.length === 0 ? (
+        {filters.rows.length === 0 ? (
           <p className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-center text-[11px] text-muted-foreground">
             {referenceLabel
               ? tFormat('designer.field.lookup.noFilter', locale, { ref: referenceLabel })
               : tr('designer.field.lookup.setTargetFirst')}
           </p>
         ) : (
-          filters.map((f, i) => (
-            <div key={i} className="rounded-md border p-2 space-y-1.5">
+          filters.rows.map((row, i) => {
+            const f = row.filter;
+            return (
+            <div key={row.id} data-testid="lookup-filter-row" className="rounded-md border p-2 space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] text-muted-foreground">{tFormat('designer.field.lookup.filterN', locale, { n: i + 1 })}</span>
                 {!readOnly && (
-                  <Button type="button" variant="ghost" size="sm" aria-label={tr('designer.field.lookup.removeFilter')} className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive" onClick={() => removeFilter(i)}>
+                  <Button type="button" variant="ghost" size="sm" aria-label={tr('designer.field.lookup.removeFilter')} className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive" onClick={() => filters.remove(row.id)}>
                     <X className="h-3.5 w-3.5" />
                   </Button>
                 )}
@@ -3010,7 +3006,7 @@ function LookupConfigFields({
               <InspectorComboField
                 label={tr('designer.field.lookup.filterField')}
                 value={f.field ?? ''}
-                onCommit={(v) => patchFilter(i, { field: v })}
+                onCommit={(v) => filters.patch(row.id, { field: v })}
                 options={fieldOptions}
                 loading={loading}
                 placeholder={fieldPlaceholder}
@@ -3018,17 +3014,23 @@ function LookupConfigFields({
                 disabled={readOnly}
                 mono
               />
-              <InspectorSelectField label={tr('designer.field.lookup.filterOperator')} value={f.operator ?? 'eq'} options={lookupOperatorOptions(locale)} onCommit={(v) => patchFilter(i, { operator: v })} disabled={readOnly} />
+              {!namesField(f) && (
+                <p data-testid="lookup-filter-no-field" className="text-2xs leading-snug text-warning-subtle-foreground">
+                  {tr(filters.isStoredWithoutField(row) ? 'designer.field.lookup.filterStoredNoField' : 'engine.studio.rules.notSavedField')}
+                </p>
+              )}
+              <InspectorSelectField label={tr('designer.field.lookup.filterOperator')} value={f.operator ?? 'eq'} options={lookupOperatorOptions(locale)} onCommit={(v) => filters.patch(row.id, { operator: v, value: valueForOperator(v, f.value) })} disabled={readOnly} />
               <InspectorTextField
                 label={tr('designer.field.lookup.filterValue')}
                 value={valueToText(f.value)}
-                onCommit={(v) => patchFilter(i, { value: textToValue(f.operator, v) })}
+                onCommit={(v) => filters.patch(row.id, { value: textToValue(f.operator, v) })}
                 placeholder={f.operator === 'in' || f.operator === 'notIn' ? 'comma,separated,values' : tr('engine.inspector.condition.valuePlaceholder')}
                 disabled={readOnly}
                 mono
               />
             </div>
-          ))
+            );
+          })
         )}
       </div>
 

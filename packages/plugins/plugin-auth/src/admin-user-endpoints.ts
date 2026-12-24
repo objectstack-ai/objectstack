@@ -257,6 +257,7 @@ export interface EndpointResult {
 }
 
 import { devSeedPasswordChoiceRefusal } from './dev-seed-credential.js';
+import { passwordRefusalInWords } from './password-refusal-words.js';
 import { generatePlaceholderEmail } from './placeholder-email.js';
 import { authSystemWriteContext, runAttributedToUser } from './auth-actor-attribution.js';
 import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
@@ -272,6 +273,7 @@ import { temporaryPasswordLength } from './temporary-password-length.js';
 import { isPendingSsoSource, pendingSsoPasswordRefusal } from './pending-sso-marker.js';
 import { isCloudManaged, markAccountCreationGrant } from '@objectstack/core';
 import { INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
+import { duplicateVerdict } from './create-recorded-first.js';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
@@ -398,10 +400,13 @@ type PasswordLengthPolicy = AuthContextLike['password']['config'];
  * alike: better-auth's own `createUser` checks only the maximum, and
  * create-user used to save a 1-character password that set-user-password and
  * change-password refuse.
- * Returns an EndpointResult on validation failure.
+ * Returns an EndpointResult on validation failure. A refusal of the typed
+ * password also carries its sentence in the request's language
+ * (`password-refusal-words.ts`).
  */
 async function resolvePassword(
   deps: Pick<AdminUserEndpointDeps, 'assertPasswordComplexity'>,
+  request: Request,
   body: Record<string, unknown>,
   explicitKey: 'password' | 'newPassword',
   lengthPolicy: PasswordLengthPolicy,
@@ -417,16 +422,18 @@ async function resolvePassword(
     // (`dev-seed-credential.ts`).
     const seedPassword = devSeedPasswordChoiceRefusal(explicit);
     if (seedPassword) {
-      return {
-        status: 400,
-        body: { success: false, error: { ...seedPassword } },
-      };
+      return passwordRefusalInWords(
+        request,
+        { status: 400, body: { success: false, error: { ...seedPassword } } },
+        'devSeed',
+      );
     }
     try {
       await deps.assertPasswordComplexity(explicit);
     } catch (error) {
-      const e = error as { code?: string; message?: string } | null;
-      return {
+      // The policy throws better-auth's `APIError`, whose code is on `body`.
+      const e = error as { code?: string; message?: string; body?: { code?: string } } | null;
+      const refusal: EndpointResult = {
         status: 400,
         body: {
           success: false,
@@ -436,15 +443,22 @@ async function resolvePassword(
           },
         },
       };
+      // Only the policy's own refusal is about the password; any other throw
+      // keeps its message, which no sentence here would describe.
+      return (e?.code ?? e?.body?.code) === 'PASSWORD_POLICY_VIOLATION'
+        ? passwordRefusalInWords(request, refusal, 'tooSimple')
+        : refusal;
     }
     resolved = { password: explicit, generated: false };
   }
   const { minPasswordLength, maxPasswordLength } = lengthPolicy;
   if (resolved.password.length < minPasswordLength) {
-    return badRequest(`Password must be at least ${minPasswordLength} characters`);
+    const refusal = badRequest(`Password must be at least ${minPasswordLength} characters`);
+    return passwordRefusalInWords(request, refusal, 'tooShort', minPasswordLength);
   }
   if (resolved.password.length > maxPasswordLength) {
-    return badRequest(`Password must be at most ${maxPasswordLength} characters`);
+    const refusal = badRequest(`Password must be at most ${maxPasswordLength} characters`);
+    return passwordRefusalInWords(request, refusal, 'tooLong', maxPasswordLength);
   }
   return resolved;
 }
@@ -750,7 +764,8 @@ export async function writeAdminAudit(
  * handed to `logger.error` once (to `logger.warn` on a sink without one), as
  * `[AuthPlugin] <fallback>` — the thrown
  * error's own text never reaches the caller. The status is read the same way
- * in every case.
+ * in every case. A duplicate the store refused is answered as the vendor's
+ * check answers it a moment later (`create-recorded-first.ts`).
  *
  * @param fallback  names the route's failure (`'create-user failed'`); it is
  *                  the log line, and a classified refusal's message when the
@@ -761,6 +776,11 @@ export function mapAuthApiError(
   fallback: string,
   logger?: { warn(msg: string): void; error?(message: string, error?: Error): void },
 ): EndpointResult {
+  const recordedFirst = duplicateVerdict(error);
+  if (recordedFirst) {
+    const { status, code, message } = recordedFirst;
+    return { status, body: { success: false, error: { code, message } } };
+  }
   const e = error as {
     statusCode?: number;
     status?: number | string;
@@ -856,7 +876,7 @@ export async function runAdminCreateUser(
   } catch (error) {
     return mapAuthApiError(error, 'create-user failed', deps.logger);
   }
-  const resolved = await resolvePassword(deps, body, 'password', lengthPolicy);
+  const resolved = await resolvePassword(deps, request, body, 'password', lengthPolicy);
   if ('status' in resolved) return resolved;
 
   // ADR-0093 D3 amendment — in multi-org mode the new user joins the
@@ -1378,7 +1398,7 @@ export async function runAdminSetUserPassword(
   } catch (error) {
     return mapAuthApiError(error, 'set-user-password failed', deps.logger);
   }
-  const resolved = await resolvePassword(deps, body, 'newPassword', authCtx.password.config);
+  const resolved = await resolvePassword(deps, request, body, 'newPassword', authCtx.password.config);
   if ('status' in resolved) return resolved;
 
   try {

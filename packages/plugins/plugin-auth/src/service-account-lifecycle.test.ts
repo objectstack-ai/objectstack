@@ -29,6 +29,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { isAuthzStoreUnavailableError } from '@objectstack/core';
+import { SysUser } from '@objectstack/platform-objects/identity';
 
 import {
   runCreateServiceAccountKey, runRegisterServiceAccount,
@@ -68,7 +69,8 @@ const OBJECTS = [
       accountable_user_id: text('accountable_user_id'),
       source: text('source'),
       banned: bool('banned'),
-      ban_reason: text('ban_reason'),
+      // The shipped declaration, so its bound is the one these cases read.
+      ban_reason: SysUser.fields.ban_reason,
       ban_cause: text('ban_cause'),
       ban_expires: text('ban_expires'),
     },
@@ -245,6 +247,27 @@ describe('[ADR-0151 D6] suspend: the ban state, written by the owner or an admin
     expect(await suspend(OWNER, { userId: id, reason: 'x'.repeat(501) })).toMatchObject({
       status: 400, body: { error: { code: 'VALIDATION_FAILED', fields: [{ field: 'reason', code: 'max_length' }] } },
     });
+    expect((await userRow(id)).banned, 'nothing is written').not.toBe(true);
+  });
+
+  it('a reason of 500 characters is stored whole', async () => {
+    const id = await account();
+    const reason = `${'x'.repeat(499)}Z`;
+    expect((await suspend(OWNER, { userId: id, reason })).status).toBe(200);
+    expect((await userRow(id)).ban_reason).toBe(reason);
+  });
+
+  it('sys_user.ban_reason declares exactly the longest reason the door admits', async () => {
+    const declared = SysUser.fields.ban_reason.maxLength!;
+    const id = await account();
+    expect(
+      (await suspend(OWNER, { userId: id, reason: 'x'.repeat(declared + 1) })).status,
+      'one character past the declared bound is refused',
+    ).toBe(400);
+    expect(
+      (await suspend(OWNER, { userId: id, reason: 'x'.repeat(declared) })).status,
+      'the declared bound itself is admitted',
+    ).toBe(200);
   });
 
   it('an unreadable membership is an outage, never a verdict', async () => {
@@ -699,5 +722,114 @@ describe('the resume door\'s refusals carry a userMessage in the request\'s lang
     const ok = await resumeIn(ADMIN, a, 'zh-CN');
     expect(ok).toMatchObject({ status: 200, body: { data: { suspended: false } } });
     expect(ok.body.error).toBeUndefined();
+  });
+});
+
+/**
+ * The set-owner door's refusals, by the resume door's rule above: each
+ * carries `userMessage` in the request's language, and `code`, `status`, the
+ * English `message` and the `fields` entries stay as they were.
+ */
+describe('the set-owner door\'s refusals carry a userMessage in the request\'s language', () => {
+  const doorIn = (door: typeof runSetServiceAccountOwner, by: ServiceAccountCaller, body: unknown, acceptLanguage?: string) =>
+    door(deps(), by, new Request('http://localhost/api/v1/auth/service-account/x', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(acceptLanguage ? { 'accept-language': acceptLanguage } : {}) },
+      body: JSON.stringify(body),
+    }));
+  const setOwnerIn = (by: ServiceAccountCaller, userId: string, ownerId: string, acceptLanguage?: string) =>
+    doorIn(runSetServiceAccountOwner, by, { userId, ownerId }, acceptLanguage);
+  const errorOf = (r: Awaited<ReturnType<typeof setOwnerIn>>) =>
+    r.body.error as { code: string; message: string; userMessage?: string; fields?: Array<{ field: string; code: string; message: string }> };
+  const LANGUAGES = ['en', 'zh-CN', 'zh-TW', 'es-ES', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja-JP', 'ko'];
+  const INVALID_OWNER = {
+    status: 400, body: { error: { code: 'VALIDATION_FAILED', fields: [{ field: 'ownerId', code: 'invalid_value' }] } },
+  };
+
+  type Scenario = [
+    name: string, expected: typeof DENIED | typeof CONFLICT | typeof INVALID_OWNER, by: ServiceAccountCaller, ownerId: string,
+    prepare: () => Promise<string>, englishMessage: RegExp,
+  ];
+  const SCENARIOS: Scenario[] = [
+    ['a new owner outside the organization', INVALID_OWNER, ADMIN, 'usr_other_admin', () => account(),
+      /^The accountable owner 'usr_other_admin' is not a member of the AI service account's organization\./],
+    ['a new owner who is disabled', INVALID_OWNER, ADMIN, 'usr_member', async () => {
+      const id = await account();
+      await engine.update('sys_user', { id: 'usr_member', banned: true, ban_reason: SCIM_DEACTIVATION_BAN_REASON, ban_expires: null }, SYSTEM);
+      return id;
+    }, /^The accountable owner 'usr_member' is disabled/],
+    ['a retired account', CONFLICT, PLATFORM, 'usr_member', async () => {
+      const id = await account();
+      await retire(ADMIN, id);
+      return id;
+    }, /^The AI service account '.+' was retired/],
+    ['a caller who is not an administrator', DENIED, MEMBER, 'usr_member', () => account(),
+      /^Only an administrator of the AI service account's organization, or a platform administrator, can change its owner\.$/],
+  ];
+
+  it.each(SCENARIOS)('%s: the code, status, English message and fields are kept, and each language answers its own userMessage', async (_name, expected, by, ownerId, prepare, englishMessage) => {
+    const id = await prepare();
+    const seen = new Map<string, string>();
+    for (const language of LANGUAGES) {
+      const r = await setOwnerIn(by, id, ownerId, language);
+      expect(r, language).toMatchObject(expected);
+      const error = errorOf(r);
+      expect(error.message, language).toMatch(englishMessage);
+      expect(error.fields?.map((f) => f.message), language).toEqual(expected === INVALID_OWNER ? [error.message] : undefined);
+      expect(typeof error.userMessage, language).toBe('string');
+      expect(error.userMessage, language).not.toContain(id);
+      expect(error.userMessage, language).not.toContain(ownerId);
+      expect(error.userMessage, language).not.toMatch(/\/api\/|service-account\/|set-owner|ownerId/);
+      seen.set(language, error.userMessage!);
+    }
+    expect(new Set(seen.values()).size, 'every language its own sentence').toBe(LANGUAGES.length);
+    expect(seen.get('zh-CN')).toMatch(/[\u4e00-\u9fff]/);
+    expect(seen.get('ja-JP')).toMatch(/[\u3040-\u30ff]/);
+    expect(seen.get('ko')).toMatch(/[\uac00-\ud7af]/);
+    expect(seen.get('ar')).toMatch(/[\u0600-\u06ff]/);
+    expect(seen.get('ru')).toMatch(/[\u0400-\u04ff]/);
+    // No header, a language the table does not hold, and a full browser list.
+    const english = seen.get('en');
+    expect(errorOf(await setOwnerIn(by, id, ownerId)).userMessage).toBe(english);
+    expect(errorOf(await setOwnerIn(by, id, ownerId, 'xx-YY')).userMessage).toBe(english);
+    expect(errorOf(await setOwnerIn(by, id, ownerId, 'fr-CA,fr;q=0.9,en;q=0.8')).userMessage).toBe(seen.get('fr'));
+    expect((await userRow(id)).accountable_user_id, 'nothing is written').toBe('usr_owner');
+  });
+
+  it('the four refusals answer four different sentences in one language: the line is keyed off the refusal', async () => {
+    const retiredId = await account('Retired');
+    const id = await account('Running');
+    await retire(ADMIN, retiredId);
+    await engine.update('sys_user', { id: 'usr_member', banned: true, ban_reason: SCIM_DEACTIVATION_BAN_REASON, ban_expires: null }, SYSTEM);
+
+    const answers = [
+      await setOwnerIn(ADMIN, id, 'usr_other_admin', 'zh-CN'),
+      await setOwnerIn(ADMIN, id, 'usr_member', 'zh-CN'),
+      await setOwnerIn(PLATFORM, retiredId, 'usr_admin', 'zh-CN'),
+      await setOwnerIn(OWNER, id, 'usr_admin', 'zh-CN'),
+    ];
+    expect(answers.map((r) => r.status)).toEqual([400, 400, 409, 403]);
+    expect(answers.map((r) => errorOf(r).message)).toEqual([
+      expect.stringMatching(/is not a member/),
+      expect.stringMatching(/is disabled/),
+      expect.stringMatching(/was retired/),
+      expect.stringMatching(/can change its owner/),
+    ]);
+    expect(new Set(answers.map((r) => errorOf(r).userMessage)).size).toBe(4);
+  });
+
+  it('CONTROL: an owner set, and the retire door\'s refusals that share the English lines, carry no userMessage', async () => {
+    const id = await account();
+    const ok = await setOwnerIn(ADMIN, id, 'usr_member', 'zh-CN');
+    expect(ok).toMatchObject({ status: 200, body: { data: { ownerId: 'usr_member' } } });
+    expect(ok.body.error).toBeUndefined();
+
+    const refused = await doorIn(runRetireServiceAccount, OWNER, { userId: id }, 'zh-CN');
+    expect(refused).toMatchObject(DENIED);
+    expect(errorOf(refused).userMessage).toBeUndefined();
+    await retire(ADMIN, id);
+    const again = await doorIn(runRetireServiceAccount, PLATFORM, { userId: id }, 'zh-CN');
+    expect(again).toMatchObject(CONFLICT);
+    expect(errorOf(again).userMessage).toBeUndefined();
   });
 });

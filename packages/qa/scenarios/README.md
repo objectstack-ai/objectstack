@@ -959,6 +959,11 @@ Publishes each app of a gallery checkout to the ObjectOS Cloud marketplace as a 
   gallery); `--homepage-url` is the app's gallery page; `--note` names the framework version and the run; `--license`
   is `Apache-2.0` unless given. The display name, the Chinese pair and the business functions come from the source's
   `objectstack.manifest.json`, which the export wrote.
+- **Every listing carries the Beta marker.** Gallery templates are listed publicly, but they are not mature yet, and
+  the marker tells a customer so. After the build, `"maturity": "beta"` is set in the work copy's
+  `objectstack.manifest.json`, the only place `os package publish` reads it from, whatever the source declares. A file
+  that is missing or is not a JSON object fails the app before anything runs with the key: the publish command would
+  ignore it and list the app without the marker.
 - **A scheduled flow does not run on a Free-plan trial.** When the build declares one (`schedule` or `time_relative`,
   counted as the control plane counts them), the description and the README say so. A dry run does not build, so it
   cannot tell, and says that instead.
@@ -974,8 +979,8 @@ the control plane's answer decides: its version door refuses a version the packa
 when V and ID are this app's. The door's lookup reads no review status, so the skip says the version is held in
 review, approved but unlisted, or rejected; a rejected version is skipped on every run until the framework version
 moves. That refusal comes after the publish's step-1 package upsert: for a version not yet approved, the package's
-listing (README, description, icon, licence, homepage, visibility) is rewritten from this run's values even though
-the version is skipped. Any other refusal is a failure, printed with the command's last lines.
+listing (README, description, icon, licence, homepage, visibility, maturity) is rewritten from this run's values even
+though the version is skipped. Any other refusal is a failure, printed with the command's last lines.
 
 **Credentials.** The API key is read from `OS_CLOUD_API_KEY` only, never from a file in the gallery and never from
 `~/.objectstack/cloud.json`; a missing key refuses the run before any network call or child process, and a key flag
@@ -1123,7 +1128,7 @@ wrapper, with no change to the runner.
 ## Running the published skills' eval cases — `skill-evals`
 
 Every skill bundle in `skills/` carries eval cases (`skills/BUNDLE/evals/*.json`: a `prompt`, an `expected_output` and
-`assertions.must_contain` / `must_contain_any` / `must_not_contain`). `skill-evals` sends each case to the local Claude Code login twice,
+`assertions.must_contain` / `must_contain_any` / `must_not_contain` / `must_not_contain_in_code`). `skill-evals` sends each case to the local Claude Code login twice,
 once with the bundle installed and once without, and grades each answer by the case's own tokens. A trigger case
 asks instead whether the skill was loaded, and runs with the bundle installed beside its competitors only. It runs from this checkout only. It is not part of the published `bin` or `exports`, not a CI job and not a merge gate. The cases are
 the skill authors' and the runner never edits them.
@@ -1161,12 +1166,21 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   `--no-session-persistence`. A read outside the directory needs a permission no turn is given, and `-p` denies it.
   The skills built into Claude Code are present in both arms.
 - **Grading**: the answer is the result line's text, the reply a user reads. It passes when every `must_contain` token
-  is in it, every `must_contain_any` group has at least one of its tokens in it, and no `must_not_contain` token is.
-  Tokens match as literal, case-sensitive substrings in all three forms, nothing is normalised, and no model judges
+  is in it, every `must_contain_any` group has at least one of its tokens in it, no `must_not_contain` token is, and no
+  `must_not_contain_in_code` token is in its fenced code. Tokens match as literal, case-sensitive substrings in all four forms, nothing is normalised, and no model judges
   an answer. `must_contain_any` is a list of groups, each a list of tokens, for a case whose correct answers do not
   share one literal: `[["ai:approve", "signed-in session"], ["refused", "403"]]` reads "(the first or the second) and
   (the third or the fourth)". The reader refuses a group that is empty or holds an empty token, and a case with no
-  token in any of the three forms. A failing record names each unmet group whole in `unmetAny` (the key is absent when
+  token in any of the four forms. `must_not_contain_in_code` is a list of tokens for a spelling a wrong answer writes in
+  its code and a right one names in its prose to say it is refused: `["orderBy:"]` fails an answer whose fenced code
+  holds `orderBy:` and passes one that only quotes it. Code is the lines inside a fenced block: it opens at a line that
+  starts (after any indent, `>` or list marker) with three or more backticks or tildes, with or without a language, and
+  closes at the next line holding only the same character at least as many times; one left open runs to the end of the
+  answer. The fence lines are not code, each block is matched on its own, and an inline code span is not code, because
+  that is where a right answer names what to avoid. An answer that shows the refused spelling in a fenced "before"
+  block fails, so choose a token no right fix would print. The reader refuses an empty token here, and refuses any
+  `assertions` key that is none of the four. A failing record lists the tokens found in `forbiddenInCode` (absent when
+  there is none), and the summary's carried-forbidden column prints each as ``(in code: `a`)``. A failing record names each unmet group whole in `unmetAny` (the key is absent when
   every group is met), and the summary's missed column prints it as ``(none of: `a` / `b`)``, each token in its own
   code span like the all-of tokens beside it (`summary.github.md` spells angle brackets in them out as `(lt)` / `(gt)`). A turn whose init line shows the wrong arm is `invalid`: the with-skill arm does not list the bundle, or
   the no-skill arm lists one or launches one. A bundle whose `SKILL.md` sets `user-invocable: false` (`objectui`) is
@@ -1225,12 +1239,12 @@ pnpm --filter @objectstack/scenarios skill-evals --self-test    # the runner's o
   `evals/files/`, so the arms still differ only in the bundle. A case whose prompt states its context needs none.
   `--regrade DIR` applies the current rules to a recorded round's answers and arm facts. A changed record keeps the
   verdict its turn was first given as `regradedFrom`. Each record carries `caseHash`, a hash of its case's prompt and
-  token lists as the turn ran them, its `must_contain_any` groups included when it has any: a case with none hashes
-  as it did before the form existed, and a case moved to it has a new hash. A case changed or removed since the round is set apart: it is not regraded, its
+  token lists as the turn ran them, its `must_contain_any` groups and `must_not_contain_in_code` tokens included when it has any:
+  a case with none hashes as it did before those forms existed, and a case moved to one has a new hash. A case changed or removed since the round is set apart: it is not regraded, its
   records are left as they are, and the summary names it outside every pass rate. A record with no hash predates the
   hash; it is regraded against the case as it is now, and the summary counts it as unhashed.
 - **Records**: by default the round goes to `docs/qa/platform-checklist/runs/skill-evals/ROUND/` (git-ignored), or to
-  `--out`. It holds one `runs/*.json` per turn (verdict, missing and forbidden tokens, unmet any-of groups, the answer, the skills listed
+  `--out`. It holds one `runs/*.json` per turn (verdict, missing and forbidden tokens, unmet any-of groups, tokens refused in code, the answer, the skills listed
   and launched, the skill files read, the served model, the CLI's notional cost and the rate-limit reading), `round.json` (environment,
   scope and the full per-case scores on both arms) and `summary.md`. The summary has one row per bundle (each arm's
   pass rate, the with-skill failing cases, and the cases where the no-skill arm scored at least as high) and then

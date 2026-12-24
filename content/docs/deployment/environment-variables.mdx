@@ -72,6 +72,7 @@ Read by `@objectstack/service-print` when `PrintServicePlugin` is composed; see 
 |:---|:---|:---|:---|
 | `OS_PRINT_CHROMIUM_PATH` | path | — | **Local placement**: a Chromium executable on this host, launched per print (plugin option `chromiumPath`). |
 | `OS_PRINT_BROWSER_ENDPOINT` | url | — | **Remote placement**: a browser's DevTools WebSocket endpoint, connected per print (option `browserEndpoint`). The minted session cookie travels in its frames, so use `wss://` off this host and `ws://` only on loopback. Never logged beyond its scheme and host. Setting it together with `OS_PRINT_CHROMIUM_PATH` is refused. |
+| `OS_PRINT_BROWSER_TOKEN` | string | — | **Remote placement only**: the token that browser authenticates the connection by (option `browserToken`). Give the token itself, without a `Bearer ` prefix: it is sent as `Authorization: Bearer <token>` on every connection, the startup probe and each print. Never logged. Setting it without `OS_PRINT_BROWSER_ENDPOINT`, or together with `OS_PRINT_CHROMIUM_PATH`, is refused. |
 | `OS_PRINT_CONSOLE_URL` | url | — | The console URL that browser loads, `/_console` included (option `consoleUrl`). A URL carrying credentials (`user:password@`) is refused: the browser signs in with the requesting user's own session. |
 
 ## File preview
@@ -285,11 +286,11 @@ Cursor, a local model, …). See the [AI Capabilities guide](/docs/ai).
 | `OS_AI_OPENAI_API_KEY` | string | — | Settings override for the OpenAI-compatible API key. Stored only in env; the Settings UI cannot overwrite it while present. |
 | `OS_AI_OPENAI_MODEL` | string | `gpt-4o` | Settings override for the OpenAI-compatible chat model id. |
 | `OS_AI_ANTHROPIC_API_KEY` | string | — | Settings override for the Anthropic API key. Use with `OS_AI_PROVIDER=anthropic`. |
-| `OS_AI_ANTHROPIC_MODEL` | string | `claude-sonnet-4-20250514` | Settings override for the Anthropic model id. |
+| `OS_AI_ANTHROPIC_MODEL` | string | `claude-sonnet-4-6` | Settings override for the Anthropic model id. |
 | `OS_AI_GOOGLE_API_KEY` | string | — | Settings override for the Google Generative AI API key. Use with `OS_AI_PROVIDER=google`. |
-| `OS_AI_GOOGLE_MODEL` | string | `gemini-2.0-flash` | Settings override for the Google model id. |
+| `OS_AI_GOOGLE_MODEL` | string | `gemini-3.6-flash` | Settings override for the Google model id. |
 | `OS_AI_<PROVIDER>_API_KEY` | string | — | Settings override for preset OpenAI-compatible providers, for example `OS_AI_DEEPSEEK_API_KEY`, `OS_AI_DASHSCOPE_API_KEY`, `OS_AI_SILICONFLOW_API_KEY`, or `OS_AI_OPENROUTER_API_KEY`. |
-| `OS_AI_<PROVIDER>_MODEL` | string | provider default | Settings override for preset provider model ids, for example `OS_AI_DEEPSEEK_MODEL=deepseek-chat`. |
+| `OS_AI_<PROVIDER>_MODEL` | string | provider default | Settings override for preset provider model ids, for example `OS_AI_DEEPSEEK_MODEL=deepseek-flash`. |
 
 The boot-time LLM adapter priority is:
 

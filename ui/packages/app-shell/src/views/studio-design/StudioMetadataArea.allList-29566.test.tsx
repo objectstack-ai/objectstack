@@ -18,6 +18,9 @@
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic `@objectstack/lint` import; its first
 // load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -43,14 +46,7 @@ const ROWS: Record<string, Array<Record<string, unknown>>> = {
 };
 
 const CLIENT = {
-  list: async (type: string) =>
-    type === 'package'
-      ? [
-          { manifest: { id: OTHER, scope: 'project', name: 'HR' } },
-          { manifest: { id: PROJECT, scope: 'project', name: 'CRM' } },
-          { manifest: { id: PLATFORM, scope: 'system', name: 'Security' } },
-        ]
-      : (ROWS[type] ?? []),
+  list: async (type: string) => ROWS[type] ?? [],
 };
 
 const entry = (type: string, domain: string) => ({
@@ -74,18 +70,20 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCanAuthorMetadata: () => true,
 }));
-/** `GET /api/v1/packages` as the area's writable probe reads it. */
-vi.mock('./packages-io.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: vi.fn(
+/**
+ * The package summary: the map the area's writable probe reads, and the entries
+ * the create ask (objectstack#38149) and Setup's list (objectstack#43259) read;
+ * that reader leaves the platform package out.
+ */
+vi.mock('./packageSummaryRead.js', () => ({
+  fetchListedPackageSummaries: vi.fn(
     async () =>
       new Map([
         [PROJECT, { id: PROJECT, name: 'CRM', writable: true, manifest: {} }],
         [OTHER, { id: OTHER, name: 'HR', writable: true, manifest: {} }],
       ]),
   ),
-  /** The same list as the create ask reads it (objectstack#38149). */
-  fetchPackages: async () => [
+  fetchPackageSummaries: async () => [
     { id: OTHER, name: 'HR', writable: true, namespace: 'hr' },
     { id: PROJECT, name: 'CRM', writable: true, namespace: 'crm' },
   ],
@@ -146,7 +144,7 @@ describe('the cross-package list stays open (objectstack#29566)', () => {
       expect(rowHref(container, 'crm_account')).toBe(`/studio/~all/metadata/object/crm_account?package=${PROJECT}`);
       expect(rowHref(container, 'hr_employee')).toBe(`/studio/~all/metadata/object/hr_employee?package=${OTHER}`);
       expect(rowHref(container, 'env_note')).toBe('/studio/~all/metadata/object/env_note');
-      // Every load has settled (the package list, the rows); nothing rewrote the URL.
+      // Every load has settled (the rows, the marks' refused read); nothing rewrote the URL.
       await new Promise((r) => setTimeout(r, 50));
       expect(where()).toBe(`/studio/~all/metadata/object${query}`);
     });

@@ -29,7 +29,9 @@
  *    A new datasource starts on the `external` schema mode, and the select
  *    says what the chosen mode does to the database; a text or number box
  *    shows its default as a placeholder, sent when left empty
- *    (objectstack#30327, #30331).
+ *    (objectstack#30327, #30331). A new datasource also asks for its owning
+ *    package, pre-selected from the address's `?package=`, and the create
+ *    names it (objectstack#43582, `DatasourcePackageField`).
  *  - **Test** a connection (saved → `POST …/:name/test`; draft in the editor →
  *    `POST …/test`).
  *  - **Sync objects**: introspect remote tables (`GET …/remote-tables`), pick
@@ -99,6 +101,14 @@ import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js'
 import { humanizeKey } from '../inspectors/json-schema-to-fields.js';
 import { ColumnPage as ConsoleColumnPage } from '../../../layout/ColumnPage.js';
 import { DatasourceLandingPick, datasourceLandingRefusal, type DatasourceLanding } from './DatasourceLandingPick.js';
+import {
+  DatasourcePackageField,
+  addressedPackage,
+  initialDatasourcePackage,
+  readDatasourcePackages,
+  type DatasourcePackages,
+} from './DatasourcePackageField.js';
+import { CreatePackageDialog } from '../PackagesPage.js';
 // objectui#7265 — this page used to re-describe the introspection row as a
 // module-local `interface RemoteTable { name; schema?; columnCount? }`. It is
 // the SAME wire shape `GET /datasources/:name/remote-tables` returns, and the
@@ -328,6 +338,8 @@ interface EditorForm {
   storedSchemaMode: string | null;
   config: Record<string, unknown>;
   secret: string;
+  /** The package a new datasource is saved in, `''` until one is chosen (objectstack#43582); unused on an edit. */
+  packageId: string;
 }
 
 /**
@@ -601,6 +613,10 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
   const [testingDraft, setTestingDraft] = React.useState(false);
   /** A create refused for want of a package (objectstack#39398), shown as a pick of the writable packages. */
   const [landing, setLanding] = React.useState<DatasourceLanding | null>(null);
+  /** The packages the New datasource form offers (objectstack#43582); `null` while no create is open. */
+  const [packages, setPackages] = React.useState<DatasourcePackages | null>(null);
+  /** The New package dialog stands in for the editor while open; the form keeps what was typed. */
+  const [creatingPackage, setCreatingPackage] = React.useState(false);
 
   const ensureDrivers = React.useCallback(async (): Promise<DriverEntry[]> => {
     if (drivers.length) return drivers;
@@ -624,7 +640,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
   );
 
   const openCreate = async () => {
-    const list = await ensureDrivers();
+    const [list, offered] = await Promise.all([ensureDrivers(), readDatasourcePackages()]);
     const first = list.find((d) => d.id !== 'memory') ?? list[0];
     setEditing(null);
     setHasSecret(false);
@@ -638,8 +654,23 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       storedSchemaMode: null,
       config: defaultConfig(first),
       secret: '',
+      packageId: initialDatasourcePackage(offered, addressedPackage()),
     });
+    setPackages(offered);
+    setCreatingPackage(false);
     setEditorOpen(true);
+  };
+
+  /** A package created from the form becomes its owning package, read back from the list. */
+  const onPackageCreated = async (id: string) => {
+    const read = await readDatasourcePackages();
+    // The list may still be unreadable: the package just created is then the one on offer.
+    const offered: DatasourcePackages = 'error' in read
+      ? { options: [{ id, name: id, writable: true, namespace: null }] }
+      : read;
+    setPackages(offered);
+    setForm((f) => (f ? { ...f, packageId: initialDatasourcePackage(offered, id) } : f));
+    setLanding(null);
   };
 
   const openEdit = async (row: DatasourceRow) => {
@@ -660,7 +691,10 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
         storedSchemaMode: ds.schemaMode ?? 'managed',
         config: { ...(ds.config ?? {}) },
         secret: '',
+        packageId: '',
       });
+      setPackages(null);
+      setCreatingPackage(false);
       setEditorOpen(true);
     } catch (err) {
       refusalToast(tFormat('engine.datasource.openFailed', locale, { name: row.name, error: (err as Error).message }), err);
@@ -742,8 +776,12 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     }
   };
 
-  /** Save the editor; a create is saved in `intoPackage` when the administrator picked one (objectstack#39398). */
-  const saveEditor = async (intoPackage?: string) => {
+  /**
+   * Save the editor. A create is saved in the form's owning package
+   * (objectstack#43582), or in `intoPackage`, the one picked from a refusal
+   * that named the packages (objectstack#39398).
+   */
+  const saveEditor = async (intoPackage: string | undefined = form?.packageId || undefined) => {
     if (!form) return;
     setSavingEditor(true);
     setLanding(null);
@@ -770,7 +808,9 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
   };
 
   const nameValid = editing ? true : /^[a-z_][a-z0-9_]*$/.test(form?.name ?? '');
-  const canSave = !!form && !!form.driver && nameValid && !savingEditor;
+  // A create waits for its package, except where the list could not be read: the server then names them.
+  const packageChosen = !!editing || !packages || 'error' in packages || !!form?.packageId;
+  const canSave = !!form && !!form.driver && nameValid && packageChosen && !savingEditor;
 
   // ── Sync dialog ──────────────────────────────────────────────────────────
   const [syncName, setSyncName] = React.useState<string | null>(null);
@@ -996,7 +1036,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       )}
 
       {/* Create / edit connection */}
-      <Dialog open={editorOpen} onOpenChange={(o) => { if (!o) setEditorOpen(false); }}>
+      <Dialog open={editorOpen && !creatingPackage} onOpenChange={(o) => { if (!o && !creatingPackage) setEditorOpen(false); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>
@@ -1027,6 +1067,16 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
                 <Label className="text-xs">{t('engine.datasource.label', locale)}</Label>
                 <Input value={form.label} placeholder={t('engine.datasource.labelPlaceholder', locale)} onChange={(e) => setForm((f) => (f ? { ...f, label: e.target.value } : f))} />
               </div>
+
+              {!editing && packages && (
+                <DatasourcePackageField
+                  packages={packages}
+                  value={form.packageId}
+                  locale={locale}
+                  onChange={(id) => setForm((f) => (f ? { ...f, packageId: id } : f))}
+                  onCreateNew={() => setCreatingPackage(true)}
+                />
+              )}
 
               <div className="space-y-1">
                 <Label className="text-xs">{t('engine.datasource.driver', locale)} *</Label>
@@ -1088,6 +1138,11 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <CreatePackageDialog
+        open={editorOpen && creatingPackage}
+        onOpenChange={(open) => { if (!open) setCreatingPackage(false); }}
+        onCreated={(id) => void onPackageCreated(id)}
+      />
 
       {/* Sync objects */}
       <Dialog open={!!syncName} onOpenChange={(o) => { if (!o) closeSync(); }}>

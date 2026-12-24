@@ -26,6 +26,7 @@ import {
   // one mapping plugin-security's write gates read too.
   rlsOperationForVerb,
   credentialUseClientFor,
+  runAfterBoot,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
@@ -103,6 +104,7 @@ import {
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
+import { mergeRepeatedManualGrants } from './repeated-manual-grants.js';
 import { bindPrimaryBuHooks, backfillPrimaryBu } from './primary-bu-projection.js';
 import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
@@ -935,7 +937,8 @@ export class SharingServicePlugin implements Plugin {
       try {
         if (this.queues && typeof engine.registerHook === 'function') {
           bindQueueGuards(engine as any, this.queues);
-          await reportShadowedAuthoredQueues(engine as any, this.queues, ctx.logger as any);
+          const queues = this.queues;
+          runAfterBoot(ctx, 'sharing: shadowed queue report', () => reportShadowedAuthoredQueues(engine as any, queues, ctx.logger as any));
         }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: queue guards not bound', { error: err?.message });
@@ -949,7 +952,7 @@ export class SharingServicePlugin implements Plugin {
       try {
         if (typeof engine.registerHook === 'function') {
           bindAssignmentRuleGuards(engine as any);
-          await reportShadowedAuthoredAssignmentRules(engine as any, ctx.logger as any);
+          runAfterBoot(ctx, 'sharing: shadowed assignment rule report', () => reportShadowedAuthoredAssignmentRules(engine as any, ctx.logger as any));
         }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: assignment-rule guard not bound', { error: err?.message });
@@ -1468,6 +1471,15 @@ export class SharingServicePlugin implements Plugin {
         ctx.logger.warn('SharingServicePlugin: access-level backfill (kernel:bootstrapped) failed', { error: err?.message });
       }
 
+      // A person's grant stored as more than one row becomes one. After the
+      // level normalisation above, so its levels compare. See
+      // `repeated-manual-grants.ts`.
+      try {
+        if (this.engine) await mergeRepeatedManualGrants(this.engine, ctx.logger as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: merging repeated manual grants (kernel:bootstrapped) failed', { error: err?.message });
+      }
+
       // [#5103] Reclaim share rows whose RECORD no longer exists — the
       // convergence path for orphans the cascade could not have caught: rows
       // that predate it, a hook that failed, a process that died between the
@@ -1600,15 +1612,15 @@ export class SharingServicePlugin implements Plugin {
 
     // [ADR-0155 ② ruled R2, ADR-0111 D10] The visible trail of the storage
     // rows' tightening: the objects whose share grants stopped counting at the
-    // switch and that hold share rows, named once per boot at `warn`. After
-    // the passes above, in a handler of its own, so it runs whether or not the
-    // rule service started and never fails the boot.
-    ctx.hook('kernel:bootstrapped', async () => {
+    // switch and that hold share rows, named once per boot at `warn`. A
+    // report, so it runs after the boot, whether or not the rule service
+    // started, and never fails the boot.
+    runAfterBoot(ctx, 'sharing: inert share grant report', async () => {
       if (!this.service) return;
       try {
         await reportInertShareGrantHolders(this.service, registeredObjectNames(this.engine), ctx.logger as any);
       } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: the report of share grants that no longer count (kernel:bootstrapped) failed', { error: err?.message });
+        ctx.logger.warn('SharingServicePlugin: the report of share grants that no longer count failed', { error: err?.message });
       }
     });
   }

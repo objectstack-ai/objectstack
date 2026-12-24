@@ -91,7 +91,7 @@ import type {
 } from './sql-driver.js';
 import { postgresTableNameCollisionError, singleColumnUniqueColumns } from './sql-driver.js';
 import { mariadbJsonColumns } from './mariadb-json-column.js';
-import { postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
+import { dottedOwnName, postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
 import { introspectOracleSchema } from './sql-driver-oracle-introspection.js';
 import {
   applyIndexKeyParts,
@@ -112,6 +112,7 @@ import {
   splitMssqlQualifiedName,
   type MssqlTableName,
 } from './sql-driver-mssql-introspection.js';
+import { orderedColumnFacts } from './ordered-column-facts.js';
 
 /**
  * The SQL Server table a reader was handed (#31327): an explicit `schema`
@@ -184,14 +185,19 @@ export async function introspectColumnOrder(this: Pick<IntrospectionHost, 'isMss
 }
 
 /** The body of `SqlDriver#introspectColumns`; the method's docblock there is its contract. */
-export async function introspectColumns(this: Pick<IntrospectionHost, 'introspectColumnOrder' | 'isMssql' | 'isSqlite' | 'knex'>, tableName: string, schema?: string): Promise<IntrospectedColumn[]> {
+export async function introspectColumns(this: Pick<IntrospectionHost, 'introspectColumnOrder' | 'isMssql' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex'>, tableName: string, schema?: string): Promise<IntrospectedColumn[]> {
   // SQL Server (#31327): knex's `columnInfo()` on this client hard-codes `dbo`
   // for an unnamed schema and reports a `(max)` column's length as `-1`; the
   // mssql arm reads the same view with the session's default schema instead.
   if (this.isMssql) return mssqlColumns(this.knex, mssqlTableName(tableName, schema));
+  // [#43505] PostgreSQL and MySQL answer the facts and the declared order in
+  // one query; SQLite reads its two PRAGMAs, which cost next to nothing.
+  const facts = this.isPostgres || this.isMysql
+    ? await orderedColumnFacts(this.knex, this.isPostgres ? 'postgres' : 'mysql', tableName, schema)
+    : undefined;
   let catalog = this.knex(tableName);
   if (schema !== undefined) catalog = catalog.withSchema(schema);
-  const columnInfo = (await catalog.columnInfo()) as Record<string, any>;
+  const columnInfo = (facts ? Object.fromEntries(facts) : await catalog.columnInfo()) as Record<string, any>;
   const columns: IntrospectedColumn[] = [];
 
   // #11163: emit in DECLARED order, not the `columnInfo()` object's
@@ -204,7 +210,7 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
   // in `columnInfo()` order rather than dropped, so the merge can reorder
   // but never lose a column.
   const has = (name: string) => Object.prototype.hasOwnProperty.call(columnInfo, name);
-  const orderedNames = (await this.introspectColumnOrder(tableName, schema)).filter(has);
+  const orderedNames = (facts ? [...facts.keys()] : await this.introspectColumnOrder(tableName, schema)).filter(has);
   const seen = new Set(orderedNames);
   for (const name of Object.keys(columnInfo)) {
     if (!seen.has(name)) orderedNames.push(name);
@@ -784,6 +790,12 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
   // PostgreSQL only (#24707): the schema each listed table lives in, so its
   // columns are read THERE. Every other dialect leaves it empty.
   const schemaByTable = new Map<string, string>();
+  // SQL Server only (#42915): each listed table's own name, because the list
+  // there holds `schema.table`. Every other dialect lists the own name itself.
+  const ownNameByTable = new Map<string, string>();
+  // MySQL only (#43039): the one database its list reads. Not `schemaByTable`,
+  // which also decides where the columns are read.
+  let mysqlSchema: string | undefined;
 
   if (this.isPostgres) {
     // Every schema the session can actually reach unqualified, rather than
@@ -832,15 +844,20 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
     // bare-name key the other arms use would collide; the qualified key is the
     // shape `ExternalDatasourceService` already splits into `remoteSchema` /
     // `remoteName`. Every per-table read below splits it back the same way.
-    tableNames = (await listMssqlTables(this.knex)).map((t) => `${t.schema}.${t.table}`);
+    for (const t of await listMssqlTables(this.knex)) {
+      const listed = `${t.schema}.${t.table}`;
+      tableNames.push(listed);
+      ownNameByTable.set(listed, t.table);
+    }
   } else if (this.isMysql) {
     const result = await this.knex.raw(`
-        SELECT TABLE_NAME AS table_name
+        SELECT TABLE_NAME AS table_name, TABLE_SCHEMA AS table_schema
         FROM information_schema.tables
         WHERE table_schema = DATABASE()
         AND table_type = 'BASE TABLE'
       `);
     tableNames = result[0].map((row: any) => row.table_name);
+    mysqlSchema = result[0][0]?.table_schema;
   } else if (this.isSqlite) {
     const result = await this.knex.raw(`
         SELECT name as table_name
@@ -882,7 +899,11 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
       if (uniqueConstraints.includes(col.name)) col.isUnique = true;
     }
 
-    tables[tableName] = { name: tableName, columns, foreignKeys, primaryKeys };
+    const ownName = ownNameByTable.get(tableName) ?? tableName;
+    const ownSchema = schemaByTable.get(tableName) ?? mysqlSchema;
+    tables[tableName] = {
+      name: tableName, columns, foreignKeys, primaryKeys, ...dottedOwnName(ownName), ...(ownSchema ? { ownSchema } : {}),
+    };
   }
 
   // `dialectName` — not the raw Knex client, and not the spec's

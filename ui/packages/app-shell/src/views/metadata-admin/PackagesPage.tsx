@@ -85,7 +85,7 @@ import {
   type PackageDeleteMode,
 } from './packageActions.js';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
-import { useObjectLabel } from '@object-ui/i18n';
+import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import { errorCodeIs } from '@object-ui/types';
 import { RefusalMessage } from '../../components/RefusalMessage.js';
@@ -96,6 +96,7 @@ import {
   getMarketplacePackage,
   readMarketplaceInstalls,
   type LocalInstallEntry,
+  type OpenAddress,
 } from '../../console/marketplace/marketplaceApi.js';
 import { updateTarget } from '../../console/marketplace/installState.js';
 import { UpdateAvailableBadge } from '../../console/marketplace/UpdateAvailableBadge.js';
@@ -104,6 +105,7 @@ import { MarketplaceNotLoaded, MarketplaceRowActions } from '../../console/marke
 import { useDependencyMissingText } from '../../console/marketplace/dependencyMissing.js';
 import { useProtocolCheckSkippedText } from '../../console/marketplace/protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from '../../console/marketplace/ProtocolCheckSkippedNote.js';
+import { OpenAddressesNote } from '../../console/marketplace/OpenAddressesNote.js';
 import type { InstalledPackageAtEitherStage } from '@objectstack/spec/api-assembled';
 import { studioPackageOverviewPath } from '../studio-design/studioOverviewAddress.js';
 import { LooseItemsBanner } from './LooseItemsBanner.js';
@@ -479,6 +481,25 @@ async function readUpdateTargets(candidates: readonly UpdateCandidate[], appBase
     }
   });
   return { state: 'read', targets, unavailable };
+}
+
+/**
+ * The addresses an imported package opens to callers who are not signed in, or
+ * `null` when the runtime could not read them (objectstack#43415). The note's words are the lazy `marketplace` namespace's,
+ * so it draws once that is ready. One that cannot be fetched says so and offers
+ * to try again: the note is never dropped in silence.
+ */
+function ImportedOpenAddresses({ openAddresses }: { openAddresses: OpenAddress[] | null }) {
+  const { t: translate } = useObjectTranslation();
+  const namespace = useMarketplaceNamespace();
+  if (namespace.status === 'ready') return <OpenAddressesNote source={{ openAddresses }} />;
+  if (namespace.status === 'loading') return <Skeleton className="mt-2 h-10 w-full" />;
+  return (
+    <div className="mt-2 flex items-center gap-2 text-foreground">
+      {translate('console.errors.somethingWentWrong')}
+      <Button variant="outline" size="sm" onClick={namespace.retry}>{translate('console.errors.tryAgain')}</Button>
+    </div>
+  );
 }
 
 /**
@@ -958,6 +979,8 @@ export function PackagesPage() {
 
   const [packages, setPackages] = React.useState<InstalledPackageRow[]>([]);
   const [loading, setLoading] = React.useState(true);
+  // Turns true once, when the first list read ends either way, and stays true over a reload.
+  const [listSettled, setListSettled] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -967,9 +990,11 @@ export function PackagesPage() {
   const [importing, setImporting] = React.useState(false);
   // `protocolNote`: the import answer's `protocolCheckSkipped`, drawn
   // (objectstack#30326) — imported, its platform protocol range unchecked.
-  const [importMsg, setImportMsg] = React.useState<{ kind: 'ok' | 'err'; text: string; protocolNote?: string } | null>(
-    null,
-  );
+  // `openAddresses`: the addresses the answer says the package opens to callers
+  // who are not signed in, `null` when it could not read them (objectstack#43415).
+  const [importMsg, setImportMsg] = React.useState<{
+    kind: 'ok' | 'err'; text: string; protocolNote?: string; openAddresses?: OpenAddress[] | null;
+  } | null>(null);
   // objectui#12675 — every row with its Source; objectui#12790 — that Source is
   // the row's served `source`, and the marketplace slice's list only supplies
   // the row actions and the installs the runtime did not load.
@@ -1062,6 +1087,7 @@ export function PackagesPage() {
       );
     } finally {
       setLoading(false);
+      setListSettled(true);
     }
   }, [locale, marketplaceOn]);
 
@@ -1252,6 +1278,7 @@ export function PackagesPage() {
         kind: 'ok',
         text: tFormat('engine.packages.import.success', locale, { id: res?.manifestId ?? manifest.id }),
         ...(protocolNote ? { protocolNote } : {}),
+        openAddresses: res?.openAddresses,
       });
       await load();
     } catch (err: any) {
@@ -1350,7 +1377,7 @@ export function PackagesPage() {
 
       {/* objectstack#38150 — the items of this environment that belong to no
           package, counted per type, each a link to its "Loose" list. */}
-      <LooseItemsBanner locale={locale} />
+      <LooseItemsBanner locale={locale} ready={listSettled} />
 
       {importMsg && (
         <div
@@ -1362,6 +1389,7 @@ export function PackagesPage() {
         >
           {importMsg.text}
           {importMsg.protocolNote ? <ProtocolCheckSkippedNote text={importMsg.protocolNote} /> : null}
+          {importMsg.openAddresses !== undefined ? <ImportedOpenAddresses openAddresses={importMsg.openAddresses} /> : null}
         </div>
       )}
 

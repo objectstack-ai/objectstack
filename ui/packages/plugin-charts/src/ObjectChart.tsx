@@ -5,7 +5,7 @@ import { ChartRenderer } from './ChartRenderer';
 import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
-import { ComponentRegistry, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, loadDimensionFieldMeta, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -243,11 +243,19 @@ export function aggregateRecords(
 }
 
 /**
+ * How many referenced records one label read asks for. The ids travel in the
+ * request's address, and the server refuses an address and headers over 16 KB
+ * (HTTP 431): measured on app-crm, 600 ids of 16 characters pass and 700 do not.
+ * 200 leaves room for longer ids.
+ */
+const LABEL_READ_CHUNK = 200;
+
+/**
  * Resolve groupBy field values to human-readable labels using field metadata.
  *
  * - **select/picklist** fields: maps value→label via `field.options`.
- * - **lookup/master_detail** fields: batch-fetches referenced records
- *   via `dataSource.find()` and maps id→name.
+ * - **reference** fields (lookup, master_detail, tree, user): batch-fetches referenced records
+ *   via `dataSource.find()` and maps id→title (`referencedRecordTitle`).
  * - **fallback**: applies `humanizeLabel()` to convert snake_case/kebab-case
  *   values into Title Case.
  *
@@ -327,9 +335,8 @@ export async function resolveGroupByLabels(
     });
   }
 
-  // --- lookup / master_detail fields ---
-  if (fieldType === 'lookup' || fieldType === 'master_detail') {
-    // --- lookup / master_detail fields ---
+  // --- reference fields: lookup / master_detail / tree / user ---
+  if (isExpandableFieldType(fieldDef)) {
     // objectui#6837 half 2 — maintainer 2026-08-31: protocol normalization
     // belongs on the SERVER, the front end just executes the protocol.
     // `reference` is the only target spelling `@objectstack/spec`'s
@@ -366,14 +373,6 @@ export async function resolveGroupByLabels(
     const idField: string = fieldDef.id_field || 'id';
 
     try {
-      const results = await dataSource.find(referenceTo, {
-        $filter: { [idField]: { $in: ids } },
-        $top: ids.length,
-      });
-      const records = extractRecords(results);
-
-      // Build id→label map using display field from metadata with sensible fallbacks.
-      //
       // ⭐ objectui#7435 — the DECLARED spelling is ranked FIRST. Until that
       // change the chain had no `FieldSchema` leg at all, so `displayField` —
       // the only display spelling a spec-compliant author can emit, and the one
@@ -403,15 +402,36 @@ export async function resolveGroupByLabels(
       // retiring it here is a decision with its own evidence, not this one.
       // It is graded `no-producer` by this repo's own register
       // (`plugin-grid/src/relationalMetaKeys.ts`).
-      const displayField: string =
-        fieldDef.displayField
-        || fieldDef.reference_field
-        || 'name';
+      const displayField: string | undefined = fieldDef.displayField || fieldDef.reference_field;
+
+      // The rest of the ladder is the one every surface names a referenced
+      // record by (`referencedRecordTitle`): the target's declared `nameField`,
+      // which may be a formula, then the title derived from its fields. It needs
+      // the target's definition; without one it reads the record alone.
+      const targetDef = typeof dataSource.getObjectSchema === 'function'
+        ? await Promise.resolve(dataSource.getObjectSchema(referenceTo)).catch(() => undefined)
+        : undefined;
+
       const idToName: Record<string, string> = {};
-      for (const rec of records) {
-        const id = String(rec[idField] ?? rec.id ?? rec._id ?? '');
-        const name = rec[displayField] || rec.name || rec.label || rec.title || id;
-        if (id) idToName[id] = String(name);
+      const readChunk = async (chunk: unknown[]) => {
+        const results = await dataSource.find(referenceTo, {
+          $filter: { [idField]: { $in: chunk } },
+          $top: chunk.length,
+        });
+        for (const rec of extractRecords(results)) {
+          const id = String(rec[idField] ?? rec.id ?? rec._id ?? '');
+          const name = referencedRecordTitle(targetDef, rec, displayField);
+          if (id && name !== undefined) idToName[id] = name;
+        }
+      };
+      const chunks: unknown[][] = [];
+      for (let i = 0; i < ids.length; i += LABEL_READ_CHUNK) chunks.push(ids.slice(i, i + LABEL_READ_CHUNK));
+      // A chunk that fails leaves its own ids on the axis and keeps the names
+      // the others brought back.
+      for (const outcome of await Promise.allSettled(chunks.map(readChunk))) {
+        if (outcome.status === 'rejected') {
+          console.warn('[ObjectChart] Failed to resolve lookup labels:', outcome.reason);
+        }
       }
 
       return data.map(row => {
@@ -1158,23 +1178,36 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // any` is why nothing said so (objectui#7946).
   const groupByField = aggregateGroupByKey(schema.aggregate) || schema.xAxisKey;
 
-  // Build a label→raw map from the resolved chart data. resolveGroupByLabels
-  // stashes the original raw enum/id under `__raw_${groupByField}`. The chart
-  // event payload exposes the displayed label as `category`; we reverse-resolve
-  // it so the drill filter compares against the value the backend actually
-  // stores instead of the human-readable label (which would never match).
+  // What a click needs to find the stored value behind the text it was made on.
+  // `resolveGroupByLabels` stashes the raw enum/id under `__raw_${groupByField}`,
+  // and the drill filter compares against that value, never against the label.
+  //
+  // The label alone names a group only while no other group reads the same: two
+  // people can share a name (objectstack#43750). Those rows carry their group's
+  // identity as well, the way `buildChartSeries` gives it to a dataset chart's
+  // rows, and every click handler reads it back as `categoryId`.
   // NOTE: declared above any conditional early returns to keep hook order stable.
-  const labelToRaw = useMemo(() => {
-    if (!groupByField) return new Map<string, unknown>();
-    const map = new Map<string, unknown>();
+  const { rows: drillableRows, rawByLabel, rawByBucketId } = useMemo(() => {
+    const rawByLabel = new Map<string, unknown>();
+    const rawByBucketId = new Map<string, unknown>();
+    if (!groupByField) return { rows: finalData, rawByLabel, rawByBucketId };
     const rawKey = `__raw_${groupByField}`;
-    for (const row of finalData) {
-      const label = row?.[groupByField];
-      if (label == null) continue;
-      const raw = rawKey in (row || {}) ? row[rawKey] : label;
-      map.set(String(label), raw);
+    const labelled = finalData.filter((row) => row?.[groupByField] != null);
+    const rawOf = (row: Record<string, unknown>) => (rawKey in row ? row[rawKey] : row[groupByField]);
+    const idsByLabel = new Map<string, Set<string>>();
+    for (const row of labelled) {
+      const label = String(row[groupByField]);
+      const id = chartBucketId(rawOf(row));
+      rawByLabel.set(label, rawOf(row));
+      rawByBucketId.set(id, rawOf(row));
+      idsByLabel.set(label, (idsByLabel.get(label) ?? new Set()).add(id));
     }
-    return map;
+    const isShared = (row: Record<string, unknown>) =>
+      row?.[groupByField] != null && idsByLabel.get(String(row[groupByField]))!.size > 1;
+    const rows = finalData.some(isShared)
+      ? finalData.map((row) => (isShared(row) ? { ...row, [CHART_BUCKET_ID_KEY]: chartBucketId(rawOf(row)) } : row))
+      : finalData;
+    return { rows, rawByLabel, rawByBucketId };
   }, [finalData, groupByField]);
 
   // The filter the drilled list is scoped by: the widget's own filter narrowed
@@ -1412,7 +1445,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
 
   const objectRowsSchema = {
     ...schema,
-    data: finalData,
+    data: drillableRows,
     ...(groupByCategoryKey ? { xAxisKey: groupByCategoryKey } : {}),
     ...(augmentedSeries ? { series: augmentedSeries } : {}),
   };
@@ -1656,9 +1689,11 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const internalChartClick = isDrillEnabled(drillDown)
     ? (ev: ChartSegmentClickEvent) => {
         const labelCategory = ev.category;
-        const rawCategory = labelCategory != null && labelToRaw.has(String(labelCategory))
-          ? labelToRaw.get(String(labelCategory))
-          : labelCategory;
+        const rawCategory = ev.categoryId != null && rawByBucketId.has(ev.categoryId)
+          ? rawByBucketId.get(ev.categoryId)
+          : labelCategory != null && rawByLabel.has(String(labelCategory))
+            ? rawByLabel.get(String(labelCategory))
+            : labelCategory;
         setDrillEvent({
           ...ev,
           // Use the raw value for filter matching; expose label separately for the title.

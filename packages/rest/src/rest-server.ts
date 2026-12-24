@@ -9,6 +9,7 @@ import {
     // be RESOLVED leaves the caller's permissions equally undetermined, so it
     // takes the same loud answer rather than the quiet 403 it used to wear.
     AuthzStoreUnavailableError,
+    isAuthzStoreUnavailableError,
     // [ruling record 6227928430, letter A] The ONE request-to-ExecutionContext
     // composition `computeExecCtx` calls, and the shape of the tenancy wiring
     // it hands over: [#13906 / #16013] the composition classifies the
@@ -304,9 +305,8 @@ export type RestProtocol = DataProtocol & MetadataProtocol & {
      * `assertRecordVersion`), equally optional: the cross-object batch asks it
      * for each operation that carries `expectedVersion`, before the first one
      * runs; a protocol without it refuses such a batch `501` rather than write
-     * it unguarded. Being a read, it is not atomic with the batch's writes as
-     * the single-record doors' check is: concurrent batches holding one
-     * version are not serialised.
+     * it unguarded. It takes no lock itself: the batch locks the rows before it
+     * asks ([#43202], `batch-version-lock.ts`).
      */
     assertRecordVersion?(request: { object: string; id: string; expectedVersion?: string; context?: unknown }): Promise<void>;
 };
@@ -418,6 +418,7 @@ import {
 } from './meta-record-currency-backfill-route.js';
 // [ADR-0158 U7 R1, Open item 12] The unit code backfill door, its twin — see its header.
 import { registerMetaUnitCodeBackfillRoute, type MetaUnitCodeBackfillRouteHost } from './meta-unit-code-backfill-route.js';
+import { registerMetaLooseCountsRoute, type MetaLooseCountsRouteHost } from './meta-loose-counts-route.js';
 import { loadExcelJs, type Worksheet } from './xlsx-module.js';
 // [#18386] `?template=true` on the export door: the import template's column
 // rule, request reading and workbook. See the module header.
@@ -438,6 +439,7 @@ import {
 } from './served-endpoints.js';
 
 import { logError, logWarn } from './log.js';
+import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 // [commit 8664a2c99] The ADR-0112 error/fault-classification prologue — how a thrown thing
 // becomes an HTTP answer — was module-level code sitting ahead of this class for
 // historical reasons and now lives in its own module. A move, not a redesign:
@@ -458,9 +460,8 @@ import {
     // `registerOpenApiEndpoints`' body to `discovery-routes.ts` (#23050 slice 7).
     sendDeclaredFault,
     sendFieldVisibilityFault,
-    // `handleRouteError`, read only by the object state-machine read's and the published read's
-    // catches, moved with those doors to `meta-object-state-routes.ts` and
-    // `meta-item-history-routes.ts` (#23050 slice 13e).
+    // Read here by the `/meta` umbrella's own catch.
+    handleRouteError,
     // `thrownAnswerIsBareNotFound`: the item read's catch moved to `meta-item-read-routes.ts`
     // (#23050 slice 13b) and the diff door's to `meta-item-history-routes.ts` (#23050
     // slice 13d); the event doors' refusal here still reads it (#24210).
@@ -3151,10 +3152,11 @@ export class RestServer {
      *    SYSTEM subject — both of which would answer 200. The swallow fails
      *    CLOSED; ⛔ it is not a permission-adjacent fail-open.
      *  - ⭐ This `.catch` is the SECOND net, not the first. {@link computeExecCtx}
-     *    wraps its whole body in `try { … } catch { return undefined; }`, so a
-     *    production resolve RESOLVES with `undefined` on a fault instead of
-     *    rejecting — this `.catch` has nothing to catch on that path, and the
-     *    fault-to-anonymous conversion happens one level down.
+     *    wraps its whole body in a `try` whose catch RESOLVES with `undefined` on
+     *    a fault instead of rejecting — this `.catch` has nothing to catch on
+     *    that path, and the fault-to-anonymous conversion happens one level
+     *    down. The two exceptions, re-raised by both nets, are the ones
+     *    `rethrowUnjudgedCallerFault` names (`./exec-ctx-fault.ts`).
      *  - What the swallow costs is DIAGNOSABILITY, not permission: a faulting
      *    resolver, an unwired resolver and a genuinely anonymous caller are ONE
      *    answer, byte-identical on the wire.
@@ -3165,7 +3167,7 @@ export class RestServer {
      */
     resolvePackageRouteExecutionContext(req: any): Promise<any | undefined> {
         const environmentId = req?.params?.environmentId ?? undefined;
-        return this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable);
+        return this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);
     }
 
     /**
@@ -3779,7 +3781,10 @@ export class RestServer {
                 this.apiKeyLifecycleRefusals.set(req, err);
                 return undefined;
             }
-            return rethrowAuthzStoreUnavailable(err);
+            // A fault that declares a 5xx of its own (an environment that is
+            // still starting declares 503) is re-raised the same way: nobody
+            // judged this caller, so "not signed in" is not the answer.
+            return rethrowUnjudgedCallerFault(err);
         }
     }
 
@@ -5571,7 +5576,19 @@ export class RestServer {
                         // the `isScoped ? req.params.environmentId : undefined`
                         // each `/data` handler derives.
                         const environmentId = req?.params?.environmentId;
-                        const context = await this.resolveExecCtx(environmentId, req).catch(rethrowAuthzStoreUnavailable);
+                        let context: any;
+                        try {
+                            context = await this.resolveExecCtx(environmentId, req).catch(rethrowUnjudgedCallerFault);
+                        } catch (err) {
+                            // The permission-store outage carries a registered
+                            // code, so the host's error handler already answers
+                            // it as the 503 it is. A declared 5xx without one
+                            // would leave there as a 500, so it is answered
+                            // here, through the exit the `/meta` handlers use.
+                            if (isAuthzStoreUnavailableError(err)) throw err;
+                            handleRouteError(res, err);
+                            return;
+                        }
                         // [#3963] `audience: 'public'` is a DECLARED capability, so it
                         // must not depend on a deployment flipping its whole data plane
                         // open. An anonymous read of the
@@ -5783,6 +5800,19 @@ export class RestServer {
         // `MetaRouteScope` (`meta-collection-routes.ts`) for what each binding is
         // and why all four stay in this head.
         const scope: MetaRouteScope = { metadata, metaPath, isScoped, registerPerItemRoute };
+
+        // [#42690] The loose-item counts (`GET {metaPath}/_loose-counts`), in
+        // `meta-loose-counts-route.ts`, behind the maintenance switch. Registered HERE, above
+        // the group that ends in `GET {metaPath}/:type`, which would capture the segment. The
+        // literal is built inside this method for the reason the one below gives.
+        const looseCountsHost: MetaLooseCountsRouteHost = {
+            routeManager: this.routeManager,
+            resolveProtocol: (...a) => this.resolveProtocol(...a),
+            resolveExecCtx: (...a) => this.resolveExecCtx(...a),
+            metaListAnswerSources: (...a) => this.metaListAnswerSources(...a),
+            metaTypeSingular: (...a) => RestServer.metaTypeSingular(...a),
+        };
+        registerMetaLooseCountsRoute.call(looseCountsHost, scope);
 
         // [#23050 slice 13a] The type list, the whole-store maintenance family and
         // the per-type list (`GET {metaPath}`, `/types`, `/diagnostics`, `/_drafts`,

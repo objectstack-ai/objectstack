@@ -204,7 +204,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "このユーザーを利用停止にしますか？サインアウトされてサインインできなくなり、利用停止中は API キー、OAuth アクセストークン、トークンの更新がすべて拒否されます。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止が終わってもこれらは元に戻りません。",
         successMessage: "ユーザーを利用停止にしました",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "このシステムでユーザーを無効化しました。クラウド側の組織には、接続できるようになりしだい反映されます。"
         },
         params: {
           banReason: {
@@ -221,7 +221,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "このユーザーを無効にしますか？すぐにサインアウトされ、ホスト組織から削除されてシートが解放されます。再有効化すると新しい招待が送信されます。本人の AI サービスアカウント、OAuth アプリ、SCIM 資格情報も無効になり、再有効化しても元に戻りません。",
         successMessage: "ユーザーを無効化しました",
         outcomeMessages: {
-          host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
+          host_deferred: "このシステムでユーザーを無効化しました。クラウド側の組織には、接続できるようになりしだい反映されます。"
         },
         params: {
           banReason: {
@@ -1765,86 +1765,86 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
+    label: "カレンダー購読",
+    pluralLabel: "カレンダー購読",
     description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "カレンダー購読 ID"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       },
       updated_at: {
-        label: "Updated At"
+        label: "更新日時"
       },
       user_id: {
-        label: "Owner",
+        label: "所有者",
         help: "The person this link belongs to. The link reads with this person's access."
       },
       label: {
-        label: "Name",
+        label: "名前",
         help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
       },
       object_name: {
-        label: "Object",
+        label: "オブジェクト",
         help: "The object the calendar view lists (its machine name)."
       },
       view_source: {
-        label: "View Source",
+        label: "ビューの種類",
         help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "カレンダービュー",
+          personal: "マイビュー"
         }
       },
       view_name: {
-        label: "View",
+        label: "ビュー",
         help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
       },
       record_url_base: {
-        label: "Record Address",
+        label: "レコードのアドレス",
         help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
       },
       token_prefix: {
-        label: "Link Prefix",
+        label: "リンクのプレフィックス",
         help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
       },
       token_hash: {
-        label: "Hashed Link Secret",
+        label: "ハッシュ済みリンクシークレット",
         help: "Hash of the link's secret — never exposed to clients."
       },
       last_used_at: {
-        label: "Last Used At",
+        label: "最終使用日時",
         help: "When a calendar app last read this link, recorded at most once an hour."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "自分のカレンダー購読",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "カレンダー購読はありません",
+          message: "カレンダービューを開いて「カレンダーに登録」を選ぶと、カレンダーアプリ用の個人リンクを取得できます。"
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "リンクをリセット",
+        confirmText: "このカレンダーリンクをリセットしますか？古いリンクはすぐに使えなくなり、そのリンクで購読したカレンダーアプリは、新しいリンクで購読し直すまで更新されなくなります。",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "新しいカレンダーリンク",
+          description: "今すぐ新しいリンクをコピーしてください。リンクは一度しか表示されません。リンクを知っている人は誰でもこれらの予定を見られるため、転送しないでください。",
+          acknowledge: "リンクをコピーしました",
           fields: {
-            url: "Calendar link"
+            url: "カレンダーリンク"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "リンクを削除",
+        confirmText: "このカレンダーリンクを削除しますか？このリンクで購読したカレンダーアプリはすぐに更新されなくなります。",
+        successMessage: "カレンダーリンクを削除しました"
       }
     }
   },
@@ -2448,7 +2448,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "OIDC のみ。ID プロバイダーの検証済み ID トークンからメールアドレス、名前、グループを読み取り、userinfo エンドポイントは呼び出しません。Microsoft Entra ID ではオンにしてください。その userinfo 応答にはグループも preferred_username も含まれません。既定はオフで、userinfo エンドポイントを持つプロバイダーはその応答からクレームを読み取ります。「サインインオプションを編集」で変更します。"
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
+        label: "会社のサインインからもサインアウト",
         help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
       },
       user_id: {
@@ -2504,15 +2504,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             helpText: "任意。OIDC ディスカバリドキュメントの URL（https）。空欄の場合は `<issuer>/.well-known/openid-configuration` を導出します。ここで指定したエンドポイントはこのプロバイダーで信頼されます。"
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
+            label: "認可エンドポイント URL",
             helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
           },
           tokenEndpoint: {
-            label: "Token URL",
+            label: "トークンエンドポイント URL",
             helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
+            label: "JWKS エンドポイント URL",
             helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
@@ -2574,7 +2574,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "IdP ログアウト URL",
             helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
           },
           mapEmail: {
@@ -2603,7 +2603,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
+            label: "マッピング: アカウントキー属性",
             helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
@@ -2671,7 +2671,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             helpText: "IdP の切り替え中は、どちらの証明書で署名されたアサーションも受け入れます。古い証明書を外すには、このオプションなしで再度編集します。"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
+            label: "IdP ログアウト URL",
             helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
           }
         },
@@ -3101,7 +3101,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "タイトル",
-        help: "レコードタイトル：投影されたロールと、その付与先のユーザー（読み取り時に計算）"
+        help: "レコードタイトル：権限セットと、その付与先のユーザー（読み取り時に計算）"
       },
       connection_id: {
         label: "接続 ID"
@@ -3130,8 +3130,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "ソース種別が値を持つ場合のソース属性値"
       },
       role: {
-        label: "ロール",
-        help: "ユーザーに投影されるロール／エンタイトルメント"
+        label: "権限セット",
+        help: "グループマッピングがユーザーに付与する権限セット（名前で記録）"
       },
       grant_key: {
         label: "付与キー",
@@ -3630,7 +3630,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "ドット区切り snake_case 識別子（例: auth.password_reset）"
       },
       package_id: {
-        label: "Package",
+        label: "パッケージ",
         help: "The app the template comes from. Filled in by the platform; empty for templates created here."
       },
       label: {
@@ -4030,7 +4030,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       bundle_member: {
-        label: "Bundle Member",
+        label: "バンドルメンバー",
         help: "Bundle member (e.g. the locale of an email template) this overlay row customizes. Null = the canonical member."
       },
       metadata: {
@@ -4133,7 +4133,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "バージョン"
       },
       package_id: {
-        label: "Package ID"
+        label: "パッケージ ID"
       },
       operation_type: {
         label: "操作タイプ",
@@ -4354,49 +4354,49 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_platform_setting: {
-    label: "Platform Setting",
-    pluralLabel: "Platform Settings",
+    label: "プラットフォーム設定",
+    pluralLabel: "プラットフォーム設定",
     description: "Deployment-wide settings values: the global rung of the settings cascade.",
     fields: {
       id: {
-        label: "Setting ID"
+        label: "設定 ID"
       },
       created_at: {
-        label: "Created At"
+        label: "作成日時"
       },
       updated_at: {
-        label: "Updated At"
+        label: "更新日時"
       },
       namespace: {
-        label: "Namespace",
+        label: "名前空間",
         help: "Manifest namespace (e.g. mail, storage, ai)."
       },
       key: {
-        label: "Key",
+        label: "キー",
         help: "Specifier key inside the namespace (snake_case)."
       },
       value: {
-        label: "Value",
+        label: "値",
         help: "JSON-encoded value. Null when encrypted=true (see value_enc)."
       },
       encrypted: {
-        label: "Encrypted",
+        label: "暗号化",
         help: "When true, the value is stored encrypted-at-rest in value_enc; value column is null."
       },
       locked: {
-        label: "Locked",
+        label: "ロック済み",
         help: "When true, tenant and user rows cannot override this value; writes against those scopes return 409."
       },
       locked_reason: {
-        label: "Lock Reason",
+        label: "ロック理由",
         help: "Human-readable explanation surfaced in the UI tooltip when locked=true."
       },
       value_enc: {
-        label: "Encrypted Value",
+        label: "暗号化済み値",
         help: "Handle of the sys_secret row holding the ciphertext. Set only when encrypted=true."
       },
       updated_by: {
-        label: "Updated By",
+        label: "更新者",
         help: "Last actor who wrote this row through the settings service."
       }
     }
@@ -4529,80 +4529,80 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_platform_setting_audit: {
-    label: "Platform Setting Audit Entry",
-    pluralLabel: "Platform Setting Audit",
+    label: "プラットフォーム設定監査エントリ",
+    pluralLabel: "プラットフォーム設定監査",
     description: "Append-only audit trail for SettingsService mutations of global-scope keys.",
     fields: {
       id: {
         label: "ID"
       },
       created_at: {
-        label: "Created At",
+        label: "作成日時",
         help: "When the mutation was recorded."
       },
       namespace: {
-        label: "Namespace"
+        label: "名前空間"
       },
       key: {
-        label: "Key"
+        label: "キー"
       },
       scope: {
-        label: "Scope",
+        label: "スコープ",
         help: "Cascade layer the row was written to — always the global rung here.",
         options: {
-          global: "Global"
+          global: "グローバル"
         }
       },
       action: {
-        label: "Action",
+        label: "アクション",
         help: "Mutation kind.",
         options: {
-          set: "Set",
-          reset: "Reset",
-          lock: "Lock",
-          unlock: "Unlock",
-          rotate: "Rotate"
+          set: "設定",
+          reset: "リセット",
+          lock: "ロック",
+          unlock: "ロック解除",
+          rotate: "ローテーション"
         }
       },
       actor_id: {
-        label: "Actor",
+        label: "操作者",
         help: "User who performed the mutation; null for system jobs."
       },
       source: {
-        label: "Source",
+        label: "ソース",
         help: "Mutation entry-point.",
         options: {
           ui: "UI",
           api: "API",
-          migration: "Migration",
-          import: "Import",
-          system: "System"
+          migration: "マイグレーション",
+          import: "インポート",
+          system: "システム"
         }
       },
       reason: {
-        label: "Reason",
+        label: "理由",
         help: "Free-text justification provided by the actor (optional)."
       },
       old_hash: {
-        label: "Old Hash",
+        label: "変更前ハッシュ",
         help: "Digest of the previous value, never the plaintext: sha256: hex for a plain value, the keyed hmac-sha256: digest for a secret. Null when previously unset, or for a secret with no keyed digest."
       },
       new_hash: {
-        label: "New Hash",
+        label: "変更後ハッシュ",
         help: "Digest of the new value, never the plaintext: sha256: hex for a plain value, the keyed hmac-sha256: digest for a secret. Null on reset, or for a secret with no keyed digest."
       },
       encrypted: {
-        label: "Encrypted",
+        label: "暗号化",
         help: "True when the field carries secret material (rotation is interesting)."
       },
       request_id: {
-        label: "Request ID",
+        label: "リクエスト ID",
         help: "Correlates with sys_audit_log / tracing."
       }
     },
     _views: {
       recent: {
-        label: "Recent"
+        label: "最近"
       }
     }
   },
@@ -4701,111 +4701,111 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
+    label: "計量単位",
+    pluralLabel: "計量単位",
     description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Code",
+        label: "コード",
         help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
       },
       label: {
-        label: "Label",
+        label: "表示名",
         help: "The name shown beside a quantity in this unit, in the organization's own language."
       },
       dimension: {
-        label: "Dimension",
+        label: "計量の種類",
         help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
-          volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          mass: "質量",
+          length: "長さ",
+          area: "面積",
+          volume: "体積",
+          time: "時間",
+          count: "個数",
+          package: "包装"
         }
       },
       ratio: {
-        label: "Ratio",
+        label: "換算比率",
         help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "小数桁数",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
       },
       retired: {
-        label: "Retired",
+        label: "廃止済み",
         help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
       }
     },
     _views: {
       all_units: {
-        label: "All",
+        label: "すべて",
         description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "計量単位はまだありません",
+          message: "キログラム（KGM）や個（H87）などの標準単位はすでに使えます。標準単位にない単位が組織で必要な場合にのみ、ここに追加してください。"
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "単位コードには大文字の英字・数字・アンダースコアを使い、4 文字以上にするかアンダースコアを含めてください（例：BOX_12、JIN1）。それより短いコードは標準単位用に予約されています。"
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "単位の作成後はコードを変更できません。新しいコードで新しい単位を作成してください。"
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "単位の作成後は計量の種類を変更できません。新しい計量の種類で新しい単位を作成してください。"
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "この計量の種類の基本単位に対する換算比率を入力してください。"
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "包装単位に換算比率はありません。1 つの包装に入る量は、単位ではなく品目の情報です。換算比率を空にしてください。"
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "廃止した単位は元に戻せません。新しいコードで単位を作成してください。"
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
+    label: "標準単位の設定",
+    pluralLabel: "標準単位の設定",
     description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Standard Unit",
+        label: "標準単位",
         help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
       },
       decimal_places: {
-        label: "Decimal Places",
+        label: "小数桁数",
         help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
+        label: "すべて",
         description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "標準単位の設定はまだありません",
+          message: "標準単位は、数量を保持する項目の小数点以下の桁数で表示されます。グラムやキログラムなどの標準単位に独自の桁数を指定するには、設定を追加してください。"
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "標準単位のコードを必ず大文字で入力してください（例：KGM、H87）。組織独自の単位の小数点以下の桁数は、「計量単位」で単位ごとに設定します。"
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "設定の作成後は単位を変更できません。この設定を削除し、別の単位の設定を追加してください。"
       }
     }
   },

@@ -296,6 +296,57 @@ export const HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const BODY_UPDATE_FIELDS_AS_OPTIONS_EXPLANATION: RuleExplanation = {
+  rule: 'body-update-fields-as-options',
+  covers: 'which argument of update holds the fields',
+  paragraphs: [
+    '`ctx.api.object(NAME).update` takes `(data, options)`. One record is updated by naming its id among the ' +
+      'fields, `update({ id, status: \'won\' })`; the second argument is the options bag (`where`, `multi` and ' +
+      'the rest). A body that writes `update(id, { status: \'won\' })` hands the engine a bare id as the data and ' +
+      'the fields as options. The engine refuses an option it does not execute, so the call throws and nothing is ' +
+      'written: an action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the write ' +
+      'that ran it.',
+    'A call is reported when it can never write, which is why the finding is an error. The engine lets an ' +
+      'unknown option pass when its value is null, so a call is reported when one of the misplaced keys holds a ' +
+      'value that cannot be null (a literal, an object, a list, `new Date().toISOString()`), or when the first ' +
+      'argument is a record id and the second has neither `where` nor `multi`, because a bare id is refused as ' +
+      'data too. A path is taken for a record id when its last name says so (`ctx.recordId`, `row.id`). A plain ' +
+      'name (`id`, `leave_id`) is too, unless the body binds it to an object or to anything else that does not ' +
+      'read as an id. A second argument that is a variable, or that holds a spread, a computed key or a method, ' +
+      'is not judged.',
+    BODY_GATES_READING,
+    'To fix it, move the id and the fields into the first argument, `update({ id, status: \'won\' })`, or call ' +
+      '`updateById(id, { status: \'won\' })`. To write every row a filter matches, call ' +
+      '`update({ status: \'won\' }, { where: { … }, multi: true })`.',
+  ],
+};
+
+export const BODY_DELETE_OPTIONS_INVALID_EXPLANATION: RuleExplanation = {
+  rule: 'body-delete-options-invalid',
+  covers: 'what the argument of delete must be',
+  paragraphs: [
+    '`ctx.api.object(NAME).delete` takes one argument, its options, and the record is named inside `where`: ' +
+      '`delete({ where: { id } })`. A body that writes `delete(id)`, `delete(id, { … })` or `delete({ id })` gives ' +
+      'the engine no `where`, and options it does not know. The engine refuses the call, so it throws and nothing ' +
+      'is deleted: an action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the ' +
+      'write that ran it.',
+    'A call is reported when it can never delete, which is why the finding is an error: the argument is missing, ' +
+      'is a record id or a list, is an object with neither `where` nor `multi`, holds a key that is not an option ' +
+      'with a value that cannot be null, or has a `where` with no `id` and no `multi` beside it. A plain name ' +
+      '(`id`, `leave_id`) is taken for a record id unless the body binds it to anything that does not read as one, ' +
+      'and so is a path by its last name (`ctx.recordId`, `row.leave_id`) unless the body puts something else in a ' +
+      'member of that name. A path that ends in `id` or `_id` (`row.id`) is always taken for one. An argument in ' +
+      'any other variable, a loop variable included, and an object with a spread, a computed key or a method are ' +
+      'not judged.',
+    BODY_GATES_READING,
+    'To fix it, write `delete({ where: { id } })` for one record, or `delete({ where: { id: { $in: ids } }, multi: ' +
+      'true })` for a list of ids. `multi: true` with any other filter deletes every record the filter matches, ' +
+      'and with no filter every record in scope. If the call passes whole options held in a member whose name reads ' +
+      'as a record id (`filters.id`, `ctx.input.byId`), give the member another name or write the options in the ' +
+      'call.',
+  ],
+};
+
 export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
   rule: 'seed-record-unknown-field',
   covers: 'which keys a seed record may carry',
@@ -368,7 +419,9 @@ export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
       'masked field to two values or blanking it in one, still rewrite the row on every load.',
     'To fix it, remove one of the two records, or give the later one a key value of its own. When the records ' +
       'are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ. ' +
-      'When two datasets clash, keep the column in one of them only, or give it the same value in both.',
+      'When two datasets clash, keep the column in one of them only, or give it the same value in both. The same ' +
+      'value does not settle a masked column (`secret`, `password`) that two packages both set, which is refused ' +
+      'whatever the two values are: one of the two packages stops setting it, or makes its dataset `ignore`.',
   ],
 };
 

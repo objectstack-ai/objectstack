@@ -163,6 +163,8 @@ import {
 import { validateRuleCompilability } from './validate-rule-compilability.js';
 import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
+import { validateBodyUpdateOptions } from './validate-body-update-options.js';
+import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -1554,11 +1556,13 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // a snapshot of served objects cannot see. `hook` stays out: no member
     // judges a hook write.
     // [#30023] `page` joins, NARROW by the same mechanism: a page write reaches
-    // exactly `validateSortableFields`, the one member that declares `page`,
-    // so a stored page sort naming a field the list door refuses
+    // only the members that declare `page`. `validateSortableFields` refuses a
+    // stored page sort naming a field the list door refuses
     // (`sortable: false`, a `formula`, and since #30093 a field the object
-    // does not have, as `page-field-unknown`) is refused at publish rather
-    // than at its first fetch. Every other member keeps its declaration.
+    // does not have, as `page-field-unknown`) at publish rather than at its
+    // first fetch. [#41401] `validateRowTableActionRefs` reports, as an
+    // advisory, a `row-table` row action naming an action its object does not
+    // declare. Every other member keeps its declaration.
     // [#38623] `translation` joins, NARROW by the same mechanism and ADVISORY
     // by the member's own save-door reading: a translation write reaches
     // exactly `validateTranslationReferences`, which at this door judges only
@@ -3680,6 +3684,36 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // carries a hook.
     runtimeTypes: ['action', 'object', 'hook'],
     run: (stack) => validateActionBodyCapabilities(stack),
+  },
+  // An L2 action or hook body whose `ctx.api` `update` carries the fields as its
+  // second argument, `update(id, { … })` (`body-update-fields-as-options`): the
+  // engine reads that argument as options and refuses the call. Gating: a call is
+  // reported when no run can make it write (the rule's header). Read, never parsed, through the
+  // capability rule's own reading of a `ctx.api` write, so it crosses the
+  // runtime publish gate for the same three types that rule does.
+  {
+    name: 'validateBodyUpdateOptions',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-update-options.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyUpdateOptions(stack),
+  },
+  // The same question of `ctx.api` `delete` (`body-delete-options-invalid`):
+  // `delete(id)`, `delete({ id })` and the other arguments that are no options
+  // bag naming a record. Gating, read and dispatched as the row above, for the
+  // same reasons.
+  {
+    name: 'validateBodyDeleteOptions',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-delete-options.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyDeleteOptions(stack),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from

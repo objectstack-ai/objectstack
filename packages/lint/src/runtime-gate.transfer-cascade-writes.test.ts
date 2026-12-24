@@ -128,6 +128,59 @@ describe('an object write', () => {
   });
 });
 
+// [#39764] A finding charged to a write on ANOTHER entry speaks to that write's
+// author; one on the written entry keeps the build's sentence (pinned above).
+describe('the wording of a cascade the write stops on another entry', () => {
+  const pinned = { type: 'user', label: 'Owner', reference: 'sys_user', readonly: true };
+  const parentHint =
+    "Change the field first: set its transferBehavior to 'none' or remove it, then save this change. If both are in "
+    + 'one package, you can draft both and publish them together. To keep the cascade, leave Change Owner on for '
+    + "'deal'.";
+  const wording = (errors: Array<{ message: string; hint: string }>) => errors.map((e) => [e.message, e.hint]);
+
+  it('a parent save says this change turns Change Owner off, and to change the field first or publish both', () => {
+    expect(wording(gate('object', authored('deal', OFF), [served('deal'), served(...NOTE())]))).toEqual([[
+      "Field 'deal' on 'deal_note' declares transferBehavior: 'cascade' to 'deal', but with this change 'deal' does "
+      + 'not offer Change Owner: its userActions.transfer is off; to offer it, turn userActions.transfer on. A cascade '
+      + 'runs only inside a Change Owner of the parent, so it would never run.',
+      parentHint,
+    ]]);
+  });
+
+  it('so does an extension that pins the parent\'s owner', () => {
+    const errors = gate('object_extension', { extend: 'deal', fields: { owner_id: pinned } }, [served('deal'), served(...NOTE())]);
+    expect(errors.map((e) => e.hint)).toEqual([parentHint]);
+    expect(errors[0]!.message).toContain("but with this change 'deal' does not offer Change Owner: it declares owner_id readonly");
+  });
+
+  it('an extension that pins the owner of the object declaring the cascade is not told the field is an extension\'s', () => {
+    const errors = gate('object_extension', { extend: 'deal_note', fields: { owner_id: pinned } }, [served('deal'), served(...NOTE())]);
+    expect(at(errors)).toEqual([
+      [TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+    expect(errors[0]!.message).toContain(
+      "Field 'deal' on 'deal_note' declares transferBehavior: 'cascade', but with this change 'deal_note' cannot take "
+      + 'a Change Owner cascade: it declares owner_id readonly',
+    );
+    expect(errors[0]!.message).not.toContain('through an object extension');
+    expect(errors[0]!.hint).toBe(
+      'To keep the cascade, take out of this extension what the reason names. Otherwise change the field first, where '
+      + "it is declared (on 'deal_note' or in another extension of it): set its transferBehavior to 'none' or remove "
+      + 'it, then save this change.',
+    );
+  });
+
+  it('an extension\'s own cascade keeps the build\'s sentence (the control)', () => {
+    const item = { extend: 'deal_note', fields: { deal: CASCADE_TO('deal') } };
+    const errors = gate('object_extension', item, [served('deal', OFF), served('deal_note', { ownership: 'org' })]);
+    const build = validateTransferCascades({
+      objects: [authored('deal', OFF), authored('deal_note', { ownership: 'org' })], objectExtensions: [item],
+    });
+    expect(wording(errors)).toEqual(wording(build));
+    expect(errors).toHaveLength(2);
+  });
+});
+
 describe('an object draft published in a batch', () => {
   // The host folds the batch's drafts into the context, the written one
   // included, and states the live objects as `subjectObjects`.
@@ -141,6 +194,12 @@ describe('an object draft published in a batch', () => {
     expect(at(publish(authored('deal', OFF), [served('deal'), served(...NOTE())]))).toEqual([
       [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER, 'objects.deal_note.fields.deal.transferBehavior'],
     ]);
+  });
+
+  it('words that refusal as the save does', () => {
+    const live = [served('deal'), served(...NOTE())];
+    const text = (errors: Array<{ message: string; hint: string }>) => errors.map((e) => [e.message, e.hint]);
+    expect(text(publish(authored('deal', OFF), live))).toEqual(text(gate('object', authored('deal', OFF), live)));
   });
 
   it('publishes a parent draft over a conflict already live (the control)', () => {

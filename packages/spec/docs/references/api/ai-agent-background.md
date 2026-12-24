@@ -40,6 +40,17 @@ is refused 403 PERMISSION_DENIED. `GET` answers `canChange`, the host's own
 answer to whether this caller may `PUT`, so a client draws a read-only face
 from it and derives no administrator predicate of its own.
 
+**By name alone.** The host keeps one binding and one switch for the agent's
+NAME, and neither route takes a `?package=`. When two packages hold an agent
+of the name, both agents share that one state: `GET` reads it and `PUT`
+writes it, for both. Unlike the run routes (ADR-0150 D4), neither refuses the
+shared name with 409. The answer names no package, so a client that shows one
+of the two agents says that a change applies to both. The agent itself is
+read from the one holder the host serves for the name, which need not be the
+agent the client shows: `notRunningReason` describes the agent the host
+serves, and reads that agent's own activation switch where its package is
+known.
+
 **A binding grants nothing.** Binding an account adds no grant to it: a
 background run reads and writes with the account's own grants (D4, "The
 platform adds no grant").
@@ -176,6 +187,9 @@ const result = AiAgentBackgroundSchema.parse(data);
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **retryable** | `boolean` | optional | Whether the same request may be sent again. On a 503 with retryAfterSeconds: the server is not ready yet and the request was not executed |
+| **retryStrategy** | `Enum<'no_retry' \| 'retry_immediate' \| 'retry_backoff' \| 'retry_after'>` | optional | Recommended retry strategy |
+| **retryAfterSeconds** | `integer` | optional | Whole seconds to wait before sending the request again; the Retry-After response header carries the same number |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
 | **details** | `{ reason: Enum<'account_not_found' \| 'account_not_agent' \| 'account_suspended' \| …>; boundAgent?: object }` | optional | Present on a refusal with a named reason |
 | **requestId** | `string` | optional | Request ID for tracking |

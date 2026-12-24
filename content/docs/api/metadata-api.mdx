@@ -282,11 +282,17 @@ requests it covers:
   then send the same request; with no such row, it tells you to name the package
   (`?package=`). Where the same write is refused `403 NOT_OVERRIDABLE` with the
   package enabled too (the base is customized in its paired `.custom` package,
-  or the type takes no edit of a packaged item), that answer comes first. The
-  refusal does not cover every type. For other types that can be written at
-  runtime, `object`, `view`, `action` and `capability` among them, such a write
-  can still change an item a disabled package holds. Check whether the package
-  is enabled before you write one.
+  or the type takes no edit of a packaged item), that answer comes first. For a
+  `dashboard`, `report` or `email_template` with a row or draft stored for it
+  under no package, that `403` also tells you to enable the package first; once
+  it is enabled, the same request is still refused `403`, and the message then
+  names the paired `.custom` package the stored row moves into. The delete is
+  refused for every type that can be written at runtime: one that names no
+  package never removes a disabled package's item. The `409` does not cover every
+  type for the other writes. For other types that can be written at runtime,
+  `object`, `view`, `action` and `capability` among them, such a write can still
+  change an item a disabled package holds. Check whether the package is enabled
+  before you write one.
 - **Enable restores it unchanged.** Because a refused write stores, edits and
   removes nothing, enabling the package serves the hidden customization
   exactly as it was stored before the disable.

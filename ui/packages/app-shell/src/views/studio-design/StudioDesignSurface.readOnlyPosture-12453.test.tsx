@@ -24,6 +24,10 @@ import '@object-ui/plugin-detail';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+// First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 
 const PACKAGE_ID = 'app.r34d';
 
@@ -81,7 +85,7 @@ function servePackage(writable: boolean) {
     // The headers a real Response carries: the package list reads them through the authenticated fetch.
     vi.fn(async (input: unknown) => ({
       headers: new Headers(),
-      ...(String(input) === '/api/v1/packages'
+      ...(String(input) === '/api/v1/packages/summary'
         ? answer({ success: true, data: { packages: [{ manifest: { id: PACKAGE_ID, name: 'Field Ops' }, writable }] } })
         : answer([])),
     })),
@@ -147,7 +151,7 @@ describe('Studio read-only posture: the item header link (objectui#12453)', () =
     renderPillar(pillar);
 
     // Settled: the package list has answered, and the surface has read it.
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/v1/packages', expect.anything()));
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/v1/packages/summary', expect.anything()));
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
     });

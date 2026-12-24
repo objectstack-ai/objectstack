@@ -413,8 +413,11 @@ export interface ScreenFieldSpec {
     name: string;
     label?: string;
     /**
-     * Widget hint (text/select/boolean/number/date/file/…); the client maps it
-     * to a field widget.
+     * The field's type; the client maps it to a field widget. The authored
+     * config closes it to `SCREEN_FIELD_TYPES` (`ScreenFieldConfigSchema`). It
+     * stays a string here because a run paused before that set was closed
+     * serves the screen it paused with; a client draws a type it does not know
+     * as a text input.
      *
      * Nine members are value domains the server re-checks on resume
      * (`validateScreenInputs`): the three numeric kinds `'number'`,
@@ -642,8 +645,10 @@ export interface AutomationResult {
      *    flow engine reserves for itself (a `$…` name, or one carrying a `.$`
      *    segment: `$runId`, `<nodeId>.$mapItemDone`, …), or named a key in
      *    `output` or `variables` whose name, or any dot-separated part of it,
-     *    is `__proto__`, `constructor` or `prototype`. Nothing is applied and
-     *    the run stays suspended. A transport maps it to **400**.
+     *    is `__proto__`, `constructor` or `prototype`; or it names a
+     *    {@link ResumeSignal.branchLabel} the suspended node does not have.
+     *    Nothing is applied and the run stays suspended. A transport maps it
+     *    to **400**.
      *  - `'RUN_NOT_FOUND'` — no suspension exists for the run id, in the hot
      *    cache or the durable store. The run is unresumable *for good*: it
      *    already resumed, was cancelled, or paused in a process whose state was
@@ -679,9 +684,9 @@ export interface AutomationResult {
      *    the submitted bag violates that screen's declared field contract: a
      *    `required` field the caller WAS asked for is missing, or a key the
      *    screen never declared was sent (#4477). A transport maps it to
-     *    **400**. Distinct from `'INVALID_SIGNAL'`, which is about the
-     *    engine's own `$` variable namespace rather than the author's field
-     *    declarations. `visibleWhen` is evaluated against the submitted values
+     *    **400**. Distinct from `'INVALID_SIGNAL'`, which is about the names
+     *    the signal uses (a variable key, a branch) rather than the author's
+     *    field declarations. `visibleWhen` is evaluated against the submitted values
      *    first, so a HIDDEN field's `required` never fires — enforcing it would
      *    dead-end the run at a field the user was never shown (#3528).
      *
@@ -972,6 +977,12 @@ export interface ResumeSignal {
      * Optional edge label to select which out-edge of the suspended node to
      * follow (e.g. `'approve'` / `'reject'`). When omitted, traversal falls
      * back to the node's conditional/unconditional edges.
+     *
+     * It names a branch the node has: when the node's out-edges carry labels
+     * and none of them is this one, the resume is refused `'INVALID_SIGNAL'`,
+     * nothing is applied and the run stays suspended. `'default'` also names
+     * the edge marked `isDefault`. A node whose out-edges carry no label, or
+     * that has none, declares no branches, and the resume goes on.
      */
     branchLabel?: string;
     /**
@@ -1420,6 +1431,14 @@ export interface ConnectorSourcePullResultBase {
     /** Records the source answered: every page's, or every window's. */
     pulled: number;
     summary: ConnectorSourcePullSummary;
+    /**
+     * [ADR-0153 D2] Rows an EARLIER pull of the mapping refused that no pull
+     * has written since: the source is not asked for them again until they
+     * change or a full pull runs, so the run is `degraded` whatever `summary`
+     * says. `atLeast` when `rows` is a floor. Absent when none are left, and
+     * from an implementation that does not keep them.
+     */
+    openRefused?: { rows: number; atLeast: boolean };
 }
 
 /** A pull of a `connectorSource`: one declared `rest` / `openapi` connector action. */
@@ -1432,7 +1451,8 @@ export interface ConnectorSourcePullConnectorResult extends ConnectorSourcePullR
      * The incremental half, when the mapping's `connectorSource.watermark` is
      * declared: `from` is the starting point sent as `query[param]` (the
      * position the latest committed pull of the mapping stored: the highest
-     * value it wrote to `target`), `undefined` when none is stored.
+     * value it wrote to `target`, or on a date or datetime target the start of
+     * its read when that is earlier), `undefined` when none is stored.
      */
     watermark?: { field: string; target: string; param: string; from: unknown };
 }

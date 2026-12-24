@@ -42,6 +42,20 @@ export type BatchOperationType = z.input<typeof BatchOperationType>;
 // Batch Request Schemas
 // ==========================================
 
+// [#43693] The single-record door's optimistic lock, per row: the same key,
+// token and comparison as `UpdateDataRequestSchema.expectedVersion`. Without it
+// the two per-object doors dropped the key and wrote the row, answering
+// success to a caller who had asked for the write to be guarded.
+const ROW_VERSION_DESCRIPTION =
+  'The optimistic concurrency token of this row\'s record (typically the `updated_at` value the client read), '
+  + 'the same token `expectedVersion` / `If-Match` carries on the single-record door, compared the same way and '
+  + 'in the write itself. It is judged when the row is reached, so it also conflicts with a write an earlier row '
+  + 'of the same request made to that record. A token that does not match fails the row with `errors[0].code` '
+  + 'CONCURRENT_UPDATE (`httpStatus` 409, the version it met in `details.currentVersion` where it is known) and '
+  + 'the record is not written; the other rows follow `options.atomic` and `options.continueOnError` as for any '
+  + 'failed row. An empty or blank token, or a value that is not a string (a JSON null included), is refused 400 before '
+  + 'any row runs. ';
+
 /**
  * Batch Record Schema
  * Individual record in a batch operation
@@ -64,6 +78,10 @@ export const BatchRecordSchema = lazySchema(() => z.object({
     + '[\'erp_ref\']` beside `operation: \'upsert\'`, with each row carrying that field\'s value in its '
     + '`data`.',
   ),
+  expectedVersion: z.string().optional().describe(
+    ROW_VERSION_DESCRIPTION
+    + 'On an upsert it is compared when the row matches a record; a row that matches none is created, with '
+    + 'nothing to compare. A create ignores the token, an empty one included, but a value that is not a string is refused there too. Optional: omit to write without the check.'),
 }));
 
 export type BatchRecord = z.input<typeof BatchRecordSchema>;
@@ -267,6 +285,8 @@ export type BatchUpdateRequestParsed = z.infer<typeof BatchUpdateRequestSchema>;
 export const UpdateManyRecordSchema = lazySchema(() => z.object({
   id: z.string().describe('Record ID'),
   data: RecordDataSchema.describe('Fields to update'),
+  expectedVersion: z.string().optional().describe(
+    ROW_VERSION_DESCRIPTION + 'Optional: omit to write without the check.'),
 }));
 
 export type UpdateManyRecord = z.input<typeof UpdateManyRecordSchema>;
@@ -462,10 +482,11 @@ export const CrossObjectBatchOperationSchema = lazySchema(() => z.object({
   // The single-record door's optimistic lock, per operation: the same key and
   // the same token as `UpdateDataRequestSchema.expectedVersion` /
   // `DeleteDataRequestSchema.expectedVersion` (the `If-Match` header on
-  // `PATCH` / `DELETE /data/:object/:id`), compared the same way. Unlike that
-  // door, whose comparison is part of the write itself, the batch judges every
-  // token in a read before its first write, so simultaneous batches holding one
-  // version are not serialised against each other. Without it this door wrote every update unconditionally, so a stale save
+  // `PATCH` / `DELETE /data/:object/:id`), compared the same way. The batch
+  // locks every record it judges that the caller can read until it commits, so
+  // of simultaneous batches holding one version one commits, as one of
+  // simultaneous single writes does.
+  // Without it this door wrote every update unconditionally, so a stale save
   // of a form with child rows (the console's master-detail form saves here)
   // replaced a newer one and answered 200.
   expectedVersion: z.string().optional().describe(
@@ -473,10 +494,10 @@ export const CrossObjectBatchOperationSchema = lazySchema(() => z.object({
     + '(typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` '
     + 'carries on the single-record door, compared the same way. Every token of the batch is judged '
     + 'before the first operation runs, against the record as it stood when the batch began, so a write of '
-    + 'this batch that moves a later operation\'s record is never a conflict. Unlike the single-record door, '
-    + 'whose comparison is part of the write itself, this check is a read made before the first write: '
-    + 'concurrent batches holding the same version are not serialised against each other, and both may pass. '
-    + 'A token that does not match '
+    + 'this batch that moves a later operation\'s record is never a conflict. Each of those records '
+    + 'that the caller can read is locked from that check until the batch commits, so of concurrent batches '
+    + 'holding the same version one commits and the others are refused; on a database without row locks (the in-memory and MongoDB '
+    + 'drivers) the check is only a read before the write, and both may commit. A token that does not match '
     + 'answers 409 CONCURRENT_UPDATE with `currentVersion` and `currentRecord` (the record as the caller '
     + 'reads it) and `failedOperation` naming this operation, and nothing in the batch is written. An empty '
     + 'or blank token is refused 400 VALIDATION_FAILED, not treated as omitted, and so is a token on an '
