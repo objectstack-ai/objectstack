@@ -40,7 +40,8 @@ import type { DrillRecordOrigin } from '@object-ui/react';
 import { FILTER_DATE_LIKE_TYPES } from '@object-ui/types';
 import { Loader2 } from 'lucide-react';
 import { RecordDetailDrawer } from './RecordDetailDrawer';
-import { drillListConditions } from './drillConditions';
+import { drillColumnFields, drillListConditions } from './drillConditions';
+import { uniformColumns } from './drillListColumns';
 import { drillRecordOrigin } from './drillRecordSteps';
 
 /** The registry key of the standard list (`@object-ui/plugin-list`). */
@@ -72,6 +73,8 @@ export interface DrillRecordListProps {
 }
 
 type Summary = string | Record<string, unknown>;
+/** What the drill reads of the object's definition. */
+type DrillObjectDefinition = { fields?: Record<string, { type?: string; hidden?: boolean }> } | null | undefined;
 
 /** The types the list's filter draws as dates (its own set). */
 const DATE_TYPES: ReadonlySet<string> = new Set<string>(FILTER_DATE_LIKE_TYPES);
@@ -117,11 +120,13 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
     return () => { live = false; };
   }, [dataSource, objectName, definition]);
   const nameField = definition === undefined ? undefined : columns?.length ? null : resolveNameField(definition) ?? null;
+  // Fixed for the life of this mount, as the filter is.
+  const [countedFields] = React.useState<ReadonlySet<string>>(() => new Set(defaultColumns));
   const conditions = React.useMemo(() => {
-    const fields = (definition as { fields?: Record<string, { type?: string }> } | null)?.fields ?? {};
+    const fields = (definition as DrillObjectDefinition)?.fields ?? {};
     const dateFields = new Set(Object.keys(fields).filter((f) => DATE_TYPES.has(fields[f]?.type ?? '')));
-    return drillListConditions(resolved, { dateFields });
-  }, [definition, resolved]);
+    return drillListConditions(resolved, { dateFields, countedFields });
+  }, [definition, resolved, countedFields]);
 
   const [added, setAdded] = React.useState<string[]>([]);
   const [summaries, setSummaries] = React.useState<Record<string, Summary>>({});
@@ -143,8 +148,8 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
   const baseColumns = React.useMemo(() => {
     if (columns?.length) return columns;
     const lead = nameField ? [nameField] : [];
-    return Array.from(new Set([...lead, ...(defaultColumns ?? [])]));
-  }, [columns, defaultColumns, nameField]);
+    return Array.from(new Set([...lead, ...drillColumnFields(defaultColumns ?? [], definition as DrillObjectDefinition)]));
+  }, [columns, defaultColumns, nameField, definition]);
 
   if (nameField === undefined) {
     return (
@@ -155,9 +160,9 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
   }
 
   const listedFields = [...baseColumns, ...added.filter((f) => !baseColumns.includes(f))];
-  const listColumns = listedFields.map((field) =>
+  const listColumns = uniformColumns(listedFields.map((field) =>
     summaries[field] ? { field, summary: summaries[field] } : field,
-  );
+  ));
   const schema = {
     type: DRILL_LIST_COMPONENT,
     // The page node's binding (`PageComponentSchema.dataSource`): the block
@@ -179,6 +184,7 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
       schema={schema as any}
       dataSource={dataSource}
       initialFilters={conditions.chips}
+      hostDrawnConditionFields={conditions.quietFields}
       showViewSwitcher={false}
       addedFields={added}
       onAddedFieldsChange={setAdded}
