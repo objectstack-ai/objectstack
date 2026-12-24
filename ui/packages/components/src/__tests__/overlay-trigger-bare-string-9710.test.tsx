@@ -86,7 +86,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import { SchemaRenderer } from '@object-ui/react';
+import { ActionProvider, SchemaRenderer } from '@object-ui/react';
 // Registers the renderers at module scope, NOT inside a `beforeAll` — there the
 // cold transform is billed to `hookTimeout` (objectui#3010/#3021).
 import '../renderers';
@@ -475,6 +475,9 @@ const button = { type: 'button', label: ELEMENT_LABEL };
 const box = { type: 'flex', children: [button] };
 /** `badge` spreads every prop it is given; `button` lets a short list through. */
 const badge = { type: 'badge', label: ELEMENT_LABEL };
+/** The page's own button, which reads its config from `properties`. */
+const elementButton = { type: 'element:button', properties: { label: ELEMENT_LABEL } };
+const text = { type: 'text', content: ELEMENT_LABEL };
 
 function OpenBlock({ type, trigger, open }: { type: string; trigger: unknown; open?: boolean }) {
   const content = type.endsWith('tooltip') ? 'Inside' : [{ type: 'text', content: 'Inside' }];
@@ -508,6 +511,8 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
   it.each([
     ['button', button],
     ['flex', box],
+    ['element:button', elementButton],
+    ['text', text],
   ])('places the content of every anchored block by the element of a `%s` trigger', async (name, trigger) => {
     const anchored: string[] = [];
     const lost: string[] = [];
@@ -534,6 +539,16 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
     ['hover-card', 'button', button, 'pointerEnter'],
     ['hover-card', 'badge', badge, 'pointerEnter'],
     ['popover', 'button', button, 'click'],
+    ['dropdown-menu', 'element:button', elementButton, 'pointerDown'],
+    ['tooltip', 'element:button', elementButton, 'pointerMove'],
+    ['tooltip', 'element:button', elementButton, 'focus'],
+    ['hover-card', 'element:button', elementButton, 'pointerEnter'],
+    ['hover-card', 'element:button', elementButton, 'focus'],
+    ['popover', 'element:button', elementButton, 'click'],
+    ['dropdown-menu', 'text', text, 'pointerDown'],
+    ['tooltip', 'text', text, 'focus'],
+    ['hover-card', 'text', text, 'focus'],
+    ['popover', 'text', text, 'click'],
   ] as const)('a `%s` opens from its `%s` trigger', async (type, name, trigger, gesture) => {
     render(<OpenBlock type={type} trigger={trigger} />);
     expect(popper()).toBeNull();
@@ -549,6 +564,8 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
   it.each([
     ['button', button],
     ['badge', badge],
+    ['element:button', elementButton],
+    ['text', text],
   ])('runs each handler of the primitive once on a `%s`', (name, trigger) => {
     const onClick = vi.fn();
     const onPointerDown = vi.fn();
@@ -604,6 +621,72 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
 
     expect(container.textContent).not.toContain(ERROR_BOUNDARY_MARKER);
     expect(measured.mock.contexts).toContain(drawn(RESTLESS_TYPE));
+  });
+
+  it.each([
+    ['dropdown-menu', (it: Element) => fireEvent.keyDown(it, { key: 'Enter' })],
+    ['popover', (it: Element) => fireEvent.click(it)],
+  ])('a `%s` gives the focus back to its `element:button`, or its `text`', async (type, press) => {
+    for (const trigger of [elementButton, text]) {
+      cleanup();
+      render(<OpenBlock type={type} trigger={trigger} />);
+      press(drawn(trigger.type));
+      await waitFor(() => expect(popper()!.contains(document.activeElement)).toBe(true));
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await waitFor(() => expect(document.activeElement).toBe(drawn(trigger.type)));
+    }
+  });
+
+  it.each([
+    // A menu cancels the press, and the click that a browser may still send belongs to it.
+    ['a mouse press on a `dropdown-menu`', 'dropdown-menu', (it: Element) => {
+      fireEvent.pointerDown(it, { button: 0 });
+      fireEvent.click(it, { detail: 1 });
+    }],
+    ['the Enter key on a `dropdown-menu`', 'dropdown-menu', (it: Element) => fireEvent.keyDown(it, { key: 'Enter' })],
+    ['a mouse press on a `popover`', 'popover', (it: Element) => {
+      fireEvent.pointerDown(it, { button: 0 });
+      fireEvent.click(it, { detail: 1 });
+    }],
+  ])('%s opens it and runs the action of its `element:button` once', async (_name, type, press) => {
+    const onNavigate = vi.fn();
+    const action = { type: 'navigation', to: '/orders' };
+    render(
+      <ActionProvider onNavigate={onNavigate}>
+        <OpenBlock type={type} trigger={{ type: 'element:button', properties: { label: ELEMENT_LABEL, action } }} />
+      </ActionProvider>,
+    );
+    press(drawn('element:button'));
+
+    await waitFor(() => expect(popper()).not.toBeNull());
+    await waitFor(() => expect(onNavigate).toHaveBeenCalled());
+    await act(async () => {});
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('an `element:button` draws no handler, markup or ref written in the metadata', () => {
+    const written = {
+      onClick: 'alert(1)',
+      onFocus: 'alert(1)',
+      onMouseOver: 'alert(1)',
+      dangerouslySetInnerHTML: { __html: '<img alt="written">' },
+      ref: 'written',
+      href: '/written',
+    };
+    for (const node of [
+      { ...elementButton, ...written },
+      { ...elementButton, properties: { ...elementButton.properties, ...written } },
+    ]) {
+      cleanup();
+      const { container } = render(<SchemaRenderer schema={node as never} />);
+      expect(container.textContent).toBe(ELEMENT_LABEL);
+      expect(container.innerHTML).not.toMatch(/alert|written/);
+    }
+  });
+
+  it('an empty `text` as trigger adds no empty tab stop', () => {
+    const { container } = render(<OpenBlock type="popover" trigger={{ type: 'text', content: '' }} />);
+    expect(container.querySelectorAll(FOCUSABLE).length).toBe(0);
   });
 
   it('a list of one text is that text, on an element of the primitive', () => {

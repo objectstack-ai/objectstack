@@ -10,6 +10,8 @@ import { ComponentRegistry, toDomProps } from '@object-ui/core';
 import type { TextSchema } from '@object-ui/types';
 import { cn } from '../../lib/utils';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
+import { OVERLAY_TRIGGER_MARK } from '../../lib/overlay-trigger-node';
+import { hostElementProps } from './as-trigger';
 
 type TextVariant = NonNullable<TextSchema['variant']>;
 type TextAlign = NonNullable<TextSchema['align']>;
@@ -160,6 +162,23 @@ ComponentRegistry.register('text',
     const alignClass = schema.align ? ALIGN_CLASS[schema.align] : undefined;
     const className =
       cn(variantClass, alignClass, schema.className || hostProps.className) || undefined;
+
+    // The trigger of a menu, popover, tooltip or hover card has to be pressed and
+    // reached by key, so there the text is drawn as a plain button, the way a
+    // bare string `trigger` is. An empty text stays without a tab stop.
+    if (hostProps[OVERLAY_TRIGGER_MARK] && schema.content) {
+        return (
+            <button
+                {...toDomProps(hostProps)}
+                {...hostElementProps(hostProps)}
+                type="button"
+                style={style}
+                className={className}
+            >
+                {schema.content}
+            </button>
+        );
+    }
 
     // If we have designer props, typography or className, we must wrap it to make it selectable and styleable
     if (dataObjId || className) {
