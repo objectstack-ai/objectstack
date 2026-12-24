@@ -1530,7 +1530,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
    * whole object into one `'Unknown'` bar. Which of those a reader saw was
    * decided by the data source, not by this component — and neither says the
    * binding is missing. The only loud states here are a fetch `error`
-   * (`chart-error`) and a generic "No data yet"; neither is a statement about
+   * (`chart-error`) and a generic "Nothing to show"; neither is a statement about
    * an absent binding.
    *
    * ## Why it keys on the CATEGORY alone
@@ -1673,15 +1673,14 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // added, and when #7132 converges the defaults this call site collapses the
   // same way the other four do.
   //
-  // The copy is the keys #7124 landed in all ten packs — no new key, and no
-  // promise of recovery: it states that the load SUCCEEDED, which is the one
-  // fact the reader of a blank tile cannot otherwise get. `role="status"`
+  // The copy is the keys #7124 landed in every pack: no new key, no promise of
+  // recovery, and no claim that records were to be expected. `role="status"`
   // against the `role="alert"` on the `chart-error` box above is the machine
   // check that the two states are distinct.
   //
   // Gated on a QUERY-backed chart: a chart handed inline `data: []` by its
-  // author never ran a query, so "its query returned no records" would be
-  // false of it, and those charts render byte-for-byte as before.
+  // author never ran a query, so there is no empty result to state, and those
+  // charts render byte-for-byte as before.
   const isQueryBacked = !!(schema.objectName || schema.dataset);
   if (isQueryBacked && !boundData && !schema.data && finalData.length === 0) {
       return (
@@ -1691,11 +1690,8 @@ export const ObjectChart = (props: ObjectChartProps) => {
           className={"h-full w-full gap-2 p-4 [&>h3]:text-sm [&>h3]:font-medium [&>p]:text-xs " + (schema.className || '')}
           icon={<Inbox className="h-5 w-5 text-muted-foreground/70" />}
           iconWrapperClassName="flex size-9 items-center justify-center rounded-lg bg-muted"
-          title={tt('dashboard.empty.title', 'No data yet')}
-          description={tt(
-            'dashboard.empty.message',
-            'This widget loaded successfully and its query returned no records yet.',
-          )}
+          title={tt('dashboard.empty.title', 'Nothing to show')}
+          description={tt('dashboard.empty.message', 'There is nothing here at the moment.')}
         >
           <ChartEmptySource
             dataSource={dataSource}

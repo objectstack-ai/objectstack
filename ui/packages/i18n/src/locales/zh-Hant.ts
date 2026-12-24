@@ -1973,13 +1973,14 @@ const zhHant = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: '暫時還沒有資料',
-      message: '該元件已成功載入，只是查詢目前沒有返回任何記錄。',
+      title: '沒有可顯示的內容',
+      message: '目前這裡沒有任何內容。',
       sourceLabel: '資料來源：',
     },
     loading: '載入中…',
