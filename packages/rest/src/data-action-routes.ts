@@ -1019,6 +1019,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         await finish({
                             status: 'failed',
                             error: String(err?.message ?? err).slice(0, 1000),
+                            error_code: null, // a reader may have named an interruption
                             completed_at: new Date().toISOString(),
                         });
                     } finally {

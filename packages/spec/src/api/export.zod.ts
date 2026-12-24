@@ -521,7 +521,8 @@ export const IMPORT_JOB_MAX_ROWS = 50_000;
  * A job whose worker is gone, because the server restarted or was replaced in
  * mid-run, ends `failed` too, with `code` `IMPORT_JOB_INTERRUPTED` and the
  * counts it reached. The rows it wrote stay, and the job is undoable if it
- * kept an undo log. A job the caller had already cancelled stays `cancelled`.
+ * kept an undo log; what the undo cannot vouch for, it names (`unrecorded` in
+ * its answer). A job the caller had already cancelled stays `cancelled`.
  */
 export const ImportJobStatus = z.enum([
   'pending',    // Row persisted, worker not yet started
@@ -571,7 +572,7 @@ export const ImportJobProgressSchema = lazySchema(() => z.object({
   skipped: z.number().int().describe('Rows skipped'),
   errors: z.number().int().describe('Rows that failed'),
   percentComplete: z.number().min(0).max(100).describe('processed / total as a percentage'),
-  undoable: z.boolean().describe('Whether this job can still be logically rolled back (undo log captured, terminal state, not yet reverted)'),
+  undoable: z.boolean().describe('Whether this job can still be logically rolled back: undo log captured, terminal state, not yet reverted. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then.'),
   revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows.'),
   error: z.string().optional().describe(
     'Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, '

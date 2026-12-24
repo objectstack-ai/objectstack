@@ -180,7 +180,7 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
-| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back (undo log captured, terminal state, not yet reverted) |
+| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, not yet reverted. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
 | **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows. |
 | **error** | `string` | optional | Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, one sentence pointing at the job's `results`, which carry each row's reason, or, when the job was interrupted, how far it got |
 | **code** | `string` | optional | Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: `IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job that failed for another reason |
@@ -209,7 +209,7 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
-| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back (undo log captured, terminal state, not yet reverted) |
+| **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, not yet reverted. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
 | **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows. |
 | **error** | `string` | optional | Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, one sentence pointing at the job's `results`, which carry each row's reason, or, when the job was interrupted, how far it got |
 | **code** | `string` | optional | Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: `IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job that failed for another reason |
