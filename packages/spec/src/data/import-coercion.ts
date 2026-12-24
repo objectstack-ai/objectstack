@@ -13,9 +13,10 @@
  *
  * Constants only — the coercion LOGIC (trimming, number handling, id
  * resolution) stays in `@objectstack/rest`, per the no-business-logic rule for
- * this package. Every token here must be lower-case and trimmed, because both
- * consumers compare after `trim().toLowerCase()`; `import-coercion.test.ts`
- * enforces that, plus disjointness of the two boolean sets.
+ * this package. Every boolean token here must be lower-case and trimmed, because
+ * both consumers compare after `trim().toLowerCase()`; `import-coercion.test.ts`
+ * enforces that, plus disjointness of the two boolean sets. The header mark is
+ * not such a token: it starts with a space.
  */
 
 import { REFERENCE_VALUE_TYPES } from './field-value.zod';
@@ -49,9 +50,10 @@ export const IMPORT_REFERENCE_TYPES: ReadonlySet<string> = new Set([
 /**
  * What the import template appends to the header of a required column
  * (`Code` → `Code *`), so the person filling it in sees which columns may not
- * stay blank. One definition for the writer and both readers: the template
- * route appends it, and the server's mapping pipeline and the Import Wizard
- * read a header carrying it as the column without it. A header spelled exactly
- * as a mapping's source always wins over the marked one.
+ * stay blank. The template route appends it. Where a saved mapping is applied,
+ * the server's mapping pipeline and the Import Wizard read a header carrying it
+ * as the column without it; a header spelled exactly as a mapping's source
+ * always wins over the marked one. The wizard's automatic matching does not read
+ * this constant: it drops every `*` and `＊` from a header.
  */
 export const IMPORT_REQUIRED_HEADER_MARK = ' *';

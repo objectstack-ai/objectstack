@@ -187,7 +187,8 @@ export interface ApplyMappingOptions {
  * the header the import template writes for a required column is read in its
  * place (`Code *` for `Code`, `IMPORT_REQUIRED_HEADER_MARK`), so the platform's
  * own template imports through a mapping. A marked header that is itself a
- * source of the mapping stays that source's.
+ * source of the mapping stays that source's. The rule is the pipeline's, not the
+ * import door's alone: a pulled record is read the same way.
  *
  * [#20149] Assembly of a compound field. Every target naming a declared part
  * (`mailing_address.street`, …) is written into ONE value under the field's
