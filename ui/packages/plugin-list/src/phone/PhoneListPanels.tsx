@@ -174,7 +174,7 @@ export function PhoneListToolbar({
       )}
       {trailing}
       {end ? (
-        <div className="ml-auto flex shrink-0 items-center gap-1 pl-1" data-testid="phone-list-toolbar-end">{end}</div>
+        <div className="ms-auto flex shrink-0 items-center gap-1 ps-1" data-testid="phone-list-toolbar-end">{end}</div>
       ) : null}
     </div>
   );
@@ -629,8 +629,8 @@ export function PhoneFilterSheet({ open, onOpenChange, fields, shownFields, valu
             const field = fields.find((f) => f.value === row.field);
             const label = field?.label ?? row.field;
             return (
-              <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 pl-3 pr-1" data-testid="phone-filter-item" data-field={row.field}>
-                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setStep({ kind: 'edit', id: row.id })} data-testid="phone-filter-item-open" {...FILTER_STOP}>
+              <div key={row.id} className="flex min-h-14 items-center gap-2 py-1.5 ps-3 pe-1" data-testid="phone-filter-item" data-field={row.field}>
+                <button type="button" className="min-w-0 flex-1 text-start" onClick={() => setStep({ kind: 'edit', id: row.id })} data-testid="phone-filter-item-open" {...FILTER_STOP}>
                   <div className="truncate text-sm font-medium">{label}</div>
                   <div className="truncate text-xs text-muted-foreground" data-testid="phone-filter-item-condition">
                     {describeConditionValue(field, row.operator, row.value, t, nameOf, locale)}

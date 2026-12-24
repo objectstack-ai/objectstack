@@ -400,3 +400,17 @@ describe('ObjectGrid — the fill-in pre-read is made only for a column that can
     expect(ds.update).not.toHaveBeenCalled();
   });
 });
+
+describe('ObjectGrid — a unit field the change makes required (objectstack#44586)', () => {
+  it('is asked for with the unit picker when a quantity points at it', async () => {
+    const ds = makePromptDataSource({ type: 'text' }, null, {
+      win_amount: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'win_reason' } },
+    });
+    const { container } = renderPromptGrid(ds);
+    await screen.findByText('beta');
+    pasteInto(container, dataCell(container, 0, 'New'), 'Won');
+    const dialog = await screen.findByTestId('required-fields-dialog');
+    expect(dialog.querySelector('[data-required-fields-field="win_reason"] button[role="combobox"]')).not.toBeNull();
+    expect(winReasonInput(dialog)).toBeNull();
+  });
+});

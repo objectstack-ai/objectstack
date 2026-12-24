@@ -127,7 +127,7 @@ Each `fieldMapping` entry:
 
 | Key | Type | What it does |
 |:---|:---|:---|
-| `source` | `string \| string[]` | Source column header(s). An array is only meaningful for `join`. |
+| `source` | `string \| string[]` | Source column header(s). The import endpoint matches them exactly, letter case included. The import wizard also accepts a header that differs only in letter case or outer spaces. Each of them, when it finds no such column, reads the header with ` *` after it (`Code *` for `Code`), because that is how the [import template](/docs/api/data-api#export) marks a required column. An array is only meaningful for `join`. |
 | `target` | `string \| string[]` | Target field name(s), or `field.part` for a declared part of an address field (`mailing_address.street`; the parts are `street`, `city`, `state`, `postalCode`, `country`, `countryCode`, `formatted`). The parts one row maps are assembled into the field's one value: a blank part cell is left out, a row whose parts are all blank leaves the field unset, and on an update the assembled value replaces the stored one. A mapping writes a field whole or by its parts, never both. An array is only meaningful for `split`. |
 | `transform` | `TransformType` | Defaults to `'none'`. |
 | `params` | object | Configuration for the transform — `value`, `valueMap`, `separator`. |
@@ -206,6 +206,22 @@ with `xlsxBase64` — and on the asynchronous
 
 Add `"dryRun": true` to get the same report with nothing persisted; the verdict comes
 from the engine's own write-path validation.
+
+A dry run runs no [hook](/docs/automation/hooks), so it does not know what a
+`beforeInsert` or `beforeUpdate` hook fills in, nor which rows a hook refuses. Where your
+app has such a hook for the object, a blank required field, or a blank unit or currency code
+beside a value, is not a refusal: the row is `ok: true` and names the field in its
+`warnings`. The import judges the row again after the hook: it refuses the row if the field
+is still blank, or if the hook wrote a wrong value, such as a unit that is not a member of
+the dimension. A blank currency code that an amount reads off its parent record is no field
+of the row, so the dry run refuses it too. With `runAutomations: false` the hooks do not
+run, and every blank is refused as usual.
+
+Such a blank also shortens what the dry run can say about its row. After a blank document
+date, a missing [exchange rate](/docs/data-modeling/currency) of another amount in the row is
+not named. A row lists no hits of advisory validation rules when its blank is one that a
+condition makes required: a field its `requiredWhen` requires, or a `required` field its
+`visibleWhen` shows.
 
 ### What the artifact contributes to the request
 

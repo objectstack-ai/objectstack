@@ -363,6 +363,32 @@ function dottedTableNameError(
   );
 }
 
+/**
+ * [#42847] The refusal for a draft or an import whose `includeColumns` names a
+ * column the remote table does not have. The name was ignored, so the object
+ * was saved without the column, or with no fields.
+ */
+function unknownColumnsError(
+  datasource: string,
+  remoteName: string,
+  columns: readonly string[],
+  door: FederationDoor,
+): Error {
+  const code = door === 'import' ? 'EXTERNAL_IMPORT_ERROR' : 'EXTERNAL_DATASOURCE_ERROR';
+  const err = new Error(
+    `Remote table '${remoteName}' on datasource '${datasource}' has no ` +
+      `${columns.length === 1 ? 'column' : 'columns'} ${columns.map((column) => `'${column}'`).join(', ')}.`,
+  ) as Error & { code?: string; status?: number };
+  err.code = code;
+  err.status = 400;
+  return withRefusalDetails(
+    err,
+    'column_not_found',
+    `Every name in includeColumns must be a column of the remote table, in the same upper and lower case.`,
+    { columns: [...columns] },
+  );
+}
+
 /** The remote table a binding names, spelled the way an import names one: `Sales.Customers`, `customers`. */
 function boundTableName(external: ObjectLike['external'], objectName: string): string {
   const remoteName = external?.remoteName ?? objectName;
@@ -1213,6 +1239,8 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     const resolvedRemoteName = matched.name;
 
     const include = opts.includeColumns ? new Set(opts.includeColumns) : undefined;
+    const unknown = [...(include ?? [])].filter((name) => !table.columns.some((col) => col.name === name));
+    if (unknown.length > 0) throw unknownColumnsError(datasource, remoteName, unknown, door);
     const exclude = opts.excludeColumns ? new Set(opts.excludeColumns) : new Set<string>();
     const pkOverride = opts.primaryKey ? new Set(opts.primaryKey) : undefined;
 

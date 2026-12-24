@@ -302,13 +302,29 @@ option list marks `default: true`. Every object-form container
 |---|---|---|
 | `defaultValue: 'draft'` (any static literal) | `draft`, preselected and submittable | the value is known; making the user pick it is busywork, and on a status-like field every wrong option is one click away |
 | `defaultValue: 'NOW()'` / `'current_user'` (a runtime token) | empty, with *Set automatically when saved.* under it | the token is an *instruction*, not a value. The server resolves it at insert — but only for fields that arrive empty, so seeding the literal text would suppress it |
-| `defaultValue: cel\`today()\`` (an Expression envelope) | empty, with *Set automatically when saved.* under it | same reason: the server evaluates it per insert |
+| `defaultValue: cel\`today()\`` (an Expression envelope) | the value it works out to, kept up to date while the form is open; see below | the form evaluates it by the server's rules, so the save stores what the form shows |
 | an option's `default: true`, and no `defaultValue` | that option, preselected and submittable | the server stores the marked option when the field is omitted; see below |
 | nothing | empty | no default is invented |
 
 `initialData` / `initialValues` passed by the caller always outrank a schema
 default — a lookup prefill or a "duplicate this record" seed is the more
 specific instruction.
+
+**Computed defaults (objectstack#44589).** An expression default is worked out
+when the form opens, in the organization's time zone, and again each time a field
+it reads changes. Defaults that read one another settle together, in the order the
+fields are declared, as they do on the server.
+
+- A value the user types, or clears, is theirs and is never replaced. A field left
+  cleared is filled by the server on save, and the hint below says so.
+- A value a lookup's `lookupAutofill` fills wins over the computed default.
+- Showing one does not make the form dirty.
+- The lines of a master-detail form and of a record page's line table follow the
+  same rules. A line that holds nothing but computed defaults is still
+  blank, for the save and for the totals, and the computed default of a field the
+  person may not set is left to the server.
+- One the form cannot work out stays empty with the hint: the expression failed, it
+  returns a moment in time (`now()`), or it reads something only the server knows.
 
 **The "set on save" hint (objectui#12108).** A field left empty for the server
 is not left unexplained: the form renderer draws *Set automatically when saved.*
@@ -318,8 +334,8 @@ names that element. It is drawn exactly while the submit would omit the key — 
 field is server-owned (`isServerOwnedValue` from `@object-ui/core`, the classifier
 the `required` suppression below reads) and its value is empty by
 `isMissingForRequired`, the predicate `omitServerResolvedDefaults` drops a key by.
-So a value the user types removes it, and the hint never names the value, since the
-client cannot evaluate the expression. It is not drawn:
+So a value the user types, or a computed default the form shows, removes it, and the
+hint never names the value: it is drawn only where the form does not know it. It is not drawn:
 
 - on an edit form, where the default was resolved at insert;
 - on a control that takes no input (disabled or read-only). The containers send

@@ -43,7 +43,7 @@ writes carry*:
 |:---|:---|:---|
 | What runs | a sandboxed `body`, a mapping `pull`, or (deprecated) one TypeScript function from `defineStack({ functions })` | a node graph — record operations, `notify`, `http`, approvals, subflows |
 | Changeable after deploy | **Only a `pull` job**, through `PUT /meta/job/<name>` — see [Adding a pull job to a running system](#adding-a-pull-job-to-a-running-system). A job that runs code changes with its package | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
-| Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
+| Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as), under [the rules of app automation](#what-a-job-may-not-write) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
 | Retry / time limit | `retryPolicy` + `timeoutMs` on the job, honoured by the job adapter | the flow's own error handling |
 | Run history | `sys_job` + `sys_job_run` | `sys_automation_run` |
 
@@ -813,6 +813,44 @@ or keep it unloaded with `os plugin disable <id>`.
 No organization is ever chosen for a job that declares none. Work wanted in
 several organizations is one job per organization.
 
+## What a job may not write
+
+A job runs as system, so row and field permissions do not apply to it. What an
+app's job writes is judged as app automation: a job follows the same write rules
+as the app's other code (an [action body](/docs/ui/actions), a
+[hook](/docs/automation/hooks) and a [flow](/docs/automation/flows) that run as
+system). The rules hold for every write of a `body` and of a `pull`, and for every write
+a `handler` makes with the `executionContext` it is handed (its `ql` is the raw
+engine, so [pass that context on each call](#what-the-handler-is-given)), whether the clock
+or a person started the run. Two kinds of write are refused with
+`403 PERMISSION_DENIED`:
+
+| The write | Do this instead |
+|:---|:---|
+| An insert, update, delete, transfer, restore or purge of `sys_user_position` or `sys_user_permission_set` | A job acts for no user, so have a person make the grant. For example, use a flow with `runAs: 'user'` that an action of `type: 'flow'` runs as the invoking user: the [delegated-administration](/docs/permissions/delegated-administration) check then judges that user and records them as `granted_by`. |
+| The same on `sys_invitation` or `sys_member` | Change invitations and memberships through the organization endpoints (`POST /api/v1/auth/organization/invite-member` and its siblings; the refusal names each one). |
+| An update, delete, transfer, restore or purge of an object declared `managedBy: 'append-only'`, such as `sys_audit_log`, and a delete of a record that a row of one references | Keep a value the job has to change on an object of your own, and retire a referenced record (mark it inactive) instead of deleting it. From a `body`, send mail with `ctx.email.send` (capability `email.send`) and add a timeline entry with `ctx.activity.append` (capability `activity.append`). |
+
+In a `body` or a `handler` a refused write throws, so unless the job catches it the
+run is recorded `failed`, with the reason, and the job's `retryPolicy` applies.
+
+A `pull` writes only an object declared `managedBy: 'synced'`, so a mapping that
+targets one of the objects above is refused before the source is read, and the run is
+recorded `failed`. A pull can still set off a refused write, in a hook on the target for
+example:
+
+- **Set off by a row it writes**: that row is refused and the pull goes on. The run is
+  recorded `degraded`, with the counts as its reason, and is not retried.
+- **Set off by its mark on a row the source deleted, or by clearing that mark**: the
+  pull stops there, and the rows it already wrote stay. The run is recorded `failed`,
+  and the `retryPolicy` applies to a scheduled run.
+
+Reads are not judged, and neither is a write to any other object.
+
+`defineJob`, `defineStack` and `os validate` also refuse a job whose `body` names a
+write to one of the four `sys_` objects above, at `body.source`, so you learn it
+before the job runs.
+
 ## The handler, and the ways it can fail to be one
 
 `handler` must match a key of `defineStack({ functions })`. At `kernel:ready`
@@ -843,16 +881,16 @@ At run time the handler is invoked with a `JobHandlerContext`
 | `bundle` | the application's metadata bundle — declarations, not a data handle |
 | `ql` | the live ObjectQL engine — the same handle `defineStack({ onEnable })` receives |
 | `logger` | the platform logger, so a job's diagnostics are not `console` output |
-| `executionContext` | the context the job runs as — `{ isSystem: true, tenantId }` for a job that declares an [`organization`](#the-organization-a-job-runs-as), else `{ isSystem: true }`. `ql` is the raw engine, so pass it as each call's `context` to write as that organization |
+| `executionContext` | the context the job runs as — `{ isSystem: true, tenantId }` for a job that declares an [`organization`](#the-organization-a-job-runs-as), else `{ isSystem: true }`, marked as the app's automation ([what a job may not write](#what-a-job-may-not-write)). `ql` is the raw engine, so pass this object as each call's `context`: a call with no `context` names no caller, and is refused where the security plugin is installed |
 | `trigger` | why this run started — `schedule` or `manual`; absent under a job service that sends none |
 | `runId` | the job service's run-history id for this attempt (a `sys_job_run` id under the database job adapter); absent under a job service that keeps no run history |
 
 ```typescript
 import type { JobHandlerContext } from '@objectstack/runtime';
 
-export async function sweepProjectHealth({ ql, jobId, logger }: JobHandlerContext) {
-  const stale = await ql.find('project', { where: { status: 'active' } });
-  for (const p of stale) await ql.update('project', { id: p.id, health: 'green' });
+export async function sweepProjectHealth({ ql, jobId, logger, executionContext }: JobHandlerContext) {
+  const stale = await ql.find('project', { where: { status: 'active' }, context: executionContext });
+  for (const p of stale) await ql.update('project', { id: p.id, health: 'green' }, { context: executionContext });
   logger.info('sweep complete', { job: jobId, scanned: stale.length });
 }
 ```

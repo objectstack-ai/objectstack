@@ -2969,6 +2969,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Absteigend"
         }
       },
+      hideZeroRows: {
+        label: "Nullzeilen ausblenden",
+        helpText: "Zeilen auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
+      },
       drilldown: {
         label: "Drilldown",
         helpText: "Auf eine aggregierte Zeile/Zelle klicken, um die zugrunde liegenden Datensätze zu öffnen"
@@ -3007,6 +3011,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Reihenfolge"
+      },
+      "blocks.hideZeroRows": {
+        label: "Nullzeilen ausblenden",
+        helpText: "Zeilen dieses Blocks auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
       },
       runtimeFilter: {
         label: "Laufzeitfilter",

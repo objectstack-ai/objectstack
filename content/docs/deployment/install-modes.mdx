@@ -258,6 +258,17 @@ The copy is renamed by the same rules as duplicating a package:
   `acme_lead.board`), and so does a view container and every view it expands
   into. A field keeps its key, and a word in free text is renamed only when it
   is a whole prefixed object name (`crm_lead`, never `x_crm_lead`).
+- **What names a permission set follows it.** A position's `permissionSets`, the
+  `assignablePermissionSets` of a set's `adminScope`, and a book's
+  `audience.permissionSet`: a position that names `crm_sales` names
+  `acme_sales` in the copy. A set the copy does not rename keeps its name there,
+  as a platform set, a set of another package and a set whose name lacks the
+  package's prefix do. A duplicate does this in each item it renames; a set
+  or book whose name it keeps goes on naming the sets it named, and a position
+  whose name it cannot change is
+  [not copied](/docs/permissions/positions#a-positions-name-has-one-definition). Where a
+  duplicate could not copy a set, it does not copy the items it renames that
+  name that set either, and lists them under `failed`.
 - **Translations are named `acme_<locale>`**, with the object keys inside them
   renamed.
 - **A capability the package names with its prefix takes the new one.**
@@ -281,7 +292,7 @@ refusal is answered before the base exists, so nothing is installed:
 | A package that declares no `namespace`, where no object carries the namespace derived from the package id and two or more object names begin with the same first word, whatever other objects stand beside them (`demoasset_asset` and `demoasset_site`, with or without `site`, in `com.acme.asset-lifecycle`, which derives `asset_lifecycle`; `purchase_order` and `purchase_item` too) | `400 INVALID_REQUEST`, naming each object of the group, the derived namespace and the shared prefix; declaring `namespace` on the package and naming every object under it clears it. A package with a single object keeps the rename. |
 | A package that declares a `namespace` some of its object names do not carry (`ticket` or `demoasset_asset` in a package that declares `crm`) | `400 INVALID_REQUEST`, naming each such object and the declared namespace; the install without `targetNamespace` refuses the same names (`422 NAMESPACE_PREFIX`) |
 | A copy name that is not a legal item name, longer than an object's table name may be (63 characters), or longer than an item name may be (255) | `400 INVALID_REQUEST`, naming each item |
-| A renamed key that meets a key the item already holds (a permission set granting both `crm_lead` and `acme_lead`) | `400 INVALID_REQUEST`, naming the item and both keys |
+| A renamed name that meets a name the item already holds in the same place (a permission set granting both `crm_lead` and `acme_lead`, a position naming both `crm_sales` and `acme_sales`) | `400 INVALID_REQUEST`, naming the item and both names |
 | A capability whose copy name another capability of the package declares (`crm.approve` beside `acme.approve`) | `400 INVALID_REQUEST`, naming the capability |
 | A renamed name the environment or a managed package already holds | `409 RESOURCE_CONFLICT`, naming each |
 | A `targetNamespace` another package owns | `409 RESOURCE_CONFLICT`, naming it |

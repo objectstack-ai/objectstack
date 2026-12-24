@@ -11,7 +11,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PluginContext } from '@objectstack/core';
+import { appAuthoredSystemContext, type PluginContext } from '@objectstack/core';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { StoredPullJobsPlugin, storedPullJobKey } from './stored-pull-jobs.js';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
@@ -126,6 +126,8 @@ describe('the scheduled set follows the stored rows', () => {
         expect(h.pull.mock.calls[0]![0]).toMatchObject({
             mapping: MAPPING.name, callerPackageId: PKG, jobRunId: 'run_1', trigger: 'schedule',
         });
+        // The context every job runs as: what this pull writes is judged as the job's.
+        expect((h.pull.mock.calls[0]![0] as { context?: unknown }).context).toEqual(appAuthoredSystemContext('job', { tenantId: 'org_1' }));
     });
 
     it('a job whose definition did not change is not scheduled again; a changed one is', async () => {

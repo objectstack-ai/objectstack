@@ -795,7 +795,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       // With no parent object / rollup to write, the batch carries no parent
       // operation at all.
       const parentPatch = canRollup
-        ? { [schema.totalField!]: sumRows(rows, schema.amountField!) }
+        ? { [schema.totalField!]: sumRows(rows, schema.amountField!, schema.relationshipField) }
         : null;
       const ops = buildMasterDetailEditBatch(parentObject ?? '', parentId, parentPatch, [
         {
