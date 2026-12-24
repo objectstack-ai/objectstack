@@ -23,14 +23,21 @@ import { AutomationServicePlugin } from './plugin.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const node = (id: string, type: string, more: Record<string, unknown> = {}) => ({ id, type, label: id, ...more });
-const flowOf = (name: string, passes: string) => ({
-    name, label: name, type: 'autolaunched',
-    nodes: [
-        node('start', 'start'), node('passes', passes),
-        node('pause', 'wait', { waitEventConfig: { eventType: 'timer', timerDuration: '1' } }), node('after', 'after'), node('end', 'end'),
-    ],
-    edges: [['start', 'passes'], ['passes', 'pause'], ['pause', 'after'], ['after', 'end']].map(([source, target]) => ({ id: `${source}_${target}`, source, target })),
-});
+const flow = (name: string, nodes: ReturnType<typeof node>[]) => {
+    const all = [node('start', 'start'), ...nodes, node('end', 'end')];
+    return {
+        name, label: name, type: 'autolaunched', nodes: all,
+        edges: all.slice(1).map((to, i) => ({ id: `e${i}`, source: all[i].id, target: to.id })),
+    };
+};
+const pause = node('pause', 'wait', { waitEventConfig: { eventType: 'timer', timerDuration: '1' } });
+const after = node('after', 'after');
+const FLOWS = [
+    flow('judged', [node('passes', 'judge'), pause, after]),
+    flow('unjudged', [node('passes', 'plain'), pause, after]),
+    flow('called', [pause, after]),
+    flow('caller', [node('passes', 'late'), node('call', 'subflow', { config: { flowName: 'called' } }), after]),
+];
 
 describe('a lapsed timer of a run that a node type judges, at boot', () => {
     let dir: string | undefined;
@@ -64,7 +71,7 @@ describe('a lapsed timer of a run that a node type judges, at boot', () => {
                         async execute(_n, variables) { if (type === 'after') events.push(`${String(variables.get('$flowName'))} went on`); return { success: true }; },
                     });
                 }
-                for (const f of [flowOf('judged', 'judge'), flowOf('unjudged', 'plain')]) automation.registerFlow(f.name, f as any);
+                for (const f of FLOWS) automation.registerFlow(f.name, f as any);
             },
         } as never);
         await kernel.use(new AutomationServicePlugin());
@@ -74,6 +81,7 @@ describe('a lapsed timer of a run that a node type judges, at boot', () => {
             async start(ctx: any) {
                 events.push('the judge started');
                 const automation: AutomationEngine = ctx.getService('automation');
+                automation.registerNodeExecutor({ type: 'late', descriptor: { type: 'late' } as any, async execute() { return { success: true }; } });
                 automation.registerNodeExecutor({
                     type: 'judge', descriptor: { type: 'judge' } as any,
                     async execute() { return { success: true }; },
@@ -90,22 +98,22 @@ describe('a lapsed timer of a run that a node type judges, at boot', () => {
         return { kernel, automation: kernel.getService<AutomationEngine>('automation') };
     }
 
-    /** One run of each flow, whose timers lapse while no process runs. */
-    async function lapsed(): Promise<{ file: string; run: string }> {
+    /** One run of each of `flows`, whose timers lapse while no process runs; `run` is the first one's. */
+    async function lapsed(...flows: string[]): Promise<{ file: string; run: string }> {
         dir = mkdtempSync(join(tmpdir(), 'os-judged-boot-'));
         const file = join(dir, 'data.db');
         const first = await boot(file);
-        const run = (await first.automation.execute('judged', {} as never)).runId!;
-        await first.automation.execute('unjudged', {} as never);
+        const runs: string[] = [];
+        for (const name of flows) runs.push((await first.automation.execute(name, {} as never)).runId!);
         await first.kernel.shutdown();
         kernels.splice(0);
         events.length = 0;
         await new Promise((r) => setTimeout(r, 20));
-        return { file, run };
+        return { file, run: runs[0] };
     }
 
     it('waits until every plugin has started, and then asks; another run goes on as before', async () => {
-        const { file, run } = await lapsed();
+        const { file, run } = await lapsed('judged', 'unjudged');
 
         const second = await boot(file);
 
@@ -113,8 +121,17 @@ describe('a lapsed timer of a run that a node type judges, at boot', () => {
         expect((await second.automation.getRun(run))?.status).toBe('cancelled');
     });
 
+    it('of a called run waits as well, where the flow that called it passed a step of a later plugin, and both then go on', async () => {
+        const { file, run } = await lapsed('caller', 'unjudged');
+
+        const second = await boot(file);
+
+        expect(events).toEqual(['unjudged went on', 'the judge started', 'called went on', 'caller went on']);
+        expect((await second.automation.getRun(run))?.status).toBe('completed');
+    });
+
     it('stays parked on a kernel that withholds its boot-phase hooks, and is asked at the next resume', async () => {
-        const { file, run } = await lapsed();
+        const { file, run } = await lapsed('judged', 'unjudged');
 
         const second = await boot(file, false);
 

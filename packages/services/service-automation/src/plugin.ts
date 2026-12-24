@@ -35,7 +35,7 @@ import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentia
 import { resolveFlowPrecedence, renderFlowContender, type FlowPrecedenceWinner } from './flow-precedence.js';
 import { flowOwnItemReader } from './flow-own-item-holder.js';
 import { installBuiltinNodes, rearmSuspendedWaitTimers } from './builtin/index.js';
-import { passedOnlyRegisteredTypes } from './resume-judges.js';
+import { passedUnregisteredType } from './resume-judges.js';
 import type { SuspendedRun } from './engine-resume.js';
 import { resolveRunDataContext } from './runtime-identity.js';
 import { SysAutomationRun } from './sys-automation-run.object.js';
@@ -3321,14 +3321,15 @@ export class AutomationServicePlugin implements Plugin {
             let job: IJobService | undefined;
             try { job = ctx.getService<IJobService>('job'); } catch { /* none */ }
             const [engine, store] = [this.engine, durableStore];
-            // A run that passed a step of a node type no plugin has registered
-            // yet waits until every plugin has started: that type may judge
-            // whether the run goes on (`judgeResume`).
+            // A run waits until every plugin has started where it, or a run
+            // that waits for it, passed a step of a node type no plugin has
+            // registered yet: that type may judge whether the run goes on
+            // (`judgeResume`). So does one of which that cannot be read.
             const waiting = new Set<string>();
-            const judgeMissing = (run: SuspendedRun): boolean => {
-                if (passedOnlyRegisteredTypes(run, engine.getRegisteredNodeTypes())) return false;
-                waiting.add(run.runId);
-                return true;
+            const judgeMissing = async (run: SuspendedRun): Promise<boolean> => {
+                const missing = await passedUnregisteredType(run, engine.getRegisteredNodeTypes(), (id) => store.load(id)).catch(() => true);
+                if (missing) waiting.add(run.runId);
+                return missing;
             };
             try {
                 const rearmed = await rearmSuspendedWaitTimers(

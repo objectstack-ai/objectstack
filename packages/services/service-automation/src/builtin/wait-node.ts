@@ -135,13 +135,12 @@ function makeWaitTimerJobHandler(
         // `STORE_UNAVAILABLE` return of `resumeInternal`).
         const cause: ThrownCauseMeta = { error: result.error ?? 'store unavailable' };
         logger.error(
-          `[wait] timer wake-up '${jobName}' fired but could NOT resume run '${runId}': a store the resume reads was ` +
-            `unreachable, so the pause was never consumed — the run is STILL parked at its wait node, now past its deadline, ` +
+          `[wait] timer wake-up '${jobName}' fired but could NOT resume run '${runId}': the resume could not be made ` +
+            `yet, so the pause was never consumed — the run is STILL parked at its wait node, now past its deadline, ` +
             `and this one-shot has already had its single shot, so nothing will wake it on its own. The job is left ARMED on ` +
             `purpose (its 'sys_job' row stays active) so the stuck run stays visible and the wake-up re-firable: once the ` +
-            `store is reachable, re-fire it with the job service's trigger('${jobName}'), or resume the run directly via ` +
-            `resume('${runId}') — a process restart also picks it up as overdue. The resume envelope's own reason is in ` +
-            `this record's meta.`,
+            `reason in this record's meta is gone, re-fire it with the job service's trigger('${jobName}'), or resume the run directly via ` +
+            `resume('${runId}') — a process restart also picks it up as overdue. The reason is the resume envelope's own.`,
           undefined,
           cause,
         );
@@ -479,7 +478,7 @@ export async function rearmSuspendedWaitTimers(
   store: SuspendedRunStore,
   job: IJobService | undefined,
   logger: RearmLogger,
-  leave?: (run: SuspendedRun) => boolean,
+  leave?: (run: SuspendedRun) => boolean | Promise<boolean>,
 ): Promise<number> {
   let runs;
   try {
@@ -511,7 +510,7 @@ export async function rearmSuspendedWaitTimers(
     if (typeof wakeAt !== 'string' || !wakeAt) continue; // not a timer wait
     const atMs = Date.parse(wakeAt);
     if (Number.isNaN(atMs)) continue;
-    if (leave?.(run)) continue;
+    if (await leave?.(run)) continue;
 
     if (atMs <= Date.now()) {
       // Deadline elapsed while the process was down — resume immediately.

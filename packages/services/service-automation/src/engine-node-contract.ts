@@ -105,8 +105,8 @@ export interface NodeExecutor {
      * it answers for and did not end stays parked, and is asked about again at
      * its next resume. A throw refuses the resume `STORE_UNAVAILABLE`: the
      * run stays parked, and the same resume can be made again. So does a resume
-     * while plugins may still register node types, where the run passed a step
-     * of a type that none has registered yet.
+     * while plugins may still register node types, where the run, or a run that
+     * waits for it, passed a step of a type that none has registered yet.
      */
     judgeResume?(resuming: ResumingRun): Promise<{ ended: string } | undefined>;
 }

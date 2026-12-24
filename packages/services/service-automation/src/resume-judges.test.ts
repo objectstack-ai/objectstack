@@ -41,6 +41,7 @@ const FLOWS = [
   line('plain', [node('pause', 'pause'), node('after', 'after')]),
   line('signs_only', [node('sign', 'sign')]),
   line('signs_then_calls', [node('sign', 'sign'), calls('plain'), node('later', 'after')]),
+  line('other_then_calls', [node('other', 'other'), calls('plain'), node('later', 'after')]),
   line('calls_signer', [calls('signs_only'), node('pause', 'pause'), node('after', 'after')]),
   line('calls_signer_and_fails', [calls('signs_only'), node('fail', 'fail'), node('after', 'after')]),
   line('calls_signs', [calls('signs'), node('later', 'after')]),
@@ -57,8 +58,8 @@ describe('the judges of a resume', () => {
   let asked: Array<{ runId: string; nodeId: string; nodeType: string; passed: string[] }>;
   let judge: Judge;
 
-  /** `registers`: whether the plugin that contributes the judging type has started. */
-  function boot(registers = true): AutomationEngine {
+  /** `registers`: whether the plugin that contributes the judging type has started; `other`: the one of a type that judges nothing. */
+  function boot(registers = true, other = true): AutomationEngine {
     const booted = new AutomationEngine(logger(), store);
     const pauses = (type: string, judgeResume?: Judge): NodeExecutor => ({
       type,
@@ -75,6 +76,7 @@ describe('the judges of a resume', () => {
       return judge(resuming);
     }));
     booted.registerNodeExecutor({ type: 'after', async execute(n) { ran.push(n.id); return { success: true }; } });
+    if (other) booted.registerNodeExecutor({ type: 'other', async execute() { return { success: true }; } });
     booted.registerNodeExecutor({ type: 'fail', async execute() { if (fails) throw new Error('the node failed'); return { success: true }; } });
     const ctx: any = { logger: logger(), getService() { throw new Error('none'); } };
     registerMapNode(booted, ctx);
@@ -228,6 +230,19 @@ describe('the judges of a resume', () => {
     engine.sealNodeTypeVocabulary();
     expect((await engine.resume(run)).success).toBe(true);
     expect([ran, asked]).toEqual([['after'], []]);
+  });
+
+  it('are waited for by a called run as well, where the run that waits for it passed the step', async () => {
+    const run = await start('other_then_calls');
+    engine = boot(true, false);
+    const called = (await store.list()).find((r) => r.flowName === 'plain')!.runId;
+
+    expect(await engine.resume(called)).toMatchObject({ success: false, code: 'STORE_UNAVAILABLE' });
+    expect([await status(called), await status(run), ran]).toEqual(['paused', 'paused', []]);
+
+    engine.sealNodeTypeVocabulary();
+    expect((await engine.resume(called)).success).toBe(true);
+    expect([await status(run), ran]).toEqual(['completed', ['after', 'later']]);
   });
 
   it('are asked after a restart as before it', async () => {

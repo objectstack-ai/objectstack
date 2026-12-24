@@ -22,7 +22,7 @@ import { FLOW_STRUCTURAL_NODE_TYPES } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, Logger, ResumeSignal } from '@objectstack/spec/contracts';
 import type { NodeExecutor, PassedStep } from './engine-node-contract.js';
 import type { SuspendedRun } from './engine-resume.js';
-import { PASSED_STEPS_CONTEXT_KEY, recordOf, sameRecord } from './root-run.js';
+import { hasParentRun, PASSED_STEPS_CONTEXT_KEY, recordOf, sameRecord } from './root-run.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 
 /** The passed steps a called run's ending hands to the run that called it, on the signal the engine built. */
@@ -42,14 +42,30 @@ function withPassed<C extends AutomationContext | undefined>(context: C, passed:
     return passedOn(context).length === passed.length ? context : { ...context, [PASSED_STEPS_CONTEXT_KEY]: passed } as C;
 }
 
+/** Longer than any nesting of runs the engine starts. */
+const MAX_RUNS_ABOVE = 32;
+
 /**
- * Whether every step that `run` and the runs above it are known to have passed
- * is of one of the `registered` node types. Where one is not, a plugin still
- * to start may contribute the type, and judge the run.
+ * Whether `run`, or a run above it that waits for it, passed a step of a node
+ * type that is not `registered`: a plugin still to start may contribute the
+ * type, and judge the run. The runs above are read as well because the ending
+ * of a called run resumes them, once and for good: a run is held before it
+ * ends where its caller could not go on.
  */
-export function passedOnlyRegisteredTypes(run: SuspendedRun, registered: readonly string[]): boolean {
+export async function passedUnregisteredType(
+    run: SuspendedRun,
+    registered: readonly string[],
+    load: (runId: string) => Promise<SuspendedRun | null>,
+): Promise<boolean> {
     const known = new Set([...FLOW_STRUCTURAL_NODE_TYPES, ...registered]);
-    return [...run.steps.map((s) => s.nodeType), ...passedOn(run.context).map((s) => s.type)].every((type) => !type || known.has(type));
+    let current: SuspendedRun | null = run;
+    for (let above = 0; current && above <= MAX_RUNS_ABOVE; above++) {
+        const types = [...current.steps.map((s) => s.nodeType), ...passedOn(current.context).map((s) => s.type)];
+        if (types.some((type) => type && !known.has(type))) return true;
+        if (!hasParentRun(current.context)) return false;
+        current = await load((current.context as unknown as { $parentRunId: string }).$parentRunId);
+    }
+    return false;
 }
 
 /** Hand the steps passed under `endingContext`, the context a called run ended on, up on `signal`. */
@@ -72,25 +88,33 @@ export function endedWithCalledRun(answer: AutomationResult, durationMs: number)
  * Ask the judging types about `run`, parked at a node of `nodeType`, whose
  * next segment would run on `context`. Answers the refusal the resume returns,
  * or the run and the context it goes on with. While plugins may still register
- * node types, a run that passed a step of an unknown one is refused: that type
- * may judge it.
+ * node types, a run is refused where it, or a run that waits for it, passed a
+ * step of an unknown one: that type may judge it.
  */
 export async function askResumeJudges(
-    this: { readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>; readonly nodeTypeVocabularySealed: boolean; readonly logger: Logger },
+    this: {
+        readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>;
+        readonly nodeTypeVocabularySealed: boolean;
+        /** Answers `null` as well where the run could not be read: it holds nothing back then, as before a run was asked about. */
+        readonly loadSuspendedRun: (runId: string) => Promise<SuspendedRun | null>;
+        readonly logger: Logger;
+    },
     run: SuspendedRun,
     nodeType: string,
     context: AutomationContext,
     signal: ResumeSignal,
 ): Promise<{ refused: AutomationResult } | { run: SuspendedRun; context: AutomationContext }> {
-    if (!this.nodeTypeVocabularySealed && !passedOnlyRegisteredTypes(run, [...this.nodeExecutors.keys()])) {
+    if (!this.nodeTypeVocabularySealed
+        && await passedUnregisteredType(run, [...this.nodeExecutors.keys()], this.loadSuspendedRun)) {
         return {
             refused: {
                 success: false,
                 code: 'STORE_UNAVAILABLE',
                 error:
-                    `Whether run '${run.runId}' goes on cannot be told yet: it passed a step of a node type that no plugin has ` +
-                    `registered, and the engine still takes node types. It stays parked. Retry once every plugin has started ` +
-                    `(a host that builds its own engine then calls sealNodeTypeVocabulary()).`,
+                    `Whether run '${run.runId}' goes on cannot be told yet, so it stays parked: it, or a run that waits for it, ` +
+                    `passed a step of a node type that no plugin has registered, and the engine still takes node types. Retry ` +
+                    `once every plugin has started: a host that builds its own engine then calls sealNodeTypeVocabulary(), and ` +
+                    `until it does, this answer stays.`,
             },
         };
     }

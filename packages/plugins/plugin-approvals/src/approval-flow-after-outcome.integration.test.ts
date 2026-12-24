@@ -240,6 +240,10 @@ async function batchOfTwo(stamped: boolean): Promise<{ ids: string[]; batch: str
   const [request] = await requestsOn(ids[0]);
   return { ids, batch, item: { id: ids[0], run: request.flow_run_id, request } };
 }
+/** Comments the platform did not leave: a person's, one taken under a slot, and one whose author is no longer there. */
+const NOT_ITS_OWN: Array<[string, Record<string, unknown>]> = [
+  ['of a person', { actor_id: 'ann' }], ['under a slot', { actor_id: null, acted_as: 'position:finance' }], ['that names nobody', { actor_id: null }],
+];
 type End = 'pending' | 'approve' | 'reject' | 'recall';
 /** A newer approval on the record: left open, decided or recalled. */
 async function newer(id: string, end: End = 'pending', object = 'crm_invoice', name = 'decides'): Promise<void> {
@@ -573,11 +577,11 @@ describe('the flow after an approval goes on', () => {
     expect(await linesOf(request.id)).toEqual([]);
   });
 
-  it("not where a person's comment says that its outcome was not written: the platform's own lines alone count", async () => {
+  it.each(NOT_ITS_OWN)("not where a comment %s says that its outcome was not written: the platform's own lines alone count", async (_who, by) => {
     const { request } = await notWritten();
     const [line] = await outcomeLinesOf(request.id);
     const older = await waiting('holds');
-    await comment(older.request.id, line.comment);
+    await comment(older.request.id, line.comment, by);
     await newer(older.id);
 
     await automation.resume(older.run);
@@ -585,12 +589,12 @@ describe('the flow after an approval goes on', () => {
     await expectStopped(older);
   });
 
-  it("and its own line stays where a person's comment says the same before it", async () => {
+  it.each(NOT_ITS_OWN)('and its own line stays where a comment %s says the same before it', async (_who, by) => {
     const { run, request } = await notWritten((latest, later) => comment(latest.id,
-      outcomeNotWrittenNoteText('approved', `the request '${later.id}' of another approval was decided on the record since.`)));
+      outcomeNotWrittenNoteText('approved', `the request '${later.id}' of another approval was decided on the record since.`), by));
 
     const lines = await outcomeLinesOf(request.id);
-    expect(lines.map((line) => line.actor_id ?? null).sort()).toEqual(['ann', null]);
+    expect(lines.map((line) => String(line.id).startsWith('said_')).sort()).toEqual([false, true]);
     expect(new Set(lines.map((line) => line.comment)).size).toBe(1);
     expect((await automation.resume(run)).success).toBe(true);
     expect(passed).toHaveLength(1);
@@ -654,8 +658,8 @@ describe('the flow after an approval goes on', () => {
   const outcomeLinesOf = async (request: string) =>
     (await ql.find('sys_approval_action', { where: { request_id: request, action: 'comment' }, context: SYS }) as any[])
       .filter((a) => String(a.comment).includes('was not written on the record'));
-  const comment = (request: string, text: string) => ql.insert('sys_approval_action', {
-    id: `said_${request}`, request_id: request, organization_id: ORG, step_index: 0, action: 'comment', actor_id: 'ann', comment: text,
+  const comment = (request: string, text: string, by: Record<string, unknown>) => ql.insert('sys_approval_action', {
+    id: `said_${request}`, request_id: request, organization_id: ORG, step_index: 0, action: 'comment', ...by, comment: text,
     created_at: new Date().toISOString(),
   }, { context: SYS } as any);
 

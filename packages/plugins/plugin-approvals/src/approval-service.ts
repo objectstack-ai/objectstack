@@ -252,7 +252,7 @@ import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, t
 import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
 import { NewerApprovalDecidedError, newerApprovalOnRecord } from './approval-service/newer-approval.js';
 import { judgeResumingFlow, type ResumingRun } from './approval-service/flow-after-approval.js';
-import { platformLines } from './approval-service/platform-lines.js';
+import { platformLineId, platformLines } from './approval-service/platform-lines.js';
 import { ApprovalStoppedError, isStopped, settleStoppedApproval, stopBeforeOpening, type StopHost } from './approval-service/stopped-approval.js';
 import {
   restoreFieldsOfOutcome,
@@ -2266,7 +2266,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       if (!(await this.hasTimelineLine(String(latest.id), line))) {
         await this.engine.insert('sys_approval_action', await this.display.actionRow(latest, {
-          id: uid('aact'), request_id: latest.id, organization_id: org,
+          id: platformLineId(), request_id: latest.id, organization_id: org,
           step_name: step, step_index: 0, action: 'comment', actor_id: null, comment: line,
           created_at: this.clock.now().toISOString(),
         }), { context: SYSTEM_CTX });
@@ -2612,7 +2612,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       if (await this.hasTimelineLine(String(request.id), comment)) return false;
       await this.engine.insert('sys_approval_action', await this.display.actionRow(request, {
-        id: uid('aact'), request_id: request.id, organization_id: request.organization_id ?? null,
+        id: platformLineId(), request_id: request.id, organization_id: request.organization_id ?? null,
         step_name: request.flow_node_id ?? request.current_step ?? null, step_index: 0, action: 'comment',
         actor_id: null,
         comment,
@@ -3227,7 +3227,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // left once for one refusal.
       if (!(await this.hasTimelineLine(requestId, refusedMirrorNoteText(status, reason)))) {
         await this.engine.insert('sys_approval_action', await this.display.actionRow(request, {
-          id: uid('aact'), request_id: requestId, organization_id: requestOrg ?? null,
+          id: platformLineId(), request_id: requestId, organization_id: requestOrg ?? null,
           step_name: about.step ?? request?.current_step ?? null, step_index: 0, action: 'comment',
           actor_id: null,
           comment: refusedMirrorNoteText(status, reason),

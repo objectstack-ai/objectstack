@@ -176,10 +176,6 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: 'the by-id form of the same reach: was an act on this request taken under the fixed slot',
   },
-  'approval-service/platform-lines.ts · platformLines · acted_as: null': {
-    role: 'slot-vs-slot',
-    why: 'a presence test, not a comparison: a line that took no slot, one of the platform\'s own; no caller identity is involved',
-  },
   'display-label-backfill.ts · backfillApprovalDisplayLabels · acted_as: { $null: false }': {
     role: 'slot-vs-slot',
     why: 'a presence test, not a comparison: selects the action rows that hold a slot to label (#23889 boot '
@@ -262,11 +258,6 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     role: 'attribution',
     why: 'a presence test, no identity: a `recall` row that records no person is the platform\'s close of a request, '
       + 'which was never a round (#42873)',
-  },
-  'approval-service/platform-lines.ts · platformLines · actor_id: null': {
-    count: 1,
-    role: 'attribution',
-    why: 'a presence test, no identity: a line that records no person is one of the platform\'s own on the timeline',
   },
   'action-slot-backfill.ts · backfillActionSlots · actor_id: { $contains: \':\' }': {
     count: 1,

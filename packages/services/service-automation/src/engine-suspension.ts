@@ -411,6 +411,7 @@ export class SuspensionModule {
             askResumeJudges: (...a) => askResumeJudges.call({
                 nodeExecutors: this.readExtensions().readNodeExecutors(),
                 nodeTypeVocabularySealed: this.readExtensions().isNodeTypeVocabularySealed(),
+                loadSuspendedRun: (id) => this.parked.loadSuspendedRun(id),
                 logger: this.logger,
             }, ...a),
             resolveSuspendedNodeType: (...a) => this.admission.resolveSuspendedNodeType(...a),
