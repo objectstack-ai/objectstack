@@ -22,10 +22,13 @@
  * high, whatever size the page gave it. The description waits behind the info
  * icon (`PageHeaderDescription`); a crumb, being a link, stays in the bar:
  *   [icon] Title (i) [kind] | crumb           [refresh] [actions...]
- * On a phone it is ONE taller row (objectui#12423), with the description from
- * the `sm` breakpoint up:
+ * On a phone it is ONE taller row (objectui#12423), and the crumb and the
+ * description on a line of their own under it, which wraps
+ * (`PageHeaderPhoneDescription`, objectstack#44686); a page without them draws
+ * the row alone:
  *   [accent hairline]
- *   [icon tile] Title [kind] | crumb › subtitle…   [refresh] [actions...]
+ *   [icon tile] Title [kind]                       [refresh] [actions...]
+ *   crumb › description
  *
  * Setup posture — inside the Setup app (objectui#12606) the description sits
  * UNDER the title, so every Setup LIST page (a `sys_*` list, a metadata type,
@@ -84,6 +87,7 @@ import { Button, cn, PAGE_BAR_HEIGHT } from '@object-ui/components';
 import { useInSetupApp } from '../console/setupApp.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { PageHeaderDescription } from './PageHeaderDescription.js';
+import { PageHeaderPhoneDescription } from './PageHeaderPhoneDescription.js';
 import { useShellPageActionsSlot, useShellSidebarExpandSlot } from './shellPageActionsSlot.js';
 
 /**
@@ -118,9 +122,8 @@ export interface ConsolePageHeaderProps {
   title: React.ReactNode;
   /**
    * Optional description of the page. From 768px up it is read behind the
-   * info icon beside the title (objectstack#43766); on a phone it is drawn
-   * inline after the title behind a hairline divider, truncated to the row
-   * (objectui#12423). Setup's posture draws it under the title; the list and
+   * info icon beside the title (objectstack#43766); on a phone it is a line
+   * under the title row, which wraps (objectstack#44686). Setup's posture draws it under the title; the list and
    * the column posture draw none. `subtitle` is the only spelling this
    * component accepts.
    *
@@ -449,34 +452,27 @@ export function PageHeader({
           {trailing}
         </div>
       ) : (
-        <div className="flex justify-between items-center gap-3 py-2.5 sm:py-2 px-4 sm:px-6">
-          {leading}
-          {/* One row: icon, title, then the subtitle behind a hairline — all
-              siblings of this flex row, so nothing wraps beneath the title
-              (objectui#12423). `min-h-9` floors the row at the chip's `h-9`, so
-              a header with no icon and no action is as tall as one with them
-              (objectui#12553). It sits here, not on the padded row above: under
-              `border-box` a min-height there would count that row's padding. */}
-          <div ref={textRef} className="flex items-center gap-2.5 min-w-0 flex-1 min-h-9">
-            {iconTile ?? (icon && <IconTile size="row">{icon}</IconTile>)}
-            {/* The 60 % cap keeps room for the description beside the title;
-                the compact form draws none, so its title takes the whole row
-                (objectstack#35446). */}
-            <PageTitle className={cn('min-w-0 max-w-full shrink-0 text-base sm:text-lg font-semibold tracking-tight text-foreground truncate leading-tight', !compact && 'sm:max-w-[60%]')}>
-              {title}
-            </PageTitle>
-            {badge}
-            {(subtitle || breadcrumb) && !compact && (
-              <>
-                <span aria-hidden="true" className="hidden sm:block h-4 w-px shrink-0 bg-border" />
-                <p ref={descriptionRef} className="hidden sm:block min-w-0 flex-1 truncate text-sm text-muted-foreground">
-                  {breadcrumb}
-                  {subtitle}
-                </p>
-              </>
-            )}
+        <div className="py-2.5 sm:py-2 px-4 sm:px-6">
+          <div className="flex justify-between items-center gap-3">
+            {leading}
+            {/* One row: icon, title, kind (objectui#12423). `min-h-9` floors it
+                at the chip's `h-9`, so a header with no icon and no action is
+                as tall as one with them (objectui#12553). */}
+            <div ref={textRef} className="flex items-center gap-2.5 min-w-0 flex-1 min-h-9">
+              {iconTile ?? (icon && <IconTile size="row">{icon}</IconTile>)}
+              <PageTitle className="min-w-0 max-w-full shrink-0 text-base sm:text-lg font-semibold tracking-tight text-foreground truncate leading-tight">
+                {title}
+              </PageTitle>
+              {badge}
+            </div>
+            {trailing}
           </div>
-          {trailing}
+          {(subtitle || breadcrumb) && !compact && (
+            <PageHeaderPhoneDescription>
+              {breadcrumb}
+              {subtitle}
+            </PageHeaderPhoneDescription>
+          )}
         </div>
       )}
     </div>
