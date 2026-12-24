@@ -459,7 +459,7 @@ describe('#42990 AgentBatchPanel', () => {
     const start = await screen.findByTestId('agent-batch-start');
     host.list = listAfter;
     fireEvent.click(start);
-    expect((await screen.findByRole('alert')).textContent).toBe(words);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(words));
   });
 
   it('needs no trigger: an agent without one can still run a batch', async () => {
