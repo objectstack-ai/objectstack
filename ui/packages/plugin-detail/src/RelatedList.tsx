@@ -96,7 +96,6 @@ import {
   type FilterNode,
   withHeaderSortPick,
   bulkDeleteRefusalLines,
-  recordDelete,
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
@@ -125,6 +124,7 @@ import { relatedListFace, type RelatedListVariant } from './relatedListFace';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
 import { useRelatedCardTitleField } from './relatedCardTitle';
+import { useRelatedDeleteCopy } from './relatedDeleteCopy';
 import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
@@ -2792,10 +2792,20 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // Confirm-delete dialog state. Replaces window.confirm() so the related
   // list matches the rest of the app's Shadcn AlertDialog UX.
   const [deleteTarget, setDeleteTarget] = React.useState<any | null>(null);
+  // The list as one question or one selection sees it: its child object, its
+  // relationship and its parent record.
+  const bulkDeleteListKey = JSON.stringify([api ?? null, objectName ?? null, referenceField ?? null, parentId == null ? null : String(parentId)]);
+  const { ask: askDelete, copy: deleteCopy } = useRelatedDeleteCopy({
+    objectName: api ?? objectName,
+    objectSchema,
+    schemaReady: objectSchemaReady,
+    dataSource,
+    listKey: bulkDeleteListKey,
+  });
 
   const handleDeleteRow = React.useCallback((row: any) => {
-    setDeleteTarget(row);
-  }, []);
+    askDelete({ record: row }, () => setDeleteTarget(row));
+  }, [askDelete]);
 
   const { objectLabel } = useObjectLabel();
   /**
@@ -2844,7 +2854,6 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // instance across its related tabs, so a change of any of those drops both
   // (during render, so no frame shows the old list's outcome), and an outcome
   // that settles after the change is never drawn on the new list.
-  const bulkDeleteListKey = JSON.stringify([api ?? null, objectName ?? null, referenceField ?? null, parentId == null ? null : String(parentId)]);
   const [bulkDeleteListKeySeen, setBulkDeleteListKeySeen] = React.useState(bulkDeleteListKey);
   if (bulkDeleteListKeySeen !== bulkDeleteListKey) {
     setBulkDeleteListKeySeen(bulkDeleteListKey);
@@ -2853,8 +2862,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   }
   const bulkDeleteOutcomeHere = bulkDeleteOutcome?.listKey === bulkDeleteListKey ? bulkDeleteOutcome : null;
   const handleBulkDeleteRows = React.useCallback((rows: any[]) => {
-    if (rows.length > 0) setBulkDeleteTargets(rows);
-  }, []);
+    if (rows.length > 0) askDelete({ count: rows.length }, () => setBulkDeleteTargets(rows));
+  }, [askDelete]);
   const handleConfirmBulkDelete = React.useCallback(async () => {
     const rows = (bulkDeleteTargets ?? []).filter((row) => row?.id != null || row?._id != null);
     setBulkDeleteTargets(null);
@@ -4468,18 +4477,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t('detail.deleteRowTitle', { defaultValue: 'Delete record' })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {/* objectui#13333 — the sentence names the row by its title, the
-                    ONE ADR-0079 resolver over this list's object schema (a
-                    grant's `nameField` formula names the grant and its user). */}
-                {deleteTarget !== null &&
-                  t('detail.deleteRowConfirmation', {
-                    name: getRecordDisplayName(objectSchema, deleteTarget),
-                  })}
-              </AlertDialogDescription>
+              {/* The object list's own question: the title names the row
+                  (objectui#13333), the body the objects whose records go too. */}
+              <AlertDialogTitle>{deleteCopy?.title}</AlertDialogTitle>
+              <AlertDialogDescription>{deleteCopy?.message}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>
@@ -4501,20 +4502,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         >
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>
-                {t('detail.deleteRowsTitle', { count: bulkDeleteTargets?.length ?? 0 })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {/* The object list's rule and its question (`recordDelete` in
-                    `@object-ui/core`): rows that can go to the recycle bin are
-                    not said to be gone for good. */}
-                {recordDelete.entersRecycleBin(api)
-                  ? t('console.objectView.bulkDeleteQuestion', {
-                      count: bulkDeleteTargets?.length ?? 0,
-                      defaultValue: 'Delete {{count}} selected records?',
-                    })
-                  : t('detail.deleteRowsConfirmation', { count: bulkDeleteTargets?.length ?? 0 })}
-              </AlertDialogDescription>
+              <AlertDialogTitle>{deleteCopy?.title}</AlertDialogTitle>
+              <AlertDialogDescription>{deleteCopy?.message}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>
