@@ -854,7 +854,11 @@ export class SummariesAndExpansionFacet {
       if ((err as { code?: unknown } | null)?.code !== 'RECORD_NOT_FOUND') return false;
       try {
         if (await this.facade.findOne(parentObject, { where: { id: parentId }, fields: ['id'], context: systemCtx })) return false;
-      } catch {
+      } catch (readErr) {
+        // Not an answer: the write's own failure is recorded below.
+        this.logger.warn('Roll-up summary: whether its parent record exists could not be read', {
+          childObject, parentObject, parentId, error: (readErr as any)?.message,
+        });
         return false;
       }
       this.logger.debug('Roll-up summary not recomputed: it has no parent record', { childObject, parentObject, parentId });

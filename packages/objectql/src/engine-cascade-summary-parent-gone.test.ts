@@ -48,7 +48,7 @@ function makeDriver(transactional: boolean) {
   const begun: unknown[] = [];
   const rolledBack: unknown[] = [];
   const snapshots = new Map<unknown, typeof stores>();
-  const state = { refuseContract: false };
+  const state = { refuseContract: false, unreadable: 0 };
   let n = 0;
   const driver: any = {
     name: 'primary', version: '0.0.0', supports: {}, begun, rolledBack, state,
@@ -57,6 +57,8 @@ function makeDriver(transactional: boolean) {
     async syncSchema() {},
     // The SQL driver's tenant wall: `options.tenantId` against the row's own.
     async find(o: string, ast: any, options?: any) {
+      // Every read of a contract after the first fails, when asked to.
+      if (state.unreadable && o === 'contract' && state.unreadable++ > 1) throw new Error('contract store cannot be read');
       const own = (r: Row) => !options?.tenantId || r.organization_id == null || r.organization_id === options.tenantId;
       const rows = Array.from(storeFor(o).values()).filter((r) => own(r) && matches(r, ast?.where));
       return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
@@ -193,6 +195,14 @@ describe('a child whose link names no parent record in reach', () => {
       expect(driver.rowsOf('contract').find((r: Row) => r.id === 'c9')).toEqual(before);
     });
   }
+
+  it('control: a contract that cannot be read is not taken for one that is not there', async () => {
+    const { engine, driver } = await makeEngine(true, 'contract');
+    driver.state.unreadable = 1;
+    const err = await outcome(engine.insert('order', { id: 'o1', amount: 5, contract: 'nowhere' }, { context: org1 }));
+    expect(driver.state.unreadable).toBeGreaterThan(2);
+    expect(err?.code).toBe('ERR_SUMMARY_RECOMPUTE');
+  });
 
   it('control: a stored contract whose hook misses another record keeps the failure', async () => {
     const { engine } = await makeEngine(true, 'contract');
