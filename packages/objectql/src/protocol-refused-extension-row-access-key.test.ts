@@ -16,6 +16,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fieldsBesideApp } from '@objectstack/core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL } from './engine.js';
 
@@ -133,11 +134,34 @@ describe.each(DOORS)('[ADR-0168 D2] the customer\'s default visibility stands be
     expect(notRegistered()[0]).toContain('`private`');
   });
 
-  it('CONTROL: a row that sets no default visibility leaves the app\'s', async () => {
-    const { protocol, served, ql } = environment('public_read_write', [{ body: keys }]);
+  it('CONTROL: a row that sets no default visibility leaves the app\'s, and the object is served as with no row', async () => {
+    const without = environment('public_read_write', []).served();
+    const { protocol, served } = environment('public_read_write', [{ body: keys }]);
     await protocol.loadMetaFromDb();
     expect(served().sharingModel).toBe('public_read_write');
-    expect(ql.registry.getObjectContributors(DEAL).filter((c) => c.packageId === PAIR)).toEqual([]);
+    expect(served()).toEqual(without);
+  });
+
+  it('the row counts as not read, at the boot and after a delete resync, until it is corrected or deleted', async () => {
+    for (const seam of ['loadMetaFromDb', 'resyncStoredObjectExtensions'] as const) {
+      const { protocol, store, ql, served } = environment('public_read_write', [{ body: keys }]);
+      const beside = () => fieldsBesideApp(ql.registry as never, BASE)(DEAL);
+      expect([...beside()!.keys()]).toEqual([]);
+      await protocol[seam](DEAL);
+      expect(beside()).toBeUndefined();
+      const refused = store.rows;
+      store.rows = refused.map((row) => ({ ...row, metadata: JSON.stringify({ extend: DEAL, fields: { note__c: text } }) }));
+      await protocol.resyncStoredObjectExtensions(DEAL);
+      expect([...beside()!.keys()]).toEqual(['note__c']);
+      expect(Object.keys(served().fields)).toContain('note__c');
+      store.rows = refused;
+      await protocol.resyncStoredObjectExtensions(DEAL);
+      expect(beside()).toBeUndefined();
+      store.rows = [];
+      await protocol.resyncStoredObjectExtensions(DEAL);
+      expect([...beside()!.keys()]).toEqual([]);
+      expect(ql.registry.getObjectContributors(DEAL).filter((c) => c.packageId === PAIR)).toEqual([]);
+    }
   });
 });
 
@@ -161,6 +185,23 @@ describe('[ADR-0168 D3.1] a write follows the same rule', () => {
     expect(served().sharingModel).toBe('public_read_write');
     await write(protocol, refusedKeys);
     expect(served().sharingModel).toBe('private');
+  });
+
+  it('a refused write over a row that stands leaves the object served as it was, and counts as not read', async () => {
+    const { protocol, served, ql } = environment('public_read_write', []);
+    const beside = () => fieldsBesideApp(ql.registry as never, BASE)(DEAL);
+    await write(protocol, { fields: { note__c: text }, priority: 350 });
+    const before = served();
+    const layer = () => ql.registry.getObjectContributors(DEAL).find((c) => c.packageId === PAIR)!;
+    expect([...beside()!.keys()]).toEqual(['note__c']);
+    for (let i = 0; i < 2; i++) {
+      await write(protocol, refusedKeys);
+      expect(served()).toEqual(before);
+      expect(layer().priority).toBe(350);
+      expect(beside()).toBeUndefined();
+    }
+    await write(protocol, { fields: { note__c: text } });
+    expect([...beside()!.keys()]).toEqual(['note__c']);
   });
 
   it('a corrected row registers whole', async () => {

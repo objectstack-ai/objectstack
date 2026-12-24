@@ -14,8 +14,10 @@
  *  - any other value, or a registration of the key alone that is refused too:
  *    the pair's unreadable stand-in ({@link serveUnreadableStoredObjectExtension}),
  *    which serves the object `private`;
- *  - no key on the row: nothing is registered, and a value an earlier version
- *    of the row left in the registry is withdrawn.
+ *  - no key on the row: no default visibility is registered, and a value an
+ *    earlier version of the row left in the registry is withdrawn. The row
+ *    leaves a mark all the same ({@link markStoredRowNotRead}): a stored row
+ *    that could not be read counts as not read.
  *
  * `registerStoredObjectExtension` (`protocol-class-head.ts`), the one function
  * every stored-row sync registers through, asks this when the registry
@@ -47,6 +49,7 @@ export function serveStoredAccessKey(
     const { extend, sharingModel, basedOn } = extension;
     if (extensionAccessKeys(extension).length === 0) {
         withdrawStoredAccessKey(registry, extend, packageId);
+        markStoredRowNotRead(registry, extend, packageId);
         return;
     }
     const where = `Where '${packageId}' is the pair of the app that ships object '${extend}' and the object takes its default visibility from an adjustment, the default visibility`;
@@ -71,6 +74,28 @@ export function serveStoredAccessKey(
         }
     }
     if (typeof refusal === 'object' && refusal !== null) PHRASES.set(refusal, phrase);
+}
+
+/**
+ * Mark the layer of `packageId` on `object` as not read (`_unreadableBody`),
+ * for the readers that ask what the object carries (`fieldsBesideApp`,
+ * `@objectstack/core`). A contribution that stands for the package already is
+ * kept as it is, with the mark on it; with none, the mark stands alone and
+ * adds no key to the served object. The next registration of the row, or its
+ * withdrawal, takes the mark off.
+ */
+function markStoredRowNotRead(registry: ObjectExtensionRegistry, object: string, packageId: string): void {
+    const standing = registry.getObjectContributors?.(object)
+        ?.find((c) => c.ownership === 'extend' && c.packageId === packageId) as { priority?: number; definition?: Record<string, unknown> } | undefined;
+    if (standing?.definition?._unreadableBody === true) return;
+    const { name: _name, ...kept } = standing?.definition ?? { _provenance: 'org' };
+    try {
+        registry.registerObjectExtension?.({
+            ...kept, extend: object, ...(standing?.priority !== undefined ? { priority: standing.priority } : {}), _unreadableBody: true,
+        }, packageId);
+    } catch {
+        // Refused too: the layer stays as it stands, and the row's own refusal is the caller's to rethrow.
+    }
 }
 
 /** Withdraw the package's stored-row contribution when it carries an access key the row no longer sets. */

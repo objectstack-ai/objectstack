@@ -202,7 +202,11 @@ describe('[#39401] a stored object_extension row a v19 FieldSchema narrowing ref
             const result = await rig.protocol.loadMetaFromDb();
 
             expect(result.errors).toBe(1);
-            expect(rig.extenders()).toEqual([]);
+            // The pair's layer holds the mark that the row counts as not read, and nothing of the row.
+            const { name: _name, ...layer } = rig.engine.registry.getObjectContributors(TARGET)
+                .find((c: any) => c.ownership === 'extend')?.definition as any;
+            expect(Object.keys(layer).filter((key) => !key.startsWith('_'))).toEqual([]);
+            expect(layer).toMatchObject({ _unreadableBody: true, _provenance: 'org' });
             expect(Object.keys(rig.registryFields())).not.toContain('region__c');
             const named = [...errorLines, ...warnLines].filter((l) => l.includes(`${TYPE}/${TARGET}`));
             expect(named, [...errorLines, ...warnLines].join('\n')).toHaveLength(1);
