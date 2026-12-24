@@ -231,6 +231,31 @@ edit names that user again or not. An edit that keeps both the rule's user and
 its organization is not judged, so a rule saved before this check keeps its row
 and can still be switched off.
 
+A rule that names something else the deployment does not have is refused the
+same way, `VALIDATION_FAILED` (400), because it would share nothing:
+
+| What the rule names | Accepted |
+| :--- | :--- |
+| The object | A registered object |
+| A position | One a package or the environment defines, a membership level such as `owner` or `member`, or a name somebody in the rule's organization holds |
+| A team | A team of the rule's organization, or one with a member who belongs to it |
+| A business unit, with or without its subordinates | One of the rule's organization |
+| A queue | A queue a package declares, or one of the rule's organization |
+| A recipient field | A field of the object that holds users |
+| The criteria | Fields of the object, at any depth under `$and`, `$or` and `$not`; a dotted path by its first name |
+
+Being switched off or having no members is not a reason to refuse. A recipient
+of another organization gets the same answer as one that does not exist.
+Setup's form and the `/data` door put the `fields` entry under `object_name`,
+`recipient_id` or `criteria_json`; `POST /api/v1/sharing/rules` answers the
+same code and sentence, without `fields`.
+
+An edit is judged on what it changes, so a rule whose team or field has since
+gone can still be renamed or switched off. An edit that moves the rule to
+another object judges its criteria and recipient field there, and one that
+moves it to another organization judges its recipient there. Rules a package
+declares are not judged by this check.
+
 `externalSharingModel`, the external dial ADR-0090 D11 declared, was removed
 in `@objectstack/spec` 18 (ADR-0049 enforce-or-remove): while it existed no
 request resolved an external principal, so the value changed no answer. The schema
