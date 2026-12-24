@@ -22,11 +22,13 @@ const MEMBER_DEFAULT = PermissionSetSchema.parse({
   objects: { board: { allowRead: true, allowEdit: true } },
 });
 
-const BOARD = { name: 'board', sharingModel: 'public_read_write' };
+const BOARD = { name: 'board', sharingModel: 'public_read_write', fields: { owner_id: { type: 'lookup' } } };
+/** The same object, whose records have no owner. */
+const UNOWNED = { name: 'board', sharingModel: 'public_read_write', ownership: 'none', fields: { name: { type: 'text' } } };
 
-function makeDeps(sets: any[], grantSpeaks: boolean): ExplainEngineDeps {
+function makeDeps(sets: any[], grantSpeaks: boolean, schema: Record<string, unknown> = BOARD): ExplainEngineDeps {
   return {
-    ql: { getSchema: () => BOARD },
+    ql: { getSchema: () => schema },
     resolveSets: async () => sets,
     evaluator: new PermissionEvaluator(),
     getObjectSecurityMeta: async () => ({
@@ -87,5 +89,26 @@ describe('explain — the OWD an external meets', () => {
   it('CONTROL: a member meets the object’s own model, grant or no grant', async () => {
     const d = await explainAccess(makeDeps([MEMBER_DEFAULT], false), { object: 'board', operation: 'read', context: MEMBER });
     expect(layer(d, 'owd_baseline')?.verdict).toBe('neutral');
+  });
+});
+
+describe('explain — a record without an owner', () => {
+  const ask = (sets: any[], speaks: boolean, context: any, operation: 'read' | 'update' = 'read') =>
+    explainAccess(makeDeps(sets, speaks, UNOWNED), { object: 'board', operation, context });
+
+  for (const operation of ['read', 'update'] as const) {
+    it(`${operation}: an external member is told a row rule is the only way in`, async () => {
+      const d = await ask([EXTERNAL_DEFAULT], false, EXTERNAL, operation);
+      expect(layer(d, 'owd_baseline')).toMatchObject({ verdict: 'narrows', owd: { effect: 'private' } });
+      expect(layer(d, 'owd_baseline')?.detail).toContain('only a row rule');
+      expect(layer(d, 'sharing')?.verdict).toBe('not_applicable');
+    });
+  }
+
+  it('with a row rule, and for a member, the object’s own model stands', async () => {
+    for (const d of [await ask([EXTERNAL_DEFAULT], true, EXTERNAL), await ask([MEMBER_DEFAULT], false, MEMBER)]) {
+      expect(layer(d, 'owd_baseline')?.verdict).toBe('neutral');
+      expect(layer(d, 'owd_baseline')?.detail).not.toContain('row rule');
+    }
   });
 });

@@ -312,7 +312,7 @@ export function ListViewCappedRows({ rows, fields, objectName, objectDef, relate
                 <th
                   key={column.name}
                   scope="col"
-                  className="truncate px-3 py-2 text-left text-xs font-medium text-muted-foreground"
+                  className="truncate px-3 py-2 text-start text-xs font-medium text-muted-foreground"
                   data-testid="list-capped-header"
                 >
                   {headerFor(column)}

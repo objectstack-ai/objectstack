@@ -983,6 +983,22 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
                         + `Rename '${name}' on the source to a '${sourceNs || '<namespace>'}.' name, ${again}.`,
                 };
             }
+            // [ADR-0150 D7] A position's name has one definition per
+            // environment, so a copy beside its installed source defines a
+            // position only under a name of its own. An item of the copy that
+            // names the position keeps naming the source's.
+            if (singular === 'position' && input.sourceStaysInstalled && copyName(type, name) === name) {
+                const why = !sourceNs
+                    ? 'the package declares no namespace, so no prefix marks the name as the package\'s'
+                    : targetNs !== sourceNs
+                        ? `it carries no '${sourceNs}_' prefix to swap for '${targetNs}'`
+                        : 'the copy keeps the source\'s namespace';
+                return {
+                    refusal: `Position '${name}' is not copied: ${why}, so the copy would define the name package `
+                        + `'${sourcePackageId}' still defines, and a position's name has one definition. `
+                        + `Rename '${name}' on the source to a '${sourceNs || '<namespace>'}_' name, ${again}.`,
+                };
+            }
             const collisions: ReferenceCollision[] = [];
             // Every call starts its own count, so a throw from an earlier one leaves nothing behind.
             const named = new Set<string>();

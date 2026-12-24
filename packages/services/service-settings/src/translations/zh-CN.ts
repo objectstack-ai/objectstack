@@ -560,7 +560,7 @@ export const zhCN: PlatformTranslationData = {
         openrouter_model: { label: '模型', help: '格式：provider/model（例如 anthropic/claude-sonnet-4.6、google/gemini-3.6-flash）。' },
         title_generation_enabled: { label: '自动为会话生成摘要标题', help: '开启后，助手首次回复后会让 LLM 生成一个简短标题。关闭可节省 tokens，或将标题留空，由用户手动为会话命名。' },
         title_max_length: { label: '标题最大长度（字符）', help: '生成标题的硬上限，超出部分在服务端截断。' },
-        temperature: { label: '温度', help: '0 = 确定性，2 = 高度发散。' },
+        temperature: { label: '温度', help: '0 = 确定性，2 = 高度发散。内置助手在改动此项之前使用 0.2。自带温度的 Agent 或请求仍用自己的值。部分模型会忽略此设置，主要是先推理再回答的模型。' },
         max_tokens: { label: '最大输出 tokens', help: '单次响应生成的硬上限。' },
         request_timeout_ms: { label: '请求超时（毫秒）' },
         trace_enabled: { label: '记录请求追踪', help: '记录每次 AI 请求及其响应，出现问题时可以查看并回放对话。' },

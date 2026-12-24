@@ -148,7 +148,7 @@ export const SysSyncRun = ObjectSchema.create({
       description: "'pull': the rows were copied from the source; 'purge': the rows of one mapping were removed for good; 'purge_without_package': the rows of a mapping's name that say no app, written before the platform recorded which app the mapping comes from, were removed for good; 'purge_without_source': the rows that name no mapping were removed for good.",
     }),
 
-    // [ADR-0153 D4] Who asked for a purge. Text, not a lookup: the record of
+    // [ADR-0153 D4, D7] Who asked for a purge, or started a pull. Text, not a lookup: the record of
     // the act must not change when the user does.
     requested_by: Field.text({
       label: 'Requested By',
@@ -156,7 +156,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 255,
       group: 'Identity',
-      description: 'The user who asked for the purge. Empty for a pull.',
+      description: 'The user who asked for the purge or started the pull. Empty for a pull that ran on its schedule.',
     }),
 
     // [ADR-0153 D7, ADR-0150 D3] The package that holds the mapping `mapping`
@@ -231,7 +231,7 @@ export const SysSyncRun = ObjectSchema.create({
       readonly: true,
       maxLength: 255,
       group: 'Identity',
-      description: 'The background job run that started this pull, as the job run history names it. Empty when no job started the pull, and when the job service that ran it keeps no run history (it wrote no run row to name).',
+      description: 'The background job run that started this pull, as the job run history names it. Empty when no job run started the pull (also when a person started the job by hand), and when the job service that ran it keeps no run history (it wrote no run row to name).',
     }),
 
     // [ADR-0153 D7] Why the job run that drove the pull started.
@@ -240,7 +240,7 @@ export const SysSyncRun = ObjectSchema.create({
       required: false,
       readonly: true,
       group: 'Identity',
-      description: "Why the job run started: 'schedule', on its schedule; 'manual', when someone ran the job now. Empty when no job started the pull, or the job service sent no trigger.",
+      description: "Why the pull started: 'schedule', on its job's schedule; 'manual', when someone started it now. Empty when no job started the pull, or the job service sent no trigger.",
     }),
 
     status: Field.select([
