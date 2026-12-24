@@ -28,6 +28,7 @@ import {
   type FieldRulePredicate,
   recordDisplayValueAt,
   resolveNameField,
+  servedFieldTest,
   withoutDeniedFields,
 } from '@object-ui/core';
 import { DetailView } from '../DetailView';
@@ -876,6 +877,20 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     }
   }
 
+  /**
+   * Drop the fields this reader is not served: guarded by their own
+   * `requiredPermissions`, which `checkField` cannot answer
+   * (objectstack#44800, see `servedFieldTest`).
+   */
+  const isServed = servedFieldTest(objSchema, perms);
+  const dropUnserved = (list: any[] | undefined): any[] | undefined =>
+    Array.isArray(list)
+      ? list.filter((e) => {
+          const n = fieldName(e);
+          return !n || isServed(n);
+        })
+      : list;
+
   const dropHidden = (list: any[] | undefined): any[] | undefined => {
     if (!list || hideFieldNames.size === 0) return list;
     return list.filter((e) => {
@@ -932,7 +947,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   const bodyFields: string[] | undefined = bodyFieldsOmitted
     ? (Array.isArray(objSchema?.highlightFields) ? objSchema.highlightFields : undefined)
     : schema.fields;
-  const filteredFields = dropPredicateHidden(dropHidden(normaliseList(filterList(bodyFields))));
+  const filteredFields = dropPredicateHidden(dropHidden(dropUnserved(normaliseList(filterList(bodyFields)))));
 
   // ── `sections[].group` — the ADR-0085 §5 REFERENCE form ──────────────────
   //
@@ -1170,7 +1185,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
         // partly-filled section — is untouched. Pinned four ways in
         // `__tests__/record-details.hideEmptyRetired-7129.test.tsx`.
         hideEmpty: s.hideEmpty ?? true,
-        fields: dropPredicateHidden(dropHidden(normaliseList(filterList(s.fields)))),
+        fields: dropPredicateHidden(dropHidden(dropUnserved(normaliseList(filterList(s.fields))))),
       });
       }).map((s) =>
         // objectstack#37802 — the tab's title is this group's heading already:

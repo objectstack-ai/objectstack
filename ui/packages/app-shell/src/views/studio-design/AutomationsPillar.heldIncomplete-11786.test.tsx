@@ -25,6 +25,9 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -153,7 +156,7 @@ async function addNotify(): Promise<string> {
   return id.value;
 }
 
-const heldLine = (clause: string) => tFormat('engine.studio.held.line', 'en', { clause });
+const heldLine = (clause: string) => tFormat('engine.studio.held.lineExplicit', 'en', { clause });
 
 describe('Automations page — a new Notify step is held until it is filled in (objectui#11786)', () => {
   it('sends no draft and shows no red strip; Title carries the hint; filling it lets the save go', async () => {

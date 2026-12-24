@@ -1705,6 +1705,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.recipients.fieldOnEmailNode': 'This node sends email: the address in this field must belong to a user, or the run fails. To mail the address itself, use the Email field type.',
   // objectui#11788 — the create/update record nodes' field-value keys, picked from the target object.
   'engine.inspector.fieldMap.chooseObject': 'Choose the Object above to list its fields.',
+  'engine.inspector.fieldMap.field': 'Field',
+  'engine.inspector.fieldMap.missingField': 'This value has no field, so it is not saved. Choose a field, or remove this entry.',
+  'engine.inspector.fieldMap.duplicateField': 'An entry above already uses this field, so this one is not saved. Choose another field, or remove this entry.',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
   'engine.inspector.objectPicker.groupPackage': 'This package',
   'engine.inspector.objectPicker.groupOther': 'Other objects',
@@ -4007,6 +4010,8 @@ const STUDIO_EN: Record<string, string> = {
     "Since the 9.0 single-form cutover a report renders its dataset's measures (values) grouped by dimensions (rows). Choose a Dataset in the right panel to start designing.",
   'engine.pagePreview.interfaceFailed':
     "The interface page references a source object/view that isn't available.",
+  'engine.pagePreview.noSource': 'No data source yet',
+  'engine.pagePreview.noSourceHint': 'Choose an object under “Source” in the page properties, and its list of records shows here.',
   'engine.pagePreview.schemaFailed':
     "The Page schema is incomplete or references a component that hasn't been registered yet.",
   'engine.pagePreview.previewRecord': 'Preview record',
@@ -4201,7 +4206,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.held.pairActionRename': 'the action {name} keeps the name it was created with',
   'engine.studio.held.line': 'Not saved yet: {clause}. Your changes are kept here and saved once it is filled in.',
   'engine.studio.held.publish': 'Not published: {clause}, so that change is not saved yet. Finish it, then publish.',
-  'engine.studio.held.inputHint': 'Required. Changes are saved once this has a value.',
+  'engine.studio.held.inputHint': 'Required. Nothing is saved until this has a value.',
   'engine.studio.unpublishedDraft': 'Unpublished draft',
   // objectui#12725 — the item header's draft line: this item has a pending
   // draft, and {count} is the package's pending count (the Changes badge's).
@@ -4639,7 +4644,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.interfaces.newDataset.object': 'Object',
   'engine.studio.interfaces.newDataset.needsObject': 'Choose the object this dataset reads.',
   'engine.studio.interfaces.newDataset.groupBy': 'Group by',
-  'engine.studio.interfaces.newDataset.groupByHint': 'A chart draws one bar or slice for each value of these fields.',
+  'engine.studio.interfaces.newDataset.groupByHint': 'A chart draws one bar or slice for each value of these fields. A date is grouped by month.',
   'engine.studio.interfaces.newDataset.totals': 'Totals',
   'engine.studio.interfaces.newDataset.totalsHint':
     'Each number field picked here is summed. Every dataset also counts its records.',

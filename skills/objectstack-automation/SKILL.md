@@ -123,10 +123,10 @@ fan-out.
   starts a system flow only as `screen` / `api`, or through a `subflow` node.
 - **Elevation stops at identity assignment**: a `runAs: 'system'` write of
   `sys_user_position`, `sys_user_permission_set`, `sys_invitation` or
-  `sys_member` is refused `PERMISSION_DENIED`. Grant a position or permission
-  set from a `runAs: 'user'` flow: the delegated-administration gate judges it
-  as the user the run acts for (past an approval, the decider) and records
-  them as `granted_by`, or refuses it.
+  `sys_member` is refused `PERMISSION_DENIED`. Grant from a `runAs: 'user'`
+  flow: the delegated-administration gate judges the user it acts for (past
+  an approval, the decider), recorded as `granted_by`. A permission set
+  needs a future `valid_until` and a `reason`.
 - **A guest's write (public form, anonymous door) keeps the `runAs: 'system'`
   record-change run it fires in that guest's organization**: no decider
   widens it, and it starts no `runAs: 'system'` child (`subflow`, `map`).
