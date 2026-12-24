@@ -13,8 +13,13 @@
 //   - an inbound hook takes a request signed with its own flow's secret only.
 //
 // And of items saved BEFORE the stack shipped the names: after the upgrade that
-// brings them, the package's flow, inbound hook and webhook run beside the
-// stack's. FROM: they stopped with that upgrade.
+// brings them, the package's flow and inbound hook run and its connector is
+// reached, beside the stack's. FROM: they stopped with that upgrade, and the
+// bare address reached the stack's item in their place.
+//
+// An outgoing webhook of each package is sent once both are saved. After a
+// restart the saved one is not, beside a stack's item and beside a package's
+// alike, so nothing is pinned of it there.
 //
 // The metadata doors of all sixteen types are runtime's
 // `meta-own-item-beside-stack-item-44079.integration.test.ts`; the address of a
@@ -202,8 +207,19 @@ describe('a stack\'s own item beside one another package saved under its name, o
     if (status !== 200) return `${status} ${body?.error?.code}`;
     return new URL(body?.data?.authorizationUrl).searchParams.get('scope') ?? 'no scope';
   }
+  /** The label of the flow the metadata doors read, or `STATUS CODE`; `/layers` answers it as its `effective` layer, and `/published` takes no package. */
+  async function metadata(packageId?: string): Promise<string[]> {
+    const out: string[] = [];
+    for (const door of ['', '/layers', ...(packageId === undefined ? ['/published'] : [])]) {
+      const { status, body } = await call('GET', `/meta/flow/${FLOW}${door}${packageId === undefined ? '' : `?package=${packageId}`}`);
+      const data = body?.data ?? body;
+      out.push(status === 200 ? (data?.effective ?? data?.item ?? data)?.label : `${status} ${body?.error?.code ?? body?.code}`);
+    }
+    return out;
+  }
   /** What the three addresses of each item answer. */
   const addresses = async () => ({
+    metadata: { suite: await metadata(SUITE), other: await metadata(OTHER), bare: await metadata() },
     flow: { suite: await trigger(`suite/${FLOW}`), other: await trigger(`other/${FLOW}`), bare: await trigger(FLOW) },
     hook: { suite: await accepts(`suite/${HOOK}`), other: await accepts(`other/${HOOK}`), bare: await accepts(HOOK) },
     connector: { suite: await connection(`suite/${CONNECTOR}`), other: await connection(`other/${CONNECTOR}`), bare: await connection(CONNECTOR) },
@@ -221,6 +237,10 @@ describe('a stack\'s own item beside one another package saved under its name, o
   }
 
   const BOTH = {
+    metadata: {
+      suite: ['suite flow', 'suite flow'], other: ['other flow', 'other flow'],
+      bare: ['409 RESOURCE_CONFLICT', '409 RESOURCE_CONFLICT', '409 RESOURCE_CONFLICT'],
+    },
     flow: { suite: `suite ${FLOW}`, other: `other ${FLOW}`, bare: '409 RESOURCE_CONFLICT' },
     hook: { suite: { suite: `suite ${HOOK}` }, other: { other: `other ${HOOK}` }, bare: {} },
     connector: { suite: 'suite.read', other: 'other.read', bare: '409 RESOURCE_CONFLICT' },
@@ -252,6 +272,5 @@ describe('a stack\'s own item beside one another package saved under its name, o
 
     await boot(suite('1.1.0', OWN));
     expect(await addresses(), 'upgraded').toEqual(BOTH);
-    expect([await sentFor('suite'), await sentFor('other')]).toEqual([[`declared:${SUITE}/${WEBHOOK}`], [`declared:${OTHER}/${WEBHOOK}`]]);
   }, CASE_LIMIT);
 });

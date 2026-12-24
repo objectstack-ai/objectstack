@@ -7,7 +7,9 @@ import type { SemanticMigration } from '../../types.js';
 // package id). A stored row of a sealed package-scoped type, bound to a package
 // that ships none of the name and has no claim on any package that does (no
 // shipper, no shipper's customization pair, it and every shipper declare a
-// namespace and the two differ, the name is no bare name the platform requests,
+// namespace and the two differ (a stack of several packages is a shipper of the
+// items it holds itself, in the namespace it declares: the registry lists no
+// package under its id), the name is no bare name the platform requests,
 // no dependency on a shipper of a type a declared override applies to) and
 // whose body declares no `overrides`, is that package's own item. The reads served
 // nothing at its address and the boot census named it for deletion; entry
@@ -42,7 +44,9 @@ export const entry: SemanticMigration = {
     + 'while the environment stores an active row of it bound to another package that ships none of the name, is no '
     + 'shipper\'s customization pair (ID.custom, or an App\'s shared pair), declares a namespace that differs from '
     + 'the namespace every shipper declares (a package or a shipper that declares none, or that the registry does not '
-    + 'list, meets the shipper), is not a name the platform requests by its bare spelling, does not depend on a '
+    + 'list, meets the shipper; one id the registry does not list is judged by its namespace all the same: that of a '
+    + 'stack of several packages, for the items the stack holds itself, outside its packages, which are judged in '
+    + 'the namespace the stack\'s own manifest declares), is not a name the platform requests by its bare spelling, does not depend on a '
     + 'shipper when the type is one a declared override applies to (flow, action, mapping, app, page, dataset, book), '
     + 'and whose body declares no overrides: '
     + 'GET /api/v1/meta/TYPE/NAME?package=ID, GET /api/v1/meta/TYPE?package=ID, GET /api/v1/meta/TYPE, '
@@ -82,7 +86,13 @@ export const entry: SemanticMigration = {
     + 'refused NOT_OVERRIDABLE, status 403, before and after), and uninstalling the row\'s package does not remove '
     + 'it either (by reading, not measured); it is not armed and stays at rest, so no delete is needed. To keep its '
     + 'effect, re-author it under a name the shipper does not ship, as its package\'s own item where its package '
-    + 'has no claim on the shipper, or as the shipper\'s pair\'s declared override.',
+    + 'has no claim on the shipper, or as the shipper\'s pair\'s declared override. Where the shipper is a stack of '
+    + 'several packages that holds the item itself, ?package= takes the stack\'s own id. A flow (its inbound hook '
+    + 'included), an action or a connector saved before the stack shipped the name stopped being served with that upgrade and '
+    + 'is served again, beside the stack\'s: check that both are wanted, and delete the saved one naming its package '
+    + 'if not. A caller of the stack\'s flow, inbound hook or connector by its bare name moves to the stack\'s '
+    + 'namespace address: /api/v1/automation/NAMESPACE/FLOW, /api/v1/automation/hooks/NAMESPACE/FLOW/HOOK_ID, '
+    + '/api/v1/automation/connectors/NAMESPACE/CONNECTOR/connection.',
   reason:
     'Two packages with no dependency relation each keep their item of a name under their own package id (ADR-0146 '
     + 'D2, ADR-0048 §3.3), and installing the second changes nothing a stored reference of the first means (ADR-0150 '
@@ -95,7 +105,9 @@ export const entry: SemanticMigration = {
     + 'app, page, dataset and book (which register no such row, as before), the row no longer stands in the '
     + 'shipper\'s slot and every holder of the name is counted. A row that declares overrides, and one of '
     + 'a shipper, its pair, a co-owner of its namespace, a package that declares no namespace or that the registry '
-    + 'does not list (or beside a shipper that declares none), a dependent of an overridable type, or of a bare name '
+    + 'does not list (or beside a shipper that declares none; a stack that holds the item itself is judged in the namespace its '
+    + 'manifest declares, though the registry lists no package under its id), a dependent of an overridable type, '
+    + 'or of a bare name '
     + 'the platform requests, keeps its reading at its own address and on the read naming no package (a declined '
     + 'flow row bound to a package that neither ships the name nor is a shipper\'s customization pair excepted, '
     + 'below). For the ten '
