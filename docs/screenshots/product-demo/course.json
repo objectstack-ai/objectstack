@@ -1,0 +1,3131 @@
+{
+  "prefix": "course",
+  "packageId": "com.default.caigou-guanli",
+  "namespace": "caigou_guanli",
+  "persona": {
+    "email": "admin@objectos.ai",
+    "password": "admin123",
+    "name": "陈立"
+  },
+  "suppliers": [
+    [
+      "恒通办公",
+      "上海",
+      5
+    ],
+    [
+      "明远电脑",
+      "苏州",
+      4
+    ],
+    [
+      "华丰纸业",
+      "杭州",
+      4
+    ],
+    [
+      "安捷物流",
+      "宁波",
+      3
+    ]
+  ],
+  "request": {
+    "name": "办公电脑",
+    "amount": "48000",
+    "date": "2027-01-15",
+    "supplier": "明远电脑"
+  },
+  "requests": [
+    [
+      "会议室投影仪",
+      8600,
+      "2027-01-08",
+      "shenpi_zhong",
+      "明远电脑"
+    ],
+    [
+      "A4 打印纸",
+      1200,
+      "2027-01-05",
+      "yi_pizhun",
+      "华丰纸业"
+    ],
+    [
+      "包装纸箱",
+      15600,
+      "2027-01-12",
+      "shenpi_zhong",
+      "华丰纸业"
+    ],
+    [
+      "办公桌椅",
+      26800,
+      "2027-01-20",
+      "yi_pizhun",
+      "恒通办公"
+    ],
+    [
+      "仓库货架",
+      36500,
+      "2027-01-22",
+      "caogao",
+      "恒通办公"
+    ],
+    [
+      "年会礼品",
+      9800,
+      "2027-01-18",
+      "yi_pizhun",
+      "恒通办公"
+    ],
+    [
+      "冷链运输",
+      22000,
+      "2027-01-13",
+      "shenpi_zhong",
+      "安捷物流"
+    ],
+    [
+      "打印机硒鼓",
+      3400,
+      "2027-01-07",
+      "caogao",
+      "明远电脑"
+    ]
+  ],
+  "moved": "仓库货架",
+  "month": "2027年1月",
+  "views": {
+    "board": "an_zhuangtai_kan"
+  },
+  "people": [
+    {
+      "key": "lin",
+      "name": "林晓",
+      "email": "lin@xinghe.example"
+    },
+    {
+      "key": "zhou",
+      "name": "周敏",
+      "email": "zhou@xinghe.example"
+    },
+    {
+      "key": "wu",
+      "name": "吴倩",
+      "email": "wu@xinghe.example"
+    }
+  ],
+  "passwords": "Xinghe-demo-2026",
+  "asked": {
+    "name": "显示器支架",
+    "amount": "5200",
+    "date": "2027-01-11",
+    "supplier": "恒通办公"
+  },
+  "trial": {
+    "name": "服务器扩容",
+    "amount": "48000",
+    "date": "2027-01-25",
+    "supplier": "明远电脑"
+  },
+  "languages": {
+    "zh": {
+      "browserLocale": "zh-CN"
+    }
+  },
+  "bpm": 120,
+  "theme": {
+    "accent": [
+      129,
+      140,
+      248
+    ],
+    "glows": [
+      [
+        99,
+        102,
+        241
+      ],
+      [
+        139,
+        92,
+        246
+      ],
+      [
+        190,
+        132,
+        252
+      ]
+    ],
+    "dust": [
+      190,
+      180,
+      255
+    ],
+    "bounce": [
+      70,
+      66,
+      130
+    ],
+    "text": [
+      "#818cf8",
+      "#a78bfa",
+      "#bd84fc"
+    ]
+  },
+  "music": {
+    "chords": [
+      [
+        40,
+        55,
+        59,
+        62,
+        66,
+        71
+      ],
+      [
+        48,
+        55,
+        59,
+        64,
+        67,
+        71
+      ],
+      [
+        43,
+        55,
+        59,
+        62,
+        66,
+        69
+      ],
+      [
+        50,
+        57,
+        62,
+        66,
+        69,
+        73
+      ]
+    ]
+  },
+  "sourceFacts": [],
+  "films": {
+    "build-tables": {
+      "title": "建出采购的三张表",
+      "seconds": {
+        "min": 45,
+        "max": 100
+      },
+      "wall": [
+        "requestForm",
+        "supplierRating",
+        "requestOptions",
+        "requestMade",
+        "packageMade",
+        "requestTarget"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 830,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1120,
+              "at": "@这一课"
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "不写代码，能建出一套系统吗？这一课，我们从零开始，搭一套采购管理。",
+              "lines": [
+                "不写代码，能建出**一套系统**吗？",
+                "从零搭一套采购管理 · 第 1 课"
+              ]
+            }
+          },
+          "tail": 1.8
+        },
+        {
+          "id": "package",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {
+            "zh": {
+              "say": "先新建一个软件包，起名采购管理。应用也跟着建好了。",
+              "headline": "新建软件包，**应用一起建好**",
+              "line": "你搭的表、页面和流程，都装在软件包里"
+            }
+          },
+          "states": [
+            [
+              0,
+              "packages"
+            ],
+            [
+              "@起名",
+              "packageNamed"
+            ],
+            [
+              "@应用",
+              "packageMade"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@软件包",
+              {
+                "on": [
+                  1150,
+                  260
+                ],
+                "zoom": 1.25,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@起名",
+              {
+                "on": "packageNamed.name",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@应用-0.5",
+              {
+                "on": "packageNamed.name",
+                "zoom": 1.55,
+                "ry": 3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@应用",
+              {
+                "on": [
+                  760,
+                  330
+                ],
+                "zoom": 1.35,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  740,
+                  330
+                ],
+                "zoom": 1.42,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "packageMade.app",
+              "from": "@应用+0.4",
+              "to": 0.985,
+              "scale": 1.35,
+              "dx": 80
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                500
+              ]
+            ],
+            [
+              "@软件包",
+              "packages.add"
+            ],
+            [
+              "@起名",
+              "packages.add"
+            ],
+            [
+              "@采购",
+              "packageNamed.name"
+            ],
+            [
+              "@采购+1.0",
+              "packageNamed.create"
+            ],
+            [
+              "@应用",
+              "packageNamed.create"
+            ]
+          ],
+          "clicks": [
+            "@软件包+0.5",
+            "@采购+1.3"
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "supplier",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "第一张表，供应商。加上城市和评级两个字段。",
+              "headline": "第一张表：**供应商**",
+              "line": "在后台，表叫「对象」，列叫「字段」"
+            }
+          },
+          "states": [
+            [
+              0,
+              "supplierNamed"
+            ],
+            [
+              "@加上",
+              "supplierCity"
+            ],
+            [
+              "@评级",
+              "supplierRating"
+            ],
+            [
+              "@字段+0.2",
+              "supplierSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "supplierNamed.name",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@供应商",
+              {
+                "on": "supplierNamed.name",
+                "zoom": 1.5,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@加上-0.6",
+              {
+                "on": "supplierNamed.name",
+                "zoom": 1.5,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@加上+0.2",
+              {
+                "on": "supplierCity.form",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@字段",
+              {
+                "on": "supplierRating.form",
+                "zoom": 1.7,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@字段+0.6",
+              {
+                "on": [
+                  760,
+                  300
+                ],
+                "zoom": 1.15,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "supplierSaved.toast",
+              "from": "@字段+0.7",
+              "to": 0.985,
+              "scale": 1.6,
+              "dy": 50
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                640
+              ]
+            ],
+            [
+              "@供应商+0.6",
+              "supplierNamed.create"
+            ],
+            [
+              "@加上",
+              "supplierNamed.create"
+            ],
+            [
+              "@城市+0.3",
+              "supplierCity.create"
+            ],
+            [
+              "@评级+0.3",
+              "supplierRating.create"
+            ],
+            [
+              1,
+              "supplierRating.create"
+            ]
+          ],
+          "clicks": [
+            "@供应商+0.8",
+            "@城市+0.4",
+            "@评级+0.5"
+          ],
+          "tail": 1.6
+        },
+        {
+          "id": "request",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "第二张，采购申请。金额用货币类型，状态用下拉选择，有草稿、审批中、已批准三个选项。",
+              "headline": "第二张表：**采购申请**",
+              "line": "金额、日期、状态，各用合适的类型"
+            }
+          },
+          "states": [
+            [
+              0,
+              "requestNamed"
+            ],
+            [
+              "@金额",
+              "requestAmount"
+            ],
+            [
+              "@状态",
+              "requestStatus"
+            ],
+            [
+              "@有草稿-0.3",
+              "requestOptions"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "requestNamed.create",
+                "zoom": 1.25,
+                "ry": -3,
+                "rx": 3,
+                "dx": -120,
+                "dy": -120
+              }
+            ],
+            [
+              "@金额-0.6",
+              {
+                "on": "requestNamed.create",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dx": -120,
+                "dy": -120
+              }
+            ],
+            [
+              "@金额+0.2",
+              {
+                "on": "requestAmount.form",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@状态",
+              {
+                "on": "requestStatus.form",
+                "zoom": 1.7,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@有草稿-0.6",
+              {
+                "on": "requestStatus.form",
+                "zoom": 1.7,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@有草稿+0.3",
+              {
+                "on": "requestOptions.options",
+                "zoom": 1.45,
+                "ry": -3,
+                "rx": 3,
+                "dx": -120
+              }
+            ],
+            [
+              1,
+              {
+                "on": "requestOptions.options",
+                "zoom": 1.55,
+                "ry": -5,
+                "rx": 3,
+                "dx": -110
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "requestOptions.options",
+              "from": "@草稿",
+              "to": 0.985,
+              "scale": 1.5,
+              "dx": -150
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                700
+              ]
+            ],
+            [
+              "@采购申请+0.4",
+              "requestNamed.create"
+            ],
+            [
+              "@金额",
+              "requestNamed.create"
+            ],
+            [
+              "@货币+0.4",
+              "requestAmount.create"
+            ],
+            [
+              "@下拉+0.5",
+              "requestStatus.create"
+            ],
+            [
+              1,
+              "requestStatus.create"
+            ]
+          ],
+          "clicks": [
+            "@采购申请+0.6",
+            "@货币+0.6",
+            "@下拉+0.7"
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "lookup",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {
+            "zh": {
+              "say": "再加一个关联字段，指向供应商。以后填申请时，直接从名单里选。",
+              "headline": "用关联字段，**把两张表连起来**",
+              "line": "类型选「查找关系」，供应商只录一次"
+            }
+          },
+          "states": [
+            [
+              0,
+              "requestLookup"
+            ],
+            [
+              "@指向",
+              "requestTarget"
+            ],
+            [
+              "@以后",
+              "requestSaved"
+            ],
+            [
+              "@直接",
+              "requestForm"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "requestLookup.form",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@指向-0.5",
+              {
+                "on": "requestLookup.form",
+                "zoom": 1.65,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@指向+0.3",
+              {
+                "on": "requestTarget.list",
+                "zoom": 1.6,
+                "ry": -3,
+                "rx": 3,
+                "dx": -100
+              }
+            ],
+            [
+              "@以后-0.3",
+              {
+                "on": "requestTarget.list",
+                "zoom": 1.65,
+                "ry": -3,
+                "rx": 3,
+                "dx": -100
+              }
+            ],
+            [
+              "@以后+0.4",
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.15,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@直接",
+              {
+                "on": "requestForm.list",
+                "zoom": 1.35,
+                "ry": 3,
+                "rx": 3,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "requestForm.list",
+                "zoom": 1.45,
+                "ry": 4,
+                "rx": 3,
+                "dy": -50
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "requestSaved.toast",
+              "from": "@以后+0.1",
+              "to": "@直接-0.1",
+              "scale": 1.5,
+              "dy": 50
+            },
+            {
+              "box": "requestForm.list",
+              "from": "@直接+0.4",
+              "to": 0.985,
+              "scale": 1.25,
+              "dx": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "requestLookup.create"
+            ],
+            [
+              "@指向",
+              "requestLookup.create"
+            ],
+            [
+              "@供应商+0.3",
+              "requestTarget.choice"
+            ],
+            [
+              "@直接",
+              "requestForm.choice"
+            ],
+            [
+              1,
+              "requestForm.choice"
+            ]
+          ],
+          "clicks": [
+            "@关联字段+0.8",
+            "@供应商+0.5"
+          ],
+          "tail": 1.4
+        },
+        {
+          "id": "lines",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "第三张，采购明细。买什么，买多少，挂在申请下面。",
+              "headline": "第三张表：**采购明细**",
+              "line": "一张申请，下面挂多行明细"
+            }
+          },
+          "states": [
+            [
+              0,
+              "lineNamed"
+            ],
+            [
+              "@买什么",
+              "lineQuantity"
+            ],
+            [
+              "@挂在",
+              "lineParent"
+            ],
+            [
+              "@下面+0.2",
+              "lineSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "lineNamed.create",
+                "zoom": 1.25,
+                "ry": -3,
+                "rx": 3,
+                "dx": -120,
+                "dy": -120
+              }
+            ],
+            [
+              "@买什么-0.6",
+              {
+                "on": "lineNamed.create",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dx": -120,
+                "dy": -120
+              }
+            ],
+            [
+              "@买什么+0.2",
+              {
+                "on": "lineQuantity.form",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@挂在",
+              {
+                "on": "lineParent.form",
+                "zoom": 1.7,
+                "ry": 2,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@下面+0.5",
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.15,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "lineSaved.toast",
+              "from": "@下面+0.5",
+              "to": 0.985,
+              "scale": 1.5,
+              "dy": 50
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                700
+              ]
+            ],
+            [
+              "@采购明细+0.4",
+              "lineNamed.create"
+            ],
+            [
+              "@买什么",
+              "lineNamed.create"
+            ],
+            [
+              "@买多少+0.4",
+              "lineQuantity.create"
+            ],
+            [
+              "@申请+0.2",
+              "lineParent.create"
+            ],
+            [
+              1,
+              "lineParent.create"
+            ]
+          ],
+          "clicks": [
+            "@采购明细+0.6",
+            "@买多少+0.5",
+            "@申请+0.4"
+          ],
+          "tail": 1.8
+        },
+        {
+          "id": "use",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "打开应用，就能录第一条申请。三张表，一套系统的地基，有了。",
+              "headline": "打开应用，**就能录第一条**",
+              "line": "三张表，一套系统的地基"
+            }
+          },
+          "states": [
+            [
+              0,
+              "requestFilled"
+            ],
+            [
+              "@三张表",
+              "requestMade"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "requestFilled.create",
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3,
+                "dx": -200,
+                "dy": -160
+              }
+            ],
+            [
+              "@第一条",
+              {
+                "on": "requestFilled.create",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@三张表-0.5",
+              {
+                "on": "requestFilled.create",
+                "zoom": 1.4,
+                "ry": 2,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@三张表+0.4",
+              {
+                "on": "full",
+                "zoom": 1.02,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  700,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "requestMade.row",
+              "from": "@三张表+0.8",
+              "to": 0.985,
+              "scale": 1.25,
+              "dx": 40,
+              "dy": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                500
+              ]
+            ],
+            [
+              "@第一条",
+              "requestFilled.create"
+            ],
+            [
+              "@三张表",
+              "requestFilled.create"
+            ]
+          ],
+          "clicks": [
+            "@第一条+0.4"
+          ],
+          "tail": 1.6
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {
+            "zh": {
+              "say": "下一课，换几种方式看这些数据。",
+              "headline": "下一课：**一份数据，配几种视图**",
+              "line": "从零搭一套采购管理 · 第 2 课"
+            }
+          },
+          "states": [
+            [
+              0,
+              "requestMade"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  700,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 5,
+                "rx": 3
+              }
+            ]
+          ],
+          "tail": 1.0
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 760,
+              "at": "@你定",
+              "stagger": 0.06
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "ObjectOS，你定规矩，系统照办。",
+              "lines": [
+                "ObjectOS",
+                "你定规矩，**系统照办**"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "build-views": {
+      "title": "一份数据，配几种视图",
+      "seconds": {
+        "min": 45,
+        "max": 100
+      },
+      "wall": [
+        "board",
+        "calendar",
+        "listSorted",
+        "views",
+        "layoutDrag",
+        "boardDropped"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 830,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1120,
+              "at": "@要做"
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "同一批申请，采购要看明细，经理要看进度。要做两份表吗？不用。",
+              "lines": [
+                "一份数据，**要做两份表吗**？",
+                "从零搭一套采购管理 · 第 2 课"
+              ]
+            }
+          },
+          "tail": 1.4
+        },
+        {
+          "id": "list",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {
+            "zh": {
+              "say": "先整理列表。挑几列常用的，按金额从大到小排。",
+              "headline": "先整理列表，**看重点**",
+              "line": "显示哪几列、按什么排，随时能改"
+            }
+          },
+          "states": [
+            [
+              0,
+              "listColumns"
+            ],
+            [
+              "@按金额",
+              "listSort"
+            ],
+            [
+              "@从大到小",
+              "listSorted"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@挑几列",
+              {
+                "on": "listColumns.panel",
+                "zoom": 1.45,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@按金额-0.4",
+              {
+                "on": "listColumns.panel",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@按金额+0.4",
+              {
+                "on": "listSort.amount",
+                "zoom": 1.5,
+                "ry": -2,
+                "rx": 3,
+                "dx": 80,
+                "dy": 60
+              }
+            ],
+            [
+              "@从大到小+0.5",
+              {
+                "on": [
+                  640,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  640,
+                  300
+                ],
+                "zoom": 1.26,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "listSorted.amounts",
+              "from": "@从大到小+0.6",
+              "to": 0.985,
+              "scale": 1.2,
+              "dx": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                900,
+                560
+              ]
+            ],
+            [
+              "@挑几列",
+              "listColumns.panel"
+            ],
+            [
+              "@按金额",
+              "listSort.amount"
+            ],
+            [
+              "@从大到小",
+              "listSort.amount"
+            ]
+          ],
+          "clicks": [
+            "@按金额+0.5"
+          ],
+          "tail": 1.6
+        },
+        {
+          "id": "board",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "再添加一个视图，类型选看板，按状态分列。",
+              "headline": "添加视图，**选看板**",
+              "line": "按「状态」分列：草稿、审批中、已批准"
+            }
+          },
+          "states": [
+            [
+              0,
+              "boardNew"
+            ],
+            [
+              0.985,
+              "board"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "boardNew.panel",
+                "zoom": 1.25,
+                "ry": -3,
+                "rx": 3,
+                "dx": 120
+              }
+            ],
+            [
+              "@类型",
+              {
+                "on": "boardNew.type",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60,
+                "dy": 40
+              }
+            ],
+            [
+              "@按状态",
+              {
+                "on": "boardNew.create",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "boardNew.create",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60,
+                "dy": -60
+              }
+            ]
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                900,
+                300
+              ]
+            ],
+            [
+              "@类型",
+              "boardNew.type"
+            ],
+            [
+              "@按状态",
+              "boardNew.type"
+            ],
+            [
+              "@按状态+0.7",
+              "boardNew.create"
+            ],
+            [
+              1,
+              "boardNew.create"
+            ]
+          ],
+          "clicks": [
+            "@类型+0.4",
+            "@按状态+0.9"
+          ],
+          "tail": 0.7
+        },
+        {
+          "id": "drag",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {
+            "zh": {
+              "say": "申请走到哪一步，一眼就能看到。拖一下卡片，状态跟着改。",
+              "headline": "拖一下卡片，**状态跟着改**",
+              "line": "「仓库货架」：草稿 改成 审批中"
+            }
+          },
+          "states": [
+            [
+              0,
+              "board"
+            ],
+            [
+              "@拖一下+0.5",
+              "boardDrag"
+            ],
+            [
+              "@状态跟着",
+              "boardDropped"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -6,
+                "rx": 4
+              }
+            ],
+            [
+              "@一眼",
+              {
+                "on": [
+                  740,
+                  440
+                ],
+                "zoom": 1.12,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              "@拖一下",
+              {
+                "on": [
+                  600,
+                  460
+                ],
+                "zoom": 1.4,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@状态跟着-0.2",
+              {
+                "on": [
+                  640,
+                  440
+                ],
+                "zoom": 1.45,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  700,
+                  400
+                ],
+                "zoom": 1.4,
+                "ry": -3,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "boardDropped.card",
+              "from": "@状态跟着+0.5",
+              "to": 0.985,
+              "scale": 1.4,
+              "dx": 80,
+              "dy": 40
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                620
+              ]
+            ],
+            [
+              "@拖一下-0.2",
+              "board.card"
+            ],
+            [
+              "@拖一下+0.4",
+              "board.card"
+            ],
+            [
+              "@拖一下+1.0",
+              "boardDrag.card"
+            ],
+            [
+              "@状态跟着",
+              "boardDrag.card"
+            ],
+            [
+              "@状态跟着+0.8",
+              [
+                1050,
+                640
+              ]
+            ]
+          ],
+          "clicks": [
+            "@拖一下+0.1"
+          ],
+          "tail": 1.8
+        },
+        {
+          "id": "calendar",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "再添加一个日历。哪天要用，一眼看到。",
+              "headline": "再添加一个日历，**哪天要用**一眼看到",
+              "line": "按「需要日期」排开"
+            }
+          },
+          "states": [
+            [
+              0,
+              "calendarNew"
+            ],
+            [
+              "@哪天",
+              "calendar"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "calendarNew.panel",
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3,
+                "dx": 120
+              }
+            ],
+            [
+              "@哪天-0.3",
+              {
+                "on": "calendarNew.create",
+                "zoom": 1.45,
+                "ry": -3,
+                "rx": 3,
+                "dx": 80,
+                "dy": -60
+              }
+            ],
+            [
+              "@哪天+0.4",
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  1000,
+                  460
+                ],
+                "zoom": 1.2,
+                "ry": 4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "calendar.due",
+              "from": "@一眼",
+              "to": 0.985,
+              "scale": 1.9
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "calendarNew.panel"
+            ],
+            [
+              "@日历+0.2",
+              "calendarNew.create"
+            ],
+            [
+              "@哪天+0.6",
+              "calendar.due"
+            ]
+          ],
+          "clicks": [
+            "@日历+0.4"
+          ],
+          "tail": 1.6
+        },
+        {
+          "id": "form",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "录入页面也能调整，常用的放前面。",
+              "headline": "录入页面，**常用的放前面**",
+              "line": "拖动字段调整顺序，保存就生效"
+            }
+          },
+          "states": [
+            [
+              0,
+              "layoutDrag"
+            ],
+            [
+              "@常用",
+              "layoutSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  900,
+                  300
+                ],
+                "zoom": 1.1,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              "@调整",
+              {
+                "on": "layoutDrag.field",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@常用-0.2",
+              {
+                "on": "layoutDrag.field",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@常用+0.5",
+              {
+                "on": [
+                  900,
+                  320
+                ],
+                "zoom": 1.2,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  900,
+                  320
+                ],
+                "zoom": 1.26,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "layoutSaved.toast",
+              "from": "@常用+0.6",
+              "to": 0.985,
+              "scale": 1.5,
+              "dy": 50
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "layoutDrag.field"
+            ],
+            [
+              "@常用",
+              "layoutDrag.field"
+            ],
+            [
+              "@常用+0.6",
+              [
+                1200,
+                520
+              ]
+            ]
+          ],
+          "tail": 1.6
+        },
+        {
+          "id": "switch",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "数据只有一份，看法随你换。",
+              "headline": "数据只有一份，**看法随你换**",
+              "line": "列表、看板、日历，都是同一批申请"
+            }
+          },
+          "states": [
+            [
+              0,
+              "views"
+            ],
+            [
+              "@看法",
+              "calendar"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "views.menu",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dx": 140
+              }
+            ],
+            [
+              "@看法-0.2",
+              {
+                "on": "views.menu",
+                "zoom": 1.4,
+                "ry": -3,
+                "rx": 3,
+                "dx": 140
+              }
+            ],
+            [
+              "@看法+0.4",
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 4,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  900,
+                  460
+                ],
+                "zoom": 1.08,
+                "ry": 5,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "views.menu",
+              "from": 0.4,
+              "to": "@看法-0.1",
+              "scale": 1.15,
+              "dx": 60
+            }
+          ],
+          "tail": 1.4
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {
+            "zh": {
+              "say": "下一课，让系统自动提醒。",
+              "headline": "下一课：**新申请来了，自动提醒**",
+              "line": "从零搭一套采购管理 · 第 3 课"
+            }
+          },
+          "states": [
+            [
+              0,
+              "boardDropped"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  740,
+                  440
+                ],
+                "zoom": 1.12,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 5,
+                "rx": 3
+              }
+            ]
+          ],
+          "tail": 1.0
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 760,
+              "at": "@你定",
+              "stagger": 0.06
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "ObjectOS，你定规矩，系统照办。",
+              "lines": [
+                "ObjectOS",
+                "你定规矩，**系统照办**"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "build-flow": {
+      "title": "新申请来了，自动提醒",
+      "seconds": {
+        "min": 45,
+        "max": 100
+      },
+      "wall": [
+        "noticed",
+        "noticeFilled",
+        "flowOn",
+        "runs",
+        "flowNamed",
+        "asked"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 830,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1120,
+              "at": "@让系统"
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "提了采购申请，还要在群里喊一声吗？让系统来提醒。",
+              "lines": [
+                "提了申请，**还要在群里喊一声吗**？",
+                "从零搭一套采购管理 · 第 3 课"
+              ]
+            }
+          },
+          "tail": 1.4
+        },
+        {
+          "id": "new",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {
+            "zh": {
+              "say": "新建一个流程。什么时候运行？有新的采购申请时。",
+              "headline": "什么时候运行？**新建记录时**",
+              "line": "对象选「采购申请」"
+            }
+          },
+          "states": [
+            [
+              0,
+              "flowNamed"
+            ],
+            [
+              0.985,
+              "flowMade"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@新建",
+              {
+                "on": "flowNamed.name",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@什么",
+              {
+                "on": "flowNamed.name",
+                "zoom": 1.4,
+                "ry": -2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@有新的",
+              {
+                "on": "flowNamed.when",
+                "zoom": 1.55,
+                "ry": 3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "flowNamed.when",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dy": 80
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "flowNamed.when",
+              "from": "@有新的+0.4",
+              "to": "@申请时+0.2",
+              "scale": 1.3
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                300
+              ]
+            ],
+            [
+              "@流程",
+              "flowNamed.name"
+            ],
+            [
+              "@有新的",
+              "flowNamed.when"
+            ],
+            [
+              "@申请时",
+              "flowNamed.create"
+            ],
+            [
+              1,
+              "flowNamed.create"
+            ]
+          ],
+          "clicks": [
+            "@有新的+0.3",
+            "@申请时+0.5"
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "notice",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "画布上点加号，插入一个通知，写清楚通知谁，说什么。",
+              "headline": "插入「通知」，**写清楚通知谁、说什么**",
+              "line": "双花括号里的内容，会换成申请的名称和金额"
+            }
+          },
+          "states": [
+            [
+              0,
+              "flowMade"
+            ],
+            [
+              "@插入",
+              "noticeMenu"
+            ],
+            [
+              "@写清楚",
+              "noticeFilled"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "flowMade.plus",
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              "@插入",
+              {
+                "on": "noticeMenu.notice",
+                "zoom": 1.6,
+                "ry": -2,
+                "rx": 3,
+                "dy": -40
+              }
+            ],
+            [
+              "@写清楚-0.4",
+              {
+                "on": "noticeMenu.notice",
+                "zoom": 1.6,
+                "ry": -2,
+                "rx": 3,
+                "dy": -40
+              }
+            ],
+            [
+              "@写清楚+0.4",
+              {
+                "on": "noticeFilled.words",
+                "zoom": 1.35,
+                "ry": 3,
+                "rx": 3,
+                "dx": -120
+              }
+            ],
+            [
+              1,
+              {
+                "on": "noticeFilled.words",
+                "zoom": 1.45,
+                "ry": 4,
+                "rx": 3,
+                "dx": -120
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "noticeFilled.who",
+              "from": "@通知谁",
+              "to": "@说什么-0.1",
+              "scale": 1.35,
+              "dx": -80
+            },
+            {
+              "box": "noticeFilled.words",
+              "from": "@说什么",
+              "to": 0.985,
+              "scale": 1.35,
+              "dx": -80
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                640
+              ]
+            ],
+            [
+              "@加号",
+              "flowMade.plus"
+            ],
+            [
+              "@插入+0.2",
+              "flowMade.plus"
+            ],
+            [
+              "@一个通知",
+              "noticeMenu.notice"
+            ],
+            [
+              "@写清楚",
+              "noticeMenu.notice"
+            ]
+          ],
+          "clicks": [
+            "@加号+0.3",
+            "@一个通知+0.4"
+          ],
+          "tail": 1.8
+        },
+        {
+          "id": "on",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "新流程默认是停用的。检查一遍，保存，再启用。",
+              "headline": "先保存，**再启用**",
+              "line": "没启用之前，流程不会运行"
+            }
+          },
+          "states": [
+            [
+              0,
+              "noticeFilled"
+            ],
+            [
+              "@保存+0.4",
+              "flowSaved"
+            ],
+            [
+              "@再启用+0.5",
+              "flowOn"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  900,
+                  260
+                ],
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              "@停用",
+              {
+                "on": "flowSaved.off",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": -60,
+                "dy": 90
+              }
+            ],
+            [
+              1,
+              {
+                "on": "flowSaved.off",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": -80,
+                "dy": 90
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "flowOn.toast",
+              "from": "@再启用+0.7",
+              "to": 0.985,
+              "scale": 1.4,
+              "dx": -60,
+              "dy": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                400
+              ]
+            ],
+            [
+              "@检查",
+              "noticeFilled.words"
+            ],
+            [
+              "@保存",
+              "noticeFilled.save"
+            ],
+            [
+              "@再启用",
+              "flowSaved.off"
+            ],
+            [
+              1,
+              "flowSaved.off"
+            ]
+          ],
+          "clicks": [
+            "@保存+0.2",
+            "@再启用+0.3"
+          ],
+          "tail": 1.8
+        },
+        {
+          "id": "told",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "换个账号提一条申请，负责人马上收到。",
+              "headline": "周敏提交，**陈立马上收到**",
+              "line": "收件箱里直接打开这条申请"
+            }
+          },
+          "states": [
+            [
+              0,
+              "asked"
+            ],
+            [
+              "@负责人",
+              "noticed"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ],
+            [
+              "@提一条",
+              {
+                "on": "asked.create",
+                "zoom": 1.35,
+                "ry": -2,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@负责人-0.3",
+              {
+                "on": "asked.create",
+                "zoom": 1.4,
+                "ry": -2,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@负责人+0.4",
+              {
+                "on": [
+                  560,
+                  240
+                ],
+                "zoom": 1.3,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  560,
+                  240
+                ],
+                "zoom": 1.38,
+                "ry": 4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "noticed.notice",
+              "from": "@马上",
+              "to": 0.985,
+              "scale": 1.4,
+              "dx": 80,
+              "dy": 40
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "asked.who"
+            ],
+            [
+              "@账号+0.3",
+              "asked.who"
+            ],
+            [
+              "@一条",
+              "asked.create"
+            ],
+            [
+              "@负责人",
+              "asked.create"
+            ]
+          ],
+          "clicks": [
+            "@一条+0.4"
+          ],
+          "tail": 1.8
+        },
+        {
+          "id": "runs",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {
+            "zh": {
+              "say": "每次运行都有记录，出了问题，一查就知道卡在哪一步。",
+              "headline": "每次运行，**都有记录**",
+              "line": "哪一步成功、用了多久，都在「运行」里"
+            }
+          },
+          "states": [
+            [
+              0,
+              "runs"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ],
+            [
+              "@记录",
+              {
+                "on": "runs.run",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "runs.run",
+                "zoom": 1.42,
+                "ry": -4,
+                "rx": 3,
+                "dy": 60
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "runs.run",
+              "from": "@出了",
+              "to": 0.985,
+              "scale": 1.15,
+              "dy": 30
+            }
+          ],
+          "tail": 1.4
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {
+            "zh": {
+              "say": "下一课，按金额走审批。",
+              "headline": "下一课：**按金额走审批**",
+              "line": "从零搭一套采购管理 · 第 4 课"
+            }
+          },
+          "states": [
+            [
+              0,
+              "noticed"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  560,
+                  240
+                ],
+                "zoom": 1.2,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 5,
+                "rx": 3
+              }
+            ]
+          ],
+          "tail": 1.0
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 760,
+              "at": "@你定",
+              "stagger": 0.06
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "ObjectOS，你定规矩，系统照办。",
+              "lines": [
+                "ObjectOS",
+                "你定规矩，**系统照办**"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "build-approval": {
+      "title": "按金额走审批",
+      "seconds": {
+        "min": 45,
+        "max": 100
+      },
+      "wall": [
+        "whole",
+        "managerInbox",
+        "branch",
+        "financeInbox",
+        "manager",
+        "trialApproved"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 830,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1120,
+              "at": "@这条"
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "多大的金额，该谁来批？这条规矩，画出来就行。",
+              "lines": [
+                "多大的金额，**该谁来批**？",
+                "从零搭一套采购管理 · 第 4 课"
+              ]
+            }
+          },
+          "tail": 1.4
+        },
+        {
+          "id": "manager",
+          "kind": "screen",
+          "enter": "dive",
+          "text": {
+            "zh": {
+              "say": "先给上级批。审批人选上级，换了领导，流程不用改。",
+              "headline": "先给**上级**批",
+              "line": "按提交人的上级自动找，不写死某个人"
+            }
+          },
+          "states": [
+            [
+              0,
+              "approvalMenu"
+            ],
+            [
+              "@审批人",
+              "manager"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "approvalMenu.approval",
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3,
+                "dy": -40
+              }
+            ],
+            [
+              "@审批人-0.3",
+              {
+                "on": "approvalMenu.approval",
+                "zoom": 1.45,
+                "ry": -3,
+                "rx": 3,
+                "dy": -40
+              }
+            ],
+            [
+              "@审批人+0.5",
+              {
+                "on": "manager.who",
+                "zoom": 1.4,
+                "ry": 3,
+                "rx": 3,
+                "dx": -120
+              }
+            ],
+            [
+              1,
+              {
+                "on": "manager.who",
+                "zoom": 1.5,
+                "ry": 4,
+                "rx": 3,
+                "dx": -120
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "manager.who",
+              "from": "@选上级",
+              "to": 0.985,
+              "scale": 1.3,
+              "dx": -70
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                300
+              ]
+            ],
+            [
+              "@先给",
+              "approvalMenu.approval"
+            ],
+            [
+              "@审批人",
+              "approvalMenu.approval"
+            ]
+          ],
+          "clicks": [
+            "@先给+0.6"
+          ],
+          "tail": 1.4
+        },
+        {
+          "id": "branch",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "再放一个条件分支。超过一万的，多加一道财务。",
+              "headline": "超过一万，**多加一道财务**",
+              "line": "条件：金额 大于 10,000"
+            }
+          },
+          "states": [
+            [
+              0,
+              "finance"
+            ],
+            [
+              "@超过一万",
+              "branch"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ],
+            [
+              "@条件",
+              {
+                "on": "finance.step",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@超过一万-0.3",
+              {
+                "on": "finance.step",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@超过一万+0.5",
+              {
+                "on": "branch.condition",
+                "zoom": 1.4,
+                "ry": 3,
+                "rx": 3,
+                "dx": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "branch.condition",
+                "zoom": 1.48,
+                "ry": 4,
+                "rx": 3,
+                "dx": -60
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "branch.condition",
+              "from": "@超过一万+0.6",
+              "to": 0.985,
+              "scale": 1.25,
+              "dx": -60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                620,
+                600
+              ]
+            ],
+            [
+              "@条件",
+              "branch.step"
+            ],
+            [
+              "@超过一万",
+              "branch.step"
+            ]
+          ],
+          "clicks": [
+            "@条件+0.4"
+          ],
+          "tail": 1.8
+        },
+        {
+          "id": "own",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "打开排除提交人，自己提的，自己不能批。",
+              "headline": "自己提的，**自己不能批**",
+              "line": "打开「排除提交人」"
+            }
+          },
+          "states": [
+            [
+              0,
+              "notOwn"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "notOwn.own",
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3,
+                "dx": -200
+              }
+            ],
+            [
+              "@排除",
+              {
+                "on": "notOwn.own",
+                "zoom": 1.45,
+                "ry": 3,
+                "rx": 3,
+                "dx": -140
+              }
+            ],
+            [
+              1,
+              {
+                "on": "notOwn.own",
+                "zoom": 1.55,
+                "ry": 4,
+                "rx": 3,
+                "dx": -130
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "notOwn.own",
+              "from": "@自己提的",
+              "to": 0.985,
+              "scale": 1.35,
+              "dx": -70
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                700
+              ]
+            ],
+            [
+              "@打开",
+              "notOwn.own"
+            ],
+            [
+              1,
+              "notOwn.own"
+            ]
+          ],
+          "clicks": [
+            "@排除"
+          ],
+          "tail": 1.4
+        },
+        {
+          "id": "status",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "状态跟着走。通过了，改成已批准。驳回了，退回草稿。",
+              "headline": "批完了，**状态自己改**",
+              "line": "通过：已批准。驳回：退回草稿"
+            }
+          },
+          "states": [
+            [
+              0,
+              "whole"
+            ],
+            [
+              0.985,
+              "approvalSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ],
+            [
+              "@通过了",
+              {
+                "on": "whole.approved",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3,
+                "dx": 80,
+                "dy": -60
+              }
+            ],
+            [
+              "@驳回了",
+              {
+                "on": "whole.back",
+                "zoom": 1.35,
+                "ry": -2,
+                "rx": 3,
+                "dx": -40,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "whole.back",
+                "zoom": 1.4,
+                "ry": -3,
+                "rx": 3,
+                "dx": -40,
+                "dy": -60
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "whole.approved",
+              "from": "@改成",
+              "to": "@驳回了-0.1",
+              "scale": 1.4
+            },
+            {
+              "box": "whole.back",
+              "from": "@退回",
+              "to": 0.985,
+              "scale": 1.4
+            }
+          ],
+          "tail": 1.2
+        },
+        {
+          "id": "trial",
+          "kind": "screen",
+          "enter": "whip",
+          "text": {
+            "zh": {
+              "say": "试一条四万八的。上级通过，自动到了财务手里。",
+              "headline": "四万八，**自动到财务**",
+              "line": "林晓提交，陈立通过，吴倩接着批"
+            }
+          },
+          "states": [
+            [
+              0,
+              "trialAsked"
+            ],
+            [
+              "@上级",
+              "managerInbox"
+            ],
+            [
+              "@自动",
+              "financeInbox"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "trialAsked.create",
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@上级-0.3",
+              {
+                "on": "trialAsked.create",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@上级+0.4",
+              {
+                "on": "managerInbox.decide",
+                "zoom": 1.35,
+                "ry": 3,
+                "rx": 3,
+                "dx": -60,
+                "dy": 60
+              }
+            ],
+            [
+              "@自动-0.2",
+              {
+                "on": "managerInbox.decide",
+                "zoom": 1.4,
+                "ry": 3,
+                "rx": 3,
+                "dx": -60,
+                "dy": 60
+              }
+            ],
+            [
+              "@自动+0.4",
+              {
+                "on": "financeInbox.waiting",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dx": -100
+              }
+            ],
+            [
+              1,
+              {
+                "on": "financeInbox.waiting",
+                "zoom": 1.4,
+                "ry": -4,
+                "rx": 3,
+                "dx": -100
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "financeInbox.waiting",
+              "from": "@财务",
+              "to": 0.985,
+              "scale": 1.5,
+              "dx": -80
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "trialAsked.who"
+            ],
+            [
+              "@四万八",
+              "trialAsked.create"
+            ],
+            [
+              "@上级",
+              "trialAsked.create"
+            ],
+            [
+              "@通过",
+              "managerInbox.approve"
+            ],
+            [
+              "@自动",
+              "managerInbox.approve"
+            ]
+          ],
+          "clicks": [
+            "@四万八+0.4",
+            "@通过+0.3"
+          ],
+          "tail": 1.8
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "cut",
+          "text": {
+            "zh": {
+              "say": "下一课，管住谁能看、谁能改。",
+              "headline": "下一课：**谁能看，谁能改**",
+              "line": "从零搭一套采购管理 · 第 5 课"
+            }
+          },
+          "states": [
+            [
+              0,
+              "trialApproved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "trialApproved.row",
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "trialApproved.row",
+                "zoom": 1.1,
+                "ry": 3,
+                "rx": 3,
+                "dy": 80
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "trialApproved.row",
+              "from": 0.5,
+              "to": 0.985,
+              "scale": 1.1,
+              "dy": 30
+            }
+          ],
+          "tail": 1.0
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 760,
+              "at": "@你定",
+              "stagger": 0.06
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "ObjectOS，你定规矩，系统照办。",
+              "lines": [
+                "ObjectOS",
+                "你定规矩，**系统照办**"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    }
+  }
+}

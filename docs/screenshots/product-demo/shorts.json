@@ -1,4 +1,5 @@
 {
+  "prefix": "short",
   "app": "/_console/apps/app.objectstack.hotcrm",
   "studio": "/_console/studio/app.objectstack.hotcrm/metadata",
   "people": {
