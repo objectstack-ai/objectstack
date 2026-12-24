@@ -3974,7 +3974,7 @@
           "evidence": "the trace + the post-reload read"
         },
         {
-          "clause": "a dashboard that already stores a gauge, solid-gauge or bullet widget still works: the widget shows its value, its Type picker shows its own type selected and offers neither of the other two, and saving another change of the board publishes it with the three stored types unchanged",
+          "clause": "a dashboard that already stores a gauge, solid-gauge, bullet, column or kpi widget still works: the widget shows its value, its Type picker shows its own type selected and offers none of the other four, and saving another change of the board publishes it with the stored types unchanged",
           "oracle": "network",
           "verify": "the Save's requests are answered 200; after the reload the three widgets show the numbers noted before, the new title reads, and the dashboard the server answers carries type gauge, solid-gauge and bullet as before",
           "evidence": "the three Type lists, the numbers before and after, and the stored types read back"
@@ -3984,7 +3984,7 @@
         "a type that renders an empty or zero-height frame over multi-bucket data is a FAIL (single-datapoint)"
       ],
       "variants": [
-        "widget types (ChartTypeSchema, 20): bar, horizontal-bar, column, line, area, pie, donut, funnel, scatter, treemap, sankey, combo, gauge, solid-gauge, metric, kpi, bullet, radar, table, pivot — Studio offers all but gauge, solid-gauge and bullet, which are written through the API",
+        "widget types (ChartTypeSchema, 20): bar, horizontal-bar, column, line, area, pie, donut, funnel, scatter, treemap, sankey, combo, gauge, solid-gauge, metric, kpi, bullet, radar, table, pivot — Studio offers all but gauge, solid-gauge, bullet, column and kpi, which are written through the API",
         "global-filter types (GlobalFilterSchema.type, inline enum — not pinnable): text, select, date, number, lookup"
       ],
       "enumSource": {
