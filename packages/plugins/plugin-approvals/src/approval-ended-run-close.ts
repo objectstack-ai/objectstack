@@ -20,7 +20,9 @@
  *  - `none`: no such request;
  *  - `other-run`: another run opened it;
  *  - `closed`: it is no longer `pending` — a decision, a recall or a cancel
- *    wrote its end before the run's, and that act owns it.
+ *    wrote its end before the run's, and that act owns it;
+ *  - `moved`: another action moved it after this read it, and owns what
+ *    follows; one that is still open is read again by the next sweep.
  *
  * [#40803] The revise window's pause has its own close,
  * {@link closeReturnedRequestForEndedRun}: a send-back consumed the approval
@@ -28,7 +30,7 @@
  */
 
 /** What {@link closeRequestForEndedRun} did, or why it wrote nothing. */
-export type EndedRunCloseAnswer = 'closed-now' | 'closed' | 'other-run' | 'none';
+export type EndedRunCloseAnswer = 'closed-now' | 'closed' | 'moved' | 'other-run' | 'none';
 
 /** How the engine ended the run: the release reasons that are not a decision's resume. */
 export type EndedRunStatus = 'failed' | 'cancelled';
@@ -37,16 +39,16 @@ export type EndedRunStatus = 'failed' | 'cancelled';
 export interface EndedRunCloseHost {
   /** The request row with this id, read as the system; `undefined` when there is none. */
   readRequest(requestId: string): Promise<any | undefined>;
-  /** The dead-run sweep's close of one pending request (`ApprovalService.abandonForDeadRun`). */
-  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void>;
+  /** The dead-run sweep's close of one pending request (`ApprovalService.abandonForDeadRun`); whether it closed it. */
+  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<boolean>;
 }
 
 /** What {@link closeReturnedRequestForEndedRun} needs beside the close: the requests in the revise window. */
 export interface EndedReviseWindowHost {
   /** The run's `returned` requests that no later request supersedes (`superseded.ts`), read as the system. */
   readRequestsInReviseWindow(runId: string): Promise<any[]>;
-  /** The dead-run sweep's close (`ApprovalService.abandonForDeadRun`). */
-  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void>;
+  /** The dead-run sweep's close (`ApprovalService.abandonForDeadRun`); whether it closed the request. */
+  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<boolean>;
 }
 
 export async function closeRequestForEndedRun(
@@ -57,8 +59,7 @@ export async function closeRequestForEndedRun(
   if (!raw) return 'none';
   if (String(raw.flow_run_id ?? '') !== input.runId) return 'other-run';
   if (raw.status !== 'pending') return 'closed';
-  await host.abandonForDeadRun(raw, input.runId, input.runStatus);
-  return 'closed-now';
+  return await host.abandonForDeadRun(raw, input.runId, input.runStatus) ? 'closed-now' : 'moved';
 }
 
 /**
@@ -74,14 +75,20 @@ export async function closeRequestForEndedRun(
  * record put back, save what another approval that opened on it since holds
  * ([#43144]).
  *
- * `none`, and nothing is written, where no such request is there: a recall from
- * the window writes `recalled` before it cancels the run, and that act owns it.
+ * Every such request is closed. Nothing is written, and the answer says why, where:
+ *  - `none`: no such request is there: a recall from the window writes
+ *    `recalled` before it cancels the run, and that act owns it;
+ *  - `moved`: another action moved each of them after this read them.
  */
 export async function closeReturnedRequestForEndedRun(
   host: EndedReviseWindowHost,
   input: { runId: string; runStatus: EndedRunStatus },
-): Promise<Extract<EndedRunCloseAnswer, 'closed-now' | 'none'>> {
+): Promise<Extract<EndedRunCloseAnswer, 'closed-now' | 'moved' | 'none'>> {
   const waiting = await host.readRequestsInReviseWindow(input.runId);
-  for (const raw of waiting) await host.abandonForDeadRun(raw, input.runId, input.runStatus);
-  return waiting.length > 0 ? 'closed-now' : 'none';
+  let closed = false;
+  for (const raw of waiting) {
+    if (await host.abandonForDeadRun(raw, input.runId, input.runStatus)) closed = true;
+  }
+  if (closed) return 'closed-now';
+  return waiting.length > 0 ? 'moved' : 'none';
 }

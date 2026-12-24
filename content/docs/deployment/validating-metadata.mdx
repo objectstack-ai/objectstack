@@ -313,8 +313,9 @@ refuses it: an active save, the object's per-item publish, a package's "Publish
 all", and the draft verdict of the object draft, bound to a package or not. A
 "Publish all" that carries the dataset's new dimension beside the object edit
 publishes both. An object extension save is judged the same way: one that turns
-a field it adds into a `record`-mode amount or quantity is refused at the same
-doors while a stored dataset totals that field ungrouped.
+a field it adds, or a field its own package's object declares and it declares
+again, into a `record`-mode amount or quantity is refused at the same doors
+while a stored dataset totals that field ungrouped.
 
 ### 7. Navigation exposing objects nobody can read
 
@@ -545,6 +546,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | SDUI scoped styling (ADR-0065) | ✓ | ✓ | ✓ | — |
 | SDUI component props — every `ComponentPropsMap` verdict: an undeclared prop, a value its props schema rejects, a missing `dataSource.object` binding, and a retired prop (`retiredKey()`) refused with its prescription (#23026, #23147; at the save door #23388) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Page component types inside a spec-reserved namespace — a type the platform does not declare, e.g. `global:serch` (`component-type-unknown`, ADR-0078; at the save door #23388) | ✓ | ✓ | ✓ | ✓ᵖ |
+| A page component type without a namespace that is one slip from a component the console has, e.g. `object-metirc` for `object-metric` (warning, same rule). A name that resembles none is a custom component and gets no message (#43572) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Print page blocks — a page that declares `print` holds only printable component types (`print-page-block-unprintable`, #22158) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Page variable declarations — each name once and never blank, a `defaultValue` of its declared type, a `source` naming a component the page holds (#28663, #28725) | ✓ | ✓ | ✓ | ✓ᵖ |
 | JSX / React page source parses (ADR-0080/0081) | ✓ | ✓ | ✓ | — |

@@ -1784,7 +1784,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "名稱",
-        help: "建立連結時日曆檢視的名稱；行事曆應用程式會把它顯示為日曆名稱。"
+        help: "日曆檢視的名稱，依連結擁有者的語言顯示；行事曆應用程式會把它顯示為日曆名稱。"
       },
       object_name: {
         label: "物件",

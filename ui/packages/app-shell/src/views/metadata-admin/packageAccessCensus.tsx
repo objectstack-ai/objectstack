@@ -22,7 +22,9 @@
  *
  * The facts are the server's (`GET /security/package-access-census`,
  * `packages/runtime/src/domains/package-access-census.ts`); this module only
- * reads and words them. While the read runs, or when it fails, one line says
+ * reads and words them. The census carries each item's declared label; the
+ * names are said as the served lists say them in the reader's language
+ * ({@link relabelCensus}, objectstack#44017), as every other Setup page does. While the read runs, or when it fails, one line says
  * so, so "nothing listed" never reads as "nothing changes".
  */
 
@@ -40,6 +42,8 @@ export interface CensusAdjustment {
   cell?: string;
   object?: string;
   objectLabel?: string;
+  /** The field a `fields.` cell is about, as the served object labels it (set in the page, objectstack#44017). */
+  fieldLabel?: string;
   set?: string;
   setLabel?: string;
   value?: unknown;
@@ -85,17 +89,102 @@ export async function readPackageAccessCensus(packageId: string): Promise<Packag
   return (payload?.data ?? payload) as PackageAccessCensus;
 }
 
-/** The census of `packageId`, read again each time the confirmation mounts. */
-export function usePackageAccessCensus(packageId: string): PackageAccessCensusState {
+/** The served lists the census names are said from: each item's `name`, `label` and, for objects, `fields`. */
+export interface CensusLabelSource {
+  objects?: readonly unknown[];
+  permissions?: readonly unknown[];
+  positions?: readonly unknown[];
+}
+
+/** The slice of the metadata store the census labels are read from. */
+export interface CensusMetadataSource {
+  ensureType(type: string): Promise<unknown[]>;
+}
+
+type Labelled = { name?: unknown; label?: unknown; fields?: unknown };
+
+function labelIndex(items: readonly unknown[] | undefined): Map<string, Labelled> {
+  const out = new Map<string, Labelled>();
+  for (const raw of items ?? []) {
+    const item = raw as Labelled | null;
+    if (typeof item?.name === 'string' && item.name && !out.has(item.name)) out.set(item.name, item);
+  }
+  return out;
+}
+
+const labelOf = (item: Labelled | undefined): string | undefined =>
+  typeof item?.label === 'string' && item.label.trim() ? item.label : undefined;
+
+function fieldLabelOf(object: Labelled | undefined, field: string): string | undefined {
+  const fields = object?.fields;
+  if (!field || !fields || typeof fields !== 'object') return undefined;
+  const def = Array.isArray(fields)
+    ? (fields as Labelled[]).find((f) => f?.name === field)
+    : ((fields as Record<string, Labelled>)[field] ?? undefined);
+  return labelOf(def ?? undefined);
+}
+
+/**
+ * objectstack#44017 — the census with every object, field, permission set and
+ * position named as the served lists name it: those lists are translated for
+ * the reader, the census answers the declared labels. A name the lists do not
+ * hold keeps the census's label.
+ */
+export function relabelCensus(census: PackageAccessCensus, served: CensusLabelSource): PackageAccessCensus {
+  const objects = labelIndex(served.objects);
+  const sets = labelIndex(served.permissions);
+  const positions = labelIndex(served.positions);
+  const pick = (index: Map<string, Labelled>, name: string | undefined, fallback: string | undefined) =>
+    (name ? labelOf(index.get(name)) : undefined) ?? fallback;
+  const adjustments = census.adjustments.map((a): CensusAdjustment => {
+    const own = a.type === 'object_extension' ? objects : a.type === 'position_extension' ? positions : sets;
+    const next: CensusAdjustment = { ...a, label: pick(own, a.name, a.label) };
+    if (a.object !== undefined) next.objectLabel = pick(objects, a.object, a.objectLabel);
+    if (a.set !== undefined) next.setLabel = pick(sets, a.set, a.setLabel);
+    const parts = (a.cell ?? '').split('.');
+    if (parts[0] === 'fields' && a.object) {
+      const field = fieldLabelOf(objects.get(a.object), parts[2] ?? '');
+      if (field) next.fieldLabel = field;
+    }
+    return next;
+  });
+  const references = census.references.map((r): CensusReference => ({
+    ...r,
+    positionLabel: pick(positions, r.position, r.positionLabel),
+    setLabel: pick(sets, r.set, r.setLabel),
+  }));
+  return { ...census, adjustments, references };
+}
+
+/** The served lists, each as far as it could be read: a list that fails names nothing. */
+async function readCensusLabels(metadata: CensusMetadataSource | null | undefined): Promise<CensusLabelSource> {
+  if (!metadata) return {};
+  const [objects, permissions, positions] = await Promise.all(
+    ['object', 'permission', 'position'].map((type) => metadata.ensureType(type).catch(() => [] as unknown[])),
+  );
+  return { objects, permissions, positions };
+}
+
+/**
+ * The census of `packageId`, read again each time the confirmation mounts,
+ * its names said from `metadata`'s served lists (objectstack#44017). The store
+ * is read through a ref, so the read keys on the package id alone
+ * (ui/AGENTS.md #10).
+ */
+export function usePackageAccessCensus(packageId: string, metadata?: CensusMetadataSource | null): PackageAccessCensusState {
   const [state, setState] = React.useState<PackageAccessCensusState>({ status: 'loading' });
+  const metadataRef = React.useRef(metadata);
+  React.useEffect(() => {
+    metadataRef.current = metadata;
+  });
   React.useEffect(() => {
     let cancelled = false;
     setState({ status: 'loading' });
-    readPackageAccessCensus(packageId)
-      .then((census) => {
+    Promise.all([readPackageAccessCensus(packageId), readCensusLabels(metadataRef.current)])
+      .then(([census, served]) => {
         if (cancelled) return;
         const ok = census && Array.isArray(census.adjustments) && Array.isArray(census.references) && census.counts;
-        setState(ok ? { status: 'ready', census } : { status: 'failed' });
+        setState(ok ? { status: 'ready', census: relabelCensus(census, served) } : { status: 'failed' });
       })
       .catch(() => {
         if (!cancelled) setState({ status: 'failed' });
@@ -166,7 +255,7 @@ export function describeCensusAdjustment(a: CensusAdjustment, locale: SupportedL
   if (section === 'objects' || section === 'fields') {
     const leaf = parts[parts.length - 1] ?? '';
     const cellKey = CELL_KEYS[leaf];
-    const what = section === 'fields' ? `${a.objectLabel ?? a.object ?? ''}.${parts[2] ?? ''}` : a.objectLabel ?? a.object ?? '';
+    const what = section === 'fields' ? `${a.objectLabel ?? a.object ?? ''}.${a.fieldLabel ?? parts[2] ?? ''}` : a.objectLabel ?? a.object ?? '';
     return tFormat(`${K}.cell`, locale, {
       set: target,
       object: what,

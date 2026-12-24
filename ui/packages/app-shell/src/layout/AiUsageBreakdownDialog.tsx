@@ -85,7 +85,7 @@ export function AiUsageBreakdownDialog({ open, onOpenChange, credits }: AiUsageB
           <DialogTitle>{t('console.ai.usage.detailsTitle', { defaultValue: 'AI credits this month' })}</DialogTitle>
           <DialogDescription>
             {t('console.ai.usage.detailsDescription', {
-              defaultValue: 'What this environment used since the monthly grant, in credits.',
+              defaultValue: 'What this system used since the monthly grant, in credits.',
             })}
             {orgLarger ? (
               <>
@@ -93,7 +93,7 @@ export function AiUsageBreakdownDialog({ open, onOpenChange, credits }: AiUsageB
                 <span className="mt-1 block" data-testid="ai-usage-breakdown-org-total">
                   {t('console.ai.usage.detailsOrgTotal', {
                     credits: formatCredits(credits.usedThisMonth, language),
-                    defaultValue: 'Your organization used {{credits}} in all, across its environments.',
+                    defaultValue: 'Your organization used {{credits}} in all.',
                   })}
                 </span>
               </>
@@ -103,7 +103,7 @@ export function AiUsageBreakdownDialog({ open, onOpenChange, credits }: AiUsageB
 
         <div className="flex items-baseline justify-between gap-3 border-b pb-3">
           <span className="text-sm text-muted-foreground">
-            {t('console.ai.usage.detailsTotal', { defaultValue: 'Used in this environment' })}
+            {t('console.ai.usage.detailsTotal', { defaultValue: 'Used in this system' })}
           </span>
           <span className="text-2xl font-semibold tabular-nums" data-testid="ai-usage-breakdown-total">
             {formatCredits(total, language)}

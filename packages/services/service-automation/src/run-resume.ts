@@ -38,6 +38,7 @@ import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runGuestOrganization, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
+import { withoutStoredPosts } from './resumed-run-posts.js';
 import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
@@ -453,7 +454,7 @@ export async function resolveDecisionSegmentContext(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
-    return withTenantCurrency.call(this, await deciderSegmentContext.call(this, run, signal));
+    return withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
 }
 
 /**
@@ -1124,14 +1125,15 @@ function heldStepLog(steps: SuspendedRun['steps']): SuspendedRun['steps'] {
 }
 
 /** The body of `SuspendedRunsModule#loadSuspendedRunStrict`, moved unedited; that method's docblock is its contract. */
-export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string): Promise<SuspendedRun | null> {
+export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string, answered?: SuspendedRun | null): Promise<SuspendedRun | null> {
     // With no durable answer the in-memory entry IS the run, and it is handed
     // out as a store hands a row: with variables of its own
     // (`heldSuspensionCopy`), so a resume — or any reader — that writes into
     // them changes neither the held pause nor a value it shares with the run
     // that parked (the trigger's record, the paused log entry).
     if (!this.store) return heldSuspensionCopy(this.suspendedRuns.get(runId), this.logger);
-    const stored = await this.store.load(runId);
+    // [#43126] A caller that asked the store about many runs at once hands in its answer for this one.
+    const stored = answered === undefined ? await this.store.load(runId) : answered;
     if (stored) {
         // The store holds a pause of this run, so the store answers for it from here on.
         this.cacheOnlySuspensions.delete(runId);

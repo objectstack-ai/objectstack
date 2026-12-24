@@ -1,8 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { pickSentenceLocale, platformLocaleNamedBy } from '@objectstack/core';
+import { translateMetaList } from '@objectstack/rest';
 import { normalizeRecipientLocale } from '@objectstack/service-messaging';
 import type { PlatformLocaleTag } from '@objectstack/spec/system';
+import { resolveI18nLabel, type I18nLabel } from '@objectstack/spec/ui';
+
+import type { CalendarViewNaming } from './calendar-feed-source.js';
 
 /**
  * The words a calendar feed writes itself, in every platform language: the
@@ -29,25 +33,63 @@ export const CALENDAR_FEED_OPEN_LABELS = {
 const WRITTEN = Object.keys(CALENDAR_FEED_OPEN_LABELS) as PlatformLocaleTag[];
 
 /**
- * The line in the language of the link's owner: their own stored language
- * (`sys_user.locale`), else their organization's, else English. A calendar app
- * fetches the feed with no person at it, so the request names no language.
+ * The language a feed is written in: its owner's own stored one
+ * (`sys_user.locale`), else their organization's, else the app's default.
+ * `undefined` when none is named. A calendar app fetches the feed with no
+ * person at it, so the request names no language.
  *
  * `organizationLocale` is asked only when the owner's own value names no
- * platform language. When it rejects, the line is English: the events are what
- * the person subscribed to, and none is dropped over the language of one line.
+ * platform language. When it rejects, no language is named: the events are
+ * what the person subscribed to, and none is dropped over the language of the
+ * words around them.
  */
-export async function calendarFeedOpenLabel(
+export async function calendarFeedLanguage(
   ownerLocale: unknown,
   organizationLocale: () => Promise<string | undefined>,
-): Promise<string> {
+): Promise<string | undefined> {
   const own = normalizeRecipientLocale(ownerLocale);
-  if (platformLocaleNamedBy(own)) return CALENDAR_FEED_OPEN_LABELS[pickSentenceLocale([own], WRITTEN)];
-  let shared: string | undefined;
+  if (platformLocaleNamedBy(own)) return own;
   try {
-    shared = await organizationLocale();
+    return await organizationLocale();
   } catch (err) {
-    console.warn(`[calendar-feed] the organization's language could not be read, so a feed's own words are in English: ${String((err as Error)?.message ?? err)}`);
+    console.warn(`[calendar-feed] the organization's language could not be read, so a feed's own words are in English and its name is as written: ${String((err as Error)?.message ?? err)}`);
+    return undefined;
   }
-  return CALENDAR_FEED_OPEN_LABELS[pickSentenceLocale([shared], WRITTEN)];
+}
+
+/** The line in front of a record's address in `language`, else in English. */
+export function calendarFeedOpenLabel(language: string | undefined): string {
+  return CALENDAR_FEED_OPEN_LABELS[pickSentenceLocale([language], WRITTEN)];
+}
+
+/**
+ * The view's name in `language`, as the console names the view: the served
+ * document's label, translated by the function every `/meta` read translates
+ * it with (`translateMetaList`: the catalog's
+ * `objects.<object>._views.<view>.label`, which a label changed after the
+ * package shipped it is not looked up in), and an inline locale map read by
+ * the console's rule (`resolveI18nLabel`). ⛔ No lookup of its own.
+ *
+ * With no `language` the label is not translated. Translations that cannot be
+ * read leave the label as written, and are logged.
+ */
+export async function calendarViewName(
+  { label, fallback, translatedOn }: CalendarViewNaming,
+  language: string | undefined,
+  services: { getI18n(): unknown; getServedRead(): unknown },
+): Promise<string> {
+  let served = label;
+  if (translatedOn && language) {
+    try {
+      const [document] = await translateMetaList({
+        resolveI18nService: async () => services.getI18n(),
+        resolveProtocol: async () => services.getServedRead(),
+        requestLocale: () => language,
+      }, translatedOn.type, [translatedOn.document]) as [Record<string, any>];
+      served = translatedOn.labelOf(document);
+    } catch (err) {
+      console.warn(`[calendar-feed] the translations of a calendar view's name could not be read, so it is named as written: ${String((err as Error)?.message ?? err)}`);
+    }
+  }
+  return resolveI18nLabel(served as I18nLabel | undefined, language)?.trim() || fallback;
 }

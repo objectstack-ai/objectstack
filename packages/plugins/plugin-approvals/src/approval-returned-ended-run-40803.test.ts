@@ -39,6 +39,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AutomationEngine } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
+import { closeReturnedRequestForEndedRun } from './approval-ended-run-close.js';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import {
@@ -94,6 +95,23 @@ function makeFakeEngine() {
     },
   };
 }
+
+describe('the ended-run close, where more than one request stands in the revise window', () => {
+  it.each([
+    ['closed-now', [true, true]],
+    ['closed-now', [false, true]],
+    ['closed-now', [true, false]],
+    ['moved', [false, false]],
+    ['none', []],
+  ] as const)('answers %s where the closes answer %j, and asks each of them', async (answer, closes) => {
+    const asked: string[] = [];
+    expect(await closeReturnedRequestForEndedRun({
+      readRequestsInReviseWindow: async () => closes.map((_, i) => ({ id: `r${i}` })),
+      abandonForDeadRun: async (raw) => { asked.push(raw.id); return closes[asked.length - 1]!; },
+    }, { runId: 'run_1', runStatus: 'failed' })).toBe(answer);
+    expect(asked).toEqual(closes.map((_, i) => `r${i}`));
+  });
+});
 
 describe('a request left returned when its run ends is closed (#40803)', () => {
   let automation: AutomationEngine;

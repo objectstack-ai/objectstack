@@ -85,7 +85,7 @@ import { AUDIENCE_ANCHOR_POSITIONS } from '@objectstack/spec/identity';
 import type { PermissionSet } from '@objectstack/spec/security';
 
 import type { VerifyStack } from './harness.js';
-import { deriveCrudCases, fillRelationalRefs } from './derive.js';
+import { USER_OBJECT, createdIdsFor, deriveCrudCases, fillRelationalRefs, requiredWhenNote } from './derive.js';
 import { declaredCollection } from './artifact-collections.js';
 
 const PROBE_TYPES = new Set(['text', 'textarea', 'string']);
@@ -642,7 +642,12 @@ async function establishProbeTargets(
   // Admin-created (or adopted) ids, threaded so a detail's required relation
   // points at a real master (topological order created it first) — lets the
   // #1994 invariant reach relationship-dense objects, not just the leaves.
-  const createdIds = new Map<string, string>();
+  // A reference to a user is filled with the ADMIN, who writes the row, ⛔ never
+  // with a persona: an app rule may let the user a row names see it, and a row
+  // naming the persona it is probed with has no cross-owner scenario left.
+  const createdIds = await createdIdsFor(stack, adminToken);
+  const objectDefs = new Map<string, any>();
+  for (const o of declaredCollection(config, 'objects')) if (o?.name) objectDefs.set(o.name, o);
 
   for (const c of cases) {
     const skip = (detail: string): void => {
@@ -664,7 +669,8 @@ async function establishProbeTargets(
       // existing (seeded) one before giving up.
       let adopted = false;
       for (const ref of c.relationalRefs ?? []) {
-        if (!ref.required || createdIds.has(ref.target)) continue;
+        // The first user on the stack may be a persona, so no user is adopted.
+        if (!ref.required || ref.target === USER_OBJECT || createdIds.has(ref.target)) continue;
         const existing = await firstExistingId(stack, adminToken, ref.target);
         if (existing) { createdIds.set(ref.target, existing); adopted = true; }
       }
@@ -685,7 +691,8 @@ async function establishProbeTargets(
       if (createdId) id = String(createdId);
       else createDetail = 'admin create returned no id';
     } else {
-      createDetail = `admin create failed (${created.status})`;
+      const note = requiredWhenNote(objectDefs.get(c.object), await created.text());
+      createDetail = `admin create failed (${created.status}${note ? `: ${note}` : ''})`;
     }
     if (!id) {
       const existing = await firstExistingId(stack, adminToken, c.object);

@@ -75,6 +75,12 @@ export function isResendableRead(input: RequestInfo | URL, init?: RequestInit): 
   return READ_ONLY_POST_ROUTES.some((route) => route.test(path));
 }
 
+/** The signal that aborts a request: its `init`'s, else the one a `Request` carries, as `fetch` reads them. */
+export function signalOf(input: RequestInfo | URL, init?: RequestInit): AbortSignal | null | undefined {
+  if (init?.signal !== undefined) return init.signal;
+  return typeof input === 'object' && 'signal' in input ? input.signal : undefined;
+}
+
 /** Resolves after `ms`; rejects with the abort's reason as soon as `signal` aborts. */
 export function waitFor(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve, reject) => {
