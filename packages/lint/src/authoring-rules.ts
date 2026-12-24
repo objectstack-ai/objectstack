@@ -113,7 +113,7 @@ import { validateDashboardWidgetOptions } from './validate-dashboard-widget-opti
 import { validateFilterTokens } from './validate-filter-tokens.js';
 import { validatePresetComparands } from './validate-preset-comparands.js';
 import { validateEmptyCombinators } from './validate-empty-combinators.js';
-import { validateReferenceIntegrity } from './reference-integrity-suite.js';
+import { REFERENCE_INTEGRITY_RULES, validateReferenceIntegrity } from './reference-integrity-suite.js';
 import { validateComponentProps } from './validate-component-props.js';
 import { validateComponentTypes } from './validate-component-types.js';
 import { validatePrintPageBlocks } from './validate-print-page-blocks.js';
@@ -142,6 +142,7 @@ import { validateFormConsumers, validateFormPublicAddresses } from './validate-f
 import { validateThankYouRecordFields } from './validate-thank-you-record-fields.js';
 import { validateAssignmentRules } from './validate-assignment-rules.js';
 import { validateAiContext } from './validate-ai-context.js';
+import { validateSourcedMapping } from './validate-sourced-mapping.js';
 import { validateKnowledgeSource } from './validate-knowledge-source.js';
 import { validateAiToolRecords } from './validate-ai-tool-records.js';
 import { validateAgentWriteBack } from './validate-agent-write-back.js';
@@ -205,6 +206,7 @@ import {
   type OptionColorPicklist,
 } from './data-model-rules.js';
 import { objectExtensionsByTarget, objectsAsServed } from './object-graph.js';
+import { subjectCollection, subjectExtensions } from './subject-reads.js';
 
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { UserTextParams } from './finding-user-text.js';
@@ -619,6 +621,26 @@ export interface AuthoringRule {
   /** REQUIRED when `surfaces` omits `'runtime-publish'`: why the runtime gate does not run it. */
   surfaceReason?: string;
   run: (stack: AnyRec, ctx: AuthoringRuleContext) => readonly AuthoringFinding[];
+  /**
+   * An entry that is itself a registry: its members, in order. `run` reports
+   * exactly what they report. `os lint --item` judges an item member by member.
+   */
+  members?: readonly AuthoringRulePart[];
+  /**
+   * Passes of `run` that are also run by themselves, each reporting a subset of
+   * what `run` reports. Where the whole entry cannot judge one item,
+   * `os lint --item` reports the passes that can.
+   */
+  passes?: readonly AuthoringRulePart[];
+}
+
+/** One part of an {@link AuthoringRule} that runs by itself. */
+export interface AuthoringRulePart {
+  /** Unique within its entry. */
+  name: string;
+  /** The singular metadata types it judges; absent = whichever it reads. */
+  itemTypes?: readonly string[];
+  run: (stack: AnyRec, ctx: AuthoringRuleContext) => readonly AuthoringFinding[];
 }
 
 /** Every command runs every rule unless an entry says otherwise. */
@@ -753,6 +775,44 @@ const RUNTIME_REFUSED_BY_THE_DOOR_PARSE =
  * one here so `os lint --json` and the docs can name it like any other.
  */
 export const EXPRESSION_INVALID = 'expression-invalid';
+
+/** The write types {@link runStackExpressionPasses} runs a narrower set of passes for, or judges whole. */
+const STACK_EXPRESSION_WRITE_TYPES = [
+  'flow', 'action', 'hook', 'object', 'view', 'page', 'object_extension', 'translation',
+] as const;
+
+/** `validateStackExpressions` in this registry's finding shape. */
+function stackExpressionFindings(stack: AnyRec, ctx: AuthoringRuleContext): AuthoringFinding[] {
+  return runStackExpressionPasses(stack, {
+    runtimeWriteType: ctx.runtimeWriteType,
+    ...(ctx.storedObjectExtensions !== undefined ? { storedObjectExtensions: ctx.storedObjectExtensions } : {}),
+  }).map((i) => ({
+    severity: i.severity ?? 'error',
+    // [#32529, #32554] The stored-expression input member names its own
+    // two ids; every other finding of the pass is `expression-invalid`.
+    rule: i.rule ?? EXPRESSION_INVALID,
+    where: i.where,
+    // [#26858] The slot's key path where the pass spells one (a flow edge's
+    // `condition`, #27828 a flow node's config value), so a draft's
+    // `_diagnostics` can address the field.
+    path: i.path ?? i.where,
+    // [#22161] The authored source is a QUOTE of what the author wrote, not
+    // a fix, so it rides the verdict — `— source: \`…\`` is the spelling
+    // the flow engine's runtime refusals already use — and reaches the CLI
+    // text face and the runtime 422 issue alike. `hint` is the `fix:` line:
+    // an `ExprIssue` carries no fix of its own (its message prescribes the
+    // rewrite where there is one, e.g. "Write `record.status`"), so there is
+    // none to print rather than a quote dressed as one.
+    message: i.source.trim() ? `${i.message} — source: \`${i.source}\`` : i.message,
+    hint: '',
+  }));
+}
+
+/** `stack.objects` as the data-model rules take it, read to judge each object by itself. */
+function subjectObjects(stack: AnyRec): unknown[] {
+  const objects = subjectCollection(stack, 'objects');
+  return Array.isArray(objects) ? objects : [];
+}
 
 // ─── The registry ───────────────────────────────────────────────────
 
@@ -986,31 +1046,15 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // message and its two translations, reworded in the same change; 0 carry
     // a `{{ }}` hole.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'action', 'hook', 'object', 'view', 'page', 'object_extension', 'translation'],
-    run: (stack, ctx) =>
-      runStackExpressionPasses(stack, {
-        runtimeWriteType: ctx.runtimeWriteType,
-        ...(ctx.storedObjectExtensions !== undefined ? { storedObjectExtensions: ctx.storedObjectExtensions } : {}),
-      }).map((i) => ({
-        severity: i.severity ?? 'error',
-        // [#32529, #32554] The stored-expression input member names its own
-        // two ids; every other finding of the pass is `expression-invalid`.
-        rule: i.rule ?? EXPRESSION_INVALID,
-        where: i.where,
-        // [#26858] The slot's key path where the pass spells one (a flow edge's
-        // `condition`, #27828 a flow node's config value), so a draft's
-        // `_diagnostics` can address the field.
-        path: i.path ?? i.where,
-        // [#22161] The authored source is a QUOTE of what the author wrote, not
-        // a fix, so it rides the verdict — `— source: \`…\`` is the spelling
-        // the flow engine's runtime refusals already use — and reaches the CLI
-        // text face and the runtime 422 issue alike. `hint` is the `fix:` line:
-        // an `ExprIssue` carries no fix of its own (its message prescribes the
-        // rewrite where there is one, e.g. "Write `record.status`"), so there is
-        // none to print rather than a quote dressed as one.
-        message: i.source.trim() ? `${i.message} — source: \`${i.source}\`` : i.message,
-        hint: '',
-      })),
+    runtimeTypes: STACK_EXPRESSION_WRITE_TYPES,
+    run: stackExpressionFindings,
+    // The passes the publish gate runs on one written item, each by the gate's
+    // own switch, so the split is the one the door already makes.
+    passes: STACK_EXPRESSION_WRITE_TYPES.map((type) => ({
+      name: `${type} write passes`,
+      itemTypes: [type],
+      run: (stack, ctx) => stackExpressionFindings(stack, { ...ctx, runtimeWriteType: type }),
+    })),
   },
   // ADR-0053 — `userFilters`/`quickFilters` on an object list view ("views"
   // mode). NOT "silently dropped" any more: since #4001 `ObjectListViewSchema`
@@ -1595,6 +1639,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
+    members: REFERENCE_INTEGRITY_RULES,
   },
   // ADR-0078 / #5068 — the SDUI component-props gate. `PageComponent.properties`
   // is `z.record(z.string(), z.unknown())` and ADR-0089 D3a strictness does not
@@ -2311,6 +2356,26 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
         wholeCollection: ctx.runtimeWriteType !== undefined && !ctx.packageScope,
       }),
   },
+  // [ADR-0153 D1–D4, #32062] A mapping that names a source, judged at the
+  // metadata door in the words `defineStack` refuses it with. It reads
+  // `mappings` and `objects`; the written mapping is the sole member of its
+  // collection, and `objects` is what the host serves, or the write's package
+  // closure. An object outside that is a warning, never an error: it may be
+  // published later, or sit in a package this one does not declare.
+  {
+    name: 'validateSourcedMapping',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-sourced-mapping.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['mapping'],
+    run: (stack, ctx) =>
+      validateSourcedMapping(stack, {
+        atDoor: ctx.runtimeWriteType !== undefined,
+        ...(ctx.packageScope ? { packageScope: ctx.packageScope } : {}),
+      }),
+  },
   // [ADR-0109 amendment, the M2 lint row of "Who enforces what, by milestone"]
   // A tool record's binding judged against its target: the target exists and
   // is in the record's reach (own package; the pair's base app, A9), an
@@ -3018,7 +3083,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_ONLY,
     surfaceReason: RUNTIME_REFUSED_BY_THE_DOOR_PARSE,
     run: (stack) =>
-      lintUnscopedDeclaredIndexes(Array.isArray(stack.objects) ? (stack.objects as unknown[]) : []).map((f) => ({
+      lintUnscopedDeclaredIndexes(subjectObjects(stack)).map((f) => ({
         severity: f.severity === 'suggestion' ? ('info' as const) : f.severity,
         rule: f.rule,
         where: f.where,
@@ -3104,10 +3169,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['object', 'object_extension'],
     run: (stack) => {
-      const extensions = [...objectExtensionsByTarget(stack).entries()].flatMap(([target, list]) =>
+      const extensions = [...objectExtensionsByTarget(subjectExtensions(stack)).entries()].flatMap(([target, list]) =>
         list.map((ext) => ({ target, path: ext.path, fields: ext.fields })),
       );
-      return lintFieldReferenceShapes(Array.isArray(stack.objects) ? (stack.objects as unknown[]) : [], extensions).map(
+      return lintFieldReferenceShapes(subjectObjects(stack), extensions).map(
         (f) => ({
           severity: f.severity === 'suggestion' ? ('info' as const) : f.severity,
           rule: f.rule,
@@ -3146,12 +3211,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['object', 'object_extension'],
     run: (stack) => {
-      const extensions = [...objectExtensionsByTarget(stack).entries()].flatMap(([target, list]) =>
+      const extensions = [...objectExtensionsByTarget(subjectExtensions(stack)).entries()].flatMap(([target, list]) =>
         list.map((ext) => ({ target, path: ext.path, fields: ext.fields })),
       );
       const picklists: OptionColorPicklist[] = [];
       const collect = (key: 'picklists' | 'picklistExtensions', nameKey: 'name' | 'extend', noun: string) => {
-        const entries = (stack as AnyRec)[key];
+        const entries = subjectCollection(stack, key);
         if (!Array.isArray(entries)) return;
         entries.forEach((entry: AnyRec, i: number) => {
           const name = typeof entry?.[nameKey] === 'string' ? (entry[nameKey] as string) : '';
@@ -3162,7 +3227,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       collect('picklists', 'name', 'picklist');
       collect('picklistExtensions', 'extend', 'picklist extension of');
       return lintOptionColors(
-        Array.isArray(stack.objects) ? (stack.objects as unknown[]) : [],
+        subjectObjects(stack),
         extensions,
         picklists,
       ).map((f) => ({

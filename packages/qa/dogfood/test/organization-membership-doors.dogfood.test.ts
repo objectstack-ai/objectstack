@@ -122,7 +122,7 @@ const APPROVALS_DOORS: Record<string, Ask> = {
 };
 /** The inbox door that serves notices. */
 const INBOX_DOORS = ['GET /notifications'];
-/** Not asked: a person's own receipts and devices, which serve no notice. */
+/** Not asked here: a person's own receipts and devices, which serve no notice (`flow-start-membership.dogfood.test.ts` holds marking read). */
 const OWN_ROWS_DOORS = /^\S+ \/notifications\/(read|read\/all|devices|devices\/:deviceId)$/;
 /** The run doors a starter continues a run through. */
 const RUN_DOORS: Record<string, (run: string) => string> = {

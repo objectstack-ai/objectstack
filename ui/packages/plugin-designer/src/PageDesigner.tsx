@@ -473,7 +473,7 @@ export function PageDesigner({
                 e.stopPropagation();
                 handleDeleteComponent(comp.id);
               }}
-              className="ml-auto p-0.5 rounded hover:bg-destructive/10"
+              className="ms-auto p-0.5 rounded hover:bg-destructive/10"
               aria-label={`Delete ${comp.label ?? comp.type}`}
             >
               <Trash2 className="h-3 w-3 text-destructive" />
@@ -539,7 +539,7 @@ export function PageDesigner({
                                 src={item.preview}
                                 alt=""
                                 loading="lazy"
-                                className="ml-auto h-6 w-10 shrink-0 rounded border object-cover"
+                                className="ms-auto h-6 w-10 shrink-0 rounded border object-cover"
                                 data-testid={`palette-item-preview-${item.type}`}
                               />
                             )}
@@ -777,9 +777,9 @@ export function PageDesigner({
                       data-depth={depth}
                     >
                       <span className="truncate">{comp.label ?? comp.type}</span>
-                      {comp.visible === false && <EyeOff className="ml-auto h-3 w-3 shrink-0" aria-label="Hidden" />}
+                      {comp.visible === false && <EyeOff className="ms-auto h-3 w-3 shrink-0" aria-label="Hidden" />}
                       {comp.locked && (
-                        <Lock className={cn('h-3 w-3 shrink-0', comp.visible !== false && 'ml-auto')} aria-label="Locked" />
+                        <Lock className={cn('h-3 w-3 shrink-0', comp.visible !== false && 'ms-auto')} aria-label="Locked" />
                       )}
                     </button>
                   ))

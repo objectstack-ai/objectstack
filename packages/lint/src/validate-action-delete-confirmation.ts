@@ -48,6 +48,7 @@
 import { bodyApiWriteCalls } from './validate-action-body-capabilities.js';
 import { hasHeadlessInvocationPath } from './validate-ai-tool-records.js';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 export const ACTION_DELETE_UNCONFIRMED = 'action-delete-unconfirmed';
 
@@ -137,8 +138,8 @@ export function validateActionDeleteConfirmation(stack: AnyRec): ActionDeleteCon
     });
   };
 
-  recordsOf(stack.actions).forEach((action, i) => check(action, `actions[${i}]`, i));
-  recordsOf(stack.objects).forEach((obj, oi) => {
+  recordsOf(subjectCollection(stack, 'actions')).forEach((action, i) => check(action, `actions[${i}]`, i));
+  recordsOf(subjectCollection(stack, 'objects')).forEach((obj, oi) => {
     const owner = strName(obj.name);
     recordsOf(obj.actions).forEach((action, i) => check(action, `objects[${oi}].actions[${i}]`, i, owner));
   });

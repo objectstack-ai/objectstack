@@ -406,7 +406,7 @@ export function usePendingActions(
       const out = await call<ApproveOutcome>(doFetch, url, { method: 'POST', body: '{}' }, headers);
       return out;
     } finally {
-      announceActionWrite(); // it may have written, also when it failed (objectstack#44165)
+      announceActionWrite({ reread: true }); // it may have written, also when it failed (objectstack#44165)
       void refresh();
     }
   }, [refresh]);

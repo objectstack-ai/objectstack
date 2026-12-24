@@ -164,13 +164,13 @@ export function DraftPreviewBar() {
             onClick={() => setChangesOpen(true)}
             data-testid="draft-preview-changes"
           >
-            <GitCompareArrows className="mr-1 h-3.5 w-3.5" />
+            <GitCompareArrows className="me-1 h-3.5 w-3.5" />
             {t('preview.draftBar.changes', { defaultValue: 'Changes' })}
             {typeof pendingCount === 'number' ? ` (${pendingCount})` : ''}
           </Button>
         )}
         <Button size="sm" variant="outline" onClick={exit} data-testid="draft-preview-exit">
-          <X className="mr-1 h-3.5 w-3.5" />
+          <X className="me-1 h-3.5 w-3.5" />
           {t('preview.draftBar.exit', { defaultValue: 'Exit preview' })}
         </Button>
       </div>
@@ -208,9 +208,9 @@ export function DraftPreviewBar() {
               onClick={publish}
               disabled={publishing}
               data-testid="draft-preview-publish"
-              className="ml-auto shrink-0 shadow-sm"
+              className="ms-auto shrink-0 shadow-sm"
             >
-              <Rocket className="mr-1.5 h-4 w-4" />
+              <Rocket className="me-1.5 h-4 w-4" />
               {publishing
                 ? t('preview.draftBar.publishing', { defaultValue: 'Publishing…' })
                 : t('preview.draftBar.publishCta', { defaultValue: 'Publish to see it live' })}

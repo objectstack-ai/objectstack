@@ -1097,7 +1097,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
                   disabled={isSubmitting || uploadGate.uploading}
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {uploadGate.uploading ? uploadGate.busyLabel : submitLabel}
                 </Button>
               )}

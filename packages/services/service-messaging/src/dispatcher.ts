@@ -5,6 +5,7 @@ import type { AckResult, ClaimedDeliveryRecord, INotificationOutbox, Notificatio
 import { classifyDeliveryAttempt } from './backoff.js';
 import { digestHeading, renderDigest, type DigestRenderResult } from './digest-render.js';
 import { readNotificationTextKeys, type NotificationTextRenderer } from './notification-text.js';
+import type { RecipientResolver } from './recipient-resolver.js';
 import { DispatchLoop, deepestRecordChangeChain, runInRecordChangeChain } from '@objectstack/core';
 
 /** Minimal channel-registry surface the dispatcher needs (MessagingService satisfies it). */
@@ -104,7 +105,17 @@ export interface NotificationDispatcherOptions {
      * its literal title/body.
      */
     textRenderer?: NotificationTextRenderer;
+    /**
+     * Judges the recipients of each claimed batch before it is sent
+     * ([ADR-0093 D8.1]): the messaging service's own `RecipientResolver`, whose
+     * emit-time filter asks the same question. Absent, nothing is judged here.
+     */
+    recipients?: Pick<RecipientResolver, 'judgeQueued'>;
 }
+
+/** The `error` a queued row ends with when its recipient left the organization. */
+export const DEPARTED_RECIPIENT_REASON =
+    'Not sent: the recipient is no longer a member of the organization this notification belongs to.';
 
 /**
  * NotificationDispatcher (ADR-0030 P1) — drains the `sys_notification_delivery`
@@ -138,9 +149,9 @@ export interface NotificationDispatcherOptions {
  */
 export class NotificationDispatcher {
     private readonly opts: Required<
-        Omit<NotificationDispatcherOptions, 'rng' | 'logger' | 'onAttempt' | 'cluster' | 'now' | 'maxIdleIntervalMs' | 'soleWriter' | 'textRenderer'>
+        Omit<NotificationDispatcherOptions, 'rng' | 'logger' | 'onAttempt' | 'cluster' | 'now' | 'maxIdleIntervalMs' | 'soleWriter' | 'textRenderer' | 'recipients'>
     > &
-        Pick<NotificationDispatcherOptions, 'rng' | 'logger' | 'onAttempt' | 'now' | 'textRenderer'> & { cluster: DispatchCluster };
+        Pick<NotificationDispatcherOptions, 'rng' | 'logger' | 'onAttempt' | 'now' | 'textRenderer' | 'recipients'> & { cluster: DispatchCluster };
     /** [#17610, #17623] The timer loop — idle backoff, wake, stop — shared with `HttpDispatcher`. */
     private readonly loop: DispatchLoop;
 
@@ -163,6 +174,7 @@ export class NotificationDispatcher {
             logger: options.logger,
             onAttempt: options.onAttempt,
             textRenderer: options.textRenderer,
+            recipients: options.recipients,
         };
         const { outbox } = options;
         this.loop = new DispatchLoop({
@@ -293,7 +305,7 @@ export class NotificationDispatcher {
             });
             if (claimed.length > 0) {
                 await handle.renew?.(this.opts.lockTtlMs);
-                for (const row of claimed) {
+                for (const row of await this.sendable(claimed)) {
                     if (handle.isHeld && !handle.isHeld()) break;
                     // Inside the row's own record-change chain: the send and the ack count on from it.
                     await runInRecordChangeChain(row.recordChangeChain, () => this.processRow(row));
@@ -312,7 +324,7 @@ export class NotificationDispatcher {
             });
             if (digestRows.length > 0) {
                 await handle.renew?.(this.opts.lockTtlMs);
-                for (const group of groupByDigestKey(digestRows)) {
+                for (const group of groupByDigestKey(await this.sendable(digestRows))) {
                     if (handle.isHeld && !handle.isHeld()) break;
                     // One message for every row, so it is as deep as the deepest of them.
                     await runInRecordChangeChain(
@@ -325,6 +337,33 @@ export class NotificationDispatcher {
         } finally {
             await handle.release();
         }
+    }
+
+    /**
+     * The rows of a claimed batch to send now, judged by one membership read
+     * for the whole batch ({@link RecipientResolver.judgeQueued}):
+     *
+     *  - a row whose recipient is no longer a member of the organization it
+     *    names is not sent on any channel. It ends `suppressed`, the terminal
+     *    status of a delivery withheld on purpose, with
+     *    {@link DEPARTED_RECIPIENT_REASON}, so it is neither retried nor
+     *    counted a dead letter;
+     *  - a row whose membership could not be read is neither sent nor dropped.
+     *    Its claim is left to its visibility timeout, which hands it back to be
+     *    asked about again: no attempt is spent on it, so a current member's
+     *    notice is late and never lost, and nothing goes out unjudged.
+     *
+     * Taken row by row, before a digest is grouped: one window can hold notices
+     * of several organizations.
+     */
+    private async sendable(rows: ClaimedDeliveryRecord[]): Promise<ClaimedDeliveryRecord[]> {
+        if (!this.opts.recipients) return rows;
+        const { departed, unjudged } = await this.opts.recipients.judgeQueued(rows);
+        for (const row of departed) {
+            await this.ackAttempt(row, { success: false, error: DEPARTED_RECIPIENT_REASON, suppressed: true });
+            this.opts.onAttempt?.(row, false);
+        }
+        return rows.filter((row) => !departed.has(row) && !unjudged.has(row));
     }
 
     /**
