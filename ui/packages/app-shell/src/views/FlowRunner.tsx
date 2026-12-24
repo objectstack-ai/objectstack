@@ -129,9 +129,11 @@
  * A resume can pause the run again with no screen: the next step is a `wait`,
  * an approval, or a call answered later. There is nothing more to answer here,
  * so the dialog ends as on completion (`notifyDataChanged`, `onComplete`: the
- * steps before the pause may have written), but the toast says the flow is
- * waiting (`announceFlowWaiting`, the launch's own sentence) and neither
- * `successMessage` is shown, because the run has not ended.
+ * steps before the pause may have written). The toast is `flowWaitingCopy`
+ * (`utils/flowResponse`), as on a launch: the invoking action's
+ * `successMessage`, whose author knows what the click starts, else the sentence
+ * that the flow is waiting (`announceFlowWaiting`). The flow's own
+ * `successMessage` is not shown, because the run has not ended.
  *
  * ## The AUTHOR's copy is localized; the chrome is not (objectui#5920, objectstack#28054)
  *
@@ -470,7 +472,7 @@ import {
   type ScreenFieldSpec,
   type ScreenSpec,
 } from './ScreenView.js';
-import { flowSuccessCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
+import { flowSuccessCopy, flowWaitingCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
 import { announceFlowDroppedFields, announceFlowWaiting, displayFlowLabel } from '../utils/flowLaunch.js';
 import { activeFlowsBundle, flowsLocaleChain, flowsResolveOptions, type FlowsTranslation } from '@object-ui/i18n';
 
@@ -959,7 +961,9 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     }
     if (outcome.kind === 'waiting') {
       // Paused with no screen: not completed (objectstack#44726 — see the header).
-      announceFlowWaiting({ t: t as TranslateFn, resources: i18n, language, flowName, flowLabel: outcome.flowLabel });
+      const copy = flowWaitingCopy(state.actionSuccessMessage);
+      if (copy !== undefined) toast.success(copy);
+      else announceFlowWaiting({ t: t as TranslateFn, resources: i18n, language, flowName, flowLabel: outcome.flowLabel });
       notifyDataChanged({ objectName: '*' });
       onComplete();
       return;

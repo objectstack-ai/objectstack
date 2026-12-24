@@ -113,14 +113,19 @@
  * named signal), an `approval`, a connector call that is answered later, a
  * `subflow` or `map` whose child is parked on one of those. The answer is
  * `status: 'paused'` with no `screen`, and it used to fall into `done`: the
- * user read `Flow "…" completed`, or the author's success copy, while the later
- * steps had not run. It is its own kind, `waiting`: nothing to render, nothing
- * failed, and the run goes on without the console. A launch and a resume both
- * say so through `announceFlowWaiting` (`utils/flowLaunch`), in the tone of
- * information. The host refreshes, since the steps before the pause may have
- * written; neither `successMessage` is spoken; and the launch is `handedOff`,
- * so the action's post-success hop does not run. The sentence names no time and
- * no cause, because the answer carries neither.
+ * user read `Flow "…" completed`, or the flow's own success copy, while the
+ * later steps had not run. It is its own kind, `waiting`: nothing to render,
+ * nothing failed, and the run goes on without the console. The host refreshes,
+ * since the steps before the pause may have written, and the launch is
+ * `handedOff`, so the action's post-success hop does not run.
+ *
+ * What the user reads is {@link flowWaitingCopy}, on a launch and on a resume.
+ * The invoking ACTION's `successMessage` is spoken: its author knows what the
+ * click starts, and writes it for this moment ("Submitted for approval").
+ * Without one, `announceFlowWaiting` (`utils/flowLaunch`) says that the flow is
+ * waiting, in the tone of information, naming no time and no cause, because the
+ * answer carries neither. The FLOW's own `successMessage` is never spoken here:
+ * it states the end of the run.
  *
  * ⚠️ **The authorable `errorMessage` needs a slot on the wire.** A flow declares
  * `errorMessage` so the user sees its words instead of an engine string, and the
@@ -181,7 +186,8 @@
  * `FlowRunner` names the flow by it, so it has to reach the runner from both
  * launch hosts and from the runner's own resume. It is read in ONE place,
  * {@link servedFlowLabel}, and carried on the `paused`, `waiting` and `done`
- * arms, on the `screen` follow-up and on a waiting launch's judgement, typed by the contract rather than by a local copy.
+ * arms, on the `screen` follow-up and on a waiting launch's judgement, typed by
+ * the contract rather than by a local copy.
  * The `refused` arm does not carry it: nothing that arm opens names the flow
  * (the launch notice is titled with the action's own label).
  *
@@ -222,8 +228,8 @@
  * result's `data`. On a launch only the `done` arm completes the action: its
  * `data` is the run's `AutomationResult`, whose `output` carries the flow's
  * `isOutput` variables, so `${result.output.VAR}` resolves. The `paused`,
- * `waiting` and `refused` arms answer success too, and the runner cannot tell them apart from
- * a completion by `silent` — that flag is about the toast, and a `done` run
+ * `waiting` and `refused` arms answer success too, and the runner cannot tell
+ * them apart from a completion by `silent` — that flag is about the toast, and a `done` run
  * whose copy is the flow's own is `silent` as well. So {@link judgeFlowLaunch}
  * marks those three `handedOff`, the member the runner reads to skip the hop.
  *
@@ -329,7 +335,7 @@ export type FlowResponseOutcome<S = unknown> =
     }
     | ({ kind: 'paused'; runId?: string; screen: S; data: FlowRunResult } & Pick<AutomationResult, 'flowLabel'>)
     /** Paused with no screen to answer: the run goes on later (objectstack#44726 — see the header). */
-    | ({ kind: 'waiting' } & Pick<AutomationResult, 'flowLabel'>)
+    | ({ kind: 'waiting'; data: FlowRunResult } & Pick<AutomationResult, 'flowLabel'>)
     | ({ kind: 'done'; data: FlowRunResult | undefined; successMessage?: string } & Pick<AutomationResult, 'flowLabel'>);
 
 /**
@@ -703,7 +709,7 @@ export function interpretFlowResponse<S = unknown>(
     if (data.status === 'paused') {
         // No screen: the run waits for something other than this user, and has
         // not completed (objectstack#44726 — see the header).
-        if (!data.screen) return { kind: 'waiting', flowLabel: servedFlowLabel(data) };
+        if (!data.screen) return { kind: 'waiting', data, flowLabel: servedFlowLabel(data) };
         return { kind: 'paused', runId: data.runId, screen: data.screen as S, data, flowLabel: servedFlowLabel(data) };
     }
 
@@ -780,6 +786,17 @@ export function flowSuccessCopy(actionMessage: unknown, flowMessage: unknown): F
 }
 
 /**
+ * The author's copy for a run that waits off screen (objectstack#44726 — see
+ * the header): the invoking action's `successMessage`, read by the rule of
+ * {@link flowSuccessCopy}. `undefined` when it has none, and the caller then
+ * speaks the waiting sentence. The flow's own copy is not a parameter: it
+ * states the end of the run, which has not come.
+ */
+export function flowWaitingCopy(actionMessage: unknown): string | undefined {
+    return flowSuccessCopy(actionMessage, undefined)?.text;
+}
+
+/**
  * The surface a launch hands off to, when it hands off to one. `S` is the
  * caller's screen type, as on {@link FlowResponseOutcome}.
  */
@@ -810,10 +827,11 @@ export interface FlowLaunchJudgement<S = unknown> {
      */
     successToast?: string;
     /**
-     * The run paused with no screen to answer (objectstack#44726 — see the
-     * header), with the flow's served label. Like `successToast` it is spoken
-     * by `launchConsoleFlow` (`announceFlowWaiting`), so a host does nothing
-     * with it.
+     * The run paused with no screen to answer and the action has no copy for it
+     * (objectstack#44726 — see the header); carries the flow's served label.
+     * Set only on a `silent` result. Like `successToast` it is spoken by
+     * `launchConsoleFlow` (`announceFlowWaiting`), so a host does nothing with
+     * it.
      */
     waiting?: Pick<AutomationResult, 'flowLabel'>;
     /** Whether the host invalidates its data now. */
@@ -840,10 +858,12 @@ export interface FlowLaunchJudgement<S = unknown> {
  *   run has not answered with the output the hop reads. `FlowRunner` finishing
  *   the run later does not hop either.
  * - `waiting` — the run paused with no screen to answer (objectstack#44726). It
- *   started and goes on without the console, so the result is `silent` (no
- *   success copy, whose words claim an end) and `handedOff` (no hop: there is no
- *   result to follow), and the waiting notice is spoken instead. The host
- *   refreshes as on `done`: the steps before the pause may have written.
+ *   started and goes on without the console, so the result is `handedOff` (no
+ *   hop: the run has not completed). By {@link flowWaitingCopy} the runner
+ *   speaks the action's `successMessage`, over the same `data` the `done` arm
+ *   hands it; without one the result is `silent` and the waiting notice is
+ *   spoken instead. The host refreshes as on `done`: the steps before the pause
+ *   may have written.
  * - `refused` — the run ENDED, deliberately, and the answer was no
  *   (objectstack#14945). The result is the paused arm's, byte for byte:
  *   `silent`, because the ruling forbids the completion toast; `handedOff`,
@@ -883,8 +903,12 @@ export function judgeFlowLaunch<S = unknown>(
             };
         case 'waiting': {
             const refresh = refreshAfter !== false;
+            const result: ActionResult = { success: true, handedOff: true, reload: refresh };
+            if (flowWaitingCopy(actionSuccessMessage) !== undefined) {
+                return { result: { ...result, data: outcome.data }, refresh };
+            }
             return {
-                result: { success: true, silent: true, handedOff: true, reload: refresh },
+                result: { ...result, silent: true },
                 waiting: { flowLabel: outcome.flowLabel },
                 refresh,
             };

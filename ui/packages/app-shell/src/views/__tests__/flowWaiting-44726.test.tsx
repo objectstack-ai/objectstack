@@ -3,6 +3,8 @@
 /**
  * A flow run paused with no screen to answer (a `wait`, an approval, a call
  * answered later) is told as waiting, never as completed (objectstack#44726).
+ * The invoking action's own `successMessage` outranks that sentence, since its
+ * author knows what the click starts; the flow's own never speaks here.
  *
  * Both doors are driven from the wire body: the launch through
  * `launchConsoleFlow`, on the trigger route and on the action door, and the
@@ -17,6 +19,7 @@ import { builtInLocales } from '@object-ui/i18n/locales';
 import type { TranslationData } from '@objectstack/spec/system';
 // The source loads this on first use; its transform is paid here, not inside a case's window.
 import '@objectstack/formula/eval-permissions';
+import { ActionRunner } from '@object-ui/core';
 import { FlowRunner, type ScreenFlowState } from '../FlowRunner';
 import { launchConsoleFlow } from '../../utils/flowLaunch';
 
@@ -32,10 +35,10 @@ const FLOW = 'contract_renewal';
 const SERVED_LABEL = 'Contract Renewal';
 const ZH_CN: TranslationData = { flows: { [FLOW]: { label: '合同续签' } } };
 
-/** The answer of a run parked on a `wait` node; a flow's own copy is never on it, and must not be read if it were. */
+/** The answer of a run parked off screen. It carries a flow's own copy here to prove that copy is never read. */
 const WAITING = {
   success: true,
-  data: { success: true, status: 'paused', runId: 'run-1', flowLabel: SERVED_LABEL, successMessage: 'Renewal finished' },
+  data: { success: true, status: 'paused', runId: 'run-1', flowLabel: SERVED_LABEL, successMessage: 'Renewal finished', output: { number: 'R-1' } },
 };
 
 function i18nZh() {
@@ -52,13 +55,13 @@ beforeEach(() => {
 });
 
 describe('a LAUNCH that waits before any screen (objectstack#44726)', () => {
-  function launch(instance: ReturnType<typeof createI18n>, over: { objects?: unknown[]; refreshAfter?: boolean } = {}) {
+  function launch(instance: ReturnType<typeof createI18n>, over: { objects?: unknown[]; refreshAfter?: boolean; successMessage?: string; answer?: unknown } = {}) {
     return launchConsoleFlow({
-      fetch: answering(WAITING),
+      fetch: answering(over.answer ?? WAITING),
       baseUrl: '',
       action: {
         name: 'start_renewal', type: 'flow', target: FLOW,
-        successMessage: 'Contract renewed', refreshAfter: over.refreshAfter,
+        successMessage: over.successMessage, refreshAfter: over.refreshAfter,
       },
       objectName: 'crm_contract',
       recordId: 'c1',
@@ -94,6 +97,37 @@ describe('a LAUNCH that waits before any screen (objectstack#44726)', () => {
     const { judged } = await launch(i18nZh(), { refreshAfter: false });
     expect(judged.refresh).toBe(false);
   });
+
+  /** Launch, then hand the judgement to a real ActionRunner, as both hosts do. */
+  async function spoken(successMessage: string | undefined, answer: unknown) {
+    const { judged } = await launch(i18nZh(), { successMessage, answer });
+    const runnerToast = vi.fn();
+    const runner = new ActionRunner({} as never);
+    runner.setToastHandler(runnerToast as never);
+    runner.registerHandler('flow', async () => judged.result);
+    await runner.execute({ name: 'start_renewal', type: 'flow', target: FLOW, successMessage } as never);
+    return { judged, runnerToast };
+  }
+
+  it('speaks the action\'s own copy instead, once, filled as on a completed run', async () => {
+    const copy = 'Request {{ result.output.number }} submitted for approval.';
+    const { judged, runnerToast } = await spoken(copy, WAITING);
+    const completed = await spoken(copy, { ...WAITING, data: { ...WAITING.data, status: 'completed' } });
+    expect(runnerToast).toHaveBeenCalledTimes(1);
+    expect(runnerToast.mock.calls[0][0]).toBe('Request R-1 submitted for approval.');
+    expect(runnerToast.mock.calls).toEqual(completed.runnerToast.mock.calls);
+    expect(judged.result.handedOff).toBe(true);
+    expect(judged.refresh).toBe(true);
+    expect(toasts.info).not.toHaveBeenCalled();
+    expect(toasts.success).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '  '])('says the waiting sentence alone when the action copy is %j', async (successMessage) => {
+    const { runnerToast } = await spoken(successMessage, WAITING);
+    expect(runnerToast).not.toHaveBeenCalled();
+    expect(toasts.info).toHaveBeenCalledTimes(1);
+    expect(toasts.success).not.toHaveBeenCalled();
+  });
 });
 
 describe('a RESUME that goes on into a wait (objectstack#44726)', () => {
@@ -102,22 +136,27 @@ describe('a RESUME that goes on into a wait (objectstack#44726)', () => {
     flowLabel: SERVED_LABEL,
     runId: 'run-1',
     screen: { nodeId: 'notice', title: 'Renewal started', fields: [{ name: 'note', label: 'Note', type: 'text' }] },
-    actionSuccessMessage: 'Contract renewed',
   };
+  const NO_COPY = { success: true, data: { ...WAITING.data, successMessage: undefined } };
 
-  it('closes through onComplete, refreshes, and says the flow is waiting', async () => {
+  it.each([
+    ['no copy', NO_COPY, undefined],
+    ['the flow\'s own copy only', WAITING, undefined],
+    ['an action copy', WAITING, 'Submitted for approval'],
+  ] as const)('with %s: closes through onComplete, refreshes, and says one sentence', async (_name, answer, actionSuccessMessage) => {
     const instance = i18nZh();
     const onComplete = vi.fn();
     render(
       <I18nProvider instance={instance} persistLanguage={false}>
-        <FlowRunner state={PAUSED} authFetch={answering(WAITING)} baseUrl="" onClose={vi.fn()} onComplete={onComplete} />
+        <FlowRunner state={{ ...PAUSED, actionSuccessMessage }} authFetch={answering(answer)} baseUrl="" onClose={vi.fn()} onComplete={onComplete} />
       </I18nProvider>,
     );
     await userEvent.setup().click(screen.getByRole('button', { name: instance.t('common.submit') }));
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
-    expect(toasts.info.mock.calls.map(([text]) => text)).toEqual([instance.t('flowRunner.waiting', { flow: '合同续签' })]);
-    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.info.mock.calls.map(([text]) => text))
+      .toEqual(actionSuccessMessage ? [] : [instance.t('flowRunner.waiting', { flow: '合同续签' })]);
+    expect(toasts.success.mock.calls.map(([text]) => text)).toEqual(actionSuccessMessage ? [actionSuccessMessage] : []);
     expect(dataChanged).toHaveBeenCalledWith({ objectName: '*' });
   });
 });

@@ -78,10 +78,12 @@
  *
  * ## A run that waits off screen is told as waiting (objectstack#44726)
  *
- * A run paused with no screen has not completed, so neither the ActionRunner
- * nor {@link flowSuccessCopy} may close it. {@link announceFlowWaiting} says
- * instead that it goes on later, and `FlowRunner` speaks the same sentence
- * through it when a resume ends in such a pause. Both name the flow by
+ * A run paused with no screen has not completed. The invoking action's
+ * `successMessage` still speaks, through the ActionRunner, since its author
+ * wrote it for what the click starts (`flowWaitingCopy` in
+ * `utils/flowResponse`). Without one, {@link announceFlowWaiting} says that the
+ * run goes on later, and `FlowRunner` speaks the same sentence through it when a
+ * resume ends in such a pause. Both name the flow by
  * {@link displayFlowLabel}, the one label rule. The launch hosts hand over no
  * i18next instance, so a launch reads the one react-i18next holds
  * (`activeTranslationResources`).
@@ -413,7 +415,8 @@ export interface ConsoleFlowLaunch<S = unknown> {
  * ActionRunner cannot (see the header). The result is `silent` exactly when
  * `successToast` is set, so the user reads one toast either way.
  *
- * A run that waits off screen is told as waiting instead (objectstack#44726).
+ * A run that waits off screen, started by an action with no copy of its own, is
+ * told as waiting instead (objectstack#44726).
  *
  * Then the answer's `droppedFields` (objectstack#33009): a write step that
  * dropped a read-only field ran and the run succeeded, so the user is warned
