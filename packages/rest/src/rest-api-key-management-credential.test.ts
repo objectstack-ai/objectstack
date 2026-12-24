@@ -35,7 +35,6 @@ function makeRes() {
   return res;
 }
 
-/** `sysApiKeyMethods: null` ⇒ the metadata read finds no definition of `sys_api_key`. */
 function setup(admittedBy: 'api_key' | 'session' | undefined, sysApiKeyMethods: string[] | null = ['get', 'list', 'update', 'bulk']) {
   const updateData = vi.fn(async (req: any) => ({ object: req.object, id: req.id, record: { id: req.id, ...req.data } }));
   const updateManyData = vi.fn().mockResolvedValue({
@@ -128,7 +127,7 @@ describe('RestServer data routes: changing an API key requires a signed-in sessi
     expect(updateData).not.toHaveBeenCalled();
   });
 
-  it('asks the credential rule of an object whose definition is not found, and passes a session on', async () => {
+  it('asks the credential rule of the object name in the address, and passes a session on', async () => {
     const refused = setup('api_key', null);
     const res = await refused.call('PATCH', BY_ID, { object: 'sys_api_key', id: 'k1' }, { revoked: false });
     expect(res.statusCode).toBe(403);
