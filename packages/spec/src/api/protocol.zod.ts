@@ -3869,7 +3869,8 @@ export const ValidateDataResponseSchema = lazySchema(() => z.object({
     ),
     errors: z.array(ValidateDataIssueSchema).describe('Findings that would REJECT this row. Empty when valid.'),
     warnings: z.array(ValidateDataIssueSchema).describe(
-      'Findings the target deployment ADMITS rather than rejects; the row is valid, and the write would store it. ' +
+      'Findings that do not reject this row by themselves. The write would store a valid row, except that a row ' +
+      'with a blank named here is stored only if the app fills that blank with a value the write accepts. ' +
       'Three populations: ADR-0104 value shapes admitted under a warn-first posture (the write logs ' +
       'the same complaint); each blank field the app may still fill, under the code the write refuses the blank ' +
       'with (`required`, `ERR_UNIT_CODE_REQUIRED`, `ERR_CURRENCY_CODE_REQUIRED`), reported here instead of in ' +

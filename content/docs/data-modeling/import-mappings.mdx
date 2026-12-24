@@ -211,8 +211,15 @@ A dry run runs no [hook](/docs/automation/hooks), so it does not know what a
 `beforeInsert` or `beforeUpdate` hook fills in, nor which rows a hook refuses. Where your
 app has such a hook for the object, a blank required field, or a blank unit or currency code
 beside a value, is not a refusal: the row is `ok: true` and names the field in its
-`warnings`, and the import refuses the row only if the field is still blank after the hook.
-With `runAutomations: false` the hooks do not run, and the blank is refused as usual.
+`warnings`. The import judges the row again after the hook: it refuses the row if the field
+is still blank, or if the hook wrote a wrong value, such as a unit that is not a member of
+the dimension. A currency code the field reads off its parent record is not one the hook can
+fill, so a blank one is refused in the dry run too. With `runAutomations: false` the hooks
+do not run, and every blank is refused as usual.
+
+Such a blank also shortens what the dry run can say about its row. After a blank document
+date, a missing [exchange rate](/docs/data-modeling/currency) of another amount in the row is
+not named. A row with a blank `requiredWhen` field lists no hits of advisory validation rules.
 
 ### What the artifact contributes to the request
 

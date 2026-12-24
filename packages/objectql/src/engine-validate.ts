@@ -613,9 +613,10 @@ export async function validate(
     }
     // [#44465] Run one of the write's checks. Where the app may still fill a
     // field, a blank the check refuses is reported in `warnings`, under the
-    // code the write refuses it with, and is answered to the caller (`true`),
-    // which goes on with the next check, so a wrong value in the same row is
-    // still refused. Anything else is thrown on.
+    // code the write refuses it with, and the refusal is answered to the
+    // caller, which goes on with the next check, so a wrong value in the same
+    // row is still refused. `false`: nothing was refused. Anything else is
+    // thrown on.
     const admitBlanks = async (check: () => unknown): Promise<false | { amountField?: string; quantityField?: string }> => {
       try {
         await check();
