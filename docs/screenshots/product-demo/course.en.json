@@ -1,0 +1,3310 @@
+{
+  "prefix": "course",
+  "packageId": "com.default.purchasing",
+  "namespace": "purchasing",
+  "persona": {
+    "email": "admin@objectos.ai",
+    "password": "admin123",
+    "name": "Jordan Lee"
+  },
+  "suppliers": [
+    [
+      "Harbor Office Supply",
+      "Seattle",
+      5
+    ],
+    [
+      "Maplewood Computers",
+      "Austin",
+      4
+    ],
+    [
+      "Pinecrest Paper",
+      "Portland",
+      4
+    ],
+    [
+      "Kestrel Freight",
+      "Denver",
+      3
+    ]
+  ],
+  "request": {
+    "name": "Office laptops",
+    "amount": "48000",
+    "date": "2027-01-15",
+    "supplier": "Maplewood Computers"
+  },
+  "requests": [
+    [
+      "Meeting room projector",
+      8600,
+      "2027-01-08",
+      "shenpi_zhong",
+      "Maplewood Computers"
+    ],
+    [
+      "Printer paper",
+      1200,
+      "2027-01-05",
+      "yi_pizhun",
+      "Pinecrest Paper"
+    ],
+    [
+      "Packing boxes",
+      15600,
+      "2027-01-12",
+      "shenpi_zhong",
+      "Pinecrest Paper"
+    ],
+    [
+      "Office desks",
+      26800,
+      "2027-01-20",
+      "yi_pizhun",
+      "Harbor Office Supply"
+    ],
+    [
+      "Warehouse shelving",
+      36500,
+      "2027-01-22",
+      "caogao",
+      "Harbor Office Supply"
+    ],
+    [
+      "Party gifts",
+      9800,
+      "2027-01-18",
+      "yi_pizhun",
+      "Harbor Office Supply"
+    ],
+    [
+      "Cold-chain delivery",
+      22000,
+      "2027-01-13",
+      "shenpi_zhong",
+      "Kestrel Freight"
+    ],
+    [
+      "Printer toner",
+      3400,
+      "2027-01-07",
+      "caogao",
+      "Maplewood Computers"
+    ]
+  ],
+  "moved": "Warehouse shelving",
+  "month": "January 2027",
+  "views": {
+    "board": "by_status"
+  },
+  "people": [
+    {
+      "key": "lin",
+      "name": "Leo Park",
+      "email": "leo@starfield.example"
+    },
+    {
+      "key": "zhou",
+      "name": "Mia Turner",
+      "email": "mia@starfield.example"
+    },
+    {
+      "key": "wu",
+      "name": "Grace Adler",
+      "email": "grace@starfield.example"
+    }
+  ],
+  "passwords": "Starfield-demo-2026",
+  "asked": {
+    "name": "Monitor stands",
+    "amount": "5200",
+    "date": "2027-01-11",
+    "supplier": "Harbor Office Supply"
+  },
+  "trial": {
+    "name": "Server upgrade",
+    "amount": "48000",
+    "date": "2027-01-25",
+    "supplier": "Maplewood Computers"
+  },
+  "languages": {
+    "en": {
+      "browserLocale": "en-US",
+      "timezone": "America/New_York"
+    }
+  },
+  "bpm": 120,
+  "theme": {
+    "accent": [
+      129,
+      140,
+      248
+    ],
+    "glows": [
+      [
+        99,
+        102,
+        241
+      ],
+      [
+        139,
+        92,
+        246
+      ],
+      [
+        190,
+        132,
+        252
+      ]
+    ],
+    "dust": [
+      190,
+      180,
+      255
+    ],
+    "bounce": [
+      70,
+      66,
+      130
+    ],
+    "text": [
+      "#818cf8",
+      "#a78bfa",
+      "#bd84fc"
+    ]
+  },
+  "music": {
+    "chords": [
+      [
+        40,
+        55,
+        59,
+        62,
+        66,
+        71
+      ],
+      [
+        48,
+        55,
+        59,
+        64,
+        67,
+        71
+      ],
+      [
+        43,
+        55,
+        59,
+        62,
+        66,
+        69
+      ],
+      [
+        50,
+        57,
+        62,
+        66,
+        69,
+        73
+      ]
+    ]
+  },
+  "sourceFacts": [],
+  "words": {
+    "名称": "Name",
+    "显示名": "Label",
+    "新字段": "New field",
+    "新建对象": "New object",
+    "新建流程": "New flow",
+    "新建软件包": "New Package",
+    "创建软件包": "Create package",
+    "创建": "Create",
+    "保存": "Save",
+    "打开应用": "Open app",
+    "添加字段": "Add field",
+    "添加选项": "Add value",
+    "选择对象…": "Select object…",
+    "已保存并生效：": "Saved, live now: ",
+    "选择": "Select",
+    "评分": "Rating",
+    "货币": "Currency",
+    "日期": "Date",
+    "下拉选择": "Picklist",
+    "查找关系": "Lookup",
+    "主从关系": "Master-Detail",
+    "数字": "Number",
+    "视图设置": "View settings",
+    "排序": "Sort",
+    "降序": "Descending",
+    "添加视图": "Add view",
+    "共享": "Shared",
+    "看板": "Kanban",
+    "日历": "Calendar",
+    "所有记录": "All Records",
+    "下一时段": "Next period",
+    "当前日期": "Current date",
+    "字段布局": "Field layout",
+    "新建记录时": "When a record is created",
+    "在此处插入节点": "Insert node here",
+    "适应视图": "Fit to view",
+    "通知": "Notify",
+    "添加收件人": "Add recipient",
+    "收件人类型": "Recipient type",
+    "收件人": "Recipients",
+    "用户": "User",
+    "选择用户": "Pick a user",
+    "插入引用": "Insert a reference",
+    "已启用，立即生效": "Switched on, live now",
+    "运行": "Runs",
+    "已完成": "Completed",
+    "审批": "Approval",
+    "更新记录": "Update record",
+    "更新触发记录": "Update the triggering record",
+    "添加条目": "Add entry",
+    "键": "Key",
+    "值": "Value",
+    "审批人": "Approvers",
+    "排除提交人": "Exclude Submitter",
+    "通过": "Approve",
+    "驳回": "Reject",
+    "条件分支": "Decision",
+    "岗位": "Position",
+    "上级": "Manager",
+    "编辑连线": "Edit connection",
+    "例如 approve / reject": "e.g. approve / reject",
+    "+ 添加条件…": "+ Add a condition…",
+    "添加筛选": "Add filter",
+    "等于": "Equals",
+    "大于": "Greater than",
+    "默认分支（else）": "Default branch (else)",
+    "已驳回": "Rejected",
+    "确认": "Confirm",
+    "审批进度": "Approval progress",
+    "新的审批请求": "Approval requested",
+    "新建采购申请": "New Purchase request",
+    "采购管理": "Purchasing",
+    "供应商": "Supplier",
+    "城市": "City",
+    "评级": "Rating",
+    "采购申请": "Purchase request",
+    "金额": "Amount",
+    "需要日期": "Needed by",
+    "状态": "Status",
+    "草稿": "Draft",
+    "审批中": "In approval",
+    "已批准": "Approved",
+    "采购明细": "Request line",
+    "数量": "Quantity",
+    "单价": "Unit price",
+    "按金额看": "By amount",
+    "按状态看": "By status",
+    "按日期看": "By date",
+    "新申请提醒": "New request reminder",
+    "新的采购申请：{{ record.name }}": "New purchase request: {{ record.name }}",
+    "金额 {{ record.jine }}，请尽快处理。": "Amount: {{ record.amount }}. Please take a look.",
+    "采购审批": "Purchase approval",
+    "改为审批中": "Set to In approval",
+    "上级审批": "Manager approval",
+    "改为已批准": "Set to Approved",
+    "退回草稿": "Back to Draft",
+    "金额超过一万？": "Over 10,000?",
+    "财务审批": "Finance approval",
+    "超过一万": "Over 10,000",
+    "财务": "Finance",
+    "采购管理成员": "Purchasing member",
+    "采购管理财务": "Purchasing finance",
+    "gongying_shang": "supplier",
+    "chengshi": "city",
+    "ping_ji": "rating",
+    "caigou_shenqing": "purchase_request",
+    "jine": "amount",
+    "xuyao_riqi": "needed_by",
+    "zhuangtai": "status",
+    "shenpi_zhong": "in_approval",
+    "yi_pizhun": "approved",
+    "caogao": "draft",
+    "caigou_mingxi": "request_line",
+    "caiwu": "finance",
+    "caigou_yuangong": "purchasing_member",
+    "caigou_caiwu": "purchasing_finance",
+    "xin_shenqing_tixing": "new_request_reminder",
+    "caigou_shenpi": "purchase_approval"
+  },
+  "films": {
+    "build-tables": {
+      "title": "Build the three tables",
+      "seconds": {
+        "min": 45,
+        "max": 110
+      },
+      "wall": [
+        "requestForm",
+        "supplierRating",
+        "requestOptions",
+        "requestMade",
+        "packageMade",
+        "requestTarget"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 720,
+              "at": 0
+            },
+            {
+              "style": "hook",
+              "y": 940,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1240,
+              "at": 1.2
+            }
+          ],
+          "tail": 1.8,
+          "text": {
+            "en": {
+              "say": "Can you build a business app without writing code? In this lesson, we start from nothing and build a purchasing app.",
+              "lines": [
+                "Can you build a business app",
+                "**without writing code?**",
+                "Build a purchasing app from scratch · Lesson 1"
+              ]
+            }
+          }
+        },
+        {
+          "id": "package",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [
+              0,
+              "packages"
+            ],
+            [
+              "@call it",
+              "packageNamed"
+            ],
+            [
+              "@The app",
+              "packageMade"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@package",
+              {
+                "on": [
+                  1150,
+                  260
+                ],
+                "zoom": 1.25,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@call it",
+              {
+                "on": "packageNamed.name",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@The app-0.5",
+              {
+                "on": "packageNamed.name",
+                "zoom": 1.55,
+                "ry": 3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@The app",
+              {
+                "on": [
+                  760,
+                  330
+                ],
+                "zoom": 1.35,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  740,
+                  330
+                ],
+                "zoom": 1.42,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "packageMade.app",
+              "from": "@The app+0.4",
+              "to": 0.985,
+              "scale": 1.35,
+              "dx": 80
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                500
+              ]
+            ],
+            [
+              "@package",
+              "packages.add"
+            ],
+            [
+              "@call it",
+              "packages.add"
+            ],
+            [
+              "@Purchasing",
+              "packageNamed.name"
+            ],
+            [
+              "@Purchasing+1",
+              "packageNamed.create"
+            ],
+            [
+              "@The app",
+              "packageNamed.create"
+            ]
+          ],
+          "clicks": [
+            "@package+0.5",
+            "@Purchasing+1.3"
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "First, create a package and call it Purchasing. The app comes with it.",
+              "headline": "New package, **and the app comes with it**",
+              "line": "Your tables, pages and flows all live in the package"
+            }
+          }
+        },
+        {
+          "id": "supplier",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "supplierNamed"
+            ],
+            [
+              "@Add a",
+              "supplierCity"
+            ],
+            [
+              "@rating",
+              "supplierRating"
+            ],
+            [
+              "@rating+1.1",
+              "supplierSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "supplierNamed.name",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@suppliers",
+              {
+                "on": "supplierNamed.name",
+                "zoom": 1.5,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@Add a-0.6",
+              {
+                "on": "supplierNamed.name",
+                "zoom": 1.5,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@Add a+0.2",
+              {
+                "on": "supplierCity.form",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@rating+0.9",
+              {
+                "on": "supplierRating.form",
+                "zoom": 1.7,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@rating+1.5",
+              {
+                "on": [
+                  760,
+                  300
+                ],
+                "zoom": 1.15,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "supplierSaved.toast",
+              "from": "@rating+1.6",
+              "to": 0.985,
+              "scale": 1.6,
+              "dy": 50
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                640
+              ]
+            ],
+            [
+              "@suppliers+0.6",
+              "supplierNamed.create"
+            ],
+            [
+              "@Add a",
+              "supplierNamed.create"
+            ],
+            [
+              "@city+0.3",
+              "supplierCity.create"
+            ],
+            [
+              "@rating+0.3",
+              "supplierRating.create"
+            ],
+            [
+              1,
+              "supplierRating.create"
+            ]
+          ],
+          "clicks": [
+            "@suppliers+0.8",
+            "@city+0.4",
+            "@rating+0.5"
+          ],
+          "tail": 1.6,
+          "text": {
+            "en": {
+              "say": "Table one: suppliers. Add a city and a rating.",
+              "headline": "Table one: **Supplier**",
+              "line": "In Studio, a table is an object and a column is a field"
+            }
+          }
+        },
+        {
+          "id": "request",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "requestNamed"
+            ],
+            [
+              "@The amount",
+              "requestAmount"
+            ],
+            [
+              "@The status",
+              "requestStatus"
+            ],
+            [
+              "@draft-0.3",
+              "requestOptions"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "requestNamed.create",
+                "zoom": 1.25,
+                "ry": -3,
+                "rx": 3,
+                "dx": -120,
+                "dy": -120
+              }
+            ],
+            [
+              "@The amount-0.6",
+              {
+                "on": "requestNamed.create",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dx": -120,
+                "dy": -120
+              }
+            ],
+            [
+              "@The amount+0.2",
+              {
+                "on": "requestAmount.form",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@The status",
+              {
+                "on": "requestStatus.form",
+                "zoom": 1.7,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@draft-0.6",
+              {
+                "on": "requestStatus.form",
+                "zoom": 1.7,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@draft+0.3",
+              {
+                "on": "requestOptions.options",
+                "zoom": 1.45,
+                "ry": -3,
+                "rx": 3,
+                "dx": -120
+              }
+            ],
+            [
+              1,
+              {
+                "on": "requestOptions.options",
+                "zoom": 1.55,
+                "ry": -5,
+                "rx": 3,
+                "dx": -110
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "requestOptions.options",
+              "from": "@draft",
+              "to": 0.985,
+              "scale": 1.5,
+              "dx": -150
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                700
+              ]
+            ],
+            [
+              "@purchase requests+0.4",
+              "requestNamed.create"
+            ],
+            [
+              "@The amount",
+              "requestNamed.create"
+            ],
+            [
+              "@currency+0.4",
+              "requestAmount.create"
+            ],
+            [
+              "@picklist+0.5",
+              "requestStatus.create"
+            ],
+            [
+              1,
+              "requestStatus.create"
+            ]
+          ],
+          "clicks": [
+            "@purchase requests+0.6",
+            "@currency+0.6",
+            "@picklist+0.7"
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "Table two: purchase requests. The amount is a currency field. The status is a picklist with three options. Draft. In approval. Approved.",
+              "headline": "Table two: **Purchase request**",
+              "line": "Amounts, dates and statuses each get the right type"
+            }
+          }
+        },
+        {
+          "id": "lookup",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "requestLookup"
+            ],
+            [
+              "@that points",
+              "requestTarget"
+            ],
+            [
+              "@From here",
+              "requestSaved"
+            ],
+            [
+              "@you pick",
+              "requestForm"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "requestLookup.form",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@that points-0.5",
+              {
+                "on": "requestLookup.form",
+                "zoom": 1.65,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@that points+0.3",
+              {
+                "on": "requestTarget.list",
+                "zoom": 1.6,
+                "ry": -3,
+                "rx": 3,
+                "dx": -100
+              }
+            ],
+            [
+              "@From here-0.3",
+              {
+                "on": "requestTarget.list",
+                "zoom": 1.65,
+                "ry": -3,
+                "rx": 3,
+                "dx": -100
+              }
+            ],
+            [
+              "@From here+0.4",
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.15,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@you pick",
+              {
+                "on": "requestForm.list",
+                "zoom": 1.35,
+                "ry": 3,
+                "rx": 3,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "requestForm.list",
+                "zoom": 1.45,
+                "ry": 4,
+                "rx": 3,
+                "dy": -50
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "requestSaved.toast",
+              "from": "@From here+0.1",
+              "to": "@you pick-0.1",
+              "scale": 1.5,
+              "dy": 50
+            },
+            {
+              "box": "requestForm.list",
+              "from": "@you pick+0.4",
+              "to": 0.985,
+              "scale": 1.25,
+              "dx": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "requestLookup.create"
+            ],
+            [
+              "@that points",
+              "requestLookup.create"
+            ],
+            [
+              "@suppliers+0.3",
+              "requestTarget.choice"
+            ],
+            [
+              "@you pick",
+              "requestForm.choice"
+            ],
+            [
+              1,
+              "requestForm.choice"
+            ]
+          ],
+          "clicks": [
+            "@lookup field+0.8",
+            "@suppliers+0.5"
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "Now add a lookup field that points to suppliers. From here on, you pick a supplier from the list.",
+              "headline": "A lookup field **connects two tables**",
+              "line": "Enter each supplier once"
+            }
+          }
+        },
+        {
+          "id": "lines",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "lineNamed"
+            ],
+            [
+              "@What to buy",
+              "lineQuantity"
+            ],
+            [
+              "@under each",
+              "lineParent"
+            ],
+            [
+              "@request.+0.6",
+              "lineSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "lineNamed.create",
+                "zoom": 1.25,
+                "ry": -3,
+                "rx": 3,
+                "dx": -120,
+                "dy": -120
+              }
+            ],
+            [
+              "@What to buy-0.6",
+              {
+                "on": "lineNamed.create",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dx": -120,
+                "dy": -120
+              }
+            ],
+            [
+              "@What to buy+0.2",
+              {
+                "on": "lineQuantity.form",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@under each",
+              {
+                "on": "lineParent.form",
+                "zoom": 1.7,
+                "ry": 2,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@request.+0.9",
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.15,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "lineSaved.toast",
+              "from": "@request.+0.9",
+              "to": 0.985,
+              "scale": 1.5,
+              "dy": 50
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                700
+              ]
+            ],
+            [
+              "@request lines+0.4",
+              "lineNamed.create"
+            ],
+            [
+              "@What to buy",
+              "lineNamed.create"
+            ],
+            [
+              "@how many+0.4",
+              "lineQuantity.create"
+            ],
+            [
+              "@request.+0.2",
+              "lineParent.create"
+            ],
+            [
+              1,
+              "lineParent.create"
+            ]
+          ],
+          "clicks": [
+            "@request lines+0.6",
+            "@how many+0.5",
+            "@request.+0.4"
+          ],
+          "tail": 1.8,
+          "text": {
+            "en": {
+              "say": "Table three: request lines. What to buy, and how many, under each request.",
+              "headline": "Table three: **Request line**",
+              "line": "One request, many lines"
+            }
+          }
+        },
+        {
+          "id": "use",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "requestFilled"
+            ],
+            [
+              "@Three tables",
+              "requestMade"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "requestFilled.create",
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3,
+                "dx": -200,
+                "dy": -160
+              }
+            ],
+            [
+              "@the first",
+              {
+                "on": "requestFilled.create",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@Three tables-0.5",
+              {
+                "on": "requestFilled.create",
+                "zoom": 1.4,
+                "ry": 2,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@Three tables+0.4",
+              {
+                "on": "full",
+                "zoom": 1.02,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  700,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "requestMade.row",
+              "from": "@Three tables+0.8",
+              "to": 0.985,
+              "scale": 1.25,
+              "dx": 40,
+              "dy": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                500
+              ]
+            ],
+            [
+              "@the first",
+              "requestFilled.create"
+            ],
+            [
+              "@Three tables",
+              "requestFilled.create"
+            ]
+          ],
+          "clicks": [
+            "@the first+0.4"
+          ],
+          "tail": 1.6,
+          "text": {
+            "en": {
+              "say": "Open the app, and enter the first request. Three tables, and the groundwork is done.",
+              "headline": "Open the app **and enter the first one**",
+              "line": "Three tables: the groundwork of a system"
+            }
+          }
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "requestMade"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  700,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 5,
+                "rx": 3
+              }
+            ]
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Next lesson: more ways to look at this data.",
+              "headline": "Next lesson: **One set of data, several views**",
+              "line": "Build a purchasing app from scratch · Lesson 2"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 740,
+              "at": "@You set",
+              "stagger": 0.12
+            },
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            }
+          ],
+          "tail": 2.6,
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "build-views": {
+      "title": "One set of data, several views",
+      "seconds": {
+        "min": 45,
+        "max": 110
+      },
+      "wall": [
+        "board",
+        "calendar",
+        "listSorted",
+        "views",
+        "layoutDrag",
+        "boardDropped"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 720,
+              "at": 0
+            },
+            {
+              "style": "hook",
+              "y": 940,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1240,
+              "at": 1.2
+            }
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "Buyers want the details. Managers want the progress. Two spreadsheets? No.",
+              "lines": [
+                "One set of data.",
+                "**Two spreadsheets?**",
+                "Build a purchasing app from scratch · Lesson 2"
+              ]
+            }
+          }
+        },
+        {
+          "id": "list",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [
+              0,
+              "listColumns"
+            ],
+            [
+              "@sort by",
+              "listSort"
+            ],
+            [
+              "@largest",
+              "listSorted"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@Pick the",
+              {
+                "on": "listColumns.panel",
+                "zoom": 1.45,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@sort by-0.4",
+              {
+                "on": "listColumns.panel",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@sort by+0.4",
+              {
+                "on": "listSort.amount",
+                "zoom": 1.5,
+                "ry": -2,
+                "rx": 3,
+                "dx": 80,
+                "dy": 60
+              }
+            ],
+            [
+              "@largest+0.5",
+              {
+                "on": [
+                  640,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  640,
+                  300
+                ],
+                "zoom": 1.26,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "listSorted.amounts",
+              "from": "@largest+0.6",
+              "to": 0.985,
+              "scale": 1.2,
+              "dx": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                900,
+                560
+              ]
+            ],
+            [
+              "@Pick the",
+              "listColumns.panel"
+            ],
+            [
+              "@sort by",
+              "listSort.amount"
+            ],
+            [
+              "@largest",
+              "listSort.amount"
+            ]
+          ],
+          "clicks": [
+            "@sort by+0.5"
+          ],
+          "tail": 1.6,
+          "text": {
+            "en": {
+              "say": "Start with the list. Pick the columns you use, and sort by amount, largest first.",
+              "headline": "Tidy the list, **see what matters**",
+              "line": "Change the columns and the order any time"
+            }
+          }
+        },
+        {
+          "id": "board",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "boardNew"
+            ],
+            [
+              0.985,
+              "board"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "boardNew.panel",
+                "zoom": 1.25,
+                "ry": -3,
+                "rx": 3,
+                "dx": 120
+              }
+            ],
+            [
+              "@Choose",
+              {
+                "on": "boardNew.type",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60,
+                "dy": 40
+              }
+            ],
+            [
+              "@group it",
+              {
+                "on": "boardNew.create",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "boardNew.create",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 60,
+                "dy": -60
+              }
+            ]
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                900,
+                300
+              ]
+            ],
+            [
+              "@Choose",
+              "boardNew.type"
+            ],
+            [
+              "@group it",
+              "boardNew.type"
+            ],
+            [
+              "@group it+0.7",
+              "boardNew.create"
+            ],
+            [
+              1,
+              "boardNew.create"
+            ]
+          ],
+          "clicks": [
+            "@Choose+0.4",
+            "@group it+0.9"
+          ],
+          "tail": 0.7,
+          "text": {
+            "en": {
+              "say": "Next, add a view. Choose Kanban, and group it by status.",
+              "headline": "Add a view: **Kanban**",
+              "line": "Grouped by Status: Draft, In approval, Approved"
+            }
+          }
+        },
+        {
+          "id": "drag",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "board"
+            ],
+            [
+              "@Drag+0.5",
+              "boardDrag"
+            ],
+            [
+              "@its status",
+              "boardDropped"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -6,
+                "rx": 4
+              }
+            ],
+            [
+              "@where every",
+              {
+                "on": [
+                  740,
+                  440
+                ],
+                "zoom": 1.12,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              "@Drag",
+              {
+                "on": [
+                  600,
+                  460
+                ],
+                "zoom": 1.4,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@its status-0.2",
+              {
+                "on": [
+                  640,
+                  440
+                ],
+                "zoom": 1.45,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  700,
+                  400
+                ],
+                "zoom": 1.4,
+                "ry": -3,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "boardDropped.card",
+              "from": "@its status+0.5",
+              "to": 0.985,
+              "scale": 1.4,
+              "dx": 80,
+              "dy": 40
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                620
+              ]
+            ],
+            [
+              "@Drag-0.2",
+              "board.card"
+            ],
+            [
+              "@Drag+0.4",
+              "board.card"
+            ],
+            [
+              "@Drag+1",
+              "boardDrag.card"
+            ],
+            [
+              "@its status",
+              "boardDrag.card"
+            ],
+            [
+              "@its status+0.8",
+              [
+                1050,
+                640
+              ]
+            ]
+          ],
+          "clicks": [
+            "@Drag+0.1"
+          ],
+          "tail": 1.8,
+          "text": {
+            "en": {
+              "say": "Now you can see where every request stands. Drag a card, and its status changes with it.",
+              "headline": "Drag a card, **the status follows**",
+              "line": "Warehouse shelving: Draft to In approval"
+            }
+          }
+        },
+        {
+          "id": "calendar",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "calendarNew"
+            ],
+            [
+              "@you can see",
+              "calendar"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "calendarNew.panel",
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3,
+                "dx": 120
+              }
+            ],
+            [
+              "@you can see-0.3",
+              {
+                "on": "calendarNew.create",
+                "zoom": 1.45,
+                "ry": -3,
+                "rx": 3,
+                "dx": 80,
+                "dy": -60
+              }
+            ],
+            [
+              "@you can see+0.4",
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  1000,
+                  460
+                ],
+                "zoom": 1.2,
+                "ry": 4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "calendar.due",
+              "from": "@which day",
+              "to": 0.985,
+              "scale": 1.9
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "calendarNew.panel"
+            ],
+            [
+              "@calendar+0.2",
+              "calendarNew.create"
+            ],
+            [
+              "@you can see+0.6",
+              "calendar.due"
+            ]
+          ],
+          "clicks": [
+            "@calendar+0.4"
+          ],
+          "tail": 1.6,
+          "text": {
+            "en": {
+              "say": "Add a calendar, and you can see which day each item is needed.",
+              "headline": "Add a calendar: **what is needed when**",
+              "line": "Placed on the date each item is needed"
+            }
+          }
+        },
+        {
+          "id": "form",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "layoutDrag"
+            ],
+            [
+              "@Put the",
+              "layoutSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  900,
+                  300
+                ],
+                "zoom": 1.1,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              "@entry form",
+              {
+                "on": "layoutDrag.field",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@Put the-0.2",
+              {
+                "on": "layoutDrag.field",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@Put the+0.5",
+              {
+                "on": [
+                  900,
+                  320
+                ],
+                "zoom": 1.2,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  900,
+                  320
+                ],
+                "zoom": 1.26,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "layoutSaved.toast",
+              "from": "@Put the+0.6",
+              "to": 0.985,
+              "scale": 1.5,
+              "dy": 50
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "layoutDrag.field"
+            ],
+            [
+              "@Put the",
+              "layoutDrag.field"
+            ],
+            [
+              "@Put the+0.6",
+              [
+                1200,
+                520
+              ]
+            ]
+          ],
+          "tail": 1.6,
+          "text": {
+            "en": {
+              "say": "You can rearrange the entry form too. Put the fields you use most at the top.",
+              "headline": "The form: **most used fields first**",
+              "line": "Drag a field, then save"
+            }
+          }
+        },
+        {
+          "id": "switch",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "views"
+            ],
+            [
+              "@Look at",
+              "calendar"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "views.menu",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dx": 140
+              }
+            ],
+            [
+              "@Look at-0.2",
+              {
+                "on": "views.menu",
+                "zoom": 1.4,
+                "ry": -3,
+                "rx": 3,
+                "dx": 140
+              }
+            ],
+            [
+              "@Look at+0.4",
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 4,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  900,
+                  460
+                ],
+                "zoom": 1.08,
+                "ry": 5,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "views.menu",
+              "from": 0.4,
+              "to": "@Look at-0.1",
+              "scale": 1.15,
+              "dx": 60
+            }
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "One set of data. Look at it any way you like.",
+              "headline": "One set of data, **any view you like**",
+              "line": "List, board and calendar show the same requests"
+            }
+          }
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "boardDropped"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  740,
+                  440
+                ],
+                "zoom": 1.12,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 5,
+                "rx": 3
+              }
+            ]
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Next lesson: let the system send the reminders.",
+              "headline": "Next lesson: **A reminder for every new request**",
+              "line": "Build a purchasing app from scratch · Lesson 3"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 740,
+              "at": "@You set",
+              "stagger": 0.12
+            },
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            }
+          ],
+          "tail": 2.6,
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "build-flow": {
+      "title": "A reminder for every new request",
+      "seconds": {
+        "min": 45,
+        "max": 100
+      },
+      "wall": [
+        "noticed",
+        "noticeFilled",
+        "flowOn",
+        "runs",
+        "flowNamed",
+        "asked"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 720,
+              "at": 0
+            },
+            {
+              "style": "hook",
+              "y": 940,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1240,
+              "at": 1.2
+            }
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "You sent a purchase request. Still chasing people in the team chat? Let the system tell them.",
+              "lines": [
+                "You sent a purchase request.",
+                "**Still chasing people in the team chat?**",
+                "Build a purchasing app from scratch · Lesson 3"
+              ]
+            }
+          }
+        },
+        {
+          "id": "new",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [
+              0,
+              "flowNamed"
+            ],
+            [
+              0.985,
+              "flowMade"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@Create",
+              {
+                "on": "flowNamed.name",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@When does",
+              {
+                "on": "flowNamed.name",
+                "zoom": 1.4,
+                "ry": -2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@Whenever",
+              {
+                "on": "flowNamed.when",
+                "zoom": 1.55,
+                "ry": 3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "flowNamed.when",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dy": 80
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "flowNamed.when",
+              "from": "@Whenever+0.4",
+              "to": "@is created+0.2",
+              "scale": 1.3
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                300
+              ]
+            ],
+            [
+              "@flow",
+              "flowNamed.name"
+            ],
+            [
+              "@Whenever",
+              "flowNamed.when"
+            ],
+            [
+              "@is created",
+              "flowNamed.create"
+            ],
+            [
+              1,
+              "flowNamed.create"
+            ]
+          ],
+          "clicks": [
+            "@Whenever+0.3",
+            "@is created+0.5"
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "Create a flow. When does it run? Whenever a purchase request is created.",
+              "headline": "When does it run? **When a record is created**",
+              "line": "Object: Purchase request"
+            }
+          }
+        },
+        {
+          "id": "notice",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "flowMade"
+            ],
+            [
+              "@insert",
+              "noticeMenu"
+            ],
+            [
+              "@Say who",
+              "noticeFilled"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "flowMade.plus",
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              "@insert",
+              {
+                "on": "noticeMenu.notice",
+                "zoom": 1.6,
+                "ry": -2,
+                "rx": 3,
+                "dy": -40
+              }
+            ],
+            [
+              "@Say who-0.4",
+              {
+                "on": "noticeMenu.notice",
+                "zoom": 1.6,
+                "ry": -2,
+                "rx": 3,
+                "dy": -40
+              }
+            ],
+            [
+              "@Say who+0.4",
+              {
+                "on": "noticeFilled.words",
+                "zoom": 1.35,
+                "ry": 3,
+                "rx": 3,
+                "dx": -120
+              }
+            ],
+            [
+              1,
+              {
+                "on": "noticeFilled.words",
+                "zoom": 1.45,
+                "ry": 4,
+                "rx": 3,
+                "dx": -120
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "noticeFilled.who",
+              "from": "@who gets",
+              "to": "@what it says-0.1",
+              "scale": 1.35,
+              "dx": -80
+            },
+            {
+              "box": "noticeFilled.words",
+              "from": "@what it says",
+              "to": 0.985,
+              "scale": 1.35,
+              "dx": -80
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                640
+              ]
+            ],
+            [
+              "@plus",
+              "flowMade.plus"
+            ],
+            [
+              "@insert+0.2",
+              "flowMade.plus"
+            ],
+            [
+              "@notification",
+              "noticeMenu.notice"
+            ],
+            [
+              "@Say who",
+              "noticeMenu.notice"
+            ]
+          ],
+          "clicks": [
+            "@plus+0.3",
+            "@notification+0.4"
+          ],
+          "tail": 1.8,
+          "text": {
+            "en": {
+              "say": "On the canvas, click the plus and insert a notification. Say who gets it, and what it says.",
+              "headline": "Insert a notification: **who gets it, what it says**",
+              "line": "The double braces turn into the name and the amount"
+            }
+          }
+        },
+        {
+          "id": "on",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "noticeFilled"
+            ],
+            [
+              "@save it+0.4",
+              "flowSaved"
+            ],
+            [
+              "@switch it on+0.5",
+              "flowOn"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  900,
+                  260
+                ],
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              "@switched off",
+              {
+                "on": "flowSaved.off",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": -60,
+                "dy": 90
+              }
+            ],
+            [
+              1,
+              {
+                "on": "flowSaved.off",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": -80,
+                "dy": 90
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "flowOn.toast",
+              "from": "@switch it on+0.7",
+              "to": 0.985,
+              "scale": 1.4,
+              "dx": -60,
+              "dy": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                400
+              ]
+            ],
+            [
+              "@Check",
+              "noticeFilled.words"
+            ],
+            [
+              "@save it",
+              "noticeFilled.save"
+            ],
+            [
+              "@switch it on",
+              "flowSaved.off"
+            ],
+            [
+              1,
+              "flowSaved.off"
+            ]
+          ],
+          "clicks": [
+            "@save it+0.2",
+            "@switch it on+0.3"
+          ],
+          "tail": 1.8,
+          "text": {
+            "en": {
+              "say": "A new flow starts switched off. Check it, save it, then switch it on.",
+              "headline": "Save it, **then switch it on**",
+              "line": "Until you do, it does not run"
+            }
+          }
+        },
+        {
+          "id": "told",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "asked"
+            ],
+            [
+              "@The person",
+              "noticed"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ],
+            [
+              "@send a",
+              {
+                "on": "asked.create",
+                "zoom": 1.35,
+                "ry": -2,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@The person-0.3",
+              {
+                "on": "asked.create",
+                "zoom": 1.4,
+                "ry": -2,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@The person+0.4",
+              {
+                "on": [
+                  560,
+                  240
+                ],
+                "zoom": 1.3,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  560,
+                  240
+                ],
+                "zoom": 1.38,
+                "ry": 4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "noticed.notice",
+              "from": "@right away",
+              "to": 0.985,
+              "scale": 1.4,
+              "dx": 80,
+              "dy": 40
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "asked.who"
+            ],
+            [
+              "@someone else+0.3",
+              "asked.who"
+            ],
+            [
+              "@a request",
+              "asked.create"
+            ],
+            [
+              "@The person",
+              "asked.create"
+            ]
+          ],
+          "clicks": [
+            "@a request+0.4"
+          ],
+          "tail": 1.8,
+          "text": {
+            "en": {
+              "say": "Sign in as someone else and send a request. The person in charge hears about it right away.",
+              "headline": "Mia sends it, **Jordan hears right away**",
+              "line": "Open the request straight from the inbox"
+            }
+          }
+        },
+        {
+          "id": "runs",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "runs"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ],
+            [
+              "@recorded",
+              {
+                "on": "runs.run",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "runs.run",
+                "zoom": 1.42,
+                "ry": -4,
+                "rx": 3,
+                "dy": 60
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "runs.run",
+              "from": "@If something",
+              "to": 0.985,
+              "scale": 1.15,
+              "dy": 30
+            }
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "Every run is recorded. If something goes wrong, you can see the step where it stopped.",
+              "headline": "Every run **leaves a record**",
+              "line": "Which step worked, and how long it took"
+            }
+          }
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "noticed"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  560,
+                  240
+                ],
+                "zoom": 1.2,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 5,
+                "rx": 3
+              }
+            ]
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Next lesson: approvals that depend on the amount.",
+              "headline": "Next lesson: **Approvals by amount**",
+              "line": "Build a purchasing app from scratch · Lesson 4"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 740,
+              "at": "@You set",
+              "stagger": 0.12
+            },
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            }
+          ],
+          "tail": 2.6,
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "build-approval": {
+      "title": "Approvals by amount",
+      "seconds": {
+        "min": 45,
+        "max": 100
+      },
+      "wall": [
+        "whole",
+        "managerInbox",
+        "branch",
+        "financeInbox",
+        "manager",
+        "trialApproved"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 720,
+              "at": 0
+            },
+            {
+              "style": "hook",
+              "y": 940,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1240,
+              "at": 1.2
+            }
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "How much is it, and who should approve it? Draw the rule once.",
+              "lines": [
+                "How much is it,",
+                "**and who should approve it?**",
+                "Build a purchasing app from scratch · Lesson 4"
+              ]
+            }
+          }
+        },
+        {
+          "id": "manager",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [
+              0,
+              "approvalMenu"
+            ],
+            [
+              "@Choose",
+              "manager"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "approvalMenu.approval",
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3,
+                "dy": -40
+              }
+            ],
+            [
+              "@Choose-0.3",
+              {
+                "on": "approvalMenu.approval",
+                "zoom": 1.45,
+                "ry": -3,
+                "rx": 3,
+                "dy": -40
+              }
+            ],
+            [
+              "@Choose+0.5",
+              {
+                "on": "manager.who",
+                "zoom": 1.4,
+                "ry": 3,
+                "rx": 3,
+                "dx": -120
+              }
+            ],
+            [
+              1,
+              {
+                "on": "manager.who",
+                "zoom": 1.5,
+                "ry": 4,
+                "rx": 3,
+                "dx": -120
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "manager.who",
+              "from": "@as the approver",
+              "to": 0.985,
+              "scale": 1.3,
+              "dx": -70
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                300
+              ]
+            ],
+            [
+              "@The manager",
+              "approvalMenu.approval"
+            ],
+            [
+              "@Choose",
+              "approvalMenu.approval"
+            ]
+          ],
+          "clicks": [
+            "@The manager+0.6"
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "The manager goes first. Choose Manager as the approver, and the flow still works when the manager changes.",
+              "headline": "**The manager** goes first",
+              "line": "Found from the person who sent it, not a fixed name"
+            }
+          }
+        },
+        {
+          "id": "branch",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "finance"
+            ],
+            [
+              "@Anything",
+              "branch"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ],
+            [
+              "@decision",
+              {
+                "on": "finance.step",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@Anything-0.3",
+              {
+                "on": "finance.step",
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3,
+                "dx": 60
+              }
+            ],
+            [
+              "@Anything+0.5",
+              {
+                "on": "branch.condition",
+                "zoom": 1.4,
+                "ry": 3,
+                "rx": 3,
+                "dx": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "branch.condition",
+                "zoom": 1.48,
+                "ry": 4,
+                "rx": 3,
+                "dx": -60
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "branch.condition",
+              "from": "@Anything+0.6",
+              "to": 0.985,
+              "scale": 1.25,
+              "dx": -60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                620,
+                600
+              ]
+            ],
+            [
+              "@decision",
+              "branch.step"
+            ],
+            [
+              "@Anything",
+              "branch.step"
+            ]
+          ],
+          "clicks": [
+            "@decision+0.4"
+          ],
+          "tail": 1.8,
+          "text": {
+            "en": {
+              "say": "Now add a decision. Anything over ten thousand also goes to finance.",
+              "headline": "Over 10,000? **Finance approves too**",
+              "line": "Condition: Amount greater than 10,000"
+            }
+          }
+        },
+        {
+          "id": "own",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "notOwn"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "notOwn.own",
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3,
+                "dx": -200
+              }
+            ],
+            [
+              "@Exclude",
+              {
+                "on": "notOwn.own",
+                "zoom": 1.45,
+                "ry": 3,
+                "rx": 3,
+                "dx": -140
+              }
+            ],
+            [
+              1,
+              {
+                "on": "notOwn.own",
+                "zoom": 1.55,
+                "ry": 4,
+                "rx": 3,
+                "dx": -130
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "notOwn.own",
+              "from": "@nobody",
+              "to": 0.985,
+              "scale": 1.35,
+              "dx": -70
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                700
+              ]
+            ],
+            [
+              "@Turn on",
+              [
+                1264,
+                486
+              ]
+            ],
+            [
+              1,
+              [
+                1264,
+                486
+              ]
+            ]
+          ],
+          "clicks": [
+            "@Exclude"
+          ],
+          "tail": 1.4,
+          "text": {
+            "en": {
+              "say": "Turn on Exclude Submitter, and nobody can approve their own request.",
+              "headline": "**Nobody approves** their own request",
+              "line": "Turn on Exclude Submitter"
+            }
+          }
+        },
+        {
+          "id": "status",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "whole"
+            ],
+            [
+              0.985,
+              "approvalSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ],
+            [
+              "@If it passes",
+              {
+                "on": "whole.approved",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3,
+                "dx": 80,
+                "dy": -60
+              }
+            ],
+            [
+              "@If it is rejected",
+              {
+                "on": "whole.back",
+                "zoom": 1.35,
+                "ry": -2,
+                "rx": 3,
+                "dx": -40,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "whole.back",
+                "zoom": 1.4,
+                "ry": -3,
+                "rx": 3,
+                "dx": -40,
+                "dy": -60
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "whole.approved",
+              "from": "@it becomes",
+              "to": "@If it is rejected-0.1",
+              "scale": 1.4
+            },
+            {
+              "box": "whole.back",
+              "from": "@it goes back",
+              "to": 0.985,
+              "scale": 1.4
+            }
+          ],
+          "tail": 1.2,
+          "text": {
+            "en": {
+              "say": "The status follows. If it passes, it becomes Approved. If it is rejected, it goes back to Draft.",
+              "headline": "Decided? **The status updates itself**",
+              "line": "Approved, or back to Draft"
+            }
+          }
+        },
+        {
+          "id": "trial",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "trialAsked"
+            ],
+            [
+              "@The manager",
+              "managerInbox"
+            ],
+            [
+              "@and it goes",
+              "financeInbox"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "trialAsked.create",
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@The manager-0.3",
+              {
+                "on": "trialAsked.create",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dx": -160,
+                "dy": -120
+              }
+            ],
+            [
+              "@The manager+0.4",
+              {
+                "on": "managerInbox.decide",
+                "zoom": 1.35,
+                "ry": 3,
+                "rx": 3,
+                "dx": -60,
+                "dy": 60
+              }
+            ],
+            [
+              "@and it goes-0.2",
+              {
+                "on": "managerInbox.decide",
+                "zoom": 1.4,
+                "ry": 3,
+                "rx": 3,
+                "dx": -60,
+                "dy": 60
+              }
+            ],
+            [
+              "@and it goes+0.4",
+              {
+                "on": "financeInbox.waiting",
+                "zoom": 1.3,
+                "ry": -3,
+                "rx": 3,
+                "dx": -100
+              }
+            ],
+            [
+              1,
+              {
+                "on": "financeInbox.waiting",
+                "zoom": 1.4,
+                "ry": -4,
+                "rx": 3,
+                "dx": -100
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "financeInbox.waiting",
+              "from": "@finance",
+              "to": 0.985,
+              "scale": 1.5,
+              "dx": -80
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "trialAsked.who"
+            ],
+            [
+              "@forty-eight",
+              "trialAsked.create"
+            ],
+            [
+              "@The manager",
+              "trialAsked.create"
+            ],
+            [
+              "@approves",
+              "managerInbox.approve"
+            ],
+            [
+              "@and it goes",
+              "managerInbox.approve"
+            ]
+          ],
+          "clicks": [
+            "@forty-eight+0.4",
+            "@approves+0.3"
+          ],
+          "tail": 1.8,
+          "text": {
+            "en": {
+              "say": "Try one for forty-eight thousand. The manager approves, and it goes on to finance.",
+              "headline": "48,000: **on to finance**",
+              "line": "Leo sends, Jordan approves, Grace is next"
+            }
+          }
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "trialApproved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "trialApproved.row",
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "trialApproved.row",
+                "zoom": 1.1,
+                "ry": 3,
+                "rx": 3,
+                "dy": 80
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "trialApproved.row",
+              "from": 0.5,
+              "to": 0.985,
+              "scale": 1.1,
+              "dy": 30
+            }
+          ],
+          "tail": 1.0,
+          "text": {
+            "en": {
+              "say": "Next lesson: who can see it, and who can change it.",
+              "headline": "Next lesson: **Who can see it, who can change it**",
+              "line": "Build a purchasing app from scratch · Lesson 5"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 740,
+              "at": "@You set",
+              "stagger": 0.12
+            },
+            {
+              "style": "slogan",
+              "y": 1020,
+              "at": "@The system",
+              "stagger": 0.12
+            }
+          ],
+          "tail": 2.6,
+          "text": {
+            "en": {
+              "say": "ObjectOS. You set the rules. The system follows them.",
+              "lines": [
+                "ObjectOS",
+                "You set the rules.",
+                "**The system follows them.**"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

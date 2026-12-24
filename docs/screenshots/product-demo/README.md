@@ -30,10 +30,12 @@ instead of HotCRM:
 node docs/screenshots/product-demo/render-product-demo.mjs --film course --app ../blank --voice <recordings> --out /tmp/film
 ```
 
-They are `build-tables`, `build-views`, `build-flow` and `build-approval`. Every lesson goes on from the database the one
-before it left, so `--only <film>` still walks all of them and composes only that one. `course.json` holds the scenes, the
-sample data and the people; `capture-course.mjs` does the walk. The people and their passwords exist only in the throwaway
-database.
+They are `build-tables`, `build-views`, `build-flow` and `build-approval`. Every lesson goes on from the database the
+one before it left, so `--only <film>` still walks all of them and composes only that one. `course.json` holds the
+scenes, the sample data and the people; `capture-course.mjs` does the walk. `--film course-en` films the same lessons
+in English, on a blank project made with `--locale en`: `course.en.json` holds its scenes and data, and under `words`
+the English for every Chinese word the walk looks for, so a label that changes in the product is corrected there. The
+people and their passwords exist only in the throwaway database.
 
 The lessons after those go on from the database that lesson 4 left:
 
@@ -42,10 +44,13 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film course-later -
 ```
 
 They are `build-permissions`, `build-history`, `build-api` and `build-as-code`, in `course-later.json` and
-`capture-course-later.mjs`. The run works on a copy of the file. In the last lesson the real Claude Code signs in to the
-app and adds a field: `claude-code.mjs` runs it in a home of its own, through the AI gateway, with the key in
-`AI_GATEWAY_API_KEY`. No key is ever on a screen: the API keys of the app are read from the server's answer, the terminal
-shows the name of a variable, and both keys are revoked at the end of their lesson.
+`capture-course-later.mjs`. The run works on a copy of the file. `--film course-later-en` films them in English, from
+`course-later.en.json`: `ui` there is what the console says, `labels` and `names` are what the app calls its things.
+
+In the last lesson the real Claude Code signs in to the app and adds a field: `claude-code.mjs` runs it in a home of its
+own, through the AI gateway, with the key in `AI_GATEWAY_API_KEY`. No key is filmed: the API keys of the app are read
+from the server's answer, the terminal shows the name of a variable, and both keys are revoked at the end of their
+lesson. The page of a key shows how it begins, so keep the camera on its button.
 
 ## What the command does
 
