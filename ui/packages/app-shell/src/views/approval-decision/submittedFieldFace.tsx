@@ -62,8 +62,8 @@ export function FieldFace({ objectName, def, value, record, fields }: {
   const field = withObjectUnitCode(translated, def.name as string, fields);
   const Cell = getCellRenderer(resolveCellRendererType(field as { type?: string; format?: string }));
   const deadlineSettled = isDeadlineSettled(def, record, { scope: predicateScope, fields });
-  // eslint-disable-next-line react-hooks/static-components -- getCellRenderer returns the registry's module-level renderer for the type, not a component created during render
   return (
+    // eslint-disable-next-line react-hooks/static-components -- getCellRenderer returns the registry's module-level renderer for the type, not a component created during render
     <Cell
       value={value}
       field={field as unknown as FieldMetadata}
