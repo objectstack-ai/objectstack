@@ -10,7 +10,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
-import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
+import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, InlineEditUploadGateProvider, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
 import { unresolvedThreadCount } from '@object-ui/plugin-detail';
 import type { RecordFormOpener } from '@object-ui/plugin-detail';
@@ -2456,6 +2456,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // the header's Edit.
   const [recordEditState, setRecordEditState] = useState(false);
   const [recordEditSaving, setRecordEditSaving] = useState(false);
+  // The Save label while a file of the edit state uploads (objectstack#44729).
+  const [recordEditUploading, setRecordEditUploading] = useState<string | null>(null);
   const recordEditControlRef = useRef<RecordEditStateControl | null>(null);
   const recordEditEnterRef = useRef<RecordEditStateEntry | null>(null);
   const [recordEditEligible, setRecordEditEligible] = useState(false);
@@ -4595,7 +4597,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         name: 'sys_record_edit_save',
         label: recordEditSaving
           ? t('detail.saving', { defaultValue: 'Saving…' })
-          : t('detail.save', { defaultValue: 'Save' }),
+          : recordEditUploading ?? t('detail.save', { defaultValue: 'Save' }),
         icon: 'check',
         type: 'script',
         locations: ['record_page'],
@@ -4603,7 +4605,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // keeps its place after Cancel, as a form's footer orders them.
         variant: 'primary',
         order: 100,
-        disabled: recordEditSaving,
+        disabled: recordEditSaving || recordEditUploading !== null,
         onClick: () => { void recordEditControlRef.current?.save(); },
       } as any);
     }
@@ -5633,6 +5635,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             defaultValue: 'This record has a pending approval request; editing is locked',
           })}
         >
+        <InlineEditUploadGateProvider>
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
         <RecordEditStateController
           active={recordEditState}
@@ -5647,6 +5650,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           discardLabel={t('form.discard', { defaultValue: 'Discard' })}
           keepEditingLabel={t('form.keepEditing', { defaultValue: 'Keep editing' })}
           onSavingChange={setRecordEditSaving}
+          onUploadingChange={setRecordEditUploading}
           dataSource={dataSource}
           objectName={objectName}
           recordId={pureRecordId}
@@ -6057,6 +6061,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </HighlightFieldsProvider>
         </RecordEditStateController>
         </RecordFormOpenerContext.Provider>
+        </InlineEditUploadGateProvider>
         </InlineEditProvider>
       </RecordContextProvider>
 

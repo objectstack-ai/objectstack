@@ -58,6 +58,7 @@ import '@objectstack/formula/eval-permissions';
 import '@object-ui/plugin-grid';
 import { RelatedCountStore } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
+import { UploadProvider, type UploadAdapter } from '@object-ui/fields';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
@@ -3139,8 +3140,11 @@ describe('RecordDetailView.recordEditState-35599', () => {
   const RECORD_ID = 'q-1';
   const fk = { type: 'master_detail', reference: PARENT, label: 'Quote' };
 
-  /** `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1). */
-  const objectsWith = ({ lineEnable, closedStates }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]> } = {}) => [
+  /**
+   * `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1).
+   * `files`: the quote and its line each carry a file field.
+   */
+  const objectsWith = ({ lineEnable, closedStates, files }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]>; files?: boolean } = {}) => [
     {
       name: PARENT,
       label: 'Quote',
@@ -3149,6 +3153,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
         id: { type: 'text', label: 'Id', group: 'basic' },
         name: { type: 'text', label: 'Name', group: 'basic' },
         summary: { type: 'text', label: 'Summary', group: 'basic' },
+        ...(files ? { signed_copy: { type: 'file', label: 'Signed copy', group: 'basic' } } : {}),
         ...(closedStates
           ? {
               status: {
@@ -3178,7 +3183,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       label: 'Line',
       pluralLabel: 'Lines',
       ...(lineEnable ? { enable: lineEnable } : {}),
-      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, quote: fk },
+      fields: { id: { type: 'text', label: 'Id' }, product: { type: 'text', label: 'Product' }, quantity: { type: 'number', label: 'Quantity' }, ...(files ? { receipt: { type: 'file', label: 'Receipt' } } : {}), quote: fk },
     },
     {
       name: 'showcase_task',
@@ -3204,9 +3209,10 @@ describe('RecordDetailView.recordEditState-35599', () => {
 
   /**
    * `i18n`: under the real English provider, so a notice reads as the pack writes it.
+   * `record`: more values on the record as it is read. `upload`: the adapter a picked file goes through.
    * `versions`: the record and every line are served with this `updated_at`, read at each answer.
    */
-  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string } } = {}) {
+  function renderPage(objects: ReturnType<typeof objectsWith>, opts: { emptyTables?: boolean; i18n?: boolean; versions?: { record: string; line: string }; upload?: UploadAdapter; record?: Record<string, unknown> } = {}) {
     const lineVersion = () => (opts.versions ? { updated_at: opts.versions.line } : {});
     const recordVersion = () => (opts.versions ? { updated_at: opts.versions.record } : {});
     const metadata = {
@@ -3220,7 +3226,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
         return { data, total: data.length };
       }),
       create: vi.fn(async (_o: string, row: unknown) => row),
-      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft', ...recordVersion() })),
+      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft', ...opts.record, ...recordVersion() })),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
       getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
@@ -3245,7 +3251,9 @@ describe('RecordDetailView.recordEditState-35599', () => {
     const view = render(
       opts.i18n
         ? <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>{page}</I18nProvider>
-        : page,
+        : opts.upload
+          ? <UploadProvider adapter={opts.upload}>{page}</UploadProvider>
+          : page,
     );
     return { ...view, dataSource, onEdit };
   }
@@ -3576,6 +3584,93 @@ describe('RecordDetailView.recordEditState-35599', () => {
     // The record was served without a version, so the update carries none.
     expect(view.dataSource.update.mock.calls[0]).toEqual([PARENT, RECORD_ID, { summary: 'Second' }, undefined]);
     expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
+  });
+
+  /**
+   * objectstack#44729 — a file still uploading is in neither the draft nor the
+   * table, so a Save then wrote without it, or found nothing to write and
+   * closed the edit state. Only the upload transport is faked.
+   */
+  describe('a Save while a file is uploading (objectstack#44729)', () => {
+    function deferredUpload() {
+      let settle!: () => void;
+      const gate = new Promise<void>((r) => { settle = r; });
+      const adapter: UploadAdapter = {
+        name: 'deferred',
+        upload: async (f) => {
+          await gate;
+          return { url: 'https://cdn.example/x', name: (f as File).name, size: f.size, mimeType: f.type, meta: { fileId: 'file_123' } };
+        },
+      };
+      return { adapter, settle: () => act(async () => settle()) };
+    }
+    const pickInto = (input: Element) => act(async () => {
+      fireEvent.change(input, { target: { files: [new File(['x'], 'signed.pdf', { type: 'application/pdf' })] } });
+    });
+    const recordFile = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll('[data-detail-field="signed_copy"] input[type="file"]'))[0] ?? null;
+    const lineFile = (container: HTMLElement) =>
+      editor(container, 'showcase_line.quote')?.querySelector('input[type="file"]') ?? null;
+    const headerSaves = () => Array.from(document.querySelectorAll('button'))
+      .filter((b) => ['Save', 'Uploading…'].includes((b.textContent ?? '').trim()));
+
+    async function heldThenSaved(view: ReturnType<typeof renderPage>, settle: () => Promise<void>) {
+      const { batchTransaction, update } = view.dataSource;
+      const held = headerSaves();
+      expect(held).toHaveLength(1);
+      fireEvent.click(held[0]);
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+      expect(batchTransaction).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      // Still in the edit state, its Save off, and the reason readable on the page.
+      expect(editor(view.container, 'showcase_line.quote')).not.toBeNull();
+      expect(held[0]).toBeDisabled();
+      expect(held[0]).toHaveTextContent('Uploading…');
+      expect(document.querySelector('[data-record-edit-state]')).toHaveTextContent('Wait for the upload to finish before saving.');
+      await settle();
+      await waitFor(() => expect(headerButton('Save')).toBeEnabled());
+      expect(document.querySelector('[data-record-edit-state]')).toBeNull();
+      await act(async () => { fireEvent.click(headerButton('Save')!); });
+      await waitFor(() => expect(batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      return batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
+    }
+
+    it('waits for the record\'s file, then writes its id', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      await waitFor(() => expect(recordFile(view.container)).not.toBeNull(), { timeout: 5000 });
+      await pickInto(recordFile(view.container)!);
+      const ops = await heldThenSaved(view, settle);
+      expect(ops).toEqual([{ object: PARENT, action: 'update', id: RECORD_ID, data: { signed_copy: 'file_123' } }]);
+    });
+
+    it('waits for the file of a line, then writes its id on that line', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter });
+      await enterEditState(view);
+      await pickInto(lineFile(view.container)!);
+      const ops = await heldThenSaved(view, settle);
+      expect(ops).toEqual([{ object: 'showcase_line', action: 'update', id: 'l1', data: { receipt: 'file_123' } }]);
+    });
+
+    it('Edit pressed over a field whose file is uploading in place keeps that editor and its file', async () => {
+      const { adapter, settle } = deferredUpload();
+      const view = renderPage(objectsWith({ files: true }), { upload: adapter, record: { signed_copy: 'file_old' } });
+      const pencil = () => view.container.querySelector('[data-detail-field="signed_copy"] button[aria-label="Click to edit"]') as HTMLElement | null;
+      await waitFor(() => expect(pencil()).not.toBeNull(), { timeout: 5000 });
+      fireEvent.click(pencil()!);
+      const inPlace = () => document.querySelector('[data-field-in-place-editor="signed_copy"]') as HTMLElement | null;
+      await waitFor(() => expect(inPlace()?.querySelector('input[type="file"]')).toBeTruthy(), { timeout: 5000 });
+      await pickInto(inPlace()!.querySelector('input[type="file"]')!);
+      await act(async () => { pressHeader('Edit'); });
+      expect(inPlace()).toHaveTextContent('Wait for the upload to finish before saving.');
+      expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+      await settle();
+      await act(async () => { pressHeader('Edit'); });
+      await waitFor(() => expect(view.dataSource.update).toHaveBeenCalledTimes(1), { timeout: 5000 });
+      expect(view.dataSource.update.mock.calls[0].slice(0, 3)).toEqual([PARENT, RECORD_ID, { signed_copy: 'file_123' }]);
+    });
   });
 
   // objectstack#43692 — the edit state's save carries the versions it read, and

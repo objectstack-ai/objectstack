@@ -56,7 +56,7 @@ import {
   type BodyTableEditHandle,
   type RecordEditSession,
 } from '@object-ui/plugin-form';
-import { isUntouchedNewRow } from '@object-ui/fields';
+import { UploadInFlightNotice, isUntouchedNewRow } from '@object-ui/fields';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -70,7 +70,7 @@ import {
 } from '@object-ui/components';
 import { notExecutedSaveMessage, useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
+import { RecordBodyTableEditorSlotContext, useInlineEditUploadGate, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
 
@@ -179,6 +179,11 @@ export interface RecordEditStateControllerProps {
   keepEditingLabel: string;
   /** A save started or settled — the header greys its two buttons meanwhile. */
   onSavingChange: (saving: boolean) => void;
+  /**
+   * A file of the edit state started or finished uploading: the Save label
+   * meanwhile, or `null`. The header disables its Save on it (objectstack#44729).
+   */
+  onUploadingChange: (busyLabel: string | null) => void;
   dataSource: any;
   objectName: string | undefined;
   recordId: string | number | null | undefined;
@@ -213,6 +218,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   discardLabel,
   keepEditingLabel,
   onSavingChange,
+  onUploadingChange,
   dataSource,
   objectName,
   recordId,
@@ -226,6 +232,11 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   children,
 }) => {
   const inline = useInlineEdit();
+  // objectstack#44729 — a file still uploading, on the record or in a line, is
+  // in neither the draft nor the table yet.
+  const uploadGate = useInlineEditUploadGate();
+  const uploading = !!uploadGate?.uploading;
+  const uploadingLabel = active && uploading ? uploadGate?.busyLabel ?? null : null;
   const pageRecord = useRecordContext();
   // [ADR-0162 D4] The object's `closedStates`, as the page's own object
   // definition carries it (the `RecordContextProvider` above this controller).
@@ -303,6 +314,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [active]);
 
   useEffect(() => { onSavingChange(saving); }, [saving, onSavingChange]);
+  useEffect(() => { onUploadingChange(uploadingLabel); }, [uploadingLabel, onUploadingChange]);
 
   const draftKeys = inline ? Object.keys(inline.draft) : [];
   const dirty = active && (draftKeys.length > 0 || dirtyTables.size > 0);
@@ -333,7 +345,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   }, [inline, onExit, refresh]);
 
   const save = useCallback(async () => {
-    if (!inline || saving || !dataSource || !objectName || recordId == null) return;
+    if (!inline || saving || uploading || !dataSource || !objectName || recordId == null) return;
     const draft = inline.draft;
     const handles = [...tablesRef.current.values()];
     inline.setError(null);
@@ -411,7 +423,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
+  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
 
   const cancel = useCallback(() => {
     inline?.cancel();
@@ -442,6 +454,9 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
     ? null
     : {
         requestEnter: () => {
+          // Entering ends an edit whose file is still uploading and drops the
+          // file; that edit is open and says to wait (objectstack#44729).
+          if (uploading) return;
           if (inline?.editing && Object.keys(inline.draft).length > 0) setConfirmDiscard(true);
           else enterNow();
         },
@@ -472,7 +487,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {active && (inline?.error || bodyTablesReadOnly) && (
+      {active && (inline?.error || bodyTablesReadOnly || uploading) && (
         <div
           className="sticky bottom-0 z-30 mt-4 space-y-1 rounded-md border bg-background/95 px-3 py-2 text-xs shadow-sm"
           data-record-edit-state=""
@@ -481,6 +496,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           {bodyTablesReadOnly && (
             <p className="text-muted-foreground" data-record-edit-tables-read-only="">{readOnlyNotice}</p>
           )}
+          {uploadGate && <UploadInFlightNotice gate={uploadGate} />}
           {inline?.error && (
             <p
               role="alert"
