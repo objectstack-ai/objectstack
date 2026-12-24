@@ -399,9 +399,11 @@ export interface UpdatePreconditionOptions {
  * - **An empty (null) field is refused**, never read as 0. Declare
  *   `defaultValue: 0` to start at 0.
  * - **Stored number fields only**: `number`, `currency`, `percent`, `rating`,
- *   `slider`, `progress`. A computed field is refused, and so are a field the
- *   object does not declare, an amount of 0, an empty `increment`, and
- *   `increment` on a predicate (`where` / `multi`) update, before anything runs.
+ *   `slider`, `progress`. A computed field is refused, the home amount and the
+ *   base quantity the engine stores (and their rate and factor) included, and
+ *   so are a field the object does not declare, an amount of 0, an empty
+ *   `increment`, and `increment` on a predicate (`where` / `multi`) update,
+ *   before anything runs.
  * - **The caller must be able to read the field**, with or without a bound:
  *   the answer carries the new number, and a refusal tells about the old one.
  * - **With `expect`**, both conditions hold in the one statement. An `expect`
