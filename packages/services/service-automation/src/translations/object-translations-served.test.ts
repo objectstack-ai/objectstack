@@ -17,7 +17,7 @@ import { createRestApiPlugin } from '@objectstack/rest';
 import { AutomationServicePlugin, type AutomationServicePluginOptions } from '../plugin.js';
 import { contributeObjectTranslations } from './contribute.js';
 // Reached through a lazy `import()`; its first load is paid here, never inside a clocked `it`.
-import './index.js';
+import { AutomationTranslations } from './index.js';
 
 type Handler = (req: unknown, res: unknown) => Promise<void>;
 
@@ -115,6 +115,19 @@ describe('the console reads the objects of this package in its own language', ()
       expect(zh.status, JSON.stringify(zh.body)).toBe(200);
       expect(zh.body.item).toMatchObject({ label: o.zh, fields: o.fields });
       expect((await read(o.name, 'en')).body.item.label).toBe(o.en);
+    }
+  });
+
+  it('in every language the package ships', async () => {
+    const read = await boot({});
+    const languages = Object.entries(AutomationTranslations).filter(([locale]) => locale !== 'en');
+    expect(languages).toHaveLength(10);
+    for (const [locale, bundle] of languages) {
+      for (const o of OBJECTS) {
+        const { label, description } = bundle.objects![o.name]!;
+        expect(label, `${locale} ${o.name}`).not.toBe(o.en);
+        expect((await read(o.name, locale)).body.item, `${locale} ${o.name}`).toMatchObject({ label, description });
+      }
     }
   });
 
