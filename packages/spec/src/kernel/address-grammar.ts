@@ -36,6 +36,18 @@
 export const NAMESPACE_PATTERN = /^[a-z][a-z0-9_]{1,19}$/;
 
 /**
+ * The platform-reserved namespaces (`ManifestSchema.namespace`'s rule:
+ * "Platform-reserved namespaces: "base", "system", "sys""), which many
+ * packages share, so none can carry one copy's names. An author's package
+ * holding one is refused at every install and publish door
+ * (`platformReservedMarkersOf`, `@objectstack/metadata-core`, which re-exports
+ * this set). It lives here, beside the grammar, because the default a package
+ * id derives (`deriveNamespaceFromPackageId`) reads it too, and this package
+ * cannot import the doors'.
+ */
+export const PLATFORM_RESERVED_NAMESPACES: ReadonlySet<string> = new Set(['base', 'system', 'sys']);
+
+/**
  * The reverse-domain identifier rule, declared ONCE.
  *
  * Two surfaces name the same identity — `ManifestSchema.id` in `./manifest.zod.ts`
