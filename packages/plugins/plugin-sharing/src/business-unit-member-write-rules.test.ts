@@ -241,6 +241,157 @@ describe('a person has at most one primary department (real engine, shipped obje
   });
 });
 
+describe('a primary membership that has ended (real engine, shipped objects)', () => {
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const ENDED = { effective_from: at(-30), effective_to: at(-1) };
+  const FUTURE = { effective_from: at(1) };
+  /** u1 held east as the primary unit, and the membership has ended. */
+  async function moved(): Promise<ObjectQL> {
+    const engine = await boot();
+    await add(engine, 'm1', 'east', { is_primary: true, ...ENDED });
+    expect(await flags(engine)).toEqual({ m1: true });
+    expect(await projected(engine)).toBeNull();
+    return engine;
+  }
+
+  it.each([['left unset', {}], ['sent as false', { is_primary: false }]])(
+    'gives the flag up to a new membership whose flag is %s',
+    async (_name, flag) => {
+      const engine = await moved();
+      const created: any = await add(engine, 'm2', 'south', flag);
+      expect(created.is_primary).toBe(true);
+      expect(await flags(engine)).toEqual({ m1: false, m2: true });
+      expect(await projected(engine)).toBe('south');
+      // The flag is held again: the next one does not take it.
+      await add(engine, 'm3', 'west', flag);
+      expect(await flags(engine)).toEqual({ m1: false, m2: true, m3: false });
+    },
+  );
+
+  it('one that ends at this moment has ended, and one that ends a moment later has not', async () => {
+    const now = Date.now();
+    vi.useFakeTimers({ now, toFake: ['Date'] });
+    try {
+      for (const [end, flagsAfter] of [[now, { m1: false, m2: true }], [now + 1, { m1: true, m2: false }]] as const) {
+        const engine = await boot();
+        await add(engine, 'm1', 'east', { effective_to: new Date(end).toISOString() });
+        await add(engine, 'm2', 'south');
+        expect(await flags(engine)).toEqual(flagsAfter);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('one that has not begun keeps the flag, and so does an ended one from a membership that has ended itself', async () => {
+    const engine = await boot();
+    await add(engine, 'm1', 'east', FUTURE);
+    await add(engine, 'm2', 'south');
+    await add(engine, 'm3', 'west', { is_primary: false });
+    expect(await flags(engine)).toEqual({ m1: true, m2: false, m3: false });
+
+    const past = await moved();
+    await add(past, 'm2', 'south', ENDED);
+    expect(await flags(past)).toEqual({ m1: true, m2: false });
+    // One that has not begun is not ended: it takes the flag.
+    await add(past, 'm3', 'west', FUTURE);
+    expect(await flags(past)).toEqual({ m1: false, m2: false, m3: true });
+  });
+
+  it('an ended membership stored for a person with a current primary one takes nothing; for a person with none it is the primary one', async () => {
+    const engine = await boot();
+    await add(engine, 'm1', 'east');
+    await add(engine, 'm2', 'south', ENDED);
+    await add(engine, 'm3', 'west', { is_primary: false, ...ENDED });
+    await add(engine, 'n1', 'west', { user_id: 'u2', ...ENDED });
+    expect(await flags(engine)).toEqual({ m1: true, m2: false, m3: false, n1: true });
+    expect(await projected(engine)).toBe('east');
+  });
+
+  it('of another organization, or of another person, keeps its flag', async () => {
+    const engine = await moved();
+    await add(engine, 'm2', 'far', ENDED);
+    await add(engine, 'n1', 'east', { user_id: 'u2', ...ENDED });
+    await add(engine, 'm3', 'south');
+    expect(await flags(engine)).toEqual({ m1: false, m2: true, m3: true, n1: true });
+    expect(await projected(engine)).toBe('south');
+  });
+
+  it('the new membership and the move are one: a move that fails leaves both as they were', async () => {
+    const engine = await moved();
+    engine.registerHook('beforeUpdate', async (ctx: any) => {
+      if (ctx.input.id === 'm1') throw new Error('history is down');
+    }, { object: MEMBER });
+    await expect(add(engine, 'm2', 'south')).rejects.toThrow('history is down');
+    expect(await flags(engine)).toEqual({ m1: true });
+    expect(await projected(engine)).toBeNull();
+  });
+
+  it('a batch ends with one primary membership per person, whatever the order', async () => {
+    const batch = (engine: ObjectQL, rows: unknown[]) => engine.insert(MEMBER, rows as any, { context: SYS });
+    // One is stored: the first row that has not ended takes its flag.
+    const engine = await moved();
+    await engine.insert(BU, { id: 'north', name: 'Unit north', kind: 'department', active: true, organization_id: ORG }, { context: SYS });
+    await batch(engine, [row('m2', 'south', ENDED), row('m3', 'west'), row('m4', 'north')]);
+    expect(await flags(engine)).toEqual({ m1: false, m2: false, m3: true, m4: false });
+    expect(await projected(engine)).toBe('west');
+    // None is stored: an ended row and a current one, in both orders.
+    for (const rows of [[row('m1', 'east', ENDED), row('m2', 'south')], [row('m2', 'south'), row('m1', 'east', ENDED)]]) {
+      const fresh = await boot();
+      await batch(fresh, [...rows, row('n1', 'east', { user_id: 'u2' })]);
+      expect(await flags(fresh)).toEqual({ m1: false, m2: true, n1: true });
+      expect(await projected(fresh)).toBe('south');
+    }
+    // A row that is named primary keeps the flag, ended or not.
+    const named = await boot();
+    await batch(named, [row('m1', 'east', { is_primary: true, ...ENDED }), row('m2', 'south')]);
+    expect(await flags(named)).toEqual({ m1: true, m2: false });
+  });
+
+  it('an update takes the flag from no membership that it does not name', async () => {
+    const engine = await moved();
+    await add(engine, 'm2', 'south', { user_id: 'u2' });
+    await patch(engine, 'm2', { is_primary: false });
+    await patch(engine, 'm2', { user_id: 'u1' });
+    await patch(engine, 'm2', { function_in_business_unit: 'lead' });
+    expect(await flags(engine)).toEqual({ m1: true, m2: false });
+  });
+});
+
+describe('an app hook that shapes the answer of the write changes no rule', () => {
+  /** Runs before the rules' own after-write handlers and the projection's. */
+  const shape = (engine: ObjectQL, event: string, change: (ctx: any) => void) =>
+    engine.registerHook(event, async (ctx: any) => change(ctx), { object: MEMBER, priority: 1 });
+
+  it('a create answered with its id alone still moves the flag', async () => {
+    const engine = await boot();
+    await add(engine, 'm1', 'east');
+    shape(engine, 'afterInsert', (ctx) => { ctx.result = { id: ctx.result.id }; });
+    expect(await add(engine, 'm2', 'south', { is_primary: true })).toEqual({ id: 'm2' });
+    expect(await flags(engine)).toEqual({ m1: false, m2: true });
+    expect(await projected(engine)).toBe('south');
+  });
+
+  it('an update whose answer, pre-image and payload were changed still moves the flag, and both people are projected', async () => {
+    const engine = await boot();
+    await add(engine, 'm1', 'east');
+    await add(engine, 'm2', 'south');
+    await add(engine, 'n1', 'west', { user_id: 'u2' });
+    shape(engine, 'afterUpdate', (ctx) => {
+      ctx.result = { id: 'm2' };
+      ctx.previous = {};
+      ctx.input.data = {};
+    });
+    await patch(engine, 'm2', { is_primary: true });
+    expect(await flags(engine)).toEqual({ m1: false, m2: true, n1: true });
+    expect(await projected(engine)).toBe('south');
+    // Handed over: it is the primary one of its new person, and the old one has none.
+    await patch(engine, 'm2', { user_id: 'u2' });
+    expect(await flags(engine)).toEqual({ m1: false, m2: true, n1: false });
+    expect([await projected(engine, 'u1'), await projected(engine, 'u2')]).toEqual([null, 'south']);
+  });
+});
+
 describe('nobody is placed in a unit that is switched off', () => {
   it('a new membership, and a membership moved there, are refused', async () => {
     const engine = await boot();

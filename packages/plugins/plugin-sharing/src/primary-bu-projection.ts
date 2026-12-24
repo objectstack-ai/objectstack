@@ -30,7 +30,7 @@
  * membership is usable single-tenant too).
  */
 
-import { isUnitMembershipActive, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';
+import { isUnitMembershipActive, storedHookRow, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
 import { bindBusinessUnitMemberWriteRules } from './business-unit-member-write-rules.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
@@ -116,12 +116,14 @@ async function recompute(engine: MinimalEngine, userId: string, logger?: Optiona
   }
 }
 
-/** Affected user_ids reachable from a member-write hook context. */
+/** Affected user_ids reachable from a member-write hook context: the row and
+ * its pre-image as stored, whatever an app's hook made of the two. */
 function collectUserIds(ctx: any): string[] {
   const ids = new Set<string>();
   const add = (v: unknown) => { if (v != null && v !== '') ids.add(String(v)); };
-  add(ctx?.result?.user_id);
-  add(ctx?.previous?.user_id);
+  const { result, previous } = storedHookRow(ctx) as { result: any; previous: any };
+  add(result?.user_id);
+  add(previous?.user_id);
   // `input.data` is the ONE key a write hook's payload arrives under — measured
   // and pinned by objectql's `hook-input-shape-contract.test.ts` ("insert carries
   // `data` — never `doc`", #5273). An `input.doc` alias limb sat below this read

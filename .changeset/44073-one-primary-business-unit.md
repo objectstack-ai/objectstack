@@ -13,8 +13,10 @@ Skills-docs: follow-up #44073 — the administrator guide is owed by the second 
 **A person has at most one primary business unit in an organization.** `sys_business_unit_member.is_primary` defaulted to `true`, so the second unit a person was added to was stored as a second primary one, and `sys_user.primary_business_unit_id` took either.
 
 - The first unit a person joins there is the primary one, also when the create sends `false` (the create form sends an untouched checkbox that way). Later ones are not, unless the create says `true`.
+- A primary membership that has ended gives the flag up to the next membership created for the person, and is switched off in the same transaction. One that has not begun yet keeps the flag, and a new membership that has itself ended takes it from none. In a batch, a row that says `true` keeps it.
 - Turning it on for one membership turns it off on the person's others, in the same transaction.
 - Turning it off, or deleting the primary membership, chooses no other one, so a person can have none.
+- The rule and `sys_user.primary_business_unit_id` go by the membership as stored, whatever an app hook makes of the answer of the write.
 - No lock is taken: two writes at the same moment that name different units primary for one person can both land. The next write that names one of them settles it.
 
 The memberships of people who already have several primary units are not changed. The server logs how many people that is when it starts, and `sys_user.primary_business_unit_id` takes the unit of the primary membership with the lowest id, among those within their dates. **For such a person that column can move to another unit on the first start after the upgrade**: before, it held the last membership the start read. Fix: turn on Primary Assignment on the right one.

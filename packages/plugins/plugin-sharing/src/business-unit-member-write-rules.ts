@@ -16,10 +16,17 @@
  *       whether the flag was left out or sent as `false`: a create form sends an
  *       untouched checkbox as `false`, so the two cannot be told apart there.
  *       When the person has one, neither touches it.
+ *     - For that question a primary membership that has ENDED is not one the
+ *       person has: the new membership takes the flag, and the ended one's is
+ *       switched off by the same write. One that has not begun keeps it, since
+ *       somebody scheduled it. A new membership that has itself ended takes the
+ *       flag from none. The end is read as every reader of the dates reads it
+ *       ({@link hasEnded}), at the moment of the create; no other write asks.
  *     - Naming a membership primary MOVES the flag: the person's other primary
  *       memberships of that organization are switched off by the same write.
  *     - One statement (a batch insert, a predicate update) that names two
  *       memberships of one person primary is refused: neither is more right.
+ *       A row named primary keeps the flag over the statement's unnamed ones.
  *     - None is allowed: taking the flag off, or deleting the primary
  *       membership, chooses no other one for the person.
  *  2. **Nobody is placed in a unit that is switched off.** Judged when the
@@ -35,9 +42,11 @@
  *
  * Hooks on the table, so every writer meets them once the plugin's
  * `kernel:ready` handler has run, system contexts (an HR sync, a seed, an
- * accepted invitation) included. The move runs in the after phase, inside a
- * transaction the middleware below opens around the write, so the new primary
- * and the old one change together or not at all. No transaction is opened when
+ * accepted invitation) included. The move runs in the after phase, on the row
+ * as stored (`storedHookRow`), so an app hook that shapes the answer of the
+ * write does not change it. The middleware below opens a transaction around
+ * every create and every update that names a flag or a person, so the new
+ * primary and the old one change together or not at all. None is opened when
  * the caller already has one, or where the table is not on the default
  * datasource (the engine's transaction covers that one only); there a move that
  * fails part-way leaves two primary memberships and an error, and the next
@@ -71,6 +80,7 @@
  * transactions that each name another department primary can both land.
  */
 
+import { isGrantExpired, storedHookRow } from '@objectstack/core';
 import { renderValidationMessage } from '@objectstack/spec/system';
 import { resolveThrownHttpError, validationFailure } from '@objectstack/types';
 
@@ -101,11 +111,15 @@ interface WriteRulesEngine {
   getDefaultDriverName?(): string | undefined;
 }
 
-/** One primary membership of this statement. `data` is the payload of a new row, `named` = the caller asked for it. */
+/**
+ * One primary membership of this statement. `data` is the payload of a new row,
+ * `named` = the caller asked for it, `ended` = a new row that has ended already.
+ */
 interface PrimaryClaim {
   organizationId: string | null;
   rowKey: string;
   named: boolean;
+  ended?: boolean;
   data?: Row;
 }
 
@@ -123,6 +137,15 @@ function idOf(v: unknown): string | null {
 /** A stored or written flag; SQL drivers hand back `1` / `0`. */
 const isTrue = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'true';
 const isFalse = (v: unknown): boolean => v === false || v === 0 || v === '0' || v === 'false';
+
+/**
+ * The membership has ended at `nowMs`. `isUnitMembershipActive`, which every
+ * reader of the dates asks, does not tell that from one that has not begun, so
+ * this asks core's reading of a past end, made of the same parts: a membership
+ * has ended AT its end, one with no end never has, and an end that cannot be
+ * read is past.
+ */
+const hasEnded = (row: Row, nowMs: number): boolean => isGrantExpired({ valid_until: row.effective_to }, nowMs);
 
 function refuse(field: string, message: string): Error {
   return validationFailure(message, [{ field, code: 'invalid_value', message }]);
@@ -149,22 +172,23 @@ function claimsOf(ctx: any): Map<string, PrimaryClaim[]> {
 /**
  * Record that this statement writes `claim` as `userId`'s primary membership.
  * Returns `false` when an unnamed one is not needed: the statement already
- * writes a primary membership for the person.
+ * writes a primary membership for the person, and not one that has ended while
+ * this one has not.
  */
 function claimPrimary(ctx: any, userId: string, claim: PrimaryClaim): boolean {
   const claims = claimsOf(ctx);
   const own = claims.get(userId) ?? [];
   const other = own.find((c) => c.rowKey !== claim.rowKey && c.organizationId === claim.organizationId);
   if (other) {
-    if (!claim.named) return false;
-    if (other.named) {
+    if (!claim.named && (other.named || !other.ended || claim.ended)) return false;
+    if (claim.named && other.named) {
       throw refuse(
         'is_primary',
         'This change would give one person two primary business units. A person has at most one in an organization: ' +
           'turn on Primary Assignment for a single business unit of each person.',
       );
     }
-    // The earlier row only took the flag because nothing had claimed it yet.
+    // The earlier row only took the flag because nothing better had claimed it yet.
     if (other.data) other.data.is_primary = false;
     own.splice(own.indexOf(other), 1);
   }
@@ -290,13 +314,17 @@ async function beforeInsert(engine: WriteRulesEngine, ctx: any): Promise<void> {
   if (!unnamed && !isTrue(data.is_primary)) return; // no boolean: the field's own validation refuses it
   const organizationId =
     idOf(data.organization_id) ?? idOf(ctx?.session?.organizationId) ?? idOf(unit?.organization_id);
-  const claim: PrimaryClaim = { organizationId, rowKey: `new:${ctx?.dispatch?.index ?? 0}`, named: !unnamed, data };
+  const nowMs = Date.now();
+  const ended = hasEnded(data, nowMs);
+  const claim: PrimaryClaim = { organizationId, rowKey: `new:${ctx?.dispatch?.index ?? 0}`, named: !unnamed, ended, data };
   if (!unnamed) {
     claimPrimary(ctx, userId, claim);
     return;
   }
   const taken = await primaryMembershipsIn(engine, ctx, userId, organizationId);
-  data.is_primary = taken.length === 0 && claimPrimary(ctx, userId, claim);
+  // An ended one gives the flag up, to a membership that has not ended itself.
+  const kept = ended ? taken.length > 0 : taken.some((r) => !hasEnded(r, nowMs));
+  data.is_primary = !kept && claimPrimary(ctx, userId, claim);
 }
 
 async function beforeUpdate(engine: WriteRulesEngine, ctx: any): Promise<void> {
@@ -342,16 +370,21 @@ async function movePrimary(engine: WriteRulesEngine, ctx: any, row: Row): Promis
 /** Engines whose member writes already run in a unit: a middleware has no unregister, and a rebind must not stack one. */
 const unitOpened = new WeakSet<object>();
 
-/** One transaction around a write that names a primary membership, so the move and the write are one. */
+/**
+ * One transaction around a write that can move the flag, so the move and the
+ * write are one: every create (one that names no flag takes it from an ended
+ * membership, which only the hook finds out), and an update that names a flag
+ * or a person.
+ */
 function openUnitAroundMoves(engine: WriteRulesEngine): void {
   if (typeof engine.registerMiddleware !== 'function' || typeof engine.transaction !== 'function') return;
   if (unitOpened.has(engine)) return;
   unitOpened.add(engine);
   engine.registerMiddleware(
     async (opCtx, next) => {
-      const writes = opCtx?.operation === 'insert' || opCtx?.operation === 'update';
       const rows: unknown[] = Array.isArray(opCtx?.data) ? opCtx.data : [opCtx?.data];
-      const moves = writes && rows.some((r) => isRecord(r) && (namesPrimary(r) || (opCtx.operation === 'update' && has(r, 'user_id'))));
+      const moves = opCtx?.operation === 'insert'
+        || (opCtx?.operation === 'update' && rows.some((r) => isRecord(r) && (namesPrimary(r) || has(r, 'user_id'))));
       const bound = engine.resolveEffectiveDatasource?.(MEMBER_OBJECT);
       const onDefault = bound === undefined || bound === engine.getDefaultDriverName?.();
       if (!moves || !onDefault || opCtx.context?.transaction != null) return next();
@@ -370,13 +403,18 @@ export function bindBusinessUnitMemberWriteRules(engine: WriteRulesEngine): void
   engine.registerHook('beforeInsert', (ctx: any) => beforeInsert(engine, ctx), opts);
   engine.registerHook('beforeUpdate', (ctx: any) => beforeUpdate(engine, ctx), opts);
   engine.registerHook('afterInsert', async (ctx: any) => {
-    if (isRecord(ctx?.result)) await movePrimary(engine, ctx, ctx.result);
+    const { result } = storedHookRow(ctx);
+    if (isRecord(result)) await movePrimary(engine, ctx, result);
   }, opts);
   engine.registerHook('afterUpdate', async (ctx: any) => {
-    const data = ctx?.input?.data;
-    if (!isRecord(data) || !(namesPrimary(data) || has(data, 'user_id'))) return;
-    const previous = isRecord(ctx?.previous) ? ctx.previous : {};
-    await movePrimary(engine, ctx, { ...previous, ...data, id: idOf(ctx?.input?.id) ?? previous.id });
+    const stored = storedHookRow(ctx);
+    const previous = isRecord(stored.previous) ? stored.previous : {};
+    const data = isRecord(ctx?.input?.data) ? ctx.input.data : {};
+    const row: Row = { id: ctx?.input?.id, ...previous, ...(isRecord(stored.result) ? stored.result : data) };
+    // What the payload named, or what the write changed: an app hook may have shaped the payload too.
+    const named = namesPrimary(data) || has(data, 'user_id');
+    const changed = isRecord(stored.previous) && (!isTrue(previous.is_primary) || idOf(row.user_id) !== idOf(previous.user_id));
+    if (named || changed) await movePrimary(engine, ctx, row);
   }, opts);
   openUnitAroundMoves(engine);
 }
