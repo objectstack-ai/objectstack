@@ -93,6 +93,17 @@ describe('the four account doors', () => {
     expect(new Set(said.map(({ userMessage }) => userMessage)).size).toBe(1);
   });
 
+  it('a wrong password on the change-password form names the current password, as the field label does', async () => {
+    for (const language of LANGUAGES) {
+      const label = SetupAppTranslations[language]?.objects?.sys_user?._actions?.change_my_password?.params?.currentPassword?.label;
+      const { userMessage } = await answer('/change-password', 'INVALID_PASSWORD', language);
+      // Word by word without the last letter: German inflects the label's adjective in a sentence.
+      for (const word of label!.toLowerCase().split(' ')) {
+        expect(userMessage!.toLowerCase(), language).toContain(word.slice(0, -1));
+      }
+    }
+  });
+
   it('leaves another door, a success and an already worded refusal as they are', async () => {
     const refusal = () => Response.json({ code: 'INVALID_TOKEN', message: 'x' }, { status: 400 });
     const cases: [string, Response][] = [
@@ -185,7 +196,7 @@ describe('the running auth service', () => {
       status: 401, code: 'INVALID_TOKEN', message: 'Invalid token', userMessage: '这个验证链接无效，请重新获取验证链接。',
     });
     expect((await call('/change-password', { currentPassword: 'wrong', newPassword: 'B-long-Passw0rd' }, cookie)).answer).toEqual({
-      status: 400, code: 'INVALID_PASSWORD', message: 'Invalid password', userMessage: '你输入的密码不正确，请检查后重试。',
+      status: 400, code: 'INVALID_PASSWORD', message: 'Invalid password', userMessage: '当前密码不正确，请检查后重试。',
     });
     // Thrown by this plugin's before-hook, ahead of better-auth's endpoint.
     expect((await call('/change-password', { currentPassword: password, newPassword: 'alllowercase' }, cookie)).answer).toMatchObject({
