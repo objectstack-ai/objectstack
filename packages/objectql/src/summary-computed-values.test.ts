@@ -63,7 +63,14 @@ async function rigOf({ inv = INVOICE, line = LINE, more = [], header = USD, line
   const { driver, storeFor } = makeDriver();
   let writes = 0;
   const update = driver.update;
-  driver.update = async (o: string, id: string, data: Row) => { if (o === 'inv') writes += 1; return await update(o, id, data); };
+  const notNull = Object.keys(inv).filter((name) => inv[name]!.storage?.notNull);
+  driver.update = async (o: string, id: string, data: Row) => {
+    if (o === 'inv') writes += 1;
+    // What a column declared `storage: { notNull: true }` answers a null.
+    const empty = o === 'inv' ? notNull.find((name) => data[name] === null) : undefined;
+    if (empty) throw Object.assign(new Error(`NOT NULL constraint failed: inv.${empty}`), { code: 'SQLITE_CONSTRAINT_NOTNULL' });
+    return await update(o, id, data);
+  };
   const engine = new ObjectQL();
   engine.registerDriver(driver, true);
   await engine.init();
@@ -160,7 +167,7 @@ describe('[#44307] the showcase invoice in a batch', () => {
       await engine.insert('inv', { ...USD, id: 'i2', currency_code: 'CNY' });
       for (let i = 1; i <= 5; i += 1) { await line(i); await line(i * 2, { inv: 'i2' }); }
     };
-    expect(await sameEveryWay({}, batch)).toMatchObject({ one: 10, refused: undefined });
+    expect(await sameEveryWay({}, batch)).toMatchObject({ one: 10, batch: 3, bulk: 3, refused: undefined });
   });
 
   it('a read of the home amount in the middle of a /batch answers the lines before it', async () => {
@@ -305,6 +312,7 @@ describe('[#44307] a refusal or a value one by one gives stays', () => {
   it.each<[string, Case, Batch, boolean]>([
     ['a maximum', NUMBER({ type: 'number', max: 5, expression: 'double(round(record.total == null ? 0 : record.total))' }), add(9, -9), true],
     ['an unrounded quotient', NUMBER({ type: 'number', expression: 'double(record.total) / (double(record.total) - 1.0)' }), add(1, 1), true],
+    ['a NOT NULL column', NUMBER({ type: 'number', storage: { notNull: true }, expression: 'record.total > 5 ? null : double(round(record.total))' }), add(9, -9), true],
     ['a unique index', { ...NUMBER({ type: 'number', unique: true, expression: 'double(round(record.total))' }) }, add(9, -9), false],
   ])('%s keeps the recompute per line', async (_name, on, batch, refuses) => {
     const seen = await sameEveryWay(on, batch);
@@ -416,6 +424,7 @@ describe('[#44307] computedFieldClass', () => {
     ['a rounded number with a scale', rounded({ scale: 2 })],
     ['floor and ceil', { type: 'currency', expression: 'record.total > 0 ? double(floor(record.total)) : double(ceil(record.total))' }],
     ['a computed field declared before it', rounded({ expression: 'double(round(record.net))' }), { net: rounded() }],
+    ['a column that says it may be empty', rounded({ storage: { notNull: false } })],
     ['the CEL envelope', rounded({ expression: { dialect: 'cel', source: 'double(round(record.total))' } })],
   ])('%s rests', (_name, def, others, indexed) => {
     expect(classOf(def, others, indexed)).toBe('rests');
@@ -427,6 +436,7 @@ describe('[#44307] computedFieldClass', () => {
     ['a division by less than one', rounded({ expression: 'double(round(record.total)) / 0.5' })],
     ['a rounded branch beside a raw one', rounded({ expression: 'record.base > 1 ? record.total : double(round(record.total))' })],
     ['a constraint', rounded({ min: 0 })],
+    ['a NOT NULL column', rounded({ storage: { notNull: true } })],
     ['a unique index', rounded(), {}, ['out']],
     ['a text', { type: 'text', expression: "record.total > 5 ? 'a' : 'b'" }],
     ['a select', { type: 'select', options: [], expression: "record.total > 5 ? 'a' : 'b'" }],
@@ -454,6 +464,7 @@ describe('[#44307] computedFieldClass', () => {
   });
   it.each<[string, Fields, string[]?]>([
     ['a bound on the home amount', { amount_home: { type: 'currency', max: 5 } }],
+    ['a NOT NULL column for the rate', { amount_rate: { type: 'number', storage: { notNull: true } } }],
     ['a unique index on the rate', {}, ['amount_rate']],
     ['a code on the parent', { amount: { ...INVOICE.amount!, currencyConfig: { currencyMode: 'record', currencyField: 'parent.currency_code' } }, parent: { type: 'master_detail', reference: 'p' } }],
     ['a computed code', { currency_code: { type: 'text', expression: "record.total > 5 ? 'USD' : 'EUR'" } }],

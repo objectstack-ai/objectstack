@@ -757,8 +757,9 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      *
      * [#44307] A stored computed field of the summary's own object does not
      * count when no value it takes on the way can be refused. It declares no
-     * constraint, no unique index names it, its expression reads only its own
-     * row and calls nothing that depends on when or for whom it runs, and:
+     * constraint (a column that is NOT NULL, `storage.notNull`, is one), no
+     * unique index names it, its expression reads only its own row and calls
+     * nothing that depends on when or for whom it runs, and:
      *
      * - it is a `boolean` whose every result is a comparison, a logical
      *   operation, a literal or null; or
@@ -778,7 +779,9 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * A hook or flow step that reads a
      * parent's summary during the batch reads the value from before the
      * batch, as it does during a multi-row insert, unless the scope was opened
-     * with `readsCurrent` (below).
+     * with `readsCurrent` (below). A row permission or a sharing rule that
+     * reads it does too. Where the parent holds an amount that is converted
+     * (above), each reads it as of the last recompute of the batch.
      * The scope is ambient: it covers every write made while the callback
      * runs under the transaction the scope was opened in (or under none, when
      * it was opened outside one), including writes a hook issues on another

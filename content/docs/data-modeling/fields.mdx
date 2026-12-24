@@ -525,8 +525,9 @@ or a declared bound such as `min` / `max` / `precision` / `unique` on the
 summary, a declared unique index naming it, or a stored computed field of the
 parent calculated from it, whose value the recompute's write judges). A stored
 computed field does not count when no value it takes on the way can be refused.
-It declares no constraint and no unique index names it, its expression reads
-only fields of its own row, and it is one of these:
+It declares no constraint (`storage: { notNull: true }` is one) and no unique
+index names it, its expression reads only fields of its own row, and it is one
+of these:
 
 - a `boolean` that answers a comparison, such as `record.total > 1000`;
 - a `number` or `currency` that is rounded, such as
@@ -537,6 +538,10 @@ only fields of its own row, and it is one of these:
   converted it. Until then, and again after the batch changes the parent, an
   exchange rate or a setting, the parent is recomputed after each row, so a
   missing rate is refused as one by one refuses it.
+
+An expression that reads a formula field, a home amount or its rate, or a
+calculated field declared after it counts all the same: the parent is then
+recomputed after each row, and the values are the same.
 
 So write a calculated total with its rounding, and a long document saves with
 one or two recomputes, not one per line. A rule that reads a
@@ -571,7 +576,9 @@ itself judges the summary once, after the write.
 create or bulk update, a hook or flow step that reads a parent's summary reads
 it as stored before the batch, on create and update alike. When the parent has
 an amount that is converted (above), the hook reads it as of the last recompute
-in the batch.
+in the batch. A row permission or a sharing rule that reads the summary, or a
+field calculated from it, reads the same value during a bulk update, and the
+new one once the batch ends.
 A `POST /api/v1/batch` request, which can write a parent and its children
 together, is different: a hook in it reads the summary the earlier operations
 leave, and each parent is still recomputed once for a run of children that
