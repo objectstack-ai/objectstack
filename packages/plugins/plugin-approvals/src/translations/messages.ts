@@ -125,6 +125,9 @@
  * `approvalStoppedByNewer*` is what the submitter and the organization's
  * administrators are told where a later step of an approval opened no request
  * for the same reason (`approval-service/stopped-approval.ts`).
+ * `approvalFlowStoppedByNewer*` is what they are told where the flow after an
+ * approval goes no further because a newer one opened on the record
+ * (`approval-service/flow-after-approval.ts`).
  *
  * ## The record-deleted cancellation
  *
@@ -219,6 +222,8 @@ const enSentences = {
   approvalAbandonedStatusLeftBody: 'The approval of your {{object}} {{record}} stopped between two of its steps, so it did not finish. Another approval is on the record, so its status was left to that one.',
   approvalStoppedByNewerTitle: 'Approval did not go on',
   approvalStoppedByNewerBody: 'The approval of {{object}} {{record}} does not go on, because a newer approval was decided on the record. What the flow already did stays done, and the status of the record was left as it is.',
+  approvalFlowStoppedByNewerTitle: 'The flow after an approval did not go on',
+  approvalFlowStoppedByNewerBody: 'The approval of {{object}} {{record}} is over, but the flow after it does not go on, because a newer approval was opened on the record. What was already done stays done.',
   approvalOutcomeNotWrittenTitle: 'Approval outcome was not written on the record',
   approvalOutcomeNotWrittenBody: 'The approval of {{object}} {{record}} is over, but its outcome was not written on the record, because the record may hold a change that was not approved. Check the record; its submitter can submit it again.',
   approvalOutcomeNotWrittenFieldsBody: 'The approval of {{object}} {{record}} is over, but its outcome was not written on the record, because it changed while another approval stood on it and no approval approved the change: {{fields}}. Check the record; its submitter can submit it again.',
@@ -413,6 +418,8 @@ export const zhCNMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: '您的{{object}} {{record}} 的审批在两个步骤之间停止，未能完成。该记录上还有另一个审批，记录的状态由那个审批决定。',
   approvalStoppedByNewerTitle: '审批不再继续',
   approvalStoppedByNewerBody: '{{object}} {{record}} 的审批不再继续，因为该记录上已有一个更新的审批作出决定。流程已经完成的操作保持不变，记录的状态也未作更改。',
+  approvalFlowStoppedByNewerTitle: '审批后的流程不再继续',
+  approvalFlowStoppedByNewerBody: '{{object}} {{record}} 的审批已结束，但其后的流程不再继续，因为该记录上已发起一个更新的审批。已完成的内容保持不变。',
   approvalOutcomeNotWrittenTitle: '审批结果未写入记录',
   approvalOutcomeNotWrittenBody: '{{object}} {{record}} 的审批已结束，但结果未写入记录，因为记录上可能有未经批准的改动。请检查该记录；提交人可以重新提交。',
   approvalOutcomeNotWrittenFieldsBody: '{{object}} {{record}} 的审批已结束，但结果未写入记录，因为在另一个审批期间记录有改动，且该改动未经任何审批批准：{{fields}}。请检查该记录；提交人可以重新提交。',
@@ -544,6 +551,8 @@ export const jaJPMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: 'あなたの{{object}} {{record}} の承認は 2 つのステップの間で停止したため完了しませんでした。このレコードには別の承認があるため、ステータスはその承認に委ねられています。',
   approvalStoppedByNewerTitle: '承認は続行されません',
   approvalStoppedByNewerBody: '{{object}} {{record}} の承認は続行されません。このレコードでより新しい承認が決定されたためです。フローがすでに行った処理はそのまま残り、レコードのステータスは変更されていません。',
+  approvalFlowStoppedByNewerTitle: '承認後のフローは続行されません',
+  approvalFlowStoppedByNewerBody: '{{object}} {{record}} の承認は終了しましたが、このレコードでより新しい承認が開始されたため、その後のフローは続行されません。すでに行われた処理はそのまま残ります。',
   approvalOutcomeNotWrittenTitle: '承認の結果はレコードに書き込まれませんでした',
   approvalOutcomeNotWrittenBody: '{{object}} {{record}} の承認は終了しましたが、承認されていない変更がレコードに残っている可能性があるため、結果はレコードに書き込まれませんでした。レコードを確認してください。申請者は再度申請できます。',
   approvalOutcomeNotWrittenFieldsBody: '{{object}} {{record}} の承認は終了しましたが、別の承認の間にレコードが変更され、その変更がどの承認でも承認されていないため、結果はレコードに書き込まれませんでした: {{fields}}。レコードを確認してください。申請者は再度申請できます。',
@@ -675,6 +684,8 @@ export const esESMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: 'La aprobación de su {{object}} {{record}} se detuvo entre dos de sus pasos, así que no terminó. Hay otra aprobación sobre el registro, y su estado depende de ella.',
   approvalStoppedByNewerTitle: 'La aprobación no continúa',
   approvalStoppedByNewerBody: 'La aprobación de {{object}} {{record}} no continúa, porque se decidió una aprobación más reciente sobre el registro. Lo que el flujo ya hizo se mantiene, y el estado del registro no se modificó.',
+  approvalFlowStoppedByNewerTitle: 'El flujo posterior a una aprobación no continúa',
+  approvalFlowStoppedByNewerBody: 'La aprobación de {{object}} {{record}} ha terminado, pero el flujo que la sigue no continúa, porque se abrió una aprobación más reciente sobre el registro. Lo que ya se hizo se mantiene.',
   approvalOutcomeNotWrittenTitle: 'El resultado de la aprobación no se escribió en el registro',
   approvalOutcomeNotWrittenBody: 'La aprobación de {{object}} {{record}} ha terminado, pero su resultado no se escribió en el registro, porque puede contener un cambio que no fue aprobado. Revise el registro; quien lo envió puede enviarlo de nuevo.',
   approvalOutcomeNotWrittenFieldsBody: 'La aprobación de {{object}} {{record}} ha terminado, pero su resultado no se escribió en el registro, porque este cambió mientras había otra aprobación sobre él y ninguna aprobó el cambio: {{fields}}. Revise el registro; quien lo envió puede enviarlo de nuevo.',
@@ -806,6 +817,8 @@ export const zhHantMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: '你的{{object}} {{record}} 的核准在兩個步驟之間停止，未能完成。該記錄上還有另一個核准，記錄的狀態由那個核准決定。',
   approvalStoppedByNewerTitle: '核准不再繼續',
   approvalStoppedByNewerBody: '{{object}} {{record}} 的核准不再繼續，因為該記錄上已有一個較新的核准作出決定。流程已經完成的操作保持不變，記錄的狀態也未作變更。',
+  approvalFlowStoppedByNewerTitle: '核准後的流程不再繼續',
+  approvalFlowStoppedByNewerBody: '{{object}} {{record}} 的核准已結束，但其後的流程不再繼續，因為該記錄上已發起一個較新的核准。已完成的內容保持不變。',
   approvalOutcomeNotWrittenTitle: '核准結果未寫入記錄',
   approvalOutcomeNotWrittenBody: '{{object}} {{record}} 的核准已結束，但結果未寫入記錄，因為記錄上可能有未經核准的變更。請檢查該記錄；提交人可以重新送出。',
   approvalOutcomeNotWrittenFieldsBody: '{{object}} {{record}} 的核准已結束，但結果未寫入記錄，因為在另一個核准期間記錄有變更，且該變更未經任何核准：{{fields}}。請檢查該記錄；提交人可以重新送出。',
@@ -937,6 +950,8 @@ export const arMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: 'توقفت الموافقة على {{object}} {{record}} بين خطوتين من خطواتها، فلم تكتمل. وتوجد موافقة أخرى على السجل، لذا تُركت حالته لها.',
   approvalStoppedByNewerTitle: 'لن تستمر الموافقة',
   approvalStoppedByNewerBody: 'لن تستمر الموافقة على {{object}} {{record}}، لأن موافقة أحدث حُسمت على السجل. يبقى ما أنجزه التدفق كما هو، ولم تتغير حالة السجل.',
+  approvalFlowStoppedByNewerTitle: 'لن يستمر التدفق الذي يلي الموافقة',
+  approvalFlowStoppedByNewerBody: 'انتهت الموافقة على {{object}} {{record}}، لكن التدفق الذي يليها لن يستمر، لأن موافقة أحدث فُتحت على السجل. يبقى ما أُنجز كما هو.',
   approvalOutcomeNotWrittenTitle: 'لم تُكتب نتيجة الموافقة في السجل',
   approvalOutcomeNotWrittenBody: 'انتهت الموافقة على {{object}} {{record}}، لكن نتيجتها لم تُكتب في السجل لأنه قد يحتوي على تغيير لم تتم الموافقة عليه. راجع السجل؛ ويمكن لمقدّمه إرساله من جديد.',
   approvalOutcomeNotWrittenFieldsBody: 'انتهت الموافقة على {{object}} {{record}}، لكن نتيجتها لم تُكتب في السجل لأنه تغيّر أثناء وجود موافقة أخرى عليه ولم تعتمد أي موافقة هذا التغيير: {{fields}}. راجع السجل؛ ويمكن لمقدّمه إرساله من جديد.',
@@ -1068,6 +1083,8 @@ export const frMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: 'L’approbation de votre {{object}} {{record}} s’est arrêtée entre deux de ses étapes et n’a pas abouti. Une autre approbation porte sur l’enregistrement : son statut dépend de celle-ci.',
   approvalStoppedByNewerTitle: 'L’approbation ne se poursuit pas',
   approvalStoppedByNewerBody: 'L’approbation de {{object}} {{record}} ne se poursuit pas, car une approbation plus récente a été décidée sur l’enregistrement. Ce que le flux a déjà fait reste acquis, et le statut de l’enregistrement n’a pas été modifié.',
+  approvalFlowStoppedByNewerTitle: 'Le flux qui suit une approbation ne se poursuit pas',
+  approvalFlowStoppedByNewerBody: 'L’approbation de {{object}} {{record}} est terminée, mais le flux qui la suit ne se poursuit pas, car une approbation plus récente a été ouverte sur l’enregistrement. Ce qui a déjà été fait reste acquis.',
   approvalOutcomeNotWrittenTitle: 'Le résultat de l’approbation n’a pas été écrit sur l’enregistrement',
   approvalOutcomeNotWrittenBody: 'L’approbation de {{object}} {{record}} est terminée, mais son résultat n’a pas été écrit sur l’enregistrement, car celui-ci contient peut-être une modification qui n’a pas été approuvée. Vérifiez l’enregistrement ; la personne qui l’a soumis peut le soumettre à nouveau.',
   approvalOutcomeNotWrittenFieldsBody: 'L’approbation de {{object}} {{record}} est terminée, mais son résultat n’a pas été écrit sur l’enregistrement, car celui-ci a changé pendant qu’une autre approbation y était en cours et aucune approbation n’a approuvé la modification : {{fields}}. Vérifiez l’enregistrement ; la personne qui l’a soumis peut le soumettre à nouveau.',
@@ -1199,6 +1216,8 @@ export const ptBRMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: 'A aprovação de {{object}} {{record}} parou entre duas de suas etapas, por isso não foi concluída. Há outra aprovação no registro, e o status dele depende dela.',
   approvalStoppedByNewerTitle: 'A aprovação não continua',
   approvalStoppedByNewerBody: 'A aprovação de {{object}} {{record}} não continua, porque uma aprovação mais recente foi decidida no registro. O que o fluxo já fez permanece, e o status do registro não foi alterado.',
+  approvalFlowStoppedByNewerTitle: 'O fluxo após uma aprovação não continua',
+  approvalFlowStoppedByNewerBody: 'A aprovação de {{object}} {{record}} terminou, mas o fluxo que a segue não continua, porque uma aprovação mais recente foi aberta no registro. O que já foi feito permanece.',
   approvalOutcomeNotWrittenTitle: 'O resultado da aprovação não foi gravado no registro',
   approvalOutcomeNotWrittenBody: 'A aprovação de {{object}} {{record}} terminou, mas o resultado não foi gravado no registro, porque ele pode conter uma alteração que não foi aprovada. Verifique o registro; quem o enviou pode enviá-lo novamente.',
   approvalOutcomeNotWrittenFieldsBody: 'A aprovação de {{object}} {{record}} terminou, mas o resultado não foi gravado no registro, porque ele mudou enquanto havia outra aprovação sobre ele e nenhuma aprovação aprovou a alteração: {{fields}}. Verifique o registro; quem o enviou pode enviá-lo novamente.',
@@ -1330,6 +1349,8 @@ export const ruMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: 'Согласование {{object}} {{record}} остановилось между двумя шагами и не завершилось. По записи есть другое согласование, и её статус зависит от него.',
   approvalStoppedByNewerTitle: 'Согласование не продолжается',
   approvalStoppedByNewerBody: 'Согласование {{object}} {{record}} не продолжается, потому что по записи принято решение в более новом согласовании. То, что процесс уже выполнил, остаётся в силе, а статус записи не изменён.',
+  approvalFlowStoppedByNewerTitle: 'Процесс после согласования не продолжается',
+  approvalFlowStoppedByNewerBody: 'Согласование {{object}} {{record}} завершено, но следующий за ним процесс не продолжается, потому что по записи открыто более новое согласование. Уже выполненное остаётся в силе.',
   approvalOutcomeNotWrittenTitle: 'Результат согласования не записан в запись',
   approvalOutcomeNotWrittenBody: 'Согласование {{object}} {{record}} завершено, но его результат не записан в запись: в ней может быть изменение, которое не было согласовано. Проверьте запись; отправитель может отправить её снова.',
   approvalOutcomeNotWrittenFieldsBody: 'Согласование {{object}} {{record}} завершено, но его результат не записан в запись: она изменилась, пока по ней шло другое согласование, и ни одно согласование не одобрило это изменение: {{fields}}. Проверьте запись; отправитель может отправить её снова.',
@@ -1461,6 +1482,8 @@ export const deMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: 'Die Genehmigung zu {{object}} {{record}} hat zwischen zwei ihrer Schritte angehalten und wurde nicht abgeschlossen. Für den Datensatz gibt es eine andere Genehmigung, die seinen Status bestimmt.',
   approvalStoppedByNewerTitle: 'Genehmigung wird nicht fortgesetzt',
   approvalStoppedByNewerBody: 'Die Genehmigung zu {{object}} {{record}} wird nicht fortgesetzt, weil für den Datensatz eine neuere Genehmigung entschieden wurde. Was der Ablauf bereits erledigt hat, bleibt bestehen, und der Status des Datensatzes wurde nicht geändert.',
+  approvalFlowStoppedByNewerTitle: 'Ablauf nach einer Genehmigung wird nicht fortgesetzt',
+  approvalFlowStoppedByNewerBody: 'Die Genehmigung zu {{object}} {{record}} ist beendet, aber der Ablauf danach wird nicht fortgesetzt, weil für den Datensatz eine neuere Genehmigung gestartet wurde. Bereits Erledigtes bleibt bestehen.',
   approvalOutcomeNotWrittenTitle: 'Ergebnis der Genehmigung nicht in den Datensatz geschrieben',
   approvalOutcomeNotWrittenBody: 'Die Genehmigung zu {{object}} {{record}} ist beendet, aber ihr Ergebnis wurde nicht in den Datensatz geschrieben, weil er eine Änderung enthalten kann, die nicht genehmigt wurde. Prüfen Sie den Datensatz; wer ihn eingereicht hat, kann ihn erneut einreichen.',
   approvalOutcomeNotWrittenFieldsBody: 'Die Genehmigung zu {{object}} {{record}} ist beendet, aber ihr Ergebnis wurde nicht in den Datensatz geschrieben, weil er sich während einer anderen Genehmigung geändert hat und keine Genehmigung die Änderung genehmigt hat: {{fields}}. Prüfen Sie den Datensatz; wer ihn eingereicht hat, kann ihn erneut einreichen.',
@@ -1592,6 +1615,8 @@ export const koMessages: ApprovalMessages = {
   approvalAbandonedStatusLeftBody: '{{object}} {{record}}의 승인이 두 단계 사이에서 멈춰 완료되지 않았습니다. 레코드에 다른 승인이 있으므로 상태는 그 승인에 맡겨졌습니다.',
   approvalStoppedByNewerTitle: '승인이 더 진행되지 않음',
   approvalStoppedByNewerBody: '{{object}} {{record}}의 승인은 더 진행되지 않습니다. 이 레코드에서 더 새로운 승인이 결정되었기 때문입니다. 흐름이 이미 처리한 내용은 그대로 유지되며, 레코드의 상태는 변경되지 않았습니다.',
+  approvalFlowStoppedByNewerTitle: '승인 이후의 흐름이 더 진행되지 않음',
+  approvalFlowStoppedByNewerBody: '{{object}} {{record}}의 승인은 끝났지만, 이 레코드에서 더 새로운 승인이 시작되어 그 이후의 흐름은 더 진행되지 않습니다. 이미 처리된 내용은 그대로 유지됩니다.',
   approvalOutcomeNotWrittenTitle: '승인 결과가 레코드에 기록되지 않았습니다',
   approvalOutcomeNotWrittenBody: '{{object}} {{record}}의 승인이 끝났지만, 레코드에 승인되지 않은 변경이 남아 있을 수 있어 결과가 레코드에 기록되지 않았습니다. 레코드를 확인하세요. 제출자가 다시 제출할 수 있습니다.',
   approvalOutcomeNotWrittenFieldsBody: '{{object}} {{record}}의 승인이 끝났지만, 다른 승인이 진행되는 동안 레코드가 변경되었고 어떤 승인도 그 변경을 승인하지 않아 결과가 레코드에 기록되지 않았습니다: {{fields}}. 레코드를 확인하세요. 제출자가 다시 제출할 수 있습니다.',

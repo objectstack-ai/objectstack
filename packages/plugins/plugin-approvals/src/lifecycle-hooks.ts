@@ -707,15 +707,18 @@ export async function recordsHeldByLockingApproval(
 
 /** The key the approval's judgement leaves on a request's snapshot when it abandons the approval. */
 export const ABANDONED_SNAPSHOT_KEY = '__abandoned';
+/** The key it leaves on the latest request of an approval whose outcome is on the record and whose flow a newer approval stopped. */
+export const FLOW_STOPPED_SNAPSHOT_KEY = '__flowStopped';
 
 /** Whether `row` carries the mark: it was decided, and what follows is not judged yet. */
 function carriesMark(row: any): boolean {
   return row?.unjudged_since != null && row.unjudged_since !== '';
 }
 
-/** Whether `row`'s snapshot says its approval was abandoned. */
+/** Whether `row`'s snapshot says its approval was abandoned, or is over and only its flow was stopped: a mark of it holds nothing. */
 function snapshotAbandoned(row: any): boolean {
-  return parseJson<Record<string, unknown>>(row?.node_config_json, {})[ABANDONED_SNAPSHOT_KEY] !== undefined;
+  const snapshot = parseJson<Record<string, unknown>>(row?.node_config_json, {});
+  return snapshot[ABANDONED_SNAPSHOT_KEY] !== undefined || snapshot[FLOW_STOPPED_SNAPSHOT_KEY] !== undefined;
 }
 
 /**

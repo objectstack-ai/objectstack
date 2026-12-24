@@ -209,6 +209,7 @@ import {
   ABANDONED_APPROVAL_TOPIC,
   ABANDONED_KEY,
   OUTCOME_HELD_KEY,
+  OUTCOME_WRITTEN_KEY,
   FLOW_NOT_CONTINUED_TOPIC,
   LATER_STEP_NOT_OPENED_KEY,
   MIRRORED_REQUEST_STATUSES,
@@ -250,6 +251,7 @@ import { ApprovalNotifier } from './approval-service/approval-notifier.js';
 import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
 import { hasOpenRequest } from './approval-service/overlapping-approvals.js';
 import { NewerApprovalDecidedError, newerApprovalOnRecord } from './approval-service/newer-approval.js';
+import { judgeResumingFlow, type ResumingRun } from './approval-service/flow-after-approval.js';
 import { ApprovalStoppedError, isStopped, settleStoppedApproval, stopBeforeOpening, type StopHost } from './approval-service/stopped-approval.js';
 import {
   restoreFieldsOfOutcome,
@@ -1368,7 +1370,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const stamp = stampOf(row);
       if (!row || stamp === undefined || !row.root_run_id) {
         if (!isStopped(row) || !isMarked(row)) return 'unstamped';
-        return await settleStoppedApproval(this.stops, row, [row], opts?.ageBoundMs) ? 'abandoned' : 'in_progress';
+        return await settleStoppedApproval(this.stops, row, [row], opts?.ageBoundMs);
       }
 
       const approval: any[] = (await this.engine.find('sys_approval_request', {
@@ -1383,9 +1385,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // resubmitted round stays `returned`).
       const latest = approval[approval.length - 1] ?? row;
       // A newer approval took the record as this one was about to open a
-      // further request: its run is ended, and the record's status is not written.
+      // further request, or as its flow was about to go on after it: its run is
+      // ended, and the record's status is not written.
       if (isStopped(latest) && approval.some(isMarked)) {
-        return await settleStoppedApproval(this.stops, latest, approval.filter(isMarked), opts?.ageBoundMs) ? 'abandoned' : 'in_progress';
+        return await settleStoppedApproval(this.stops, latest, approval.filter(isMarked), opts?.ageBoundMs);
       }
       if (await hasOpenRequest(this.engine, approval)) {
         // [the seat's reading 7257555103 of ruling A3, point 1] "At each
@@ -1527,6 +1530,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // reports its refusal); the pass on which the write lands sends it.
         if (!refusal) {
           if (lastStepStopped !== undefined) await this.reportFlowNotContinued(latest, lastStepStopped, true);
+          // One that has ended meanwhile did not open its request since this write.
+          if (left.over) await this.noteOn(latest, OUTCOME_WRITTEN_KEY, () => ({ at: this.clock.now().toISOString() }));
           await this.clearMarks(marked);
         }
         return 'finished';
@@ -2625,11 +2630,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Write what `change` makes of the note that `request`'s approval was
    * abandoned ({@link ABANDONED_KEY}), on the snapshot as it is stored: the
    * write lands only while the snapshot still reads that, and is made again on
-   * what it reads then. `patch` is written with it. `change` answers `undefined` where the note stands.
+   * what it reads then. `change` answers `undefined` where the note stands.
    * Answers `false` where the snapshot kept changing.
    */
   private async noteAbandoned(
-    request: any, change: (note: Record<string, unknown> | undefined) => Record<string, unknown> | undefined, patch: Record<string, unknown> = {},
+    request: any, change: (note: Record<string, unknown> | undefined) => Record<string, unknown> | undefined,
+  ): Promise<boolean> {
+    return this.noteOn(request, ABANDONED_KEY, change);
+  }
+
+  /** {@link noteAbandoned} for the note under `key`: `change` answers `null` to take it away. `patch` is written with it. */
+  private async noteOn(
+    request: any, key: string, change: (note: Record<string, unknown> | undefined) => Record<string, unknown> | null | undefined, patch: Record<string, unknown> = {},
   ): Promise<boolean> {
     for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
       const rows = await this.engine.find('sys_approval_request', {
@@ -2637,11 +2649,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       const stored = (Array.isArray(rows) ? rows[0]?.node_config_json : undefined) ?? null;
       const snapshot = parseJson<Record<string, unknown>>(stored, {});
-      const note = change(snapshot[ABANDONED_KEY] as Record<string, unknown> | undefined);
-      if (!note) return true;
+      const { [key]: before, ...rest } = snapshot;
+      const note = change(before as Record<string, unknown> | undefined);
+      if (note === undefined) return true;
       try {
         await this.engine.update('sys_approval_request', {
-          ...patch, id: request.id, updated_at: this.clock.now().toISOString(), node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: note }),
+          ...patch, id: request.id, updated_at: this.clock.now().toISOString(), node_config_json: JSON.stringify(note === null ? rest : { ...snapshot, [key]: note }),
         }, { expect: { node_config_json: stored }, context: SYSTEM_CTX });
         return true;
       } catch (err: any) {
@@ -2651,12 +2664,25 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return false;
   }
 
-  /** What `approval-service/stopped-approval.ts` needs to end an approval that opens no further request. */
+  /**
+   * Whether the flow after the approvals `resuming` passed goes on from its
+   * pause; an answer says why it was ended instead, and its run is cancelled
+   * by then (`approval-service/flow-after-approval.ts`). The engine's question,
+   * asked through the approval node. A read that fails is thrown.
+   */
+  async judgeResumingFlow(resuming: ResumingRun): Promise<{ ended: string } | undefined> {
+    const recorded = this.runs.recordedResumes.get(resuming.runId);
+    const verdict = await judgeResumingFlow(this.stops, resuming, recorded?.putBack ?? false);
+    if (recorded && verdict) recorded.ended = verdict.ended;
+    return verdict;
+  }
+
+  /** What `approval-service/stopped-approval.ts` needs to end an approval that opens no further request, or the flow after one. */
   private get stops(): StopHost {
     return {
       engine: this.engine, systemContext: SYSTEM_CTX, logger: this.logger, clock: this.clock,
       transitions: this.transitions, runs: this.runs, automation: this.automation,
-      note: (request, change, patch) => this.noteAbandoned(request, change, patch),
+      note: (request, key, change, patch) => this.noteOn(request, key, change, patch),
       actionRow: (request, action) => this.display.actionRow(request, action as any) as Promise<any>,
       clearApprovers: (request, now) => this.syncApproverIndex(String(request.id), [], request.organization_id ?? null, now),
       clearMarks: (requests) => this.clearMarks(requests),
@@ -2668,7 +2694,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           open, { request: revised ? { ...request, status: 'returned' } : request, movedTest: !revised, actorId: null }, requestAgentChain(request),
         ));
       },
-      tell: async (request) => {
+      tell: async (request, flow) => {
         const admins = await this.holders.organizationAdministrators(request.organization_id ?? null);
         if ('failure' in admins) {
           this.logger?.warn?.('[approvals] could not read the organization\'s administrators to tell them that an approval did not go on', {
@@ -2676,7 +2702,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           });
         }
         await this.tellOfLateEnd(
-          request, [request.submitter_id, ...('ids' in admins ? admins.ids : [])], 'approvalStoppedByNewerTitle', 'approvalStoppedByNewerBody',
+          request, [request.submitter_id, ...('ids' in admins ? admins.ids : [])],
+          flow ? 'approvalFlowStoppedByNewerTitle' : 'approvalStoppedByNewerTitle', flow ? 'approvalFlowStoppedByNewerBody' : 'approvalStoppedByNewerBody',
         );
       },
     };
@@ -7881,7 +7908,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ...(signal.resumedBy === undefined && deciderCredentialOfJournal(signal.chainEndedBy)
             ? { chainEndedBy: signal.chainEndedBy } : {}),
         },
-        signal.decision, signal.decision === 'resubmit' ? { nodes: [expected.nodeId], stored: false } : undefined,
+        signal.decision, signal.decision === 'resubmit' ? { nodes: [expected.nodeId], stored: false } : undefined, true,
       );
     } catch (err) {
       await this.judgeApprovalAfterDoor(raw, 'the continuation of a restored run');

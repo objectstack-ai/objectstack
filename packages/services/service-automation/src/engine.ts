@@ -445,7 +445,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.extensions.resolveCanonicalDescriptor(...a),
             (...a) => this.extensions.releaseSuspension(...a),
             (...a) => this.extensions.settleUnresumableSuspension(...a),
-            (...a) => this.extensions.executeNode(...a),
+            () => this.extensions,
         );
         this.run = new RunModule(
             options,
