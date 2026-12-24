@@ -386,6 +386,41 @@ describe('a parent-id resume of a map whose item run was cancelled (#27971)', ()
     expect(itemUnread).toContain('STORE_UNAVAILABLE');
   });
 
+  it.each([
+    ['is at another item', true],
+    ['is gone', false],
+  ])('takes only the pause it loaded: the batch\'s own pause %s when it is read again', async (_name, stored) => {
+    const codes: unknown[] = [];
+    // The pause changes at the first, second, … read of the batch's row.
+    for (let place = 1; place <= 3; place++) {
+      const store = new InMemorySuspendedRunStore();
+      engine.setSuspendedRunStore(store);
+      const batch = (await launch()).runId!;
+      const load = store.load.bind(store);
+      const parkedAt = (await load(batch))!;
+      expect(await engine.cancelRun(parkedAt.correlation!.slice('map:'.length), 'operator')).toBe(true);
+      let reads = 0;
+      store.load = async (runId) => {
+        if (runId === batch && ++reads === place) {
+          if (stored) await store.save({ ...parkedAt, correlation: 'map:run_other' });
+          else await store.delete(batch);
+        }
+        return load(runId);
+      };
+
+      const refused = await engine.resume(batch, { variables: { results: ['own'] } });
+
+      const at = `changed at read ${place}`;
+      expect(refused.success, at).toBe(false);
+      codes.push(refused.code);
+      // Whatever is there now is left as it is.
+      expect(await load(batch), at).toEqual(stored ? { ...parkedAt, correlation: 'map:run_other' } : null);
+      expect(seen, at).toBeUndefined();
+    }
+    // Changed after the resume had loaded it: another resume has moved the run.
+    expect(codes[2]).toBe('RESUME_IN_PROGRESS');
+  });
+
   it('control: a still-suspended item is still refused, naming it', async () => {
     const paused = await launch();
     const [item1] = parked('one_item');
