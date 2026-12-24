@@ -689,16 +689,21 @@ Calls with `increment` on one record, in one server process, first wait for each
 most 10 seconds each, so they seldom get `409 CONCURRENT_UPDATE` from one another. Be ready
 to repeat the call all the same:
 
-- A write of the number without `increment`, and another server process, are not waited for.
+- A write without `increment`, and another server process, are not waited for.
 - A call made inside an open transaction, or in a hook of a write whose turn it is, does not
   wait.
+
+When the write changes a stored `expression` field, the statement also compares the other
+fields that the expression reads (not a list, JSON or file field). If one of them moved, the
+answer is the same `409`.
 
 #### Limits
 
 Numbers are exact up to 15 digits, decimals included. A number column that is a 4-byte float
 (`real` in PostgreSQL, `FLOAT` in MySQL), as tables built by older releases can have, is
 refused with `501` until it is converted to `numeric` or `DECIMAL(65,30)`: it keeps about 7
-digits, so a sale could be lost.
+digits, so a sale could be lost. The call's own `transaction` option is refused with `501` on
+a remote Turso database.
 
 One call is all or nothing. Several calls are, too, inside one `transaction()`, where the
 database has transactions. A remote Turso database has none: a document of three lines that
@@ -709,7 +714,8 @@ A system log object changed inside another datasource's transaction is written o
 transaction: the amount stays taken when the transaction is undone, and such calls do not
 wait for each other. When many transactions change one row of it at once, most of them can
 get `409 CONCURRENT_UPDATE`. In a hook, catch it and repeat the call: thrown on, it undoes
-the write the hook belongs to.
+the write the hook belongs to. The update of a business object there is refused, as every
+write to another datasource inside a transaction is.
 
 The in-memory driver does not keep the transactions of callers apart: one that is undone takes
 back what every caller wrote since it began, their increments included. The engine opens one
@@ -871,7 +877,7 @@ detection locate drivers.
 | Code | HTTP | Description |
 |:---|:---|:---|
 | `RECORD_NOT_FOUND` | 404 | No record exists with the given ID |
-| `CONCURRENT_UPDATE` | 409 | The record changed since it was read: a by-id update's `expect` (or the data door's `expectedVersion`) no longer matches, or another writer moved a number that an `increment` changes |
+| `CONCURRENT_UPDATE` | 409 | The record changed since it was read: a by-id update's `expect` (or the data door's `expectedVersion`) no longer matches, or another writer moved a number that an `increment` changes, or a field that a stored `expression` of that write reads |
 | `INCREMENT_OUT_OF_BOUNDS` | 409 | An `increment` would take the number past its `min` or `max`; nothing is written |
 | `VALIDATION_FAILED` | 400 | Data does not match the object schema |
 | `DELETE_RESTRICTED` | 409 | Cannot delete; dependent child records reference it via a `restrict` delete behavior |

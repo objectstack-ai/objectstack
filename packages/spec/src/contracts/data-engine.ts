@@ -422,9 +422,11 @@ export interface UpdatePreconditionOptions {
  *   statement compares the number with the one that was judged. If another
  *   writer moved it, nothing is written and the answer is
  *   `409 CONCURRENT_UPDATE`; repeating the call helps.
- *   - Only the numbers of `increment` are compared. Another field that a rule or
- *     a stored expression reads can move between the read and the write, as in
- *     any update without a lock. Name it in `expect` to guard it as well.
+ *   - The numbers of `increment` are compared and, when the write changes a
+ *     stored expression, the other fields that expression reads, except a list,
+ *     JSON or file field. A field that only a rule reads can move between the
+ *     read and the write, as in any update without a lock. Name it in `expect`
+ *     to guard it as well.
  *   - Calls with `increment` on one record, in one server process, first wait
  *     for each other, each at most 10 seconds, so they seldom meet that answer
  *     among themselves. They can after those 10 seconds, and when one does not
