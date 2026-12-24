@@ -120,7 +120,7 @@ function servedInOwnPackageSlot(host: Pick<ProtocolHost, 'engine'>, type: string
 
 export class ProtocolDiffDeleteLoadFacet {
     /** The body of `ObjectStackProtocolImplementation#diffMetaItem`; the method's docblock there is its contract. */
-    static async diffMetaItem(host: Pick<ProtocolHost, 'declinesStoredRow' | 'diffMetaItem' | 'engine' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'findServedOverlayRow' | 'packagelessAddress' | 'readItemActiveRows' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>, request: {
+    static async diffMetaItem(host: Pick<ProtocolHost, 'declinesStoredRow' | 'diffMetaItem' | 'engine' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'findServedOverlayRow' | 'packagelessAddress' | 'packagelessReadAddress' | 'readItemActiveRows' | 'resolveRowlessExpandedView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>, request: {
             type: string;
             name: string;
             fromVersion?: number;

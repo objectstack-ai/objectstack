@@ -29,6 +29,7 @@ import {
   type AdjustmentCellKind,
   type CellMarks,
   type LoggedCellChange,
+  type LoggedRowChange,
   type SetAdjustment,
 } from './permissionSetAdjustment.js';
 import type { AdjustmentChange, AdjustmentHolders } from './permissionSetAdjustmentWrites.js';
@@ -521,7 +522,7 @@ interface LogEvent {
 
 interface AdjustmentLogEntry {
   event: LogEvent;
-  changes: LoggedCellChange[] | null;
+  changes: LoggedRowChange[] | null;
   restoredAll: boolean;
 }
 
@@ -543,6 +544,8 @@ export function logTime(ts: string | undefined): string {
  * not listed ({@link isPromotedDraft}).
  */
 const LOGGED_OPS = new Set(['create', 'update', 'publish', 'revert', 'rollback', 'delete']);
+/** The logged events that are the door's own save; a restored version is not worked out against the app's set. */
+const SAVE_OPS = new Set(['create', 'update', 'publish']);
 
 /**
  * A draft's save that the next event of the log published: a `create` /
@@ -572,19 +575,18 @@ function personsNote(message: string | undefined, setName: string): string | nul
  * The set's change log: each saved version of its `permission_extension`
  * row, newest first, with who saved it, when, the note, and
  * cell by cell what changed (the server's comparison of the version with the
- * one before); a deletion is a 「全部恢复」. A change that gives more is in
+ * one before, read by {@link loggedCellChanges} from the stored rows alone, so
+ * an app upgrade never rewrites an entry); a deletion is a 「全部恢复」. A change that gives more is in
  * bold with 「放宽」.
  */
 export function AdjustmentLogTab({
   setName,
   pair,
-  app,
   refreshKey,
 }: {
   setName: string;
   /** The paired `.custom` package the row lives in. */
   pair: string | null;
-  app: SetDefinition;
   refreshKey?: unknown;
 }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
@@ -629,7 +631,7 @@ export function AdjustmentLogTab({
           // The server compares the version with the latest earlier one that differs (the draft before it does not).
           const diff = await client.diff<unknown>(PERMISSION_EXTENSION_TYPE, setName, undefined, event.version);
           const { before, after } = rowsOfDiff(diff);
-          out.push({ event, changes: loggedCellChanges(before, after, app), restoredAll: false });
+          out.push({ event, changes: loggedCellChanges(before, after, { savedByDoor: SAVE_OPS.has(event.op) }), restoredAll: false });
         }
         if (!cancelled) setEntries(out);
       } catch (err) {
@@ -643,7 +645,7 @@ export function AdjustmentLogTab({
     return () => {
       cancelled = true;
     };
-  }, [client, setName, pair, app, refreshKey]);
+  }, [client, setName, pair, refreshKey]);
 
   const who = (actor: string | null | undefined): string => {
     if (!actor) return c('adj.history.someone');
@@ -681,7 +683,7 @@ export function AdjustmentLogTab({
                   <React.Fragment key={cellKey(change.kind, change.target, change.cell)}>
                     {i > 0 && c('adj.listSep')}
                     <span className={cn(change.widened && 'font-semibold')} data-widened={change.widened ? 'true' : undefined}>
-                      {c('adj.history.change', {
+                      {c(change.toApp ? 'adj.history.toApp' : change.fromUnknown ? 'adj.history.set' : 'adj.history.change', {
                         what: words.what(change.kind, change.target, change.cell),
                         from: words.value(change.kind, change.cell, change.from),
                         to: words.value(change.kind, change.cell, change.to),

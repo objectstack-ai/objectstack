@@ -50,7 +50,8 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { FieldMaskingRule } from '@objectstack/spec/data';
 import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
-import type { PermissionSet } from '@objectstack/spec/security';
+import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
+import { describeDepthUnits, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type {
   AuthzPosture,
   ExplainDecision,
@@ -582,6 +583,13 @@ export interface ExplainEngineDeps {
    * before.
    */
   hierarchyResolverMounted?: () => boolean;
+  /**
+   * [ADR-0090 Addendum] How enforcement applies a hierarchy depth: the sharing
+   * service's own answer, the one its owner match reads. The depth layer names
+   * the units of a depth only as far as it applies them. Absent → not known,
+   * and the layer says nothing about units.
+   */
+  hierarchyDepthSupport?: () => HierarchyDepthSupport | undefined;
   /**
    * The concrete `sys_record_share` rows attached to the record (for `rules[]`
    * attribution).
@@ -1131,6 +1139,9 @@ export async function resolveDelegatorContext(
   // back on a walled posture ({@link delegatedOrganizationRefusal}).
   if (context?.tenantId != null) dctx.tenantId = context.tenantId;
   if (context?.org_user_ids != null) dctx.org_user_ids = context.org_user_ids;
+  // [ADR-0053 D-D1 item 14] ...with that organization's zone, so the two legs
+  // of one delegated read put a bare day of one rule at the same instant.
+  if (context?.timezone != null) dctx.timezone = context.timezone;
   // [ADR-0105 D2] The delegator's own org access set is NOT inherited — it is
   // the delegator's membership that bounds a delegated read, and
   // `buildContextForUser` resolves it for them. Inheriting the live principal's
@@ -1237,9 +1248,9 @@ export function narrowerScope(a: string, b: string): string {
  * `query_records` result must then SAY so rather than serve a bare count.
  */
 export function intersectDelegatedScope(
-  ceilingScope: string | undefined,
-  delegatorScope: string,
-): { agentLegScope: string; narrowedByCeiling: boolean } {
+  ceilingScope: ObjectAccessScope | undefined,
+  delegatorScope: ObjectAccessScope,
+): { agentLegScope: ObjectAccessScope; narrowedByCeiling: boolean } {
   if (ceilingScope === undefined) {
     return { agentLegScope: 'org', narrowedByCeiling: false };
   }
@@ -1408,7 +1419,7 @@ function owdModelOf(schema: any): 'private' | 'public_read' | 'public_read_write
 }
 
 /** D1-equivalent OWD reading (mirrors plugin-sharing's effectiveSharingModel). */
-function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
+export function describeOwd(schema: any): { model: string; declared: boolean; effect: 'private' | 'read' | 'public' } {
   const m = schema?.sharingModel ?? schema?.security?.sharingModel;
   if (m === 'private') return { model: 'private', declared: true, effect: 'private' };
   if (m === 'public_read') return { model: 'public_read', declared: true, effect: 'read' };
@@ -3764,7 +3775,9 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
 
   // ── 6. depth ───────────────────────────────────────────────────────────
   const opClass = dataOp === 'find' ? 'read' : 'write';
-  const agentScope = deps.evaluator.getEffectiveScope(opClass as 'read' | 'write', object, sets, { isPrivate: secMeta.isPrivate });
+  const agentDepth = await resolveRecordDepth(
+    { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, context, sets, { isPrivate: secMeta.isPrivate },
+  );
   // [ADR-0090 D10 — ruling 2026-09-08] The delegated row set is the AND of the
   // two identity legs, so the depth a reader of this report cares about is the
   // narrower of them — and a ceiling that DECLARES no depth contributes no
@@ -3773,20 +3786,24 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // step 2.6), computed by the SAME function from the SAME two evaluator calls,
   // so a report saying "narrowed to 'own'" can never sit beside a query that
   // was not narrowed.
-  const delegatorScope = delegatorSets
-    ? deps.evaluator.getEffectiveScope(opClass as 'read' | 'write', object, delegatorSets, { isPrivate: secMeta.isPrivate })
+  const delegatorDepth = delegatorSets
+    ? await resolveRecordDepth(
+        { permissionEvaluator: deps.evaluator, ql: deps.ql }, opClass, object, delegatorContextForRls, delegatorSets, { isPrivate: secMeta.isPrivate },
+      )
     : null;
+  const delegatorScope = delegatorDepth?.scope ?? null;
   const delegated = delegatorSets
     ? intersectDelegatedScope(
-        deps.evaluator.getDeclaredScope(opClass as 'read' | 'write', object, sets, { isPrivate: secMeta.isPrivate }),
+        deps.evaluator.getDeclaredScope(opClass, object, sets, { isPrivate: secMeta.isPrivate }),
         delegatorScope!,
       )
     : null;
-  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentScope;
+  const scope = delegated ? narrowerScope(delegated.agentLegScope, delegatorScope!) : agentDepth.scope;
   const depthApplies = owd.effect !== 'public';
   // The scope as the `depth` layer's structured `scope` (ruling 「允许加只读字段」):
   // the same value `detail` names, published only as one of the canonical depths.
   const reportedScope = SCOPE_ORDER.find((s) => s === scope);
+  const depthSupport = deps.hierarchyDepthSupport?.();
   layers.push({
     layer: 'depth',
     verdict: !depthApplies ? 'not_applicable' : scope === 'own' ? 'neutral' : 'widens',
@@ -3798,7 +3815,11 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
             ? `narrowed from the delegator's '${delegatorScope}' to the agent ceiling's '${delegated.agentLegScope}' by the D10 intersection; `
             : `the agent ceiling declares no depth, so the delegator's '${delegatorScope}' stands under the D10 intersection; `
           : '') +
-        `assignment BU anchors narrow which unit 'unit*' means, ADR-0090 Addendum).`,
+        // With no resolver no unit is read at all, so nothing narrows one.
+        `${depthSupport === 'none' ? '' : "assignment BU anchors narrow which unit 'unit*' means, "}ADR-0090 Addendum).` +
+        // The units of the person whose posts the depth comes from: the
+        // delegator's on an on-behalf-of ask, whose own leg is a ceiling.
+        await describeDepthUnits(deps.ql, delegatorDepth ?? agentDepth, depthSupport),
     contributors: [],
     ...(depthApplies && reportedScope ? { scope: reportedScope } : {}),
   });

@@ -6,7 +6,7 @@
  *
  *  1. one row per object, its chips the positions the server lists for it
  *     (each with its people count), 另有 N 人 from the server's exception
- *     count, and the declared record default in the mockup's words;
+ *     count, and the declared record default in the served access words;
  *  2. an object no position reads says 仅管理员, and the pill filters to it;
  *  3. what every member reads of the platform folds under 另有 N 个系统对象;
  *  4. a chip and 按岗位查看 open the position's 能做什么 tab with a crumb back;
@@ -20,10 +20,11 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { accessOverviewCopy } from './accessOverviewCopy.js';
+import { installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 import { ShellSidebarExpandSlotContext } from '../../../layout/shellPageActionsSlot.js';
 import { explainPickerGroups, isShownSystemRow as isShownSystemRowOf, type AccessOverviewAnswer, type AccessOverviewRow } from './accessOverviewModel.js';
 
@@ -37,7 +38,7 @@ const held = vi.hoisted(() => {
     status: 200,
     json: async () => ({ success: true, data: { objects: [] } }),
   }));
-  return { describe, adapter, door, locale: 'zh-CN', canWrite: true, permissions: ['studio.access', 'setup.access'] as string[], extraPositions: [] as Array<Record<string, unknown>> };
+  return { describe, adapter, door, success: vi.fn(), objects: [] as Array<Record<string, unknown>>, locale: 'zh-CN', canWrite: true, permissions: ['studio.access', 'setup.access'] as string[], extraPositions: [] as Array<Record<string, unknown>> };
 });
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -72,7 +73,7 @@ const OBJECT_ITEMS = vi.hoisted(() => [
 vi.mock('../upgradeNotices/useUpgradeFindings.js', () => ({
   useUpgradeFindings: () => ({ read: { state: 'off' }, refresh: async () => undefined }),
 }));
-vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: OBJECT_ITEMS }) }));
+vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: held.objects.length > 0 ? held.objects : OBJECT_ITEMS }) }));
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useAdapter: () => held.adapter,
@@ -81,6 +82,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   usePermissions: () => ({ systemPermissions: held.permissions }),
 }));
+vi.mock('sonner', () => ({ toast: { success: held.success, error: vi.fn() } }));
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => held.canWrite }));
 vi.mock('./ExplainAccessDialog.js', () => ({
   ExplainAccessDialog: ({ open, objects }: { open: boolean; objects: Array<{ name: string; label: string; app: string }> }) =>
@@ -151,10 +153,19 @@ function renderPage() {
   );
 }
 
+// The default-visibility words are the served catalog's (objectstack#44018), installed
+// before each test: an instance installed once is not what later tests render with.
+let tables: ServedVocabulary;
+beforeAll(async () => {
+  tables = await loadServedVocabulary();
+});
+
 beforeEach(() => {
+  installServedBundle(tables, 'zh-CN');
   held.door.mockReset();
   held.door.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: { objects: [] } }) }));
   held.extraPositions = [];
+  held.objects = [];
   held.describe.mockReset();
   held.canWrite = true;
   held.locale = 'zh-CN';
@@ -166,7 +177,7 @@ const row = (object: string) =>
   screen.getAllByTestId('access-overview-row').find((r) => r.getAttribute('data-object') === object)!;
 
 describe('[#41282] 访问总览 draws the server answer', () => {
-  it('rows: chips with counts, 另有 N 人, the declared default in the mockup words', async () => {
+  it('rows: chips with counts, 另有 N 人, the declared default in the served words', async () => {
     held.describe.mockResolvedValue(answer());
     renderPage();
     await screen.findByTestId('access-overview-table');
@@ -177,8 +188,8 @@ describe('[#41282] 访问总览 draws the server answer', () => {
     const chips = within(account).getAllByTestId('access-overview-chip');
     expect(chips.map((c) => c.textContent)).toEqual(['销售经理3', '销售代表12']);
     expect(within(account).getByTestId('access-overview-exceptions')).toHaveTextContent('另有 1 人（个人例外）');
-    expect(within(account).getByTestId('access-overview-default')).toHaveTextContent('只有负责人能看');
-    expect(within(row('crm_contact')).getByTestId('access-overview-default')).toHaveTextContent('所有人能看');
+    expect(within(account).getByTestId('access-overview-default')).toHaveTextContent('仅负责人');
+    expect(within(row('crm_contact')).getByTestId('access-overview-default')).toHaveTextContent('所有人可查看');
     expect(within(row('crm_quote')).getByTestId('access-overview-default')).toHaveTextContent('跟随所属的主记录');
     // No exceptions: nothing said.
     expect(within(row('crm_contact')).queryByTestId('access-overview-exceptions')).toBeNull();
@@ -506,22 +517,22 @@ describe('[#41795] who sees records by default, set through the default visibili
     return dialog;
   }
 
-  it('S3: 商机 → 只有负责人能看 is a tightening: no confirm, the detail tightens with it; marked 已调整 with the app default, no reload', async () => {
+  it('S3: 商机 → 仅负责人 is a tightening: no confirm, the detail tightens with it; marked 已调整 with the app default, no reload', async () => {
     fakeDoor(SEED);
     await openPage();
     const dialog = await change('crm_opportunity', 'private');
     const said = within(dialog).getByTestId('owd-consequence');
     expect(said.getAttribute('data-widening')).toBe('false');
-    expect(said).toHaveTextContent('改成「只有负责人能看」后，成员只能看到自己负责的商机，以及共享给自己的。');
+    expect(said).toHaveTextContent('改成「仅负责人」后，成员只能看到自己负责的商机，以及共享给自己的。');
     expect(said).toHaveTextContent('商机明细跟随商机，一起收紧。');
     expect(said).not.toHaveTextContent(ZH['owd.change.external']);
     expect(within(dialog).queryByTestId('owd-confirm')).toBeNull();
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
     expect(puts()).toEqual([{ url: `${DOOR}/crm_opportunity`, body: { sharingModel: 'private' } }]);
-    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('只有负责人能看');
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('仅负责人');
     expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-adjusted')).toHaveTextContent('已调整');
-    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-app-default')).toHaveTextContent('应用默认：所有人都能看和改');
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-app-default')).toHaveTextContent('应用默认：所有人可编辑');
     // The describe read was asked once: the mark came from the door's answer, not a reload.
     expect(held.describe).toHaveBeenCalledTimes(1);
   });
@@ -536,7 +547,7 @@ describe('[#41795] who sees records by default, set through the default visibili
     await waitFor(() => expect(within(cell('crm_opportunity')).queryByTestId('access-overview-owd-adjusted')).toBeNull());
     expect(screen.queryByTestId('owd-dialog')).toBeNull();
     expect(puts()).toEqual([{ url: `${DOOR}/crm_opportunity`, body: { sharingModel: null } }]);
-    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('所有人都能看和改');
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('所有人可编辑');
     expect(within(cell('crm_opportunity')).queryByTestId('access-overview-owd-restore')).toBeNull();
   });
 
@@ -563,12 +574,12 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(within(dialog).getByTestId('owd-confirm')).toHaveTextContent(/^我确认放宽：更多成员会看到这些记录$/);
   });
 
-  it('S4: 客户 → 所有人能看 is a tightening and saves without a confirm', async () => {
+  it('S4: 客户 → 所有人可查看 is a tightening and saves without a confirm', async () => {
     fakeDoor(SEED);
     await openPage();
     const dialog = await change('crm_account', 'public_read');
     expect(within(dialog).getByTestId('owd-consequence')).toHaveTextContent(
-      '改成「所有人能看」后，成员仍能看到全部客户，但只能修改自己负责的，以及共享给自己可以修改的。',
+      '改成「所有人可查看」后，成员仍能看到全部客户，但只能修改自己负责的，以及共享给自己可以修改的。',
     );
     expect(within(dialog).queryByTestId('owd-confirm')).toBeNull();
     fireEvent.click(within(dialog).getByTestId('owd-save'));
@@ -576,7 +587,7 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(puts()).toEqual([{ url: `${DOOR}/crm_account`, body: { sharingModel: 'public_read' } }]);
   });
 
-  it('S5: 联系人 → 所有人能看 is a widening: the dialog says so, says external members and guests are unaffected, and saves only once confirmed', async () => {
+  it('S5: 联系人 → 所有人可查看 is a widening: the dialog says so, says external members and guests are unaffected, and saves only once confirmed', async () => {
     fakeDoor(SEED);
     await openPage();
     const dialog = await change('showcase_contact', 'public_read');
@@ -716,8 +727,8 @@ describe('[#41795] who sees records by default, set through the default visibili
     renderPage();
     await screen.findByTestId('access-overview-table');
     expect(screen.getByTestId('access-overview-read-only')).toBeInTheDocument();
-    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('所有人都能看和改');
-    expect(within(cell('showcase_contact')).getByTestId('access-overview-owd-value')).toHaveTextContent('只有负责人能看');
+    expect(within(cell('crm_opportunity')).getByTestId('access-overview-owd-value')).toHaveTextContent('所有人可编辑');
+    expect(within(cell('showcase_contact')).getByTestId('access-overview-owd-value')).toHaveTextContent('仅负责人');
     expect(screen.queryAllByTestId('access-overview-owd-edit')).toHaveLength(0);
     expect(screen.queryAllByTestId('access-overview-owd-restore')).toHaveLength(0);
     expect(held.door).not.toHaveBeenCalled();
@@ -796,6 +807,56 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(await within(again).findByText('没能算出会影响到谁。仍可以保存，上面的说明照旧有效。')).toBeInTheDocument();
     fireEvent.click(within(again).getByTestId('owd-save'));
     await waitFor(() => expect(puts()).toEqual([{ url: `${DOOR}/crm_opportunity`, body: { sharingModel: 'private' } }]));
+  });
+});
+
+describe('[#44018] two objects under one label', () => {
+  const entry = { effective: 'private', appDefault: 'private', adjusted: false, adjustable: true };
+  const opened = { effective: 'public_read', appDefault: 'private', adjusted: true, adjustable: true };
+  const serve = (entries: Array<Record<string, unknown>>) => held.door.mockImplementation(async (_url: string, init?: RequestInit) => ({
+    ok: true, status: 200,
+    json: async () => ({
+      success: true,
+      data: (init?.method ?? 'GET') === 'GET' ? { objects: entries } : { object: 'crm_contact', ...((JSON.parse(String(init?.body)) as { sharingModel: unknown }).sharingModel === null ? entry : opened) },
+    }),
+  }));
+  async function open() {
+    held.objects = [
+      { name: 'crm_contact', label: '联系人', _packageId: 'com.hotcrm' },
+      { name: 'showcase_contact', label: '联系人', _packageId: 'com.showcase' },
+      { name: 'crm_note', label: '备注', _packageId: 'com.hotcrm' },
+      { name: 'crm_memo', label: '备注', _packageId: 'com.hotcrm' },
+      { name: 'crm_account', label: '客户', _packageId: 'com.hotcrm' },
+    ];
+    held.describe.mockResolvedValue(answer({
+      objects: held.objects.map((o) => ({ object: String(o.name), positions: ['sales_rep'], exceptionHolderCount: 0 })),
+    }));
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+  }
+
+  it('the picker adds the app\'s name, or the API name inside one app; a label of its own stays as it is', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('access-overview-explain'));
+    expect(screen.getAllByTestId('explain-object').map((li) => li.textContent!.split('/')[1]).sort()).toEqual(
+      ['备注（crm_memo）', '备注（crm_note）', '客户', '联系人（HotCRM）', '联系人（com.showcase）'].sort(),
+    );
+    // The table draws the app under the label, so the label stands alone there.
+    expect(row('crm_contact').querySelector('td')!.textContent).toBe('联系人HotCRM');
+  });
+
+  it('the default visibility dialog, its saved message and the restored one name the app', async () => {
+    serve([{ object: 'crm_contact', ...entry }]);
+    await open();
+    fireEvent.click(await within(row('crm_contact')).findByTestId('access-overview-owd-edit'));
+    const dialog = await screen.findByTestId('owd-dialog');
+    expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent('联系人（HotCRM） · 默认谁能看到记录');
+    fireEvent.click(within(dialog).getAllByRole('radio')[1]!);
+    fireEvent.click(within(within(dialog).getByTestId('owd-confirm')).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    await waitFor(() => expect(held.success).toHaveBeenCalledWith('已保存，「联系人（HotCRM）」的默认可见范围是「所有人可查看」'));
+    fireEvent.click(await within(row('crm_contact')).findByTestId('access-overview-owd-restore'));
+    await waitFor(() => expect(held.success).toHaveBeenLastCalledWith('「联系人（HotCRM）」已恢复为应用默认：仅负责人'));
   });
 });
 

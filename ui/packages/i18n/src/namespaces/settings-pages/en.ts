@@ -151,7 +151,7 @@ const en = {
     refusalServer: "the server refused the change. Try again, or ask an administrator.",
     refusalAddressTaken: "the form “{{holder}}” already uses the same address. Give one of the two forms another address in App Studio.",
     refusalAddressTakenUnknown: "another form already uses the same address. Give one of the two forms another address in App Studio.",
-    switchedOnEarlierVersion: "{{name}} is on. It stays on the app's earlier version {{version}}, which this environment customized; to take the app's current form, restore the original in App Studio.",
+    switchedOnEarlierVersion: "{{name}} is on. It stays on the app's earlier version {{version}}, which this system customized; to take the app's current form, restore the original in App Studio.",
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
     shippedOff: "Off (switched off by its app)",
     statusUnknown: "Unknown (couldn't read its app's version of this form)",

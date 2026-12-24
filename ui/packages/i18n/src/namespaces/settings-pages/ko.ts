@@ -151,7 +151,7 @@ const ko = {
     refusalServer: "서버가 변경을 거부했습니다. 다시 시도하거나 관리자에게 문의하세요.",
     refusalAddressTaken: "양식 “{{holder}}”이(가) 이미 같은 주소를 사용하고 있습니다. App Studio에서 두 양식 중 하나의 주소를 바꾸세요.",
     refusalAddressTakenUnknown: "다른 양식이 이미 같은 주소를 사용하고 있습니다. App Studio에서 두 양식 중 하나의 주소를 바꾸세요.",
-    switchedOnEarlierVersion: "{{name}}을(를) 켰습니다. 이 환경에서 사용자 지정한 앱의 이전 버전 {{version}}이(가) 계속 사용됩니다. 앱의 현재 양식을 사용하려면 App Studio에서 원본으로 복원하세요.",
+    switchedOnEarlierVersion: "{{name}}을(를) 켰습니다. 이 시스템에서 사용자 지정한 앱의 이전 버전 {{version}}이(가) 계속 사용됩니다. 앱의 현재 양식을 사용하려면 App Studio에서 원본으로 복원하세요.",
     noSwitchPermission: "양식을 켜거나 끄려면 앱 구성을 변경할 권한이 필요하지만 권한이 없습니다.",
     shippedOff: "꺼짐(앱에서 꺼짐)",
     statusUnknown: "알 수 없음(앱의 이 양식을 읽지 못했습니다)",

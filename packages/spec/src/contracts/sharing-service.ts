@@ -126,6 +126,7 @@
 // rather than restating it, so the contract and the wall it defers to cannot
 // drift apart (#6139). Erased at compile time, so this module stays the pure
 // type-declaration surface it has always been — no runtime coupling added.
+import type { ObjectAccessScope } from '../security/permission.zod.js';
 import type { TenancyPosture } from '../security/tenancy-posture';
 // Type-only: the full `resolveAuthzContext` envelope. Every enforcement method
 // on {@link ISharingService} and {@link ISharingRuleService} declares its
@@ -824,6 +825,56 @@ export interface IBusinessUnitGraphService {
 export type HierarchyScope = 'unit' | 'unit_and_below' | 'own_and_reports';
 
 /**
+ * [ADR-0057 D1, ADR-0090 Addendum] One leg of a record depth: one depth, and
+ * for a unit depth the business units it applies in.
+ *
+ * A person's posts are the (position, unit) pairs they hold: each
+ * `sys_user_position` assignment with the unit it is anchored to
+ * (`business_unit_id`), or without one. The direct permission set grants, the
+ * `everyone` baseline and each membership role are posts without a unit. A
+ * depth is read post by post, the widest a post's own permission sets declare,
+ * so a person with posts in two units has a leg for each depth those posts
+ * bring.
+ *
+ *  - `unit`: the people of those units, their own members. `unit_and_below`:
+ *    the people of those units and of every unit below them. `units` is the
+ *    business unit ids the depth applies in, or `null` for the person's own
+ *    units, the ones they are a member of (`sys_business_unit_member`): the leg
+ *    of a post without a unit.
+ *  - `own_and_reports`: everyone below the person on the manager chain
+ *    (`sys_user.manager_id`), at any distance. It names no unit, and the unit
+ *    depth of another post does not cover it: inside one post the wider depth
+ *    is the post's depth, between two posts both legs stand.
+ */
+export type HierarchyDepthLeg =
+  | { scope: 'unit' | 'unit_and_below'; units: string[] | null }
+  | { scope: 'own_and_reports' };
+
+/**
+ * [ADR-0057 D1] A person's record depth for one object and one operation class
+ * (read or write): the widest scope their posts bring, and, when that scope is
+ * `unit` or `unit_and_below`, the legs that make it up.
+ *
+ * A post's write depth counts when the post's permission sets, together with
+ * the ones granted to the person directly and the `everyone` baseline, grant a
+ * write on the object. Another position's post and a membership role do not add
+ * their write grant. A person whose posts bring none reaches their own
+ * records: `{ scope: 'own' }`.
+ *
+ * `legs` is canonical, so two equal depths are deeply equal: `own_and_reports`
+ * first, then `unit`, then `unit_and_below`; within a unit depth the named
+ * units before `null`; each leg's `units` sorted and unique; a unit in one leg
+ * only (`unit_and_below` wins). Absent for every other scope: `own` and `org`
+ * have no parts, and a person whose widest scope is `own_and_reports` has that
+ * one alone. Absent too on the delegated principal's own leg (ADR-0090 D10),
+ * whose depth is a ceiling and is held at no post.
+ */
+export interface RecordDepth {
+  scope: ObjectAccessScope;
+  legs?: HierarchyDepthLeg[];
+}
+
+/**
  * Caller identity a {@link IHierarchyScopeResolver} resolves a
  * {@link HierarchyScope} against.
  *
@@ -889,6 +940,63 @@ export interface HierarchyScopeContext {
    * Retained for compatibility only; removal goes through the retirement flow.
    */
   tenantId?: string | null;
+  /**
+   * [ADR-0057 D1, ADR-0090 Addendum] The parts of the depth, one entry per
+   * depth the caller's posts bring: each post's depth applies in the unit the
+   * post is anchored to. Supplied with a `scope` of `unit` or `unit_and_below`
+   * only, in the canonical form {@link RecordDepth} states. The `scope`
+   * argument is the widest of the legs, so one call answers the whole depth.
+   *
+   * **Absent**: resolve `scope` alone. For `unit` and `unit_and_below` that is
+   * over the caller's anchored units taken together, or their membership units
+   * when they have no anchor, as {@link IHierarchyScopeResolver} describes. For
+   * `own_and_reports` it is the caller plus everyone below them on the manager
+   * chain.
+   *
+   * **Present** (a resolver that sets
+   * {@link IHierarchyScopeResolver.appliesDepthLegs}): the owner set is the
+   * caller plus the union of what each leg answers, and `scope` decides nothing
+   * further.
+   *
+   * **An assignment that has ended brings no leg.** Which posts the caller
+   * holds is the PLATFORM's to say, position and unit together: the legs come
+   * from the posts read when the caller was resolved, and, for a flow run that
+   * goes on after a wait, from the posts read again then, never from the ones
+   * the run was stored with. A run stored with the names of its permission sets
+   * and no addresses does not say which of them the caller's grants brought, so
+   * a set those grants do not explain counts as one a caller named, a post
+   * without a unit, also after its assignment ended. A resolver is not asked to
+   * judge which assignments have ended, and could not: another post may be
+   * anchored to the same unit. What the RESOLVER owes
+   * is the anchor at the moment of its own call, as the first item below states.
+   *
+   *  - A `unit` / `unit_and_below` leg with `units` answers the members
+   *    (`sys_business_unit_member`) of those units (`unit`), or of those units
+   *    and every unit below them (`unit_and_below`), but only for the units
+   *    that are a LIVE anchor of the caller at that moment: the
+   *    `business_unit_id` of a `sys_user_position` row of theirs, inside its
+   *    validity window, in the organization being resolved. Drop any other id;
+   *    a leg left with none answers nobody. The list is what the platform read
+   *    when it resolved the caller; the anchors are the authority.
+   *  - A `unit` / `unit_and_below` leg whose `units` is `null` answers the same
+   *    over the caller's own membership units, whether or not they hold an
+   *    anchor.
+   *  - An `own_and_reports` leg has no `units` key. It answers exactly what a
+   *    call with the scope `own_and_reports` and no legs answers: the caller
+   *    plus everyone below them on the manager chain, the users whose
+   *    `sys_user.manager_id` is the caller, the users whose `manager_id` is one
+   *    of those, and so on. Neither the caller's units nor the units of the
+   *    people below them enter it, and no other leg narrows it.
+   *  - The organization obligations of
+   *    {@link IHierarchyScopeResolver.resolveOwnerIds} are unchanged and hold
+   *    for every leg: only units of the authoritative organization are
+   *    expanded, the `own_and_reports` leg is held to that organization as the
+   *    scope `own_and_reports` is, and a missing organization fails closed
+   *    under a walled posture.
+   *  - A resolver that caches owner sets MUST make the legs part of the key,
+   *    the `own_and_reports` leg included.
+   */
+  depthLegs?: readonly HierarchyDepthLeg[];
 }
 
 /**
@@ -906,9 +1014,19 @@ export interface HierarchyScopeContext {
  * only, not in an unrelated project unit they also happen to belong to. Only
  * when the caller has NO anchored assignment does the resolver fall back to
  * membership-derived units. (Capability bits are never BU-scoped; the anchor
- * narrows DEPTH, it never grants.)
+ * narrows DEPTH, it never grants.) That is the reading of a call that carries no
+ * {@link HierarchyScopeContext.depthLegs}; a call that carries them states each
+ * depth and the units it applies in, and a resolver that applies them says so
+ * with {@link IHierarchyScopeResolver.appliesDepthLegs}.
  */
 export interface IHierarchyScopeResolver {
+  /**
+   * `true` when this resolver applies {@link HierarchyScopeContext.depthLegs}
+   * as that field describes. Optional: a resolver that omits it is still asked,
+   * with the same one call per resolution, and the platform says once per boot
+   * that the capability is not provided.
+   */
+  readonly appliesDepthLegs?: boolean;
   /**
    * Owner ids whose records the caller may see under `scope` (must include the
    * caller). Empty/throw → caller falls back to owner-only.

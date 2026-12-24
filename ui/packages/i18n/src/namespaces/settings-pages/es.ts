@@ -151,7 +151,7 @@ const es = {
     refusalServer: "el servidor rechazó el cambio. Inténtelo de nuevo o consulte a un administrador.",
     refusalAddressTaken: "el formulario «{{holder}}» ya usa la misma dirección. Asigne otra dirección a uno de los dos formularios en App Studio.",
     refusalAddressTakenUnknown: "otro formulario ya usa la misma dirección. Asigne otra dirección a uno de los dos formularios en App Studio.",
-    switchedOnEarlierVersion: "{{name}} está activado. Sigue en la versión anterior {{version}} de la aplicación, que este entorno personalizó; para usar el formulario actual de la aplicación, restaure el original en App Studio.",
+    switchedOnEarlierVersion: "{{name}} está activado. Sigue en la versión anterior {{version}} de la aplicación, que este sistema personalizó; para usar el formulario actual de la aplicación, restaure el original en App Studio.",
     noSwitchPermission: "Para activar o desactivar formularios se necesita permiso para cambiar la configuración de la aplicación, y usted no lo tiene.",
     shippedOff: "Desactivado (por su aplicación)",
     statusUnknown: "Desconocido (no se pudo leer la versión de la aplicación de este formulario)",
