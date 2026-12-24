@@ -212,9 +212,18 @@ export function shippedItemsFirst<T>(engine: unknown, type: string, items: T[]):
     const stampOf = (item: T) => (item ?? {}) as { name?: unknown; _packageId?: unknown };
     const last = new Map<unknown, number>();
     items.forEach((item, index) => last.set(stampOf(item).name, index));
+    // [#44110 N1] The shippers of a name are read once and shared with every
+    // row of that name, rather than read again for each repeated name.
+    const shippersByName = new Map<string, ReadonlySet<string>>();
     const own = (item: T): boolean => {
         const { name, _packageId } = stampOf(item);
-        return isNameHolderRow(engine, type, name, { package_id: _packageId, metadata: item });
+        if (typeof name !== 'string' || name === '') return false;
+        let shippers = shippersByName.get(name);
+        if (shippers === undefined) {
+            shippers = ownItemShippersOf(engine, type, name);
+            shippersByName.set(name, shippers);
+        }
+        return isNameHolderRow(engine, type, name, { package_id: _packageId, metadata: item }, shippers);
     };
     const held = new Map<unknown, T[]>();
     const placed: T[] = [];

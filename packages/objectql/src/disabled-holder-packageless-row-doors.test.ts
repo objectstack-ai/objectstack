@@ -275,6 +275,60 @@ describe('[#33401, review#2 S5] an enabled package holding the name through an u
     });
 });
 
+describe('[#44110 R1] a bare save beside a disabled holder writes where the read serves', () => {
+    /** The active rows of the name as `member@binding=subject`, the store's order. */
+    const activeRows = (stores: Stores) => Array.from(stores.get('sys_metadata')?.values() ?? [])
+        .filter((r) => r.name === NAME && r.state === 'active')
+        .map((r) => `${String(r.bundle_member ?? 'base')}@${String(r.package_id ?? 'env')}=${JSON.parse(String(r.metadata)).subject}`)
+        .sort();
+
+    it("beside a disabled package's OWN item, the save edits the package-unbound row the read serves, never the disabled own row", async () => {
+        // THE GUARD'S CELL. `PKG` ships the name (enabled) and the environment
+        // stores a package-less `fr-FR` row the read serves as its customization.
+        // `OTHER`, disabled, holds its own `fr-FR` item (a name holder row) beside
+        // it. The save naming no package edits the package-unbound row; `OTHER`'s
+        // own row and no `PKG` row is written.
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores, true);
+        await seedPackagelessRow(protocol, template('fr-FR', 'ENV fr'));
+        stores.get('sys_metadata')!.set('row_other_fr', {
+            id: 'row_other_fr', type: 'email_template', name: NAME, state: 'active', package_id: OTHER, bundle_member: 'fr-FR',
+            metadata: JSON.stringify(template('fr-FR', 'OTHER fr')), organization_id: null, environment_id: null,
+        });
+        await protocol.loadMetaFromDb();
+        engine.registry.disablePackage(OTHER);
+        expect(await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', 'EDITED fr') } as any))
+            .toMatchObject({ success: true });
+        expect(activeRows(stores)).toEqual([`fr-FR@${OTHER}=OTHER fr`, 'fr-FR@env=EDITED fr']);
+        expect(await subjectAt(protocol, 'fr-FR')).toBe('EDITED fr');
+    });
+
+    it("beside a disabled SHIPPER's stored row, the save binds to the served shipper, as on main, never onto the package-unbound row", async () => {
+        // THE TWO-SHIPPER CELL. `PKG` and `OTHER` both ship the name; `OTHER`,
+        // disabled, keeps a stored `fr-FR` row — its shipped item, no name holder.
+        // A package-less `fr-FR` row sits at the served address. `OTHER`'s row is
+        // no own item, so the save binds to the served shipper `PKG`, as on
+        // `main` — the guard must not move the write onto the package-unbound row.
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores);
+        engine.registerApp({
+            id: OTHER, name: 'acme_other', version: '1.0.0', namespace: 'acmeother',
+            emailTemplates: [template('en-US', 'OTHER ships en')],
+        });
+        await seedPackagelessRow(protocol, template('fr-FR', 'ENV fr'));
+        stores.get('sys_metadata')!.set('row_other_fr', {
+            id: 'row_other_fr', type: 'email_template', name: NAME, state: 'active', package_id: OTHER, bundle_member: 'fr-FR',
+            metadata: JSON.stringify(template('fr-FR', 'OTHER fr')), organization_id: null, environment_id: null,
+        });
+        await protocol.loadMetaFromDb();
+        engine.registry.disablePackage(OTHER);
+        expect(await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', 'EDITED fr') } as any))
+            .toMatchObject({ success: true });
+        // main: a row bound to the served shipper PKG; the package-unbound row stays.
+        expect(activeRows(stores)).toEqual([`fr-FR@${PKG}=EDITED fr`, `fr-FR@${OTHER}=OTHER fr`, 'fr-FR@env=ENV fr']);
+    });
+});
+
 describe('[ADR-0150 D3, the 2026-11-26 note] the per-item publish and the rollback naming no package, while every holder is disabled', () => {
     /** Every stored row of the name, active and draft, as the store holds it. */
     const storedRows = (stores: Stores) => JSON.stringify(Array.from(stores.get('sys_metadata')?.values() ?? [])
