@@ -14,6 +14,7 @@ import {
   AiAgentBatchErrorSchema,
   AiAgentBatchPreviewSchema,
   AiAgentBatchProblemReasonSchema,
+  AiAgentBatchQuerySchema,
   AiAgentBatchRefusalReasonSchema,
   AiAgentBatchSchema,
   AiAgentBatchesResponseSchema,
@@ -113,7 +114,8 @@ let host: {
   start: () => Response;
   stop: () => Response;
 };
-let calls: Array<{ method: string; tail: string; body?: unknown }>;
+/** `package` is what `?package=` said, absent when the call sent no query. */
+let calls: Array<{ method: string; tail: string; package?: string; body?: unknown }>;
 
 const listed = (...batches: AiAgentBatch[]) => () =>
   ok(AiAgentBatchesResponseSchema, { batches: batches.map(({ problems: _p, ...b }) => b) });
@@ -128,8 +130,8 @@ beforeEach(() => {
     vi.fn(async (input: unknown, init: RequestInit = {}) => {
       const url = String(input instanceof Request ? input.url : input);
       const method = init.method ?? 'GET';
-      const tail = url.split('/api/v1/ai/agents/ticket_summarizer/batches')[1] ?? url;
-      calls.push({ method, tail, ...(init.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      const [tail, query] = (url.split('/api/v1/ai/agents/ticket_summarizer/batches')[1] ?? url).split('?');
+      calls.push({ method, tail, ...(query ? AiAgentBatchQuerySchema.parse(Object.fromEntries(new URLSearchParams(query))) : {}), ...(init.body ? { body: JSON.parse(String(init.body)) } : {}) });
       if (method === 'GET') return tail === '' ? host.list() : host.one(tail.slice(1));
       if (tail === '/preview') return host.preview();
       return tail === '' ? host.start() : host.stop();
@@ -404,30 +406,60 @@ describe('#42990 AgentBatchPanel', () => {
     expect((await pickButton()).disabled).toBe(true);
   });
 
-  it('starts nothing when two packages hold the name: the routes cannot say which one', async () => {
-    agents = async () => [
-      { name: 'ticket_summarizer', _packageId: 'app.support' },
-      { name: 'ticket_summarizer', _packageId: 'app.sales' },
-    ];
-    open();
-    expect((await screen.findByTestId('agent-batch-blocked')).textContent).toBe(
-      'Records cannot be picked now: another package also has an agent named “ticket_summarizer”, and a batch cannot tell the two apart yet.',
-    );
-    expect((await pickButton()).disabled).toBe(true);
+  const sharedName = async () => [
+    { name: 'ticket_summarizer', _packageId: 'app.support' },
+    { name: 'ticket_summarizer', _packageId: 'app.sales' },
+  ];
+
+  it('runs the agent of the package the page shows when two hold the name: all five calls name it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    agents = sharedName;
+    open({ packageId: 'app.sales' });
+    await pickAll();
+    expect(screen.queryByTestId('agent-batch-blocked')).toBeNull();
+    host.start = () => ok(AiAgentBatchSchema, batch({ packageId: 'app.sales' }));
+    host.one = () => ok(AiAgentBatchSchema, batch({ packageId: 'app.sales', done: 1, remaining: 2 }));
+    host.stop = () =>
+      ok(AiAgentBatchSchema, batch({ packageId: 'app.sales', status: 'stopped', done: 1, remaining: 2, running: 0, stoppedBy: { id: 'usr_1' } }));
+    fireEvent.click(await screen.findByTestId('agent-batch-start'));
+    await screen.findByTestId('agent-batch-stop');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(AGENT_BATCH_POLL_MS)));
+    fireEvent.click(await screen.findByTestId('agent-batch-stop'));
+    await screen.findByTestId('agent-batch-ended');
+    expect(calls.map((c) => [c.method, c.tail, c.package])).toEqual([
+      ['GET', '', 'app.sales'],
+      ['POST', '/preview', 'app.sales'],
+      ['POST', '', 'app.sales'],
+      ['GET', '/b1', 'app.sales'],
+      ['POST', '/b1/stop', 'app.sales'],
+    ]);
   });
 
-  it.each([
-    [
-      'a customization of the one package that holds it',
-      async () => [{ name: 'ticket_summarizer', _packageId: 'app.support' }, { name: 'ticket_summarizer' }, { name: 'other', _packageId: 'app.sales' }],
-    ],
-    ['an agent list that cannot be read', () => Promise.reject(new Error('503'))],
-  ])('is not held back by %s', async (_what, list) => {
-    agents = list;
+  it('names no package for an agent that none holds', async () => {
     open();
-    const button = await pickButton();
-    await waitFor(() => expect(button.disabled).toBe(false));
-    expect(screen.queryByTestId('agent-batch-blocked')).toBeNull();
+    await pickAll();
+    await screen.findByTestId('agent-batch-start');
+    expect(calls.map((c) => [c.tail, c.package])).toEqual([['', undefined], ['/preview', undefined]]);
+  });
+
+  const otherRuns =
+    'Nothing was started: the agent named “ticket_summarizer” in another package is running a batch, and the two take turns. Try again when it has finished.';
+  const thisRuns = 'Nothing was started: another batch of this agent is still running.';
+  it.each([
+    ['the other package’s agent, when this list shows none running', sharedName, listed(batch({ status: 'completed', done: 3, remaining: 0, running: 0 })), otherRuns],
+    ['this agent, when its own list shows the running batch', sharedName, listed(batch()), thisRuns],
+    ['this agent, when no other package holds the name', async () => [{ name: 'ticket_summarizer', _packageId: 'app.sales' }], listed(), thisRuns],
+    ['this agent, when the list cannot be read again', sharedName, () => json(503, {}), thisRuns],
+  ])('says whose batch is in the way of a start: %s', async (_whose, holders, listAfter, words) => {
+    agents = holders;
+    host.start = () => refused(409, 'RESOURCE_CONFLICT', 'Conflict', 'batch_running');
+    host.one = () => ok(AiAgentBatchSchema, batch());
+    open({ packageId: 'app.sales' });
+    await pickAll();
+    const start = await screen.findByTestId('agent-batch-start');
+    host.list = listAfter;
+    fireEvent.click(start);
+    expect((await screen.findByRole('alert')).textContent).toBe(words);
   });
 
   it('needs no trigger: an agent without one can still run a batch', async () => {
