@@ -621,7 +621,7 @@ export default class PackageInstall extends Command {
       if (org && typeof org === 'object' && typeof org.packageId === 'string') {
         console.log('');
         printSuccess(
-          'Organization customization installed — its positions and permission sets are items of this runtime\'s '
+          'Organization customization installed — its items are now in this runtime\'s '
           + 'own organization customization package, editable here; items it already held are kept',
         );
         printKV('  Package',   `${org.packageId}${org.created === true ? ' (created by this install)' : ''}`);
