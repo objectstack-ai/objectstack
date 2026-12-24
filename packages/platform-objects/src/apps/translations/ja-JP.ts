@@ -20,6 +20,7 @@ export const jaJP: TranslationData = {
         nav_workbench_tasks: { label: 'タスク' },
         nav_workbench_notes: { label: 'メモ' },
         nav_workbench_approvals: { label: '承認' },
+        nav_workbench_people: { label: '連絡先' },
       },
     },
     account: {

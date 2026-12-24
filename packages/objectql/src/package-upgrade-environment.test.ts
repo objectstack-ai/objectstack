@@ -540,6 +540,71 @@ describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
     expect(storedRows(engine)).toBe(before);
   });
 
+  describe('a cell on a field added to the app\'s object is judged against the object as it is served', () => {
+    const ADDON = 'com.example.scoring';
+    const closed = { readable: false, editable: false };
+    /** The pair adds a field to the account, and closes the cells named. */
+    const pairWith = (fields: Record<string, unknown>, extension: Record<string, unknown> = { region__c: text }) => ({
+      ...PAIR_BODY, positionExtensions: [], objectExtensions: [{ extend: 'crm_account', fields: extension }],
+      permissionExtensions: [{ extend: 'crm_sales_user', package: CRM, fields }],
+    });
+    const addon = (version: string, fields: Record<string, unknown>) => ({
+      id: ADDON, name: ADDON, version, type: 'app', namespace: 'scoring', objectExtensions: [{ extend: 'crm_account', fields }],
+    });
+    async function engineWith(...bodies: unknown[]) {
+      const engine = await makeEngine([], {});
+      (engine.registry as { logLevel?: string }).logLevel = 'silent';
+      for (const body of bodies) engine.registerApp(body as any);
+      return engine;
+    }
+    const planned = async (engine: ObjectQL, before: unknown, after: unknown) =>
+      (await planPackageUpgrade(engine, before as any, after as any)).environment.accessAdjustments
+        ?.map((f) => [f.class, f.cell, f.unchanged ?? null]);
+
+    it('a customer\'s field: closed or read-only, it stays in force through an upgrade that leaves the object alone, and is listed as it was', async () => {
+      const next = { ...V400, version: '4.0.1' };
+      expect(await planned(await engineWith(V400, pairWith({ 'crm_account.region__c': closed })), V400, next)).toEqual([
+        ['in_force_narrower_than_app', 'fields.crm_account.region__c.editable', true],
+        ['in_force_narrower_than_app', 'fields.crm_account.region__c.readable', true],
+      ]);
+      expect(await planned(await engineWith(V400, pairWith({ 'crm_account.region__c': { editable: false } })), V400, next)).toEqual([
+        ['in_force_narrower_than_app', 'fields.crm_account.region__c.editable', true],
+      ]);
+    });
+
+    it('a field the incoming version drops keeps its finding, beside added fields, although the installed version still serves it', async () => {
+      const engine = await engineWith(V400, addon('1.0.0', { score: text }), pairWith({
+        'crm_account.region__c': { readable: false }, 'crm_account.score': { readable: false }, 'crm_account.created_by': { readable: false },
+        'crm_account.fax': { readable: false }, 'crm_account.phone': { readable: false },
+      }));
+      expect(engine.registry.getObject('crm_account')?.fields).toMatchObject({ fax: {}, phone: {}, score: {}, region__c: {}, created_by: {} });
+      const found = await planned(engine, V400, V410);
+      expect(found).toEqual(expect.arrayContaining([
+        ['orphan_tightening_lost', 'fields.crm_account.phone.readable', null],
+        ['orphan_harmless', 'fields.crm_account.fax.readable', null],
+        ['in_force_narrower_than_app', 'fields.crm_account.region__c.readable', true],
+        ['in_force_narrower_than_app', 'fields.crm_account.score.readable', true],
+        ['in_force_narrower_than_app', 'fields.crm_account.created_by.readable', true],
+      ]));
+      expect(found).toHaveLength(5);
+    });
+
+    it('an artifact of two packages: the extension its other member brings is read from the artifact, as the registry holds it after the upgrade', async () => {
+      const pair = pairWith({ 'crm_account.score': { readable: false }, 'crm_account.grade': { readable: false } });
+      const suite = (version: string, app: Record<string, unknown>, member?: Record<string, unknown>) => ({
+        ...app, version, packages: [{ manifest: { ...app, version } }, ...(member ? [{ manifest: member }] : [])],
+      });
+      const before = suite('4.0.0', V400, addon('1.0.0', { score: text, grade: text }));
+      const engine = await engineWith(V400, addon('1.0.0', { score: text, grade: text }), pair);
+      expect(await planned(engine, before, suite('4.0.1', V400, addon('1.1.0', { score: text })))).toEqual([
+        ['in_force_narrower_than_app', 'fields.crm_account.score.readable', true],
+        ['orphan_harmless', 'fields.crm_account.grade.readable', null],
+      ]);
+      // The member leaves the artifact: neither field stays.
+      expect((await planned(engine, before, suite('4.0.1', V400)))?.map(([cls]) => cls)).toEqual(['orphan_harmless', 'orphan_harmless']);
+    });
+  });
+
   it('a reading of the same version lists the standing adjustments and no information line', async () => {
     const engine = await installed();
     const { environment } = await planPackageUpgrade(engine, V400, structuredClone(V400));

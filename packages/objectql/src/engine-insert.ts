@@ -60,6 +60,7 @@ import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from './validation/unit-code-membership.js';
 import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
+import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
 import type { EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels } from './formula-option-labels.js';
@@ -1388,6 +1389,18 @@ export class InsertFacet {
             }
           }
         }
+        // [ADR-0158 U7 R2] The write-time base quantity, at the home amount's
+        // point and for its reasons. A refused row is culled under partial
+        // mode. Free for an object declaring no `baseQuantity`.
+        await projectBaseQuantitiesOntoRows(
+          object, schemaForValidation, rows,
+          {
+            readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+            organizationOf: unitOrganizationOf,
+          },
+          (i, e) => { if (!partialMode) throw e; rowErrors[i] = e; },
+          (i) => rowErrors[i] !== undefined,
+        );
         // [#4977] A `parent`-scoped `requiredWhen` ("once the header is Sent,
         // every line must carry a description") is a SERVER guarantee, and the
         // insert is where a line is first written empty — so unlike the

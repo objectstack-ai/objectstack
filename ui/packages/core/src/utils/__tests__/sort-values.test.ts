@@ -16,7 +16,14 @@
  * row compared equal and the sort silently did nothing). Both are pinned below.
  */
 import { describe, it, expect } from 'vitest';
-import { compareCellValues, compareSortValues, getSortValue } from '../sort-values.js';
+import {
+  compareByOptionOrder,
+  compareCellValues,
+  compareSortValues,
+  getSortValue,
+  optionRanksOf,
+  singleChoiceOptions,
+} from '../sort-values.js';
 
 const sortBy = <T,>(rows: T[], read: (row: T) => unknown, labels?: Record<string, string>): T[] =>
   [...rows].sort((a, b) => compareCellValues(read(a), read(b), { labels }));
@@ -120,5 +127,55 @@ describe('sorting a relational column (the objectui#3096 regression)', () => {
     const labels = { u1: 'Zoe', u2: 'Alice', u3: 'Mallory' };
     expect(sortBy(idRows, (r) => r.owner, labels).map((r) => labels[r.owner as keyof typeof labels]))
       .toEqual(['Alice', 'Mallory', 'Zoe']);
+  });
+});
+
+/**
+ * objectstack#43735 — a single-choice field sorts in the order its options are
+ * declared, as the server sorts it. The codes below sort High, Low, Medium,
+ * Urgent by themselves.
+ */
+describe('option order', () => {
+  const options = [
+    { value: 'low', label: 'Low' },
+    { value: 'medium', label: 'Medium' },
+    { value: 'high', label: 'High' },
+    { value: 'urgent', label: 'Urgent' },
+  ];
+  const ranks = optionRanksOf(options)!;
+  const sorted = (values: unknown[], order: 'asc' | 'desc') =>
+    [...values].sort((a, b) => compareByOptionOrder(getSortValue(a), getSortValue(b), ranks, order));
+
+  it('follows the declared order, reversed for desc', () => {
+    expect(sorted(['high', 'urgent', 'low', 'medium'], 'asc')).toEqual(['low', 'medium', 'high', 'urgent']);
+    expect(sorted(['high', 'urgent', 'low', 'medium'], 'desc')).toEqual(['urgent', 'high', 'medium', 'low']);
+  });
+
+  it('puts codes the options do not list, then blanks, last in both directions', () => {
+    const values = [null, 'zeta', 'high', '', 'alpha', 'low'];
+    expect(sorted(values, 'asc')).toEqual(['low', 'high', 'alpha', 'zeta', null, '']);
+    expect(sorted(values, 'desc')).toEqual(['high', 'low', 'zeta', 'alpha', null, '']);
+  });
+
+  it('ranks codes only: a label that is another option\'s code moves nothing', () => {
+    const swapped = optionRanksOf([{ value: 'x', label: 'b' }, { value: 'a', label: 'x' }, { value: 'b', label: 'a' }]);
+    expect([...swapped!.keys()]).toEqual(['x', 'a', 'b']);
+  });
+
+  it('matches a numeric code to its stored text, and the first of a repeated code wins', () => {
+    const numeric = optionRanksOf([{ value: 10, label: 'Ten' }, { value: 2, label: 'Two' }, { value: 10, label: 'Again' }])!;
+    expect(compareByOptionOrder('10', 2, numeric, 'asc')).toBeLessThan(0);
+    expect(numeric.get('10')).toBe(0);
+  });
+
+  it('answers for select and radio only, and only when they hold one value and declare options', () => {
+    expect(singleChoiceOptions({ type: 'select', options })).toBe(options);
+    expect(singleChoiceOptions({ type: 'radio', options })).toBe(options);
+    expect(singleChoiceOptions({ type: 'select', multiple: true, options })).toBeUndefined();
+    expect(singleChoiceOptions({ type: 'multiselect', options })).toBeUndefined();
+    expect(singleChoiceOptions({ type: 'text', options })).toBeUndefined();
+    expect(singleChoiceOptions({ type: 'select', options: [] })).toBeUndefined();
+    expect(singleChoiceOptions(undefined)).toBeUndefined();
+    expect(optionRanksOf([null, { label: 'no code' }])).toBeUndefined();
   });
 });
