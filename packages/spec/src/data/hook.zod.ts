@@ -27,7 +27,7 @@ import {
 // (`contracts/data-engine.ts`), so a VALUE import here would close a runtime
 // cycle. `import type` is erased, leaving the edge in the type graph only.
 import type { IScopedContext } from '../contracts/scoped-context';
-import type { AppObjectName } from './app-objects';
+import type { BodyObjectName } from './app-objects';
 import type { HookBodyContext, HookWriteEventType } from './body-context';
 // [#26170] The refusal catalogue's code spelling, the save-time reading of a
 // body's literal throws and the sentence — an import-free leaf the runtime
@@ -2044,7 +2044,7 @@ export type HookTextReader = (key: string, params?: Record<string, unknown>) => 
  * field or option name is a type error.
  *
  * `E` is the event or events the hook subscribes to, by default the writes.
- * Name `'afterFind'` to read `ctx.result` as rows.
+ * Name the after event to read `ctx.result` as what that event answers.
  *
  * ```ts
  * import type { HookContext } from '@objectstack/spec/data';
@@ -2055,7 +2055,7 @@ export type HookTextReader = (key: string, params?: Record<string, unknown>) => 
  * ```
  */
 export type HookContext<
-  O extends AppObjectName | undefined = undefined,
+  O extends BodyObjectName | undefined = undefined,
   E extends HookEventType = HookWriteEventType,
 > = [O] extends [string] ? HookBodyContext<O, E> : z.input<typeof HookContextSchema>;
 /**

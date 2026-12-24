@@ -74,13 +74,18 @@ describe('HookContext', () => {
       ctx.input.kind = 'reciept';
       // @ts-expect-error no such field on the record
       void ctx.previous?.quantty;
-      expectTypeOf(ctx.result).toEqualTypeOf<AppRecord<'pin_move'> | null | undefined>();
+      expectTypeOf(ctx.result).toEqualTypeOf<AppRecord<'pin_move'> | boolean | number | undefined>();
       // @ts-expect-error a body has no engine reference
       void ctx.ql;
       // @ts-expect-error a hook body cannot send mail
       void ctx.email;
     });
-    compiled((ctx: HookContext<'pin_move', 'afterFind'>) => expectTypeOf(ctx.result).toEqualTypeOf<MoveRow[]>());
+    compiled((ctx: HookContext<'pin_move', 'afterFind'>) => expectTypeOf(ctx.result).toEqualTypeOf<MoveRow[] | MoveRow | null>());
+    compiled((ctx: HookContext<'pin_move', 'afterDelete'>) => expectTypeOf(ctx.result).toEqualTypeOf<boolean | number | undefined>());
+    // A hook on a platform object: its rows are untyped.
+    compiled((ctx: HookContext<'sys_user', 'afterInsert'>) => void ctx.result.anything);
+    // @ts-expect-error no such platform object
+    type _NoPlatformObject = HookContext<'sys_usr'>;
     compiled((ctx: HookContext<'pin_move', 'beforeUpdate' | 'afterUpdate'>) => expectTypeOf(ctx.previous).toEqualTypeOf<MoveRow>());
     compiled((ctx: HookContext<'pin_move', 'afterInsert'>) => expectTypeOf(ctx.result).toEqualTypeOf<MoveRow>());
     // @ts-expect-error no such object
@@ -100,6 +105,7 @@ describe('ActionContext and JobContext', () => {
       // @ts-expect-error no such field on the record
       void ctx.record.expires;
     });
+    compiled((ctx: ActionContext<'sys_user'>) => void ctx.record.anything);
     // @ts-expect-error an action that names no object has no record
     compiled((ctx: ActionContext) => ctx.record);
     // @ts-expect-error a job has no caller
@@ -130,8 +136,9 @@ describe('ctx.api', () => {
       { batch: { expires_on: null, supplier: { anything: 1 } }, flags: { $in: ['late'] } },
       { batch: 'an-id', $or: [{ note: { $contains: 'x' } }, { $not: { kind: 'issue' } }] },
       { quantity: { $gt: { $field: 'total' } } },
+      { note: { $empty: true }, created_at: { $gte: { $now: true, addDays: -30 }, $lt: new Date() } },
     ];
-    expect(right).toHaveLength(5);
+    expect(right).toHaveLength(6);
     compiled(
       // @ts-expect-error no such field
       { quantty: 1 } satisfies AppWhere<'pin_move'>,
@@ -190,7 +197,7 @@ describe('ctx.api', () => {
       expectTypeOf(await moves.insert({ kind: 'issue' })).toEqualTypeOf<MoveRow>();
       expectTypeOf(await moves.insert([{ kind: 'issue' }])).toEqualTypeOf<MoveRow[]>();
       expectTypeOf(await moves.update({ id: 'x', quantity: 1 })).toEqualTypeOf<MoveRow | null>();
-      expectTypeOf(await moves.update({ posted: true }, { where: { kind: 'issue' }, multi: true })).toEqualTypeOf<number>();
+      expectTypeOf(await moves.update({ posted: true }, { where: { kind: 'issue' }, multi: true })).toEqualTypeOf<number | MoveRow | null>();
       await moves.update({ id: 'x' }, { increment: { quantity: { by: -3, min: 0 } }, expect: { posted: false } });
       // @ts-expect-error not a field that holds a number
       await moves.update({ id: 'x' }, { increment: { note: { by: 1 } } });
@@ -204,6 +211,13 @@ describe('ctx.api', () => {
       await moves.insert({ total: 1 });
       // @ts-expect-error not an option
       await moves.updateById('x', { kind: 'reciept' });
+      await moves.delete({ where: { id: 'x' }, expect: { posted: false } });
+      // @ts-expect-error no such field to compare
+      await moves.delete({ where: { id: 'x' }, expect: { quantty: 1 } });
+      // @ts-expect-error a condition on the stored values is for one record
+      await moves.delete({ where: { kind: 'issue' }, multi: true, expect: { posted: false } });
+      // @ts-expect-error a callback does not cross into the sandbox's host
+      await moves.update({ id: 'x' }, { onNotice: () => {} });
       // @ts-expect-error no such field in the condition
       await moves.delete({ where: { quantty: 1 }, multi: true });
 

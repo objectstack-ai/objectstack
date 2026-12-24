@@ -10,7 +10,7 @@
  */
 
 import type { ActionSession } from './action-params.zod';
-import type { AppObjectName, AppRecord } from '../data/app-objects';
+import type { AppRecord, BodyObjectName } from '../data/app-objects';
 import type { BodyContext, BodyMailContext } from '../data/body-context';
 import type { HookTextReader } from '../data/hook.zod';
 import type { EvalUser } from '../identity/eval-user.zod';
@@ -80,6 +80,6 @@ export interface ActionRecordContext<O extends string> {
  * ```
  */
 export type ActionContext<
-  O extends AppObjectName | undefined = undefined,
+  O extends BodyObjectName | undefined = undefined,
   P = Record<string, unknown>,
 > = ActionBodyContext<P> & ([O] extends [string] ? ActionRecordContext<O> : unknown);

@@ -47,13 +47,14 @@ export type HookWriteEventType = Exclude<HookEventType, 'beforeFind' | 'afterFin
 /** The declared parse input of a hook's in-process context: `HookContext` with no parameter. */
 type InProcess = HookContext;
 
-type HookBodyResult<O extends string, E> = [E] extends ['afterInsert' | 'afterUpdate']
+/** What each event of `E` finds in `ctx.result`; a `before` event finds nothing. */
+type HookBodyResult<O extends string, E> = E extends 'afterInsert' | 'afterUpdate'
   ? AppRecord<O>
-  : [E] extends ['afterFind']
-    ? AppRecord<O>[]
-    : [E] extends ['afterDelete']
-      ? boolean | number
-      : AppRecord<O> | null | undefined;
+  : E extends 'afterFind'
+    ? AppRecord<O>[] | AppRecord<O> | null
+    : E extends 'afterDelete'
+      ? boolean | number | undefined
+      : undefined;
 
 /**
  * `ctx` of a hook body on object `O`, for the events `E`. Written as
@@ -68,8 +69,8 @@ export interface HookBodyContext<O extends string, E extends HookEventType = Hoo
   /**
    * The record being written, as the engine is about to store it. Assign to a
    * field to change it. A computed field may be read here and not assigned.
-   * It has no `id`: on an update the record's id is `previous.id`. `options` is what the caller asked for: `multi`, and the `where` of a
-   * predicate write.
+   * It has no `id`: on an update the record's id is `previous.id`. `options` is
+   * what the caller asked for: `multi`, and the `where` of a predicate write.
    */
   input: Omit<AppRecordWrite<O>, 'id'> &
     Readonly<Partial<Omit<AppRecord<O>, keyof AppRecordWrite<O>>>> & {
@@ -81,10 +82,11 @@ export interface HookBodyContext<O extends string, E extends HookEventType = Hoo
    */
   previous: [E] extends ['beforeUpdate' | 'afterUpdate' | 'beforeDelete' | 'afterDelete'] ? AppRecord<O> : AppRecord<O> | null | undefined;
   /**
-   * What the operation answers, on the after events: the stored row; the rows,
-   * for `afterFind`. On a delete it is the delete's own answer and not a row:
-   * read {@link previous} there. Always set for a hook on the after events of
-   * insert and update alone.
+   * What the operation answers, by the event the hook names: the stored row
+   * after an insert or an update; after a find the rows, or the one row or
+   * `null` of a `findOne`; after a delete the delete's own answer, and nothing
+   * for a row of a predicate delete. Read {@link previous} for the deleted row.
+   * With no event named it can be any answer of a write.
    */
   result: HookBodyResult<O, E>;
   /** Which row of a predicate write this run is for. */

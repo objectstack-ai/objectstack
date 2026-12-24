@@ -13,9 +13,10 @@
  */
 
 import type { EngineAggregateOptions } from './data-engine.zod';
+import type { NowAnchor } from './filter.zod';
 import type { HookCountQuery, HookDeleteOptions, HookQuery, HookUpdateOptions } from './hook-api';
 import type { AggregationNode, DateGranularityValue } from './query.zod';
-import type { UpdateIncrementOptions, UpdatePreconditionOptions } from '../contracts/data-engine';
+import type { UpdateIncrementOptions, UpdatePreconditionValue } from '../contracts/data-engine';
 import type { EngineTransactionInfo, EngineTransactionOptions } from '../contracts/objectql-engine';
 import type { PlatformObjectName } from '../system/constants/platform-object-names';
 
@@ -99,8 +100,11 @@ export type AppLinkName<O extends string = string> = unknown extends O
 /** The name of a field of `O`. Any string for an untyped object. */
 export type AppFieldName<O extends string = string> = Extract<keyof AppRecord<O>, string>;
 
-/** What a comparison orders by: a number against a number, a text or a date against a text. */
-type Ordered<V> = [V] extends [number] ? number : [V] extends [string] ? string : never;
+/**
+ * What a comparison orders by: a number against a number, a text or a date
+ * against a text or a `Date`. A field whose type is not known takes any value.
+ */
+type Ordered<V> = unknown extends V ? any : [V] extends [number] ? number : [V] extends [string] ? string | Date : never;
 
 /** Another column of the same row, in place of a value. */
 interface AppFieldReference<F extends string> {
@@ -112,10 +116,10 @@ interface AppFieldReference<F extends string> {
 export interface AppFieldOperators<V, F extends string = string> {
   $eq?: V | null | AppFieldReference<F>;
   $ne?: V | null | AppFieldReference<F>;
-  $gt?: Ordered<V> | AppFieldReference<F>;
-  $gte?: Ordered<V> | AppFieldReference<F>;
-  $lt?: Ordered<V> | AppFieldReference<F>;
-  $lte?: Ordered<V> | AppFieldReference<F>;
+  $gt?: Ordered<V> | AppFieldReference<F> | NowAnchor;
+  $gte?: Ordered<V> | AppFieldReference<F> | NowAnchor;
+  $lt?: Ordered<V> | AppFieldReference<F> | NowAnchor;
+  $lte?: Ordered<V> | AppFieldReference<F> | NowAnchor;
   $in?: readonly (V | null)[];
   $nin?: readonly (V | null)[];
   $between?: readonly [Ordered<V>, Ordered<V>];
@@ -128,6 +132,7 @@ export interface AppFieldOperators<V, F extends string = string> {
   $ilike?: string;
   $null?: boolean;
   $exists?: boolean;
+  $empty?: boolean;
 }
 
 /** One element of a multi-value field, which is what its conditions compare; any other field as it is. */
@@ -171,6 +176,7 @@ export interface AppExpandQuery<O extends string = string> {
   object?: O;
   fields?: readonly AppFieldName<O>[];
   where?: AppWhere<O>;
+  orderBy?: readonly AppSort<O>[];
   expand?: { [K in AppLinkName<O>]?: AppExpandQuery<AppLinkTarget<O, K>> };
 }
 
@@ -218,7 +224,13 @@ export type AppRecordExpanded<O extends string, E extends string> = [E] extends 
   ? AppRecord<O>
   : Omit<AppRecord<O>, E> & { [K in E]: Expanded<K extends keyof AppRecord<O> ? AppRecord<O>[K] : unknown, AppLinkTarget<O, K>> };
 
-type UpdateOptions<O extends string> = Omit<HookUpdateOptions, 'where' | 'multi'> & { where?: AppWhere<O> };
+/** The callbacks of an in-process write. A function does not cross into the sandbox's host, so none would be called. */
+type WriteCallbacks = 'onFieldsDropped' | 'onValidationAdvisory' | 'onMentionsWithheld' | 'onNotice';
+
+type UpdateOptions<O extends string> = Omit<HookUpdateOptions, 'where' | 'multi' | WriteCallbacks> & { where?: AppWhere<O> };
+
+/** The stored values a write of one record is conditional on: `409 CONCURRENT_UPDATE` when one has changed. */
+type AppExpected<O extends string> = { readonly [K in AppFieldName<O>]?: UpdatePreconditionValue };
 
 /** The fields of `O` that hold a number, which an update can change by an amount. */
 type AppNumberField<O> = unknown extends O
@@ -230,13 +242,20 @@ type AppNumberField<O> = unknown extends O
 /** What an update of ONE record takes beside the condition. */
 type UpdateOneOptions<O extends string> = UpdateOptions<O> & {
   multi?: false;
-  /** Write only if the stored record still holds these values; else `409 CONCURRENT_UPDATE`. */
-  expect?: { readonly [K in AppFieldName<O>]?: NonNullable<UpdatePreconditionOptions['expect']>[string] };
+  /** Write only if the stored record still holds these values. */
+  expect?: AppExpected<O>;
   /** Add an amount to a stored number, with an optional bound: `{ quantity: { by: -3, min: 0 } }`. */
   increment?: { readonly [K in AppNumberField<O>]?: NonNullable<UpdateIncrementOptions['increment']>[string] };
 };
 
-type DeleteOptions<O extends string> = Omit<HookDeleteOptions, 'where'> & { where?: AppWhere<O> };
+type DeleteOptions<O extends string> = Omit<HookDeleteOptions, 'where' | 'multi'> & { where?: AppWhere<O> } & (
+    | { multi: true }
+    | {
+        multi?: false;
+        /** Delete only if the stored record still holds these values. */
+        expect?: AppExpected<O>;
+      }
+  );
 
 /**
  * `ctx.api.object(name)` inside a hook, action or job body: the data calls the
@@ -256,12 +275,16 @@ export interface BodyObjectApi<O extends string = string> {
   insert(data: AppRecordWrite<O>): Promise<AppRecord<O>>;
   /** Insert several records and answer the stored rows. */
   insert(data: readonly AppRecordWrite<O>[]): Promise<AppRecord<O>[]>;
-  /** Update every record `where` selects and answer how many there were. */
-  update(data: AppRecordWrite<O>, options: UpdateOptions<O> & { multi: true }): Promise<number>;
-  /** Update one record, named by `id` in `data` or by `where`, and answer the stored row. */
+  /**
+   * Update every record `where` selects and answer how many there were. A call
+   * that names one record by id alone (`id` in `data`, or `where: { id }`) is a
+   * write of that record even with `multi: true`, and answers its row.
+   */
+  update(data: AppRecordWrite<O>, options: UpdateOptions<O> & { multi: true }): Promise<number | AppRecord<O> | null>;
+  /** Update one record, named by `id` in `data` or by `where: { id }`, and answer the stored row. */
   update(data: AppRecordWrite<O>, options?: UpdateOneOptions<O>): Promise<AppRecord<O> | null>;
   /** Update one record by id and answer the stored row. */
-  updateById(id: string, data: AppRecordWrite<O>): Promise<AppRecord<O> | null>;
+  updateById(id: string | number, data: AppRecordWrite<O>): Promise<AppRecord<O> | null>;
   /** Delete one record by id, or every record `where` selects with `multi: true`. */
   delete(options?: DeleteOptions<O>): Promise<boolean | number>;
 }
