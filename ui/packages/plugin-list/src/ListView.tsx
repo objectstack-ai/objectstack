@@ -80,7 +80,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1640,6 +1640,8 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'list.loadErrorRelatedLimitMessage': 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
   'list.loadErrorRelatedUnsupportedTitle': 'This list cannot be filtered by a related record’s field',
   'list.loadErrorRelatedUnsupportedMessage': 'Remove the condition on a field of “{{lookup}}” and filter by a field of this list instead.',
+  'list.loadErrorRelatedClosedTitle': 'This list cannot be filtered by a field of “{{lookup}}”',
+  'list.loadErrorRelatedClosedMessage': 'The records in “{{lookup}}” are not open to filtering. That is a setting, not a permission. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
   // Load DENIED BY THE OBJECT — the server answered 404 `OBJECT_API_DISABLED`
   // or 405 `OBJECT_API_METHOD_NOT_ALLOWED`. This is not "no records", not a
   // permission grant anyone can give, and not something a retry can change:
@@ -1977,15 +1979,28 @@ function refusedQueryField(err: unknown): string | null {
 /** What the server states about a related-record condition it refused (objectstack#43834). */
 type RefusedRelatedCondition =
   | { reason: 'relation_filter_limit'; field: string; limit: number }
-  | { reason: 'relation_filter_unsupported'; field: string };
+  | { reason: 'relation_filter_unsupported'; field: string }
+  /** The data API does not list the records of `object`, which a condition of this list reaches. */
+  | { reason: 'object_not_listed'; object: string };
 
 /**
  * Why the server refused a condition on a related record's field, or `null`
  * for any other failure (objectstack#43834). Read from the answer's structured
  * `details` only, never its sentence, as {@link refusedQueryField} does.
+ *
+ * An object whose `enable` closes its list answers under one pair of codes
+ * whether it is the listed object or one a condition reaches. The answer's
+ * `object` is the one that is closed, so another name than `objectName` says
+ * that the listed object itself is served.
  */
-function refusedRelatedCondition(err: unknown): RefusedRelatedCondition | null {
-  const e = err as { code?: unknown; details?: { reason?: unknown; field?: unknown; limit?: unknown } } | null | undefined;
+function refusedRelatedCondition(err: unknown, objectName: string | undefined): RefusedRelatedCondition | null {
+  const e = err as { code?: unknown; details?: { reason?: unknown; field?: unknown; limit?: unknown; object?: unknown } } | null | undefined;
+  if (isApiAccessDeniedError(err)) {
+    const closed = e?.details?.object;
+    return objectName && typeof closed === 'string' && closed !== '' && closed !== objectName
+      ? { reason: 'object_not_listed', object: closed }
+      : null;
+  }
   if (e?.code !== 'INVALID_FILTER') return null;
   const { reason, field, limit } = e.details ?? {};
   if (typeof field !== 'string') return null;
@@ -4536,7 +4551,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // component's own fetch, or the grouped grid's (objectstack#42687).
   const showLoadFailure = (err: unknown) => {
     setLoadError((err as any)?.message ? String((err as any).message) : String(err ?? 'Unknown error'));
-    setLoadErrorKind(classifyLoadError(err));
+    const related = refusedRelatedCondition(err, schema.objectName);
+    // Not this list's object: its filter reaches a closed one, so the filter is what was refused.
+    setLoadErrorKind(related?.reason === 'object_not_listed' ? 'rejected' : classifyLoadError(err));
     setLoadErrorAnswer(answeredLoadFailure(err));
     // `searchTerm` is what put `$search` on this request's params.
     const isSearchRefusal = !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
@@ -4544,7 +4561,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // The search path above keeps its own panel; this read is for every
     // other `INVALID_FIELD` (objectstack#31893).
     setLoadErrorRefusedField(isSearchRefusal ? null : refusedQueryField(err));
-    setLoadErrorRelated(refusedRelatedCondition(err));
+    setLoadErrorRelated(related);
   };
 
   // Fetch data effect — supports schema.data (ViewDataSchema) provider modes
@@ -7709,6 +7726,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // that no condition of this list crosses (a deeper hop's), or one the reader
   // is not offered, is not named: the general panel stands.
   const relatedRefusalCopy = (() => {
+    if (loadErrorRelated?.reason === 'object_not_listed') {
+      // The answer names the object; the reader is told the reference fields
+      // whose conditions reach it. Two of them are closed alike.
+      const reached = ownFilterFields.filter((f) => relatedConditions.lookups.has(f.value) && f.referenceTo === loadErrorRelated.object);
+      if (reached.length === 0) return null;
+      const lookup = reached.map((f) => f.label).join(t('validation.formInvalidJoiner'));
+      return {
+        title: t('list.loadErrorRelatedClosedTitle', { lookup }),
+        message: t('list.loadErrorRelatedClosedMessage', { lookup }),
+      };
+    }
     if (!loadErrorRelated || !relatedConditions.lookups.has(loadErrorRelated.field)) return null;
     const lookup = ownFilterFields.find((f) => f.value === loadErrorRelated.field)?.label;
     if (!lookup) return null;
@@ -9341,7 +9369,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 {loadErrorAnswer.code}
               </code>
             ) : null}
-            {loadErrorKind === 'api-disabled' || loadErrorKind === 'forbidden' || relatedRefusalCopy ? null : (
+            {loadErrorKind === 'api-disabled' || loadErrorKind === 'forbidden' || relatedRefusalCopy || loadErrorRelated?.reason === 'object_not_listed' ? null : (
               // No Retry for an `enable`-block denial or a permission refusal
               // (403). Neither verdict is one a retry can change (the first is
               // a pure function of the object's metadata, the second a grant

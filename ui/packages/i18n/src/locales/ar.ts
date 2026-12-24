@@ -977,6 +977,8 @@ const ar = {
     loadErrorRelatedLimitMessage: "يطابق أكثر من {{limit}} سجل في «{{lookup}}» عامل التصفية هذا. ضيّق الشرط الخاص بـ«{{lookup}}» لعرض هذه القائمة.",
     loadErrorRelatedUnsupportedTitle: "لا يمكن تصفية هذه القائمة حسب حقل في سجل مرتبط",
     loadErrorRelatedUnsupportedMessage: "أزل الشرط على حقل من «{{lookup}}» وصفِّ حسب حقل من هذه القائمة بدلاً من ذلك.",
+    loadErrorRelatedClosedTitle: "لا يمكن تصفية هذه القائمة حسب حقل من «{{lookup}}»",
+    loadErrorRelatedClosedMessage: "السجلات في «{{lookup}}» غير متاحة للتصفية. هذا إعداد وليس صلاحية. أزل الشرط الخاص بـ«{{lookup}}» لعرض هذه القائمة. إذا كانت طريقة العرض نفسها تحدده، فيجب أن يغيّرها المسؤول.",
     loadErrorApiDisabledTitle: "هذا الكائن غير متاح عبر واجهة API",
     loadErrorApiDisabledMessage: "لا يمكن لهذه الصفحة تحميل سجلاتها لأن الكائن غير معروض عبر واجهة API. هذا إعداد خاص بالكائن نفسه وليس صلاحية — يجب على المسؤول تفعيل الوصول عبر API حتى تعمل هذه الصفحة.",
     refreshFailed: 'تعذّر تحديث هذه السجلات. قد لا تكون محدّثة.',

@@ -614,11 +614,13 @@ import {
   FieldType,
   REFERENCE_VALUE_TYPES,
   STRUCTURED_JSON_TYPES,
+  canServeApiOperation,
   classifyDottedFilterHead,
   isAggregateCompatibleWithFieldType,
   isMultiValueField,
   isVirtualSearchField,
   virtualFieldAggregateRemedy,
+  type EnableLike,
 } from '@objectstack/spec/data';
 import {
   COLUMN_SUMMARY_AGGREGATION,
@@ -1557,6 +1559,9 @@ function describeDottedRefusal(
   };
 }
 
+/** What the server asks of a related object before it runs a condition on its records (`refuseUnservedRelationTarget`). */
+const RELATED_CONDITION_OPERATION = 'list';
+
 /**
  * [#43834] A key of a list view's own `filter` may be `<lookup>.<field>` where
  * a related column may: the list asks the server for the records whose related
@@ -1565,8 +1570,10 @@ function describeDottedRefusal(
  * Answers `'served'`, or what the author is told; `undefined` where the head is
  * no single-valued relationship, which stays the filter door's own verdict
  * ({@link describeDottedRefusal}). Refused beyond a related column: a tail
- * computed on read, which has no stored column on the related side either, and
- * every key of a view whose filter `sentRawBy` sends as it is stored
+ * computed on read, which has no stored column on the related side either;
+ * a related object whose records the data API does not list (`enableOf`), since
+ * the server refuses the condition and with it the whole list; and every key of
+ * a view whose filter `sentRawBy` sends as it is stored
  * ({@link storedFilterReaders}).
  */
 function relatedCondition(
@@ -1574,6 +1581,7 @@ function relatedCondition(
   object: string,
   raw: unknown,
   sentRawBy: string | undefined,
+  enableOf: ReadonlyMap<string, EnableLike | undefined>,
 ): 'served' | { message: string; hint: string } | undefined {
   const written = strName(raw);
   const [head, tail] = written?.split('.') ?? [];
@@ -1590,6 +1598,19 @@ function relatedCondition(
         `filter key "${written}" names a field of a related record, but ${sentRawBy} sends the view's filter as it is ` +
         'stored, and the server refuses a dotted name (400 INVALID_FIELD)',
       hint: `Filter on a column of "${object}" itself, or ${denormalise}`,
+    };
+  }
+  const enable = enableOf.get(meta.reference);
+  if (!canServeApiOperation(enable, RELATED_CONDITION_OPERATION)) {
+    const switchedOff = enable?.apiEnabled === false;
+    return {
+      message:
+        `filter key "${written}" reads "${meta.reference}", which the data API does not list ` +
+        `(\`enable.${switchedOff ? 'apiEnabled` is false' : 'apiMethods` lacks `list`'}), so the server refuses the ` +
+        `condition and the whole list with it (${switchedOff ? '404 OBJECT_API_DISABLED' : '405 OBJECT_API_METHOD_NOT_ALLOWED'})`,
+      hint:
+        `Filter on a column of "${object}" itself, or make "${meta.reference}" listable ` +
+        `(${switchedOff ? '`enable.apiEnabled: true`' : '`list` in `enable.apiMethods`'}) unless it is closed on purpose`,
     };
   }
   const refusal = relatedColumnRefusal(graph, object, written, meta, 'filter key', 'filter');
@@ -1699,6 +1720,8 @@ export function validateListViewFieldRefs(
   // empty graph only switches the field positions off.
   const noUniverse = graph.size === 0 && !scope;
   const filterSentRawBy = storedFilterReaders(stack);
+  // [#43834] The `enable` of each object of this stack; any other object is not judged.
+  const enableOf = new Map(recordsOf(stack.objects).map((obj) => [strName(obj.name) ?? '', obj.enable as EnableLike | undefined]));
 
   // [#26719] Each declared dataset's base object, by dataset name — what a
   // list view's `chart.dataset` is judged against. A dataset that declares no
@@ -2410,7 +2433,7 @@ export function validateListViewFieldRefs(
     };
 
     const sentRawBy = filterSentRawBy(listView, bound, viewName);
-    checkFilter(listView.filter, `${where} › filter`, `${path}.filter`, (field) => relatedCondition(graph, bound, field, sentRawBy));
+    checkFilter(listView.filter, `${where} › filter`, `${path}.filter`, (field) => relatedCondition(graph, bound, field, sentRawBy, enableOf));
 
     const checkTabs = (tabs: unknown, tabsWhere: string, tabsPath: string): void => {
       if (!Array.isArray(tabs)) return;

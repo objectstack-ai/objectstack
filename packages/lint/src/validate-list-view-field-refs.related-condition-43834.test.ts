@@ -31,8 +31,8 @@ const OBJECTS = [
   { name: 'sys_audit_log', fields: { account: { type: 'lookup', reference: 'crm_account' } } },
 ];
 const INDUSTRY = [{ field: 'account.industry', operator: 'equals', value: 'x' }];
-const judge = (patch: Record<string, unknown>, pages: unknown[] = [], object = 'crm_deal') => validateListViewFieldRefs({
-  objects: OBJECTS,
+const judge = (patch: Record<string, unknown>, pages: unknown[] = [], object = 'crm_deal', objects: unknown[] = OBJECTS) => validateListViewFieldRefs({
+  objects,
   pages,
   views: [{ name: object, object, list: { name: 'all', type: 'grid', data: { provider: 'object', object }, ...patch } }],
 });
@@ -62,6 +62,24 @@ describe('a filter key on a field of the related record (#43834)', () => {
     expect(onField('account.score')[0].message).toContain('`formula` field of "crm_account"');
     expect(onField('account.region.name')[0].message).toContain('a list filter follows one');
     expect(onField('partners.industry')[0].hint).toContain('Filter on a column of "crm_deal"');
+  });
+
+  it('refuses a related object the data API does not list, naming it and the setting, and leaves the column alone', () => {
+    const under = (enable: unknown, patch: Record<string, unknown> = { filter: INDUSTRY }) =>
+      judge(patch, [], 'crm_deal', OBJECTS.map((o) => (o.name === 'crm_account' ? { ...o, enable } : o)));
+    for (const [enable, setting] of [
+      [{ apiEnabled: false, apiMethods: ['list'] }, '`enable.apiEnabled` is false'],
+      [{ apiMethods: ['get', 'create'] }, '`enable.apiMethods` lacks `list`'],
+      [{ apiMethods: [] }, '`enable.apiMethods` lacks `list`'],
+    ] as const) {
+      const findings = under(enable);
+      expect(findings, setting).toEqual([DOTTED_ERROR]);
+      expect(findings[0].message).toContain('"crm_account"');
+      expect(findings[0].message).toContain(setting);
+      expect(findings[0].hint).toContain('Filter on a column of "crm_deal"');
+      expect(under(enable, { columns: ['title', 'account.industry'] })).toEqual([]);
+    }
+    for (const open of [undefined, {}, { apiEnabled: true }, { apiMethods: ['list'] }]) expect(under(open), JSON.stringify(open)).toEqual([]);
   });
 
   it('keeps refusing the path in `userFilters`, which the list sends as it is written', () => {

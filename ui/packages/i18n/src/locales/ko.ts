@@ -915,6 +915,8 @@ const ko = {
     loadErrorRelatedLimitMessage: "'{{lookup}}'에서 {{limit}}개가 넘는 레코드가 이 조건과 일치합니다. '{{lookup}}'의 조건을 좁히면 이 목록이 표시됩니다.",
     loadErrorRelatedUnsupportedTitle: "이 목록은 관련 레코드의 필드로 필터링할 수 없습니다",
     loadErrorRelatedUnsupportedMessage: "'{{lookup}}' 필드의 조건을 제거하고 이 목록의 필드로 필터링하세요.",
+    loadErrorRelatedClosedTitle: "이 목록은 '{{lookup}}' 필드로 필터링할 수 없습니다",
+    loadErrorRelatedClosedMessage: "'{{lookup}}'의 레코드는 필터링에 공개되어 있지 않습니다. 이는 권한이 아니라 설정에 따른 것입니다. '{{lookup}}'의 조건을 제거하면 이 목록이 표시됩니다. 뷰 자체에 설정된 조건이라면 관리자가 뷰를 변경해야 합니다.",
     loadErrorApiDisabledTitle: "이 객체는 API로 제공되지 않습니다",
     loadErrorApiDisabledMessage: "객체가 API에 공개되어 있지 않아 이 페이지는 레코드를 불러올 수 없습니다. 이는 권한이 아니라 객체 자체의 설정입니다. 관리자가 API 액세스를 활성화해야 이 페이지가 동작합니다.",
     refreshFailed: '이 레코드를 새로 고치지 못했습니다. 최신 정보가 아닐 수 있습니다.',

@@ -48,6 +48,7 @@ import {
   referencedRecordTitle,
   relatedConditionPaths,
   toFilterNodeSafely,
+  UNMATERIALIZED_FIELD_TYPES,
   type parseRelatedColumn,
 } from '@object-ui/core';
 import { useRelatedColumns, useRelatedFieldChoices } from '@object-ui/plugin-grid';
@@ -326,7 +327,10 @@ export interface RelatedConditions {
  * conditions name (the reader's rows and the view's own filter), and, once the
  * reader opens the filter's field list (`asked`), the ones 「Add column」 offers.
  * Both come from the related columns' own readers, so labels, read access and
- * what is offered are the columns'.
+ * what is offered are the columns'. Two things a column shows and the server
+ * does not filter by are not offered: a field computed on read, and the fields
+ * of an object whose records the data API does not list. A condition already
+ * held on one stays, as a chip the reader can open and remove.
  *
  * `leftOut`: names of the listed object the host already leaves out of the
  * query and says so; a condition through one is not judged a second time.
@@ -367,7 +371,7 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
     for (const [lookup, list] of offered) {
       for (const [path, shortLabel] of list) {
         const face = offeredColumn(path);
-        if (face?.status === 'ready') {
+        if (face?.status === 'ready' && face.targetListed && !UNMATERIALIZED_FIELD_TYPES.has(face.def.type)) {
           loaded.set(path, { path, lookup, label: face.label, shortLabel, def: face.def, offered: true, gone: false });
         }
       }

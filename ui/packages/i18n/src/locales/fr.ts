@@ -929,6 +929,8 @@ const fr = {
     loadErrorRelatedLimitMessage: "Plus de {{limit}} enregistrements de « {{lookup}} » correspondent à ce filtre. Affinez la condition sur « {{lookup}} » pour afficher cette liste.",
     loadErrorRelatedUnsupportedTitle: "Cette liste ne peut pas être filtrée par un champ d’un enregistrement associé",
     loadErrorRelatedUnsupportedMessage: "Supprimez la condition sur un champ de « {{lookup}} » et filtrez plutôt par un champ de cette liste.",
+    loadErrorRelatedClosedTitle: "Cette liste ne peut pas être filtrée par un champ de « {{lookup}} »",
+    loadErrorRelatedClosedMessage: "Les enregistrements de « {{lookup}} » ne sont pas ouverts au filtrage. Il s’agit d’un réglage, pas d’une autorisation. Supprimez la condition sur « {{lookup}} » pour afficher cette liste. Si la vue elle-même la définit, un administrateur doit modifier la vue.",
     loadErrorApiDisabledTitle: "Cet objet n’est pas disponible via l’API",
     loadErrorApiDisabledMessage: "Cette page ne peut pas charger ses enregistrements car l’objet n’est pas exposé via l’API. Il s’agit d’un paramètre de l’objet lui-même, pas d’une autorisation : un administrateur doit activer l’accès API pour que cette page fonctionne.",
     refreshFailed: 'Impossible d’actualiser ces enregistrements. Ils ne sont peut-être plus à jour.',

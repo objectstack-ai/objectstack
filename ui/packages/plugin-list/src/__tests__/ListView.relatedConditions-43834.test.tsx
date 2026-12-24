@@ -117,6 +117,27 @@ describe('filtering by a field of the related record', () => {
     expect(stored.mock.calls.at(-1)![0].conditions).toMatchObject([{ field: 'account.industry', operator: 'in', value: ['retail'] }]);
   });
 
+  it('leaves out what the server does not filter by, and keeps a condition already held on it', async () => {
+    const deal = DEFS.deal as { fields: Record<string, unknown> };
+    const account = DEFS.account as { fields: Record<string, unknown> };
+    const defs: Record<string, unknown> = {
+      deal: { ...deal, fields: { ...deal.fields, vendor: { type: 'lookup', label: 'Vendor', reference: 'vendor' }, plant: { type: 'lookup', label: 'Plant', reference: 'plant' } } },
+      account: { ...account, enable: { apiMethods: ['list'] }, fields: { ...account.fields, score: { type: 'formula', label: 'Score' } } },
+      vendor: { ...account, name: 'vendor', enable: { apiEnabled: false } },
+      plant: { ...account, name: 'plant', enable: { apiMethods: ['get'] } },
+    };
+    const perms = member({ objects: { deal: READ, account: READ, vendor: READ, plant: READ } });
+    const { sent } = mount({ perms, defOf: async (name) => defs[name], rows: [row('account.score', 'gt', 3), row('vendor.rating', 'equals', 'A')] });
+    expect(await openAccountFields()).toEqual(['Name', 'Industry', 'Tags', 'Rating']);
+    for (const name of ['Vendor', 'Plant']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: `Fields of ${name}` })).toBeNull();
+    }
+    expect(screen.getByTestId('filter-chip-account.score')).toHaveTextContent('Account › Score');
+    expect(screen.getByTestId('filter-chip-vendor.rating')).toHaveTextContent('Vendor › Rating');
+    expect(JSON.stringify(sent().at(-1))).toMatch(/score.*rating/);
+  });
+
   it('does not offer a field that is only held by the view\'s own filter', async () => {
     mount({ filter: [{ field: 'account.id', operator: 'equals', value: 'a1' }] });
     expect(await openAccountFields()).toEqual(['Name', 'Industry', 'Tags', 'Rating']);
