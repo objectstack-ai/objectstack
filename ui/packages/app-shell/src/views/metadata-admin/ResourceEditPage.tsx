@@ -178,6 +178,7 @@ import { isZhLocale, useMetadataLocale, t, tFormat, translateMetadataType, trans
 import { useLocalizedCreateSchema } from './create-form-locale.js';
 import { JsonSourceEditor } from '../item-tools/JsonSourceEditor.js';
 import { validateMetadataDraft, hasClientValidator, type DraftMode } from './clientValidation.js';
+import { METADATA_ITEM_NAME_PATTERN, MetadataItemNameSchema } from '@objectstack/spec/shared';
 import {
   DraftVerdictContext,
   draftEnvelopeDiagnostics,
@@ -1118,8 +1119,25 @@ function MetadataResourceEditPageImpl({
     if (createSchema && identityField in props && !hasClientValidator(type, 'create') && unset(draft[identityField])) {
       out.push({ path: identityField, message: t('engine.validation.nameRequired', locale) });
     }
+    // objectstack#39767 — and a name typed there that the server's save door
+    // refuses for every type: judged by that door's own rule, on create alone
+    // (an item stored under an older name stays editable).
+    const typedName = draft[identityField];
+    if (
+      createMode && identityField in props && !hasClientValidator(type, 'create')
+      && typeof typedName === 'string' && !unset(typedName)
+    ) {
+      const refused = MetadataItemNameSchema.safeParse(typedName).error?.issues[0];
+      if (refused) {
+        out.push({
+          path: identityField,
+          message: refused.message,
+          detail: { code: 'invalid_format', format: 'regex', pattern: METADATA_ITEM_NAME_PATTERN.source },
+        });
+      }
+    }
     return out;
-  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createSchema, identityField, type]);
+  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createMode, createSchema, identityField, type]);
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
