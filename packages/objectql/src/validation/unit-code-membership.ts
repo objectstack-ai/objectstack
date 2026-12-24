@@ -456,7 +456,7 @@ export function organizationUnitRowsOf(
     if (!host._registry.getObject(ORGANIZATION_UNIT_OBJECT)) return [];
     const rows = await host.find(ORGANIZATION_UNIT_OBJECT, {
       where: { organization_id: organizationId, code: { $in: [...codes] } },
-      fields: ['code', 'dimension', 'retired'],
+      fields: ['code', 'dimension', 'ratio', 'retired'],
       context: {
         isSystem: true,
         tenantId: organizationId,

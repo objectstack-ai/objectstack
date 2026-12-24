@@ -61,6 +61,7 @@ import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes } from './validation/unit-code-membership.js';
 import { homeAmountsTouched, planHomeAmounts, projectHomeAmounts, settleBulkHomeAmounts } from './home-amount-projection.js';
+import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { declaredOptionLabels } from './formula-option-labels.js';
@@ -1814,6 +1815,16 @@ export class UpdateFacet {
                    // [#44307] An open roll-up batch may defer the next recompute of a row it has converted.
                    this.facade['summaryBatchStore'].getStore()?.rowConverted(object, hookContext.input.id, { ...priorRecord, ...patch }, converted, opCtx.context);
                }
+               // [ADR-0158 U7 R2] The write-time base quantity, at the home
+               // amount's point and for its reasons, over the same stored row.
+               // The patch comes back as it is unless it touches a declaration.
+               hookContext.input.data = await projectBaseQuantitiesOntoPatch(
+                 object, updateSchema, hookContext.input.data as Record<string, unknown>, async () => [priorRecord],
+                 {
+                   readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+                   organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
+                 },
+               ) as any;
                // [#21663] The payload is FINAL here (see the seam below), so
                // every readonly value on it is one the driver will store: a
                // system writer's (the strip above never ran for it), a hook's,
@@ -2315,6 +2326,15 @@ export class UpdateFacet {
                        hookContext.input.data = settleBulkHomeAmounts(touched, homePatch, projected, object) as any;
                    }
                }
+               // [ADR-0158 U7 R2] The predicate-path twin of the base quantity:
+               // refused when the matched rows would come out different.
+               hookContext.input.data = await projectBaseQuantitiesOntoPatch(
+                 object, updateSchema, hookContext.input.data as Record<string, unknown>, readPriorRows,
+                 {
+                   readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+                   organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
+                 },
+               ) as any;
                // [#21663] The predicate-path twin of the by-id second pass, at the
                // same point and for the same reason: the readonly values left on
                // the final payload are stored, so their SHAPE is judged — before

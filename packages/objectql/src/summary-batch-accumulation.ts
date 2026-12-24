@@ -72,6 +72,7 @@ import { FILTER_TOKEN_WRAPPED_RE } from '@objectstack/spec/data';
 import { selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
 import { planStoredExpressions, storedExpressionsReading } from './engine-top-level.js';
+import { baseQuantitiesTouched, planBaseQuantities } from './base-quantity-projection.js';
 import { homeAmountsTouched, planHomeAmounts } from './home-amount-projection.js';
 
 /** One parent's delta from the batch's admitted rows, for one descriptor. */
@@ -497,7 +498,8 @@ function readsPayloadColumnsOnly(desc: SummaryDescriptor, stored: ReadonlySet<st
 /**
  * [#44309] `payload` naming, besides its own fields, every column the engine
  * calculates from one of them: a stored computed field whose expression reads
- * it, a home amount and its rate, and what is calculated from those in turn.
+ * it, a home amount and its rate, a base quantity and its factor, and what is
+ * calculated from those in turn.
  * The write adds such a column only when its value differs from the row it read,
  * so its absence does not say that the total is right. The added values are
  * placeholders: only the names are judged.
@@ -507,11 +509,13 @@ function withCalculatedNames(payload: Readonly<Record<string, unknown>>, childSc
   const add = (field: string) => { if (!(field in named)) named[field] = undefined; };
   const expressions = planStoredExpressions(childSchema);
   const homeAmounts = planHomeAmounts(childSchema);
-  if (expressions.length === 0 && homeAmounts.length === 0) return named;
+  const baseQuantities = planBaseQuantities(childSchema);
+  if (expressions.length === 0 && homeAmounts.length === 0 && baseQuantities.length === 0) return named;
   for (let size = -1; size !== Object.keys(named).length;) {
     size = Object.keys(named).length;
     for (const entry of storedExpressionsReading(expressions, new Set(Object.keys(named)))) add(entry.name);
     for (const entry of homeAmountsTouched(homeAmounts, named)) { add(entry.homeField); add(entry.rateField); }
+    for (const entry of baseQuantitiesTouched(baseQuantities, named)) { add(entry.baseField); add(entry.factorUsedField); }
   }
   return named;
 }
