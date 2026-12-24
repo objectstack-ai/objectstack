@@ -229,9 +229,9 @@ create/update payload.
   action's declared parameters, whether it operates on a record, and whether
   it is flagged destructive. An action that carries \`unavailable\` is listed
   but \`run_action\` would refuse it for you (your credential, your role in
-  this organization, or this deployment): \`unavailable.reason\` says why and
-  what would let it run or where to make the change, so tell your human
-  instead of calling it.
+  this organization, this deployment, or an administrator turned it off):
+  \`unavailable.reason\` says why and what would let it run or where to make
+  the change, so tell your human instead of calling it.
 - **run_action({ actionName, objectName?, recordId?, params? })** —
   invoke a business action by name. Invocation is permission-gated, but the
   action body executes the app's registered logic as trusted code (it can

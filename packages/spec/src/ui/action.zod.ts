@@ -651,8 +651,15 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    * only accepts under an opt-in capability, e.g. the create-user `phoneNumber`
    * param gated on `features.phoneNumber` so the form never offers a field the
    * default backend rejects. Absent = always visible.
+   *
+   * On an action that declares a `preflight`, the scope also holds `preflight`:
+   * the answer the read's `path` selected, null until the answer to the current
+   * URL arrives and when the read fails. `has(preflight.x)` is false on both. A
+   * param a `${param.NAME}` hole of the read names is judged without it, since
+   * hiding that param would withdraw the read it asks about. The server never
+   * evaluates this predicate, so a param the answer may hide is not `required`.
    */
-  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false.').meta({ title: 'Visible When' }),
+  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names.').meta({ title: 'Visible When' }),
   /**
    * Declarative capability gate (#2874): name a public auth feature flag
    * (see `PUBLIC_AUTH_FEATURES` in `@objectstack/spec/kernel`) and the schema

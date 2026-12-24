@@ -11,7 +11,7 @@
  * - The console `PageHeader` hides the entry's words first: before the title
  *   is cut, and before the page's own actions fold; once there is room again
  *   the fold opens first and the words come back last. A page that offers no
- *   fold keeps the words while only its description is cut, as it did before.
+ *   fold keeps the words while only its crumb is cut, as it did before.
  *
  * Real subjects: `ShellPageActionsScope`, `ShellAssistantFallback`,
  * `PageHeader`, `AssistantTopBarButton`. The AI surface's answer and the help
@@ -140,9 +140,10 @@ describe('a route with no group gets the entry at its corner (objectstack#37858)
  * The row's layout model: the header row is `row` px wide; the action cluster
  * is the page's actions (`actions`, or `folded` once folded) plus the group
  * (help and the Ask AI icon) plus the entry's words while drawn; the text block
- * gets the rest. The title's content is `title` px, the description's `desc`.
+ * gets the rest. The title's content is `title` px, the crumb's `crumb`. The
+ * description is behind the info icon and takes no room (objectstack#43766).
  */
-const LAYOUT = { row: 1000, title: 100, desc: 0, actions: 200, folded: 80, group: 64, words: 60 };
+const LAYOUT = { row: 1000, title: 100, crumb: 0, actions: 200, folded: 80, group: 64, words: 60 };
 
 function clusterWidth(cluster: Element): number {
   const folded = cluster.querySelector('[data-testid="folded-actions"]') !== null;
@@ -189,17 +190,18 @@ function installLayout() {
   });
   define(Range.prototype, 'getBoundingClientRect', {
     value() {
-      return rect(LAYOUT.desc);
+      return rect(LAYOUT.crumb);
     },
   });
   return () => restore.reverse().forEach((undo) => undo());
 }
 
-function Page({ fold }: { fold: boolean }) {
+function Page({ fold, crumb }: { fold: boolean; crumb?: string }) {
   return (
     <PageHeader
       title="Accounts"
       subtitle="Every account the team works"
+      breadcrumb={crumb}
       actions={<span data-testid="own-actions" />}
       foldedActions={fold ? <span data-testid="folded-actions" /> : undefined}
     />
@@ -212,7 +214,7 @@ const folded = () => screen.queryByTestId('folded-actions') !== null;
 describe('the header hides the words first (objectstack#37858)', () => {
   let uninstall: () => void = () => {};
   beforeEach(() => {
-    Object.assign(LAYOUT, { row: 1000, title: 100, desc: 300 });
+    Object.assign(LAYOUT, { row: 1000, title: 400, crumb: 0 });
     uninstall = installLayout();
   });
   afterEach(() => uninstall());
@@ -223,7 +225,7 @@ describe('the header hides the words first (objectstack#37858)', () => {
     expect(words()).toBeInTheDocument();
     expect(folded()).toBe(false);
 
-    // The description no longer fits: the words yield, the actions stay.
+    // The title no longer fits: the words yield, the actions stay.
     LAYOUT.row = 700;
     view.rerender(inShell(<Page fold />));
     expect(words()).toBeNull();
@@ -255,14 +257,14 @@ describe('the header hides the words first (objectstack#37858)', () => {
     expect(words()).toBeNull();
   });
 
-  it('a page that offers no fold keeps the words while only its description is cut', () => {
-    LAYOUT.desc = 2000;
-    const view = render(inShell(<Page fold={false} />));
+  it('a page that offers no fold keeps the words while only its crumb is cut', () => {
+    LAYOUT.crumb = 2000;
+    const view = render(inShell(<Page fold={false} crumb="All accounts" />));
     expect(words()).toBeInTheDocument();
 
     // The title itself would be cut: now the words yield.
     LAYOUT.title = 800;
-    view.rerender(inShell(<Page fold={false} />));
+    view.rerender(inShell(<Page fold={false} crumb="All accounts" />));
     expect(words()).toBeNull();
     expect(screen.getByTestId('own-actions')).toBeInTheDocument();
   });

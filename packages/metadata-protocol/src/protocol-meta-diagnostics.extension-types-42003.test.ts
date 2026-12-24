@@ -43,6 +43,11 @@ function emptyRegistry() {
         applyNavContributions: (x: any) => x,
         isPackageDisabled: () => false,
         getObjectOwner: () => undefined,
+        // [#44060] The unscoped sweep now reads the live type set
+        // (`listLiveMetadataTypes` → `registry.getRegisteredTypes`) and unions
+        // it with the static registry. These are all static-registry types, so
+        // the union — and `scannedTypes` — stays the static registry's length.
+        getRegisteredTypes: () => ['object', ...EXTENSION_TYPES],
     };
 }
 

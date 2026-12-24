@@ -1727,9 +1727,12 @@ words in its title field. An object is offered exactly where its list offers
 New. A footer names what Enter does to the selected entry and, from the `sm`
 width up, that the arrow keys select.
 
-The palette leads with what the page behind it offers. On a record page that is
-one group, "This record": every action the record's header draws, its ⋯ menu
-included, then the record's star. On an object's list it is "Current view", "Add
+The palette leads with what the page behind it offers. For the record on screen
+that is one group, "This record": every action the record's header draws, its ⋯
+menu included, then the record's star. After Edit it offers "New Task" and "New
+Note", for a user who may create one, on an object whose `relatedLists` names
+`sys_task` or `sys_note`; each opens that object's form with the record linked.
+A record open in a drawer or a pane is the one on screen, not the page under it. On an object's list it is "Current view", "Add
 view" and the list's favorites entry; while rows are ticked, a group above it
 holds the actions of the list's selection bar, its More included, each with the
 number of ticked rows. A chip in the input says what these rows act on:
@@ -1740,14 +1743,20 @@ Each row runs the page's own control and is listed only while the page draws
 that control. "Add view" is published by the page beside the control
 (`usePublishPageCommand`, `chrome/paletteCommands.ts`). The record's actions are
 reported by its header (`RecordHeaderState.drawnActions` of
-`@object-ui/components`, read through `chrome/palettePageActions.ts`), the ticked
+`@object-ui/components`, kept for each record by `chrome/recordScopes.ts`), the ticked
 rows' by the selection bar of `@object-ui/plugin-grid` (`useReportListSelection`,
 read through `useListSelection`, both of `@object-ui/components`), with the
 order, label, icon, verdict and handler of the control itself. So an action drawn
 off is listed off, with its reason, and one that asks for a confirmation or for
-values asks the same way. A page with no record header lists no actions, a record
-open in a drawer or a pane lists none, and a related list's or a page block's
-selection is not listed either.
+values asks the same way. A record drawn without its header lists no header
+actions, and a related list's or a page block's selection is not listed either.
+
+Three of these rows have a single key on the record itself: `E` edits, `T` opens
+a new task and `N` a new note (`views/RecordPageShortcuts.tsx`). A key acts on the
+topmost record, only while its row is offered and enabled, and under the guards of
+the record's `J` / `K` (`useRecordActionKeys` of `@object-ui/components`): no
+modifier, no text field, no open dialog, and no edit in progress. The key stands
+beside its row, except on a phone, and in the keyboard-shortcuts dialog.
 
 ```tsx
 import { useCommandPalette } from '@object-ui/app-shell';

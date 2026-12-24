@@ -3,7 +3,7 @@
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { installEgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, runAfterBoot, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, resolveUserAuthzGrants } from '@objectstack/core';
-import type { IClusterService, IDataEngine, IJobService, IPubSub } from '@objectstack/spec/contracts';
+import type { IClusterService, IDataEngine, IJobService, ILock, IPubSub } from '@objectstack/spec/contracts';
 import { installedManifestsOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type {
     Connector,
@@ -27,7 +27,8 @@ import type { AutomationEngineOptions, FlowContender, FlowHistorySource, FlowNam
 import type { FlowParsed } from '@objectstack/spec/automation';
 // [ADR-0150 D3] The ONE package-scoped resolver, read through its exports only
 // — never a second implementation of the rule in this package.
-import { resolvePackageScopedName } from '@objectstack/objectql';
+import { resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
+import { MemoryLock } from '@objectstack/service-cluster';
 import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnostics.js';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentialRedactor } from './flow-credential-projection.js';
@@ -84,6 +85,7 @@ import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './c
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
 import { SyncPurger } from './sync-purge.js';
+import { SyncLeases } from './sync-lease.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
 import { functionResolverOf, packageScopedFunctionEngineOf } from './function-package-scope.js';
 import type { ObjectQL, PackageScopedRefusal, PackageScopedRegistry } from '@objectstack/objectql';
@@ -2034,6 +2036,7 @@ export class AutomationServicePlugin implements Plugin {
                 mappingByPackage: mappingNameResolver(ctx),
                 ...(runs ? { runs } : {}),
                 ...(introspect ? { introspect } : {}),
+                leases: this.syncLeases,
             },
             opts,
         );
@@ -2044,7 +2047,26 @@ export class AutomationServicePlugin implements Plugin {
         const ctx = this.ctx;
         const engine = ctx && this.syncRunLedgerOf(ctx) ? this.resolveDataEngine(ctx) as Partial<ObjectQL> | undefined : undefined;
         if (!ctx || !engine || typeof engine.delete !== 'function' || !engine.registry) return undefined;
-        return { engine: engine as ObjectQL, logger: ctx.logger, mappingByPackage: mappingNameResolver(ctx) };
+        return { engine: engine as ObjectQL, logger: ctx.logger, mappingByPackage: mappingNameResolver(ctx), leases: this.syncLeases };
+    });
+
+    /** [ADR-0153 D2] The lock of this kernel's sync runs where no cluster service is composed. */
+    private localSyncLock: ILock | undefined;
+
+    /** [ADR-0153 D2] What keeps two sync runs apart (`./sync-lease.ts`): every pull and purge of this process takes them here. */
+    private readonly syncLeases = new SyncLeases({
+        lock: () => (this.ctx && this.clusterService(this.ctx)?.lock) ?? (this.localSyncLock ??= new MemoryLock()),
+        warn: (message, meta) => this.ctx?.logger.warn(message, meta),
+        unstatedOrganization: async () => {
+            const engine = this.ctx && this.resolveDataEngine(this.ctx) as Partial<ObjectQL> | undefined;
+            const decision = typeof engine?.systemWriteOrganization === 'function' ? await engine.systemWriteOrganization() : undefined;
+            return decision?.kind === 'derived' ? decision.organizationId : undefined;
+        },
+        rowsHaveOrganization: (object) => {
+            const engine = this.ctx && this.resolveDataEngine(this.ctx) as Partial<ObjectQL> | undefined;
+            const target = engine?.registry?.getObject?.(object);
+            return !target || resolveTenantFieldName(target as never) !== null;
+        },
     });
 
     /** [ADR-0153 D6] The data engine's live introspection (`IDataEngine.introspectDatasource`), when it serves one. */

@@ -3520,7 +3520,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const next = new Map(prev);
       const held = prev.get(id);
       const saved = mergeSavedRow(row, shown, answer);
-      awaitRelatedRecords(saved, repointed);
+      awaitRelatedRecords(saved, repointed, row);
       next.set(id, { base: held && held.row === row ? held.base : row, row: saved });
       rowPatchesRef.current = next;
       setRowPatches(next);

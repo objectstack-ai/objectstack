@@ -501,6 +501,7 @@ export {
   seedLoadPartialWrites,
   type SeedLoadPartialWrites,
 } from './seed-loader.js';
+export type { SeedRowsWithoutOwner } from './seed-load-owner.js';
 export { publishedItemReader, runBuildProbes } from './build-probes.js';
 export type {
   RuntimeBuildIssue,
