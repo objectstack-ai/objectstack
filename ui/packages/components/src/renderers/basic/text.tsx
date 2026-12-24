@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { Fragment, type ElementType } from 'react';
 import { ComponentRegistry, toDomProps } from '@object-ui/core';
 import type { TextSchema } from '@object-ui/types';
 import { cn } from '../../lib/utils';
@@ -171,17 +172,10 @@ ComponentRegistry.register('text',
     // reached by key, so there the text is drawn in a plain button, the way a bare
     // string `trigger` is. An empty text stays without a tab stop.
     const isTrigger = !!hostProps[OVERLAY_TRIGGER_MARK] && !!schema.content;
-    const content = isTrigger ? (
-        <button
-            {...hostElementProps(hostProps)}
-            type="button"
-            className={className && TRIGGER_FACE_CLASS}
-        >
-            {schema.content}
-        </button>
-    ) : (
-        schema.content
-    );
+    const Face: ElementType = isTrigger ? 'button' : Fragment;
+    const faceProps = isTrigger
+        ? { ...hostElementProps(hostProps), type: 'button' as const, className: className && TRIGGER_FACE_CLASS }
+        : undefined;
 
     // If we have designer props, typography or className, we must wrap it to make it selectable and styleable.
     // A trigger keeps the wrapper, so that a heading stays one, but what the host gave is on its button.
@@ -193,12 +187,12 @@ ComponentRegistry.register('text',
                 style={style}
                 className={className}
             >
-                {content}
+                <Face {...faceProps}>{schema.content}</Face>
             </Tag>
         );
     }
 
-    return <>{content}</>;
+    return <Face {...faceProps}>{schema.content}</Face>;
   },
   {
     namespace: 'ui',
