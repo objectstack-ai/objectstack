@@ -220,7 +220,7 @@ describe('the running auth service', () => {
     const organizationId = 'org-1';
     const teamId = 'team-1';
     const isSystem = { context: { isSystem: true } } as never;
-    const userId = (signedUp.answer.user as { id: string }).id;
+    const userId = ((signedUp.answer as Record<string, unknown>).user as { id: string }).id;
     await engine.insert('sys_organization', { id: organizationId, name: 'Org', slug: 'org-1' }, isSystem);
     await engine.insert('sys_member', { id: 'm1', organization_id: organizationId, user_id: userId, role: 'owner' }, isSystem);
     await engine.insert('sys_team', { id: teamId, name: 'Team', organization_id: organizationId }, isSystem);
