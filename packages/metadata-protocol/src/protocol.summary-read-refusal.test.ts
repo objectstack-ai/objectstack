@@ -12,6 +12,8 @@
  * engine is handed, what a draft save leaves to its publish, and the envelope.
  */
 
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import { summaryReadSaveRefusal } from './protocol-save-door-refusals.js';
 
