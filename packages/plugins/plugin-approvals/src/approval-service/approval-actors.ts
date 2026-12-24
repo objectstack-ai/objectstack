@@ -20,7 +20,7 @@ import type { ApprovalRequestRow, IWorkCalendarService } from '@objectstack/spec
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { normalizeTenancyPosture, postureEnforcesWall } from '@objectstack/spec/security';
 import { WorkCalendarUnresolvedError, isWorkCalendarRefusal } from '@objectstack/formula';
-import { hasPlatformAdminStanding, holdsPlatformPermissionSet } from '@objectstack/core';
+import { admitsOrganizationRecord, hasPlatformAdminStanding, holdsPlatformPermissionSet } from '@objectstack/core';
 import {
   actingAddresses,
   heldSlot,
@@ -72,6 +72,23 @@ export class ApprovalActors {
   }
 
   /**
+   * Does `context` act with the platform's own standing: the system, or a
+   * platform administrator (the `PLATFORM_ADMIN` rung, or the platform's
+   * `admin_full_access` held)? The arms of {@link ApprovalActors.isOverrideActor}
+   * that cross the tenant wall, whose reasons are stated inside it. That
+   * standing is the deployment's and not a membership, so the rule "who decides
+   * on a request is a member of its organization" does not bound it.
+   */
+  isPlatformActor(context: ExecutionContext): boolean {
+    if (!context) return false;
+    if (context.isSystem) return true;
+    // [ADR-0150 D3] The name read is the PLATFORM's `admin_full_access` only.
+    const permissions = Array.isArray(context.permissions) ? context.permissions : [];
+    const held = { permissions, permissionSetAddresses: context.permissionSetAddresses };
+    return context.posture === 'PLATFORM_ADMIN' || holdsPlatformPermissionSet(this.engine, held, ADMIN_FULL_ACCESS);
+  }
+
+  /**
    * Privileged-override gate (#3424). A stuck approval — one routed to a
    * position/team with no holders (so its `pending_approvers` is only an
    * unresolvable `type:value` literal) or to approvers who have all since left —
@@ -110,7 +127,6 @@ export class ApprovalActors {
     pendingSlate?: readonly string[],
   ): boolean {
     if (!context) return false;
-    if (context.isSystem) return true;
     const perms = Array.isArray(context.permissions) ? context.permissions : [];
     // [#7135] A DECLARED read. `posture` (ADR-0095 D2) is resolved by
     // `resolveAuthzContext` and is a field of the envelope the contract has
@@ -135,11 +151,8 @@ export class ApprovalActors {
     // member of one tenant the power to decide another tenant's pending
     // request. Driven in `approval-positions-name-authority.test.ts`.
     const posture = context.posture;
-    // [ADR-0150 D3] The name read is the PLATFORM's `admin_full_access` only.
+    if (this.isPlatformActor(context)) return true;
     const held = { permissions: perms, permissionSetAddresses: context.permissionSetAddresses };
-    const isPlatformAdmin = posture === 'PLATFORM_ADMIN'
-      || holdsPlatformPermissionSet(this.engine, held, ADMIN_FULL_ACCESS);
-    if (isPlatformAdmin) return true;
     // ⛔ [#16166] The tenant counterpart of the platform rule above — and
     // deliberately NOT the same expression. ADR-0095 D3 derives `TENANT_ADMIN`
     // in `derivePosture` from `ORGANIZATION_ADMIN_GRANTS.some(n =>
@@ -167,6 +180,9 @@ export class ApprovalActors {
       || holdsTenantAdminRung(this.engine, held);
     if (!isTenantAdmin) return false;
     if (pendingSlate !== undefined && slateHoldsPlatformAdminAddress(pendingSlate)) return false;
+    // An organization's administrator is a current member of it, and one who is
+    // a member of no organization administers none.
+    if (!admitsOrganizationRecord(context, requestOrg)) return false;
     // A tenant admin's authority stops at their own org. [ADR-0131 D1] NULL is
     // not a state and names no owner, so a request with no organization is no
     // organization administrator's to act on: under a walled posture it is the

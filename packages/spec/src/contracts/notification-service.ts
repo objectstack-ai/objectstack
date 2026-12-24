@@ -64,7 +64,8 @@ export interface NotificationResult {
 
 /**
  * Filters for {@link INotificationService.listInbox}. Mirrors
- * `ListNotificationsRequestSchema` — now EXACTLY, key for key.
+ * `ListNotificationsRequestSchema` — now EXACTLY, key for key, but for
+ * {@link InboxQuery.organizations}, which the door fills and no caller sends.
  *
  * It used to mirror it "minus `cursor`": #4127 dropped the key from this
  * internal contract because no implementation paginates by cursor, while the
@@ -85,6 +86,21 @@ export interface InboxQuery {
     type?: string;
     /** Maximum rows to return. Implementations may clamp. */
     limit?: number;
+    /**
+     * The organizations whose notices are served: a notice that names an
+     * organization is listed and counted only when it is one of these. A
+     * notice that names no organization is addressed to the person alone and
+     * is always served, so an empty list leaves those.
+     *
+     * Never a query parameter: the door that authenticated the caller fills it
+     * from the caller's current memberships (ADR-0093 D8.1). Omitted, nothing
+     * is narrowed by organization.
+     *
+     * An implementation of `listInbox` applies it, to the list and to the
+     * unread count alike: the door hands the rule over here and does not
+     * filter the answer again.
+     */
+    organizations?: readonly string[];
 }
 
 /**

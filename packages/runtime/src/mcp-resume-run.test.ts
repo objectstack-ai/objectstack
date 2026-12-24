@@ -1043,3 +1043,41 @@ describe('[ADR-0090 D10] MCP resumeRun — a delegated agent resumes only a run 
         expect(done).toMatchObject({ ok: true });
     });
 });
+
+describe('[ADR-0093 D8.1] MCP resumeRun — who continues a run of an organization is a member of it', () => {
+    /** u1's bridge, u1 being a member of `memberOf`. */
+    const bridge = (h: ReturnType<typeof makeHarness>, memberOf: string[], extra: Record<string, unknown> = {}) =>
+        h.bridgeAs({ userId: 'u1', systemPermissions: [], accessible_org_ids: memberOf, ...extra });
+    const parkedIn = async (organization: (() => Promise<unknown>) | undefined) => {
+        const h = makeHarness();
+        (h.engine as any).suspendedRunOrganization = organization && vi.fn(organization);
+        const started = await h.bridgeFor('u1').runAction(SCHEDULE.name, { recordId: 'lead_1' });
+        return { h, runId: started.result.runId as string };
+    };
+    const inA = async () => ({ organizationId: 'org_a' });
+
+    for (const [who, memberOf, organization] of [
+        ['a member of no organization', [], inA],
+        ['a member of another organization', ['org_b'], inA],
+        ['a member, when the run\'s organization cannot be read', ['org_a'], async () => { throw new Error('store down'); }],
+        ['a member, on a service that cannot say a run\'s organization', ['org_a'], undefined],
+    ] as const) {
+        it(`${who} is answered as for a run id that does not exist, and the run stays parked`, async () => {
+            const { h, runId } = await parkedIn(organization);
+            const caller = bridge(h, [...memberOf]);
+            const refused = await refusalOf(caller.resumeRun(runId, { values: { subject: 'x' } }));
+            const missing = await refusalOf(caller.resumeRun('run_none', { values: { subject: 'x' } }));
+            expect({ code: refused.code, status: refused.status, message: refused.message.replace(runId, 'ID') })
+                .toEqual({ code: missing.code, status: missing.status, message: missing.message.replace('run_none', 'ID') });
+            expect([h.engine.resume.mock.calls.length, h.engine.runs.get(runId)?.status]).toEqual([0, 'paused']);
+        });
+    }
+
+    it('CONTROL: a current member, and a platform administrator, resume the run they started', async () => {
+        for (const [memberOf, extra] of [[['org_a'], {}], [[], { posture: 'PLATFORM_ADMIN' }]] as const) {
+            const { h, runId } = await parkedIn(inA);
+            const done = await bridge(h, [...memberOf], extra).resumeRun(runId, { values: { subject: 'x' } });
+            expect(done).toMatchObject({ ok: true, action: SCHEDULE.name });
+        }
+    });
+});

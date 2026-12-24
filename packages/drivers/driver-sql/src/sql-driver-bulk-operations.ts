@@ -38,6 +38,7 @@ import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
+import { textKeyFromNumber } from './text-key-number.js';
 import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
 /**
@@ -174,6 +175,8 @@ export class BulkOperationsFacet {
       }
       return toInsert;
     });
+    // [#43179] A numeric id on a text key is written as its text, on every dialect.
+    await textKeyFromNumber(this, object, rows, options);
     // [#43013] An external table's key text the database would round names another row.
     await assertExactKeys(this, object, rows.map((row) => row?.id), options);
     this.auditMissingTenant(object, 'bulkCreate', options, rows);

@@ -353,7 +353,7 @@ describe('a refused sys_file read still hydrates a file the record being read ow
     const { engine, calls, sysFileQueries } = await boot();
 
     await engine.find('doc', {
-      context: { ...READER_CTX, __readScope: 'org', __expandRead: true } as any,
+      context: { ...READER_CTX, __readScope: { scope: 'org' }, __expandRead: true } as any,
     });
 
     expect(calls).toHaveLength(1);
