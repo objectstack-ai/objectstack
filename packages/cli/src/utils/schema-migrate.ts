@@ -1307,6 +1307,16 @@ export async function bootSchemaStack(
      */
     composeServedPlatform?: boolean;
     /**
+     * [#44895] With {@link composeServedPlatform}, also register the packages
+     * installed on the running deployment (`os package install`, Setup), which
+     * the served boot reads from its install ledger once it is up. Read-only:
+     * no ledger file is written or moved. The boot names what it could not
+     * register in `composition.installedPackages.reading`, and the caller has
+     * to say so. Set by `os migrate record-depth`, whose answer is read from
+     * the permission sets those packages bring.
+     */
+    composeInstalledPackages?: boolean;
+    /**
      * [#24120] Connect the deployment's declared MANAGED datasources as `os
      * serve` connects them — through the `datasource-connection` service,
      * under their declared names ({@link DeclaredDatasourceConnectionPlugin})
@@ -1481,6 +1491,7 @@ export async function bootSchemaStack(
         ...(opts.composeServedPlatform === true
           ? { servedPlatform: { artifactRequires: stack.requires, artifactStack: stack } }
           : {}),
+        ...(opts.composeInstalledPackages === true ? { installedPackages: true } : {}),
       }).catch((error: unknown) => {
         releaseStdout();
         throw error;

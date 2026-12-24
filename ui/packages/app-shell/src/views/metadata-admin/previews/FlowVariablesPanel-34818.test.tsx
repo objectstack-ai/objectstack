@@ -12,8 +12,9 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { FlowVariableSchema } from '@objectstack/spec/automation';
 import { FlowVariablesPanel, flowVariableReaders, nextFlowVariableName, type FlowVariableRow } from './FlowVariablesPanel';
 import { t, tFormat } from '../i18n';
@@ -21,6 +22,10 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 
 await loadStudioCatalogue('zh');
 
+beforeAll(() => {
+  // Radix Select probes pointer-capture and scroll APIs the test DOM lacks.
+  Object.assign(Element.prototype, { hasPointerCapture: () => false, setPointerCapture: () => {}, releasePointerCapture: () => {}, scrollIntoView: () => {} });
+});
 afterEach(cleanup);
 
 const en = (key: string) => t(key, 'en');
@@ -78,12 +83,18 @@ describe('the Variables panel adds and edits variables (#34818 item 7)', () => {
     expect(rows()).toHaveLength(2);
   });
 
-  it('edits name, type, default, input and output into one spec-shaped row', () => {
+  it('edits name, type, default, input and output into one spec-shaped row', async () => {
+    const user = userEvent.setup();
     const onWrite = vi.fn();
     render(<Host initial={[{ name: 'variable_1', type: 'text' }]} onWrite={onWrite} />);
     const [row] = rows();
     rename(row, 'discount');
-    fireEvent.change(within(row).getByRole('combobox', { name: en('engine.flowPreview.vars.type') }), { target: { value: 'number' } });
+    // objectstack#44784: the design system's select, not the browser's.
+    const type = within(row).getByRole('combobox', { name: en('engine.flowPreview.vars.type') });
+    expect(type.tagName).toBe('BUTTON');
+    expect(type).toHaveTextContent(en('engine.flowPreview.vars.type.text'));
+    await user.click(type);
+    await user.click(screen.getByRole('option', { name: en('engine.flowPreview.vars.type.number') }));
     const def = within(row).getByRole('textbox', { name: en('engine.flowPreview.vars.default') });
     fireEvent.change(def, { target: { value: '15' } });
     fireEvent.blur(def);

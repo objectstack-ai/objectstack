@@ -455,8 +455,8 @@ export const TEMPLATE_READER_CLAIMS = Object.freeze({
   },
   /**
    * An address has no one-cell form: its value is an object. Each entry is a
-   * part a saved import mapping can write (`mailing_address.street`), with an
-   * example cell.
+   * part that a column headed `mailing_address.street` fills, with an example
+   * cell.
    */
   address: {
     parts: [
@@ -579,7 +579,7 @@ const EN: TemplateText = {
     + `Any other spelling is refused (${C.currency.refused.join(', ')}).`,
   codeNeededBy: (labels) => ` Fill it on every row that fills ${labels.join(' or ')}: without it the row is refused.`,
   address: (field) => 'One cell cannot hold an address, so leave this column blank. An address is imported in parts, one '
-    + 'column for each part, through a saved import mapping whose targets are the parts: '
+    + 'column for each part. Add the columns you need with these headings, and the import matches them: '
     + `${addressTargets(field, ' (for example ', ')', ', ')}.`,
   file: 'A file id or URL.',
   multiFile: `One or more file ids or URLs, separated by ${SEPARATORS_EN}.`,
@@ -635,8 +635,8 @@ const ZH: TemplateText = {
   currencyCode: `ISO 4217 货币代码,三个大写字母,例如 ${C.currency.accepted.join('、')}。`
     + `其他写法都会被拒绝(${C.currency.refused.join('、')})。`,
   codeNeededBy: (labels) => `填写了${labels.map((l) => `「${l}」`).join('或')}的行必须同时填写此列,否则该行会被拒绝。`,
-  address: (field) => '一个单元格放不下地址,此列请留空。地址按组成部分导入,每个部分一列,通过已保存的导入映射写入,'
-    + `映射的目标为:${addressTargets(field, '(例如 ', ')', '、')}。`,
+  address: (field) => '一个单元格放不下地址,此列请留空。地址按组成部分导入,每个部分一列。请添加需要的列,'
+    + `列名写成下面的样子,导入时会自动对应:${addressTargets(field, '(例如 ', ')', '、')}。`,
   file: '文件 ID 或 URL。',
   multiFile: `一个或多个文件 ID 或 URL,用 ${SEPARATORS_ZH} 分隔。`,
   unknownField: '不是该对象的字段。',

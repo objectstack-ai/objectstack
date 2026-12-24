@@ -476,6 +476,16 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 //
 // Key format: "<package>:<symbol>".
 const ALLOW = {
+  "@object-ui/types:ActionContext": {
+    reason:
+      "Two LAYERS under one name, measured when `@objectstack/spec/ui` began exporting " +
+      "`ActionContext`. The spec's type is the `ctx` an action BODY gets in the server's sandbox " +
+      "(api, input, recordId, record, user, session, log); this one is the client action runner's " +
+      "open data bag (data, record, selectedRecords, pageVariables, user, and any key a host " +
+      "passes). Neither is assignable to the other, so neither import nor derivation fits. It is a " +
+      "PUBLISHED export of the package, so renaming it changes a public name and belongs to its own card.",
+    issue: 44648,
+  },
   "@object-ui/components:EmptyState": {
     reason:
       "Two LAYERS under one name, measured when `@objectstack/spec` 17.6.0 began exporting " +

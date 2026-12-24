@@ -264,6 +264,15 @@ download link) counts as covering the whole selection; one that carries
 `succeeded` or `failed` in any other form (counts, only one list) is reported
 as an unreadable result, never as full success.
 
+An action with a success message of its own shows that message at the result
+step, the one it shows on a single record: the sentence `toast.answerPath`
+names, else `outcomeMessages`, else `successMessage` with its `{{ result.* }}`
+holes filled from the return value. A hole on `record` stays empty, because no
+one record is bound to the call. The message replaces the count when the return
+value has neither member, and stands under the counts when it reports each
+record. An action that declares a `resultDialog` opens it with the return value,
+as on a single record. An action with no message and no dialog shows the count.
+
 A rejection is reported as **one outcome for the whole selection**: the result
 dialog says the action did not complete for the selected records and shows the
 rejection's message once — its `userMessage` when the handler threw one (the
@@ -468,8 +477,11 @@ The split pane beside an open record keeps the same switcher.
   (`PUT /api/v1/meta/view/:name`) asks, so the server refuses everyone else whatever the
   Console shows. For that administrator **Add view** offers **Shared** beside **My view**
   (**My view** stays the default). A view created shared is published at once: there is no
-  draft to publish first. A user who opens a view that has since been deleted is told so, and
-  the list shows its default view.
+  draft to publish first. It is saved in the app's package, or in the app's customization
+  package when the app is an installed one. In an app the platform ships (Setup › Users, for
+  example) it is saved in the organization customization package, so one export carries it.
+  A user who opens a view that has since been deleted is told so, and the list shows its
+  default view.
 
 ## Forms
 

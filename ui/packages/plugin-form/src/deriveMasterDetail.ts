@@ -740,10 +740,14 @@ export function resolveInlineMode(
  * (`fieldGroupsPlaceRelationship`: a bare child name names every FK of that
  * child, `object.field` one), read as {@link deriveDetail}'s overrides. Only a
  * declared value is returned; a key the group leaves out is absent, and then
- * nothing else answers for it: the child FK's `inlineEdit` /
+ * nothing else answers for it: the child FK's `inlineColumns` / `inlineEdit` /
  * `inlineAmountField` were retired in spec 19.1.0 (the ADR-0087 conversion
- * `field-inline-grid-keys-to-placing-group` moved them onto this group), so an
- * absent form factor is the grid and an absent totals column is no total.
+ * `field-inline-grid-keys-to-placing-group` moved them onto this group), so
+ * absent columns are derived from the child, an absent form factor is the grid
+ * and an absent totals column is no total.
+ *
+ * `columns` is the group's `formColumns` as declared, in its order, with every
+ * key an entry carries (ADR-0035, Derivation rules).
  *
  * A totals line (and the tax stack under it) is drawn only where the metadata
  * declares one (ruling 7720512413: only a total the metadata states is summed).
@@ -754,13 +758,14 @@ export function placingGroupOverrides(
   parentFieldGroups: unknown,
   childObject: string,
   relationshipField: string,
-): { inlineEdit?: InlineMode; amountField?: string } {
+): { columns?: GridColumn[]; inlineEdit?: InlineMode; amountField?: string } {
   if (!Array.isArray(parentFieldGroups)) return {};
   const group = parentFieldGroups.find((g) => fieldGroupsPlaceRelationship([g], childObject, relationshipField)) as
-    | { inlineEdit?: unknown; amountField?: unknown }
+    | { formColumns?: unknown; inlineEdit?: unknown; amountField?: unknown }
     | undefined;
   if (!group) return {};
   return {
+    ...(Array.isArray(group.formColumns) && group.formColumns.length > 0 ? { columns: group.formColumns as GridColumn[] } : {}),
     ...(group.inlineEdit === 'grid' || group.inlineEdit === 'form' ? { inlineEdit: group.inlineEdit } : {}),
     ...(typeof group.amountField === 'string' && group.amountField.length > 0 ? { amountField: group.amountField } : {}),
   };
@@ -790,7 +795,8 @@ export interface DerivedDetail {
  * Resolve a child collection's full config (FK + columns) from its object
  * schema. Throws when no relationship to the parent can be found. The caller
  * supplies any explicit overrides (relationshipField / columns / amountField),
- * which win over the derived values, and the required `booleanLabel`, which
+ * which win over the placing group's and the derived values, and the required
+ * `booleanLabel`, which
  * is not an override: it draws a `boolean` / `toggle` column's two option
  * labels in the session language (objectui#12924, see {@link deriveColumns}).
  */
@@ -806,8 +812,8 @@ export function deriveDetail(
     inlineEdit?: boolean | InlineMode;
     /**
      * The PARENT's served `fieldGroups` (objectstack#41414): the group that
-     * places this child answers the form factor and the totals column the
-     * caller leaves unset ({@link placingGroupOverrides}).
+     * places this child answers the columns, the form factor and the totals
+     * column the caller leaves unset ({@link placingGroupOverrides}).
      */
     parentFieldGroups?: unknown;
   },
@@ -820,10 +826,11 @@ export function deriveDetail(
     );
   }
   const { booleanLabel } = override;
-  const columns = override.columns?.length
-    ? hydrateColumns(override.columns, childSchema, { booleanLabel })
-    : deriveColumns(childSchema, { relationshipField, booleanLabel });
   const placed = placingGroupOverrides(override.parentFieldGroups, childObject, relationshipField);
+  const declaredColumns = override.columns?.length ? override.columns : placed.columns;
+  const columns = declaredColumns
+    ? hydrateColumns(declaredColumns, childSchema, { booleanLabel })
+    : deriveColumns(childSchema, { relationshipField, booleanLabel });
   const amountField = override.amountField || placed.amountField;
   const formFields = deriveFormFields(childSchema, { relationshipField });
   // Resolve mode from the explicit override, else the placing group's

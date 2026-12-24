@@ -38,7 +38,7 @@ export const entry: SemanticMigration = {
     + 'zone is UTC, nothing to check. Otherwise find the filters, bulk updates, '
     + 'bulk deletes, row-level security policies, sharing rule criteria, flow filters and report filters that compare a datetime field '
     + 'with a bare day, and confirm that each means the organization\'s day; check first the policies and the bulk deletes, where a moved bound changes '
-    + 'who sees a record or which records go. Sharing rules with such criteria are evaluated once at the first start after the upgrade; evaluate '
-    + 'them again after a later change of the time zone. A list filtered to one day shows the records whose displayed date is '
+    + 'who sees a record or which records go. Sharing rules with such criteria are evaluated once at the first start after the upgrade, '
+    + 'and again whenever the time zone changes. A list filtered to one day shows the records whose displayed date is '
     + 'that day.',
 };
