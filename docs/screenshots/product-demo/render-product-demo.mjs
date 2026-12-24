@@ -7,13 +7,15 @@
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <dir> --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film course --app <blank project> --voice <dir> --out <dir>
+//   node docs/screenshots/product-demo/render-product-demo.mjs --film course-later --app <project> --db <sqlite file> --voice <dir> --out <dir>
 //
 // One run, from nothing to <dir>/<film>-overview-en.mp4 (3840 x 2160, 60 frames a second): it boots the
 // app on a new database, photographs every screen of the story, speaks the narration offline, and
 // composes picture, score and voice. `hotcrm` (the default) films HotCRM; `platform` films ObjectStack
 // itself through the showcase app of this repository; `shorts` films four short Chinese films on HotCRM,
 // from one boot, with the spoken lines read from `--voice`; `course` films the lessons of a Chinese course
-// that builds an app in Studio, starting from a blank project, and `course-en` the same lessons in English. `--only <id>`
+// that builds an app in Studio, starting from a blank project; `course-later` films the lessons after those, on a
+// copy of the database they left; `course-en` and `course-later-en` film the same lessons in English. `--only <id>`
 // composes one of a set. README.md has the prerequisites, the licences of what is downloaded, and the exit codes.
 //
 // ## Honesty rules this script enforces rather than trusts
@@ -35,9 +37,11 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { captureCourse } from './capture-course.mjs';
+import { captureLater } from './capture-course-later.mjs';
 import { capturePlatform } from './capture-platform.mjs';
 import { captureShorts } from './capture-shorts.mjs';
 import { captureStory } from './capture.mjs';
+import { claudeCodeReady, openClaudeCode } from './claude-code.mjs';
 import { Refusal } from './refusal.mjs';
 import { buildTimeline } from './timeline.mjs';
 import { drawTitles } from './titles.mjs';
@@ -254,6 +258,33 @@ const RECORDED = {
   },
 };
 
+/** A course builds its app by hand, so it runs on a project that `create-objectstack` made. */
+const COURSE = {
+  icon: null,
+  playwright: join(REPO, 'package.json'),
+  checkout() {
+    const root = resolve(opt('--app') ?? '.');
+    if (!existsSync(join(root, 'node_modules', '.bin', 'objectstack'))) throw new Refusal(2, `${root} is no installed ObjectStack project: make one with "npx create-objectstack blank --template blank --locale ${this.lang === 'zh' ? 'zh-Hans' : this.lang}" and pass it with --app`);
+    return root;
+  },
+  ...RECORDED,
+};
+
+/** Boot the project of a course on a new database, or on a copy of the one at `from`. */
+async function bootProject(root, from) {
+  const port = await freePort();
+  const base = `http://localhost:${port}`;
+  const db = join(work, 'course.sqlite');
+  if (from) cpSync(from, db);
+  await startServer({
+    what: 'the project', cwd: root, base, cmd: join(root, 'node_modules', '.bin', 'objectstack'),
+    argv: ['dev', '-p', String(port), '--no-watch', '-d', `file:${db}`],
+    env: { NODE_ENV: 'development', OS_HOME: join(work, 'home') },
+  });
+  log(`  the project is up on :${port}, on ${from ? 'a copy of the database' : 'a new database'}`);
+  return base;
+}
+
 /** The short HotCRM films, one storyboard for each language they are recorded in. */
 const shorts = (lang, storyboard) => ({
   lang,
@@ -305,30 +336,31 @@ const FILMS = {
   course: {
     lang: 'zh',
     storyboard: 'course.json',
-    icon: null,
-    playwright: join(REPO, 'package.json'),
-    checkout() {
-      const root = resolve(opt('--app') ?? '.');
-      if (!existsSync(join(root, 'node_modules', '.bin', 'objectstack'))) throw new Refusal(2, `${root} is no installed ObjectStack project: make one with "npx create-objectstack blank --template blank --locale ${this.lang === 'zh' ? 'zh-Hans' : this.lang}" and pass it with --app`);
-      return root;
-    },
-    ...RECORDED,
+    ...COURSE,
     async record({ root, storyboard, ...run }) {
-      const port = await freePort();
-      const base = `http://localhost:${port}`;
-      await startServer({
-        what: 'the blank project', cwd: root, base, cmd: join(root, 'node_modules', '.bin', 'objectstack'),
-        argv: ['dev', '-p', String(port), '--no-watch', '-d', `file:${join(work, 'course.sqlite')}`],
-        env: { NODE_ENV: 'development', OS_HOME: join(work, 'home') },
-      });
-      log(`  the blank project is up on :${port}, on a new database`);
+      const base = await bootProject(root);
       return captureCourse({ ...run, base, storyboard });
+    },
+  },
+  'course-later': {
+    lang: 'zh',
+    storyboard: 'course-later.json',
+    ...COURSE,
+    preflight(storyboard) {
+      if (!opt('--db') || !existsSync(opt('--db'))) throw new Refusal(2, 'these lessons go on from the ones before: --db <sqlite file>, the database that lesson 4 left');
+      claudeCodeReady();
+      RECORDED.preflight.call(this, storyboard);
+    },
+    async record({ root, storyboard, ...run }) {
+      const base = await bootProject(root, resolve(opt('--db')));
+      return captureLater({ ...run, base, storyboard, claude: openClaudeCode(work) });
     },
   },
 };
 
-// The same lessons in English: the walk reads its words from the storyboard.
+// The same lessons in English: the walks read their words from the storyboard.
 FILMS['course-en'] = { ...FILMS.course, lang: 'en', storyboard: 'course.en.json' };
+FILMS['course-later-en'] = { ...FILMS['course-later'], lang: 'en', storyboard: 'course-later.en.json' };
 
 // ── the film ─────────────────────────────────────────────────────────────────
 

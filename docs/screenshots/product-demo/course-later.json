@@ -1,0 +1,3050 @@
+{
+  "prefix": "course",
+  "packageId": "com.default.caigou-guanli",
+  "namespace": "caigou_guanli",
+  "people": {
+    "admin": {
+      "email": "admin@objectos.ai",
+      "password": "admin123",
+      "name": "陈立"
+    },
+    "buyer": {
+      "email": "lin@xinghe.example",
+      "password": "Xinghe-demo-2026",
+      "name": "林晓"
+    },
+    "asker": {
+      "email": "zhou@xinghe.example",
+      "password": "Xinghe-demo-2026",
+      "name": "周敏"
+    },
+    "finance": {
+      "email": "wu@xinghe.example",
+      "password": "Xinghe-demo-2026",
+      "name": "吴倩"
+    },
+    "portal": {
+      "email": "portal@xinghe.example",
+      "password": "Xinghe-demo-2026",
+      "name": "门户网站"
+    }
+  },
+  "request": {
+    "name": "办公电脑",
+    "price": 45600
+  },
+  "languages": {
+    "zh": {
+      "browserLocale": "zh-CN",
+      "timezone": "Asia/Shanghai"
+    }
+  },
+  "bpm": 120,
+  "theme": {
+    "accent": [
+      129,
+      140,
+      248
+    ],
+    "glows": [
+      [
+        99,
+        102,
+        241
+      ],
+      [
+        139,
+        92,
+        246
+      ],
+      [
+        190,
+        132,
+        252
+      ]
+    ],
+    "dust": [
+      190,
+      180,
+      255
+    ],
+    "bounce": [
+      70,
+      66,
+      130
+    ],
+    "text": [
+      "#818cf8",
+      "#a78bfa",
+      "#bd84fc"
+    ]
+  },
+  "music": {
+    "chords": [
+      [
+        40,
+        55,
+        59,
+        62,
+        66,
+        71
+      ],
+      [
+        48,
+        55,
+        59,
+        64,
+        67,
+        71
+      ],
+      [
+        43,
+        55,
+        59,
+        62,
+        66,
+        69
+      ],
+      [
+        50,
+        57,
+        62,
+        66,
+        69,
+        73
+      ]
+    ]
+  },
+  "sourceFacts": [],
+  "organization": "星河制造",
+  "ask": "在 objectos 系统里，给采购申请加一个「预算科目」字段，下拉选择：办公用品、IT 设备、市场活动、差旅。",
+  "order": {
+    "data": {
+      "name": "展会易拉宝",
+      "jine": 8600,
+      "xuyao_riqi": "2027-01-20"
+    },
+    "price": 7900
+  },
+  "ui": {
+    "addField": "添加字段",
+    "newField": "新字段",
+    "currency": "货币",
+    "create": "创建",
+    "save": "保存",
+    "all": "增删改查",
+    "viewAll": "查看所有记录（绕过共享规则）",
+    "modifyAll": "修改所有记录（绕过共享规则）",
+    "read": "读取",
+    "edit": "编辑",
+    "remove": "删除",
+    "createColumn": "创建",
+    "removeColumn": "删除",
+    "sets": "权限集",
+    "new": "新建",
+    "choose": "选择",
+    "saved": "已保存并生效",
+    "condition": "1 个条件",
+    "rollBack": "回滚到此版本",
+    "rolledBack": "回滚",
+    "agree": "回滚|确认|确定",
+    "viewSettings": "视图设置",
+    "hidePrefix": "隐藏.*前缀|前缀.*隐藏",
+    "createKey": "创建密钥",
+    "confirm": "确认",
+    "keySaved": "我已保存密钥",
+    "revoke": "撤销",
+    "exampleBody": "示例请求体",
+    "copied": "已复制",
+    "export": "导出",
+    "asDrafts": "以草稿形式构建",
+    "authorize": "授权",
+    "draftNote": "AI 助手做的修改先存为草稿",
+    "publishAll": "全部发布",
+    "nothingPending": "没有待发布的内容",
+    "terminal": "终端",
+    "readBox": "读",
+    "editBox": "改",
+    "prefix": "前缀"
+  },
+  "labels": {
+    "price": "成交价",
+    "request": "采购申请",
+    "lines": "采购明细",
+    "supplier": "供应商",
+    "buyerSet": "采购员",
+    "askerSet": "申请人",
+    "financeSet": "采购管理财务",
+    "amount": "金额",
+    "state": "状态",
+    "flow": "采购审批",
+    "over": "超过一万",
+    "pending": "审批中",
+    "budget": "预算科目",
+    "budgetChoice": "IT 设备",
+    "approve": "同意",
+    "commit": "采购管理：第一版",
+    "buyerKey": "采购员的密钥",
+    "portalKey": "门户网站的密钥",
+    "lastSeen": "供应商"
+  },
+  "names": {
+    "request": "caigou_shenqing",
+    "lines": "caigou_mingxi",
+    "supplier": "gongying_shang",
+    "flow": "caigou_shenpi",
+    "askerSet": "shenqing_ren",
+    "financeSet": "caigou_caiwu",
+    "memberSet": "caigou_yuangong",
+    "amount": "jine",
+    "price": "chengjiao_jia",
+    "state": "zhuangtai",
+    "date": "xuyao_riqi",
+    "pending": "shenpi_zhong",
+    "project": "caigou-guanli",
+    "board": "an_zhuangtai_kan"
+  },
+  "films": {
+    "build-permissions": {
+      "title": "谁能看，谁能改",
+      "seconds": {
+        "min": 45,
+        "max": 90
+      },
+      "wall": [
+        "recordBuyer",
+        "setTicked",
+        "fieldHidden",
+        "granted",
+        "setSaved",
+        "recordAsker"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 830,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1120,
+              "at": 1.1
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "成交价，该让所有人都看到吗？",
+              "lines": [
+                "成交价，**该让所有人都看到吗？**",
+                "从零搭一套采购管理 · 第 5 课"
+              ]
+            }
+          },
+          "tail": 1.8
+        },
+        {
+          "id": "price",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [
+              0,
+              "priceField"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@成交价",
+              {
+                "on": "priceField.field",
+                "zoom": 1.35,
+                "ry": 3,
+                "rx": 3,
+                "dx": 260,
+                "dy": 60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "priceField.field",
+                "zoom": 1.42,
+                "ry": -2,
+                "rx": 3,
+                "dx": 260,
+                "dy": 60
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "priceField.field",
+              "pad": [
+                0,
+                300,
+                46,
+                0
+              ],
+              "from": "@成交价",
+              "to": 0.985,
+              "scale": 1.35,
+              "dx": 80
+            }
+          ],
+          "tail": 1,
+          "text": {
+            "zh": {
+              "say": "采购申请上，先加好一个成交价字段。",
+              "headline": "先加一个字段：**成交价**",
+              "line": "做法和第一课一样"
+            }
+          }
+        },
+        {
+          "id": "set",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "setNamed"
+            ],
+            [
+              "@申请人+0.9",
+              "setEmpty"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 5,
+                "rx": 4
+              }
+            ],
+            [
+              "@权限集",
+              {
+                "on": "setNamed.name",
+                "zoom": 1.4,
+                "ry": 3,
+                "rx": 3,
+                "dx": 150,
+                "dy": 40
+              }
+            ],
+            [
+              "@申请人+0.8",
+              {
+                "on": "setNamed.name",
+                "zoom": 1.45,
+                "ry": 3,
+                "rx": 3,
+                "dx": 200,
+                "dy": 40
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  800,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3
+              }
+            ]
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                600
+              ]
+            ],
+            [
+              "@权限集",
+              [
+                900,
+                330
+              ]
+            ],
+            [
+              "@申请人+0.5",
+              "setNamed.save"
+            ],
+            [
+              1,
+              "setNamed.save"
+            ]
+          ],
+          "clicks": [
+            "@申请人+0.7"
+          ],
+          "tail": 1.8,
+          "text": {
+            "zh": {
+              "say": "新建一个权限集，叫申请人。",
+              "headline": "新建一个**权限集**",
+              "line": "先起名字：申请人"
+            }
+          }
+        },
+        {
+          "id": "matrix",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "setEmpty"
+            ],
+            [
+              "@申请人能",
+              "setTicked"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  800,
+                  300
+                ],
+                "zoom": 1.2,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              "@一列",
+              {
+                "on": [
+                  700,
+                  270
+                ],
+                "zoom": 1.55,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@申请人能",
+              {
+                "on": [
+                  740,
+                  270
+                ],
+                "zoom": 1.65,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  760,
+                  280
+                ],
+                "zoom": 1.72,
+                "ry": -2,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "setTicked.request",
+              "from": "@申请人能提",
+              "to": "@供应商-0.1",
+              "scale": 1.12,
+              "dy": -6
+            },
+            {
+              "box": "setTicked.supplier",
+              "from": "@供应商",
+              "to": 0.985,
+              "scale": 1.12,
+              "dy": 10
+            }
+          ],
+          "tail": 1,
+          "text": {
+            "zh": {
+              "say": "一行是一张表，一列是一种操作。申请人能提申请，不能删。供应商名单，只能看，不能改。",
+              "headline": "一行一张表，**一列一种操作**",
+              "line": "申请：能提，不能删。供应商：只能看，不能改"
+            }
+          }
+        },
+        {
+          "id": "field",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "fields"
+            ],
+            [
+              "@单独",
+              "fieldHidden"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "fields.line",
+                "zoom": 1.3,
+                "ry": 2,
+                "rx": 3,
+                "dy": 60
+              }
+            ],
+            [
+              "@单独",
+              {
+                "on": "fields.line",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 90,
+                "dy": 40
+              }
+            ],
+            [
+              1,
+              {
+                "on": "fields.line",
+                "zoom": 1.55,
+                "ry": 2,
+                "rx": 3,
+                "dx": 90,
+                "dy": 50
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "fieldHidden.line",
+              "from": "@单独+0.25",
+              "to": 0.985,
+              "scale": 1.1,
+              "dx": 30
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                500
+              ]
+            ],
+            [
+              "@单独-0.1",
+              "fields.read"
+            ],
+            [
+              1,
+              "fields.read"
+            ]
+          ],
+          "clicks": [
+            "@单独-0.05"
+          ],
+          "tail": 0.9,
+          "text": {
+            "zh": {
+              "say": "成交价这一个字段，单独藏起来。",
+              "headline": "一个字段，也能**单独藏起来**",
+              "line": "取消成交价的「读」"
+            }
+          }
+        },
+        {
+          "id": "state",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "fieldHidden"
+            ],
+            [
+              "@不让改+0.2",
+              "stateLocked"
+            ],
+            [
+              "@只能走+0.7",
+              "setSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "fieldHidden.line",
+                "zoom": 1.55,
+                "ry": 2,
+                "rx": 3,
+                "dx": 90,
+                "dy": 50
+              }
+            ],
+            [
+              "@不让改",
+              {
+                "on": "fieldHidden.state",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 90,
+                "dy": -60
+              }
+            ],
+            [
+              "@只能走+0.2",
+              {
+                "on": "fieldHidden.state",
+                "zoom": 1.5,
+                "ry": 2,
+                "rx": 3,
+                "dx": 90,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  800,
+                  300
+                ],
+                "zoom": 1.22,
+                "ry": -3,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "stateLocked.state",
+              "from": "@不让改+0.45",
+              "to": "@只能走-0.1",
+              "scale": 1.1,
+              "dx": 30
+            },
+            {
+              "box": "setSaved.toast",
+              "from": "@只能走+0.9",
+              "to": 0.985,
+              "scale": 1.6,
+              "dy": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              "fields.read"
+            ],
+            [
+              "@不让改",
+              "fieldHidden.write"
+            ],
+            [
+              "@不让改+0.6",
+              "fieldHidden.write"
+            ],
+            [
+              "@只能走+0.4",
+              "stateLocked.save"
+            ],
+            [
+              1,
+              "stateLocked.save"
+            ]
+          ],
+          "clicks": [
+            "@不让改+0.15",
+            "@只能走+0.6"
+          ],
+          "tail": 2,
+          "text": {
+            "zh": {
+              "say": "状态也不让改。想批准，只能走审批。",
+              "headline": "想批准，**只能走审批**",
+              "line": "取消状态的「改」，保存后生效"
+            }
+          }
+        },
+        {
+          "id": "grant",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "person"
+            ],
+            [
+              "@授给-0.1",
+              "grantPick"
+            ],
+            [
+              "@周敏",
+              "grantReady"
+            ],
+            [
+              "@周敏+1.4",
+              "granted"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  900,
+                  440
+                ],
+                "zoom": 1.15,
+                "ry": -4,
+                "rx": 3
+              }
+            ],
+            [
+              "@周敏-0.3",
+              {
+                "on": "grantPick.choice",
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@周敏+1.3",
+              {
+                "on": [
+                  850,
+                  600
+                ],
+                "zoom": 1.3,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@周敏+1.9",
+              {
+                "on": [
+                  620,
+                  360
+                ],
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  600,
+                  350
+                ],
+                "zoom": 1.4,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "granted.held",
+              "from": "@周敏+1.8",
+              "to": 0.985,
+              "scale": 1.5,
+              "dx": 120,
+              "dy": 20
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1200,
+                700
+              ]
+            ],
+            [
+              "@授给-0.3",
+              "person.add"
+            ],
+            [
+              "@周敏-0.2",
+              "grantPick.choice"
+            ],
+            [
+              "@周敏+0.2",
+              "grantPick.choice"
+            ],
+            [
+              "@周敏+1.0",
+              "grantReady.create"
+            ],
+            [
+              1,
+              "grantReady.create"
+            ]
+          ],
+          "clicks": [
+            "@授给-0.15",
+            "@周敏",
+            "@周敏+1.2"
+          ],
+          "tail": 3.4,
+          "text": {
+            "zh": {
+              "say": "再把它授给周敏。",
+              "headline": "授给**对应的人**",
+              "line": "周敏：申请人"
+            }
+          }
+        },
+        {
+          "id": "compare",
+          "kind": "screen",
+          "enter": "whip",
+          "turn": true,
+          "states": [
+            [
+              0,
+              "recordBuyer"
+            ],
+            [
+              "@申请人打开",
+              "recordAsker"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -6,
+                "rx": 4
+              }
+            ],
+            [
+              "@看得到",
+              {
+                "on": "recordBuyer.fields",
+                "zoom": 1.8,
+                "ry": 3,
+                "rx": 3,
+                "dx": 170
+              }
+            ],
+            [
+              "@申请人打开-0.3",
+              {
+                "on": "recordBuyer.fields",
+                "zoom": 1.85,
+                "ry": 3,
+                "rx": 3,
+                "dx": 170
+              }
+            ],
+            [
+              "@申请人打开+0.3",
+              {
+                "on": "recordAsker.fields",
+                "zoom": 1.8,
+                "ry": -2,
+                "rx": 3,
+                "dx": 170
+              }
+            ],
+            [
+              1,
+              {
+                "on": "recordAsker.fields",
+                "zoom": 1.9,
+                "ry": -4,
+                "rx": 3,
+                "dx": 170
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "recordBuyer.price",
+              "from": "@看得到",
+              "to": "@申请人打开-0.2",
+              "scale": 1.4,
+              "dx": 100
+            },
+            {
+              "box": "recordAsker.fields",
+              "from": "@没有这",
+              "to": 0.985,
+              "scale": 1.14,
+              "dx": 50
+            }
+          ],
+          "tail": 1.6,
+          "text": {
+            "zh": {
+              "say": "采购员打开，看得到成交价。申请人打开同一条，没有这一项。",
+              "headline": "同一条申请，**看到的不一样**",
+              "line": "采购员看得到成交价，申请人那里没有这一项"
+            }
+          }
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "versions"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 8,
+                "rx": 5
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  800,
+                  440
+                ],
+                "zoom": 1.08,
+                "ry": -4,
+                "rx": 4
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "versions.top",
+              "from": "@怎么",
+              "to": 0.985,
+              "scale": 1.06
+            }
+          ],
+          "tail": 0.9,
+          "text": {
+            "zh": {
+              "say": "下一课，改错了怎么退回去。",
+              "headline": "改错了，**能退回去**",
+              "line": "下一课"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 760,
+              "at": "@你定",
+              "stagger": 0.06
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "ObjectOS，你定规矩，系统照办。",
+              "lines": [
+                "ObjectOS",
+                "你定规矩，**系统照办**"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "build-history": {
+      "title": "改错了，能退回去",
+      "seconds": {
+        "min": 40,
+        "max": 85
+      },
+      "wall": [
+        "flowWhole",
+        "versions",
+        "limitBefore",
+        "rolledBack",
+        "rollbackAsk",
+        "limitBack"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 830,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1120,
+              "at": 1.1
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "系统上线了，谁都有手滑的时候。改坏了，怎么办？",
+              "lines": [
+                "上线以后改坏了，**怎么办？**",
+                "从零搭一套采购管理 · 第 6 课"
+              ]
+            }
+          },
+          "tail": 1.8
+        },
+        {
+          "id": "slip",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [
+              0,
+              "flowWhole"
+            ],
+            [
+              "@本来是",
+              "limitBefore"
+            ],
+            [
+              "@多打",
+              "limitWrong"
+            ],
+            [
+              "@保存+0.4",
+              "limitSaved"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@一万",
+              {
+                "on": "limitBefore.line",
+                "zoom": 1.7,
+                "ry": 3,
+                "rx": 3,
+                "dx": -120,
+                "dy": -10
+              }
+            ],
+            [
+              "@保存",
+              {
+                "on": "limitWrong.line",
+                "zoom": 1.75,
+                "ry": 2,
+                "rx": 3,
+                "dx": -120,
+                "dy": -10
+              }
+            ],
+            [
+              "@保存+0.6",
+              {
+                "on": [
+                  800,
+                  300
+                ],
+                "zoom": 1.15,
+                "ry": -3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  800,
+                  290
+                ],
+                "zoom": 1.2,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "limitBefore.line",
+              "from": "@一万-0.1",
+              "to": "@多打-0.05",
+              "scale": 1.35,
+              "dx": -110
+            },
+            {
+              "box": "limitWrong.line",
+              "from": "@多打+0.1",
+              "to": "@保存-0.1",
+              "scale": 1.35,
+              "dx": -110,
+              "color": [
+                239,
+                68,
+                68
+              ]
+            },
+            {
+              "box": "limitSaved.toast",
+              "from": "@保存+0.6",
+              "to": 0.985,
+              "scale": 1.6,
+              "dy": 50
+            }
+          ],
+          "cursor": [
+            [
+              "@多打",
+              "limitWrong.amount"
+            ],
+            [
+              "@保存-0.1",
+              "limitWrong.amount"
+            ],
+            [
+              "@保存+0.2",
+              "limitWrong.save"
+            ],
+            [
+              1,
+              "limitWrong.save"
+            ]
+          ],
+          "clicks": [
+            "@保存+0.3"
+          ],
+          "mood": {
+            "at": "@多打",
+            "until": 0.985,
+            "color": [
+              239,
+              68,
+              68
+            ]
+          },
+          "tail": 1.6,
+          "text": {
+            "zh": {
+              "say": "审批线本来是一万，手一抖，多打了一个零，保存就生效了。",
+              "headline": "一万变成**十万**",
+              "line": "多打了一个零，保存就生效"
+            }
+          }
+        },
+        {
+          "id": "history",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "versions"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 7,
+                "rx": 5
+              }
+            ],
+            [
+              "@每次保存",
+              {
+                "on": [
+                  760,
+                  330
+                ],
+                "zoom": 1.3,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@谁改的",
+              {
+                "on": [
+                  740,
+                  250
+                ],
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  780,
+                  260
+                ],
+                "zoom": 1.55,
+                "ry": -3,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "versions.top",
+              "from": "@每次保存",
+              "to": "@谁改的-0.1",
+              "scale": 1.08
+            },
+            {
+              "box": "versions.first",
+              "from": "@谁改的",
+              "to": 0.985,
+              "scale": 1.14
+            }
+          ],
+          "tail": 0.9,
+          "text": {
+            "zh": {
+              "say": "打开这个流程的历史。每次保存，都留下一个版本。谁改的，什么时间，都在这里。",
+              "headline": "每次保存，都**留下一个版本**",
+              "line": "谁改的，什么时间，都在「历史」里"
+            }
+          }
+        },
+        {
+          "id": "rollback",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "versions"
+            ],
+            [
+              "@点一下+0.3",
+              "rollbackAsk"
+            ],
+            [
+              "@回滚+0.9",
+              "rolledBack"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": [
+                  780,
+                  300
+                ],
+                "zoom": 1.35,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              "@那一版",
+              {
+                "on": "versions.before",
+                "zoom": 1.45,
+                "ry": 2,
+                "rx": 3,
+                "dy": -30
+              }
+            ],
+            [
+              "@点一下",
+              {
+                "on": [
+                  900,
+                  330
+                ],
+                "zoom": 1.35,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@回滚",
+              {
+                "on": "rollbackAsk.dialog",
+                "zoom": 1.6,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@回滚+0.8",
+              {
+                "on": "rollbackAsk.dialog",
+                "zoom": 1.6,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  770,
+                  280
+                ],
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "versions.before",
+              "from": "@那一版-0.2",
+              "to": "@点一下-0.1",
+              "scale": 1.1
+            },
+            {
+              "box": "rolledBack.first",
+              "from": "@回滚+1.4",
+              "to": 0.985,
+              "scale": 1.14,
+              "color": [
+                26,
+                156,
+                110
+              ]
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                900,
+                600
+              ]
+            ],
+            [
+              "@点一下",
+              "versions.back"
+            ],
+            [
+              "@点一下+0.4",
+              "versions.back"
+            ],
+            [
+              "@回滚+0.4",
+              "rollbackAsk.yes"
+            ],
+            [
+              1,
+              "rollbackAsk.yes"
+            ]
+          ],
+          "clicks": [
+            "@点一下+0.15",
+            "@回滚+0.7"
+          ],
+          "tail": 3.2,
+          "text": {
+            "zh": {
+              "say": "找到改坏之前的那一版，点一下，回滚。",
+              "headline": "找到那一版，**回滚**",
+              "line": "确认一下，就退回那一版"
+            }
+          }
+        },
+        {
+          "id": "back",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "limitBack"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1.05,
+                "ry": -6,
+                "rx": 4
+              }
+            ],
+            [
+              "@一万",
+              {
+                "on": "limitBack.line",
+                "zoom": 1.65,
+                "ry": 3,
+                "rx": 3,
+                "dx": -120,
+                "dy": -10
+              }
+            ],
+            [
+              1,
+              {
+                "on": "limitBack.line",
+                "zoom": 1.75,
+                "ry": -2,
+                "rx": 3,
+                "dx": -120,
+                "dy": -10
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "limitBack.line",
+              "from": "@一万-0.1",
+              "to": 0.985,
+              "scale": 1.35,
+              "dx": -110,
+              "color": [
+                26,
+                156,
+                110
+              ]
+            }
+          ],
+          "tail": 1,
+          "text": {
+            "zh": {
+              "say": "审批线回到一万，马上生效。",
+              "headline": "审批线**回到一万**",
+              "line": "马上生效，不用重新搭"
+            }
+          }
+        },
+        {
+          "id": "logged",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "rolledBack"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 6,
+                "rx": 5
+              }
+            ],
+            [
+              "@历史里",
+              {
+                "on": [
+                  770,
+                  260
+                ],
+                "zoom": 1.45,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  800,
+                  300
+                ],
+                "zoom": 1.25,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "rolledBack.first",
+              "from": "@历史里-0.2",
+              "to": 0.985,
+              "scale": 1.14,
+              "color": [
+                26,
+                156,
+                110
+              ]
+            }
+          ],
+          "tail": 0.9,
+          "text": {
+            "zh": {
+              "say": "回滚这一步，也记在历史里。改错了退得回去，才敢放手改。",
+              "headline": "退得回去，**才敢放手改**",
+              "line": "回滚也留下一条记录"
+            }
+          }
+        },
+        {
+          "id": "next",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "apiPage"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 8,
+                "rx": 5
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  800,
+                  380
+                ],
+                "zoom": 1.12,
+                "ry": -4,
+                "rx": 4
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "apiPage.ends",
+              "from": "@别的",
+              "to": 0.985,
+              "scale": 1.04
+            }
+          ],
+          "tail": 0.9,
+          "text": {
+            "zh": {
+              "say": "下一课，让别的系统接进来。",
+              "headline": "建完表，**接口就有了**",
+              "line": "下一课"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 760,
+              "at": "@你定",
+              "stagger": 0.06
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "ObjectOS，你定规矩，系统照办。",
+              "lines": [
+                "ObjectOS",
+                "你定规矩，**系统照办**"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "build-api": {
+      "title": "建完表，接口就有了",
+      "seconds": {
+        "min": 45,
+        "max": 90
+      },
+      "wall": [
+        "apiPage",
+        "listNew",
+        "keyForm",
+        "recordNew",
+        "apiCopied",
+        "boardEnd"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 830,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1120,
+              "at": 1.1
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "别的系统要接进来，得另写一套接口吗？建完表，接口就有了。",
+              "lines": [
+                "别的系统要接进来，**得另写一套接口吗？**",
+                "从零搭一套采购管理 · 第 7 课"
+              ]
+            }
+          },
+          "tail": 1.8
+        },
+        {
+          "id": "page",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [
+              0,
+              "apiPage"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@修改",
+              {
+                "on": "apiPage.ends",
+                "zoom": 1.15,
+                "ry": 2,
+                "rx": 3,
+                "dy": 40
+              }
+            ],
+            [
+              "@示例",
+              {
+                "on": "apiPage.body",
+                "zoom": 1.3,
+                "ry": 3,
+                "rx": 3,
+                "dx": -160,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "apiPage.body",
+                "zoom": 1.35,
+                "ry": -3,
+                "rx": 3,
+                "dx": -160,
+                "dy": -60
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "apiPage.ends",
+              "from": "@查询",
+              "to": "@地址-0.1",
+              "scale": 1.05
+            },
+            {
+              "box": "apiPage.body",
+              "from": "@示例",
+              "to": 0.985,
+              "scale": 1.05
+            }
+          ],
+          "tail": 1,
+          "text": {
+            "zh": {
+              "say": "查询、新建、修改、删除，地址和示例都写好了。",
+              "headline": "地址和示例，**都写好了**",
+              "line": "查询、新建、修改、删除"
+            }
+          }
+        },
+        {
+          "id": "key",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "keyForm"
+            ],
+            [
+              "@发一把+0.3",
+              "keyOnce"
+            ],
+            [
+              "@不想给+0.55",
+              "keyRecord"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1.05,
+                "ry": 7,
+                "rx": 5
+              }
+            ],
+            [
+              "@单独建",
+              {
+                "on": "keyForm.dialog",
+                "zoom": 1.55,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              "@发一把+0.2",
+              {
+                "on": "keyForm.dialog",
+                "zoom": 1.6,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              "@发一把+0.6",
+              {
+                "on": "keyOnce.dialog",
+                "zoom": 1.6,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              "@不想给+0.1",
+              {
+                "on": "keyOnce.dialog",
+                "zoom": 1.62,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              "@不想给+0.5",
+              {
+                "on": "keyRecord.revoke",
+                "zoom": 1.7,
+                "ry": 3,
+                "rx": 3,
+                "dx": -180,
+                "dy": 110
+              }
+            ],
+            [
+              1,
+              {
+                "on": "keyRecord.revoke",
+                "zoom": 1.85,
+                "ry": -3,
+                "rx": 3,
+                "dx": -150,
+                "dy": 100
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "keyRecord.revoke",
+              "from": "@随时撤销",
+              "to": 0.985,
+              "scale": 1.6,
+              "dx": -60,
+              "dy": 50
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                650
+              ]
+            ],
+            [
+              "@发一把-0.2",
+              "keyForm.ok"
+            ],
+            [
+              "@发一把+0.4",
+              "keyForm.ok"
+            ]
+          ],
+          "clicks": [
+            "@发一把"
+          ],
+          "tail": 2.2,
+          "text": {
+            "zh": {
+              "say": "给对方单独建一个账号，发一把密钥。不想给了，随时撤销。",
+              "headline": "给对方**单独一把密钥**",
+              "line": "不想给了，随时撤销"
+            }
+          }
+        },
+        {
+          "id": "post",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "apiPage"
+            ],
+            [
+              "@这一段",
+              "apiCopied"
+            ],
+            [
+              "@换上",
+              "apiCopied"
+            ]
+          ],
+          "show": [
+            0,
+            "@换上+0.1"
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "apiPage.copy",
+                "zoom": 1.5,
+                "ry": -3,
+                "rx": 3,
+                "dx": -330,
+                "dy": 80
+              }
+            ],
+            [
+              "@换上+0.1",
+              {
+                "on": "apiPage.copy",
+                "zoom": 1.55,
+                "ry": -2,
+                "rx": 3,
+                "dx": -330,
+                "dy": 80
+              }
+            ],
+            [
+              1,
+              {
+                "on": "apiPage.copy",
+                "zoom": 1.55,
+                "ry": -2,
+                "rx": 3,
+                "dx": -330,
+                "dy": 80
+              }
+            ]
+          ],
+          "panels": [
+            {
+              "states": [
+                [
+                  0,
+                  "post0"
+                ],
+                [
+                  "@跑一下",
+                  "post1"
+                ]
+              ],
+              "show": [
+                "@换上",
+                1
+              ],
+              "enters": [
+                0,
+                0.5
+              ],
+              "camera": [
+                [
+                  0,
+                  {
+                    "on": "full",
+                    "zoom": 1.12,
+                    "oy": -0.05,
+                    "ry": -6,
+                    "rx": 3
+                  }
+                ],
+                [
+                  "@跑一下",
+                  {
+                    "on": "full",
+                    "zoom": 1.16,
+                    "oy": -0.05,
+                    "ry": -3,
+                    "rx": 3
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "on": "full",
+                    "zoom": 1.2,
+                    "oy": -0.05,
+                    "ry": 3,
+                    "rx": 3
+                  }
+                ]
+              ]
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1000,
+                600
+              ]
+            ],
+            [
+              "@这一段-0.1",
+              "apiPage.copy"
+            ],
+            [
+              "@换上-0.1",
+              "apiPage.copy"
+            ]
+          ],
+          "clicks": [
+            "@这一段-0.05"
+          ],
+          "tail": 1.6,
+          "text": {
+            "zh": {
+              "say": "复制这一段，换上密钥和内容，在终端里跑一下，申请就提上来了。",
+              "headline": "复制，运行，**提一条申请**",
+              "line": "命令和返回结果都是真实运行的"
+            }
+          }
+        },
+        {
+          "id": "seen",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "listNew"
+            ],
+            [
+              "@审批流程+0.2",
+              "recordNew"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -6,
+                "rx": 4
+              }
+            ],
+            [
+              "@马上看到",
+              {
+                "on": "listNew.card",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": 90,
+                "dy": -60
+              }
+            ],
+            [
+              "@审批流程",
+              {
+                "on": "listNew.card",
+                "zoom": 1.55,
+                "ry": 3,
+                "rx": 3,
+                "dx": 90,
+                "dy": -60
+              }
+            ],
+            [
+              "@照样走",
+              {
+                "on": [
+                  640,
+                  300
+                ],
+                "zoom": 1.3,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": [
+                  640,
+                  290
+                ],
+                "zoom": 1.4,
+                "ry": -4,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "listNew.card",
+              "from": "@马上看到",
+              "to": "@审批流程",
+              "scale": 1.25
+            },
+            {
+              "box": "recordNew.state",
+              "pad": [
+                14,
+                60,
+                14,
+                160
+              ],
+              "from": "@照样走",
+              "to": 0.985,
+              "scale": 1.7,
+              "dx": 170
+            }
+          ],
+          "tail": 1.4,
+          "text": {
+            "zh": {
+              "say": "应用里马上看到，审批流程照样走。",
+              "headline": "应用里**马上看到**",
+              "line": "审批流程照样走"
+            }
+          }
+        },
+        {
+          "id": "fields",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "recordNew"
+            ]
+          ],
+          "show": [
+            0,
+            0.004
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -8,
+                "rx": 5
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -8,
+                "rx": 5
+              }
+            ]
+          ],
+          "panels": [
+            {
+              "states": [
+                [
+                  0,
+                  "getBuyer"
+                ]
+              ],
+              "camera": [
+                [
+                  0,
+                  {
+                    "on": "full",
+                    "zoom": 0.94,
+                    "ox": -0.246,
+                    "oy": -0.06,
+                    "ry": 14,
+                    "rx": 4
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "on": "full",
+                    "zoom": 0.955,
+                    "ox": -0.246,
+                    "oy": -0.06,
+                    "ry": 8,
+                    "rx": 4
+                  }
+                ]
+              ]
+            },
+            {
+              "states": [
+                [
+                  0,
+                  "getPortal"
+                ]
+              ],
+              "show": [
+                "@看不到",
+                1
+              ],
+              "enters": [
+                0.3,
+                0
+              ],
+              "camera": [
+                [
+                  0,
+                  {
+                    "on": "full",
+                    "zoom": 0.94,
+                    "ox": 0.246,
+                    "oy": -0.06,
+                    "ry": -14,
+                    "rx": 4
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "on": "full",
+                    "zoom": 0.955,
+                    "ox": 0.246,
+                    "oy": -0.06,
+                    "ry": -8,
+                    "rx": 4
+                  }
+                ]
+              ]
+            }
+          ],
+          "tail": 2.4,
+          "text": {
+            "zh": {
+              "say": "权限也一样管用。看不到的字段，接口也不给。",
+              "headline": "看不到的字段，**接口也不给**",
+              "line": "同一条申请，两把密钥，返回的内容不一样"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 760,
+              "at": "@你定",
+              "stagger": 0.06
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "ObjectOS，你定规矩，系统照办。",
+              "lines": [
+                "ObjectOS",
+                "你定规矩，**系统照办**"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    },
+    "build-as-code": {
+      "title": "点鼠标搭的，开发也接得住",
+      "seconds": {
+        "min": 50,
+        "max": 100
+      },
+      "wall": [
+        "boardEnd",
+        "sourceObject",
+        "sourceFlow",
+        "formNew",
+        "pending",
+        "sourceSet"
+      ],
+      "scenes": [
+        {
+          "id": "hook",
+          "kind": "title",
+          "lines": [
+            {
+              "style": "hook",
+              "y": 830,
+              "at": 0
+            },
+            {
+              "style": "line",
+              "y": 1120,
+              "at": 1.1
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "点鼠标搭出来的系统，开发接得住吗？打开源码看看。",
+              "lines": [
+                "点鼠标搭的系统，**开发接得住吗？**",
+                "从零搭一套采购管理 · 第 9 课"
+              ]
+            }
+          },
+          "tail": 1.8
+        },
+        {
+          "id": "source",
+          "kind": "screen",
+          "enter": "dive",
+          "states": [
+            [
+              0,
+              "sourceObject"
+            ],
+            [
+              "@流程-0.1",
+              "sourceFlow"
+            ],
+            [
+              "@权限+0.5",
+              "sourceSet"
+            ]
+          ],
+          "turn": false,
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -7,
+                "rx": 5
+              }
+            ],
+            [
+              "@字段",
+              {
+                "on": "sourceObject.code",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": -40
+              }
+            ],
+            [
+              "@流程",
+              {
+                "on": "sourceObject.code",
+                "zoom": 1.5,
+                "ry": 3,
+                "rx": 3,
+                "dx": -40
+              }
+            ],
+            [
+              "@权限+0.4",
+              {
+                "on": "sourceFlow.code",
+                "zoom": 1.55,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": "sourceSet.code",
+                "zoom": 1.55,
+                "ry": -3,
+                "rx": 3,
+                "dx": -20
+              }
+            ]
+          ],
+          "lifts": [],
+          "tail": 0.8,
+          "text": {
+            "zh": {
+              "say": "表，字段，流程，权限，每一样都有一份清楚的定义。",
+              "headline": "每一样，都有**一份定义**",
+              "line": "表、字段、流程、权限"
+            }
+          }
+        },
+        {
+          "id": "git",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "overview"
+            ]
+          ],
+          "show": [
+            0,
+            "@放进+0.05"
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 6,
+                "rx": 4
+              }
+            ],
+            [
+              "@导出",
+              {
+                "on": "overview.get",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": -250,
+                "dy": 120
+              }
+            ],
+            [
+              "@放进",
+              {
+                "on": "overview.get",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": -250,
+                "dy": 120
+              }
+            ],
+            [
+              1,
+              {
+                "on": "overview.get",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": -250,
+                "dy": 120
+              }
+            ]
+          ],
+          "panels": [
+            {
+              "states": [
+                [
+                  0,
+                  "git0"
+                ],
+                [
+                  "@放进+0.5",
+                  "git1"
+                ],
+                [
+                  "@放进+1.0",
+                  "git2"
+                ],
+                [
+                  "@放进+1.5",
+                  "git3"
+                ]
+              ],
+              "show": [
+                "@放进",
+                1
+              ],
+              "enters": [
+                0,
+                0.5
+              ],
+              "camera": [
+                [
+                  0,
+                  {
+                    "on": "full",
+                    "zoom": 1.25,
+                    "oy": -0.03,
+                    "ry": -6,
+                    "rx": 3
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "on": "full",
+                    "zoom": 1.35,
+                    "oy": -0.03,
+                    "ry": 4,
+                    "rx": 3
+                  }
+                ]
+              ]
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                500
+              ]
+            ],
+            [
+              "@导出",
+              "overview.get"
+            ],
+            [
+              "@放进-0.1",
+              "overview.get"
+            ]
+          ],
+          "clicks": [
+            "@导出+0.2"
+          ],
+          "tail": 2.6,
+          "text": {
+            "zh": {
+              "say": "整个应用可以导出成一个文件，放进 Git。",
+              "headline": "整个应用，**放进 Git**",
+              "line": "导出成一个文件，和代码一起管理"
+            }
+          }
+        },
+        {
+          "id": "claude",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "consent"
+            ]
+          ],
+          "show": [
+            0,
+            "@加一个"
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1.02,
+                "ry": 6,
+                "rx": 4
+              }
+            ],
+            [
+              "@连上来",
+              {
+                "on": "consent.drafts",
+                "zoom": 1.45,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
+              "@加一个",
+              {
+                "on": "consent.drafts",
+                "zoom": 1.5,
+                "ry": 2,
+                "rx": 3
+              }
+            ],
+            [
+              1,
+              {
+                "on": "consent.drafts",
+                "zoom": 1.5,
+                "ry": 2,
+                "rx": 3
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "consent.drafts",
+              "from": "@Code-0.2",
+              "to": "@加一个-0.25",
+              "scale": 1.2
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                600
+              ]
+            ],
+            [
+              "@连上来+0.2",
+              "consent.allow"
+            ],
+            [
+              "@加一个",
+              "consent.allow"
+            ]
+          ],
+          "clicks": [
+            "@连上来+0.4"
+          ],
+          "panels": [
+            {
+              "states": [
+                [
+                  0,
+                  "claude0"
+                ],
+                [
+                  "@字段+0.4",
+                  "claude1"
+                ]
+              ],
+              "show": [
+                "@加一个-0.05",
+                1
+              ],
+              "enters": [
+                0,
+                0.5
+              ],
+              "camera": [
+                [
+                  0,
+                  {
+                    "on": "full",
+                    "zoom": 1.2,
+                    "oy": -0.03,
+                    "ry": -6,
+                    "rx": 3
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "on": "full",
+                    "zoom": 1.3,
+                    "oy": -0.03,
+                    "ry": 4,
+                    "rx": 3
+                  }
+                ]
+              ]
+            }
+          ],
+          "tail": 1.8,
+          "text": {
+            "zh": {
+              "say": "再让 Claude Code 连上来，加一个预算科目字段。",
+              "headline": "让 **Claude Code** 接着改",
+              "line": "一句话，加一个预算科目字段"
+            }
+          }
+        },
+        {
+          "id": "draft",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "pending"
+            ]
+          ],
+          "show": [
+            "@不会",
+            1
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -6,
+                "rx": 4
+              }
+            ],
+            [
+              "@不会",
+              {
+                "on": [
+                  800,
+                  330
+                ],
+                "zoom": 1.15,
+                "ry": -5,
+                "rx": 3
+              }
+            ],
+            [
+              "@上线",
+              {
+                "on": "pending.note",
+                "zoom": 1.5,
+                "ry": 2,
+                "rx": 3,
+                "dx": 200,
+                "dy": 80
+              }
+            ],
+            [
+              1,
+              {
+                "on": "pending.note",
+                "zoom": 1.55,
+                "ry": 3,
+                "rx": 3,
+                "dx": 200,
+                "dy": 80
+              }
+            ]
+          ],
+          "panels": [
+            {
+              "states": [
+                [
+                  0,
+                  "claude1"
+                ],
+                [
+                  "@草稿+0.1",
+                  "claude2"
+                ]
+              ],
+              "show": [
+                0,
+                "@不会"
+              ],
+              "camera": [
+                [
+                  0,
+                  {
+                    "on": "full",
+                    "zoom": 1.3,
+                    "oy": -0.03,
+                    "ry": 4,
+                    "rx": 3
+                  }
+                ],
+                [
+                  1,
+                  {
+                    "on": "full",
+                    "zoom": 1.45,
+                    "oy": -0.04,
+                    "ry": -3,
+                    "rx": 3
+                  }
+                ]
+              ]
+            }
+          ],
+          "lifts": [
+            {
+              "box": "pending.added",
+              "from": "@不会+0.5",
+              "to": "@上线",
+              "scale": 1.3,
+              "dx": 60
+            },
+            {
+              "box": "pending.note",
+              "pad": [
+                8,
+                12,
+                2,
+                12
+              ],
+              "from": "@上线+0.1",
+              "to": 0.985,
+              "scale": 1.25,
+              "dx": 70
+            }
+          ],
+          "tail": 1.8,
+          "text": {
+            "zh": {
+              "say": "它改的先存成草稿，系统当场检查，不会直接上线。",
+              "headline": "先存草稿，**当场检查**",
+              "line": "人在界面上保存马上生效，AI 的改动要先过你这一关"
+            }
+          }
+        },
+        {
+          "id": "publish",
+          "kind": "screen",
+          "enter": "cut",
+          "states": [
+            [
+              0,
+              "pending"
+            ],
+            [
+              "@点发布+0.6",
+              "published"
+            ],
+            [
+              "@应用里",
+              "formNew"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "pending.added",
+                "zoom": 1.4,
+                "ry": -3,
+                "rx": 3,
+                "dx": 180,
+                "dy": 60
+              }
+            ],
+            [
+              "@点发布",
+              {
+                "on": "pending.publish",
+                "zoom": 1.3,
+                "ry": 2,
+                "rx": 3,
+                "dy": -150
+              }
+            ],
+            [
+              "@点发布+0.5",
+              {
+                "on": "pending.publish",
+                "zoom": 1.3,
+                "ry": 2,
+                "rx": 3,
+                "dy": -150
+              }
+            ],
+            [
+              "@应用里-0.1",
+              {
+                "on": [
+                  800,
+                  250
+                ],
+                "zoom": 1.2,
+                "ry": -2,
+                "rx": 3
+              }
+            ],
+            [
+              "@应用里+0.1",
+              {
+                "on": "formNew.field",
+                "zoom": 1.4,
+                "ry": 3,
+                "rx": 3,
+                "dx": 150,
+                "dy": -60
+              }
+            ],
+            [
+              1,
+              {
+                "on": "formNew.field",
+                "zoom": 1.6,
+                "ry": -3,
+                "rx": 3,
+                "dx": 120,
+                "dy": -40
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "pending.added",
+              "from": 0.02,
+              "to": "@点发布-0.1",
+              "scale": 1.25,
+              "dx": 50
+            },
+            {
+              "box": "formNew.field",
+              "pad": [
+                10,
+                8,
+                4,
+                8
+              ],
+              "from": "@就有了-0.1",
+              "to": 0.985,
+              "scale": 1.2,
+              "dx": 60
+            }
+          ],
+          "cursor": [
+            [
+              0,
+              [
+                1100,
+                500
+              ]
+            ],
+            [
+              "@点发布+0.2",
+              "pending.publish"
+            ],
+            [
+              "@点发布+0.7",
+              "pending.publish"
+            ]
+          ],
+          "clicks": [
+            "@点发布+0.4"
+          ],
+          "tail": 1.8,
+          "text": {
+            "zh": {
+              "say": "你看过改动，点发布，应用里就有了。",
+              "headline": "你点发布，**应用里就有了**",
+              "line": "新字段已经能填"
+            }
+          }
+        },
+        {
+          "id": "same",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "sourceAfter"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": 7,
+                "rx": 5
+              }
+            ],
+            [
+              "@开发",
+              {
+                "on": "sourceAfter.line",
+                "zoom": 1.6,
+                "ry": 3,
+                "rx": 3,
+                "dx": 100
+              }
+            ],
+            [
+              1,
+              {
+                "on": "sourceAfter.line",
+                "zoom": 1.7,
+                "ry": -3,
+                "rx": 3,
+                "dx": 100
+              }
+            ]
+          ],
+          "lifts": [
+            {
+              "box": "sourceAfter.line",
+              "from": "@同一份",
+              "to": 0.985,
+              "scale": 1.25,
+              "dx": 60
+            }
+          ],
+          "tail": 1,
+          "text": {
+            "zh": {
+              "say": "业务在界面上搭，开发用代码工具改，用的是同一份定义。",
+              "headline": "同一份定义，**两种改法**",
+              "line": "业务在界面上搭，开发用代码工具改"
+            }
+          }
+        },
+        {
+          "id": "done",
+          "kind": "screen",
+          "enter": "whip",
+          "states": [
+            [
+              0,
+              "boardEnd"
+            ]
+          ],
+          "camera": [
+            [
+              0,
+              {
+                "on": "full",
+                "zoom": 1.12,
+                "ry": 8,
+                "rx": 5
+              }
+            ],
+            [
+              1,
+              {
+                "on": "full",
+                "zoom": 1,
+                "ry": -5,
+                "rx": 4
+              }
+            ]
+          ],
+          "tail": 1,
+          "text": {
+            "zh": {
+              "say": "到这里，一套采购管理就搭完了。",
+              "headline": "一套采购管理，**搭完了**",
+              "line": "从建表、流程、权限，到接口和源码"
+            }
+          }
+        },
+        {
+          "id": "closing",
+          "kind": "title",
+          "enter": "cut",
+          "gather": true,
+          "lines": [
+            {
+              "style": "mark",
+              "y": 330,
+              "at": 1.45
+            },
+            {
+              "style": "slogan",
+              "y": 760,
+              "at": "@你定",
+              "stagger": 0.06
+            }
+          ],
+          "text": {
+            "zh": {
+              "say": "ObjectOS，你定规矩，系统照办。",
+              "lines": [
+                "ObjectOS",
+                "你定规矩，**系统照办**"
+              ]
+            }
+          },
+          "tail": 2.6
+        }
+      ]
+    }
+  }
+}
