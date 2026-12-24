@@ -187,7 +187,9 @@ describe('one press of Submit reads as one "Submitted" row on the record\'s appr
       where: { record_id: recordId }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYSTEM,
     } satisfies EngineQueryOptions);
   const decide = async (req: any, decision: 'approve' | 'reject', decider: string) => {
-    const out = await svc.decide(req.id, { decision, actorId: decider }, asUser(decider));
+    // A rejection takes a comment (the reject action's required param).
+    const comment = decision === 'reject' ? 'Not this quarter.' : undefined;
+    const out = await svc.decide(req.id, { decision, actorId: decider, ...(comment ? { comment } : {}) }, asUser(decider));
     expect([out.finalized, out.resumed], `${decider} decided ${decision} on ${req.flow_node_id}`).toEqual([true, true]);
   };
   /**
