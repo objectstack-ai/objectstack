@@ -391,9 +391,9 @@ export interface UpdatePreconditionOptions {
  * - **The new number is judged like any written value.** Hooks see it in
  *   `ctx.input.data`, and field rules, validation rules, stored expressions
  *   and field permissions apply to it: a declared `min` it breaks is the
- *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it, nor
- *   move the write to another transaction: either is the code
- *   `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
+ *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it, nor,
+ *   where the row is locked, move the write to another transaction: either is
+ *   the code `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
  * - **A read-only field is refused**, never dropped: a caller must not believe
  *   the stock was taken.
  * - **An empty (null) field is refused**, never read as 0. Declare
@@ -435,9 +435,11 @@ export interface UpdatePreconditionOptions {
  *     itself. With no transaction open, the hook's own writes stay.
  *   - **The in-memory driver keeps no transaction apart from other callers.** One
  *     that is undone takes back what every caller wrote since it began, their
- *     increments included. The engine opens one itself around an update of an
- *     object that has an update hook. So with a hook, callers at the same time
- *     can be served more than there is: test that on a database.
+ *     increments included. The engine opens one itself around an update when the
+ *     app's metadata declares a `beforeUpdate` hook on the object, or an
+ *     `afterUpdate` hook that blocks or carries a condition. So with such a
+ *     hook, callers at the same time can be served more than there is: test
+ *     that on a database.
  *   - The parent's roll-ups are worked out after the write, outside that wait.
  *     Two writes of one record can store them in the other order, as any two
  *     writes without a transaction can.

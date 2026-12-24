@@ -39,7 +39,7 @@ export interface IDataEngine {
 
   // Mutation (write ops also accept in-process WriteObservabilityOptions — see `update`)
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
-  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<any>;
+  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<any>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<any>;
 
   // AI / Vector Search (optional)
@@ -343,6 +343,9 @@ const updated = await engine.update('task',
 );
 ```
 
+To add to or take from a stored number, pass the amount and not the result:
+[`increment`](#updateincrementoptions--change-a-number-by-an-amount).
+
 <Callout type="tip">
 **Partial Updates:** Only fields included in the `data` parameter are modified. Omitted fields retain their current values.
 </Callout>
@@ -644,6 +647,65 @@ data door's optimistic lock is `expectedVersion` / `If-Match`. A driver with no
 conditional `updateMany` writes unconditionally and logs a warning once, so the
 protection is only as strong as the driver under the object. An `IDataEngine`
 implementation that cannot honour `expect` must refuse it, never ignore it.
+
+### UpdateIncrementOptions — change a number by an amount
+
+Two callers who both read 5, both take 3 and both write 2 have sold 6 of 5. A by-id
+`update` can carry the amount instead, and the database adds it:
+
+```typescript
+await engine.update('stock', { id }, {
+  context,
+  increment: { qty: { by: -3, min: 0 } },   // take 3 if there are 3
+});
+```
+
+- **Within the bounds:** the number changes, and the call answers the row with the number
+  it stored. `min` and `max` are inclusive and optional. Fields in `data` are written in the
+  same change; one field cannot be in both.
+- **Past a bound:** nothing is written and the call throws `409 INCREMENT_OUT_OF_BOUNDS`
+  (branch on `code`). Repeating it does not help until the record changes.
+- **Judged like any written value:** hooks, field permissions, field rules, validation rules
+  and roll-ups see the new number. The caller also needs read access to the field.
+- **Refused, not guessed:** an empty field (declare `defaultValue: 0` to start at 0), a
+  read-only or computed field, a field the object does not declare, an amount of 0, and
+  `increment` on a `where` / `multi` update. A `beforeUpdate` hook that changes the number
+  itself is refused with `ERR_HOOK_MOVED_INCREMENT`.
+- **Buyers of one row wait for each other.** On the default datasource the row is locked
+  until the transaction ends.
+
+Where it works:
+
+| Database | How |
+| :--- | :--- |
+| PostgreSQL, MySQL, SQLite, local Turso, as the default datasource | The row is locked |
+| Remote Turso, the in-memory driver, an object on another datasource, a system log object inside another datasource's transaction | No lock: the statement compares the number with the one that was judged. If another server process moved it, the answer is `409 CONCURRENT_UPDATE` with nothing written, and repeating the call helps |
+| MongoDB, SQL Server, Oracle | Not supported: `501 NOT_IMPLEMENTED`, nothing written |
+
+Numbers are exact up to 15 digits, decimals included. A number column that is a 4-byte float
+(`real` in PostgreSQL, `FLOAT` in MySQL), as tables built by older releases can have, is
+refused with `501` until it is converted to `numeric` or `DECIMAL(65,30)`: it keeps about 7
+digits, so a sale could be lost.
+
+One call is all or nothing. Several calls are, too, inside one `transaction()`, where the
+database has transactions. A remote Turso database has none: a document of three lines that
+fails on the third keeps the first two. Check every line first there, and give back what was
+taken when one is refused.
+
+A system log object changed inside another datasource's transaction is written outside that
+transaction: the amount stays taken when the transaction is undone, and such calls do not
+wait for each other. When many transactions change one row of it at once, most of them can
+get `409 CONCURRENT_UPDATE`. In a hook, catch it and repeat the call: thrown on, it undoes
+the write the hook belongs to.
+
+The in-memory driver does not keep the transactions of callers apart: one that is undone takes
+back what every caller wrote since it began, their increments included. The engine opens one
+itself around an update when an app's metadata declares a `beforeUpdate` hook on the object, or
+an `afterUpdate` hook that blocks or carries a condition. So with such a hook, callers at the same time
+can be served more than there is: test that case on a database.
+
+Like `expect`, `increment` is in-process only: hooks, actions and plugins can pass it, and no
+REST body can set it.
 
 ### delete
 
