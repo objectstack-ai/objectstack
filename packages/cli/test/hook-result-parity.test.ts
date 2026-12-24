@@ -168,9 +168,9 @@ describe('what else reads the record an insert or update hook was given', () => 
   }, 60_000);
 
   it.each([
-    ['a change in place reaches the roll-up and the realtime event', IN_PLACE, { totals: [0, 7], told: [['answered', null], ['answered', null]] }],
-    ['a new record reaches neither', REBUILT, { totals: [5, 7], told: [['new', 'o1'], ['stored', 'o1']] }],
-  ] as const)('%s', async (_name, handler, seen) => {
+    ['a change in place', IN_PLACE],
+    ['a new record', REBUILT],
+  ] as const)('the roll-up and the realtime event are made from the stored record: %s', async (_name, handler) => {
     for (const surface of ['source', 'built'] as const) {
       const ql = await boot(surface, [{ name: 'shape', object: 'par_entry', events: ['afterInsert', 'afterUpdate'], handler }]);
       const publish = vi.fn(async (_event: { object?: string; payload: { after: any } }) => {});
@@ -190,7 +190,7 @@ describe('what else reads the record an insert or update hook was given', () => 
       expect(answered.map((r) => [r.title, r.order]), surface).toEqual([['answered', null], ['answered', null]]);
       expect(await ql.findOne('par_entry', { where: { id: 'e1' }, ...SYS }), surface).toMatchObject({ title: 'stored', order: 'o1' });
       const told = publish.mock.calls.filter(([e]) => e.object === 'par_entry').map(([e]) => [e.payload.after.title, e.payload.after.order]);
-      expect({ totals, told }, surface).toEqual(seen);
+      expect({ totals, told }, surface).toEqual({ totals: [5, 7], told: [['new', 'o1'], ['stored', 'o1']] });
       await ql.destroy();
     }
   }, 60_000);
