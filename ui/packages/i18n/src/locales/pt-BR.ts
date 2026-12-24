@@ -5854,6 +5854,20 @@ const pt = {
       revertAction: 'Desfazer',
       reverted: 'Desfeito — a alteração foi revertida.',
       revertFailed: 'Falha ao desfazer',
+      revertPartial: 'A operação de desfazer está incompleta. Desfeito: {{reverted}}. Não desfeito: {{failed}}.',
+      revertedKept: 'Desfeito — as alterações posteriores foram mantidas.',
+      keptAll: 'Nada foi desfeito — as alterações posteriores foram mantidas.',
+      changedSince: {
+        title: 'Alterado desde esta etapa',
+        description:
+          'Estes itens foram alterados depois desta etapa. Desfazê-los restaura o que havia antes da etapa e remove a alteração posterior.',
+        edited: 'Editado',
+        deleted: 'Excluído',
+        recreated: 'Excluído e criado novamente',
+        unknown: 'Não é possível saber se foi alterado',
+        replace: 'Desfazer tudo',
+        keep: 'Manter as alterações posteriores',
+      },
       revertUnavailable:
         'Armazenamento de commits temporariamente inacessível — a reversão pode não ter sido aplicada. Reabra este histórico para verificar antes de tentar novamente.',
     },

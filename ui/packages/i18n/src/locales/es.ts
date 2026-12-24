@@ -5859,6 +5859,20 @@ const es = {
       revertAction: 'Deshacer',
       reverted: 'Deshecho — el cambio se ha revertido.',
       revertFailed: 'Error al deshacer',
+      revertPartial: 'La operación de deshacer está incompleta. Deshecho: {{reverted}}. Sin deshacer: {{failed}}.',
+      revertedKept: 'Deshecho — se conservaron los cambios posteriores.',
+      keptAll: 'No se deshizo nada — se conservaron los cambios posteriores.',
+      changedSince: {
+        title: 'Modificado desde este paso',
+        description:
+          'Estos elementos se modificaron después de este paso. Al deshacerlos se restaura lo que había antes del paso y se pierde el cambio posterior.',
+        edited: 'Editado',
+        deleted: 'Eliminado',
+        recreated: 'Eliminado y creado de nuevo',
+        unknown: 'No se puede saber si se modificó',
+        replace: 'Deshacer todo',
+        keep: 'Conservar los cambios posteriores',
+      },
       revertUnavailable:
         'Almacén de commits temporalmente inaccesible — es posible que la reversión no se haya aplicado. Vuelva a abrir este historial para comprobarlo antes de reintentar.',
     },

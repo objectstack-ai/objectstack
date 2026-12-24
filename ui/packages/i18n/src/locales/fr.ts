@@ -5855,6 +5855,20 @@ const fr = {
       revertAction: 'Annuler',
       reverted: 'Annulé — la modification a été retirée.',
       revertFailed: 'Échec de l\'annulation',
+      revertPartial: 'L\'annulation est incomplète. Annulé : {{reverted}}. Non annulé : {{failed}}.',
+      revertedKept: 'Annulé — les modifications ultérieures ont été conservées.',
+      keptAll: 'Rien n\'a été annulé — les modifications ultérieures ont été conservées.',
+      changedSince: {
+        title: 'Modifié depuis cette étape',
+        description:
+          'Ces éléments ont été modifiés après cette étape. Les annuler rétablit ce qui existait avant l\'étape et supprime la modification ultérieure.',
+        edited: 'Modifié',
+        deleted: 'Supprimé',
+        recreated: 'Supprimé puis recréé',
+        unknown: 'Impossible de savoir s\'il a été modifié',
+        replace: 'Tout annuler',
+        keep: 'Conserver les modifications ultérieures',
+      },
       revertUnavailable:
         'Magasin de commits temporairement injoignable — l\'annulation n\'a peut-être pas été appliquée. Rouvrez cet historique pour le vérifier avant de réessayer.',
     },
