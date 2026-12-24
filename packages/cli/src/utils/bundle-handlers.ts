@@ -51,7 +51,7 @@ import { injectFileScopePlugin, loadTsConfig, tsconfigPathsToRegExp } from 'bund
 import type { Metafile, OnLoadArgs, OnLoadResult, Plugin, PluginBuild } from 'esbuild';
 import ts from 'typescript';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
-import { detectFreeIdentifiers, NODE_ONLY_GLOBALS } from './detect-free-identifiers.js';
+import { detectFreeIdentifiers } from './detect-free-identifiers.js';
 import { sandboxRefusalReason, type SandboxRefusalId } from './extract-hook-body.js';
 import { metadataFileInfix } from './metadata-file-name.js';
 import { traceContext, type HandlerSlot } from './trace-context-capabilities.js';
@@ -169,7 +169,53 @@ function isDefinitionFile(relative: string): boolean {
 // ── The table of exports, made while the config is loaded ───────────────────
 
 const TABLE_MODULE = 'objectstack:logic-exports';
-const TABLE_EXPORT = '__objectstackLogicExports';
+/**
+ * The name of the table wherever the load declares it. esbuild renames a local
+ * variable that shares a name with a top-level one, in the author's functions
+ * too, so a plain name here would change the text of inline handlers.
+ */
+const TABLE = '__objectstackLogicExports';
+
+/**
+ * The statements that hand a file's own functions to the table. Only what the
+ * file declares itself: a function it exports again is handed over by the file
+ * that has it. Its names are used as they are and not through a namespace
+ * import, for which esbuild would declare one more top-level name.
+ */
+function registration(file: string, table: string): string {
+  const sf = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
+  const declared = new Set<string>();
+  const exported = new Map<string, string>();
+  let hasDefault = false;
+  for (const statement of sf.statements) {
+    const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) ?? [] : [];
+    const has = (kind: ts.SyntaxKind): boolean => modifiers.some((modifier) => modifier.kind === kind);
+    if (has(ts.SyntaxKind.DefaultKeyword) || (ts.isExportAssignment(statement) && !statement.isExportEquals)) hasDefault = true;
+    const names = ts.isFunctionDeclaration(statement) && statement.name && statement.body ? [statement.name.text]
+      : ts.isVariableStatement(statement) && !has(ts.SyntaxKind.DeclareKeyword)
+        ? statement.declarationList.declarations.flatMap((d) => (ts.isIdentifier(d.name) ? [d.name.text] : []))
+        : [];
+    for (const name of names) {
+      declared.add(name);
+      if (has(ts.SyntaxKind.ExportKeyword) && !has(ts.SyntaxKind.DefaultKeyword)) exported.set(name, name);
+    }
+  }
+  for (const statement of sf.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier || !statement.exportClause) continue;
+    if (statement.isTypeOnly || !ts.isNamedExports(statement.exportClause)) continue;
+    for (const { name, propertyName, isTypeOnly } of statement.exportClause.elements) {
+      const local = (propertyName ?? name).text;
+      if (isTypeOnly || !declared.has(local)) continue;
+      if (name.text === 'default') hasDefault = true;
+      else exported.set(name.text, local);
+    }
+  }
+  const members = [...exported].map(([name, local]) => `${JSON.stringify(name)}: ${local}`);
+  if (hasDefault) members.push(`default: ${TABLE}Default`);
+  return `import { ${TABLE} } from ${table};\n`
+    + (hasDefault ? `import { default as ${TABLE}Default } from ${JSON.stringify(`./${path.basename(file)}`)};\n` : '')
+    + `${TABLE}.push([${JSON.stringify(file)}, { ${members.join(', ')} }]);`;
+}
 
 /**
  * An esbuild plugin for the load of `configPath`, or `undefined` for an app
@@ -194,7 +240,7 @@ export function logicExportsPlugin(configPath: string): Plugin | undefined {
 
       build.onResolve({ filter: /^objectstack:logic-exports$/ }, (args) => ({ path: args.path, namespace: TABLE_MODULE }));
       build.onLoad({ filter: /.*/, namespace: TABLE_MODULE }, () => ({
-        contents: 'export const table = [];', loader: 'js',
+        contents: `export const ${TABLE} = [];`, loader: 'js',
       }));
       build.onLoad({ filter: SCRIPT_FILE_RE, namespace: 'file' }, (args) => {
         const isEntry = args.path === entry;
@@ -203,10 +249,8 @@ export function logicExportsPlugin(configPath: string): Plugin | undefined {
         if (!loaded) return undefined;
         const table = JSON.stringify(TABLE_MODULE);
         const tail = isEntry
-          ? `export { table as ${TABLE_EXPORT} } from ${table};`
-          : `import { table as __logicTable } from ${table};\n`
-            + `import * as __logicSelf from ${JSON.stringify(`./${path.basename(args.path)}`)};\n`
-            + `__logicTable.push([${JSON.stringify(args.path)}, __logicSelf]);`;
+          ? `export { ${TABLE} } from ${table};`
+          : registration(args.path, table);
         return { ...loaded, contents: `${String(loaded.contents)}\n;${tail}\n` };
       });
     },
@@ -219,17 +263,16 @@ export function logicExportsPlugin(configPath: string): Plugin | undefined {
  */
 export function takeLogicExports(mod: any): { mod: any; logicExports: LogicExports } {
   const logicExports = new Map<unknown, LogicExport>();
-  const table = mod?.[TABLE_EXPORT] as Array<[string, Record<string, unknown>]> | undefined;
+  const table = mod?.[TABLE] as Array<[string, Record<string, unknown>]> | undefined;
   if (!Array.isArray(table)) return { mod, logicExports };
   for (const [file, exports] of table) {
-    // A file is evaluated after the files it imports, so a function that a
-    // second file exports again is found under the file that defines it.
+    // A name of its own reads better in a message than `default`.
     for (const name of Object.keys(exports).sort((a, b) => Number(a === 'default') - Number(b === 'default'))) {
       const value = exports[name];
       if (typeof value === 'function' && !logicExports.has(value)) logicExports.set(value, { file, name });
     }
   }
-  const { [TABLE_EXPORT]: _table, ...rest } = mod;
+  const { [TABLE]: _table, ...rest } = mod;
   return { mod: rest, logicExports };
 }
 
@@ -272,8 +315,8 @@ function isConstantFile(file: string): boolean {
   });
 }
 
-/** The first import cycle of a bundle, as the files it goes through, or `undefined`. */
-function importCycle(inputs: Metafile['inputs']): string[] | undefined {
+/** The first import cycle met on the way from `first`, as the files it goes through, or `undefined`. */
+function importCycle(inputs: Metafile['inputs'], first: string): string[] | undefined {
   const done = new Set<string>();
   const trail: string[] = [];
   const visit = (file: string): string[] | undefined => {
@@ -289,11 +332,7 @@ function importCycle(inputs: Metafile['inputs']): string[] | undefined {
     done.add(file);
     return undefined;
   };
-  for (const file of Object.keys(inputs)) {
-    const found = visit(file);
-    if (found) return found;
-  }
-  return undefined;
+  return visit(first);
 }
 
 /** Refuse an import that a body cannot carry; `importer` and the target are app-relative. */
@@ -391,7 +430,7 @@ async function bundleFunction(
     throw new Refusal([...new Set(lines)].join('\n'));
   });
 
-  const cycle = importCycle(result.metafile.inputs);
+  const cycle = importCycle(result.metafile.inputs, file);
   if (cycle) throw new Refusal(`import cycle: ${cycle.join(' → ')}. Move what both need into a third file.`);
 
   const output = (ending: string): string => result.outputFiles.find((f) => f.path.endsWith(ending))?.text ?? '';
@@ -457,7 +496,8 @@ function judge(source: string, map: unknown, slot: HandlerSlot, declared: readon
     if (!problems.has(key)) problems.set(key, `${at(offset)}${reason}`);
   };
 
-  const { free } = detectFreeIdentifiers(`${head}${source}\n}`);
+  const { free, unparsed } = detectFreeIdentifiers(text.slice(1, -1));
+  if (unparsed) throw new Error('the bundle of a handler function was not read back as a function');
   const missing = new Set(free);
   const visit = (node: ts.Node, ownArguments: boolean): void => {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
@@ -498,8 +538,7 @@ function judge(source: string, map: unknown, slot: HandlerSlot, declared: readon
 }
 
 function missingName(name: string): string {
-  if (!NODE_ONLY_GLOBALS.has(name) && !name.startsWith('Intl')) return `\`${name}\` is not defined.`;
-  return `\`${name}\` does not exist in the sandbox a script runs in.`
+  return `\`${name}\` is not defined in the sandbox a script runs in.`
     + (name === 'console' ? ' Log with `ctx.log`, and add \'log\' to `capabilities`.' : '')
     + (name.startsWith('Intl') ? ' Of `Intl` it has `Intl.DateTimeFormat` only.' : '');
 }

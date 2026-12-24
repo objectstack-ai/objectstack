@@ -97,7 +97,7 @@ export function refuseHandlerFunctionContradictions(slot: Slot) {
     if (def.capabilities === undefined) {
       if (slot === 'hook') return;
       refuse(['capabilities'],
-        `A ${slot} whose \`handler\` is a function states what its script may use: add \`capabilities\`, for example `
+        `${slot === 'action' ? 'An' : 'A'} ${slot} whose \`handler\` is a function states what its script may use: add \`capabilities\`, for example `
         + '`capabilities: [\'api.read\']`, or `capabilities: []` when it uses nothing.');
     }
     if (def.body !== undefined) {

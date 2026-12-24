@@ -424,9 +424,66 @@ An earlier design allowed the CLI to emit a sibling `objectstack-runtime.<hash>.
 
 If you have a body that genuinely cannot be expressed in L1+L2 (typically: it needs an npm package's behaviour), the right escape hatch is a **plugin** — install it on the host, register a service via DI, and call it from L2 with a capability-gated proxy. Bodies stay metadata; the heavy lifting moves to a place where it's auditable and shared.
 
+## Shared code — a `handler` from `logic/`
+
+A hook, a script action and a job can take their code from a function in a file of its own. The build bundles the function with everything it imports into the `body`, so the artifact and the sandbox stay as they are, and two actions can share one routine without a copy of its text.
+
+```ts
+// src/logic/quantities.ts: shared code
+export const whole = (quantity: unknown) => Math.round(Number(quantity) * 1e5);
+
+// src/logic/keep-warehouse.ts: the code of one hook
+import type { HookContext } from '@objectstack/spec/data';
+import { whole } from './quantities.js';
+
+export async function keepWarehouse(ctx: HookContext) {
+  const balance = await ctx.api!.object('stock_balance').findOne({ where: { warehouse: ctx.previous!.id } });
+  if (balance && whole(balance.on_hand) > 0) throw { code: 'WAREHOUSE_HOLDS_STOCK' };
+}
+
+// src/hooks/warehouse.hook.ts: the definition
+import { defineHook } from '@objectstack/spec/data';
+import { keepWarehouse } from '../logic/keep-warehouse.js';
+
+export default defineHook({
+  name: 'keep_warehouse',
+  object: 'warehouse',
+  events: ['beforeUpdate'],
+  handler: keepWarehouse,
+  capabilities: ['api.read'],
+  timeoutMs: 5000,
+});
+```
+
+| Definition | The function is called as | `capabilities` | `timeoutMs` |
+|---|---|---|---|
+| Hook | `(ctx)` | makes the function this form; `[]` when it uses nothing | 1 to 30000 |
+| Action (`type: 'script'`) | `(input, ctx)` | required | 1 to 30000 |
+| Job | `(ctx)` | required | the job's own limit |
+
+Write `handler` without `body` or `target`: the build writes the `body`.
+
+**Where the code may be.** `src/logic/` for the whole app, `src/PACKAGE/logic/` for one package. The file must export the function by name (or as its default), and a file in `logic/` may import, by relative path:
+
+- other files of the same `logic/` folder and of `src/logic/`;
+- a file anywhere in `src/` that holds nothing but types and `export const` literals;
+- any type, as `import type`.
+
+**What the build refuses.** Each refusal names the definition, the file with its line, and the reason, and `objectstack validate`, `lint`, `dev` and `serve` say the same. Unlike an [inline handler](#build-pipeline), this form is never left to run outside the sandbox: a function that cannot be bundled stops the build.
+
+- An npm package, a Node module, a path alias, a file outside `src/`, a definition file (`*.object.ts` and the like), the `logic/` of another package, or an import cycle.
+- A function that no file in `logic/` exports: one written in place, a member of an object, or what a call returned.
+- A name the sandbox does not have, and everything under [What the sandbox forbids](#what-the-sandbox-forbids).
+- A use of `ctx` that needs a capability the list does not name. The build follows `ctx` through helper functions and says which call needs it. What it cannot follow, such as a method name that is computed, the sandbox refuses when the script runs.
+- A bundle over 32 KB for a hook, or 128 KB for an action or a job. A hook over 8 KB is a warning, because its text is read for every record it fires for.
+
+**In tests.** `bootStack(config)` refuses a configuration with such functions, because only a build turns them into scripts. Build first and boot the artifact: `bootStack(config, { artifact: 'dist/objectstack.json' })`.
+
+The text of a bundle depends on the sources and on the esbuild version, which the CLI pins. An app that overrides esbuild is warned that its text can differ from the text another machine makes.
+
 ## Build pipeline
 
-`objectstack build` (an alias for `objectstack compile`) loads your `defineStack({...})` config and lowers every inline hook/action handler. It does **not** glob `*.hook.ts` / `*.action.ts` source files off disk — the body source comes from the live function objects in the loaded config:
+`objectstack build` (an alias for `objectstack compile`) loads your `defineStack({...})` config and lowers every inline hook/action handler (a `handler` from `logic/` is bundled before that, [above](#shared-code--a-handler-from-logic)). It does **not** glob `*.hook.ts` / `*.action.ts` source files off disk — the body source comes from the live function objects in the loaded config:
 
 1. Load the `defineStack` config and normalise its shape.
 2. For each inline handler, take its source via `String(fn)` (the callable is already loaded by tsx/esbuild).
@@ -440,13 +497,13 @@ Capabilities are inferred by matching known patterns in the body source (e.g. `c
 
 ## Migration
 
-If you have an existing project that uses the old `handler: 'function_name'` + `bundle.functions[name]` shape, both forms are accepted during the transition:
+If you have an existing project that uses the old `handler: 'function_name'` + `bundle.functions[name]` shape, both forms are accepted during the transition. What goes away is a **name** in `handler`; a function there is how you [share code](#shared-code--a-handler-from-logic).
 
 | Phase | Status |
 |---|---|
-| Phase 1 *(now)* | Both `handler` and `body` accepted. Loader prefers `body`. |
-| Phase 2 | Build emits a deprecation warning when `handler` is present without `body`. |
-| Phase 3 | `handler` removed. `body` becomes the only accepted form. |
+| Phase 1 *(now)* | A name in `handler` and `body` are both accepted. Loader prefers `body`. |
+| Phase 2 | Build emits a deprecation warning when `handler` is a name and there is no `body`. |
+| Phase 3 | A name in `handler` is refused. The artifact carries `body` only. |
 
 The CLI extractor handles the conversion automatically — you don't need to rewrite TS source files. Run `objectstack build` and your project artifact is in the new shape.
 
@@ -554,6 +611,7 @@ needs.
 ```
 objectstack.config.ts
   └── defineStack({...})              ← functions live in JS
+        ├── bundleHandlers()          ← a handler from logic/ becomes body:{...}
         └── normalizeStackInput()     ← shape normalisation only
               └── lowerCallables()    ← extracts body + builds fn map
                     ├── body:{...}    ← shipped in dist/objectstack.json
@@ -570,3 +628,4 @@ objectstack.config.ts
 - `packages/spec/src/data/hook-body.zod.ts` — canonical Zod schema.
 - `packages/runtime/src/sandbox/script-runner.ts` — engine decision rationale.
 - `packages/cli/src/utils/extract-hook-body.ts` — extractor + capability inference.
+- `packages/cli/src/utils/bundle-handlers.ts` — bundling of a `handler` from `logic/`.
