@@ -685,7 +685,7 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     label: I18nLabelSchema.optional().describe(
       'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
     ),
-    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off']).describe(
+    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off', 'job_switched_off']).describe(
       'What the copy changed. `form_public_link_removed`: the source form names a public address, '
       + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
       + 'author gives it one. The source form keeps its address. `webhook_switched_off`: the stored source webhook '
@@ -695,7 +695,9 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
       + 'is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, '
       + 'and its `status` does not say off, so the copied flow is stored with `status: \'obsolete\'` and does not run, '
       + 'also when another flow or an action calls it, until its author sets it to `active`. What the flow does is '
-      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged.',
+      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged. '
+      + '`job_switched_off`: the stored source job does not say `enabled: false`, so the copied job is stored with '
+      + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged.',
     ),
     publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
   })).optional().describe(

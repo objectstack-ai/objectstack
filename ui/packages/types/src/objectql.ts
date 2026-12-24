@@ -5695,6 +5695,11 @@ export interface ObjectChartSchema extends BaseSchema {
    * (default), a dialog, or the object's full list page. Absent means OFF; `{}`
    * is enough to turn it on.
    *
+   * On a dataset chart split by a second dimension the records are filtered by
+   * the clicked category AND the clicked series. In an authored
+   * `drillDown.filter` of such a chart, `${event.series}` is the stored value
+   * of that second grouping; its label is `${event.seriesLabel}`.
+   *
    * ⛔ `ChartDrillDown` from `@objectstack/spec/ui`, NOT this repo's wider
    * {@link DrillDownConfig}, and the difference is measured rather than
    * stylistic. The spec type is the CHART subset — `enabled` / `filter` /

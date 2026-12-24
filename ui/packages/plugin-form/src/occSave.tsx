@@ -52,7 +52,7 @@ import {
 import { AlertTriangle } from 'lucide-react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { declaredUserMessage } from '@object-ui/react';
-import { runBatchTransaction } from '@object-ui/core';
+import { formatDateTime, runBatchTransaction, toDisplayDate } from '@object-ui/core';
 import type { BatchTransactionOperation } from '@object-ui/types';
 
 // Localized strings for the conflict dialog. Falls back to English when no
@@ -265,17 +265,20 @@ interface ConflictState {
 }
 
 /**
- * Backend ships SQL-style "YYYY-MM-DD HH:mm:ss.SSS"; normalise for Date.
- *
- * `locale` is REQUIRED: the conflict dialog shows this time to the person
- * deciding whether to overwrite, and the version without it formatted in the
- * MACHINE's locale (objectui#9909). The hook below passes `useDisplayLocale()`.
+ * A version with a clock and no zone, `YYYY-MM-DD HH:mm:ss.SSS`. It is UTC, as
+ * the server reads the same shape; `Date` alone would read the browser's zone.
+ */
+const ZONELESS_VERSION_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
+
+/**
+ * The conflicting save's time, in the face every `datetime` cell on the page
+ * behind the dialog draws, so the two read the same: the display zone the host
+ * declared, and the DECLARED `locale`, never the machine's (objectui#9909).
  */
 function formatVersionTime(raw: string | undefined, locale: string): string | null {
   if (!raw) return null;
-  const iso = /\d{4}-\d{2}-\d{2}[ T]/.test(raw) ? raw.replace(' ', 'T') : raw;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleString(locale);
+  const date = toDisplayDate(raw.replace(ZONELESS_VERSION_RE, '$1T$2Z'));
+  return Number.isNaN(date.getTime()) ? null : formatDateTime(date, { locale, style: 'compact' });
 }
 
 /**

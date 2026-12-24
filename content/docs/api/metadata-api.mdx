@@ -38,7 +38,7 @@ plurals elsewhere in this API name something else: a collection of *records*
 (`/data/:object`) or a package-manifest key (`objects: [...]`). Neither carries
 across to a `/meta` type segment.
 
-Listing applies the ADR-0046 §6.7 audience gate to books and docs, RBAC
+Listing applies the audience gate to books and docs, RBAC
 filtering to privileged apps, and the usual response shaping.
 
 **Response**: `{ type: "object", items: [{ name: "account", ... }, ...] }`
@@ -69,16 +69,14 @@ Create or update a metadata item.
 
 Saving requires the `manage_metadata` capability. Under a `group` or `isolated`
 tenancy posture it also requires the platform operator, for every type: the
-environment's metadata is shared by every organization (ADR-0131 D12 items 7–8,
-D11), so a `manage_metadata` holder inside one organization is refused
+environment's metadata is shared by every organization, so a `manage_metadata` holder inside one organization is refused
 `403 FORBIDDEN` naming the posture. The same holds for `DELETE` (reset),
 `POST /meta/:type/:name/publish` and `POST /meta/:type/:name/rollback`, and for
 `POST /meta/_migrate-stored`, the install-wide rewrite of the stored metadata,
 preview included.
 
-**A new item is saved into a writable package**
-([ADR-0070](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0070-package-first-authoring.md)
-D1). A `PUT` (publish or `?mode=draft`) of a name no package holds and no stored
+**A new item is saved into a writable package**.
+A `PUT` (publish or `?mode=draft`) of a name no package holds and no stored
 item carries, naming no package, is refused `422 WRITABLE_PACKAGE_REQUIRED` before
 anything is written; the sentence lists the writable packages you may name. Add
 `?package=PKG` (`os meta register --package PKG`, or choose a package in Studio).
@@ -88,9 +86,8 @@ package's row. Only the platform's own writes keep a named exemption: customizin
 item a kernel package ships, the external-datasource import, the stored-metadata
 migrations, and platform registration at boot.
 
-**The organization customization package takes positions, permission sets and views only**
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D3). `com.objectstack.organization-customization` is the deployment's one package for the
+**The organization customization package takes positions, permission sets and views only**.
+`com.objectstack.organization-customization` is the deployment's one package for the
 positions and permission sets an administrator creates, and for shared views of the
 platform's own objects (its ensure door,
 `POST /packages/ensure-organization-customization`, is under Package Management below). A
@@ -163,9 +160,8 @@ unaffected. See [unrecognised type spelling](/docs/api/error-catalog#invalid_req
 in the error catalog for the envelope — the same code and status cover both this
 refusal and the misspelling one above; the message text tells them apart.
 
-**An item an installed package ships is customized in that package's pair**
-([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
-D2, D11). A `PUT` naming no package onto an item one installed read-only package
+**An item an installed package ships is customized in that package's pair.**
+A `PUT` naming no package onto an item one installed read-only package
 `hotcrm` ships is refused `403 NOT_OVERRIDABLE`; for a type an override applies to,
 the sentence names the route: save it with `?package=hotcrm.custom`, the body
 declaring `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` (`basedOn` is the
@@ -232,7 +228,7 @@ a `group` or `isolated` tenancy posture only the platform operator may call it.
 
 ### `POST /packages/ensure-organization-customization`
 
-Ensure the deployment's organization customization package (ADR-0146 D3; SDK:
+Ensure the deployment's organization customization package (SDK:
 `client.packages.ensureOrganizationCustomization()`): the one package per deployment,
 never one per organization, that holds the positions and permission sets an administrator
 creates, and shared views of the platform's own objects. Its id is `com.objectstack.organization-customization`, its namespace
@@ -287,7 +283,7 @@ caller is refused `403 PERMISSION_DENIED`.
 Uninstall a package.
 
 Under a `group` or `isolated` tenancy posture every `/packages` write is the
-platform operator's (ADR-0131 D12 items 7–8, D11): install (`POST /packages`),
+platform operator's: install (`POST /packages`),
 the manifest `PATCH`, enable, disable, publish, `publish-drafts`,
 `discard-drafts`, `revert`, `rollback`, `commits/:commitId/revert`, `duplicate`,
 `move-in`, `POST /packages/publish` and this delete. Any other caller, a `manage_metadata` holder

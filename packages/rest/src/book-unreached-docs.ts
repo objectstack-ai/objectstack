@@ -47,6 +47,25 @@ const ownerOf = (doc: ResolverDoc): string => (doc.packageId ? `package '${doc.p
 const whereOf = (environmentId: string | undefined): string =>
     environmentId ? `environment '${environmentId}'` : 'no named environment';
 
+/**
+ * The docs of `unreached` that mean `book`: all but a doc whose own `group`
+ * names a group of a book owned as the doc is owned. Group keys are plain words
+ * (`guides`), so two packages' books share them; such a doc is placed in its
+ * own package's book, and says nothing about this one.
+ */
+export function meantForBook(
+    unreached: readonly UnreachedBookDoc[],
+    book: { name: string; _packageId?: string },
+    books: readonly any[],
+): readonly UnreachedBookDoc[] {
+    const owner = (id: unknown): string | undefined => (typeof id === 'string' && id ? id : undefined);
+    return unreached.filter(({ doc, group, by }) => by !== 'group' || !books.some((other) =>
+        other && Array.isArray(other.groups)
+        && !(other.name === book.name && owner(other._packageId) === owner(book._packageId))
+        && owner(other._packageId) === owner(doc.packageId)
+        && other.groups.some((g: any) => g?.key === group)));
+}
+
 export function warnUnreachedBookDocs(
     environmentId: string | undefined,
     bookName: string,

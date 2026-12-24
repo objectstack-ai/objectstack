@@ -34,7 +34,7 @@ import React, { startTransition, useCallback, useContext, useEffect, useLayoutEf
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
-import { computeRow, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
+import { computeRow, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
@@ -49,6 +49,7 @@ import { dataChangeMatches, extractFieldErrors, notifyDataChanged, subscribeData
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
 import { applyColumnPermissions, fieldWriteGate } from './fieldWriteGate';
+import { servedAmountField, servedColumns } from './servedColumns';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext } from './formDirtyReport';
 import { MasterDetailFrameContext } from './masterDetailFrame';
@@ -1101,7 +1102,7 @@ function useGridBodySettled(): boolean {
  * scrape is deduped by value so an identical re-read causes no state churn.
  */
 const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
-  entries,
+  entries: resolvedEntries,
   rowState,
   setRows,
   settleLines,
@@ -1139,6 +1140,23 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // mounted this is the fail-open answer (`isLoaded` false) and every grid below
   // renders exactly as it did before permissions existed (objectui#10163).
   const perms = usePermissions();
+  // objectstack#44800 — each collection with the columns and the amount this
+  // reader has values for; everything drawn below reads these.
+  const entries = useMemo(
+    () => resolvedEntries.map((entry) => {
+      const d = entry.config;
+      const served = { objectName: d.childObject, objectSchema: childSchemas[d.childObject], perms };
+      return {
+        ...entry,
+        config: {
+          ...d,
+          columns: d.columns && servedColumns(d.columns, served),
+          amountField: servedAmountField(d.amountField, served),
+        },
+      };
+    }),
+    [resolvedEntries, childSchemas, perms],
+  );
   // The header's record, whenever it lands (objectui#13062) — no timer bounds
   // it, so a header that answers late still locks a paid invoice's lines.
   const [loadedRecord, setLoadedRecord] = useState<Record<string, unknown>>(headerRecord.record);
@@ -1281,12 +1299,15 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // stack on (`showTaxStack`) and that `totalsCurrency` reads the currency
   // from, i.e. those with an `amountField`. An entry that declares none adds
   // nothing, even when its child has a column named `amount`.
-  const subtotal = entries.reduce(
-    (acc, e) =>
-      e.config.amountField ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField, e.config.relationshipField) : acc,
-    0,
+  const subtotal = decimalSum(
+    entries.map((e) =>
+      e.config.amountField ? sumRows(rowState[e.id]?.rows ?? [], e.config.amountField, e.config.relationshipField) : 0,
+    ),
   );
-  const showTaxStack = taxRate !== null && entries.some((e) => !!e.config.amountField);
+  // One collection whose amounts this reader is not served leaves the document
+  // totals short, so there is no stack then (objectstack#44800).
+  const amountRefused = entries.some((e, i) => !e.config.amountField && !!resolvedEntries[i].config.amountField);
+  const showTaxStack = taxRate !== null && !amountRefused && entries.some((e) => !!e.config.amountField);
   const taxPct = taxRate ?? 0;
   const taxAmount = subtotal * (taxPct / 100);
   const grandTotal = subtotal + taxAmount;
@@ -1903,6 +1924,10 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // user, the organization's currency and time zone). An expression default is
   // shown by `settleRows`; `NOW()` is left to the server.
   const perms = usePermissions();
+  // Read at submit time, so an answer that lands late never re-renders the
+  // header <ObjectForm> through its `submitHandler`.
+  const permsRef = useRef(perms);
+  permsRef.current = perms;
   const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const newRowValuesByChild = useMemo(() => {
     const out: Record<string, Record<string, unknown>> = {};
@@ -2467,7 +2492,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           );
           return;
         }
-        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField, d.relationshipField);
+        // A sum of amounts this reader is not served is 0, and would replace
+        // the stored total (objectstack#44800).
+        const amountField = servedAmountField(d.amountField, {
+          objectName: d.childObject, objectSchema: childSchemasRef.current[d.childObject], perms: permsRef.current,
+        });
+        if (!amountField) return;
+        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], amountField, d.relationshipField);
       });
       // ⚠️ Read by ENTRY ID. This was
       // `.filter(…).map((d, i) => stateRef.current[i])`, where `i` indexes

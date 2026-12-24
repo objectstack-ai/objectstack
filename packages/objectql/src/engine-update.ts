@@ -33,7 +33,7 @@
  */
 
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
-import type { DroppedFieldsEvent, EngineUpdateOptions, HookContext, QueryAST } from '@objectstack/spec/data';
+import type { DriverOptions, DroppedFieldsEvent, EngineUpdateOptions, HookContext, QueryAST } from '@objectstack/spec/data';
 import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
@@ -51,6 +51,7 @@ import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { recordNotFoundError } from '@objectstack/core';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { ReadonlyFieldRejectedError } from './readonly-strict-errors.js';
+import { enrolSecretRows, expectingInputsAsRead, onFreshRow, storesAnExpression } from './stored-expression-fresh-row.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { UpdateHookResultNotWriteShapeError, isUpdateResultShape } from './verb-hook-result-shape.js';
 import { DuplicateRecordError } from './duplicate-record-error.js';
@@ -61,6 +62,7 @@ import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes } from './validation/unit-code-membership.js';
 import { homeAmountsTouched, planHomeAmounts, projectHomeAmounts, settleBulkHomeAmounts } from './home-amount-projection.js';
+import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { declaredOptionLabels } from './formula-option-labels.js';
@@ -1763,6 +1765,11 @@ export class UpdateFacet {
                    && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
                // Both strips are done: wrap and judge what is left.
                judgeStrippedPayload(hookContext.input.data as Record<string, unknown>);
+               // [#44638] From here to the statement, one step over `priorRecord`
+               // and the options the statement rides: a write that stores a
+               // computed value runs it on a row read again under a lock, in a
+               // transaction of its own (the call below the step's end).
+               const settleAndWrite = async (driverOptions: DriverOptions | undefined): Promise<void> => {
                // [#5126] Both strip passes are done; refuse now if the caller
                // asked for loud. Before `evaluateValidationRules` deliberately:
                // strict is about the payload the caller SENT, and reporting
@@ -1812,6 +1819,17 @@ export class UpdateFacet {
                    const patch = hookContext.input.data as Record<string, unknown>;
                    const converted = homeAmountPlan.length === 0 ? {}
                      : await this.projectHomeAmountsOntoPatch(object, homeAmountPlan, priorRecord, patch, opCtx.context, hookContext.input.id);
+                   // [ADR-0158 U7 R2] The write-time base quantity, at the home
+                   // amount's point and for its reasons, over the same stored row.
+                   // The patch comes back as it is unless it touches a declaration.
+                   // Before the report below: a row it refuses is not reported as converted.
+                   hookContext.input.data = await projectBaseQuantitiesOntoPatch(
+                     object, updateSchema, hookContext.input.data as Record<string, unknown>, async () => [priorRecord],
+                     {
+                       readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+                       organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
+                     },
+                   ) as any;
                    // [#44307] An open roll-up batch may defer the next recompute of a row it has converted.
                    this.facade['summaryBatchStore'].getStore()?.rowConverted(object, hookContext.input.id, { ...priorRecord, ...patch }, converted, opCtx.context);
                }
@@ -1940,7 +1958,7 @@ export class UpdateFacet {
                // can refuse this write and immediately before the statement; a
                // statement that fails takes it back (the outer `catch`). Only the
                // rows the payload still names: a key a strip took out takes its row.
-               await this.persistSecretRows(sealedSecretsNamedBy(sealedSecrets, hookContext.input.data as Record<string, unknown>), writtenSecrets);
+               await this.persistSecretRows(enrolSecretRows(this.facade, driver, sealedSecretsNamedBy(sealedSecrets, hookContext.input.data as Record<string, unknown>), driverOptions), writtenSecrets);
                try {
                    // [ADR-0142 D4] A write under a precondition is the driver's
                    // conditional update plus a readback — see
@@ -1959,7 +1977,9 @@ export class UpdateFacet {
                    result = noOpUpdate
                      ? { ...priorRecord }
                      : increment
-                     ? await writeIncrement(driver, object, hookContext.input.id as string, increment, columns, precondition, driverOptions, guard!.by === 'compare' ? lockedRow! : undefined)
+                     ? await (guard!.by === 'compare'
+                       ? writeIncrement(driver, object, hookContext.input.id as string, increment, columns, expectingInputsAsRead(precondition, storedExpressionPlan, columns, lockedRow!, updateSchema), driverOptions, lockedRow!)
+                       : writeIncrement(driver, object, hookContext.input.id as string, increment, columns, precondition, driverOptions))
                      : precondition && Object.keys(precondition).length > 0
                      ? await this.updateByIdExpecting(driver, object, hookContext.input.id, columns, precondition, driverOptions)
                      : await driver.update(object, hookContext.input.id as string, columns, driverOptions);
@@ -1970,6 +1990,25 @@ export class UpdateFacet {
                      throw new ConcurrentUpdateError(object, String(hookContext.input.id), 'changed');
                    }
                    throw envelopeDriverWriteRefusal(driverError, object, this.getSchema(object), 'update', updateMsgCtx);
+               }
+               };
+               // [#44638] An `increment` has read this row again already
+               // (`lockedRow`): it is locked, or the statement above compares
+               // the number and the inputs with it. A no-op stores nothing.
+               if (!lockedRow && !noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>)) {
+                   await onFreshRow({
+                     engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
+                     read: async (locked) => {
+                       const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
+                       if (!row) throw recordNotFoundError(object, id, opCtx.context);
+                       return row;
+                     },
+                   }, async (row, options) => {
+                     priorRecord = row;
+                     await settleAndWrite(options);
+                   });
+               } else {
+                   await settleAndWrite(driverOptions);
                }
                place?.leave();
                // [#21613] The by-id update returns the driver's post-write
@@ -2316,6 +2355,15 @@ export class UpdateFacet {
                        hookContext.input.data = settleBulkHomeAmounts(touched, homePatch, projected, object) as any;
                    }
                }
+               // [ADR-0158 U7 R2] The predicate-path twin of the base quantity:
+               // refused when the matched rows would come out different.
+               hookContext.input.data = await projectBaseQuantitiesOntoPatch(
+                 object, updateSchema, hookContext.input.data as Record<string, unknown>, readPriorRows,
+                 {
+                   readUnitRows: organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined),
+                   organizationOf: (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context),
+                 },
+               ) as any;
                // [#21663] The predicate-path twin of the by-id second pass, at the
                // same point and for the same reason: the readonly values left on
                // the final payload are stored, so their SHAPE is judged — before

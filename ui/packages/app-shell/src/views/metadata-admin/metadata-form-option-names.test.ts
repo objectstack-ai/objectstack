@@ -174,6 +174,33 @@ describe('#37607 — curated inspectors name a select’s options under zh-CN', 
   });
 });
 
+describe('#44768 / #44778 — the agent and page rows say what the platform pack says', () => {
+  const own = ZH_CN_SPEC_FORMS as Record<string, any>;
+  const pack = platform as Record<string, any>;
+
+  it('the agent form is named 智能体, the definition a builder edits, and no row says 代理', () => {
+    expect(own.agent.label).toBe('AI 智能体');
+    expect(own.agent.label).toBe(pack.agent.label);
+    expect(JSON.stringify(own.agent)).not.toContain('代理');
+  });
+
+  it('the page type help, the interface section and its config read as in the pack', () => {
+    expect(own.page.sections.interface).toEqual(pack.page.sections.interface);
+    for (const path of ['type', 'interfaceConfig', 'interfaceConfig.appearance']) {
+      expect(own.page.fields[path], path).toEqual(pack.page.fields[path]);
+    }
+  });
+
+  it('no page row names another product, the English page kind or an English visualization', () => {
+    expect(JSON.stringify(own.page)).toContain('界面（列表页）');
+    const strings: string[] = [];
+    // Values only: a key such as `interfaceConfig` is the property's own name.
+    JSON.stringify([own.page.sections, own.page.fields], (_key, v) => (typeof v === 'string' ? (strings.push(v), v) : v));
+    expect(strings.length).toBeGreaterThan(30);
+    expect(strings.filter((v) => /Airtable|\bInterface\b|grid|kanban|calendar/i.test(v))).toEqual([]);
+  });
+});
+
 describe('#39768 — a menu link’s target reads its name in every language of the string table', () => {
   /** The values the link entry of the menu accepts, read from the spec. */
   const TARGETS = UrlNavItemSchema.shape.target.unwrap().options;

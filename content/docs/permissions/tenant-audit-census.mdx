@@ -4,6 +4,12 @@ navTitle: Tenant-Audit Census
 description: A census of every write call site against a tenancy-enabled object — which pass an execution context, which pass none, and what static checks can decide.
 ---
 
+<Callout type="info">
+**For platform maintainers.** This page is a working reference for people who
+change ObjectStack itself. If you are building an app on the platform, you do not
+need it: start from [Permissions & Identity](/docs/permissions).
+</Callout>
+
 `SqlDriver.auditMissingTenant()` is the platform's one *diagnostic* on write-side
 tenancy. It warns when a write lands on a tenancy-enabled object without
 `options.tenantId` — the shape of a seed, migration or background path that

@@ -971,6 +971,12 @@ const zh = {
     loadErrorRejectedMessage: '服务器无法处理该视图的筛选条件或查询参数。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
     loadErrorUnknownColumnMessage: '列“{{column}}”显示字段“{{field}}”,但{{object}}没有这个字段。需要管理员修正或移除该视图中的这一列。',
     loadErrorUnknownFieldMessage: '该视图的查询引用了字段“{{field}}”,但{{object}}没有这个字段。清除筛选条件通常即可恢复;如果视图本身就是这样保存的,需要管理员修正。',
+    loadErrorRelatedLimitTitle: '符合条件的关联记录太多',
+    loadErrorRelatedLimitMessage: '“{{lookup}}”里有超过 {{limit}} 条记录符合这个筛选条件。请把“{{lookup}}”的条件设得更窄一些，列表就能显示。',
+    loadErrorRelatedUnsupportedTitle: '这个列表不能按关联记录的字段筛选',
+    loadErrorRelatedUnsupportedMessage: '请移除按“{{lookup}}”的字段设置的条件，改用这个列表自己的字段来筛选。',
+    loadErrorRelatedClosedTitle: '这个列表不能按“{{lookup}}”的字段筛选',
+    loadErrorRelatedClosedMessage: '“{{lookup}}”里的记录没有开放筛选。请移除“{{lookup}}”的条件，列表就能显示。如果条件是视图自带的，需要管理员修改这个视图。',
     loadErrorApiDisabledTitle: '该对象未开放 API 访问',
     loadErrorApiDisabledMessage: '此页面无法加载记录,因为该对象未通过 API 开放。这是对象自身的设置,而不是权限问题 —— 需要管理员为其启用 API 访问,此页面才能正常工作。',
     refreshFailed: '无法刷新这些记录，显示的内容可能不是最新的。',
@@ -1024,6 +1030,7 @@ const zh = {
     groupingUnstoredRemove: '从分组中移除',
     draftOnlyQueryDropped: '未按{{fields}}筛选或排序：它仅存在于草稿中，发布后才生效。',
     withheldFieldsLeftOut: '未显示 {{fields}}，也未按其筛选、排序或分组：添加该字段的软件包已停用，启用后即恢复。',
+    relatedConditionLeftOut: '筛选条件用到的一个字段不可用，列表没有按这个条件筛选。',
     inlineEditShort: '行内编辑',
     inlineEditLabel: '行内编辑记录(点击单元格进行编辑)',
     // The list's Options menu.
@@ -1064,6 +1071,11 @@ const zh = {
     },
     readOnly: {
       short: '只读',
+    },
+    synced: {
+      title: '从外部系统同步',
+      body: '这些记录由同步写入，在这里只能看。要修改，请到来源系统里改，下次同步会带过来。',
+      note: '从外部系统同步，在这里只能看，修改请到源系统',
     },
     config: {
       short: '在此配置',
@@ -1966,13 +1978,14 @@ const zh = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: '暂时还没有数据',
-      message: '该组件已成功加载，只是查询目前没有返回任何记录。',
+      title: '没有可显示的内容',
+      message: '目前这里没有任何内容。',
       sourceLabel: '数据源：',
     },
     loading: '加载中…',
@@ -2784,6 +2797,19 @@ const zh = {
       recordWriteCancelReason: '已在卡片上取消',
       recordWriteOpenFormReason: '改为打开完整表单',
       recordWriteDropped: '未包含',
+      recordWriteDropReason: {
+        unknown_field: '没有这个字段',
+        system_field: '由系统自动填写',
+        computed_field: '由系统自动计算',
+        readonly_field: '只读字段',
+        hand_locked_field: '不能手动修改',
+        unsupported_type: '不能在对话中填写',
+        not_editable: '无权修改此字段',
+        record_not_editable: '无权修改此记录',
+        empty_value: '没有给出值',
+        invalid_value: '值不符合此字段的要求',
+        lookup_unresolved: '找不到可查看的对应记录',
+      },
       recordWriteUnnamedFileLabel: '已附文件',
       recordWriteSubmitting: '写入中…',
       recordWriteWritten: '已写入',
@@ -3700,7 +3726,7 @@ const zh = {
         submitting: '正在更新…',
         mismatch: '两次输入的新密码不一致。',
         sameAsTemporary: '请设置一个与临时密码不同的新密码。',
-        wrongPassword: '你输入的密码不正确，请检查后重试。',
+        wrongPassword: '当前密码不正确，请检查后重试。',
         failed: '无法修改密码。',
       },
       mfa: {
@@ -3863,6 +3889,13 @@ const zh = {
     docConflictTitle: '选择一个包',
     docConflictDescription: '已安装的多个包都提供名为 {{name}} 的文档。请打开你要阅读的那一份。',
     docConflictCandidates: '提供此文档的包',
+    docAccessDenied: '你没有权限查看此文档',
+    docNotFoundTitle: '未找到文档',
+    docNotFoundDescription: '没有安装名为 {{name}} 的文档。它可能属于尚未安装的包，也可能已在新版本中移除。',
+    bookNotFoundTitle: '未找到手册',
+    bookNotFoundDescription: '没有安装名为 {{name}} 的手册。',
+    bookOrDocNotFoundDescription: '没有安装名为 {{name}} 的手册或文档。',
+    bookEmpty: '本手册还没有任何文档。',
     documentation: '文档',
     uncategorized: '未分类',
     backToApp: '返回{{app}}',
@@ -5923,6 +5956,13 @@ const zh = {
       between: '介于',
       before: '早于',
       after: '晚于',
+    },
+    related: {
+      leavesOutEmpty: '没有{{lookup}}的记录不会列出。',
+      onlyEmpty: '只看没有{{lookup}}的记录',
+      gone: '字段不可用',
+      goneValue: '未生效',
+      goneHint: '这个字段不可用，列表没有按这个条件筛选。可以移除它。',
     },
     sort: {
       advanced: '全部排序级别',

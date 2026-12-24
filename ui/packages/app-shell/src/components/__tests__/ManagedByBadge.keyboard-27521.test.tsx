@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nProvider } from '@object-ui/i18n';
-import { ManagedByBadge } from '../ManagedByBadge';
+import { ManagedByBadge, SyncedRecordNote } from '../ManagedByBadge';
 
 describe('ManagedByBadge — the explanation is reachable from the keyboard (objectstack#27521)', () => {
   it('Tab focuses the tag and opens its explanation', async () => {
@@ -122,5 +122,18 @@ describe('ManagedByBadge — Editable or Read-only, from the real affordance (ob
 
   it('userActions opening edit on an identity object reads Editable (sys_user)', () => {
     expect(tag({ object: { managedBy: 'better-auth', userActions: { edit: true } } }).text).toBe('Editable');
+  });
+});
+
+/** objectstack#32064 — a synced record says why it is read-only in words, to everybody; no other object does. */
+describe('SyncedRecordNote', () => {
+  it('is one line on a synced record', () => {
+    render(<SyncedRecordNote managedBy="synced" />);
+    expect(screen.getByTestId('synced-record-note')).toHaveTextContent('Synced from another system, read-only here');
+  });
+
+  it.each(['platform', 'config', undefined])('is nothing on %s', (managedBy) => {
+    render(<SyncedRecordNote managedBy={managedBy} />);
+    expect(screen.queryByTestId('synced-record-note')).toBeNull();
   });
 });

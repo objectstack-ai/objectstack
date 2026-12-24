@@ -1279,6 +1279,12 @@ const en = {
     loadErrorRejectedMessage: 'The server could not process this view’s filter or query options. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
     loadErrorUnknownColumnMessage: 'The column “{{column}}” shows the field “{{field}}”, which {{object}} does not have. An administrator needs to correct or remove the column in this view.',
     loadErrorUnknownFieldMessage: 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
+    loadErrorRelatedLimitTitle: 'Too many related records match',
+    loadErrorRelatedLimitMessage: 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
+    loadErrorRelatedUnsupportedTitle: 'This list cannot be filtered by a related record’s field',
+    loadErrorRelatedUnsupportedMessage: 'Remove the condition on a field of “{{lookup}}” and filter by a field of this list instead.',
+    loadErrorRelatedClosedTitle: 'This list cannot be filtered by a field of “{{lookup}}”',
+    loadErrorRelatedClosedMessage: 'The records in “{{lookup}}” are not open to filtering. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
     loadErrorApiDisabledTitle: 'This object isn’t available through the API',
     loadErrorApiDisabledMessage: 'This page can’t load its records because the object is not exposed through the API. That is a setting on the object itself, not a permission — an administrator has to enable API access for it before this page can work.',
     refreshFailed: 'Couldn\u2019t refresh these records. They may be out of date.',
@@ -1332,6 +1338,7 @@ const en = {
     groupingUnstoredRemove: 'Remove from grouping',
     draftOnlyQueryDropped: 'Not filtered or sorted by {{fields}}: it exists only in the draft until you publish.',
     withheldFieldsLeftOut: 'Not shown, filtered, sorted or grouped by {{fields}}: the package that adds it is disabled. It comes back when the package is enabled.',
+    relatedConditionLeftOut: 'A field in this filter is not available. The list is shown without that condition.',
     inlineEditShort: 'Edit inline',
     inlineEditLabel: 'Edit records inline (click a cell to edit)',
     // The list's Options menu.
@@ -1374,6 +1381,11 @@ const en = {
     },
     readOnly: {
       short: 'Read-only',
+    },
+    synced: {
+      title: 'Synced from another system',
+      body: 'A sync writes these records, so they are read-only here. Change them in the source system; the next sync brings the change over.',
+      note: 'Synced from another system, read-only here. Edit it there',
     },
     config: {
       short: 'Configured here',
@@ -2375,13 +2387,14 @@ const en = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: 'No data yet',
-      message: 'This widget loaded successfully and its query returned no records yet.',
+      title: 'Nothing to show',
+      message: 'There is nothing here at the moment.',
       sourceLabel: 'Source:',
     },
     loading: 'Loading…',
@@ -3318,6 +3331,19 @@ const en = {
       recordWriteCancelReason: 'Cancelled from the card',
       recordWriteOpenFormReason: 'Opened the full form instead',
       recordWriteDropped: 'Not included',
+      recordWriteDropReason: {
+        unknown_field: 'no such field',
+        system_field: 'filled in by the system',
+        computed_field: 'calculated automatically',
+        readonly_field: 'read-only',
+        hand_locked_field: 'cannot be edited by hand',
+        unsupported_type: 'cannot be set from chat',
+        not_editable: 'you do not have permission to edit this field',
+        record_not_editable: 'you do not have permission to edit this record',
+        empty_value: 'no value was given',
+        invalid_value: 'the value does not fit this field',
+        lookup_unresolved: 'no matching record you can see',
+      },
       recordWriteUnnamedFileLabel: 'Attached file',
       recordWriteSubmitting: 'Writing…',
       recordWriteWritten: 'Written',
@@ -4515,6 +4541,13 @@ const en = {
     docConflictTitle: 'Choose a package',
     docConflictDescription: 'More than one installed package provides a document named {{name}}. Open the one you want to read.',
     docConflictCandidates: 'Packages that provide this document',
+    docAccessDenied: 'You do not have access to this documentation',
+    docNotFoundTitle: 'Documentation not found',
+    docNotFoundDescription: 'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
+    bookNotFoundTitle: 'Book not found',
+    bookNotFoundDescription: 'No book named {{name}} is installed.',
+    bookOrDocNotFoundDescription: 'No book or document named {{name}} is installed.',
+    bookEmpty: 'This book has no documents yet.',
     documentation: 'Documentation',
     uncategorized: 'Uncategorized',
     backToApp: 'Back to {{app}}',
@@ -6707,6 +6740,13 @@ const en = {
       between: 'between',
       before: 'before',
       after: 'after',
+    },
+    related: {
+      leavesOutEmpty: 'Records with no {{lookup}} are left out.',
+      onlyEmpty: 'Show only records with no {{lookup}}',
+      gone: 'Field not available',
+      goneValue: 'not applied',
+      goneHint: 'This field is not available, so the list leaves this condition out. You can remove it.',
     },
     sort: {
       advanced: 'All sort levels',
