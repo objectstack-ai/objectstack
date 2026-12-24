@@ -2279,6 +2279,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // and its answer re-renders so focus goes back to the selected cell.
   const commitCellValueRef = useRef<(row: any, columnKey: string, value: unknown, confirmedOn?: any) => void>(() => {});
   const [, bumpConfirmSettled] = React.useReducer((n: number) => n + 1, 0);
+  // The cell a host just answered "no" about, and what its row stored when asked.
+  const settledAskRef = useRef<{ rowKey: PendingRowKey; columnKey: string; stored: unknown } | null>(null);
   useEffect(() => () => {
     for (const timer of savedTimersRef.current) clearTimeout(timer);
     savedTimersRef.current.clear();
@@ -3096,9 +3098,13 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // objectstack#35685 — a value the host asks to confirm first: the editor
     // closes with nothing of this session staged, and the value is written
     // only once the host says yes (a no leaves the cell as it was).
-    const asked = commitConfirmationOf(rowKey, row, columnKey, valueToStage, editingCell.row);
+    const opened = editRevertRef.current ?? { had: false, value: undefined };
+    const asked = commitConfirmationOf(rowKey, row, columnKey, valueToStage, editingCell.row, opened);
     if (asked) {
-      revertEditSession(editingCell, editRevertRef.current);
+      // An edit the editor opened on is put back only while it still waits: a
+      // save running or due, or a refusal keeping it. One saved meanwhile is the row's.
+      const waits = runningSavesRef.current.has(rowKey) || autosaveDueRef.current.has(rowKey) || rowRefusals.has(rowKey);
+      revertEditSession(editingCell, waits ? opened : { had: false, value: undefined });
       editRevertRef.current = null;
       editingCellRef.current = null;
       setEditingCell(null);
@@ -3190,6 +3196,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * objectstack#35685 — the host's confirmation of a value committed into a
    * select-first cell (`GridCellSelection.confirmCommit`), or `null` when it
    * asks none. Only a value that changes what the cell shows is asked about.
+   * `opened` is what an editor opened on (`editRevertRef`): an injected editor
+   * stages every keystroke, so by its commit the staged value is the one
+   * committed and says nothing of a change (objectstack#44659). A commit
+   * without an editor compares with what is staged. The stored value is never
+   * asked about, unless the row's running save is replacing it.
    */
   const commitConfirmationOf = (
     rowKey: PendingRowKey,
@@ -3197,11 +3208,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     columnKey: string,
     value: unknown,
     startedOn: any,
+    opened?: { had: boolean; value: unknown },
   ): Promise<boolean> | null => {
     if (!autosaves || typeof cellSelection?.confirmCommit !== 'function') return null;
     const staged = pendingChanges.get(rowKey)?.changes;
-    const shown = staged && columnKey in staged ? staged[columnKey] : row?.[columnKey];
-    if (isUnchangedCellValue(value, shown)) return null;
+    const kept = opened ?? (staged && columnKey in staged ? { had: true, value: staged[columnKey] } : { had: false, value: undefined });
+    if (isUnchangedCellValue(value, kept.had ? kept.value : startedOn?.[columnKey])) return null;
+    const sent = inFlightRef.current.get(rowKey);
+    if (!(sent && columnKey in sent) && isUnchangedCellValue(value, row?.[columnKey])) return null;
     return cellSelection.confirmCommit(row, columnKey, value, startedOn) ?? null;
   };
 
@@ -3214,6 +3228,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     void asked.then(
       (confirmed) => {
         if (confirmed) commitCellValueRef.current(row, columnKey, value, startedOn);
+        else settledAskRef.current = { rowKey: pendingRowKeyOf(row), columnKey, stored: row?.[columnKey] };
         focusSelectionRef.current = true;
         bumpConfirmSettled();
         release();
@@ -3461,6 +3476,19 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       setFailureNotice((prev) => (prev?.rowKey === rowKey && prev?.columnKey === columnKey ? null : prev));
     }
   };
+
+  // objectstack#44659 — a host that answers "no" may have written the value on
+  // its own (the fill-in dialog). An earlier edit of the cell, kept by a
+  // refusal, would then show over the saved value and be sent again.
+  useEffect(() => {
+    const settled = settledAskRef.current;
+    if (!settled) return;
+    settledAskRef.current = null;
+    const { rowKey, columnKey, stored } = settled;
+    const held = heldRowOf(rowKey);
+    if (!held || runningSavesRef.current.has(rowKey) || isUnchangedCellValue(held[columnKey], stored)) return;
+    if (columnKey in (pendingChanges.get(rowKey)?.changes ?? {})) discardCellChange(rowKey, columnKey);
+  });
 
   // ── Keyboard navigation (objectui#11068) ──────────────────────────────────
   //
