@@ -173,8 +173,9 @@ describe.each(SPELLINGS)('[#44842] the bundle asked by %s', (_label, appId) => {
         // package's item and in its package, under the plural spelling, two of
         // one name, a draft, a stored view container, and names no member has.
         await host.store('object', 'big_o1', { label: 'Renamed object', fields: { name: { name: 'name', type: 'text', label: 'Name' }, salary: { name: 'salary', type: 'number', label: 'Pay' } } });
-        await host.store('page', 'big_p2', { label: 'In the package', type: 'home', regions: [] }, { package_id: PKG });
-        await host.store('page', 'big_p2', { label: 'Beside it', type: 'home', regions: [] });
+        await host.store('page', 'big_p2', { label: 'Renamed page', type: 'home', regions: [] }, { package_id: PKG });
+        await host.store('dashboard', 'big_d2', { label: 'In the package', widgets: [] }, { package_id: PKG });
+        await host.store('dashboard', 'big_d2', { label: 'Beside it', widgets: [] });
         await host.store('dashboards', 'big_d3', { label: 'Plural', widgets: [] });
         await host.store('dashboard', 'big_d0', { label: 'Draft', widgets: [] }, { state: 'draft' });
         await host.store('view', 'big_o0', { object: 'big_o0', listViews: { extra: { name: 'extra', label: 'Extra', type: 'grid', data: { provider: 'object', object: 'big_o0' }, columns: ['name'] } } });
@@ -190,7 +191,8 @@ describe.each(SPELLINGS)('[#44842] the bundle asked by %s', (_label, appId) => {
         expect(primed).toBe(alone);
         // CONTROL: the stored rows reached the answer, and the mask did its work.
         for (const label of ['In the package', 'Plural', 'Extra']) expect(primed).toContain(label);
-        expect(JSON.parse(primed).objects[1].version).toEqual(expect.any(String));
+        // An object and a page are sealed to their package: a stored row of one gives its `version` alone.
+        expect([JSON.parse(primed).objects[1].version, JSON.parse(primed).pages[2].version]).toEqual([expect.any(String), expect.any(String)]);
         expect(primed.includes('salary')).toBe(who === 'admin');
     });
 });
