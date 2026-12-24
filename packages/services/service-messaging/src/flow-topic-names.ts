@@ -218,7 +218,7 @@ function addressFor(registry: TemplateNameRegistry, name: string, callerPackageI
     const holders = registry.packageScopedHoldersOf(EMAIL_TEMPLATE_TYPE, name, null);
     const ranked = holders.filter((id) => !isOverridableBaseline(EMAIL_TEMPLATE_TYPE, id));
     if (ranked.length < 2) return { packageId: undefined };
-    const holderOf = (r: typeof resolved): string | undefined =>
+    const holderOf = (r: ReturnType<typeof resolveOver>): string | undefined =>
         r.status === 'resolved' && r.holder.kind === 'package' && ranked.includes(r.holder.packageId) ? r.holder.packageId : undefined;
     // A caller holding only an ADDITION to another package's bundle (a locale
     // it does not ship) holds no name for anyone else, so it is no address:
